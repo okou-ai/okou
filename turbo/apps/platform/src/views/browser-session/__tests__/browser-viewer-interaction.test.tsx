@@ -682,28 +682,49 @@ test("browser-viewer-interaction-019 Concurrent closes leave one usable blank in
     expect.objectContaining({ windowId: 0, url: "about:blank" }),
   ]);
 });
-test("Closing Example while Other is being verified leaves one usable blank", async () => {
-  const errors = context.mocks.sentry();
-  const remote = await openWindow(0, [primary, { ...sibling, windowId: 0 }]);
-  initSentry();
-  const first = remote.holdClose("main");
-  await userEvent.click(screen.getByLabelText("Close Example"));
-  await first.received;
-  const notes = remote.holdNextMembership("notes");
-  await userEvent.click(screen.getByLabelText("Close Other"));
-  await notes.received;
-  await first.release();
-  await waitFor(() => {
-    expect(screen.queryByLabelText("Close Example")).toBeNull();
-  });
-  await notes.release();
-  await expectStreamingAt("");
-  selected("New tab");
-  expect(remote.targets).toStrictEqual([
-    expect.objectContaining({ windowId: 0, url: "about:blank" }),
-  ]);
-  expect(errors.reports).toStrictEqual([]);
-});
+async function holdCloseVerification(
+  remote: Remote,
+  page: "Other" | "New tab",
+) {
+  const close = screen.getByLabelText("Close Other");
+  if (page === "Other") {
+    const proof = remote.holdNextMembership("notes");
+    await userEvent.click(close);
+    return proof;
+  }
+  const preparation = remote.holdNext("Page.navigate");
+  await userEvent.click(close);
+  await preparation.received;
+  const proof = remote.holdNextMembership(created(remote).targetId);
+  await preparation.release();
+  return proof;
+}
+test.each(["Other", "New tab"] as const)(
+  "Closing Example while %s is being verified leaves one usable blank",
+  async (page) => {
+    const errors = context.mocks.sentry();
+    const remote = await openWindow(0, [primary, { ...sibling, windowId: 0 }]);
+    initSentry();
+    const first = remote.holdClose("main");
+    await userEvent.click(screen.getByLabelText("Close Example"));
+    await first.received;
+    const proof = await holdCloseVerification(remote, page);
+    await proof.received;
+    await first.release();
+    await waitFor(() => {
+      expect(screen.queryByLabelText("Close Example")).toBeNull();
+    });
+    await act(async () => {
+      await proof.release();
+    });
+    expect(remote.targets).toStrictEqual([
+      expect.objectContaining({ windowId: 0, url: "about:blank" }),
+    ]);
+    await expectStreamingAt("");
+    selected("New tab");
+    expect(errors.reports).toStrictEqual([]);
+  },
+);
 test.each(["Example", "Other"])(
   "Moving Other while verifying Close %s keeps both pages in their own windows",
   async (label) => {

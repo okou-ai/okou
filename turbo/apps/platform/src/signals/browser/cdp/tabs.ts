@@ -422,7 +422,8 @@ function createNativeCreation(
       }
       attempt.targetId = id;
       const prepared = await set(prepare$, attempt, signal);
-      await set(resources.directory.assertMember$, id, signal);
+      const membership = { targetId: id, onChange: "recheck" } as const;
+      await set(resources.directory.assertMember$, membership, signal);
       set(check$, attempt, prepared, signal);
       return id;
     },
