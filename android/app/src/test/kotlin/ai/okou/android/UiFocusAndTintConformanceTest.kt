@@ -746,12 +746,14 @@ internal class UiFocusAndTintConformanceTest : ComposeRuleFixture {
             if (rtl) (folderTop + px(4))..(folderTop + px(8))
             else (folderTop + px(2))..(folderTop + px(6))
         val okou = okouColors(dark = false)
+        val ground = okou.tokens.sidebar
         val tint = okou.tokens.mutedForeground
         val running = okou.running
         fun assertBadgeFrame() {
             val pixels = project.captureToImage().toPixelMap()
             pixels.assertColor(running, present = true, xRange = badgeX, yRange = badgeY)
             pixels.assertColor(tint, present = false, xRange = cutoutX, yRange = cutoutY)
+            pixels.assertColor(ground, present = true, xRange = cutoutX, yRange = cutoutY)
             pixels.assertColor(tint, present = true, xRange = oppositeX, yRange = oppositeY)
             pixels.assertColor(running, present = false, xRange = oppositeX, yRange = oppositeY)
         }

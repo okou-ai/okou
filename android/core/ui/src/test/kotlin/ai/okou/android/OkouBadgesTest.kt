@@ -283,5 +283,6 @@ class OkouBadgesTest : CoreUiActivityFixture() {
     private fun colorsNear(actual: Color, expected: Color): Boolean =
         abs(actual.red - expected.red) <= BADGE_COLOR_TOLERANCE &&
             abs(actual.green - expected.green) <= BADGE_COLOR_TOLERANCE &&
-            abs(actual.blue - expected.blue) <= BADGE_COLOR_TOLERANCE
+            abs(actual.blue - expected.blue) <= BADGE_COLOR_TOLERANCE &&
+            abs(actual.alpha - expected.alpha) <= BADGE_COLOR_TOLERANCE
 }

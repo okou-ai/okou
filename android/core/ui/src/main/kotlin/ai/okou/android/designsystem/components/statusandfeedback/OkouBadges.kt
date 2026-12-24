@@ -9,12 +9,13 @@ import androidx.compose.material3.Badge
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.CompositingStrategy
-import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.Paint
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
@@ -84,16 +85,25 @@ private fun cornerInset(side: Dp): Dp = side / 2 - OkouSpace.two
 private fun Modifier.cornerCut(visible: Boolean, radius: Dp, inset: Dp = OkouSpace.two): Modifier =
     if (!visible) this
     else
-        graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-            .drawWithContent {
-                drawContent()
-                val offset = inset.toPx()
+        drawWithCache {
+            val layerPaint = Paint()
+            val layerBounds = Rect(Offset.Zero, size)
+            val offset = inset.toPx()
+            val cutRadius = radius.toPx()
+            onDrawWithContent {
                 val centerX =
                     if (layoutDirection == LayoutDirection.Rtl) offset else size.width - offset
-                drawCircle(
-                    Color.Black,
-                    radius = radius.toPx(),
-                    center = Offset(centerX, offset),
-                    blendMode = BlendMode.Clear,
-                )
+                drawIntoCanvas { it.saveLayer(layerBounds, layerPaint) }
+                try {
+                    drawContent()
+                    drawCircle(
+                        Color.Black,
+                        radius = cutRadius,
+                        center = Offset(centerX, offset),
+                        blendMode = BlendMode.Clear,
+                    )
+                } finally {
+                    drawIntoCanvas { it.restore() }
+                }
             }
+        }
