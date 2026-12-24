@@ -334,7 +334,8 @@ final class ComputerStream: Identifiable {
         #if DEBUG || STAGING
           if ComputerPicturePreview.enabled || ComputerPicturePreview.workspaceClient != nil {
             if let terminal {
-              try await terminal.run(ComputerTerminalPreview(resume: resume).channel)
+              guard let resources else { throw CancellationError() }
+              try await terminal.run(resources.viewer.terminalPreview(for: session.connectionID))
             } else {
               try await preview()
             }

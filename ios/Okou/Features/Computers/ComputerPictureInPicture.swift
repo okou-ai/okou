@@ -9,6 +9,15 @@ final class ComputerViewer {
   var current: ComputerStream?
   // Session identifiers are scoped to this workspace and connection, never persisted.
   @ObservationIgnored var recentTerminals: [UUID: String] = [:]
+  #if DEBUG || STAGING
+    @ObservationIgnored private var previewTerminals: [UUID: ComputerTerminalPreview] = [:]
+
+    func terminalPreview(for connection: UUID) -> ComputerChannel {
+      let host = previewTerminals[connection] ?? ComputerTerminalPreview()
+      previewTerminals[connection] = host
+      return host.channel
+    }
+  #endif
   private weak var restored: UIViewController?
 
   var floating: ComputerStream? {

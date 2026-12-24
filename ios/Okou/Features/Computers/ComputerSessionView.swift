@@ -229,13 +229,8 @@ struct ComputerSessionView: View {
 
   @ViewBuilder private var centerButton: some View {
     if mode == .desktop, sessionState.failure == nil, stream.hasVideo || stream.displays != nil {
-      icon("sliders-horizontal", computerText("Control Center")) {
-        hideKeys()
-        stream.panning = false
-        stream.viewport?.cancelGestures()
-        controls.toggle()
-      }
-      .accessibilityIdentifier("computer-controls")
+      icon("sliders-horizontal", computerText("Control Center"), action: toggleControls)
+        .accessibilityIdentifier("computer-controls")
     }
   }
 
@@ -461,6 +456,13 @@ struct ComputerSessionView: View {
     let showing = keyboard
     dismissTools()
     keyboard = !showing
+  }
+
+  private func toggleControls() {
+    hideKeys()
+    stream.panning = false
+    stream.viewport?.cancelGestures()
+    controls.toggle()
   }
 
   private func toggleControl() {

@@ -101,7 +101,7 @@ final class ComputerControlCenterTests: XCTestCase {
     let message = sent.dropFirst(4).prefix(size)
     let request = try JSONDecoder().decode([String: String].self, from: message)
     XCTAssertEqual(request, ["target": "svc:control", "operation": "resources"])
-    let http = String(decoding: sent.dropFirst(size + 4), as: UTF8.self)
+    let http = try XCTUnwrap(String(bytes: sent.dropFirst(size + 4), encoding: .utf8))
     XCTAssertTrue(http.hasPrefix("GET /v1/resources HTTP/1.1\r\n"))
     XCTAssertTrue(http.hasSuffix("Accept: text/event-stream\r\n\r\n"))
 

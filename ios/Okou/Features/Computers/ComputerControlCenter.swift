@@ -102,12 +102,22 @@ struct ComputerControlCenter: View {
       .pickerStyle(.segmented)
       .accessibilityIdentifier("computer-quality")
       HStack(spacing: OkouSpace.sm) {
-        action("plus.magnifyingglass", computerText("Zoom controls")) { page = .zoom }
-          .disabled(!stream.hasVideo)
-        action("command", computerText("Shortcuts"), perform: shortcuts)
-          .disabled(!stream.hasVideo || !stream.frame.canType)
-        action("clipboard", computerText("Clipboard")) { page = .clipboard }
-          .disabled(!stream.hasVideo)
+        Button {
+          page = .zoom
+        } label: {
+          toolLabel("plus.magnifyingglass", computerText("Zoom controls"))
+        }
+        .disabled(!stream.hasVideo)
+        Button(action: shortcuts) {
+          toolLabel("command", computerText("Shortcuts"))
+        }
+        .disabled(!stream.hasVideo || !stream.frame.canType)
+        Button {
+          page = .clipboard
+        } label: {
+          toolLabel("clipboard", computerText("Clipboard"))
+        }
+        .disabled(!stream.hasVideo)
       }
       .padding(.top, OkouSpace.xs)
     }
@@ -166,16 +176,13 @@ struct ComputerControlCenter: View {
     .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
   }
 
-  private func action(_ symbol: String, _ name: String, perform: @escaping () -> Void) -> some View
-  {
-    Button(action: perform) {
-      VStack(spacing: OkouSpace.xs) {
-        Image(systemName: symbol).font(.okou(.headline))
-        Text(name).font(.okou(.caption))
-      }
-      .frame(maxWidth: .infinity, minHeight: OkouControl.largeHeight)
-      .background(OkouColor.nestedFill, in: RoundedRectangle(cornerRadius: OkouRadius.control))
+  private func toolLabel(_ symbol: String, _ name: String) -> some View {
+    VStack(spacing: OkouSpace.xs) {
+      Image(systemName: symbol).font(.okou(.headline))
+      Text(name).font(.okou(.caption))
     }
+    .frame(maxWidth: .infinity, minHeight: OkouControl.largeHeight)
+    .background(OkouColor.nestedFill, in: RoundedRectangle(cornerRadius: OkouRadius.control))
   }
 
   private func confirm(_ next: DesktopQuality) -> some View {
