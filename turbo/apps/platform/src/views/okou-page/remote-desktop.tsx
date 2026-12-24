@@ -18,6 +18,7 @@ import {
   DropdownMenuCheckboxItemIndicator,
   DropdownMenuItem,
   DropdownMenuSeparator,
+  TooltipHint,
   cn,
 } from "@okouai/ui";
 import { buttonVariants } from "@okouai/ui/components/ui/button";
@@ -630,17 +631,22 @@ export function RemotePanelActions({
   return (
     <>
       {href && (
-        <a
-          className={buttonVariants({ variant: "quiet", size: "icon-sm" })}
-          href={href}
-          target="_blank"
-          rel="noopener noreferrer"
-          aria-label={popoutLabel}
-          title={popoutLabel}
-          onClick={onClose}
+        <TooltipHint
+          render={
+            <a
+              className={buttonVariants({ variant: "quiet", size: "icon-sm" })}
+              href={href}
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label={popoutLabel}
+              onClick={onClose}
+            >
+              <ExternalLink size={16} />
+            </a>
+          }
         >
-          <ExternalLink size={16} />
-        </a>
+          {popoutLabel}
+        </TooltipHint>
       )}
       <Button
         showTooltip
