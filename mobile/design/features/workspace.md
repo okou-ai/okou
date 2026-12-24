@@ -165,8 +165,8 @@ menu, the post-sign-in picker, and Settings (personal space is a workspace):
 
 - Draw the workspace logo as a rounded square whose corners are a quarter of its
   size (people stay round). Center-crop uploaded artwork to that frame, showing
-  the neutral `FillHover` / `state-hover` tile while it loads or until the
-  workspace itself is known (never the default mark first). A loaded upload has
+  the neutral `state-hover` tile while it loads or until the workspace itself is
+  known (never the default mark first). A loaded upload has
   no tile behind it, so transparent artwork sits on the surface. An upload that
   fails to load falls back to the workspace's own default mark.
 - Without uploaded artwork, deterministically pick one of the 8 brand textures

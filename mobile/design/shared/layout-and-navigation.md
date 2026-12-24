@@ -63,11 +63,11 @@ clear of them at rest.
     `16dp` in wider single panes). The Inbox header keeps this same baseline
     height and horizontal padding without a `TopAppBar` container.
   - **Titles:** Default `titleMedium` (`17sp` SemiBold) for Settings, tool
-    details, Full Code, and
+    details, Full Code, media/preview toolbars (showing the open file's name,
+    middle-truncated, or the originating list scope while unknown per
+    [Artifacts](../features/artifacts.md#preview-framing-and-containers)), and
     [conversation titles](../features/conversation.md#transcript-and-app-bar);
-    `titleLarge` (`22sp` SemiBold, `Title 2`) for the For You header; and
-    centered `labelLarge` browsing scope on media/preview toolbars
-    ([continuous browsing](../features/artifacts.md#continuous-browsing)).
+    `titleLarge` (`22sp` SemiBold, `Title 2`) for the For You header.
   - **Actions:** Standalone `IconButton` controls use a `48 × 48dp` minimum
     touch target with a centered `40dp` visual state layer and `4dp` gaps
     between adjacent toolbar actions. Floating controls in the Inbox header and

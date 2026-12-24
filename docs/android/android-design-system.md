@@ -198,7 +198,7 @@ Android:
   and feature modules, plus the `108dp` adaptive launcher shortcut foreground drawables
   declared under `shortcuts`. It verifies version (`1.49.0`), SHA-512
   integrity, stroke width (`2`), and intrinsic size (`20dp`) match `ios/Okou/DesignSystem/Foundations/icons.json`,
-  emits tinted VectorDrawables (preserving `android:autoMirrored`), and copies the ISC
+  emits untinted VectorDrawables (preserving `android:autoMirrored`), and copies the ISC
   license to `app/src/main/assets/licenses/Lucide-LICENSE.txt`. `--check` fails on drift.
 - Material-era resource names remain stable while holding Lucide paths (for example,
   `okou_ic_filter_list` → `list-filter`, `okou_ic_edit_square` → `square-pen`,

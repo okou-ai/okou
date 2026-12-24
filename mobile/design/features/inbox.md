@@ -249,8 +249,10 @@ expose icon-only capsules with accessible names:
     directly on the first action, with separators dividing groups:
     - _Chat actions:_ Pin/unpin, pin order, mute/unmute, eligible read/unread,
       [`Manage chat`](#manage-chat) for the other actions | archive/restore. An
-      open conversation's `⋮` menu keeps this order and adds its own tools
-      before archive.
+      open conversation's `⋮` menu instead groups pin, read/unread, mute, and
+      archive inside [`Manage chat`](#manage-chat), showing `Share chat` and
+      `Manage chat` above a separator and its own tools (`Find messages`, `Chat
+      resources`, `Automations`, `Open browser`).
     - _Project actions:_ `New chat` (active Projects only), move up/down,
       archive/restore, `Rename` | `Delete project`.
   - **Active Project header swipe:** Swipe right for `New chat` (`square-pen` on

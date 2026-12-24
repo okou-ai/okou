@@ -50,13 +50,14 @@ owns the viewport. Share selection mode switches to opaque chrome.
     for Back at the start, a single-line `titleMedium` (`17/22sp` SemiBold,
     `0sp` tracking) title and optional subtitle starting `12dp` after Back, and
     end actions (`Queue` when non-empty, then the round floating `⋮` overflow,
-    `ellipsis-vertical`, in the shared chat-menu order: pin, `Share chat` when
-    the chat has something to share, read state, the shared
-    [`Manage chat` panel](inbox.md#manage-chat), then the open chat's own
-    tools—`Find messages`, `Chat resources`, `Automations`, and `Open browser`,
-    opening the chat’s Cloud Browser session via the
+    `ellipsis-vertical`, listing `Share chat` when the chat has something to
+    share and the shared [`Manage chat` panel](inbox.md#manage-chat) when chat
+    actions exist, followed by a separator and the open chat's own tools—`Find
+    messages`, `Chat resources`, `Automations`, and `Open browser`, opening the
+    chat’s Cloud Browser session via the
     [authenticated in-app WebView](../shared/layout-and-navigation.md#authenticated-first-party-in-app-webview)
-    or Custom Tabs fallback—then `Archive`). Back and `⋮` stand on the page's
+    or Custom Tabs fallback; pin, read state, mute, and archive live inside
+    `Manage chat`). Back and `⋮` stand on the page's
     `20dp` side margin. The bar has no ground of its own: the transcript runs
     behind the bar and composer and
     [dissolves there](../shared/layout-and-navigation.md#app-bars) with no blur.
@@ -122,11 +123,11 @@ rejected/unconfirmed inputs, and transitions across unannotated legacy Runs.
 Treat built-in default aliases as one `Okou` selection; display catalog names
 (falling back to identifier if unavailable).
 
-| Confirmed change                          | Copy                                                                                        |
-| ----------------------------------------- | ------------------------------------------------------------------------------------------- |
-| Different model                           | `Model: %1$s`, including Fast suffix (`· Fast` on iOS; Fast or Ultrafast suffix on Android) |
-| Same model, entering or leaving Ultrafast | `Speed: %1$s` (`Ultrafast`, `Fast`, or `Standard`; currently implemented on Android)        |
-| Same model, fast mode toggled             | `Fast mode on` / `Fast mode off`                                                            |
+| Confirmed change                          | Copy                                                                                              |
+| ----------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| Different model                           | `Model: <model>`, including Fast suffix (`· Fast` on iOS; Fast or Ultrafast suffix on Android)    |
+| Same model, entering or leaving Ultrafast | `Speed: <speed>` (`Ultrafast`, `Fast`, or `Standard`; currently implemented on Android)           |
+| Same model, fast mode toggled             | `Fast mode on` / `Fast mode off`                                                                  |
 
 Changing the model while a Run is active leaves the transcript alone; the
 control that changed it already shows the choice. Reasoning effort alone creates
@@ -791,9 +792,10 @@ rules deliver here.
   work summary `hourglass`/`chevron-right`/rail, collapsed-work `Deliverables`
   rail and `View all` sheet (0, 1, 2+ images, 2+ mixed), paused run card
   (`Run paused — resume anytime.`), unconfirmed stop banner, and finish divider.
-- Verify model-change captions (`Model: %1$s`, `Speed: %1$s`, `Fast mode on` /
-  `Fast mode off`), queued/active activity fallback copy (`Waiting in queue…` /
-  `Thinking…` on Android; `Waiting in queue...` / `Thinking...` on iOS), day
+- Verify model-change captions (`Model: <model>`, `Speed: <speed>`, `Fast mode
+  on` / `Fast mode off`), queued/active activity fallback copy (`Waiting in
+  queue…` / `Thinking…` on Android; `Waiting in queue...` / `Thinking...` on
+  iOS), day
   labels across yesterday and today, and `New chat` welcome greetings (with and
   without a first name, including `720ms` / `70ms` word stagger and reduced
   motion).

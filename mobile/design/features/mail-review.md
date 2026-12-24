@@ -331,7 +331,7 @@ that stops being ready.
       and temporary send rejection notices (preserving the draft and waiting for
       explicit action or fresh invalidation before re-reading); use `Error` for
       confirmed write failures needing attention and for `Bounced` / `Failed`
-      deliveries in the panel. A `Sent` detail notice uses `success` green and a
+      deliveries in the panel. A `Sent` detail notice uses `Success` green and a
       `Reconnect` status stays `OnSurfaceVariant`.
 - **iOS:**
   - Displays plain selectable text bodies without HTML formatting, inline CID

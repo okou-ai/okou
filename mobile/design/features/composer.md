@@ -61,7 +61,7 @@ and pane widths.
   - **Primary action & recommended follow-up:** The primary trailing action
     keeps one slot and changes role: `Send` (amber `PrimaryAction`, ink
     `arrow-up`), `Stop` while a run is active and the draft is empty
-    (`interrupt` fill, a
+    (`Interrupt` fill, a
     square, then a spinner and `Stopping…` until confirmed), or `Accept
     suggestion` (borderless neutral tonal fill). The suggested follow-up
     appears as the empty composer's placeholder; accepting inserts it into the
@@ -740,10 +740,10 @@ submitted draft, attachments, destination, and any follow-up edits.
   (`Couldn’t stop the task.` on failure on Android; unconfirmed stops surface
   the shared `"Stopping has not been confirmed."` banner above the composer on
   both platforms).
-- **Automation Queue (currently implemented on Android):** Show `Queue` (`24dp`
-  icon + upper-end `Primary`/`OnPrimary` numeric `Badge`, `99+` cap with exact
-  TalkBack count) beside the `⋮` overflow (`4dp` gap) whenever automation
-  triggers are queued. Opens the shared adaptive Queue panel (fixed height
+- **Automation Queue (currently implemented on Android):** Show `Queue` (`20dp`
+  `clock` icon in a `48dp` floating circle + upper-end `OnSurface`/`Surface`
+  numeric `Badge`, `99+` cap with exact TalkBack count) beside the `⋮` overflow
+  (`4dp` gap) whenever automation triggers are queued. Opens the shared adaptive Queue panel (fixed height
   across edits, `clock` icon, up to two-line summary, trailing `x` skip button
   `Skip this automation` in one grouped card with inset dividers, `No queued
   items` when empty). While Queue is open, route the conversation Snackbar into

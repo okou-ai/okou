@@ -178,7 +178,7 @@ Currently implemented on Android; opens in the
 [shared adaptive panel](../shared/components.md#menus-panels-and-confirmation-dialogs)
 backed by the [ten-minute memory cache](../shared/state-and-feedback.md#catalog-memory-cache).
 While the instructions load, the editor's frame is a shared skeleton block at
-the field's `8dp` corner. Uses a multiline `OutlinedTextField`
+the field's `14dp` corner. Uses a multiline `OutlinedTextField`
 (`>= max(112dp, 2 lines + padding)`) with live visual styling for Markdown
 headings (`titleLarge` bold H1, `titleMedium` bold H2–H6), emphasis, quotes,
 strikethrough, underlined links, and monospace code/task markers (`[x] `,
