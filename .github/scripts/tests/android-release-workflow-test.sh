@@ -1152,6 +1152,7 @@ inputs = node_inputs['env']['SOURCES']
 assert "'crates/Cargo.lock'" not in inputs
 assert "'rust-toolchain.toml'" in inputs and "'crates/Cargo.toml'" in inputs
 assert "'crates/okou-node-android/**'" in inputs
+assert "'!crates/okou-node-android/Cargo.toml'" in inputs
 for crate in ('okou-node', 'ably-subscriber'):
     for path in ('src/**', 'build.rs', 'Cargo.toml'):
         assert f"'crates/{crate}/{path}'" in inputs
@@ -1187,62 +1188,293 @@ assert not node.get('continue-on-error') and not build_node.get('continue-on-err
 
 with tempfile.TemporaryDirectory() as temp:
     checkout = Path(temp)
-    (checkout / 'crates').mkdir()
     (checkout / 'tomllib.py').write_text('raise AssertionError("imported target checkout")')
-    lockfile = checkout / 'crates/Cargo.lock'
     output = checkout / 'output'
 
-    def native_digest(lock, sources='a' * 64):
-        lockfile.write_text(lock)
-        output.write_text('')
-        subprocess.run(['bash', '-c', node_inputs['run']], cwd=checkout, check=True,
-                       env=dict(os.environ, SOURCES=sources, GITHUB_OUTPUT=str(output)))
-        assert lockfile.read_text() == lock
-        name, digest = output.read_text().strip().split('=')
-        assert name == 'digest' and len(bytes.fromhex(digest)) == 32
-        return digest
+    base_manifests = {
+        'crates/Cargo.toml': '''[workspace]
+members = [
+    "okou-node-android",
+    "okou-node",
+    "ably-subscriber",
+    "dev-helper",
+    "cli-test-support",
+    "runner",
+    "runner-executor",
+]
 
-    lock = '''version = 4
+[workspace.dependencies]
+okou-node = { path = "okou-node" }
+ably-subscriber = { path = "ably-subscriber" }
+dev-helper = { path = "dev-helper" }
+cli-test-support = { path = "cli-test-support" }
+runner-executor = { path = "runner-executor" }
+serde = "1.0"
+ws-renamed = { package = "actual-ws-dep", version = "1.0" }
+''',
+        'crates/okou-node-android/Cargo.toml': '''[package]
+name = "okou-node-android"
+version = "0.2.0"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+okou-node = { workspace = true }
+
+[target.'cfg(target_os = "android")'.dependencies]
+android-only-dep = "1.0"
+
+[dev-dependencies]
+dev-helper = { workspace = true }
+''',
+        'crates/okou-node/Cargo.toml': '''[package]
+name = "okou-node"
+version = "1.40.0"
+
+[dependencies]
+ably-subscriber = { workspace = true }
+serde = { workspace = true }
+ws-renamed = { workspace = true }
+inline-alias = { package = "renamed-dep", version = "1.0" }
+
+[build-dependencies]
+cc-tool = "1.0"
+
+[dev-dependencies]
+dev-helper = { workspace = true }
+''',
+        'crates/ably-subscriber/Cargo.toml': '''[package]
+name = "ably-subscriber"
+version = "2.4.0"
+
+[dependencies]
+serde = { workspace = true }
+
+[dev-dependencies]
+cli-test-support = { workspace = true }
+''',
+        'crates/dev-helper/Cargo.toml': '''[package]
+name = "dev-helper"
+version = "0.1.0"
+
+[dependencies]
+dev-ext = "1.0"
+''',
+        'crates/cli-test-support/Cargo.toml': '''[package]
+name = "cli-test-support"
+version = "0.2.0"
+''',
+        'crates/runner/Cargo.toml': '''[package]
+name = "runner"
+version = "0.283.2"
+
+[dependencies]
+runner-executor = { workspace = true }
+''',
+        'crates/runner-executor/Cargo.toml': '''[package]
+name = "runner-executor"
+version = "0.38.12"
+
+[dependencies]
+runner-only-ext = "0.5"
+''',
+    }
+    base_lock = '''version = 4
 [[package]]
 name = "okou-node-android"
 version = "0.2.0"
-dependencies = ["okou-node"]
+dependencies = ["android-only-dep", "dev-helper", "okou-node"]
 [[package]]
 name = "okou-node"
 version = "1.40.0"
-dependencies = ["serde"]
+dependencies = ["ably-subscriber", "actual-ws-dep", "cc-tool", "dev-helper", "renamed-dep", "serde"]
+[[package]]
+name = "ably-subscriber"
+version = "2.4.0"
+dependencies = ["cli-test-support", "serde"]
+[[package]]
+name = "android-only-dep"
+version = "1.0.0"
+source = "registry+https://example.org/index"
+checksum = "and1"
+[[package]]
+name = "actual-ws-dep"
+version = "1.0.0"
+source = "registry+https://example.org/index"
+checksum = "ws1"
+[[package]]
+name = "renamed-dep"
+version = "1.0.0"
+source = "registry+https://example.org/index"
+checksum = "ren1"
+[[package]]
+name = "cc-tool"
+version = "1.0.0"
+source = "registry+https://example.org/index"
+checksum = "cc1"
 [[package]]
 name = "serde"
 version = "1.0.0"
 source = "registry+https://example.org/index"
 checksum = "abc"
 [[package]]
+name = "dev-helper"
+version = "0.1.0"
+dependencies = ["dev-ext"]
+[[package]]
+name = "dev-ext"
+version = "1.0.0"
+source = "registry+https://example.org/index"
+checksum = "dev1"
+[[package]]
+name = "cli-test-support"
+version = "0.2.0"
+[[package]]
 name = "runner"
 version = "0.283.2"
-'''
-    digest = native_digest(lock)
-    bumped = lock.replace('0.283.2', '0.283.3')
-    assert native_digest(bumped) == digest
-    assert native_digest(lock, 'b' * 64) != digest
-    for before, after in [
-        ('0.2.0', '0.2.1'), ('1.40.0', '1.41.0'), ('1.0.0', '1.0.1'),
-        ('example.org', 'example.com'), ('abc', 'def'), ('["okou-node"]', '["okou-node", "serde"]'),
-    ]:
-        assert native_digest(lock.replace(before, after)) != digest, before
-    linked = lock.replace('["serde"]', '["serde", "runner"]')
-    linked_digest = native_digest(linked)
-    assert linked_digest != digest
-    assert native_digest(linked.replace('0.283.2', '0.283.3')) != linked_digest
-
-    # A qualified edge to a registry package conservatively protects the same local name.
-    registry_runner = '''[[package]]
-name = "runner"
-version = "1.2.3"
+dependencies = ["runner-executor"]
+[[package]]
+name = "runner-executor"
+version = "0.38.12"
+dependencies = ["runner-only-ext"]
+[[package]]
+name = "runner-only-ext"
+version = "0.5.0"
 source = "registry+https://example.org/index"
+checksum = "run1"
 '''
-    for reference in ('runner 1.2.3', 'runner 1.2.3 (registry+https://example.org/index)'):
-        qualified = lock.replace('["serde"]', f'["serde", "{reference}"]') + registry_runner
-        assert native_digest(qualified.replace('0.283.2', '0.283.3')) != native_digest(qualified)
+
+    def write_fixture(manifests, lock):
+        crates_dir = checkout / 'crates'
+        if crates_dir.exists():
+            shutil.rmtree(crates_dir)
+        for rel, content in manifests.items():
+            path = checkout / rel
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(content)
+        lockfile = crates_dir / 'Cargo.lock'
+        lockfile.write_text(lock)
+        return lockfile
+
+    def run_native_inputs(manifests, lock, sources='a' * 64, check=True):
+        lockfile = write_fixture(manifests, lock)
+        output.write_text('')
+        res = subprocess.run(
+            ['bash', '-c', node_inputs['run']],
+            cwd=checkout,
+            check=check,
+            capture_output=True,
+            text=True,
+            env=dict(os.environ, SOURCES=sources, GITHUB_OUTPUT=str(output)),
+        )
+        assert lockfile.read_text() == lock
+        for rel, content in manifests.items():
+            assert (checkout / rel).read_text() == content
+        if not check:
+            return res
+        name, digest = output.read_text().strip().split('=')
+        assert name == 'digest' and len(bytes.fromhex(digest)) == 32
+        return digest
+
+    digest = run_native_inputs(base_manifests, base_lock)
+
+    # Unrelated root, unrelated referenced workspace library, dev-only local/external crates,
+    # dev-edge qualification, and okou-node-android version bumps all preserve the digest.
+    for mutate_manifests, mutate_lock in [
+        ({}, lambda s: s.replace('0.283.2', '0.283.3')),
+        (
+            {'crates/runner-executor/Cargo.toml': base_manifests['crates/runner-executor/Cargo.toml'].replace('0.38.12', '0.38.13')},
+            lambda s: s.replace('0.38.12', '0.38.13').replace('0.5.0', '0.5.1'),
+        ),
+        (
+            {'crates/dev-helper/Cargo.toml': base_manifests['crates/dev-helper/Cargo.toml'].replace('0.1.0', '0.1.1')},
+            lambda s: s.replace('version = "0.1.0"', 'version = "0.1.1"').replace('"dev-helper"', '"dev-helper 0.1.1"').replace('checksum = "dev1"', 'checksum = "dev2"'),
+        ),
+        (
+            {'crates/cli-test-support/Cargo.toml': base_manifests['crates/cli-test-support/Cargo.toml'].replace('0.2.0', '0.2.1')},
+            lambda s: s.replace('name = "cli-test-support"\nversion = "0.2.0"', 'name = "cli-test-support"\nversion = "0.2.1"'),
+        ),
+        (
+            {'crates/okou-node-android/Cargo.toml': base_manifests['crates/okou-node-android/Cargo.toml'].replace('0.2.0', '0.2.1')},
+            lambda s: s.replace('name = "okou-node-android"\nversion = "0.2.0"', 'name = "okou-node-android"\nversion = "0.2.1"'),
+        ),
+    ]:
+        manifests = dict(base_manifests, **mutate_manifests)
+        assert run_native_inputs(manifests, mutate_lock(base_lock)) == digest
+
+    # Changes to SOURCES, okou-node-android non-version manifest fields, okou-node / ably-subscriber
+    # versions, reachable external deps (including target/build/renamed deps), and newly promoted
+    # local dependencies all invalidate the digest.
+    assert run_native_inputs(base_manifests, base_lock, 'b' * 64) != digest
+    android_extra_feature = dict(
+        base_manifests,
+        **{'crates/okou-node-android/Cargo.toml': base_manifests['crates/okou-node-android/Cargo.toml'] + '\n[features]\ndefault = []\n'},
+    )
+    assert run_native_inputs(android_extra_feature, base_lock) != digest
+    for before, after in [
+        ('1.40.0', '1.41.0'),
+        ('2.4.0', '2.4.1'),
+        ('checksum = "abc"', 'checksum = "def"'),
+        ('checksum = "and1"', 'checksum = "and2"'),
+        ('checksum = "ws1"', 'checksum = "ws2"'),
+        ('checksum = "ren1"', 'checksum = "ren2"'),
+        ('checksum = "cc1"', 'checksum = "cc2"'),
+        ('example.org', 'example.com'),
+    ]:
+        assert run_native_inputs(base_manifests, base_lock.replace(before, after)) != digest, before
+
+    # Promoting runner-executor into okou-node's normal dependencies invalidates and tracks its bumps.
+    promoted_manifests = dict(
+        base_manifests,
+        **{'crates/okou-node/Cargo.toml': base_manifests['crates/okou-node/Cargo.toml'].replace(
+            'serde = { workspace = true }',
+            'serde = { workspace = true }\nrunner-executor = { workspace = true }',
+        )},
+    )
+    promoted_lock = base_lock.replace(
+        '"renamed-dep", "serde"',
+        '"renamed-dep", "runner-executor", "serde"',
+    )
+    promoted_digest = run_native_inputs(promoted_manifests, promoted_lock)
+    assert promoted_digest != digest
+    assert run_native_inputs(
+        dict(promoted_manifests, **{'crates/runner-executor/Cargo.toml': promoted_manifests['crates/runner-executor/Cargo.toml'].replace('0.38.12', '0.38.13')}),
+        promoted_lock.replace('0.38.12', '0.38.13'),
+    ) != promoted_digest
+
+    # Qualified version/source edges resolve accurately when multiple versions share a name.
+    second_serde = '''[[package]]
+name = "serde"
+version = "2.0.0"
+source = "registry+https://example.org/index"
+checksum = "abc2"
+'''
+    for ref in ('serde 2.0.0', 'serde 2.0.0 (registry+https://example.org/index)'):
+        q_lock = base_lock.replace('"serde"', f'"{ref}"') + second_serde
+        q_digest = run_native_inputs(base_manifests, q_lock)
+        assert q_digest != digest
+        assert run_native_inputs(base_manifests, q_lock.replace('checksum = "abc2"', 'checksum = "abc3"')) != q_digest
+        assert run_native_inputs(base_manifests, q_lock.replace('checksum = "abc"', 'checksum = "unused"')) == q_digest
+
+    # Fail closed on unsafe member path escaping crates/ or unresolved lockfile dependency.
+    bad_member = dict(base_manifests, **{'crates/Cargo.toml': base_manifests['crates/Cargo.toml'].replace('"runner"', '"../outside"')})
+    assert run_native_inputs(bad_member, base_lock, check=False).returncode != 0
+    missing_serde_pkg = base_lock.replace('name = "serde"\nversion = "1.0.0"', 'name = "other"\nversion = "1.0.0"')
+    assert run_native_inputs(base_manifests, missing_serde_pkg, check=False).returncode != 0
+
+    # Smoke-test against the live repository workspace.
+    live_output = checkout / 'live-output'
+    live_output.write_text('')
+    subprocess.run(
+        ['bash', '-c', node_inputs['run']],
+        cwd=root,
+        check=True,
+        env=dict(os.environ, SOURCES='a' * 64, GITHUB_OUTPUT=str(live_output)),
+    )
+    live_name, live_digest = live_output.read_text().strip().split('=')
+    assert live_name == 'digest' and len(bytes.fromhex(live_digest)) == 32
 
 # Exercise Validate immutable source, node-key secret grants, trusted-sccache refresh,
 # and both R2 node-jni transfer scripts.

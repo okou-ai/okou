@@ -944,11 +944,18 @@ configuration. Only `arm64-v8a` libraries go into the Release APK.
 The four workflows cache each compressed library in the private R2 development
 bucket at `android-gradle-dependencies/node-jni-v1/<abi>-<inputs>.so.zst` under
 the 14-day lifecycle rule, keyed by ABI and build inputs (including
-Cargo configuration files). The key includes the full parsed Cargo lockfile except for
-the versions of unreferenced local packages such as `runner`. It always retains the
-`okou-node-android` version. A dependency with a version or source qualifier protects
-every package of that name. This normalization runs in memory only. Native builds
-use the original lockfile with `--locked`. Writable callers publish with `If-None-Match: *`
+Cargo configuration files). The key traverses `crates/Cargo.lock` from
+`okou-node-android` along non-dev workspace dependencies (normal, build and
+target-scoped dependencies declared in workspace manifests, plus transitive
+external lockfile dependencies), so version or dependency changes in unrelated
+workspace crates (such as `runner-*`, `guest-*` or `api-contracts`) and
+dev-only crates (`cli-test-support`, `raw-http-test-support`, etc.) preserve
+the key. It omits `okou-node-android`'s `[package].version` (both in
+`crates/okou-node-android/Cargo.toml` and `crates/Cargo.lock`, since
+`okou-node-android` never embeds `CARGO_PKG_VERSION`) while retaining
+`okou-node` and `ably-subscriber` versions and all other manifest fields. This
+normalization runs in memory only. Native builds use the original manifests and
+lockfile with `--locked`. Writable callers publish with `If-None-Match: *`
 for first-writer-wins immutability so PRs, merge groups, main pushes, captures
 and releases share built libraries across refs. A missing or expired object,
 failed download or invalid archive triggers a clean build with the pinned NDK.

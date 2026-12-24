@@ -63,27 +63,153 @@ jobs:
           (github.event.pull_request.user.login != 'dependabot[bot]' &&
           github.event.pull_request.head.repo.full_name == github.repository))
         env:
-          SOURCES: ${{ hashFiles('rust-toolchain.toml', '.cargo/**', 'crates/.cargo/**', 'crates/Cargo.toml', 'crates/okou-node-android/**', 'crates/okou-node/src/**', 'crates/okou-node/build.rs', 'crates/okou-node/Cargo.toml', 'crates/ably-subscriber/src/**', 'crates/ably-subscriber/Cargo.toml', 'crates/ably-subscriber/build.rs', 'android/ndk-version.txt', 'android/scripts/build-node.py') }}
+          SOURCES: ${{ hashFiles('rust-toolchain.toml', '.cargo/**', 'crates/.cargo/**', 'crates/Cargo.toml', 'crates/okou-node-android/**', '!crates/okou-node-android/Cargo.toml', 'crates/okou-node/src/**', 'crates/okou-node/build.rs', 'crates/okou-node/Cargo.toml', 'crates/ably-subscriber/src/**', 'crates/ably-subscriber/Cargo.toml', 'crates/ably-subscriber/build.rs', 'android/ndk-version.txt', 'android/scripts/build-node.py') }}
         run: |
           set -euo pipefail
           [[ "$SOURCES" =~ ^[a-f0-9]{64}$ ]]
           # Capture can check out another revision. Treat it as data and never import its code.
           python3 -I - <<'PY' >> "$GITHUB_OUTPUT"
+          import collections
           import hashlib
           import json
           import os
+          from pathlib import Path
           import tomllib
 
-          with open("crates/Cargo.lock", "rb") as f:
-              lock = tomllib.load(f)
-          # Keep all versions of a referenced name, even for version/source-qualified edges.
-          keep_versions = {"okou-node-android"}
-          for package in lock["package"]:
-              keep_versions.update(dep.split()[0] for dep in package.get("dependencies", []))
-          for package in lock["package"]:
-              if "source" not in package and package["name"] not in keep_versions:
-                  del package["version"]
-          inputs = json.dumps([os.environ["SOURCES"], lock], sort_keys=True).encode()
+          crates_root = Path("crates").resolve()
+
+          def load_toml(path: Path) -> dict:
+              resolved = path.resolve()
+              if not resolved.is_relative_to(crates_root) or not resolved.is_file():
+                  raise SystemExit(f"Unsafe or missing TOML path: {path}")
+              with resolved.open("rb") as f:
+                  return tomllib.load(f)
+
+          workspace = load_toml(crates_root / "Cargo.toml")
+          ws_section = workspace["workspace"]
+          ws_deps = ws_section.get("dependencies", {})
+          members = ws_section["members"]
+          if not isinstance(members, list) or not members:
+              raise SystemExit("Workspace has no members")
+
+          local_manifests = {}
+          for pattern in members:
+              if not isinstance(pattern, str) or Path(pattern).is_absolute() or ".." in Path(pattern).parts:
+                  raise SystemExit(f"Invalid workspace member pattern: {pattern!r}")
+              matched = False
+              for member_dir in sorted(crates_root.glob(pattern)):
+                  manifest_path = member_dir / "Cargo.toml"
+                  if not manifest_path.exists():
+                      continue
+                  manifest = load_toml(manifest_path)
+                  pkg_name = manifest["package"]["name"]
+                  if pkg_name in local_manifests:
+                      raise SystemExit(f"Duplicate workspace package: {pkg_name}")
+                  local_manifests[pkg_name] = manifest
+                  matched = True
+              if not matched:
+                  raise SystemExit(f"Workspace member matched no Cargo.toml: {pattern}")
+
+          android_manifest = load_toml(crates_root / "okou-node-android" / "Cargo.toml")
+          if android_manifest["package"]["name"] != "okou-node-android":
+              raise SystemExit("Unexpected okou-node-android manifest package name")
+          del android_manifest["package"]["version"]
+
+          def non_dev_dep_names(manifest: dict) -> set[str]:
+              tables = [
+                  manifest.get("dependencies", {}),
+                  manifest.get("build-dependencies", {}),
+              ]
+              for target_cfg in manifest.get("target", {}).values():
+                  if isinstance(target_cfg, dict):
+                      tables.append(target_cfg.get("dependencies", {}))
+                      tables.append(target_cfg.get("build-dependencies", {}))
+              names = set()
+              for table in tables:
+                  for alias, spec in table.items():
+                      if isinstance(spec, dict) and "package" in spec:
+                          names.add(spec["package"])
+                      elif isinstance(spec, dict) and spec.get("workspace") is True:
+                          ws_spec = ws_deps[alias]
+                          if isinstance(ws_spec, dict) and "package" in ws_spec:
+                              names.add(ws_spec["package"])
+                          else:
+                              names.add(alias)
+                      else:
+                          names.add(alias)
+              return names
+
+          lock = load_toml(crates_root / "Cargo.lock")
+          packages = lock["package"]
+          by_name = collections.defaultdict(list)
+          for idx, pkg in enumerate(packages):
+              by_name[pkg["name"]].append((idx, pkg))
+
+          def resolve_dep(dep: str) -> list[tuple[int, dict]]:
+              parts = dep.split(" ", 2)
+              dname = parts[0]
+              dver = parts[1] if len(parts) >= 2 else None
+              dsrc = None
+              if len(parts) == 3:
+                  if not (parts[2].startswith("(") and parts[2].endswith(")")):
+                      raise SystemExit(f"Malformed lockfile dependency source: {dep!r}")
+                  dsrc = parts[2][1:-1]
+              matches = [
+                  (idx, pkg)
+                  for idx, pkg in by_name.get(dname, [])
+                  if (dver is None or pkg["version"] == dver)
+                  and (dsrc is None or pkg.get("source") == dsrc)
+              ]
+              if not matches:
+                  raise SystemExit(f"Unresolved lockfile dependency: {dep!r}")
+              return matches
+
+          roots = [
+              (idx, pkg)
+              for idx, pkg in by_name.get("okou-node-android", [])
+              if "source" not in pkg
+          ]
+          if len(roots) != 1:
+              raise SystemExit(f"Expected 1 local okou-node-android package, found {len(roots)}")
+
+          visited = {}
+          queue = collections.deque(roots)
+          while queue:
+              idx, pkg = queue.popleft()
+              if idx in visited:
+                  continue
+              is_local = "source" not in pkg
+              deps = list(pkg.get("dependencies", []))
+              if is_local:
+                  allowed = non_dev_dep_names(local_manifests[pkg["name"]])
+                  deps = [d for d in deps if d.split(" ", 1)[0] in allowed]
+              entry = dict(pkg)
+              if deps:
+                  entry["dependencies"] = sorted(deps)
+              else:
+                  entry.pop("dependencies", None)
+              if is_local and pkg["name"] == "okou-node-android":
+                  del entry["version"]
+              visited[idx] = entry
+              for dep in deps:
+                  for dep_idx, dep_pkg in resolve_dep(dep):
+                      if dep_idx not in visited:
+                          queue.append((dep_idx, dep_pkg))
+
+          closure = sorted(
+              visited.values(),
+              key=lambda p: (p["name"], p.get("version", ""), p.get("source", "")),
+          )
+          inputs = json.dumps(
+              [
+                  os.environ["SOURCES"],
+                  android_manifest,
+                  lock.get("version"),
+                  lock.get("metadata"),
+                  closure,
+              ],
+              sort_keys=True,
+          ).encode()
           print("digest=" + hashlib.sha256(inputs).hexdigest())
           PY
       - name: Select the native cache for eligible builds
