@@ -62,9 +62,15 @@ export const chatThreadEventQueryResultSchema = object({
   events: array(chatThreadEventSchema),
 }).strict();
 
+/** Only carried by the current read. Never written to IndexedDB. */
+export interface MetadataEventReceipts {
+  readonly compactedEventIds?: readonly string[];
+}
+
 export type ChatThreadEventQueryResult = zInfer<
   typeof chatThreadEventQueryResultSchema
->;
+> &
+  MetadataEventReceipts;
 
 interface ChatDatabaseDatasetMap {
   readonly "project-event": {

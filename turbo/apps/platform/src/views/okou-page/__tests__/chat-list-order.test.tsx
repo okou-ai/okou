@@ -371,7 +371,9 @@ test("chat-list-optimistic-007 reconciles the temporary sidebar destination with
   );
 });
 
-async function createChatAcrossSnapshot(state: "visible" | "deleted") {
+async function createChatAcrossSnapshot(
+  state: "visible" | "deleted" | "deleted-after-read",
+) {
   const peer = chatListThread(1, "Other chat");
   const created = context.mocks.deferred<ChatThreadEvent>();
   createChatRunFixtures(context).installRunChat({
@@ -400,6 +402,14 @@ async function createChatAcrossSnapshot(state: "visible" | "deleted") {
   });
   context.mocks.api(chatThreadsContract.snapshot, async ({ respond }) => {
     const event = await created.promise;
+    // A concurrent deletion can commit after the events page but before
+    // publication of the replacement snapshot.
+    const latest =
+      state === "deleted-after-read"
+        ? chatListEvent(293, 105, "deleted", event.chatThreadId, {
+            createdAt: "2026-08-01T02:02:00Z",
+          })
+        : renamed;
     const chatThreads = [{ ...peer, title: renamed.title }];
     if (state === "visible") {
       chatThreads.push(
@@ -410,8 +420,8 @@ async function createChatAcrossSnapshot(state: "visible" | "deleted") {
       200,
       mockChatThreadSnapshotResponse(context, {
         chatThreads,
-        latestEventId: renamed.id,
-        latestSeqId: renamed.seqId,
+        latestEventId: latest.id,
+        latestSeqId: latest.seqId,
       }),
     );
   });
@@ -451,10 +461,13 @@ test("A new chat stays deletable when a newer snapshot covers its creation and a
   });
 });
 
-test("A new chat deleted elsewhere before the snapshot stays out of the sidebar", async () => {
-  await createChatAcrossSnapshot("deleted");
-  expect(sidebarThreadTitles()).toStrictEqual(["Updated peer"]);
-});
+test.each(["deleted", "deleted-after-read"] as const)(
+  "A new chat stays out of the sidebar when the snapshot covers its removal (%s)",
+  async (state) => {
+    await createChatAcrossSnapshot(state);
+    expect(sidebarThreadTitles()).toStrictEqual(["Updated peer"]);
+  },
+);
 
 test("The pending conversation plays its inline QuickTime recording before its artifact catalog exists", async () => {
   const movie = {

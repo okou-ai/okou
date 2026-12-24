@@ -102,11 +102,12 @@ export const canonicalProjectChatThreads$ = computed((get) => {
 });
 const threadEdits = createOptimisticEdits<OptimisticChatThreadEvent>(
   computed((get) => {
-    return new Set(
-      get(chatThreadEventState$).events.map((event) => {
-        return event.id;
-      }),
-    );
+    const { events, compactedEventIds } = get(chatThreadEventState$);
+    const ids = new Set(compactedEventIds);
+    for (const event of events) {
+      ids.add(event.id);
+    }
+    return ids;
   }),
   optimisticThreadField,
 );
@@ -238,7 +239,10 @@ const applyPersistedChatThreadEventResult$ = command(
     result: ChatThreadEventQueryResult,
     signal: AbortSignal,
   ): void => {
-    if (!sameMetadataEvents(get(chatThreadEventState$), result)) {
+    if (
+      result.compactedEventIds?.length ||
+      !sameMetadataEvents(get(chatThreadEventState$), result)
+    ) {
       set(chatThreadEventState$, {
         ...result,
         latestSeqId:

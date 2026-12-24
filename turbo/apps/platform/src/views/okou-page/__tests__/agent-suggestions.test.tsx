@@ -32,6 +32,7 @@ import {
 } from "./chat-run-test-fixtures.ts";
 import {
   cachedChatListAtRefreshThreshold,
+  cachedChatListEvents,
   chatListEvent,
   chatListThread,
   installChatListStream,
@@ -845,7 +846,9 @@ test("agent-suggestions-027 feedback on two independent cards can finish in oppo
   await expect(activeCard(one)).resolves.toBeVisible();
   await expect(undone.promise).resolves.toBe(original);
 });
-async function sendCustomDirection(confirmation: "event" | "snapshot") {
+async function sendCustomDirection(
+  confirmation: "event" | "snapshot" | "deleted",
+) {
   const launch = proposal("Launch plan", 40),
     second = proposal("Revisit estimates", 10);
   feed([launch, second]);
@@ -875,27 +878,25 @@ async function sendCustomDirection(confirmation: "event" | "snapshot") {
     caseId: 943,
     snapshot: [peer],
   });
-  let renamePeer = false;
+  const removed = confirmation === "deleted";
+  const renamed = chatListEvent(943, 104, "renamed", peer.id, {
+    title: "List updated",
+    createdAt: "2026-08-01T02:00:40Z",
+  });
   context.mocks.api(chatThreadsContract.snapshot, async ({ respond }) => {
     const chat = await created.promise;
-    // The peer rename arrives between reading the snapshot and its tail.
-    if (renamePeer) {
-      stream.setEvents([
-        chatListEvent(943, 103, "renamed", peer.id, {
-          title: "Updated peer",
-          createdAt: "2026-08-01T02:01:00Z",
-        }),
-      ]);
+    const chatThreads = [{ ...peer, title: renamed.title }];
+    if (!removed) {
+      chatThreads.push(
+        chatListThread(2, launch.content.title, { id: chat.chatThreadId }),
+      );
     }
     return respond(
       200,
       mockChatThreadSnapshotResponse(context, {
-        chatThreads: [
-          peer,
-          chatListThread(2, launch.content.title, { id: chat.chatThreadId }),
-        ],
-        latestEventId: chat.id,
-        latestSeqId: chat.seqId,
+        chatThreads,
+        latestEventId: renamed.id,
+        latestSeqId: renamed.seqId,
       }),
     );
   });
@@ -905,7 +906,10 @@ async function sendCustomDirection(confirmation: "event" | "snapshot") {
   await setupPage({
     context,
     path: "/for-you",
-    cachedChatThreadEvents: cachedChatListAtRefreshThreshold(943, peer),
+    cachedChatThreadEvents:
+      confirmation === "event"
+        ? cachedChatListEvents(943, [peer])
+        : cachedChatListAtRefreshThreshold(943, peer),
   });
   click(
     await findFastControl(
@@ -933,13 +937,26 @@ async function sendCustomDirection(confirmation: "event" | "snapshot") {
   );
   const doc = await wrote.promise;
   try {
-    stream.setEvents([await created.promise]);
+    const chat = await created.promise;
+    const events = [chat];
+    if (removed) {
+      events.push(
+        chatListEvent(943, 103, "deleted", chat.chatThreadId, {
+          createdAt: "2026-08-01T02:00:20Z",
+        }),
+      );
+    }
+    stream.setEvents([...events, renamed]);
     context.mocks.ably.trigger("threadListChanged");
-    await waitFor(() => {
-      expect(sidebarThreadTitles()).toContain(launch.content.title);
-    });
-    if (confirmation === "snapshot") {
-      renamePeer = true;
+    // A local title alone does not prove the list sync has finished.
+    await screen.findByText("List updated");
+    if (confirmation !== "event") {
+      stream.setEvents([
+        chatListEvent(943, 105, "renamed", peer.id, {
+          title: "Updated peer",
+          createdAt: "2026-08-01T02:01:00Z",
+        }),
+      ]);
       context.mocks.ably.trigger("threadListChanged");
       await screen.findByText("Updated peer");
     }
@@ -950,13 +967,18 @@ async function sendCustomDirection(confirmation: "event" | "snapshot") {
   expect(JSON.stringify(doc?.parts)).toContain("Launch plan");
   await expect(activeCard(second)).resolves.toBeVisible();
   expect(location.pathname).toBe("/for-you");
-  openThreadMenu(launch.content.title);
 }
+
+test("A delayed custom send does not restore a chat deleted before the next list sync", async () => {
+  await sendCustomDirection("deleted");
+  expect(sidebarThreadTitles()).toStrictEqual(["Updated peer"]);
+});
 
 test.each(["event", "snapshot"] as const)(
   "agent-suggestions-037 a chat confirmed by a list %s before a custom send finishes stays deletable on For you",
   async (confirmation) => {
     await sendCustomDirection(confirmation);
+    openThreadMenu("Launch plan");
     await waitFor(() => {
       expect(menuItemByText("Delete")).not.toHaveAttribute(
         "aria-disabled",

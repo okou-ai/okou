@@ -47,6 +47,7 @@ import type {
   ChatDatabaseQuery,
   ChatDatabaseQueryResult,
   ChatEventDataKey,
+  MetadataEventReceipts,
 } from "./types.ts";
 
 type ChatDatabaseContractClient<TContract extends ClientRouter> =
@@ -878,7 +879,7 @@ export class ChatDatabaseRuntime {
     consistency: "cache-only" | "catch-up",
     source: MetadataEventSource<TSnapshot, TEvent>,
     signal: AbortSignal,
-  ): Promise<MetadataEventResult<TSnapshot, TEvent>> {
+  ): Promise<MetadataEventResult<TSnapshot, TEvent> & MetadataEventReceipts> {
     const cached = await this.readMetadataEventCache(dataKey, source, signal);
     if (consistency === "cache-only") {
       return cached.result;
@@ -901,11 +902,11 @@ export class ChatDatabaseRuntime {
         newEvents: [],
       };
     }
-    state = await loadMetadataEventTail(source, state, signal);
+    const synced = await loadMetadataEventTail(source, state, signal);
     state = await this.maybeRebaseMetadataEventSnapshot(
       dataKey,
       source,
-      state,
+      synced,
       signal,
     );
     if (!state.replacement && state.newEvents.length === 0) {
@@ -932,6 +933,7 @@ export class ChatDatabaseRuntime {
       ),
       signal,
     );
+    let result = state.result;
     if (!written.ok) {
       if (!isIndexedDbUnavailable(written.error)) {
         throw written.error;
@@ -942,12 +944,26 @@ export class ChatDatabaseRuntime {
         "indexeddb.metadata-event.write.error",
         written.error,
       );
-      return state.result;
+    } else if (
+      (metadataEventCursor(written.value) ?? 0) >
+      (metadataEventCursor(result) ?? 0)
+    ) {
+      result = written.value;
     }
-    return (metadataEventCursor(written.value) ?? 0) >
-      (metadataEventCursor(state.result) ?? 0)
-      ? written.value
-      : state.result;
+    // A newer snapshot can include a deletion as well as the creation.
+    // Keep receipts for reconciliation without replaying the compacted edits.
+    const through = result.snapshot?.latestSeqId ?? 0;
+    if (through > (synced.result.snapshot?.latestSeqId ?? 0)) {
+      const compactedEventIds = synced.result.events
+        .filter((event) => {
+          return event.seqId <= through;
+        })
+        .map((event) => {
+          return event.id;
+        });
+      return { ...result, compactedEventIds };
+    }
+    return result;
   }
 
   private async maybeRebaseMetadataEventSnapshot<
@@ -975,13 +991,6 @@ export class ChatDatabaseRuntime {
       }
       // Compaction is optional: the synchronized tail is still authoritative.
       logDataKeyError(dataKey, this.identity, "snapshot-rebase.skip", error);
-      return state;
-    }
-    // The page needs the IDs of newly received events to settle local edits.
-    // A later sync can compact them once they are part of the cached tail.
-    const firstNew = state.newEvents[0];
-    const through = rebasedSnapshot.value.latestSeqId;
-    if (firstNew && through !== null && through >= firstNew.seqId) {
       return state;
     }
     return await loadMetadataEventTail(

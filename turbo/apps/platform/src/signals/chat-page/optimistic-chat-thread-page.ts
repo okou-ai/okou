@@ -246,50 +246,6 @@ const routeMainChatThread$ = command(
   },
 );
 
-const mintNewThreadSubmission$ = command(
-  (
-    { set },
-    request: Pick<
-      SendNewThreadMessageRequest,
-      "projectId" | "title" | "workspace"
-    >,
-    identity: Omit<PendingThreadIdentity, "intent">,
-    submission: {
-      readonly waitForCreation: boolean;
-      readonly modelSelection: ModelProviderSelection;
-      readonly userMessage: UserMessageDocument;
-    },
-    signal: AbortSignal,
-  ): void => {
-    signal.throwIfAborted();
-    const { modelSelection, userMessage } = submission;
-    set(appendOptimisticChatEvent$, {
-      awaitingCreation: submission.waitForCreation,
-      ...createOptimisticChatEventEntry(
-        createNewThreadOptimisticEventEntry({
-          threadId: identity.threadId,
-          clientEventId: identity.clientEventId,
-          userMessage,
-        }),
-      ),
-    });
-    L.debug("optimistic thread minted", {
-      threadId: identity.threadId,
-    });
-    set(registerOptimisticChatThreadEvent$, {
-      id: identity.chatThreadEventId,
-      kind: "created",
-      chatThreadId: identity.threadId,
-      projectId: request.projectId,
-      title: request.title ?? null,
-      selectedModel: modelSelection.selectedModel,
-      modelSettings: modelSelection.modelSettings ?? {},
-      serviceTier: apiServiceTierFromSelection(modelSelection),
-      workspace: request.workspace ?? null,
-    });
-  },
-);
-
 // A prepared quote carries its own persisted nonce. Routing defaults can change
 // across reloads; the same saved user message must still reconcile one input.
 async function customDirectionIdentity(intent: string) {
@@ -417,6 +373,26 @@ function newThreadBody(
   };
 }
 
+const registerNewThread$ = command(
+  (
+    { set },
+    creation: ReturnType<typeof newThreadBody>,
+    modelSettings: ModelProviderSelection["modelSettings"],
+  ) => {
+    set(registerOptimisticChatThreadEvent$, {
+      id: creation.eventId,
+      kind: "created",
+      chatThreadId: creation.clientThreadId,
+      projectId: creation.projectId,
+      title: creation.title ?? null,
+      selectedModel: creation.model,
+      modelSettings: modelSettings ?? {},
+      serviceTier: creation.serviceTier,
+      workspace: creation.workspace ?? null,
+    });
+  },
+);
+
 function requiresThreadBeforeSend(
   request: SendNewThreadMessageRequest,
   customDirection: boolean,
@@ -514,24 +490,28 @@ const sendNewThreadMessage$ = command(
       userMessage: annotatedUserMessage,
       forward: request.forward,
     });
+    signal.throwIfAborted();
+    // Register the thread once at creation. A list sync may already confirm
+    // and remove it while a custom follow-up waits for message acceptance.
+    set(registerNewThread$, creation, resolvedModelSelection.modelSettings);
     // Custom follow-ups keep the complete composer and card until the input is
     // durably accepted. A failed or unknown delivery can replay the same IDs.
     if (customDirection) {
       await sendChatEvent(createClient, sendBody, signal, direction);
       signal.throwIfAborted();
     }
-    set(
-      mintNewThreadSubmission$,
-      request,
-      { threadId, clientEventId, chatThreadEventId },
-      {
-        waitForCreation:
-          !createFirst && !!features[FeatureSwitchKey.RealtimeDrafts],
-        modelSelection: resolvedModelSelection,
-        userMessage: annotatedUserMessage,
-      },
-      signal,
-    );
+    set(appendOptimisticChatEvent$, {
+      awaitingCreation:
+        !createFirst && !!features[FeatureSwitchKey.RealtimeDrafts],
+      ...createOptimisticChatEventEntry(
+        createNewThreadOptimisticEventEntry({
+          threadId,
+          clientEventId,
+          userMessage: annotatedUserMessage,
+        }),
+      ),
+    });
+    L.debug("optimistic thread minted", { threadId });
     request.onOptimisticSend?.(threadId);
     const cleared = set(
       clearSubmittedNewThreadDraft$,
