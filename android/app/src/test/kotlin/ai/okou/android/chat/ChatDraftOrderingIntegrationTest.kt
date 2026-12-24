@@ -59,6 +59,7 @@ private class DraftOrderingComposerService(initialText: String = "Send this") :
             mapOf(target to plainDraftDocument(initialText)),
         )
     val savedTexts = CopyOnWriteArrayList<String>()
+    @Volatile var lastSortEventId: String? = null
 
     override suspend fun composerDraft(target: ServerDraftTarget): ComposerDraft =
         drafts[target] ?: plainDraftDocument("")
@@ -68,8 +69,10 @@ private class DraftOrderingComposerService(initialText: String = "Send this") :
         savedTexts += text
     }
 
-    override suspend fun sendInput(request: SendRequestVariant1): AcceptedInput =
-        AcceptedInput(checkNotNull(request.threadId))
+    override suspend fun sendInput(request: SendRequestVariant1): AcceptedInput {
+        lastSortEventId = request.chatThreadSortEventId
+        return AcceptedInput(checkNotNull(request.threadId))
+    }
 
     override suspend fun observeInput(threadId: String, eventId: String): InputObservation =
         InputObservation(threadId, eventId, TextDisposition.Queued)
@@ -104,6 +107,11 @@ private fun draftTailEvents(range: LongRange, hasDraft: Boolean): ChatEvents {
     }
     return TestJson.decodeFromString("""{"events":[${events.joinToString(",")}],"hasMore":false}""")
 }
+
+private fun draftTailEvent(id: String, seq: Long, hasDraft: Boolean): ChatEvents =
+    TestJson.decodeFromString(
+        """{"events":[${chatEventWire(id = id, seq = seq, kind = "sort_touched", extra = ",\"hasDraft\":$hasDraft")}],"hasMore":false}""",
+    )
 
 private fun initialDraftChatEvents(): ChatEvents =
     TestJson.decodeFromString(
@@ -161,6 +169,7 @@ internal class HomeScreenWidgetDraftOrderingIntegrationTest : AppFilesFixture() 
                         readDetail = { error("Unexpected thread detail") },
                         monotonicMillis = { testScheduler.currentTime },
                         wallMillis = { 1_000L },
+                        onFailure = { throw it },
                     )
                 }
                 val composer =
@@ -169,7 +178,7 @@ internal class HomeScreenWidgetDraftOrderingIntegrationTest : AppFilesFixture() 
                             store = journalStore,
                             identity = identity,
                             authorized = { true },
-                            onFailure = {},
+                            onFailure = { throw it },
                             accepted = {},
                             sendActions = chats.composerSendActions(),
                         )
@@ -186,7 +195,12 @@ internal class HomeScreenWidgetDraftOrderingIntegrationTest : AppFilesFixture() 
                 listService.eventsRead = { since ->
                     when (since) {
                         17L -> staleSync.await()
-                        119L -> EmptyChatEvents
+                        118L ->
+                            draftTailEvent(
+                                id = checkNotNull(composerService.lastSortEventId),
+                                seq = 119,
+                                hasDraft = true,
+                            )
                         else -> EmptyChatEvents
                     }
                 }
@@ -205,12 +219,15 @@ internal class HomeScreenWidgetDraftOrderingIntegrationTest : AppFilesFixture() 
                 // Background rebase started after send reveals another device's newer draft.
                 val row = chats.singleThread
                 composerService.drafts[composerService.target] = plainDraftDocument("From Web")
-                listService.chatArchiveRead = { ChatArchive(listOf(row.copy(hasDraft = true))) }
+                listService.chatArchiveRead = {
+                    ChatArchive(listOf(row.copy(title = "Rebased 1", hasDraft = true)))
+                }
                 complete(
                     rebaseAfterSend,
-                    chatSnapshot(eventId = seqId(119), seqId = 119),
+                    chatSnapshot(eventId = seqId(118), seqId = 118),
                     settle = true,
                 )
+                assertEquals("Rebased 1", chats.singleThread.title)
                 assertEquals(true, widgetStore.latest?.chats?.single()?.hasDraft)
 
                 // A clear confirmed while a second rebase is in flight beats that stale rebase.
@@ -287,7 +304,7 @@ internal class ChatListScreenDraftOrderingIntegrationTest : ContentComposeFixtur
             ComposerJournalStore(
                 ApplicationProvider.getApplicationContext(),
                 temporary.newFolder(),
-                Dispatchers.IO,
+                Dispatchers.Unconfined,
             )
         val listService =
             FakeChatListService().apply {
@@ -297,28 +314,33 @@ internal class ChatListScreenDraftOrderingIntegrationTest : ContentComposeFixtur
         val composerService = DraftOrderingComposerService("Send this")
         val target = ComposerTarget(threadId = CHAT_PERSONAL)
         val cache = InMemoryChatListCache()
-        val chats = store.testModel {
-            listOnlyModel(
-                service = listService,
-                cache = cache,
-                projectCache = cache,
-                identity = identity,
-                dispatcher = Dispatchers.Default,
-                readDetail = { error("Unexpected thread detail") },
-                wallMillis = { 1_000L },
-            )
-        }
-        val composer =
-            ChatComposerModel(
-                    service = composerService,
-                    store = journalStore,
-                    identity = identity,
-                    authorized = { true },
-                    onFailure = {},
-                    accepted = {},
-                    sendActions = chats.composerSendActions(),
-                )
-                .also { store.put("composer", it) }
+        val (chats, composer) =
+            compose.runOnUiThread {
+                val list = store.testModel {
+                    listOnlyModel(
+                        service = listService,
+                        cache = cache,
+                        projectCache = cache,
+                        identity = identity,
+                        dispatcher = Dispatchers.Unconfined,
+                        readDetail = { error("Unexpected thread detail") },
+                        wallMillis = { 1_000L },
+                        onFailure = { throw it },
+                    )
+                }
+                val editor = store.testModel {
+                    ChatComposerModel(
+                        service = composerService,
+                        store = journalStore,
+                        identity = identity,
+                        authorized = { true },
+                        onFailure = { throw it },
+                        accepted = {},
+                        sendActions = list.composerSendActions(),
+                    )
+                }
+                list to editor
+            }
         val draftIcon = hasTestTag("chat_draft_icon")
         try {
             compose.setContent {
@@ -386,6 +408,12 @@ internal class ChatListScreenDraftOrderingIntegrationTest : ContentComposeFixtur
                         syncStarted.complete(Unit)
                         staleSync.await()
                     }
+                    118L ->
+                        draftTailEvent(
+                            id = checkNotNull(composerService.lastSortEventId),
+                            seq = 119,
+                            hasDraft = true,
+                        )
                     else -> EmptyChatEvents
                 }
             }
@@ -403,7 +431,9 @@ internal class ChatListScreenDraftOrderingIntegrationTest : ContentComposeFixtur
             }
             compose.onNode(draftIcon, useUnmergedTree = true).assertDoesNotExist()
 
-            staleSync.complete(draftTailEvents(18L..118L, hasDraft = true))
+            compose.runOnUiThread {
+                staleSync.complete(draftTailEvents(18L..118L, hasDraft = true))
+            }
             waitMainIdle("stale sync published and rebase started") { rebaseStarted.isCompleted }
             compose.onNode(draftIcon, useUnmergedTree = true).assertDoesNotExist()
 
@@ -415,7 +445,9 @@ internal class ChatListScreenDraftOrderingIntegrationTest : ContentComposeFixtur
             listService.chatArchiveRead = {
                 ChatArchive(listOf(rowAfterSync.copy(title = "Rebased 1", hasDraft = true)))
             }
-            rebaseAfterSend.complete(chatSnapshot(eventId = seqId(119), seqId = 119))
+            compose.runOnUiThread {
+                rebaseAfterSend.complete(chatSnapshot(eventId = seqId(118), seqId = 118))
+            }
             waitMainIdle("rebase revealed newer draft") {
                 chats.singleThread.title == "Rebased 1" &&
                     chats.state.draftListReadOrder >= clearOrderAfterSend
@@ -456,7 +488,9 @@ internal class ChatListScreenDraftOrderingIntegrationTest : ContentComposeFixtur
             listService.chatArchiveRead = {
                 ChatArchive(listOf(rowBeforeClearRebase.copy(title = "Rebased 2", hasDraft = true)))
             }
-            rebaseDuringClear.complete(chatSnapshot(eventId = seqId(221), seqId = 221))
+            compose.runOnUiThread {
+                rebaseDuringClear.complete(chatSnapshot(eventId = seqId(221), seqId = 221))
+            }
             waitMainIdle("second rebase published") { chats.singleThread.title == "Rebased 2" }
             compose.onNode(draftIcon, useUnmergedTree = true).assertDoesNotExist()
 

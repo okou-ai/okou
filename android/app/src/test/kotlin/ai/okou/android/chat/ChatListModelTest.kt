@@ -424,10 +424,14 @@ internal class ChatListUnreadModelTest : ChatListTestFixture() {
         ) { model ->
             val boundary = HistoryReadBoundary(HISTORY_LAST_EVENT, 37, CHAT_DATE)
             assertTrue(model.state.canConfirmCachedRead(CHAT_PERSONAL, boundary))
-            model.readMutations.projectAutomaticRead(CHAT_PERSONAL, boundary)
+            val releaseRead = model.readMutations.projectAutomaticRead(CHAT_PERSONAL, boundary)
             assertFalse(model.isUnread())
             autoJob = async {
-                model.readMutations.acknowledgeDisplayedRead(CHAT_PERSONAL, boundary)
+                try {
+                    model.readMutations.acknowledgeDisplayedRead(CHAT_PERSONAL, boundary)
+                } finally {
+                    releaseRead()
+                }
             }
             runCurrent()
             assertFalse(model.isUnread())
@@ -3569,7 +3573,12 @@ internal class ChatListRefreshModelTest : ChatListTestFixture() {
                 listRead = {
                     page(
                         chatEventWire(seq = 17, thread = CHAT_PERSONAL),
-                        chatEventWire(id = AltEventId, seq = 18, thread = CHAT_IN_PROJECT),
+                        chatEventWire(
+                            id = AltEventId,
+                            seq = 18,
+                            thread = CHAT_IN_PROJECT,
+                            extra = ",\"hasDraft\":false",
+                        ),
                     )
                 }
             },
