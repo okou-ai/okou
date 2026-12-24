@@ -5376,10 +5376,11 @@ export const gmailBounceAccess$ = command(
       pendingBounceMessageId: sentMessageId,
     });
     signal.throwIfAborted();
+    // A partial bounce keeps bounceCheckAt set. The scheduler clears it
+    // when all recipients have bounced or the last check has been claimed.
     if (
       !row?.connectorId ||
       !row.sentAt ||
-      row.bounces?.length ||
       !nextMailBounceCheckAt(row.sentAt, nowDate())
     ) {
       return null;

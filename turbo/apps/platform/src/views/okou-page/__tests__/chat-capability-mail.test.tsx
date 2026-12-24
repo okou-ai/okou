@@ -846,6 +846,7 @@ test("Gmail attachment handoff stays inactive outside remediation", async () => 
 
 async function sendForBounceCheck(
   scenario: "add" | "reconnect" | "wrong" | "ready",
+  bcc: string[] = [],
 ) {
   const id = crypto.randomUUID();
   const sentMessageId = "sent-review";
@@ -854,7 +855,7 @@ async function sendForBounceCheck(
     scenario === "reconnect"
       ? { intent: "reconnect" as const, connectionId }
       : { intent: "add" as const };
-  const draft = gmailDraft({ subject: "After sending" });
+  const draft = gmailDraft({ subject: "After sending", bcc });
   const drafts = new Map([[id, draft]]);
   mockMailDrafts(drafts);
   const sends: unknown[] = [];
@@ -900,7 +901,8 @@ async function sendForBounceCheck(
   context.mocks.api(mailContract.sendReviewedDraft, ({ body, respond }) => {
     sends.push(body);
     const sent = gmailDraft({
-      subject: "After sending",
+      subject: draft.subject,
+      bcc,
       status: "sent",
       sentGmailMessageId: sentMessageId,
       sentAt: new Date(now()).toISOString(),
@@ -966,6 +968,24 @@ async function sendForBounceCheck(
     opened,
     popup,
     auth,
+    bounce(recipient: string) {
+      const sent = drafts.get(id)!;
+      drafts.set(id, {
+        ...sent,
+        bounces: [
+          ...(sent.bounces ?? []),
+          {
+            recipient,
+            reason: "address_not_found",
+            bouncedAt: new Date(now()).toISOString(),
+          },
+        ],
+      });
+      context.mocks.ably.triggerOnChannel(
+        "user-org:test-user-123:org_default",
+        `mailDraftChanged:${id}`,
+      );
+    },
     disconnect() {
       ready = false;
       context.mocks.ably.trigger("connector:changed", {
@@ -983,12 +1003,22 @@ async function sendForBounceCheck(
 
 const enableBounceChecks = "Enable bounce checks";
 
-test("leaving a sent card cancels its pending bounce lookup", async () => {
+test("leaving a sent card cancels its pending bounce lookup even when read approval hides recipients", async () => {
   const id = crypto.randomUUID();
   const draft = gmailDraft({
     status: "sent",
     sentGmailMessageId: "sent-1",
     sentAt: new Date(now()).toISOString(),
+    detailAvailable: false,
+    gmailReview: "approval",
+    to: [],
+    bounces: [
+      {
+        recipient: "reviewer@example.com",
+        reason: "address_not_found",
+        bouncedAt: new Date(now()).toISOString(),
+      },
+    ],
   });
   mockMailDrafts(new Map([[id, draft]]));
   const started = context.mocks.deferred<AbortSignal>();
@@ -1024,26 +1054,25 @@ test("leaving a sent card cancels its pending bounce lookup", async () => {
   }
 });
 
-test.each(["off", "historical", "bounced"] as const)(
+test.each(["off", "historical", "all bounced", "no sent ID"] as const)(
   "no bounce permission lookup on an ineligible sent card (%s)",
   async (scenario) => {
     const id = crypto.randomUUID();
+    const sentAt = new Date(
+      now() - (scenario === "historical" ? 24 * 3_600_000 : 0),
+    ).toISOString();
     const draft = gmailDraft({
       status: "sent",
-      sentGmailMessageId: "sent-1",
-      sentAt: new Date(
-        now() - (scenario === "historical" ? 25 * 3_600_000 : 0),
-      ).toISOString(),
-      bounces:
-        scenario === "bounced"
-          ? [
-              {
-                recipient: "reviewer@example.com",
-                reason: "address_not_found",
-                bouncedAt: TIMESTAMP,
-              },
-            ]
-          : [],
+      sentGmailMessageId: scenario === "no sent ID" ? undefined : "sent-1",
+      sentAt,
+      cc: scenario === "all bounced" ? [] : ["remaining@example.com"],
+      bounces: [
+        {
+          recipient: "REVIEWER@example.com",
+          reason: "address_not_found",
+          bouncedAt: sentAt,
+        },
+      ],
     });
     mockMailDrafts(new Map([[id, draft]]));
     const requests: unknown[] = [];
@@ -1072,6 +1101,46 @@ test("a connected Gmail mailbox needs no bounce prompt after sending", async () 
   const { panel, sends } = await sendForBounceCheck("ready");
   await closeMail(panel);
   expect(mailCard("Open sent email: After sending")).toBeDefined();
+  expect(screen.queryByText(enableBounceChecks)).toBeNull();
+  expect(sends).toHaveLength(1);
+});
+
+test("a partial bounce keeps one recovery action for the remaining recipient on the card and in details", async () => {
+  const { panel, sends, opened, popup, auth, bounce, disconnect } =
+    await sendForBounceCheck("ready", ["other@example.com"]);
+  await closeMail(panel);
+  const card = await screen.findByTestId("mail-draft-card-shell");
+  bounce("reviewer@example.com");
+  await within(card).findByText("Bounced");
+  expect(screen.queryByText(enableBounceChecks)).toBeNull();
+
+  disconnect();
+  await within(card).findByText(enableBounceChecks);
+  expect(screen.getAllByText(enableBounceChecks)).toHaveLength(1);
+  const details = await openMail("Open sent email: After sending");
+  const enable = await within(details).findByText(enableBounceChecks);
+  expect(screen.getAllByText(enableBounceChecks)).toHaveLength(1);
+  expect(
+    within(details).getByText("reviewer@example.com · Address not found"),
+  ).toBeInTheDocument();
+  expect(opened.calls).toHaveLength(0);
+  click(enable);
+  await waitFor(() => {
+    expect(popup.location.href).toBe(auth);
+  });
+  expect(enable).toHaveAttribute("aria-disabled", "true");
+  click(enable);
+  popup.close();
+  await waitFor(() => {
+    expect(enable).not.toHaveAttribute("aria-busy", "true");
+  });
+  expect(opened.calls).toHaveLength(1);
+
+  bounce("OTHER@example.com");
+  await within(details).findByText("OTHER@example.com · Address not found");
+  expect(screen.queryByText(enableBounceChecks)).toBeNull();
+  await closeMail(details);
+  expect(within(card).getByText("Bounced")).toBeInTheDocument();
   expect(screen.queryByText(enableBounceChecks)).toBeNull();
   expect(sends).toHaveLength(1);
 });
