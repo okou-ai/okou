@@ -15,4 +15,5 @@ data class ChatArtifactActions(
     val openInlineVideo: ((String, String) -> Unit)? = null,
     val canOpenInlineMedia: Boolean = true,
     val mediaGalleryEnabled: Boolean = false,
+    val openGalleryItem: ((source: String, focusKey: String, autoPlay: Boolean) -> Unit)? = null,
 )

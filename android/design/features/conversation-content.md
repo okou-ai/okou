@@ -146,7 +146,8 @@ Personal Instructions, and workflow editors.
   `150ms` each with decelerating entry and accelerating exit. Release input and
   accessibility focus when exit starts. Reverse interrupted fades from the
   current opacity. Skip fades and animated paging under reduced motion.
-  Tap the main preview to open that item in the viewer. Preserve the original
+  Tap the main preview to open that item in the viewer. Keep the viewer's
+  page position accessible without displaying a counter. Preserve the original
   link (including its fragment), page order and return focus. When a link
   repeats, open it at the first position with the tapped label.
 - **Access & loading:** Describe media using alt text, else authorized
@@ -285,8 +286,9 @@ contrast).
   headers with iOS side by side in light and dark.
 - Verify mixed media stay grouped and nearby text stays in place as previews
   arrive out of order, items stream in and pages change. Check both strip
-  fades, rapid toggles, reduced motion, the counter, selection, viewer order,
-  return focus and individual tiles with galleries disabled.
+  fades, rapid toggles, reduced motion, selection, viewer order and return
+  focus. Verify that page positions are accessible without visible counters
+  in the gallery and its viewer. Check individual tiles with galleries disabled.
 - Verify 12-line code truncation, Full Code expand/collapse and Back focus,
   Mermaid rendering/PNG export/error fallback, and `html-preview` lazy loading
   with immediate code fallback when disabled. Verify Copy reply preserves

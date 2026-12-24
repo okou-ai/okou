@@ -214,6 +214,7 @@ class CaptureScenario {
                 image(second).click()
                 nav.await(app.pkgDesc(MediaR.string.artifact_image_actions))
                 stable()
+                check(!device.hasObject(app.pkgText("2 / 2")))
                 ScreenCapture.takeScreenshot("viewer.png")
                 check(device.pressBack())
                 image(second)

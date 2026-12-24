@@ -7,6 +7,7 @@ import ai.okou.android.artifacts.ArtifactPreviewEntry
 import ai.okou.android.artifacts.ArtifactPreviewVisit
 import ai.okou.android.artifacts.MessageArtifact
 import ai.okou.android.artifacts.PreviewTarget
+import ai.okou.android.artifacts.ViewerCountMode
 import ai.okou.android.artifacts.inlineImageSource
 import ai.okou.android.artifacts.messageArtifactIdentity
 import ai.okou.android.artifacts.messageArtifactLink
@@ -147,6 +148,7 @@ internal class ReplyMediaOpen(
     val source: String,
     val focusKey: String,
     val autoPlay: Boolean,
+    val countMode: ViewerCountMode = ViewerCountMode.Visible,
 ) {
     // A gallery renders a linked card through its inline media ID. The viewer keeps
     // the original link, including any fragment, for that same control.
@@ -237,6 +239,7 @@ internal fun replyArtifactActions(
                         start,
                         autoPlayInitial = opening.autoPlay,
                         scopeTitleRes = R.string.artifact_scope_reply_content,
+                        countMode = opening.countMode,
                     ),
                     key,
                 )
@@ -250,6 +253,17 @@ internal fun replyArtifactActions(
         },
         openInlineVideo = { source, key ->
             request = ReplyMediaOpen(messageId, markdown, source, key, autoPlay = true)
+        },
+        openGalleryItem = { source, key, autoPlay ->
+            request =
+                ReplyMediaOpen(
+                    messageId,
+                    markdown,
+                    source,
+                    key,
+                    autoPlay,
+                    ViewerCountMode.AccessibilityOnly,
+                )
         },
     )
 }

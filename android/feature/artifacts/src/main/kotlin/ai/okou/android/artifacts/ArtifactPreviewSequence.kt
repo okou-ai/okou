@@ -333,9 +333,9 @@ internal fun ArtifactPreviewPages(
                 settlement = settlement,
                 activeKey = activeKey,
                 itemKey = pageKey,
-                expandedState =
-                    expanded, // A visit that can still load more does not know how many there are.
-                showCount = visit.nextCursor == null,
+                expandedState = expanded,
+                countMode =
+                    if (visit.nextCursor == null) visit.countMode else ViewerCountMode.Unknown,
                 toolbar = { expanded, toggle ->
                     ArtifactLinkControls(
                         selected,
