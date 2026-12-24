@@ -41,6 +41,33 @@ import org.robolectric.annotation.Config
     application = TestOkouApplication::class,
 )
 internal class ConversationMediaGalleryTest : ActivityComposeFixture() {
+    @Test
+    fun markedIllustrationsKeepDescriptionsAndGridTilesOpenIndependently() {
+        ChatListApiFixture().use { api ->
+            api.interceptCommand { MockResponse().setResponseCode(404) }
+            val source =
+                """
+                ![Train](</artifacts/aaaaaaaaaa.png> "image_list 640x640") An express service.
+
+                ![Lake](</artifacts/bbbbbbbbbb.png> "image_grid")
+
+                ![Letter](</artifacts/cccccccccc.png> "image_grid 900x1200")
+
+                ![Report](/artifacts/dddddddddd.png "image_list") See [details](https://example.org).
+                """
+                    .trimIndent()
+            withGallery(api, { source }) {
+                text("Train").assertIsDisplayed()
+                text("An express service.").assertIsDisplayed()
+                desc("Train").assertHeightIsEqualTo(108.dp)
+                desc("Lake").assertIsDisplayed()
+                desc("Letter").assertIsDisplayed()
+                text("Report See details.").assertIsDisplayed()
+                desc("Media thumbnails", substring = true).assertDoesNotExist()
+            }
+        }
+    }
+
     @Test fun landscapeLoadsFirst() = verifyDelayedPreviews(landscapeFirst = true)
 
     @Test fun squareLoadsFirst() = verifyDelayedPreviews(landscapeFirst = false)
@@ -51,7 +78,9 @@ internal class ConversationMediaGalleryTest : ActivityComposeFixture() {
             api.interceptCommand { MockResponse().setResponseCode(404) }
             val source =
                 """
-                ![Train](</artifacts/aaaaaaaaaa.png> "1600x900") · ![Lake](</artifacts/bbbbbbbbbb.png> "800x450")
+                ![Train](</artifacts/aaaaaaaaaa.png> "1600x900")
+
+                ![Lake](</artifacts/bbbbbbbbbb.png> "800x450")
 
                 ![Letter](</artifacts/cccccccccc.png> "900x1200")
                 """
@@ -117,16 +146,34 @@ internal class ConversationMediaGalleryTest : ActivityComposeFixture() {
     fun proseAfterAGalleryContinuationKeepsOneParagraphGap() {
         ChatListApiFixture().use { api ->
             api.interceptCommand { MockResponse().setResponseCode(404) }
-            var media by mutableStateOf("[First](https://a.okou.io/aaaaaaaaaa.png)\n\n")
+            var media by mutableStateOf("![First](https://a.okou.io/aaaaaaaaaa.png)\n\n")
             withGallery(api, { "${media}Read on" }) {
                 fun anchor() = text("Read on", substring = true).getUnclippedBoundsInRoot().top
                 val top = anchor()
-                compose.runOnIdle { media += "[Second](https://a.okou.io/bbbbbbbbbb.png) " }
+                compose.runOnIdle { media += "![Second](https://a.okou.io/bbbbbbbbbb.png)\n\n" }
                 waitDesc("Media thumbnails, 1 of 2")
                 assertEquals(top + 64.dp, anchor())
-                compose.runOnIdle { media += "\n\n![Third](/artifacts/cccccccccc.png) " }
+                compose.runOnIdle { media += "![Third](/artifacts/cccccccccc.png)\n\n" }
                 waitDesc("Media thumbnails, 1 of 3")
                 assertEquals(top + 64.dp, anchor())
+            }
+        }
+    }
+
+    @Test
+    fun referencesKeepListTextAndPunctuationWithoutCreatingThumbnails() {
+        ChatListApiFixture().use { api ->
+            val links =
+                ('a'..'i')
+                    .mapIndexed { index, name ->
+                        "[${index + 1}](/artifacts/${name.toString().repeat(10)}.png)"
+                    }
+                    .joinToString(" · ")
+            val source = "- $links\n- ![Web](/artifacts/aaaaaaaaaa.png), verified."
+            withGallery(api, { source }) {
+                text("1 · 2 · 3 · 4 · 5 · 6 · 7 · 8 · 9").assertIsDisplayed()
+                text("Web, verified.").assertIsDisplayed()
+                desc("Media thumbnails", substring = true).assertDoesNotExist()
             }
         }
     }

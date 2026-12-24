@@ -3,6 +3,7 @@ import ChatData
 import ChatDataTestSupport
 import ChatDomain
 import Foundation
+import SwiftUI
 import Synchronization
 import UIKit
 import XCTest
@@ -45,7 +46,7 @@ final class MessageArtifactResourceTests: XCTestCase {
     MessageArtifactBody.forEachReplyPart(
       in: content,
       resolve: { ChatArtifactReference.parse($0, webURL: viewer.webURL, apiURL: viewer.apiURL) },
-      inlineMedia: true, markdown: { _ in },
+      galleryEnabled: true, markdown: { _ in },
       card: { card in
         if let gallery = card.gallery {
           rows.append(contentsOf: MessageArtifactBody.mediaRows(gallery))
@@ -54,13 +55,38 @@ final class MessageArtifactResourceTests: XCTestCase {
     return rows
   }
 
+  func testExplicitImageLayoutsKeepTitlesAndOnlyConsumePlainDescriptions() async throws {
+    let rows = try await galleryRows(
+      """
+      ![Train](</artifacts/image00001.png> "image_list 640x640") An express service.
+
+      ![Lake](</artifacts/image00002.png> "image_grid")
+
+      ![Letter](</artifacts/image00003.png> "image_grid")
+
+      ![Report](/artifacts/image00004.png "image_list") See [details](https://example.org).
+
+      ![Last](/artifacts/image00005.png "image_grid_bad")
+      """)
+    XCTAssertEqual(rows.map { $0.items.map(\.label) }, [["Train"], ["Lake", "Letter"], ["Last"]])
+    XCTAssertEqual(rows.first?.items.first?.caption, "An express service.")
+    XCTAssertEqual(rows.first?.items.first?.ratio, 1)
+    XCTAssertEqual(rows.flatMap { $0.items.map(\.grid) }, [false, true, true, false])
+  }
+
   func testGalleryUsesPreviewDimensionsBeforeLoadingAnyImage() async throws {
     let rows = try await galleryRows(
       """
-      ![Train](</artifacts/image00001.png> "1600x900") · ![Lake](</artifacts/image00002.png> "800x450")
+      ![Train](</artifacts/image00001.png> "1600x900")
 
-      ![Letter](</artifacts/image00003.png> "900x1200") · ![Phone](</artifacts/image00004.png> "1179x2556")
-      ![Story](</artifacts/image00005.png> "1080x1920") · ![Long](</artifacts/image00006.png> "1080x15040")
+      ![Lake](</artifacts/image00002.png> "800x450")
+
+      ![Letter](</artifacts/image00003.png> "900x1200")
+
+      ![Phone](</artifacts/image00004.png> "1179x2556")
+      ![Story](</artifacts/image00005.png> "1080x1920")
+
+      ![Long](</artifacts/image00006.png> "1080x15040")
       """)
     XCTAssertEqual(rows.map { $0.items.count }, [2, 1, 1, 1, 1])
     let expectedRatios: [CGFloat] = [16.0 / 9, 0.75, 1179.0 / 2556, 9.0 / 16, 9.0 / 20]
@@ -74,7 +100,10 @@ final class MessageArtifactResourceTests: XCTestCase {
 
       Compare these options.
 
-      [Wide](/artifacts/image00002.png) · [Square](/artifacts/image00003.png)
+      ![Wide](/artifacts/image00002.png)
+
+      ![Square](/artifacts/image00003.png)
+
       ![Sized](</artifacts/image00004.png> "1600x900")
       ![Last](/artifacts/image00005.png)
       """)
@@ -87,18 +116,20 @@ final class MessageArtifactResourceTests: XCTestCase {
     let rows = try await galleryRows(
       """
       `![Code](</artifacts/image00001.png> "100x100")`
+
       ![First](</artifacts/image00001.png> "480x700")
       ![Second](</artifacts/image00004.png> "480x770")
       ![Third](</artifacts/image00005.png> "480x771")
       ![Plain](/artifacts/image00002.png "300x0")
+
       [Link](/artifacts/image00003.png "100x100")
       """)
     XCTAssertEqual(
-      rows.map { $0.items.map(\.label) }, [["First", "Second"], ["Third"], ["Plain", "Link"]])
+      rows.map { $0.items.map(\.label) }, [["First", "Second"], ["Third"], ["Plain"]])
     XCTAssertEqual(rows.map(\.ratio), [480.0 / 700, 480.0 / 771, 16.0 / 9])
   }
 
-  func testInlineGalleryPreservesProseAndSeparatesMediaOnlyAtTextBoundaries() async throws {
+  func testMediaLinksKeepTheirPositionAndNeverAppendAnExtraGallery() async throws {
     let fixture = try await ArtifactReadFixture.make(owner: self)
     let viewer = fixture.viewer
     let cache = MessageMarkdownCache(baseURL: viewer.webURL)
@@ -115,7 +146,7 @@ final class MessageArtifactResourceTests: XCTestCase {
       MessageArtifactBody.forEachReplyPart(
         in: content,
         resolve: { ChatArtifactReference.parse($0, webURL: viewer.webURL, apiURL: viewer.apiURL) },
-        inlineMedia: enabled,
+        galleryEnabled: enabled,
         markdown: {
           result.append(String($0.characters).trimmingCharacters(in: .whitespacesAndNewlines))
         },
@@ -125,10 +156,47 @@ final class MessageArtifactResourceTests: XCTestCase {
         })
       return result
     }
-    XCTAssertEqual(parts(enabled: true), ["Before", "01,02,Film", "after", "Poster"])
+    let enabled = parts(enabled: true)
+    XCTAssertEqual(enabled.count, 2)
+    XCTAssertTrue(enabled.first?.contains("Before 01 · 02") == true)
+    XCTAssertTrue(enabled.first?.contains("Film after") == true)
+    XCTAssertEqual(enabled.last, "Poster")
     let legacy = parts(enabled: false)
     XCTAssertTrue(legacy.first?.contains("01") == true)
     XCTAssertTrue(legacy.contains("card"))
+  }
+
+  func testOnlyIndependentPreviewsJoinTheGallery() async throws {
+    let links = (1...9).map { "[\($0)](/artifacts/image0000\($0).png)" }.joined(separator: " · ")
+    let rows = try await galleryRows(
+      """
+      - \(links)
+      - ![Web](/artifacts/image00001.png), verified.
+
+      ![First](/artifacts/image00002.png)
+
+      Here is ![Example](/artifacts/image00003.png).
+
+      ![Last](/artifacts/image00004.png)
+      """)
+    XCTAssertEqual(rows.map { $0.items.map(\.label) }, [["First"], ["Last"]])
+  }
+
+  func testGalleryStripKeepsItsHeightInATallContainer() async throws {
+    let fixture = try await ArtifactReadFixture.make(owner: self)
+    let first = MessageArtifactBody.Media(resource: fixture.artifact(), label: "First")
+    let next = MessageArtifactBody.Media(
+      resource: fixture.artifact("image00002.png"), label: "Next")
+    let card = MessageArtifactBody.Card(
+      resource: first.resource, label: first.label, destination: nil, gallery: [first, next])
+    let host = UIHostingController(
+      rootView: card.view(
+        viewer: fixture.viewer, images: [first.resource, next.resource], group: nil,
+        loadsContent: false))
+    let size = host.sizeThatFits(in: CGSize(width: 320, height: 720))
+    let stripHeight = OkouControl.largeHeight + 2 * OkouSpace.xs
+    XCTAssertEqual(
+      size.height, 320 / OkouControl.coverAspect + OkouSpace.sm + stripHeight, accuracy: 1)
   }
 
   func testGalleryPreparesTheNextImageAndSharesItsTransferAcrossSelection() async throws {

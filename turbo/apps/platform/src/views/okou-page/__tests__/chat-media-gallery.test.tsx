@@ -7,6 +7,7 @@ import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import {
   findAction,
   getAction,
+  queryAction,
 } from "./connector-integrations-test-helpers.ts";
 import { completedMarkdownReply } from "./markdown-page-test-helpers.ts";
 
@@ -21,11 +22,76 @@ function reply(markdown: string, enabled = true) {
   });
 }
 
-test("adjacent image and video links switch in place without moving across prose", async () => {
+test("keeps the list marker, caption and supporting links together", async () => {
   await reply(
     [
-      `Before [01](${prefix}one.png) · **[02](${prefix}two.jpg)**`,
-      `[Film](${prefix}movie.mp4) after`,
+      `- [Web](${prefix}wide.png)，共享设备样例排序正确。`,
+      `- **[组合态](${prefix}one.png)** · [发送成功](${prefix}two.jpg) · [真机验收记录](${prefix}notes.pdf)`,
+      `- ![图示](${prefix}inline.png)，仍在条目内。`,
+    ].join("\n"),
+  );
+  const web = await findAction("link", "Web");
+  expect(web.closest("li")).toHaveTextContent("Web，共享设备样例排序正确。");
+  expect(getAction("link", "组合态").closest("li")).toHaveTextContent(
+    "组合态 · 发送成功 · 真机验收记录",
+  );
+  expect(getAction("link", "图示").closest("li")).toHaveTextContent(
+    "图示，仍在条目内。",
+  );
+  expect(screen.queryByRole("img", { name: "Web" })).toBeNull();
+});
+
+test("nine numbered references stay inline, even when the gallery is enabled", async () => {
+  context.mocks.http.get(prefix + ":name", () => {
+    return new HttpResponse(null, { headers: { "Content-Type": "image/png" } });
+  });
+  const links = Array.from({ length: 9 }, (_, index) => {
+    return `[${index + 1}](${prefix}${index + 1}.png)`;
+  });
+  await reply(`- ${links.join(" · ")}`);
+  const first = await findAction("link", "1");
+  expect(first.closest("li")).toHaveTextContent(
+    "1 · 2 · 3 · 4 · 5 · 6 · 7 · 8 · 9",
+  );
+  expect(getAction("link", "9")).toHaveAttribute("href", prefix + "9.png");
+  expect(queryAction("button", "1 / 9 · 1")).toBeNull();
+  click(getAction("link", "8"));
+  const viewer = await screen.findByTestId("artifact-sidebar");
+  click(await findAction("button", "Next image artifact", viewer));
+  await waitFor(() => {
+    expect(viewer.querySelector("img")).toHaveAttribute(
+      "src",
+      expect.stringContaining("9.png"),
+    );
+  });
+});
+
+test("prose, headings and linked images separate standalone preview runs", async () => {
+  await reply(
+    [
+      `![Before](${prefix}first.png)`,
+      `Read ![Example](${prefix}mixed.png) here.`,
+      `![After](${prefix}last.png)`,
+      "## Results",
+      `![Final](${prefix}result.png)`,
+    ].join("\n\n"),
+  );
+  await screen.findByRole("img", { name: "Before" });
+  expect(getAction("link", "Example").closest("p")).toHaveTextContent(
+    "Read Example here.",
+  );
+  await screen.findByRole("img", { name: "After" });
+  await screen.findByRole("img", { name: "Final" });
+});
+
+test("adjacent image and video previews switch in place without moving across prose", async () => {
+  await reply(
+    [
+      "Before",
+      `![01](${prefix}one.png)`,
+      `![02](${prefix}two.jpg)`,
+      `![Film](${prefix}movie.mp4)`,
+      "after",
       `![Another](${prefix}three.png)`,
     ].join("\n\n"),
   );
@@ -58,7 +124,7 @@ test("adjacent image and video links switch in place without moving across prose
 });
 
 test("returning to a failed video after loading another lets the reader retry playback", async () => {
-  await reply(`[Lake](${prefix}lake.mp4) · [Trail](${prefix}trail.mp4)`);
+  await reply(`![Lake](${prefix}lake.mp4)\n\n![Trail](${prefix}trail.mp4)`);
   const lake = await screen.findByLabelText("Lake");
   fireEvent.error(lake);
   expect(screen.getByText("Lake").closest("a")).toHaveAttribute(
@@ -88,8 +154,8 @@ test("gallery leaves archives, external links, code and linked images actionable
       `\`[Sample](${prefix}sample.png)\``,
     ].join("\n\n"),
   );
-  const long = await screen.findByRole("img", { name: "Long" });
-  expect(long).toBeVisible();
+  await findAction("link", "Long");
+  expect(screen.queryByRole("img", { name: "Long" })).toBeNull();
   expect(getAction("link", "Long")).toHaveAttribute(
     "href",
     prefix + "page.png",
@@ -116,7 +182,7 @@ test("turning the gallery off keeps inline links as links", async () => {
 });
 
 test("a horizontal swipe switches the gallery while vertical scrolling leaves the page selected", async () => {
-  await reply(`[01](${prefix}one.png) · [02](${prefix}two.jpg)`);
+  await reply(`![01](${prefix}one.png)\n\n![02](${prefix}two.jpg)`);
   const first = await screen.findByRole("img", { name: "01" });
   fireEvent.touchStart(first, { touches: [{ clientX: 180, clientY: 120 }] });
   fireEvent.touchEnd(first, {
@@ -145,7 +211,7 @@ test("a horizontal swipe switches the gallery while vertical scrolling leaves th
 
 test("a prepared neighbour stays sharp on a swipe and a return tap, even when other images finish late", async () => {
   await reply(
-    `[A](${prefix}a.png) · [B](${prefix}b.png) · [C](${prefix}c.png)`,
+    `![A](${prefix}a.png)\n\n![B](${prefix}b.png)\n\n![C](${prefix}c.png)`,
   );
   const first = await screen.findByRole("img", { name: "A" });
   const next = await screen.findByAltText("B");
@@ -171,7 +237,7 @@ test("a prepared neighbour stays sharp on a swipe and a return tap, even when ot
 });
 
 test("a failed neighbour can retry on selection without obscuring the active image", async () => {
-  await reply(`[A](${prefix}a.png) · [B](${prefix}b.png)`);
+  await reply(`![A](${prefix}a.png)\n\n![B](${prefix}b.png)`);
   const first = await screen.findByRole("img", { name: "A" });
   loaded(first, 1080, 720);
   fireEvent.error(await screen.findByAltText("B"));
@@ -183,7 +249,7 @@ test("a failed neighbour can retry on selection without obscuring the active ima
 });
 
 test("the gallery reuses a tall attachment preview while the selected image loads", async () => {
-  await reply(`[01](${prefix}one.png) · [02](${prefix}two.jpg)`);
+  await reply(`![01](${prefix}one.png)\n\n![02](${prefix}two.jpg)`);
   const second = await findAction("button", "2 / 2 · 02");
   loaded(getAction("button", "1 / 2 · 01").querySelector("img"), 128, 278);
   click(second);
@@ -210,7 +276,7 @@ test("the gallery reuses a tall attachment preview while the selected image load
 test("gallery thumbnails resize supported direct images and retain external URLs", async () => {
   const asset = "https://static.okou.io/illustrations/letter.png";
   const outside = "https://images.example.org/cover.jpg";
-  await reply(`![Letter](${asset}) · ![Cover](${outside})`);
+  await reply(`![Letter](${asset})\n\n![Cover](${outside})`);
   const frame = await screen.findByRole("img", { name: "Letter" });
   expect(frame).toHaveAttribute(
     "src",
@@ -230,7 +296,7 @@ test("gallery thumbnails resize supported direct images and retain external URLs
 });
 
 test("cancelled and short drags keep the selection and never mount an adjacent player", async () => {
-  await reply(`[Photo](${prefix}one.png) · [Film](${prefix}movie.mp4)`);
+  await reply(`![Photo](${prefix}one.png)\n\n![Film](${prefix}movie.mp4)`);
   const photo = await screen.findByRole("img", { name: "Photo" });
   const start = { touches: [{ clientX: 210, clientY: 100 }] };
   const drag = [{ clientX: 100, clientY: 102 }];
@@ -281,9 +347,9 @@ test("a wide cover and eight squares stay together in message and viewer order",
   await reply(
     labels
       .map((name) => {
-        return `[${name}](${prefix}${name}.png)`;
+        return `![${name}](${prefix}${name}.png)`;
       })
-      .join(" · "),
+      .join("\n\n"),
   );
   loaded(await screen.findByRole("img", { name: "Train" }), 1080, 432);
   for (const name of labels.slice(1)) {
@@ -320,7 +386,7 @@ test("a wide cover and eight squares stay together in message and viewer order",
 
 test("late thumbnails preserve the selection and swipe order across different shapes", async () => {
   await reply(
-    `[A](${prefix}a.png) · [B](${prefix}b.png) · [C](${prefix}c.png)`,
+    `![A](${prefix}a.png)\n\n![B](${prefix}b.png)\n\n![C](${prefix}c.png)`,
   );
   const selectSecond = await findAction("button", "2 / 3 · B");
   click(selectSecond);
@@ -340,7 +406,7 @@ test("late thumbnails preserve the selection and swipe order across different sh
 });
 
 test("a failed standalone image keeps its original destination", async () => {
-  await reply(`[Letter](${prefix}letter.png)`);
+  await reply(`![Letter](${prefix}letter.png)`);
   const image = await screen.findByRole("img", { name: "Letter" });
   loaded(image, 900, 1200);
   fireEvent.error(image);
@@ -353,7 +419,7 @@ test("explicit images open in message order", async () => {
     return new HttpResponse(null, { headers: { "Content-Type": "image/png" } });
   });
   await reply(
-    "![Train](https://static.okou.io/illustrations/train) · ![Book](https://static.okou.io/illustrations/book)",
+    "![Train](https://static.okou.io/illustrations/train)\n\n![Book](https://static.okou.io/illustrations/book)",
   );
   const train = await screen.findByRole("img", { name: "Train" });
   loaded(getAction("button", "1 / 2 · Train").querySelector("img"), 128, 51);
@@ -381,7 +447,7 @@ test("sized previews separate consecutive heights before load and keep viewer or
       `![Book](<${prefix}book.png> "900x1200")`,
       `![Letter](<${prefix}letter.png> "750x1000")`,
       `![Sky](<${prefix}sky.png> "1600x900")`,
-    ].join(" · "),
+    ].join("\n\n"),
   );
 
   await screen.findByRole("img", { name: "Train" });
@@ -413,7 +479,7 @@ test("includes exactly 10% across the entire row and keeps long previews togethe
       `![Phone](${prefix}phone.png "1080x2160")`,
       `![D](${prefix}d.png "1080x15040")`,
       `![E](${prefix}e.png "1080x2400")`,
-    ].join(" · "),
+    ].join("\n\n"),
   );
   await screen.findByRole("img", { name: "A" });
   click(getAction("button", "2 / 2 · B"));
@@ -432,11 +498,51 @@ test("includes exactly 10% across the entire row and keeps long previews togethe
 
 test("ordinary titles and invalid sizes never split a legacy gallery", async () => {
   await reply(
-    `![One](${prefix}a.png "10x0") · ![Two](${prefix}b.png "A 2x3 print") · ![Three](${prefix}c.png "4x5.5")`,
+    `![One](${prefix}a.png "10x0")\n\n![Two](${prefix}b.png "A 2x3 print")\n\n![Three](${prefix}c.png "4x5.5")`,
   );
   await findAction("button", "1 / 3 · One");
   click(getAction("button", "3 / 3 · Three"));
   await expect(
     screen.findByRole("img", { name: "Three" }),
   ).resolves.toBeVisible();
+});
+
+test("marked rows show the image beside its own title and description", async () => {
+  await reply(
+    [
+      `![Style](<${prefix}style.png> "image_list 600x600") Use soft light.`,
+      `![Shape](<${prefix}shape.png> "image_list") Keep a clear outline.`,
+      `![Evidence](<${prefix}e.png> "image_list") See [details](${prefix}notes.pdf)`,
+    ].join("\n\n"),
+  );
+  const first = await screen.findByRole("img", { name: "Style" });
+  expect(first.closest("a")).toHaveAttribute("href", prefix + "style.png");
+  expect(screen.getByText("Style")).toAppearBefore(
+    screen.getByText("Use soft light."),
+  );
+  expect(screen.getByText("Use soft light.")).toAppearBefore(
+    screen.getByText("Shape"),
+  );
+  expect(screen.getByText("Keep a clear outline.")).toBeVisible();
+  expect(getAction("link", "details")).toHaveAttribute(
+    "href",
+    prefix + "notes.pdf",
+  );
+  expect(getAction("link", "Evidence")).toBeVisible();
+});
+
+test("comparison grids show all sizes together and stop before a normal gallery", async () => {
+  await reply(
+    [
+      `![Tall](${prefix}tall.png "image_grid 100x200")`,
+      `![Wide](${prefix}wide.png "image_grid 500x200")`,
+      `![Square](${prefix}square.png "image_grid")`,
+      `![A](${prefix}a.png)`,
+      `![B](${prefix}b.png)`,
+    ].join("\n\n"),
+  );
+  for (const label of ["Tall", "Wide", "Square"]) {
+    await screen.findByRole("img", { name: label });
+  }
+  expect(getAction("button", "1 / 2 · A")).toBeVisible();
 });
