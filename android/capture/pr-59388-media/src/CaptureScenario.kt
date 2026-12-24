@@ -5,9 +5,11 @@ import ai.okou.android.ChatListApiFixture
 import ai.okou.android.OkouTheme
 import ai.okou.android.ScreenCapture
 import ai.okou.android.artifacts.ArtifactCatalogModel
+import ai.okou.android.artifacts.InlineImageRequest
 import ai.okou.android.chat.ChatArtifactActions
 import ai.okou.android.chat.ConversationLinkActions
 import ai.okou.android.chat.HistoryMarkdown
+import android.graphics.Color
 import android.util.Base64
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -19,11 +21,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ActivityScenario
+import androidx.test.core.app.takeScreenshot
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.Until
+import kotlin.math.roundToInt
 import okhttp3.mockwebserver.MockResponse
 import okio.Buffer
 import org.junit.Test
@@ -147,13 +151,39 @@ class CaptureScenario {
                     val names =
                         if (entry.first == "tall") listOf("sample0010.png")
                         else samples.keys.take(count)
-                    val until = android.os.SystemClock.elapsedRealtime() + 10000
+                    val list = entry.first == "list"
+                    val width =
+                        (108 * instrumentation.targetContext.resources.displayMetrics.density)
+                            .roundToInt()
+                    val until = android.os.SystemClock.elapsedRealtime() + 18000
                     var ready = false
                     while (!ready && android.os.SystemClock.elapsedRealtime() < until) {
                         scenario.onActivity {
                             ready = names.all {
-                                catalog.inlineImages.thumbnail(CHAT_PERSONAL, "/artifacts/$it") !=
-                                    null
+                                val source = "/artifacts/$it"
+                                if (list) {
+                                    val request =
+                                        InlineImageRequest(CHAT_PERSONAL, source, width, 2048)
+                                    catalog.inlineImages.get(request)?.bitmap != null
+                                } else catalog.inlineImages.thumbnail(CHAT_PERSONAL, source) != null
+                            }
+                        }
+                        if (ready && list) {
+                            // On this phone the four illustrated tiles fill the leading column.
+                            // Check the painted pixels as well as the backing cache.
+                            val bitmap = takeScreenshot()
+                            try {
+                                val colored =
+                                    (0 until bitmap.height step 5).count { y ->
+                                        val pixel = bitmap.getPixel(bitmap.width / 5, y)
+                                        val r = Color.red(pixel)
+                                        val g = Color.green(pixel)
+                                        val b = Color.blue(pixel)
+                                        maxOf(r, g, b) - minOf(r, g, b) > 16
+                                    }
+                                ready = colored * 5 > width * 3
+                            } finally {
+                                bitmap.recycle()
                             }
                         }
                         if (!ready) android.os.SystemClock.sleep(80)
