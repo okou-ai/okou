@@ -28,8 +28,7 @@ export class CreatedTabFault extends CdpFault {
 interface CreationOptions {
   readonly native: OkouBrowserClient;
   readonly windowId: number;
-  readonly admission: { onRevoked(listener: () => void): () => void };
-  readonly assertCurrent$: Command<void, [object, AbortSignal]>;
+  readonly assertAvailable$: Command<void, [AbortSignal]>;
   readonly isClosed$: Command<boolean, [string]>;
   readonly assertMember$: Command<Promise<void>, [string, AbortSignal]>;
 }
@@ -37,8 +36,10 @@ interface CreationResources extends CreationOptions {
   readonly client: CdpClient;
 }
 
+type CandidateListener = (targetId: string | undefined) => void;
+
 /** Only nonce correlation, observations and acquired session receipts are local. */
-function creationAttempt(signal: AbortSignal) {
+function creationAttempt(onCandidate: CandidateListener, signal: AbortSignal) {
   const token = Array.from(
     crypto.getRandomValues(new Uint8Array(16)),
     (byte) => {
@@ -48,6 +49,7 @@ function creationAttempt(signal: AbortSignal) {
   const changed = createDeferredPromise<void>(signal);
   return {
     marker: `about:blank#okou-create-${token}`,
+    onCandidate,
     destroyed: false,
     ambiguous: false,
     movedTabs: new Set<number>(),
@@ -92,8 +94,10 @@ function inspectMarker(attempt: CreationAttempt, info: unknown): void {
     // Remember the candidate immediately. It can close before native create replies.
     if (!attempt.targetId) {
       attempt.targetId = info.targetId;
-    } else if (attempt.targetId !== info.targetId) {
+      attempt.onCandidate(info.targetId);
+    } else if (attempt.targetId !== info.targetId && !attempt.ambiguous) {
       attempt.ambiguous = true;
+      attempt.onCandidate(undefined);
     }
     attempt.wake();
   }
@@ -181,7 +185,7 @@ function createCreationEvidence(resources: CreationResources) {
       sequence: number | undefined,
       signal: AbortSignal,
     ) => {
-      set(resources.assertCurrent$, resources.admission, signal);
+      set(resources.assertAvailable$, signal);
       resources.native.signal.throwIfAborted();
       resources.client.signal.throwIfAborted();
       if (attempt.ambiguous) {
@@ -224,8 +228,6 @@ function createCreationEvidence(resources: CreationResources) {
           observeTarget(attempt, event);
         }),
         client.onDisconnected(attempt.wake),
-        // A revoked creation may never receive its marker from CDP.
-        resources.admission.onRevoked(attempt.wake),
       ];
       return () => {
         for (const release of releases) {
@@ -490,9 +492,13 @@ export function createTabCreation(client: CdpClient, options: CreationOptions) {
   const create$ = createNativeCreation(resources, evidence, prepare$);
   const cleanup$ = createCreationCleanup(resources, evidence);
   const open$ = command(
-    async ({ set }, signal: AbortSignal): Promise<string> => {
+    async (
+      { set },
+      onCandidate: CandidateListener,
+      signal: AbortSignal,
+    ): Promise<string> => {
       const { native } = resources;
-      const attempt = creationAttempt(signal);
+      const attempt = creationAttempt(onCandidate, signal);
       using _subscriptions = {
         [Symbol.dispose]: set(evidence.watch$, attempt, signal),
       };

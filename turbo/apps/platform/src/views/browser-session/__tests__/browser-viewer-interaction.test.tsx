@@ -791,23 +791,15 @@ test("Closing three tabs together leaves one blank when their window checks over
   expect(remote.targets).toStrictEqual([blank]);
   expect(errors.reports).toStrictEqual([]);
 });
-test.each(["New tab", "Close Example"])(
+test.each(["New tab", "Close Example"] as const)(
   "Resuming while the cancelled %s cleans up its marked tab keeps Example usable",
   async (action) => {
     const errors = context.mocks.sentry();
-    const visibility = context.mocks.browser.visibilityState("visible");
-    const remote = await openWindow();
     initSentry();
-    const creation = remote.holdNextNative("createTab");
-    await userEvent.click(
-      action === "New tab" ? newTabButton() : screen.getByLabelText(action),
-    );
-    await creation.received;
-    visibility.changeTo("hidden");
-    await screen.findByText("Viewing paused");
+    const { remote, receipt, visibility } = await pauseBeforeReceipt(action);
     visibility.changeTo("visible");
     await act(async () => {
-      await creation.release();
+      await receipt.release();
     });
     await waitFor(() => {
       selected("Example");
@@ -819,16 +811,36 @@ test.each(["New tab", "Close Example"])(
     expect(errors.reports).toStrictEqual([]);
   },
 );
-test("A cancelled replacement cannot take input before its native receipt arrives", async () => {
+async function pauseBeforeReceipt(action: "New tab" | "Close Example") {
   const visibility = context.mocks.browser.visibilityState("visible");
   const remote = await openWindow();
   const receipt = remote.holdNextNative("createTab");
-  click(screen.getByLabelText("Close Example"));
+  await userEvent.click(
+    action === "New tab" ? newTabButton() : screen.getByLabelText(action),
+  );
   await receipt.received;
   visibility.changeTo("hidden");
   await screen.findByText("Viewing paused");
+  return { remote, receipt, visibility };
+}
+async function resumeBeforeReceipt(action: "New tab" | "Close Example") {
+  const { remote, receipt, visibility } = await pauseBeforeReceipt(action);
   visibility.changeTo("visible");
   await expectStreamingAt(home);
+  return { remote, receipt };
+}
+async function openReport(remote: Remote, url = "https://report.example.com") {
+  const report = { ...primary, targetId: "report", title: "Report", url };
+  remote.targets.push(report);
+  remote.event("Target.targetCreated", {
+    targetInfo: { ...report, type: "page" },
+  });
+  remote.nativeEvent("tab-created", report);
+  await screen.findByLabelText("Close Report");
+  return report;
+}
+test("A cancelled replacement cannot take input before its native receipt arrives", async () => {
+  const { remote, receipt } = await resumeBeforeReceipt("Close Example");
   const temporary = tab("New tab");
   await userEvent.click(temporary);
   selected("Example");
@@ -841,14 +853,47 @@ test("A cancelled replacement cannot take input before its native receipt arrive
   });
   await expectStreamingAt(home);
 });
+test.each(["New tab", "Close Example"] as const)(
+  "A separate page opened in Chrome takes input while the cancelled %s awaits its receipt",
+  async (action) => {
+    const { remote, receipt } = await resumeBeforeReceipt(action);
+    const report = await openReport(remote);
+    await pickPage(report.title, report.url);
+    await sendTo(remote, report.targetId, "independent");
+    expect(tab("New tab")).toHaveAttribute("aria-disabled", "true");
+    await receipt.release();
+    await waitFor(() => {
+      expect(remote.targets).toStrictEqual([primary, sibling, report]);
+    });
+    selected(report.title);
+  },
+);
+test("Closing Example keeps the independent page without opening another blank", async () => {
+  const { remote, receipt } = await resumeBeforeReceipt("New tab");
+  const report = await openReport(remote);
+  click(screen.getByLabelText("Close Example"));
+  await waitFor(() => {
+    expect(screen.queryByLabelText("Close Example")).toBeNull();
+  });
+  await receipt.release();
+  await waitFor(() => {
+    expect(remote.targets).toStrictEqual([sibling, report]);
+  });
+  await expectStreamingAt(report.url);
+});
+test("A duplicated creation marker keeps both candidates unavailable until cleanup", async () => {
+  const { remote, receipt } = await resumeBeforeReceipt("Close Example");
+  const copy = await openReport(remote, created(remote).url);
+  expect(tab("New tab")).toHaveAttribute("aria-disabled", "true");
+  expect(tab(copy.title)).toHaveAttribute("aria-disabled", "true");
+  await receipt.release();
+  await waitFor(() => {
+    expect(tab(copy.title)).toHaveAttribute("aria-disabled", "false");
+  });
+  expect(remote.targets).toStrictEqual([primary, sibling, copy]);
+});
 test("Example accepts input on resume before the cancelled New tab receipt arrives", async () => {
-  const visibility = context.mocks.browser.visibilityState("visible");
-  const remote = await openWindow();
-  const receipt = await startCreation(remote);
-  visibility.changeTo("hidden");
-  await screen.findByText("Viewing paused");
-  visibility.changeTo("visible");
-  await expectStreamingAt(home);
+  const { remote, receipt } = await resumeBeforeReceipt("New tab");
   await sendTo(remote, "main", "resumed");
   await receipt.release();
   await waitFor(() => {
@@ -856,31 +901,30 @@ test("Example accepts input on resume before the cancelled New tab receipt arriv
   });
   selected("Example");
 });
-test("A page navigated elsewhere becomes usable when Example is gone and the old creation settles", async () => {
-  const visibility = context.mocks.browser.visibilityState("visible");
-  const remote = await openWindow();
-  const receipt = await startCreation(remote);
-  const page = created(remote);
-  visibility.changeTo("hidden");
-  await screen.findByText("Viewing paused");
-  await act(() => {
-    page.title = "Report";
-    page.url = other;
-    remote.event("Target.targetInfoChanged", {
-      targetInfo: { ...page, type: "page" },
+test.each(["New tab", "Close Example"] as const)(
+  "A page navigated elsewhere becomes usable when Example is gone and the cancelled %s settles",
+  async (action) => {
+    const { remote, receipt, visibility } = await pauseBeforeReceipt(action);
+    const page = created(remote);
+    await act(() => {
+      page.title = "Report";
+      page.url = other;
+      remote.event("Target.targetInfoChanged", {
+        targetInfo: { ...page, type: "page" },
+      });
+      remote.nativeEvent("tab-updated", page);
+      remote.event("Target.targetDestroyed", { targetId: primary.targetId });
+      remote.nativeEvent("tab-removed", primary);
     });
-    remote.nativeEvent("tab-updated", page);
-    remote.event("Target.targetDestroyed", { targetId: primary.targetId });
-    remote.nativeEvent("tab-removed", primary);
-  });
-  visibility.changeTo("visible");
-  await screen.findByLabelText("Close Report");
-  expect(input()).toBeDisabled();
-  await receipt.release();
-  await expectStreamingAt(other);
-  selected("Report");
-  await sendTo(remote, page.targetId, "report");
-});
+    visibility.changeTo("visible");
+    await screen.findByLabelText("Close Report");
+    expect(input()).toBeDisabled();
+    await receipt.release();
+    await expectStreamingAt(other);
+    selected("Report");
+    await sendTo(remote, page.targetId, "report");
+  },
+);
 test("Closing Example elsewhere while its replacement navigates leaves the new tab usable", async () => {
   const errors = context.mocks.sentry();
   const remote = await openWindow(0, [primary]);
@@ -987,7 +1031,7 @@ test.each([
     expect(errors.reports).toStrictEqual([]);
   },
 );
-test("Resuming ignores a failed check from the previous close and allows a fresh close", async () => {
+test("A fresh close can start on resume before the obsolete window check replies", async () => {
   const visibility = context.mocks.browser.visibilityState("visible");
   const { errors, remote, proof } = await holdOtherCloseCheck();
   visibility.changeTo("hidden");
@@ -997,16 +1041,21 @@ test("Resuming ignores a failed check from the previous close and allows a fresh
   await pickPage("Other", other);
   await sendTo(remote, "notes", "before obsolete check returns");
   await pickPage("Example", home);
+  expect(screen.getByLabelText("Close Other")).toBeEnabled();
+  const retry = remote.holdClose("notes");
+  click(screen.getByLabelText("Close Other"));
+  await retry.received;
   await act(async () => {
     await proof.releaseFailure("Window lookup failed");
   });
-  expect(screen.getByLabelText("Close Other")).toBeEnabled();
+  expect(screen.getByLabelText("Close Other")).toBeDisabled();
+  expect(tab("Other")).toHaveAttribute("aria-disabled", "true");
   expect(remote.targets).toStrictEqual([primary, { ...sibling, windowId: 0 }]);
   expect(
     screen.queryByText(/The browser action could not be completed/),
   ).toBeNull();
   expect(errors.reports).toStrictEqual([]);
-  click(screen.getByLabelText("Close Other"));
+  await retry.release();
   await waitFor(() => {
     expect(remote.targets).toStrictEqual([primary]);
   });
