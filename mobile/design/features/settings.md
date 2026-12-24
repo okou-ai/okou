@@ -18,17 +18,19 @@ first, preferences and models in the middle, Support near the end, and Account
 with destructive `Sign out` last.
 
 - **Profile:** A headerless account card showing the `40`-unit account photo,
-  name, and email under it. An account without a name leads with its email.
+  name, and email under it (leading with email when unnamed, or `Signed in`
+  when both name and email are absent).
 - **Workspace:** Current workspace logo and name sharing the `40`-unit leading
   slot with `Open Okou on web` so titles start on one edge.
-- **Models:** [Subscriptions](models.md#subscriptions-and-limits) (`cpu` icon)
-  when subscription linking is enabled for the workspace (plus `Default model`
-  and workspace-gated `Model usage` on Android).
+- **Models:** [Subscriptions](models.md#subscriptions-and-limits) (`cpu` icon;
+  plus `Default model` and workspace-gated `Model usage` on Android; omitted on
+  iOS when subscription linking is disabled for the workspace).
 - **Preferences:** `Appearance` (`System`, `Light`, `Dark`) and `Language`
   (plus `Color theme` and `Time zone` on Android; `Notifications` sits here on
   iOS).
-- **Support:** `Contact support` (`mailto:contact@okou.ai`), `Security &
-  privacy` (opens the browser), and the app `Version` with its build number.
+- **Support:** `Contact support` (`contact@okou.ai` trailing value, opens
+  `mailto:contact@okou.ai`), `Security & privacy` (opens the browser), and the
+  app `Version` with its build number.
 - **Account:** Destructive [`Sign out`](../../../android/design/features/workspace.md#sign-out-and-reauthenticate)
   in `Error` / destructive red behind the `"Sign out of Okou?"`
   [confirmation dialog](../shared/components.md#menus-panels-and-confirmation-dialogs)
@@ -48,14 +50,14 @@ with destructive `Sign out` last.
 
     | Group          | Contents                                                                                                                                                                                                                                                                                                            |
     | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-    | Profile        | Headerless account card (`40dp` photo, name, email under it; email-only fallback when unnamed).                                                                                                                                                                                                                     |
+    | Profile        | Headerless account card (`40dp` photo, name, email under it; email-only fallback when unnamed, `Signed in` when both are absent).                                                                                                                                                                                   |
     | Workspace      | Inline workspace switcher row (`chevron-down` opens switcher menu; switching returns to the new list), [Credit balance](credits.md#credit-balance), [Credit usage](credits.md#credit-usage), `Open Okou on web`.                                                                                                    |
     | Models         | [Default model](models.md#model-panel), [Subscriptions](models.md#subscriptions-and-limits), and [Model usage](models.md#model-usage) (when enabled for the workspace).                                                                                                                                             |
     | Tools          | Built-in tools (including image generation model). Omit this group when Built-in tools is unavailable.                                                                                                                                                                                                              |
     | My Okou        | [Personal instructions](#personal-instructions) and Proactive services.                                                                                                                                                                                                                                             |
     | Preferences    | `Appearance`, `Color theme`, `Language`, and `Time zone` in one card.                                                                                                                                                                                                                                               |
     | On this device | [Notifications](notifications.md), [App updates](../../../android/design/features/app-updates.md), and [Developer options](../../../android/design/features/developer-options.md) (when debug access is enabled).                                                                                                    |
-    | Support        | `Contact support` (opens a mail app), `Security & privacy` (opens the browser), and app `Version` with build number.                                                                                                                                                                                                |
+    | Support        | `Contact support` (`contact@okou.ai` trailing value, opens a mail app), `Security & privacy` (opens the browser), and app `Version` with build number.                                                                                                                                                              |
     | About          | [Open source licenses](#open-source-licenses) (always available, including during cold start or after workspace read failure).                                                                                                                                                                                      |
     | Account        | [Account and security](#account-and-security) with current email, [Email updates](#email-updates), and [`Sign out`](../../../android/design/features/workspace.md#sign-out-and-reauthenticate) in `Error` behind the shared confirmation dialog.                                                                       |
 
@@ -101,24 +103,22 @@ with destructive `Sign out` last.
     delivers suggestion cards.`, with `Turn both on` and `Turn both off`
     updating both together.
 - **iOS:**
-  - **Group order:** `Profile` (falls back to `Signed in` when both name and
-    email are absent) → `Workspace` (current workspace row without inline
-    switcher—workspace switching lives in the Sidebar header—plus `Open Okou on
-    web`) → `Preferences` (`Notifications` with `bell` icon + conditional `Retry
-    notification setup` on registration failure, `Appearance` menu picker,
-    `Language` row opening iOS app Settings; footer: `"Notifications tell you
-    when a chat finishes. Choose connectors under + in the message composer."`)
-    → `Connections` (`Connectors` with `plug`, `Computers` with `monitor`,
-    pushed inside Settings) → `Models` (`Subscriptions` with `cpu`, omitted when
-    subscription linking is disabled) → `Privacy` (`Share with AI services`
-    switch with `share-2` icon, amber tint, and explanatory disclosure footer
-    when off; paired with a one-time system alert before sending user content to
-    third-party AI services) → `Support` (`Contact support` showing
-    `contact@okou.ai` as trailing value, `Security & privacy`, selectable
-    `Version`) → Debug-only `Developer` (`Design system`, `Results in a chat`,
-    footer `"Only in Debug builds."`) → `Account` (destructive `Sign out` row
-    plus underlined `Delete account` footer link opening account security on
-    Web).
+  - **Group order:** `Profile` → `Workspace` (current workspace row without
+    inline switcher—workspace switching lives in the Sidebar header—plus `Open
+    Okou on web`) → `Preferences` (`Notifications` with `bell` icon +
+    conditional `Retry notification setup` on registration failure, `Appearance`
+    menu picker, `Language` row opening iOS app Settings; footer:
+    `"Notifications tell you when a chat finishes. Choose connectors under + in
+    the message composer."`) → `Connections` (`Connectors` with `plug`,
+    `Computers` with `monitor`, pushed inside Settings) → `Models`
+    (`Subscriptions` with `cpu`, omitted when subscription linking is disabled)
+    → `Privacy` (`Share with AI services` switch with `share-2` icon, amber
+    tint, and explanatory disclosure footer when off; paired with a one-time
+    system alert before sending user content to third-party AI services) →
+    `Support` (`Contact support`, `Security & privacy`, selectable `Version`) →
+    Debug-only `Developer` (`Design system`, `Results in a chat`, footer
+    `"Only in Debug builds."`) → `Account` (destructive `Sign out` row plus
+    underlined `Delete account` footer link opening account security on Web).
   - **Presentation:** Presented as a modal grouped navigation sheet
     (`Settings` inline title, trailing `✕` close button, opaque system
     `GroupedBackground` from the sheet root, `.soft` top scroll-edge blur,

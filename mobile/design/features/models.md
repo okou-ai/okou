@@ -12,8 +12,8 @@ models for the workspace member: plan-restricted models appear disabled with
 `Plan restricted`; models whose linked subscription needs repair remain
 selectable with `Reconnect required`. Built-in `Okou` appears first without a
 provider header; subscription-backed models group under provider headings
-(`ChatGPT / Codex`, `Claude Code`, `Google AI`) led by `20`-unit monochrome
-provider marks (`OpenAI`, `Anthropic`, `Google`).
+(`ChatGPT / Codex`, `Claude Code`, `Google AI`) led by monochrome provider
+marks (`OpenAI`, `Anthropic`, `Google`; `16dp` on Android, `20pt` on iOS).
 
 Keep available models and the member's confirmed default synchronized across
 surfaces so stale or superseded responses never overwrite a newer selection or
@@ -72,8 +72,9 @@ Switching models resets `Speed` to `Standard` and restores the prior supported
     the form (`"Reconnect your subscription to use this model."` with direct
     `Reconnect` action for device-auth providers, `"This model is restricted by
     your plan."`, or `"This model is unavailable. Choose an available model
-    before sending."`). The `Chat models` list ends with `Connect <provider>`
-    rows for unlinked device-auth providers and `Manage subscriptions`.
+    before sending."`). When subscription linking is enabled for the workspace,
+    the `Chat models` list ends with `Connect <provider>` rows for unlinked
+    device-auth providers and `Manage subscriptions`.
 
 ## Subscriptions and limits
 
