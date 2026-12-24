@@ -3,20 +3,6 @@ import CCStateSwiftUI
 import ChatData
 import SwiftUI
 
-struct GmailAttachmentNotice: View {
-  let draft: ChatMailDraft
-
-  var body: some View {
-    if draft.gmailReview == .ready {
-      let names = draft.gmailAttachmentMetadata?.compactMap { $0.filename ?? $0.mimeType } ?? []
-      if !names.isEmpty {
-        OkouApprovalDetailRow(title: "Attachments", value: names.joined(separator: ", "))
-      }
-      Text("Open Gmail to check or download attachments.", tableName: "MailBatch").okouSectionNote()
-    }
-  }
-}
-
 /// Okou's email, ready to send from the phone: who it goes to, what it says, and
 /// Send / Discard. Nothing leaves until the user confirms.
 struct MailDraftCard: View {
@@ -76,11 +62,13 @@ private struct MailDraftValueView: View {
   let store: MailDraftCardStore
   let attempt: MailDraftCardStore.Attempt
   @LoadableValue private var draft: Loadable<ChatMailDraft?>
+  @LoadableValue private var reviewsGmail: Loadable<Bool>
   @LoadableStatus<ChatMailDraft?> private var draftStatus: LoadableState
 
   init(store: MailDraftCardStore, attempt: MailDraftCardStore.Attempt) {
     self.store = store
     self.attempt = attempt
+    _reviewsGmail = LoadableValue(store.gmailReviewEnabled)
     _draftStatus = LoadableStatus(task: store.value)
     _draft = LoadableValue(task: store.value, keepLast: true)
   }
@@ -88,7 +76,7 @@ private struct MailDraftValueView: View {
   var body: some View {
     MailDraftCardContent(
       store: store, attempt: attempt, phase: draft,
-      retrying: draftStatus == .loading)
+      retrying: draftStatus == .loading, reviewsGmail: reviewsGmail.data == true)
   }
 }
 
@@ -97,12 +85,18 @@ private struct MailDraftCardContent: View {
   let attempt: MailDraftCardStore.Attempt
   let phase: Loadable<ChatMailDraft?>
   var retrying = false
+  var reviewsGmail = false
   @State private var showsDetails = false
   @State private var confirmsSend: ChatMailDraft?
   @State private var confirmsDiscard = false
 
   private var draft: ChatMailDraft? { phase.data.flatMap { $0 } }
   private var isLoading: Bool { phase.state == .loading }
+
+  private var reviewedGmail: Bool {
+    reviewsGmail && draft?.provider == "gmail" && draft?.gmailReview == .ready
+      && draft?.detailAvailable == true
+  }
 
   private var timedOut: Bool {
     guard let error = phase.error as? APIClientError else { return false }
@@ -164,7 +158,11 @@ private struct MailDraftCardContent: View {
       }
     }
     .sheet(isPresented: $showsDetails, onDismiss: dismissReview) {
-      OkouApprovalSheet(title: String(localized: "Email")) {
+      OkouApprovalSheet(
+        title: reviewedGmail && draft?.status == .draft
+          ? String(localized: "Draft") : String(localized: "Email"),
+        detents: reviewedGmail ? [.large] : [.medium, .large]
+      ) {
         detailSections
       } footer: {
         footerActions
@@ -240,39 +238,10 @@ private struct MailDraftCardContent: View {
             message: statusText(draft), icon: "circle-x", tone: .muted)
         }
       }
-      Section {
-        OkouApprovalDetailRow(
-          title: "To", value: draft.to.joined(separator: ", "))
-        if !draft.cc.isEmpty {
-          OkouApprovalDetailRow(title: "Cc", value: draft.cc.joined(separator: ", "))
-        }
-        OkouApprovalDetailRow(
-          title: "Subject",
-          value: draft.subject.isEmpty ? String(localized: "(No subject)") : draft.subject)
-        OkouApprovalDetailRow(title: "Status", value: statusText(draft))
-        GmailAttachmentNotice(draft: draft)
-        if draft.detailAvailable, !draft.attachments.isEmpty {
-          OkouApprovalDetailRow(
-            title: "Attachments",
-            value: draft.attachments.count == 1
-              ? String(localized: "1 file")
-              : String(localized: "\(draft.attachments.count) files"))
-        }
-      } footer: {
-        if draft.needsReconnect {
-          Text("Reconnect your mail account on the web to send this draft.").okouSectionNote()
-        }
-      }
-      if draft.detailAvailable {
-        Section {
-          Text(verbatim: draft.body)
-            .font(.okou(.body))
-            .foregroundStyle(OkouColor.foreground)
-            .textSelection(.enabled)
-            .frame(maxWidth: .infinity, alignment: .leading)
-        } header: {
-          Text("Message").okouSectionHeader()
-        }
+      if reviewedGmail {
+        GmailDraftMessage(draft: draft)
+      } else {
+        detailFields(draft)
       }
       if let link = providerLink(draft) {
         Section {
@@ -313,6 +282,43 @@ private struct MailDraftCardContent: View {
     }
   }
 
+  @ViewBuilder private func detailFields(_ draft: ChatMailDraft) -> some View {
+    Section {
+      OkouApprovalDetailRow(
+        title: "To", value: draft.to.joined(separator: ", "))
+      if !draft.cc.isEmpty {
+        OkouApprovalDetailRow(title: "Cc", value: draft.cc.joined(separator: ", "))
+      }
+      OkouApprovalDetailRow(
+        title: "Subject",
+        value: draft.subject.isEmpty ? String(localized: "(No subject)") : draft.subject)
+      OkouApprovalDetailRow(title: "Status", value: statusText(draft))
+      GmailAttachmentNotice(draft: draft, reviewsGmail: reviewsGmail)
+      if draft.detailAvailable, !draft.attachments.isEmpty {
+        OkouApprovalDetailRow(
+          title: "Attachments",
+          value: draft.attachments.count == 1
+            ? String(localized: "1 file")
+            : String(localized: "\(draft.attachments.count) files"))
+      }
+    } footer: {
+      if draft.needsReconnect {
+        Text("Reconnect your mail account on the web to send this draft.").okouSectionNote()
+      }
+    }
+    if draft.detailAvailable {
+      Section {
+        Text(verbatim: draft.body)
+          .font(.okou(.body))
+          .foregroundStyle(OkouColor.foreground)
+          .textSelection(.enabled)
+          .frame(maxWidth: .infinity, alignment: .leading)
+      } header: {
+        Text("Message").okouSectionHeader()
+      }
+    }
+  }
+
   private func dismissReview() {
     store.dismissGmailReview()
   }
@@ -331,6 +337,10 @@ private struct MailDraftCardContent: View {
       Button("Check draft status") { Task { await store.refresh() } }
         .buttonStyle(OkouButtonStyle(isPrimary: false, isCapsule: true))
         .disabled(attempt.isWorking || isLoading)
+    } else if let draft, reviewedGmail, draft.status == .draft && draft.detailAvailable {
+      GmailDraftActions(
+        card: store, draft: draft, isWorking: attempt.isWorking,
+        disabled: retrying || isLoading || attempt.requiresReadback)
     } else if let draft = draft, draft.status == .draft && draft.detailAvailable {
       HStack(spacing: OkouSpace.sm) {
         Button(

@@ -324,6 +324,81 @@ extension MailDraftBatchTests {
     return try XCTUnwrap(card.stateStore.get(card.review).attempt.gmailReview)
   }
 
+  func testCancelKeepsReviewedDraftAndRequiresFreshConfirmationBeforeSending() async throws {
+    let fixture = Fixture()
+    let id = Fixture.ids[0]
+    fixture.state.withLock {
+      $0.drafts[id]?.gmailReview = "ready"
+      $0.drafts[id]?.gmailAttachmentMetadata = []
+    }
+    let scope = try reviewedScope(fixture)
+    let card = scope.registry.mailDraft(id)
+    await card.load()
+    let draft = try XCTUnwrap(scope.graph.get(card.review).draft)
+    let target = MailSendTarget(id: id, summary: ChatMailReviewDraft(draft: draft), draft: draft)
+    var confirmation = GmailDraftConfirmation()
+    confirmation.begin(target)
+    confirmation.cancel()
+    // A late tap from the dismissed confirmation must be harmless.
+    await confirmation.send(target, using: card)?.value
+    let retained = try await card.read()
+    XCTAssertEqual(retained, draft)
+    XCTAssertEqual(retained?.gmailAttachmentLabels, [])
+    XCTAssertEqual(fixture.readCount(id), 1)
+    XCTAssertTrue(fixture.postedIDs.isEmpty)
+
+    confirmation.begin(target)
+    let send = try XCTUnwrap(confirmation.send(target, using: card))
+    await confirmation.send(target, using: card)?.value
+    await send.value
+    XCTAssertEqual(try scope.graph.get(card.review).draft?.status, .sent)
+    XCTAssertEqual(
+      fixture.state.withLock { $0.reviewed }, [.init(messageId: "message-" + id, answer: nil)])
+  }
+
+  func testReviewPreservesUnknownAndPartialAttachmentDetails() async throws {
+    let fixture = Fixture()
+    let id = Fixture.ids[0]
+    fixture.state.withLock { $0.drafts[id]?.gmailReview = "ready" }
+    let scope = try reviewedScope(fixture)
+    let card = scope.registry.mailDraft(id)
+    await card.load()
+    let initial = try XCTUnwrap(scope.graph.get(card.review).draft)
+    XCTAssertNil(initial.gmailAttachmentLabels)
+    fixture.state.withLock {
+      $0.drafts[id]?.gmailAttachmentMetadata = [
+        ["filename": "Agenda.pdf"], ["filename": "Agenda.pdf"],
+        ["filename": " ", "mimeType": "image/png"], ["id": "only-id"]
+      ]
+    }
+    await card.refresh()
+    let current = try XCTUnwrap(scope.graph.get(card.review).draft)
+    XCTAssertEqual(
+      current.gmailAttachmentLabels,
+      ["Agenda.pdf", "Agenda.pdf", "image/png", String(localized: "File details unavailable")])
+    XCTAssertEqual(fixture.readCount(id), 2)
+    XCTAssertTrue(fixture.postedIDs.isEmpty)
+  }
+
+  func testDisabledGmailReviewCannotTurnAReviewedConfirmationIntoADirectSend() async throws {
+    let fixture = Fixture()
+    let id = Fixture.ids[0]
+    fixture.state.withLock { $0.drafts[id]?.gmailReview = "ready" }
+    let scope = try setup(fixture)
+    let card = scope.registry.mailDraft(id)
+    await card.load()
+    let draft = try XCTUnwrap(scope.graph.get(card.review).draft)
+    let target = MailSendTarget(id: id, summary: ChatMailReviewDraft(draft: draft), draft: draft)
+    var confirmation = GmailDraftConfirmation()
+    confirmation.begin(target)
+    await confirmation.send(target, using: card)?.value
+    XCTAssertTrue(fixture.postedIDs.isEmpty)
+    await card.send(reviewed: target)
+    XCTAssertEqual(try scope.graph.get(card.review).draft?.status, .sent)
+    XCTAssertEqual(fixture.postedIDs, [id])
+    XCTAssertTrue(fixture.state.withLock { $0.reviewed.isEmpty })
+  }
+
   func testReviewedReadThenTrashNeverUsesDirectDeleteOrIncrementsSendCount() async throws {
     let fixture = Fixture()
     let id = Fixture.ids[0]

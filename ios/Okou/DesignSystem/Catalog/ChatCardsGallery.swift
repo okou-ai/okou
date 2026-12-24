@@ -9,6 +9,8 @@
   /// artifact preview.
   struct ChatCardsGallery: View {
     @State private var preview = Result { try ChatCardsPreview() }
+    @State private var largeText = false
+    @Environment(\.dynamicTypeSize) private var textSize
 
     var body: some View {
       Group {
@@ -19,8 +21,12 @@
               VStack(alignment: .leading, spacing: OkouSpace.lg) {
                 Text(verbatim: "Local preview · Isolated fixture")
                   .font(.okou(.caption)).foregroundStyle(OkouColor.mutedForeground)
-                StoreProvider(preview.workspace.graph) {
-                  ChatCardSearchPreview(workspace: preview.workspace)
+                if preview.gmailDrafts {
+                  Toggle("Large text", isOn: $largeText)
+                } else {
+                  StoreProvider(preview.workspace.graph) {
+                    ChatCardSearchPreview(workspace: preview.workspace)
+                  }
                 }
                 MessageBodyView(
                   text: preview.cardsMessage, baseURL: preview.origin, markdown: preview.markdown,
@@ -29,6 +35,7 @@
                   connectorActions: preview.connectors, permissionActions: preview.permissions,
                   approvals: preview.approvals, artifacts: preview.artifacts, loadsActions: true
                 )
+                .dynamicTypeSize(largeText ? .accessibility3 : textSize)
                 ForEach(Array(preview.tailMessages.enumerated()), id: \.offset) { index, copy in
                   Text(verbatim: copy)
                     .font(.okou(.body))
@@ -106,6 +113,7 @@
     let markdown: MessageMarkdownCache
     let tailMessages: [String]
     let cardsMessage: String
+    let gmailDrafts = ProcessInfo.processInfo.arguments.contains("--gmail-drafts")
     let mediaGallery = ProcessInfo.processInfo.arguments.contains("--media-gallery")
     private let remoteDevices: RemoteDeviceResources
     private let remoteLifetime = CCState.State(true)
@@ -146,8 +154,12 @@
       remoteDevices = RemoteDeviceResources(
         client: client, graph: graph, lifetime: remoteLifetime,
         lifecycleTasks: lifecycleTasks, sleep: { _ in })
+      let reviewed =
+        gmailDrafts && !ProcessInfo.processInfo.arguments.contains("--gmail-review-off")
+      let switches = SidebarFeatureSwitches(enabled: reviewed ? ["_googleOAuthRemediation"] : [])
       approvals = ApprovalCardRegistry(
         thread: thread, commands: commands, sync: sync, graph: graph,
+        featureSwitches: Computed { _ in .init(switches: switches, revision: 1) },
         remoteDevices: remoteDevices, didFail: { _ in },
         didContinue: {})
       connectors = ConnectorActionStore(
@@ -159,7 +171,12 @@
       artifacts = MessageArtifactStore(
         service: commands.artifacts, webURL: origin, markdown: markdown, graph: graph,
         didFail: { _ in })
-      if mediaGallery {
+      if gmailDrafts {
+        tailMessages = []
+        cardsMessage = ChatCardsPreviewTransport.gmailDraftIDs.map {
+          "\(origin.absoluteString)/mail/drafts/\($0)"
+        }.joined(separator: "\n\n")
+      } else if mediaGallery {
         tailMessages = []
         cardsMessage = Self.mediaMessage(host: host)
       } else {
