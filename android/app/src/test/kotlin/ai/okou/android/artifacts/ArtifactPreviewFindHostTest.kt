@@ -1,26 +1,12 @@
 package ai.okou.android.artifacts
 
-import ai.okou.android.ActivityFileFixture
-import ai.okou.android.ArtifactApiFixture
-import ai.okou.android.CHAT_PERSONAL
-import ai.okou.android.ChatListApiFixture
-import ai.okou.android.LocalDestinationInteractive
-import ai.okou.android.assertMissing
-import ai.okou.android.assertReadOnlyGrant
-import ai.okou.android.bounds
+import ai.okou.android.*
 import ai.okou.android.chat.LocalFileViewer
 import ai.okou.android.chat.ModalLocalFileViewerDialog
-import ai.okou.android.clipboardManager
 import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
-import ai.okou.android.displayedBounds
 import ai.okou.android.feature.artifacts.R as ArtifactsR
-import ai.okou.android.inTag
-import ai.okou.android.releaseLatches
-import ai.okou.android.runWithManualClock
-import ai.okou.android.setOkouContent
 import ai.okou.android.state.rememberArtifactPageState
-import ai.okou.android.waitMainIdle
 import android.content.Intent
 import android.net.Uri
 import android.text.format.Formatter
@@ -33,9 +19,7 @@ import java.io.File
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
@@ -307,8 +291,7 @@ internal class ArtifactPreviewFindHostTest : ArtifactPreviewUiFixture() {
         waitTag("artifact_image_toolbar", 5_000)
         tag("image_viewer_pager").performTouchInput { swipeLeft() }
         waitText("Heading")
-        val find = openPopupItem("Find")
-        assertTrue(find.bounds().top < popupItem("Save file").bounds().top)
+        assertTrue(openPopupItem("Find").bounds().top < popupItem("Save file").bounds().top)
         copy.performClick()
         compose.waitUntil(5_000) { clipboardText() == "# Heading\nSome markdown" }
         openFindAndSearch("heading")
@@ -384,8 +367,7 @@ internal class ArtifactPreviewFindHostTest : ArtifactPreviewUiFixture() {
         }
         waitTag("artifact_find_bar", 5_000)
         waitText("1 / 3")
-        tag("artifact_zip_entry_1").assertIsDisplayed()
-        tag("artifact_zip_entry_0").assertDoesNotExist()
+        assertDisplayedWithout(tag("artifact_zip_entry_1"), tag("artifact_zip_entry_0"))
     }
 
     @Test

@@ -5,19 +5,14 @@ import ai.okou.android.chat.ChatChanges
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
-import androidx.compose.ui.unit.DpRect
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.height
-import androidx.compose.ui.unit.width
+import androidx.compose.ui.unit.*
 import androidx.lifecycle.lifecycleScope
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
@@ -61,7 +56,7 @@ internal abstract class InlineImageRootTestFixture : ArtifactCatalogRootTestFixt
         clickAfter("Personal chat")
     }
 
-    protected fun currentThumbnail(source: String) = compose.runOnIdle {
+    protected fun currentThumbnail(source: String) = onIdle {
         ready.chatArtifacts.inlineImages.thumbnail(CHAT_PERSONAL, source)
     }
 

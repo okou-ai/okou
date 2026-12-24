@@ -2,12 +2,7 @@ package ai.okou.android
 
 import ai.okou.android.auth.OpeningWorkspace
 import ai.okou.android.auth.ReadyWorkspace
-import ai.okou.android.chat.ComposerProjectNameInputLimit
-import ai.okou.android.chat.ComposerTarget
-import ai.okou.android.chat.DraftInput
-import ai.okou.android.chat.ProjectNameLimit
-import ai.okou.android.chat.failingInputStream
-import ai.okou.android.chat.registerAttachment
+import ai.okou.android.chat.*
 import ai.okou.android.share.IncomingShare
 import androidx.activity.ComponentDialog
 import androidx.compose.ui.geometry.Offset
@@ -103,7 +98,7 @@ internal class ProjectComposerDestinationTest : ChatComposerRootTestFixture() {
         useThisName.performClick()
     }
 
-    private fun sessionState() = compose.runOnIdle {
+    private fun sessionState() = onIdle {
         compose.activity.sessionModel().uiState.value
     }
 
@@ -226,13 +221,11 @@ internal class ProjectComposerDestinationTest : ChatComposerRootTestFixture() {
         openProjectDraft("Research")
         assertDestination("Research")
         input.assertTextContains("Draft edited in the second Project")
-        back.performClick()
-        text("Research").performClick()
+        clickThrough(back, text("Research"))
         // Project metadata and chat rows are published independently.
         val projectChat = hasText("Project chat") and hasTestTag("chat_$CHAT_IN_PROJECT")
         awaitMatch(projectChat).performClick()
-        assertDisplayed("Research")
-        input.assertIsDisplayed()
+        assertDisplayed(text("Research"), input)
         hint.assertDoesNotExist()
     }
 
@@ -303,7 +296,7 @@ internal class ProjectComposerDestinationTest : ChatComposerRootTestFixture() {
     @Test
     fun selectingOrNamingADestinationKeepsTheEditorAndSendsOneRequest() {
         startComposer()
-        val session = compose.runOnIdle {
+        val session = onIdle {
             compose.activity.sessionModel()
         }
         awaitConversation {
@@ -556,8 +549,7 @@ internal class ProjectComposerDestinationTest : ChatComposerRootTestFixture() {
                 ?.containsKey(projectId) == true
         }
         tag("workspace_search_entry").performClick()
-        tag("chat_search_query").assertIsDisplayed()
-        tag("chat_list").assertDoesNotExist()
+        assertDisplayedWithout(tag("chat_search_query"), tag("chat_list"))
         current.fixture.chats.projectEvents = projectCreatedEventsHandler({ projectId })
         compose.runOnIdle { workspace.chats.invalidateProjectMetadata() }
         awaitProjectSettled(workspace, projectId)

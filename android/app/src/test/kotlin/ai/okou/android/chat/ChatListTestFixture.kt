@@ -2,59 +2,23 @@
 
 package ai.okou.android.chat
 
-import ai.okou.android.CHAT_DATE
-import ai.okou.android.CHAT_EVENT
-import ai.okou.android.CHAT_IN_PROJECT
-import ai.okou.android.CHAT_PERSONAL
-import ai.okou.android.CHAT_PROJECT
-import ai.okou.android.HISTORY_LAST_EVENT
-import ai.okou.android.advanceAndRun
+import ai.okou.android.*
 import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.generated.ChatArchive
-import ai.okou.android.api.generated.ChatEvents
-import ai.okou.android.api.generated.ChatSnapshot
-import ai.okou.android.api.generated.ChatSnapshotVariant1
-import ai.okou.android.api.generated.Indicators
+import ai.okou.android.api.generated.*
 import ai.okou.android.api.generated.IndicatorsThreadsValue as IndicatorValue
-import ai.okou.android.api.generated.ProjectArchive
-import ai.okou.android.api.generated.ProjectEvents
-import ai.okou.android.api.generated.ProjectEventsEventsItem
 import ai.okou.android.api.generated.ProjectEventsEventsItemKind as ProjectEventKind
-import ai.okou.android.api.generated.ProjectSnapshot
-import ai.okou.android.api.generated.ProjectSnapshotVariant1
-import ai.okou.android.api.generated.ProjectSnapshotVariant1ProjectsItem
-import ai.okou.android.api.generated.ReadState
-import ai.okou.android.api.generated.ReorderProjectRequest
-import ai.okou.android.api.generated.SetThreadModelRequest
-import ai.okou.android.api.generated.ThreadDetail
 import ai.okou.android.api.httpError
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.chat.ChatListFilter as Filter
 import ai.okou.android.chat.ChatReadPhase as Phase
 import ai.okou.android.chat.ChatRowAction as Action
-import ai.okou.android.chatEventWire
-import ai.okou.android.testConfirmedChat
-import ai.okou.android.testModel
-import ai.okou.android.withTestMain
 import androidx.lifecycle.ViewModelStore
 import java.io.IOException
 import java.net.ConnectException
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.CoroutineDispatcher
-import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.test.StandardTestDispatcher
-import kotlinx.coroutines.test.TestDispatcher
-import kotlinx.coroutines.test.TestScope
-import kotlinx.coroutines.test.advanceUntilIdle
-import kotlinx.coroutines.test.runCurrent
-import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.*
+import kotlinx.coroutines.test.*
 import kotlinx.serialization.json.Json
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 
 internal val ChatListUiState.failedRowAction
     get() = rowActionFailures.lastOrNull()
@@ -527,27 +491,103 @@ internal open class FakeChatListService : ChatListService {
         deleteProjectWrite?.invoke(projectId, eventId) ?: error("Unexpected Project deletion")
 }
 
+internal interface ChatListTestSteps {
+    fun page(seq: Long = 17) = page(chatEventWire(seq = seq))
+
+    fun page(events: List<String>) =
+        TestJson.decodeFromString<ChatEvents>(
+            """{"events":[${events.joinToString(",")}],"hasMore":false}""",
+        )
+
+    fun page(first: String, vararg rest: String) = page(listOf(first) + rest)
+
+    fun unreadIndicators(thread: String = CHAT_PERSONAL, at: String = CHAT_DATE) =
+        Indicators(mapOf(thread to IndicatorValue.UNREAD), mapOf(thread to at))
+
+    fun projectEvent(
+        kind: ProjectEventKind = ProjectEventKind.RENAMED,
+        name: String? = null,
+        id: String = CHAT_EVENT,
+        seqId: Long = 1,
+        projectId: String = CHAT_PROJECT,
+        archived: Boolean? = null,
+        lastArchivedAt: String? = null,
+        sortOrder: String? = null,
+    ) =
+        ProjectEventsEventsItem(
+            id = id,
+            seqId = seqId,
+            projectId = projectId,
+            kind = kind,
+            name = name,
+            archived = archived,
+            lastArchivedAt = lastArchivedAt,
+            createdAt = CHAT_DATE,
+            sortOrder = sortOrder,
+        )
+
+    suspend fun TestScope.withMainDispatcher(
+        vararg stores: ViewModelStore,
+        onFinally: suspend () -> Unit = {},
+        afterClear: suspend () -> Unit = {},
+        block: suspend (TestDispatcher) -> Unit,
+    ) {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        withTestMain(dispatcher) {
+            try {
+                block(dispatcher)
+            } finally {
+                try {
+                    withContext(NonCancellable) { onFinally() }
+                } finally {
+                    try {
+                        stores.forEach { it.clear() }
+                    } finally {
+                        try {
+                            withContext(NonCancellable) { afterClear() }
+                        } finally {
+                            runCurrent()
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    fun TestScope.runRowAction(
+        model: ChatListModel,
+        action: Action,
+        threadId: String = CHAT_PERSONAL,
+        settle: Boolean = false,
+    ) {
+        assertTrue(model.performRowAction(threadId, action))
+        step(settle)
+    }
+
+    fun TestScope.refreshList(model: ChatListModel, settle: Boolean = false) {
+        model.refreshList()
+        step(settle)
+    }
+
+    fun TestScope.refreshMetadata(model: ChatListModel, settle: Boolean = false) {
+        model.refreshMetadata()
+        step(settle)
+    }
+
+    fun TestScope.refreshIndicators(model: ChatListModel, settle: Boolean = false) {
+        model.refreshIndicators()
+        step(settle)
+    }
+}
+
 /** Pure list-only test fixture without Room, workspace history, warming, or realtime owners. */
-internal abstract class ChatListTestFixture {
+internal abstract class ChatListTestFixture : ChatListTestSteps {
     protected lateinit var listCache: InMemoryChatListCache
         private set
 
     protected val identity =
         WorkspaceIdentity("https://api.okou.ai/", "user-a", "session-a", "org-a", "member")
-    protected val json = TestJson
     protected val readIndicators = EmptyIndicators
-
-    protected fun page(seq: Long = 17) =
-        json.decodeFromString<ChatEvents>(
-            """{"events":[${chatEventWire(seq = seq)}],"hasMore":false}""",
-        )
-
-    protected fun page(events: List<String>) =
-        json.decodeFromString<ChatEvents>(
-            """{"events":[${events.joinToString(",")}],"hasMore":false}""",
-        )
-
-    protected fun page(first: String, vararg rest: String) = page(listOf(first) + rest)
 
     protected open inner class Service : FakeChatListService()
 
@@ -593,31 +633,6 @@ internal abstract class ChatListTestFixture {
         }
     }
 
-    internal fun unreadIndicators(thread: String = CHAT_PERSONAL, at: String = CHAT_DATE) =
-        Indicators(mapOf(thread to IndicatorValue.UNREAD), mapOf(thread to at))
-
-    internal fun projectEvent(
-        kind: ProjectEventKind = ProjectEventKind.RENAMED,
-        name: String? = null,
-        id: String = CHAT_EVENT,
-        seqId: Long = 1,
-        projectId: String = CHAT_PROJECT,
-        archived: Boolean? = null,
-        lastArchivedAt: String? = null,
-        sortOrder: String? = null,
-    ) =
-        ProjectEventsEventsItem(
-            id = id,
-            seqId = seqId,
-            projectId = projectId,
-            kind = kind,
-            name = name,
-            archived = archived,
-            lastArchivedAt = lastArchivedAt,
-            createdAt = CHAT_DATE,
-            sortOrder = sortOrder,
-        )
-
     protected fun TestScope.createListModel(
         store: ViewModelStore,
         service: ChatListService,
@@ -630,11 +645,6 @@ internal abstract class ChatListTestFixture {
         onNotificationsMayBeRead: ((Long) -> Unit)? = null,
         automaticReadSubmission: (String) -> Job? = { null },
         stopAutomaticRead: (String) -> Unit = {},
-        readDetail: suspend (String) -> ThreadDetail? = {
-            (service as? FakeChatListService)?.readThreadDetail(it)
-                ?: error("Unexpected thread detail")
-        },
-        onDeleted: (String) -> Unit = {},
         draftReadOrder: () -> Long = ChatDraftOrder::current,
     ): ChatListModel = store.testModel {
         listOnlyModel(
@@ -643,7 +653,10 @@ internal abstract class ChatListTestFixture {
             projectCache = cache,
             identity = workspace,
             dispatcher = dispatcher,
-            readDetail = readDetail,
+            readDetail = {
+                (service as? FakeChatListService)?.readThreadDetail(it)
+                    ?: error("Unexpected thread detail")
+            },
             authorized = authorized,
             monotonicMillis = { testScheduler.currentTime },
             wallMillis = wallMillis,
@@ -651,37 +664,8 @@ internal abstract class ChatListTestFixture {
             onNotificationsMayBeRead = onNotificationsMayBeRead,
             automaticReadSubmission = automaticReadSubmission,
             stopAutomaticRead = stopAutomaticRead,
-            onDeleted = onDeleted,
             draftReadOrder = draftReadOrder,
         )
-    }
-
-    internal suspend fun TestScope.withMainDispatcher(
-        vararg stores: ViewModelStore,
-        onFinally: suspend () -> Unit = {},
-        afterClear: suspend () -> Unit = {},
-        block: suspend (TestDispatcher) -> Unit,
-    ) {
-        val dispatcher = StandardTestDispatcher(testScheduler)
-        withTestMain(dispatcher) {
-            try {
-                block(dispatcher)
-            } finally {
-                try {
-                    withContext(NonCancellable) { onFinally() }
-                } finally {
-                    try {
-                        stores.forEach { it.clear() }
-                    } finally {
-                        try {
-                            withContext(NonCancellable) { afterClear() }
-                        } finally {
-                            runCurrent()
-                        }
-                    }
-                }
-            }
-        }
     }
 
     protected suspend fun TestScope.withCatchUpModel(
@@ -693,11 +677,6 @@ internal abstract class ChatListTestFixture {
         onFailure: (Exception) -> Unit = {},
         automaticReadSubmission: (String) -> Job? = { null },
         stopAutomaticRead: (String) -> Unit = {},
-        readDetail: suspend (String) -> ThreadDetail? = {
-            (service as? FakeChatListService)?.readThreadDetail(it)
-                ?: error("Unexpected thread detail")
-        },
-        onDeleted: (String) -> Unit = {},
         draftReadOrder: () -> Long = ChatDraftOrder::current,
         exercise: suspend (ChatListModel) -> Unit,
     ) {
@@ -716,8 +695,6 @@ internal abstract class ChatListTestFixture {
                     onNotificationsMayBeRead = onNotificationsMayBeRead,
                     automaticReadSubmission = automaticReadSubmission,
                     stopAutomaticRead = stopAutomaticRead,
-                    readDetail = readDetail,
-                    onDeleted = onDeleted,
                     draftReadOrder = draftReadOrder,
                 )
             exercise(model)
@@ -734,11 +711,6 @@ internal abstract class ChatListTestFixture {
         onFailure: (Exception) -> Unit = {},
         automaticReadSubmission: (String) -> Job? = { null },
         stopAutomaticRead: (String) -> Unit = {},
-        readDetail: suspend (String) -> ThreadDetail? = {
-            (service as? FakeChatListService)?.readThreadDetail(it)
-                ?: error("Unexpected thread detail")
-        },
-        onDeleted: (String) -> Unit = {},
         draftReadOrder: () -> Long = ChatDraftOrder::current,
         exercise: suspend (ChatListModel) -> Unit,
     ) =
@@ -751,12 +723,10 @@ internal abstract class ChatListTestFixture {
             onFailure = onFailure,
             automaticReadSubmission = automaticReadSubmission,
             stopAutomaticRead = stopAutomaticRead,
-            readDetail = readDetail,
-            onDeleted = onDeleted,
             draftReadOrder = draftReadOrder,
         ) { model ->
             model.refresh()
-            if (settle) advanceUntilIdle() else runCurrent()
+            step(settle)
             exercise(model)
         }
 
@@ -810,39 +780,13 @@ internal abstract class ChatListTestFixture {
 
     protected fun catchUpModelTest(
         wallMillis: () -> Long = System::currentTimeMillis,
-        cache: InMemoryChatListCache? = null,
         setup: Service.() -> Unit = {},
         exercise: suspend TestScope.(Service, ChatListModel) -> Unit,
     ) = runTest {
         val service = Service().apply(setup)
-        withCatchUpModel(service, cache = cache, wallMillis = wallMillis) { model ->
+        withCatchUpModel(service, wallMillis = wallMillis) { model ->
             exercise(service, model)
         }
-    }
-
-    protected fun TestScope.runRowAction(
-        model: ChatListModel,
-        action: Action,
-        threadId: String = CHAT_PERSONAL,
-        settle: Boolean = false,
-    ) {
-        assertTrue(model.performRowAction(threadId, action))
-        step(settle)
-    }
-
-    protected fun TestScope.refreshList(model: ChatListModel, settle: Boolean = false) {
-        model.refreshList()
-        step(settle)
-    }
-
-    protected fun TestScope.refreshMetadata(model: ChatListModel, settle: Boolean = false) {
-        model.refreshMetadata()
-        step(settle)
-    }
-
-    protected fun TestScope.refreshIndicators(model: ChatListModel, settle: Boolean = false) {
-        model.refreshIndicators()
-        step(settle)
     }
 
     protected fun pinnedEvents(

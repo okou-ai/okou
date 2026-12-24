@@ -1,19 +1,7 @@
 package ai.okou.android.chat
 
-import ai.okou.android.ActivityComposeFixture
-import ai.okou.android.ChatListApiFixture
-import ai.okou.android.OkouTheme
+import ai.okou.android.*
 import ai.okou.android.artifacts.ArtifactCatalogModel
-import ai.okou.android.assertDisplayed
-import ai.okou.android.assertExists
-import ai.okou.android.inTag
-import ai.okou.android.jsonResponse
-import ai.okou.android.setOkouContent
-import ai.okou.android.setSystemThemedContent
-import ai.okou.android.testPngBytes
-import ai.okou.android.textLayoutResult
-import ai.okou.android.withKeyboardInput
-import ai.okou.android.withViewModel
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -30,9 +18,7 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
-import androidx.compose.ui.unit.Density
-import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.*
 import androidx.compose.ui.unit.height
 import androidx.compose.ui.unit.width
 import okhttp3.mockwebserver.MockResponse

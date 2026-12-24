@@ -87,8 +87,7 @@ class TarArchiveReaderTest {
     }
 
     private fun writeAscii(target: ByteArray, offset: Int, text: String) {
-        val bytes = text.toByteArray(Charsets.US_ASCII)
-        bytes.copyInto(target, destinationOffset = offset)
+        text.toByteArray(Charsets.US_ASCII).copyInto(target, destinationOffset = offset)
     }
 
     private fun writeOctal(target: ByteArray, offset: Int, length: Int, value: Long) {

@@ -1,33 +1,13 @@
 package ai.okou.android.updates
 
-import ai.okou.android.EmptyComposeFixture
-import ai.okou.android.MainActivity
-import ai.okou.android.MainActivityFixture
+import ai.okou.android.*
 import ai.okou.android.R
-import ai.okou.android.TestAuthentication
-import ai.okou.android.TestOkouApplication
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.RequiredUpdate
-import ai.okou.android.assertDisplayed
-import ai.okou.android.assertExists
-import ai.okou.android.assertMissing
 import ai.okou.android.auth.Authentication
 import ai.okou.android.auth.AuthenticationState
-import ai.okou.android.bounds
-import ai.okou.android.completeOnExit
 import ai.okou.android.core.ui.R as UiR
-import ai.okou.android.displayedBounds
 import ai.okou.android.feature.updates.R as UpdatesR
-import ai.okou.android.focus
-import ai.okou.android.indeterminateProgress
-import ai.okou.android.press
-import ai.okou.android.recreate
-import ai.okou.android.str
-import ai.okou.android.testAuthenticationState
-import ai.okou.android.waitMainIdle
-import ai.okou.android.withKeyboardInput
-import ai.okou.android.withQualifiers
-import ai.okou.android.withTestFontScale
 import android.app.Activity
 import android.app.LocaleManager
 import android.content.Intent
@@ -39,13 +19,8 @@ import android.os.Looper
 import android.provider.Settings
 import android.text.format.Formatter
 import androidx.annotation.StringRes
-import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.ProgressBarRangeInfo
-import androidx.compose.ui.semantics.ScrollAxisRange
-import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.*
 import androidx.compose.ui.test.*
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
@@ -259,7 +234,7 @@ internal abstract class UpdateRootTestFixture : MainActivityFixture() {
     }
 
     protected fun openUpdateSettings() {
-        compose.runOnIdle {
+        onIdle {
             (app.authentication as TestAuthentication).state.value = testAuthenticationState()
         }
         val settings = str(R.string.settings)
@@ -683,7 +658,7 @@ internal class UpdateRootTest : UpdateRootTestFixture() {
             waiting.assertIsDisplayed().assertIsNotEnabled().assertHasNoClickAction()
             assertEquals(actionBounds, waiting.bounds())
             fun actionFill(label: String) =
-                text(label).captureToImage().toPixelMap().let { pixels ->
+                text(label).pixels().let { pixels ->
                     pixels[pixels.width / 8, pixels.height / 2]
                 }
             val waitingFill = actionFill("Waiting to install")
@@ -843,7 +818,7 @@ internal class RequiredUpdateRootTest : UpdateRootTestFixture() {
         waitForState { it.required && it.check == UpdateCheck.Checking }
         val progress = node(indeterminateProgress)
         fun progressFillsCorner(): Boolean {
-            val pixels = progress.assertIsDisplayed().captureToImage().toPixelMap()
+            val pixels = progress.assertIsDisplayed().pixels()
             // The top row, at a point outside the full-screen action's pill and at its middle,
             // where the progress frame draws its edge.
             val x = with(compose.density) { 8.dp.roundToPx() }
@@ -907,7 +882,7 @@ internal class RequiredUpdateRootTest : UpdateRootTestFixture() {
                     strText(UpdatesR.string.updates_check_compatible).displayedBounds()
                 val reader = node(hasScrollAction())
                 fun outlinePixel() =
-                    reader.captureToImage().toPixelMap().let {
+                    reader.pixels().let {
                         val inset = with(compose.density) { 2.dp.roundToPx() }
                         it[inset, it.height / 2]
                     }

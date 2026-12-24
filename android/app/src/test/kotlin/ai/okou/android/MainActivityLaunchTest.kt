@@ -7,10 +7,7 @@ import android.content.pm.PackageManager
 import android.view.ViewGroup
 import androidx.core.net.toUri
 import androidx.test.core.app.ApplicationProvider
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.jsonArray
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.*
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith

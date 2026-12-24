@@ -1,9 +1,6 @@
 package ai.okou.android
 
-import ai.okou.android.chat.ChatChanges
-import ai.okou.android.chat.ComposerMentionTarget
-import ai.okou.android.chat.ComposerTarget
-import ai.okou.android.chat.editableContent
+import ai.okou.android.chat.*
 import ai.okou.android.remotedevices.ChromeProfile
 import androidx.compose.ui.test.*
 import kotlinx.coroutines.CompletableDeferred
@@ -150,8 +147,7 @@ internal class ComposerChromeProfileRootTest : ChatComposerRootTestFixture() {
         chrome.allowed = false
         (app.realtimeService as TestRealtimeService).invalidate(ChatChanges(remoteDevices = true))
         awaitConversation { cancelled.isCompleted }
-        waitExists(hasText("Try again"))
-        text("Try again").performClick()
+        awaitLabel("Try again").performClick()
         waitExists(hasText(str(R.string.composer_chrome_unavailable)))
         assertEquals(listOf(MentionDeviceId), chrome.hosts)
         assertEquals(

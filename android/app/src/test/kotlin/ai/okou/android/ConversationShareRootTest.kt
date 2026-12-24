@@ -268,8 +268,7 @@ internal class ConversationShareRootTest : ArtifactCatalogRootTestFixture() {
         awaitText("2 selected")
         // The audience stands beside the button that makes the link.
         val audience = tag("conversation_share_audience").assertTextEquals("Only me")
-        audience.performClick()
-        text("Anyone with the link").performClick()
+        clickThrough(audience, text("Anyone with the link"))
         audience.assertTextEquals("Anyone with the link").performClick()
         compose.onNode(hasText("Only me") and hasClickAction()).performClick()
         audience.assertTextEquals("Only me")
@@ -352,7 +351,7 @@ internal class ConversationShareRootTest : ArtifactCatalogRootTestFixture() {
                     }
                 }
                 openAccess(awaitTitle = true)
-                compose.runOnIdle {
+                onIdle {
                     (dialog as ComponentDialog).onBackPressedDispatcher.onBackPressed()
                 }
                 awaitText("Link created")
@@ -496,8 +495,7 @@ internal class ConversationShareRootTest : ArtifactCatalogRootTestFixture() {
         assertMissing("Current access · Only me")
         panelBack().performClick()
         awaitText("Link created")
-        assertDisplayed("Last confirmed access · Only me")
-        assertMissing("Copy link", "Share link")
+        assertDisplayedWithout("Last confirmed access · Only me", "Copy link", "Share link")
         openAccess()
         text("Anyone with the link").assertIsSelected()
         panelAction("Save").performClick()

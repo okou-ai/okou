@@ -1,12 +1,9 @@
 package ai.okou.android.remotedevices
 
+import ai.okou.android.*
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.remotedevices.ComputerConnectionTarget
 import ai.okou.android.api.generated.remotedevices.RemoteDevicesApi
-import ai.okou.android.enqueueJson
-import ai.okou.android.errorResponse
-import ai.okou.android.requireRequest
-import ai.okou.android.testApiTransport
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.nio.ByteBuffer

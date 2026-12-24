@@ -3,12 +3,7 @@ package ai.okou.android
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.WorkspaceTokenProvider
 import ai.okou.android.api.httpError
-import ai.okou.android.auth.MembershipAccess
-import ai.okou.android.auth.OpeningWorkspace
-import ai.okou.android.auth.SessionStage
-import ai.okou.android.auth.WorkspaceIdentity
-import ai.okou.android.auth.WorkspaceSession
-import ai.okou.android.auth.scopeHash
+import ai.okou.android.auth.*
 import ai.okou.android.chat.SearchArtifactPage
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.settings.R as SettingsR
@@ -167,7 +162,7 @@ internal class ColdStartEntryRootTest : PendingWorkspaceStartupFixture() {
     @Config(application = ColdStartInstructionsApplication::class)
     fun instructionsKeepTheVisibleSkeletonWhileTheScopedReadTakesOver() {
         val instructionsApp = app as ColdStartInstructionsApplication
-        val session = compose.runOnIdle {
+        val session = onIdle {
             compose.activity.sessionModel()
         }
         desc("Settings").performClick()
@@ -255,8 +250,7 @@ internal class ColdStartEntryRootTest : PendingWorkspaceStartupFixture() {
         compose.waitUntil(10_000) { searchApp.artifactSearchStarted.isCompleted }
         failAccessCheck()
         val failure = label(UiR.string.chat_list_first_load_failed)
-        waitExists(hasText(failure))
-        text(failure).assertIsDisplayed()
+        awaitLabel(failure).assertIsDisplayed()
         text(label(R.string.chat_search_messages_loading)).assertDoesNotExist()
         query.assertTextContains("quarterly")
     }
@@ -320,7 +314,7 @@ internal class ColdStartEntryRootTest : PendingWorkspaceStartupFixture() {
         val title = str(SettingsR.string.settings_account_security)
         text(title).performScrollTo().performClick()
         authorizeWorkspace()
-        compose.runOnIdle {
+        onIdle {
             app.preferencesResponse.completeExceptionally(httpError(400, "BAD_REQUEST"))
         }
         val failure = str(UiR.string.chat_list_first_load_failed)
@@ -352,7 +346,7 @@ internal class ColdStartEntryRootTest : PendingWorkspaceStartupFixture() {
     @Test
     @Config(application = UnscopedSettingsColdStartApplication::class)
     fun unavailableSettingsSubpagesShowTheSharedFailureAndReturnToSettings() {
-        val session = compose.runOnIdle {
+        val session = onIdle {
             compose.activity.sessionModel()
         }
         failAccessCheck()
@@ -425,10 +419,9 @@ internal class ColdStartEntryRootTest : PendingWorkspaceStartupFixture() {
             }
     }
 
-    private fun failAccessCheck(error: Throwable = httpError(400, "BAD_REQUEST")): Unit =
-        compose.runOnIdle {
-            val _ = app.authorizationResponse.completeExceptionally(error)
-        }
+    private fun failAccessCheck(error: Throwable = httpError(400, "BAD_REQUEST")): Unit = onIdle {
+        val _ = app.authorizationResponse.completeExceptionally(error)
+    }
 
     private fun authorizeWorkspace() {
         compose.runOnIdle {

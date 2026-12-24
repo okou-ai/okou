@@ -1,15 +1,9 @@
 package ai.okou.android.chat
 
-import ai.okou.android.ActivityComposeFixture
-import ai.okou.android.ChatListApiFixture
-import ai.okou.android.FakeMediaPlayerRegistry
-import ai.okou.android.LiveTransitionLayer
-import ai.okou.android.OkouTheme
+import ai.okou.android.*
 import ai.okou.android.R
-import ai.okou.android.TestOkouApplication
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.httpStatusResponse
-import ai.okou.android.jsonResponse
 import ai.okou.android.runWithManualClock
 import android.os.Looper
 import android.os.SystemClock
@@ -33,9 +27,7 @@ import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CompletableDeferred
 import okhttp3.HttpUrl
 import okhttp3.mockwebserver.MockResponse
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config

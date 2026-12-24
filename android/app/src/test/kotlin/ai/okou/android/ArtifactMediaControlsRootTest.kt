@@ -1,16 +1,6 @@
 package ai.okou.android
 
-import ai.okou.android.artifacts.ArtifactContent
-import ai.okou.android.artifacts.ArtifactItem
-import ai.okou.android.artifacts.ArtifactKind
-import ai.okou.android.artifacts.ArtifactPreviewMediaState
-import ai.okou.android.artifacts.ArtifactPreviewState
-import ai.okou.android.artifacts.AudioArtifactPreview
-import ai.okou.android.artifacts.MediaAudioSource
-import ai.okou.android.artifacts.MediaStream
-import ai.okou.android.artifacts.MediaVideoSource
-import ai.okou.android.artifacts.VideoViewerPage
-import ai.okou.android.artifacts.ViewerMediaSource
+import ai.okou.android.artifacts.*
 import ai.okou.android.core.media.R as MediaR
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.pager.HorizontalPager
@@ -24,9 +14,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.*
-import androidx.compose.ui.unit.Density
-import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.*
 import androidx.compose.ui.unit.width
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -109,8 +97,7 @@ internal class ArtifactMediaControlsRootTest : ContentComposeFixture() {
 
         // Live toggle unmutes and updates playback speed on the mounted ExoPlayer.
         desc(string(MediaR.string.artifact_unmute)).performClick()
-        speed.performClick()
-        text("2x").performClick()
+        clickThrough(speed, text("2x"))
         compose.runOnIdle {
             assertEquals(1f, mounted.volume, 0f)
             assertEquals(2f, mounted.playbackParameters.speed, 0f)
@@ -512,8 +499,7 @@ internal class ArtifactMediaControlsRootTest : ContentComposeFixture() {
             speedButton.assertIsFocused()
 
             // Selecting a wider rate (1.25x) restores focus without shifting button width.
-            speedButton.performClick()
-            text("1.25x").performClick()
+            clickThrough(speedButton, text("1.25x"))
             waitGone(hasText("1x · Normal"), 5_000)
             speedButton.assertIsFocused()
             assertEquals(widthAt1x, speedButton.bounds().width)

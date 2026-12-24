@@ -1,35 +1,18 @@
 package ai.okou.android.chat
 
-import ai.okou.android.ActivityComposeFixture
-import ai.okou.android.CHAT_PERSONAL
-import ai.okou.android.OkouColorPalette
-import ai.okou.android.OkouTheme
-import ai.okou.android.RecordingChatComposerService
+import ai.okou.android.*
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.httpError
-import ai.okou.android.assertDisplayed
-import ai.okou.android.assertMissing
 import ai.okou.android.auth.FeatureSwitchSnapshot
-import ai.okou.android.bounds
-import ai.okou.android.completeOnExit
 import ai.okou.android.connectors.MemberConfirmationCallback
 import ai.okou.android.connectors.MemberConfirmationForm
-import ai.okou.android.displayedBounds
-import ai.okou.android.focus
-import ai.okou.android.inTag
 import ai.okou.android.politeLiveRegion
-import ai.okou.android.press
-import ai.okou.android.resolvePalette
-import ai.okou.android.textLayoutResult
-import ai.okou.android.withKeyboardInput
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalDensity
@@ -208,8 +191,7 @@ internal class MemberConfirmationElicitationCardTest : ConversationActionCardTes
         val grant = memberGrantRequest()
         withGatedRead(memberGrantForm(), grant) {
             await("Allow “Create a label” in Gmail?")
-            assertDisplayed("Allow “Create a label” in Gmail?")
-            assertMissing("Allow and continue")
+            assertDisplayedWithout("Allow “Create a label” in Gmail?", "Allow and continue")
             compose.runOnIdle {
                 assertEquals(1, backend.reads.size)
                 assertEquals(0, backend.reverifyCount)
@@ -433,8 +415,7 @@ internal class MemberConfirmationElicitationCardTest : ConversationActionCardTes
         await("Allow and continue")
         clickThrough("24 hours", "Allow and continue")
         awaitEnabled("Allow and continue")
-        assertDisplayed("24 hours")
-        assertMissing("Couldn’t submit your response. Try again.")
+        assertDisplayedWithout("24 hours", "Couldn’t submit your response. Try again.")
         compose.runOnIdle {
             assertEquals(1, backend.reverifyCount)
             assertTrue(backend.answers.isEmpty())

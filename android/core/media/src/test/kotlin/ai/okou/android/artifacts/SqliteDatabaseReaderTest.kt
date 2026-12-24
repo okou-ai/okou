@@ -252,8 +252,7 @@ class SqliteDatabaseReaderTest {
                     "VALUES (${(1..70).joinToString(", ") { "$it" }})",
             )
 
-        val index = inspectReady(db)
-        val table = index.tables.single()
+        val table = inspectReady(db).tables.single()
         assertEquals(MAX_SQLITE_COLUMNS, table.columns.size)
         assertTrue(table.hasMoreColumns)
 

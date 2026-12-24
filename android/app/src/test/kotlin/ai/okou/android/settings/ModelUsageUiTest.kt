@@ -1,22 +1,12 @@
 package ai.okou.android.settings
 
-import ai.okou.android.CHAT_PERSONAL
-import ai.okou.android.ChatListApiFixture
-import ai.okou.android.MainActivityFixture
-import ai.okou.android.SettingsApiFixture
-import ai.okou.android.TestAuthentication
-import ai.okou.android.TestOkouApplication
+import ai.okou.android.*
 import ai.okou.android.api.httpError
 import ai.okou.android.auth.Authentication
 import ai.okou.android.auth.WorkspaceMembership
 import ai.okou.android.auth.WorkspaceSession
-import ai.okou.android.closeAndDrainReadyJobs
-import ai.okou.android.completeOnExit
 import ai.okou.android.feature.settings.R as SettingsR
-import ai.okou.android.openChatListSettings
 import ai.okou.android.preferences.MemberPreferences
-import ai.okou.android.testPreferences
-import ai.okou.android.withKeyboardInput
 import android.content.Intent
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions

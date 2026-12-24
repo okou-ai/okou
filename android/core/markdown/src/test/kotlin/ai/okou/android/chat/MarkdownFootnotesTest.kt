@@ -3,9 +3,7 @@ package ai.okou.android.chat
 import androidx.compose.ui.text.style.BaselineShift
 import java.util.Locale
 import org.commonmark.ext.gfm.tables.TableBlock
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 
 class MarkdownFootnotesTest {

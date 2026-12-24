@@ -12,7 +12,6 @@ import android.content.ClipboardManager
 import android.os.Looper
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.toArgb
-import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -27,9 +26,7 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonElement
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
@@ -119,7 +116,7 @@ internal class ConversationCodeRootTest : ArtifactCatalogRootTestFixture() {
         text("Full code").assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
         val backTouch = desc("Back").fetchSemanticsNode().touchBoundsInRoot
         assertEquals(pane.left + 12.dp, with(compose.density) { backTouch.left.toDp() })
-        val toolbarPixels = tag("conversation_code_toolbar").captureToImage().toPixelMap()
+        val toolbarPixels = tag("conversation_code_toolbar").pixels()
         val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
         // The detail top bar is the page's colour with no divider, as the iOS inline bar.
         assertEquals(
@@ -457,8 +454,7 @@ internal class ConversationCodeRootTest : ArtifactCatalogRootTestFixture() {
         compose.runOnIdle { assertNull(selectedAttachment()?.access?.save) }
         awaitSentImage(fixture.first)
         awaitDescription("Image actions").performClick()
-        desc("Share image").assertDoesNotExist()
-        assertMissing("Save image", "Open with")
+        assertMissing(desc("Share image"), text("Save image"), text("Open with"))
         text("Image details").performClick()
         awaitText("Original resolution")
         assertDisplayed("PNG")
@@ -506,12 +502,10 @@ internal class ConversationCodeRootTest : ArtifactCatalogRootTestFixture() {
             waitMainIdle(10_000) { pendingApp.pending.count == 0L }
             // Neighbouring pictures of one message are one stack, which opens at its first.
             val tapped = hasTestTag("chat-attachment-stack")
-            waitExists(tapped)
-            node(tapped).performClick()
+            awaitMatch(tapped).performClick()
             val opened =
                 hasTestTag("artifact_image_transform") and hasContentDescription(gallery.first)
-            waitExists(opened)
-            node(opened).performTouchInput { swipeLeft() }
+            awaitMatch(opened).performTouchInput { swipeLeft() }
             val image =
                 hasTestTag("artifact_image_transform") and hasContentDescription(gallery.second)
             awaitMatch(image).assertIsDisplayed()
@@ -644,7 +638,7 @@ internal class ConversationCodeRootTest : ArtifactCatalogRootTestFixture() {
     }
 
     private fun assertClipboard(expected: String) {
-        val actual = compose.runOnIdle {
+        val actual = onIdle {
             compose.activity.clipboardManager().primaryClip?.getItemAt(0)?.text?.toString()
         }
         assertEquals(expected, actual)

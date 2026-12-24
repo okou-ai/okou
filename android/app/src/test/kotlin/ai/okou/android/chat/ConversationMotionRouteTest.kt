@@ -26,7 +26,6 @@ import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -155,7 +154,7 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
             nextFrameAndSettle()
             working.assertDoesNotExist()
             // The newest avatar keeps moving after its run ends without restarting to rest.
-            assertEquals(bounds, avatar().assertIsDisplayed().bounds())
+            assertEquals(bounds, avatar().displayedBounds())
             assertEquals(0, avatarImageViewCount())
             assertFalse(
                 "Expected continuous handoff instead of resetting to the initial frame",
@@ -517,8 +516,7 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
             }
         }
         val row = tag("conversation_reply_actions")
-        fun darkestPixel() =
-            row.captureToImage().toPixelMap().buffer.minOf { android.graphics.Color.red(it) }
+        fun darkestPixel() = row.pixels().buffer.minOf { android.graphics.Color.red(it) }
 
         fun display(id: String, next: RunUsageResult?) {
             compose.runOnIdle {
@@ -719,15 +717,14 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
                     ),
             )
             fun stripPixels(): IntArray {
-                val pixels = tag("gallery").captureToImage().toPixelMap()
+                val pixels = tag("gallery").pixels()
                 return pixels.buffer.copyOfRange(pixels.width * pixels.width, pixels.buffer.size)
             }
             fun toggle() {
                 compose.runOnIdle { multiple = !multiple }
                 // Start sampling on the frame that applies the new item count.
                 repeat(5) {
-                    advanceFrame()
-                    compose.waitForIdle()
+                    nextFrameAndSettle()
                     val present =
                         compose
                             .onAllNodesWithContentDescription("Second")
@@ -801,9 +798,9 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
                 compose.runWithManualClock {
                     releaseThumbnail.countDown()
                     awaitLoadedByFrame(loaded)
-                    val firstFrame = container.captureToImage().toPixelMap().buffer.copyOf()
+                    val firstFrame = container.pixels().buffer.copyOf()
                     advanceAndSettle(300)
-                    val settledFrame = container.captureToImage().toPixelMap().buffer
+                    val settledFrame = container.pixels().buffer
                     assertTrue(
                         "Expected inline image to snap to full opacity without intermediate fade frames",
                         firstFrame.contentEquals(settledFrame),
@@ -840,11 +837,11 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
             compose.runWithManualClock {
                 compose.runOnUiThread { source.value = readySource }
                 awaitLoadedByFrame(loaded)
-                val firstFrame = container.captureToImage().toPixelMap().buffer.copyOf()
+                val firstFrame = container.pixels().buffer.copyOf()
                 advance(64)
-                val midFrame = container.captureToImage().toPixelMap().buffer.copyOf()
+                val midFrame = container.pixels().buffer.copyOf()
                 advanceAndSettle(300)
-                val settledFrame = container.captureToImage().toPixelMap().buffer
+                val settledFrame = container.pixels().buffer
                 assertEquals(listOf(fixture.readyReference), fixture.thumbnails.toList())
                 assertTrue(
                     "Expected cached inline image to snap to full opacity on frame 1",
@@ -922,7 +919,7 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
 
     private fun label(@StringRes id: Int) = text(compose.activity.getString(id))
 
-    private fun holdControls(hold: Boolean) = compose.runOnIdle {
+    private fun holdControls(hold: Boolean) = onIdle {
         heldControls.value = if (hold) checkNotNull(latestControls) else null
     }
 
@@ -949,7 +946,7 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
     }
 
     private fun avatarPixels(node: SemanticsNodeInteraction = avatar()): IntArray =
-        node.captureToImage().toPixelMap().buffer.copyOf()
+        node.pixels().buffer.copyOf()
 
     private fun assertAvatarAnimates(
         node: SemanticsNodeInteraction = avatar(),

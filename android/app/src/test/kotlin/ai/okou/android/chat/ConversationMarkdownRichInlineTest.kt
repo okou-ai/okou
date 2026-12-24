@@ -3,9 +3,7 @@ package ai.okou.android.chat
 import java.util.Locale
 import org.commonmark.node.HtmlInline
 import org.commonmark.node.Node
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 
 class ConversationMarkdownRichInlineTest {

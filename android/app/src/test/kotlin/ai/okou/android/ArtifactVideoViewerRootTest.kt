@@ -1,13 +1,7 @@
 package ai.okou.android
 
 import ai.okou.android.auth.WorkspaceIdentity
-import ai.okou.android.chat.ChatAttachmentReference
-import ai.okou.android.chat.ComposerJournal
-import ai.okou.android.chat.ComposerJournalStore
-import ai.okou.android.chat.ComposerTarget
-import ai.okou.android.chat.DraftChatAttachment
-import ai.okou.android.chat.EditableComposerDraft
-import ai.okou.android.chat.TextDisposition
+import ai.okou.android.chat.*
 import ai.okou.android.core.ui.R as UiR
 import androidx.activity.ComponentDialog
 import androidx.compose.ui.test.*
@@ -20,10 +14,7 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.runBlocking
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonElement
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.*
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.RecordedRequest
@@ -154,9 +145,7 @@ internal class ArtifactVideoViewerRootTest : ArtifactCatalogRootTestFixture() {
                 referenceJson(videoUrl, "launch-demo.mp4", "card-vid-1")
             else null
         }
-        val card = hasContentDescription("Preview Launch demo")
-        waitExists(card)
-        node(card).performClick()
+        awaitMatch(hasContentDescription("Preview Launch demo")).performClick()
         waitExists(hasContentDescription("Play"))
         assertNull(players.current)
         desc("Play").performClick()
@@ -421,8 +410,7 @@ internal class ArtifactVideoViewerRootTest : ArtifactCatalogRootTestFixture() {
                 """{"artifactId":"$id","url":"$videoUrl","expiresAt":"2099-01-01T00:00:00.000Z","downloadUrl":"$videoUrl","filename":"walkthrough.mp4","contentType":"video/mp4","downloadAllowed":false,"target":{"kind":"file","id":"$id"}}""",
             )
         }
-        text("Preview only").assertDoesNotExist()
-        desc("Share file").assertDoesNotExist()
+        assertMissing(text("Preview only"), desc("Share file"))
         desc("More actions").performClick()
         awaitText("Details")
         assertMissing("Open with", "Save file")

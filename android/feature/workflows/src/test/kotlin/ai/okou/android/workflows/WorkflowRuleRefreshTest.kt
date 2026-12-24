@@ -1,13 +1,6 @@
 package ai.okou.android.workflows
 
-import ai.okou.android.api.generated.workflows.UpdateWorkflowAutomationRequest
-import ai.okou.android.api.generated.workflows.WorkflowAutomation
-import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant1
-import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant1ScheduleVariant2
-import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant1ScheduleVariant2Type
-import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant1ScheduleVariant3
-import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant1ScheduleVariant3Type
-import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant3EventConfigMatch
+import ai.okou.android.api.generated.workflows.*
 import ai.okou.android.api.httpError
 import ai.okou.android.state.WorkflowTab
 import androidx.compose.ui.text.TextRange

@@ -2,13 +2,7 @@
 
 package ai.okou.android.chat
 
-import ai.okou.android.CHAT_DATE
-import ai.okou.android.CHAT_IN_PROJECT
-import ai.okou.android.CHAT_PERSONAL
-import ai.okou.android.CHAT_PROJECT
-import ai.okou.android.MentionArtifactId
-import ai.okou.android.MentionDeviceId
-import ai.okou.android.testConfirmedChat
+import ai.okou.android.*
 import androidx.compose.ui.text.TextRange
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -19,10 +13,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.encodeToJsonElement
 import kotlinx.serialization.json.jsonObject
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 
 internal class ComposerMentionResourceTest {
@@ -176,7 +167,6 @@ internal class ComposerMentionResourceTest {
                 directory.catalog(firstDest).collect { observed += it }
             }
         try {
-            assertEquals(1, observed.size)
             assertEquals(
                 MentionProject(CHAT_PROJECT, CHAT_IN_PROJECT, setOf(CHAT_IN_PROJECT)),
                 observed.single().project,

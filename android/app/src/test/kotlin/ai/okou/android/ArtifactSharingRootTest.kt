@@ -86,9 +86,7 @@ internal class ArtifactSharingRootTest : ArtifactCatalogRootTestFixture() {
             openSource()
             tag("conversation").assertIsDisplayed()
             finishDownload.countDown()
-            compose.waitUntil(10_000) {
-                compose.runOnIdle { artifactModel.saveResult.value == null }
-            }
+            waitIdle(10_000) { artifactModel.saveResult.value == null }
             desc("Back to artifact preview").performClick()
             awaitText(fixture.summary.title)
             awaitFileAction("Save file")
@@ -365,8 +363,7 @@ internal class ArtifactSharingRootTest : ArtifactCatalogRootTestFixture() {
         // Overflow menu exposes Open with alongside Save/Share and confirms before handoff.
         openArtifactActions()
         val overflowOpenWith = compose.onNode(hasText("Open with") and hasAnyAncestor(isPopup()))
-        overflowOpenWith.assertIsDisplayed()
-        assertDisplayed(text("Save file"), desc("Share file"))
+        assertDisplayed(overflowOpenWith, text("Save file"), desc("Share file"))
         overflowOpenWith.performClick()
         awaitText("Open app package?")
         text("Open anyway").performClick()

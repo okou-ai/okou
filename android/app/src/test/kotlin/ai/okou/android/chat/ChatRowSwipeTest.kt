@@ -1,12 +1,8 @@
 package ai.okou.android.chat
 
-import ai.okou.android.ContentComposeFixture
-import ai.okou.android.LocalPlatformAnimationScale
-import ai.okou.android.OkouTheme
+import ai.okou.android.*
 import ai.okou.android.designsystem.foundations.okouColors
 import ai.okou.android.runWithManualClock
-import ai.okou.android.setOkouContent
-import ai.okou.android.testConfirmedChat
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -17,22 +13,15 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
-import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.hapticfeedback.HapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.*
-import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.IntSize
-import androidx.compose.ui.unit.LayoutDirection
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.*
 import androidx.compose.ui.unit.width
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
@@ -49,17 +38,15 @@ private const val END_FULL = 184f
 
 @Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp-mdpi")
 internal class ChatRowSwipeTest : ContentComposeFixture() {
+    private val actions = mutableListOf<ChatRowAction>()
+
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun theEndSideRestsOpenOnArchiveThenDeleteCapsulesInBothDirections() {
         val direction = mutableStateOf(LayoutDirection.Ltr)
-        val actions = mutableListOf<ChatRowAction>()
         val row =
             setSwipeRow(
-                delete = ChatRowAction.Delete,
                 surfaceBackground = true,
-                foregroundTag = "swipe_foreground",
-                onAction = { actions.add(it) },
             ) { content ->
                 CompositionLocalProvider(
                     LocalLayoutDirection provides direction.value,
@@ -78,7 +65,7 @@ internal class ChatRowSwipeTest : ContentComposeFixture() {
                 restingLeft + (if (ltr) -END_OPEN else END_OPEN).dp,
                 foreground.getUnclippedBoundsInRoot().left,
             )
-            val pixels = row.captureToImage().toPixelMap()
+            val pixels = row.pixels()
             fun x(fromEnd: Int) = if (ltr) pixels.width - 1 - fromEnd else fromEnd
             // As on iOS: Archive at the outer edge in the brand's dark gray, then Delete in red,
             // 8 dp apart and 8 dp from the row, each drawing only its white glyph.
@@ -97,13 +84,9 @@ internal class ChatRowSwipeTest : ContentComposeFixture() {
 
     @Test
     fun anOpenRowsCapsulesPerformTheirActionsAndCloseIt() {
-        val actions = mutableListOf<ChatRowAction>()
         val clicks = mutableListOf<Unit>()
         val row =
             setSwipeRow(
-                delete = ChatRowAction.Delete,
-                foregroundTag = "swipe_foreground",
-                onAction = { actions.add(it) },
                 onClick = { clicks.add(Unit) },
             )
         val foreground = tag("swipe_foreground")
@@ -116,7 +99,7 @@ internal class ChatRowSwipeTest : ContentComposeFixture() {
         assertEquals(restingLeft, foreground.getUnclippedBoundsInRoot().left)
         row.performTouchInput { slowDrag(-100f) }
         desc("Archive").performClick()
-        compose.runOnIdle {
+        onIdle {
             assertEquals(listOf(ChatRowAction.Delete, ChatRowAction.Archive), actions)
         }
         assertEquals(restingLeft, foreground.getUnclippedBoundsInRoot().left)
@@ -137,13 +120,9 @@ internal class ChatRowSwipeTest : ContentComposeFixture() {
     @Test
     fun theRowFollowsTheFingerThenRestsClosesOrCommitsWhereItIsReleased() {
         val layoutDirection = mutableStateOf(LayoutDirection.Ltr)
-        val actions = mutableListOf<ChatRowAction>()
         val row =
             setSwipeRow(
-                delete = ChatRowAction.Delete,
                 themed = false,
-                foregroundTag = "swipe_foreground",
-                onAction = { actions.add(it) },
             ) { content ->
                 CompositionLocalProvider(
                     LocalLayoutDirection provides layoutDirection.value,
@@ -201,7 +180,6 @@ internal class ChatRowSwipeTest : ContentComposeFixture() {
     @Test
     fun armingAFullSwipeBuzzesOnceAndOnlyAnArmedReleaseCommits() {
         val haptics = mutableListOf<HapticFeedbackType>()
-        val actions = mutableListOf<ChatRowAction>()
         val feedback =
             object : HapticFeedback {
                 override fun performHapticFeedback(hapticFeedbackType: HapticFeedbackType) {
@@ -210,10 +188,7 @@ internal class ChatRowSwipeTest : ContentComposeFixture() {
             }
         val row =
             setSwipeRow(
-                delete = ChatRowAction.Delete,
                 themed = false,
-                foregroundTag = "swipe_foreground",
-                onAction = { actions.add(it) },
             ) { content ->
                 CompositionLocalProvider(LocalHapticFeedback provides feedback, content = content)
             }
@@ -266,13 +241,9 @@ internal class ChatRowSwipeTest : ContentComposeFixture() {
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun anArmedCapsuleCoversTheRevealAndKeepsItsColorWhileTheRowReturns() {
         val scale = mutableFloatStateOf(1f)
-        val actions = mutableListOf<ChatRowAction>()
         val row =
             setSwipeRow(
-                delete = ChatRowAction.Delete,
                 surfaceBackground = true,
-                foregroundTag = "swipe_foreground",
-                onAction = { actions.add(it) },
             ) { content ->
                 CompositionLocalProvider(LocalPlatformAnimationScale provides scale) {
                     content()
@@ -288,7 +259,7 @@ internal class ChatRowSwipeTest : ContentComposeFixture() {
         }
         compose.waitForIdle()
         // Armed, Archive spreads over Delete across the whole reveal.
-        val armed = row.captureToImage().toPixelMap()
+        val armed = row.pixels()
         for (fromEnd in listOf(28, 92, 160)) {
             assertEquals(
                 "Archive at $fromEnd",
@@ -305,7 +276,7 @@ internal class ChatRowSwipeTest : ContentComposeFixture() {
                 "Expected smooth return: $duringLeft -> $restingLeft",
                 duringLeft < restingLeft && duringLeft > restingLeft - 200.dp,
             )
-            val returning = row.captureToImage().toPixelMap()
+            val returning = row.pixels()
             assertEquals(okou.swipeNeutral.toArgb(), returning[returning.width - 25, 5].toArgb())
             advance(300)
             assertEquals(restingLeft, foreground.getUnclippedBoundsInRoot().left)
@@ -316,10 +287,8 @@ internal class ChatRowSwipeTest : ContentComposeFixture() {
     @Test
     fun reducedMotionOpensClosesAndReturnsTheRowAtOnce() {
         val scale = mutableFloatStateOf(0f)
-        val actions = mutableListOf<ChatRowAction>()
         val row =
-            setSwipeRow(foregroundTag = "swipe_foreground", onAction = { actions.add(it) }) {
-                content ->
+            setSwipeRow(delete = null) { content ->
                 CompositionLocalProvider(
                     LocalPlatformAnimationScale provides scale,
                     content = content,
@@ -356,23 +325,7 @@ internal class ChatRowSwipeTest : ContentComposeFixture() {
     @Test
     fun oneRowRestsOpenAtATimeAndTheListClosesIt() {
         val group = SwipeRowGroup()
-        compose.setOkouContent {
-            CompositionLocalProvider(LocalSwipeRowGroup provides group) {
-                Column(Modifier.width(300.dp)) {
-                    for (index in 0 until 2) {
-                        ChatRowSwipe(ChatRowAction.MarkRead, ChatRowAction.Archive, {}) { modifier
-                            ->
-                            Box(
-                                modifier
-                                    .fillMaxWidth()
-                                    .height(56.dp)
-                                    .testTag("swipe_foreground_$index"),
-                            )
-                        }
-                    }
-                }
-            }
-        }
+        setSwipeList(group) { Modifier.width(300.dp) }
         val first = tag("swipe_foreground_0")
         val second = tag("swipe_foreground_1")
         val resting = first.getUnclippedBoundsInRoot().left
@@ -392,7 +345,8 @@ internal class ChatRowSwipeTest : ContentComposeFixture() {
         val transition = mutableStateOf<ChatSwipeTransition?>(null)
         setSwipeRow(
             themed = false,
-            foregroundTag = "swipe_foreground",
+            delete = null,
+            onAction = {},
             activeSwipe = { transition.value },
         ) { content ->
             CompositionLocalProvider(LocalLayoutDirection provides direction.value) {
@@ -445,27 +399,8 @@ internal class ChatRowSwipeTest : ContentComposeFixture() {
     fun aTouchElsewhereInTheListClosesTheOpenRowAndOpensNothing() {
         val group = SwipeRowGroup()
         var opened = 0
-        compose.setOkouContent {
-            CompositionLocalProvider(LocalSwipeRowGroup provides group) {
-                Column(
-                    Modifier.closeSwipeRowOnTouchElsewhere(group)
-                        .size(300.dp)
-                        .testTag("swipe_list"),
-                ) {
-                    for (index in 0 until 2) {
-                        ChatRowSwipe(ChatRowAction.MarkRead, ChatRowAction.Archive, {}) { modifier
-                            ->
-                            Box(
-                                modifier
-                                    .fillMaxWidth()
-                                    .height(56.dp)
-                                    .clickable { opened++ }
-                                    .testTag("swipe_foreground_$index"),
-                            )
-                        }
-                    }
-                }
-            }
+        setSwipeList(group, onClick = { opened++ }) {
+            Modifier.closeSwipeRowOnTouchElsewhere(group).size(300.dp).testTag("swipe_list")
         }
         val first = tag("swipe_foreground_0")
         val second = tag("swipe_foreground_1")
@@ -547,8 +482,7 @@ internal class ChatRowSwipeTest : ContentComposeFixture() {
             advance(32)
             val firstLeft = foreground.getUnclippedBoundsInRoot().left
             advance(64)
-            val midLeft = foreground.getUnclippedBoundsInRoot().left
-            assertTrue(midLeft > firstLeft)
+            assertTrue(foreground.getUnclippedBoundsInRoot().left > firstLeft)
             assertEquals(
                 "Committed exit frames should not recompose row content",
                 compositionsAtStart,
@@ -645,12 +579,34 @@ internal class ChatRowSwipeTest : ContentComposeFixture() {
         up()
     }
 
+    private fun setSwipeList(
+        group: SwipeRowGroup,
+        onClick: (() -> Unit)? = null,
+        listModifier: @Composable () -> Modifier,
+    ) = compose.setOkouContent {
+        CompositionLocalProvider(LocalSwipeRowGroup provides group) {
+            Column(listModifier()) {
+                for (index in 0 until 2) {
+                    ChatRowSwipe(ChatRowAction.MarkRead, ChatRowAction.Archive, {}) { row ->
+                        Box(
+                            row.fillMaxWidth()
+                                .height(56.dp)
+                                .let {
+                                    if (onClick != null) it.clickable(onClick = onClick) else it
+                                }
+                                .testTag("swipe_foreground_$index"),
+                        )
+                    }
+                }
+            }
+        }
+    }
+
     private fun setSwipeRow(
-        delete: ChatRowAction? = null,
+        delete: ChatRowAction? = ChatRowAction.Delete,
         themed: Boolean = true,
         surfaceBackground: Boolean = false,
-        foregroundTag: String? = null,
-        onAction: (ChatRowAction) -> Unit = {},
+        onAction: (ChatRowAction) -> Unit = { actions.add(it) },
         onClick: (() -> Unit)? = null,
         activeSwipe: () -> ChatSwipeTransition? = { null },
         wrap: @Composable (@Composable () -> Unit) -> Unit = { it() },
@@ -679,9 +635,7 @@ internal class ChatRowSwipeTest : ContentComposeFixture() {
                                 .let {
                                     if (onClick != null) it.clickable(onClick = onClick) else it
                                 }
-                                .let {
-                                    if (foregroundTag != null) it.testTag(foregroundTag) else it
-                                },
+                                .testTag("swipe_foreground"),
                         )
                     }
                 }
@@ -697,7 +651,7 @@ internal class ChatRowSwipeTest : ContentComposeFixture() {
         fromLeft: Boolean,
         columns: IntRange,
     ): Int {
-        val pixels = row.captureToImage().toPixelMap()
+        val pixels = row.pixels()
         return columns.sumOf { distance ->
             val x = if (fromLeft) distance else pixels.width - distance - 1
             (18 until 38).count { y ->

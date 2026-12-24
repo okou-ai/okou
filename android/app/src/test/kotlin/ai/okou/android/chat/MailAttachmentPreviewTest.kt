@@ -1,20 +1,13 @@
 package ai.okou.android.chat
 
-import ai.okou.android.FakeMediaPlayerRegistry
+import ai.okou.android.*
 import ai.okou.android.R
-import ai.okou.android.TestOkouApplication
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.MaxChatAttachmentBytes
-import ai.okou.android.artifacts.FakePdfDocumentHandle
-import ai.okou.android.artifacts.LocalPdfDocumentOpener
-import ai.okou.android.artifacts.PdfDocumentOpener
-import ai.okou.android.artifacts.attachRobolectricDisplay
-import ai.okou.android.assertDisplayed
-import ai.okou.android.assertMissing
+import ai.okou.android.artifacts.*
 import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.artifacts.R as ArtifactsR
-import ai.okou.android.inTag
 import android.app.Dialog
 import android.content.Intent
 import android.net.Uri
@@ -126,8 +119,7 @@ internal class MailAttachmentPreviewTest : MailAppPanelFixture() {
         ) {
             openAttachment("diagram.png")
             waitDesc("diagram.png", 5_000)
-            tag("artifact_image_transform").assertIsDisplayed()
-            assertMissing("Open with")
+            assertDisplayedWithout(tag("artifact_image_transform"), text("Open with"))
             assertSaveDocumentAction(
                 MediaR.string.artifact_image_actions,
                 MediaR.string.artifact_save_image,
@@ -401,7 +393,7 @@ internal class MailAttachmentPreviewTest : MailAppPanelFixture() {
             openAttachment("notes.txt")
             waitExists(hasText("Original content"), 5_000)
             assertTrue(downloadedFiles.single().exists())
-            compose.runOnIdle {
+            onIdle {
                 fixture.replaceFirstDraft(original.copy(gmailMessageId = "replacement-message"))
             }
             waitExists(hasText("Updated content"), 5_000)

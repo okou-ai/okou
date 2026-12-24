@@ -1,15 +1,9 @@
 package ai.okou.android.chat
 
-import ai.okou.android.ComposeRuleFixture
-import ai.okou.android.OkouColorPalette
-import ai.okou.android.TestOkouApplication
+import ai.okou.android.*
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.foundations.LocalOkouColors
 import ai.okou.android.designsystem.foundations.okouColors
-import ai.okou.android.isColorClose
-import ai.okou.android.resolvePalette
-import ai.okou.android.setOkouContent
-import ai.okou.android.testInputModeManager
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -21,15 +15,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.toArgb
-import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsFocused
-import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.unit.dp
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -65,7 +55,7 @@ internal class ComposerPrimaryButtonTest : ComposeRuleFixture {
                 )
             }
         }
-        val pixels = descRes(UiR.string.composer_send).captureToImage().toPixelMap()
+        val pixels = descRes(UiR.string.composer_send).pixels()
         val actual = pixels[pixels.width / 2, with(compose.density) { 8.dp.roundToPx() }]
         assertTrue(
             "Expected the disabled container $expectedContainer, saw $actual",
@@ -96,9 +86,9 @@ internal class ComposerPrimaryButtonTest : ComposeRuleFixture {
             }
         }
         val button = descRes(UiR.string.composer_send)
-        val before = button.assertIsDisplayed().captureToImage().toPixelMap()
+        val before = button.assertIsDisplayed().pixels()
         button.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
-        val after = button.captureToImage().toPixelMap()
+        val after = button.pixels()
         var added = false
         for (x in 0 until minOf(before.width, after.width)) {
             for (y in 0 until minOf(before.height, after.height)) {

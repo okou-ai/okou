@@ -3,16 +3,7 @@ package ai.okou.android.widget
 import ai.okou.android.MainActivity
 import ai.okou.android.R
 import ai.okou.android.TestOkouApplication
-import ai.okou.android.entry.ACTION_ENTRY_NEW_CHAT
-import ai.okou.android.entry.ACTION_ENTRY_OPEN_CHAT
-import ai.okou.android.entry.ACTION_ENTRY_PICK_FILES
-import ai.okou.android.entry.ACTION_ENTRY_PICK_PHOTOS
-import ai.okou.android.entry.ACTION_ENTRY_SEARCH
-import ai.okou.android.entry.ACTION_ENTRY_TAKE_PHOTO
-import ai.okou.android.entry.ACTION_ENTRY_VOICE_INPUT
-import ai.okou.android.entry.EXTRA_ENTRY_THREAD_ID
-import ai.okou.android.entry.EXTRA_ENTRY_USER_ID
-import ai.okou.android.entry.EXTRA_ENTRY_WORKSPACE_ID
+import ai.okou.android.entry.*
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProviderInfo
 import android.content.ComponentName

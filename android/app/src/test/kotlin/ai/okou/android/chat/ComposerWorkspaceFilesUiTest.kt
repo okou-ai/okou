@@ -1,14 +1,6 @@
 package ai.okou.android.chat
 
-import ai.okou.android.ActivityFileFixture
-import ai.okou.android.CHAT_DATE
-import ai.okou.android.CHAT_IN_PROJECT
-import ai.okou.android.CHAT_PROJECT
-import ai.okou.android.TestImeController
-import ai.okou.android.selectionRange
-import ai.okou.android.setOkouContent
-import ai.okou.android.waitMainIdle
-import ai.okou.android.withKeyboardInput
+import ai.okou.android.*
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
@@ -129,7 +121,7 @@ internal class ComposerWorkspaceFilesUiTest : ActivityFileFixture() {
             desc("Folder, ${folder.path}").assertIsDisplayed()
             assertMissing("Searching…", "No references available")
 
-            compose.runOnIdle {
+            onIdle {
                 assertTrue(checkNotNull(ime.connection).setComposingText("src", 1))
             }
             advance(300)

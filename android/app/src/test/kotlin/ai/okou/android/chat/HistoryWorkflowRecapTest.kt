@@ -1,9 +1,6 @@
 package ai.okou.android.chat
 
-import ai.okou.android.HISTORY_RUN
-import ai.okou.android.WORKFLOW_RELEASE
-import ai.okou.android.WORKFLOW_SHARED
-import ai.okou.android.testHistoryEvent
+import ai.okou.android.*
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.*

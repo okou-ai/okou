@@ -5,7 +5,6 @@ import ai.okou.android.chat.ChatRowAction
 import ai.okou.android.feature.settings.R as SettingsR
 import android.view.KeyEvent
 import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.dp
@@ -13,9 +12,7 @@ import androidx.compose.ui.unit.width
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.math.abs
 import okhttp3.mockwebserver.MockResponse
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
@@ -57,8 +54,7 @@ internal class PrimaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture() 
         assertEquals(original, conversation.bounds())
 
         back.dragCommit()
-        tag("chat_list").assertIsDisplayed()
-        conversation.assertDoesNotExist()
+        assertDisplayedWithout(tag("chat_list"), conversation)
     }
 
     @Test
@@ -74,8 +70,7 @@ internal class PrimaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture() 
         back.dragCommit()
         tag("chat_list").assertIsDisplayed()
         returning.performClick()
-        tag("conversation").assertIsDisplayed()
-        assertDisplayed("Personal chat")
+        assertDisplayed(tag("conversation"), text("Personal chat"))
         back.dragCommit()
         tag("chat_list").assertIsDisplayed()
     }
@@ -84,7 +79,7 @@ internal class PrimaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture() 
     fun phoneSearchRevealsHomeAfterReturningFromAChatResult() {
         val back = startBack()
         val titleBounds = tag("chat_$CHAT_PERSONAL").fetchSemanticsNode().boundsInRoot
-        val home = compose.onRoot().captureToImage().toPixelMap()
+        val home = compose.onRoot().pixels()
         val titleXs = titleBounds.left.toInt() until titleBounds.right.toInt()
         val titleYs = titleBounds.top.toInt() until titleBounds.bottom.toInt()
         val background = home[titleXs.last, titleYs.last].luminance()
@@ -98,8 +93,7 @@ internal class PrimaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture() 
         val query = tag("chat_search_query")
         query.performTextReplacement("personal")
         awaitAnyMatch(hasText("Personal chat")).performClick()
-        tag("conversation").assertIsDisplayed()
-        query.assertDoesNotExist()
+        assertDisplayedWithout(tag("conversation"), query)
         compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
         query.assertIsDisplayed().assertTextContains("personal")
 
@@ -115,7 +109,7 @@ internal class PrimaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture() 
             titleBounds,
             unmergedTag("chat_$CHAT_PERSONAL").fetchSemanticsNode().boundsInRoot,
         )
-        val preview = compose.onRoot().captureToImage().toPixelMap()
+        val preview = compose.onRoot().pixels()
         assertEquals(
             "Home chat title during the drag",
             titleInk,
@@ -134,8 +128,7 @@ internal class PrimaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture() 
         query.assertTextContains("personal")
         assertEquals(expanded, query.bounds())
         back.dragCommit()
-        tag("chat_list").assertIsDisplayed()
-        query.assertDoesNotExist()
+        assertDisplayedWithout(tag("chat_list"), query)
     }
 
     @Test
@@ -224,8 +217,7 @@ internal class PrimaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture() 
         assertEquals(before, find.bounds())
         unmergedTag("conversation").assertDoesNotExist()
         back.dragCommit()
-        conversation.assertIsDisplayed()
-        find.assertDoesNotExist()
+        assertDisplayedWithout(conversation, find)
     }
 
     @Test
@@ -405,7 +397,7 @@ internal class PrimaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture() 
         openLinkedPeerChat()
         val conversation = tag("conversation")
         releaseLatches(readbackGate.release) {
-            compose.runOnIdle {
+            onIdle {
                 assertTrue(ready.chats.performRowAction(CHAT_PERSONAL, ChatRowAction.Delete))
             }
             // The row is hidden optimistically. Commit Back during the confirmation read.

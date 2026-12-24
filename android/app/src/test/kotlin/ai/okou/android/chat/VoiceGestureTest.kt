@@ -1,15 +1,9 @@
 package ai.okou.android.chat
 
-import ai.okou.android.ComposeRuleFixture
-import ai.okou.android.LocalDestinationInteractive
-import ai.okou.android.LocalPlatformAnimationScale
+import ai.okou.android.*
 import ai.okou.android.R
-import ai.okou.android.TestMotionDurationScale
-import ai.okou.android.bounds
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.runWithManualClock
-import ai.okou.android.setOkouContent
-import ai.okou.android.textLayoutResult
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -21,11 +15,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PixelMap
 import androidx.compose.ui.graphics.asAndroidBitmap
-import androidx.compose.ui.graphics.toPixelMap
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalSoftwareKeyboardController
-import androidx.compose.ui.platform.SoftwareKeyboardController
-import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.platform.*
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
@@ -33,9 +23,7 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -174,7 +162,7 @@ internal class VoiceGestureTest : ComposeRuleFixture {
         }
         fun frame(value: Float): PixelMap {
             onIdle { progress = value }
-            return tag("surface").captureToImage().toPixelMap()
+            return tag("surface").pixels()
         }
         fun PixelMap.at(x: Int, y: Int) = this[x * width / 200, y * height / 200]
         val start = frame(0f)
@@ -426,8 +414,7 @@ internal class VoiceGestureTest : ComposeRuleFixture {
         fun frame() = button.captureToImage().asAndroidBitmap()
         val arrow = frame()
         compose.runWithManualClock {
-            onIdle { role = ComposerPrimaryRole.Stop }
-            compose.waitForIdle()
+            updateAndSettle { role = ComposerPrimaryRole.Stop }
             advance(48)
             send.assertDoesNotExist()
             stop.assertIsDisplayed()
@@ -439,13 +426,11 @@ internal class VoiceGestureTest : ComposeRuleFixture {
             assertFalse(midway.sameAs(square))
             stop.performSemanticsAction(SemanticsActions.OnClick) { assertTrue(it()) }
             onIdle { scale.floatValue = 0f }
-            onIdle { role = ComposerPrimaryRole.AcceptFollowup }
-            compose.waitForIdle()
+            updateAndSettle { role = ComposerPrimaryRole.AcceptFollowup }
             advance(32)
             accept.performSemanticsAction(SemanticsActions.OnClick) { assertTrue(it()) }
             assertFalse(square.sameAs(frame()))
-            onIdle { role = ComposerPrimaryRole.Send }
-            compose.waitForIdle()
+            updateAndSettle { role = ComposerPrimaryRole.Send }
             advance(32)
             assertTrue(arrow.sameAs(frame()))
             assertEquals(

@@ -1,41 +1,11 @@
 package ai.okou.android.chat
 
-import ai.okou.android.ActivityFileFixture
-import ai.okou.android.ArtifactApiFixture
-import ai.okou.android.CHAT_PERSONAL
-import ai.okou.android.ChatListApiFixture
-import ai.okou.android.LocalDestinationInteractive
-import ai.okou.android.artifacts.ArtifactCatalogModel
-import ai.okou.android.artifacts.ArtifactContent
-import ai.okou.android.artifacts.ArtifactItem
-import ai.okou.android.artifacts.ArtifactKind
-import ai.okou.android.artifacts.ArtifactPreviewEntry
-import ai.okou.android.artifacts.ArtifactPreviewVisit
-import ai.okou.android.artifacts.ArtifactProblem
-import ai.okou.android.artifacts.ChatArtifactSequence
-import ai.okou.android.artifacts.FakePdfDocumentHandle
-import ai.okou.android.artifacts.LocalFilePreviewItem
-import ai.okou.android.artifacts.LocalFilePreviewKind
-import ai.okou.android.artifacts.LocalFileState
-import ai.okou.android.artifacts.LocalPdfDocumentOpener
-import ai.okou.android.artifacts.LocalPdfPasswordUnlockSupported
-import ai.okou.android.artifacts.PdfDocumentOpener
-import ai.okou.android.artifacts.PdfViewerPage
-import ai.okou.android.artifacts.ViewerMediaSource
-import ai.okou.android.artifacts.attachRobolectricDisplay
-import ai.okou.android.artifacts.attachmentPreviewId
-import ai.okou.android.artifacts.rememberArtifactPreviewActions
-import ai.okou.android.assertDisplayed
-import ai.okou.android.assertMissing
-import ai.okou.android.assertReadOnlyGrant
+import ai.okou.android.*
+import ai.okou.android.artifacts.*
 import ai.okou.android.auth.WorkspaceFeatureSwitches
 import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.artifacts.R as ArtifactsR
-import ai.okou.android.inTag
-import ai.okou.android.jsonResponse
-import ai.okou.android.setOkouContent
-import ai.okou.android.withViewModel
 import android.content.Intent
 import android.net.Uri
 import android.os.Looper

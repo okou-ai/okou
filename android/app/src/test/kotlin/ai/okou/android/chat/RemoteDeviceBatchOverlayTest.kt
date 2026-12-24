@@ -1,20 +1,13 @@
 package ai.okou.android.chat
 
-import ai.okou.android.ActivityComposeFixture
-import ai.okou.android.TestChatComposerService
+import ai.okou.android.*
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.AcceptedInput
-import ai.okou.android.completeOnExit
 import ai.okou.android.core.ui.R as UiR
-import ai.okou.android.inTag
 import ai.okou.android.remotedevices.RemoteDeviceDuration
 import ai.okou.android.remotedevices.RemoteDeviceHostLiveState
-import ai.okou.android.withKeyboardInput
 import androidx.compose.foundation.layout.width
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.*
 import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
@@ -63,7 +56,7 @@ internal class RemoteDeviceBatchOverlayTest : ActivityComposeFixture() {
             listOf("Build Mac", "Run commands", "Build project", "Access duration", "Allow")
                 .forEach { sheetText(it).assertIsDisplayed() }
             // Single-overlay mutual exclusion prevents opening a second review overlay.
-            compose.runOnIdle {
+            onIdle {
                 assertFalse(cards.showOverlay(ConversationCardOverlay.RemoteBatch(request)))
             }
             // Selecting a duration and dismissing overlays on chat switch closes the sheet and

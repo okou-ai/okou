@@ -5,15 +5,12 @@ import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.catalog.CatalogPage
 import ai.okou.android.designsystem.catalog.CatalogPageContent
 import ai.okou.android.designsystem.catalog.OkouDesignSystemCatalog
+import ai.okou.android.pixels
 import ai.okou.android.setOkouContent
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.*
 import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.unit.dp
@@ -81,7 +78,7 @@ class DesignSystemCatalogTest {
     }
 
     private fun assertReadsInTheDark(text: String) {
-        val pixels = compose.onNodeWithText(text).captureToImage().toPixelMap()
+        val pixels = compose.onNodeWithText(text).pixels()
         val brightest =
             (0 until pixels.width).maxOf { x ->
                 (0 until pixels.height).maxOf { y -> pixels[x, y].luminance() }

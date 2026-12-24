@@ -1,38 +1,12 @@
 package ai.okou.android.artifacts
 
-import ai.okou.android.ActivityComposeFixture
-import ai.okou.android.ArtifactApiFixture
-import ai.okou.android.CHAT_IN_PROJECT
-import ai.okou.android.CHAT_PERSONAL
-import ai.okou.android.ChatListApiFixture
-import ai.okou.android.ComposeTestModels
-import ai.okou.android.ContentReadFeedbackDelayMillis
-import ai.okou.android.InlineImageFixture
-import ai.okou.android.LocalDestinationInteractive
-import ai.okou.android.OkouTheme
-import ai.okou.android.assertDisplayed
-import ai.okou.android.chat.ArtifactMarkdownDocument
-import ai.okou.android.chat.ConversationCodeActions
-import ai.okou.android.chat.ConversationUiState
-import ai.okou.android.chat.HistoryPhase
-import ai.okou.android.chat.HtmlSizeKey
-import ai.okou.android.chat.LocalMarkdownHtmlPreview
-import ai.okou.android.chat.MarkdownHtmlPreviewHost
-import ai.okou.android.chat.startChatWebView
-import ai.okou.android.chat.testArtifactActions
-import ai.okou.android.chat.testLinkActions
-import ai.okou.android.clipboardManager
+import ai.okou.android.*
+import ai.okou.android.chat.*
 import ai.okou.android.core.markdown.R as MarkdownR
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.foundations.okouColors
-import ai.okou.android.displayedBounds
-import ai.okou.android.releaseLatches
 import ai.okou.android.runWithManualClock
-import ai.okou.android.setOkouContent
 import ai.okou.android.state.ArtifactPageState
-import ai.okou.android.textLayoutResult
-import ai.okou.android.waitMainIdle
-import ai.okou.android.withViewModels
 import android.os.Looper
 import android.util.AndroidRuntimeException
 import android.webkit.WebView

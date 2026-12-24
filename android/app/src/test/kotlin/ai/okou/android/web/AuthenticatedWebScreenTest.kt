@@ -1,22 +1,9 @@
 package ai.okou.android.web
 
-import ai.okou.android.ActivityComposeFixture
+import ai.okou.android.*
 import ai.okou.android.BuildConfig
-import ai.okou.android.CHAT_PERSONAL
-import ai.okou.android.ChatListApiFixture
-import ai.okou.android.OkouColorPalette
-import ai.okou.android.OkouThemeMode
-import ai.okou.android.TestOkouApplication
-import ai.okou.android.chat.BrowserSessionCard
-import ai.okou.android.chat.BrowserSessionModel
-import ai.okou.android.chat.ConversationActionCardStores
-import ai.okou.android.chat.ConversationActionCards
-import ai.okou.android.chat.LocalConversationActionCards
-import ai.okou.android.chat.browserSessionWire
+import ai.okou.android.chat.*
 import ai.okou.android.designsystem.foundations.OkouLightColors
-import ai.okou.android.jsonResponse
-import ai.okou.android.setOkouContent
-import ai.okou.android.withViewModelStore
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -42,7 +29,6 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
-import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.Density
@@ -52,12 +38,8 @@ import androidx.lifecycle.ViewModelStoreOwner
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.*
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.emptyFlow
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -740,8 +722,7 @@ internal class AuthenticatedWebScreenTest : ActivityComposeFixture() {
                 val card = tag("browser-session-card")
                 assertTrue(
                     "In-app trailing chevron should render in the shared trailing colour",
-                    OkouLightColors.trailingValue.toArgb() in
-                        card.captureToImage().toPixelMap().buffer,
+                    OkouLightColors.trailingValue.toArgb() in card.pixels().buffer,
                 )
                 card.performClick()
                 val launched = shadowOf(compose.activity).nextStartedActivity

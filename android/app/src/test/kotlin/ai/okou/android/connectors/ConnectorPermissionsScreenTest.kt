@@ -26,7 +26,7 @@ internal class ConnectorPermissionsScreenTest : ActivityComposeFixture() {
         compose.awaitNode(hasText(label)).performClick()
     }
 
-    private fun assertOtherUntouched(model: ConnectorModel) = compose.runOnIdle {
+    private fun assertOtherUntouched(model: ConnectorModel) = onIdle {
         assertTrue(OTHER_CONNECTOR_ENDPOINTS !in model.uiState.value.permissionDraft.edits)
     }
 

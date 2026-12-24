@@ -1,26 +1,15 @@
 package ai.okou.android.chat
 
-import ai.okou.android.CHAT_DATE
-import ai.okou.android.CHAT_EVENT
-import ai.okou.android.CHAT_IN_PROJECT
-import ai.okou.android.CHAT_PERSONAL
-import ai.okou.android.ContentComposeFixture
-import ai.okou.android.HISTORY_RUN
-import ai.okou.android.LocalActivityDates
+import ai.okou.android.*
 import ai.okou.android.api.generated.Indicators
 import ai.okou.android.api.generated.IndicatorsThreadsValue
-import ai.okou.android.rememberChatDraftIds
-import ai.okou.android.rememberWorkspaceChatNavigation
-import ai.okou.android.testConfirmedChat
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.test.core.app.ApplicationProvider
 import java.time.Instant
 import java.util.TimeZone
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertSame
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.annotation.Config
 
@@ -259,7 +248,7 @@ internal class ChatRecompositionTest : ContentComposeFixture() {
                     persistedIds = setOf(saved.id),
                 )
         }
-        compose.runOnIdle {
+        onIdle {
             assertEquals(saved, shown.messages.last().turnActions?.reply?.forkMessage)
         }
     }
@@ -386,7 +375,7 @@ internal class ChatRecompositionTest : ContentComposeFixture() {
         }
         assertDisplayed("Local draft")
         val before = compose.runOnIdle { compositions }
-        compose.runOnIdle {
+        onIdle {
             composer.value = composer.value.copy(attachmentProgress = mapOf(file.key to 70))
         }
         compose.runOnIdle {
@@ -576,11 +565,11 @@ internal class ChatRecompositionTest : ContentComposeFixture() {
             list.value = list.value.copy(threads = listOf(chat), acceptedNewChats = emptyList())
         }
         assertDisplayed("Created chat")
-        compose.runOnIdle {
+        onIdle {
             list.value = list.value.copy(threads = listOf(chat.copy(title = "New name")))
         }
         assertDisplayed("New name")
-        compose.runOnIdle {
+        onIdle {
             list.value = list.value.copy(threads = listOf(chat.copy(hidden = true)))
         }
         assertDisplayed("Missing")
