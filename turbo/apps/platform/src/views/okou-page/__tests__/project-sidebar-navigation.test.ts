@@ -36,6 +36,7 @@ import {
 import {
   chatThreadDraftContract,
   chatThreadsContract,
+  type ChatThreadEvent,
 } from "@okouai/api-contracts/contracts/chat-threads";
 import { composerDraftContract } from "@okouai/api-contracts/contracts/composer-draft";
 import { project } from "./project-editor-fixtures.ts";
@@ -307,25 +308,27 @@ async function workspace(mode: "create" | "drafts" | "mobile" | "mention") {
       hasMore: false,
     });
   });
+  const changes: ChatThreadEvent[] = [];
+  const moved: string[] = [];
   if (mode === "create") {
-    let moved = false;
     context.mocks.api(
       projectsContract.membership,
       ({ body, params, respond }) => {
-        moved = true;
+        moved.push(params.id);
+        changes.push(
+          chatListEvent(789, changes.length + 2, "project_updated", params.id, {
+            id: body.eventId,
+            projectId: body.projectId,
+          }),
+        );
         return respond(200, { threadId: params.id, projectId: body.projectId });
       },
     );
     context.mocks.api(chatThreadsContract.events, ({ query, respond }) => {
       return respond(200, {
-        events:
-          moved && createdEvent && (query.sinceSeqId ?? 0) < 2
-            ? [
-                chatListEvent(789, 2, "project_updated", member.id, {
-                  projectId: createdEvent.projectId,
-                }),
-              ]
-            : [],
+        events: changes.filter((event) => {
+          return event.seqId > (query.sinceSeqId ?? 0);
+        }),
         hasMore: false,
       });
     });
@@ -352,7 +355,16 @@ async function workspace(mode: "create" | "drafts" | "mobile" | "mention") {
     launch,
     member,
     current,
-    created: created.promise,
+    created,
+    moved,
+    async removeIndependentChat() {
+      const source = await conversation(current.id);
+      changes.push(chatListEvent(789, 2, "deleted", current.id));
+      context.mocks.ably.trigger("threadListChanged");
+      await waitFor(() => {
+        expect(source).not.toBeInTheDocument();
+      });
+    },
     save,
     sent: sent.promise,
     thread: thread.promise,
@@ -414,18 +426,68 @@ test("Switching between a chat and a Project menu moves only the last chosen cha
   expect(location.pathname).toBe(ws.path);
 });
 
-test("projects-028 Creating Campaign on a conversation keeps exactly one membership across navigation and project confirmation", async () => {
-  const w = await workspace("create");
-  await rowMenu(w.member.id);
+async function campaignEditor(threadId: string) {
+  await rowMenu(threadId);
   click(await findFastControl("button", "Create a Project from this chat"));
   const dialog = await screen.findByRole("dialog", { name: "Create Project" });
   await fill(within(dialog).getByRole("textbox"), "Campaign");
+  return dialog;
+}
+
+async function startCampaign() {
+  const w = await workspace("create");
+  const dialog = await campaignEditor(w.member.id);
   click(await findFastControl("button", "Create project", dialog));
-  const id = await w.created;
+  const id = await w.created.promise;
   await waitFor(() => {
     expect(location.pathname).toBe("/projects/" + id);
   });
   await findFastControl("button", "Show or hide chats in Campaign");
+  return { w, id };
+}
+
+test("Creating a Project keeps the name and current page if the source chat disappeared", async () => {
+  const w = await workspace("create");
+  const dialog = await campaignEditor(w.current.id);
+  await w.removeIndependentChat();
+  w.save.resolve();
+  click(await findFastControl("button", "Create project", dialog));
+  await screen.findByText("Chat thread not found");
+  expect(within(dialog).getByRole("textbox")).toHaveValue("Campaign");
+  expect(location.pathname).toBe("/chats/" + w.member.id);
+  expect(w.created.settled()).toBeFalsy();
+});
+
+test.each(["before", "after"])(
+  "A chat removed %s choosing a pending Project stays out of the confirmed Project",
+  async (when) => {
+    const { w, id } = await startCampaign();
+    try {
+      await rowMenu(w.current.id);
+      const picker = await screen.findByRole("dialog");
+      const target = await findFastControl("button", "Campaign", picker);
+      if (when === "after") {
+        click(target);
+        await waitFor(() => {
+          checkLocation(w.current.title!, id);
+        });
+      }
+      await w.removeIndependentChat();
+      if (when === "before") {
+        click(target);
+        await screen.findByText("Chat thread not found");
+      }
+    } finally {
+      w.save.resolve();
+    }
+    await findFastControl("button", "Show or hide chats in Campaign confirmed");
+    checkLocation(w.member.title!, id);
+    expect(w.moved).toStrictEqual([]);
+  },
+);
+
+test("projects-028 Creating Campaign on a conversation keeps exactly one membership across navigation and project confirmation", async () => {
+  const { w, id } = await startCampaign();
   checkLocation(w.member.title!, id);
   click(await conversation(w.current.id));
   await waitFor(() => {

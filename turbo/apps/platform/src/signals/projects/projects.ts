@@ -36,8 +36,12 @@ import { rootVersion$ } from "../root-signal.ts";
 import { accept } from "../../lib/accept.ts";
 import { detachedNavigateTo$, pathParams$ } from "../route.ts";
 import { ROUTES } from "../route-paths.ts";
-import { pendingChatThreadActions$ } from "../chat-page/chat-thread-submission.ts";
 import {
+  pendingChatThreadActions$,
+  showMissingChat,
+} from "../chat-page/chat-thread-submission.ts";
+import {
+  chatThreadMetaMap$,
   eventDrivenChatThreads$,
   registerOptimisticChatThreadEvent$,
 } from "../chat-page/chat-thread-event-sourcing.ts";
@@ -387,6 +391,20 @@ export const waitForProjectCreation$ = command(
     signal.throwIfAborted();
   },
 );
+// The Project dialog can outlive the sidebar row that opened it.
+const projectThreadForAction$ = command(({ get }, threadId: string) => {
+  if (get(pendingChatThreadActions$).has(threadId)) {
+    return;
+  }
+  const thread = get(eventDrivenChatThreads$).find((item) => {
+    return item.id === threadId;
+  });
+  if (!thread) {
+    showMissingChat();
+  }
+  return thread;
+});
+
 export const createProject$ = command(
   async (
     { get, set },
@@ -397,7 +415,8 @@ export const createProject$ = command(
   ) => {
     signal.throwIfAborted();
     const { fromThreadId } = dialog;
-    if (fromThreadId && get(pendingChatThreadActions$).has(fromThreadId)) {
+    const thread = fromThreadId && set(projectThreadForAction$, fromThreadId);
+    if (fromThreadId && !thread) {
       return;
     }
     const owner = get(projectState$);
@@ -436,9 +455,6 @@ export const createProject$ = command(
     };
     set(owner.creates.append$, creation);
     set(expandProject$, eventId);
-    const thread = get(eventDrivenChatThreads$).find((item) => {
-      return item.id === fromThreadId;
-    });
     if (thread) {
       set(registerOptimisticChatThreadEvent$, {
         id: eventId,
@@ -619,28 +635,28 @@ export const moveProjectThread$ = command(
     signal: AbortSignal,
   ) => {
     signal.throwIfAborted();
-    if (get(pendingChatThreadActions$).has(threadId)) {
+    const thread = set(projectThreadForAction$, threadId);
+    if (!thread) {
       return;
     }
     const eventId = operation();
-    const thread = get(eventDrivenChatThreads$).find((item) => {
-      return item.id === threadId;
+    set(registerOptimisticChatThreadEvent$, {
+      id: eventId,
+      kind: "project_updated",
+      chatThreadId: threadId,
+      projectId,
+      createdAt: thread.sortAt,
     });
-    if (thread) {
-      set(registerOptimisticChatThreadEvent$, {
-        id: eventId,
-        kind: "project_updated",
-        chatThreadId: threadId,
-        projectId,
-        createdAt: thread.sortAt,
-      });
-    }
     if (projectId) {
       set(expandProject$, projectId);
       await set(waitForProjectCreation$, projectId, signal);
     }
-    if (thread?.projectId && thread.projectId !== projectId) {
+    if (thread.projectId && thread.projectId !== projectId) {
       await set(waitForProjectCreation$, thread.projectId, signal);
+    }
+    // Keep the accepted move if a deletion is only pending and may fail.
+    if (!get(chatThreadMetaMap$).has(threadId)) {
+      return;
     }
     await accept(
       get(apiClient$)(projectsContract).membership({
