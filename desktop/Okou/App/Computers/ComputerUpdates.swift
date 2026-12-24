@@ -19,19 +19,21 @@ final class ComputerUpdates {
     options.useTokenAuth = true
     options.dispatchQueue = .main
     options.authCallback = { [weak self] _, completion in
-      guard let self, realtime != nil else {
-        completion(nil, CancellationError())
-        return
-      }
-      let id = UUID()
-      tokens[id] = Task { [weak self] in
-        defer { self?.tokens[id] = nil }
-        do {
-          let token = try await client.directoryToken()
-          try Task.checkCancellation()
-          completion(token as NSString, nil)
-        } catch {
-          completion(nil, error)
+      Task { @MainActor [weak self] in
+        guard let self, realtime != nil else {
+          completion(nil, CancellationError())
+          return
+        }
+        let id = UUID()
+        tokens[id] = Task { [weak self] in
+          defer { self?.tokens[id] = nil }
+          do {
+            let token = try await client.directoryToken()
+            try Task.checkCancellation()
+            completion(token as NSString, nil)
+          } catch {
+            completion(nil, error)
+          }
         }
       }
     }
