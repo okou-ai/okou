@@ -164,7 +164,7 @@ owning surface.
 - [Mobile design specification](../mobile/design/README.md): unified mobile
   product design principles, UX flows, copy, and verification contracts shared
   across iOS and Android (remaining unmigrated Android chapters live under
-  `android/design/` and are indexed there).
+  `android/design/` and are indexed in `mobile/design/README.md`).
 - [Android Design System](android/android-design-system.md): Android engineering
   design-system guide: shared mobile design/copy parity on Material 3 mechanics, Web
   color roles, tokens, Lucide assets, composable index, platform boundaries, and catalog.
