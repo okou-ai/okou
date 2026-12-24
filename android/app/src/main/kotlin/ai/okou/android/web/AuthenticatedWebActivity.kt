@@ -6,17 +6,15 @@ import ai.okou.android.OkouColorPalette
 import ai.okou.android.OkouTheme
 import ai.okou.android.OkouThemeMode
 import ai.okou.android.auth.AuthenticationState
+import ai.okou.android.enableOkouEdgeToEdge
 import ai.okou.android.observeUpdateChecks
 import ai.okou.android.state.SavedStatePolicy
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
-import android.graphics.Color
 import android.os.Bundle
-import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
-import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.fillMaxSize
@@ -94,7 +92,7 @@ internal fun rememberAuthenticatedWebOpener(
 class AuthenticatedWebActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+        enableOkouEdgeToEdge()
         val app = application as? OkouApplication
         val request = app?.let {
             extractLaunchRequest(
@@ -124,12 +122,7 @@ class AuthenticatedWebActivity : AppCompatActivity() {
             }
             val systemDark = isSystemInDarkTheme()
             val dark = request.themeMode.resolveDark(systemDark)
-            LaunchedEffect(dark) {
-                val style =
-                    if (dark) SystemBarStyle.dark(Color.TRANSPARENT)
-                    else SystemBarStyle.light(Color.TRANSPARENT, Color.BLACK)
-                enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
-            }
+            LaunchedEffect(dark) { enableOkouEdgeToEdge(dark) }
             OkouTheme(dark, request.colorPalette) {
                 val colors = MaterialTheme.colorScheme
                 val windowBackground = colors.background.toArgb()

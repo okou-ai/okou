@@ -1,3 +1,4 @@
+import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { ShareRoleSelect } from "./share-role-select.tsx";
 import type {
   ShareRecipientInput,
@@ -20,13 +21,11 @@ import {
   Skeleton,
   cn,
 } from "@okouai/ui";
-import type { State } from "ccstate";
 import { currentUserInfo$ } from "../../signals/auth.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 
 interface PeopleProps {
   readonly session: {
-    readonly signal$: State<AbortSignal | null>;
     readonly people: ReturnType<typeof createSharePeopleSignals>;
     readonly peopleInputId: string;
   };
@@ -130,12 +129,9 @@ function AccountSearch({
   const input = useGet(session.people.input$);
   const valid = useGet(session.people.validEmail$);
   const role = useGet(session.people.inviteRole$);
-  const setRole = useSet(session.people.inviteRole$);
+  const chooseRole = useSet(session.people.chooseInviteRole$);
   const [accounts, change] = useLoadableSet(session.people.change$);
-  const signal = useGet(session.signal$);
-  if (!signal) {
-    return null;
-  }
+  const signal = useViewSignal();
   const choose = (value: string) => {
     detach(
       change({ value, suggestOnFocus: !!roles }, signal),
@@ -193,7 +189,7 @@ function AccountSearch({
                       return $.artifacts.people.inviteRole;
                     })}
                     disabled={busy}
-                    onChange={setRole}
+                    onChange={chooseRole}
                   />
                 ) : undefined
               }

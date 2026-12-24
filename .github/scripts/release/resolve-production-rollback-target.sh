@@ -2060,7 +2060,7 @@ if ! git merge-base --is-ancestor "$phone_use_independent_floor" "$TARGET_COMMIT
   fail "Rollback API target predates Phone Use retirement: ${phone_use_independent_floor}."
 fi
 
-# #58967 moved quota reads and refresh claims off the retired binding columns.
+# #59226 scopes shared usage reads and reset conflicts to the null-email index.
 if ! shared_subscription_usage_floor=$(git show origin/main:.github/rollback-floors/shared-subscription-usage-api); then
   fail "Cannot read the shared subscription usage API rollback floor from main."
 fi

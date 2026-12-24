@@ -34,7 +34,7 @@ root = Path(os.environ['UPGRADE_CASE'])
 scenario = os.environ['UPGRADE_SCENARIO']
 args = sys.argv[1:]
 command = Path(sys.argv[0]).name
-if command == 'sudo':
+if command in ('sudo', 'fake-command'):
     command, *args = args
 command = Path(command).name
 
@@ -68,26 +68,11 @@ def update(owner, change):
 
 def stop_guest(pid):
     try:
-        children = Path(f'/proc/{pid}/task/{pid}/children').read_text().split()
-        # Retire the FIFO reader first so its real shell can reap it and exit.
-        for child in children or [str(pid)]:
-            try:
-                os.kill(int(child), signal.SIGTERM)
-            except ProcessLookupError:
-                pass
-    except FileNotFoundError:
+        # Retire the guest shell and its FIFO reader together without racing /proc children.
+        os.killpg(pid, signal.SIGTERM)
+    except ProcessLookupError:
         pass
 
-if command == 'seq':
-    start, end = map(int, args)
-    # Shorten only a loop deliberately missing its completion condition. The
-    # positive cases need the full iteration budget to observe asynchronous work.
-    missing_readiness = scenario in ('missing-claim', 'wrong-owner', 'preparing-only', 'missing-fifo')
-    stalled_completion = scenario == 'stalled-completion' and (root / 'released-1').exists()
-    if missing_readiness or stalled_completion:
-        end = min(end, 16)
-    print('\n'.join(str(x) for x in range(start, end + 1)))
-    sys.exit(0)
 if command == 'journalctl':
     event('journal', owner=args[args.index('--unit') + 1].rsplit('-', 1)[-1])
     sys.exit(65 if scenario == 'cleanup-failure' else 0)
@@ -95,27 +80,6 @@ if command == 'rm':
     if '-rf' in args and args[-1].startswith('/tmp/vm0-upgrade.'):
         event('remove-results', path=args[-1])
     sys.exit(subprocess.run(['/usr/bin/rm', *args]).returncode)
-if command == 'systemctl':
-    action = args[0]
-    owner = 'a' if 'upgrade-a' in args[-1] else 'b'
-    active, enabled = root / f'active-{owner}', root / f'enabled-{owner}'
-    if action == 'enable':
-        assert not active.exists(), 'inactive drain assertion ran while A was active'
-        enabled.touch()
-        event('enable-inactive', owner=owner)
-        sys.exit(0)
-    if action == 'is-enabled':
-        sys.exit(0 if enabled.exists() else 1)
-    if action == 'is-active':
-        sys.exit(0 if active.exists() else 3)
-    sys.exit(90)
-if command in ('find', 'jq', 'test'):
-    actual = [mapped(arg) for arg in args]
-    result = subprocess.run([f'/usr/bin/{command}', *actual])
-    if command == 'jq' and result.returncode == 0 and any('.mode == "draining"' in arg for arg in args):
-        (root / 'drain-observed').touch()
-        event('drain-observed')
-    sys.exit(result.returncode)
 host_timeout = None
 if command == 'timeout':
     host_timeout = float(args[0])
@@ -198,7 +162,7 @@ if args[:2] == ['local', 'submit']:
     guest_prompt = prompt
     if scenario == 'missing-fifo':
         guest_prompt = prompt.replace(fifo, str(root / f'other-fifo-{number}'))
-    guest = subprocess.Popen(['/bin/sh', '-c', guest_prompt], stdout=subprocess.DEVNULL)
+    guest = subprocess.Popen(['/bin/sh', '-c', guest_prompt], stdout=subprocess.DEVNULL, start_new_session=True)
     (root / f'client-{number}.json').write_text(json.dumps({'owner': owner, 'pid': os.getpid(), 'guest_pid': guest.pid, 'fifo': fifo}))
     def interrupted(_signum, _frame):
         stop_guest(guest.pid)
@@ -292,6 +256,10 @@ def cleanup_case(case):
     for file in case.glob('client-*.json'):
         client = json.loads(file.read_text())
         terminate(client['pid'])
+        try:
+            os.killpg(client['guest_pid'], signal.SIGTERM)
+        except ProcessLookupError:
+            pass
         terminate(client['guest_pid'])
         Path(client['fifo']).unlink(missing_ok=True)
     if (case / 'events').exists():
@@ -373,8 +341,112 @@ with tempfile.TemporaryDirectory(prefix='upgrade-worker-test-') as temporary:
     helper = binary / 'fake-command'
     helper.write_text(fixture)
     helper.chmod(0o755)
-    for name in ('sudo', 'systemctl', 'journalctl', 'seq', 'rm'):
+    for name in ('journalctl', 'rm'):
         (binary / name).symlink_to(helper)
+    # Keep hot-path polling wrappers in /bin/sh so 4 parallel cases do not
+    # starve background local submit startup with Python interpreter forks.
+    seq_command = binary / 'seq'
+    seq_command.write_text('''#!/bin/sh
+start=$1
+end=$2
+case "$UPGRADE_SCENARIO" in
+  missing-claim|wrong-owner|preparing-only|missing-fifo)
+    [ "$end" -gt 16 ] && end=16
+    ;;
+  stalled-completion)
+    if [ -e "$UPGRADE_CASE/released-1" ]; then
+      [ "$end" -gt 16 ] && end=16
+    elif [ "$end" -eq 60 ]; then
+      # Match the 50x compressed mock sleep so readiness waits keep budget under CI load.
+      end=500
+    fi
+    ;;
+  *)
+    if [ "$end" -eq 60 ]; then
+      end=500
+    fi
+    ;;
+esac
+exec /usr/bin/seq "$start" "$end"
+''')
+    seq_command.chmod(0o755)
+    systemctl_command = binary / 'systemctl'
+    systemctl_command.write_text('''#!/bin/sh
+action=$1
+last=""
+for arg in "$@"; do
+  last=$arg
+done
+case "$last" in
+  *upgrade-a*) owner=a ;;
+  *) owner=b ;;
+esac
+active="$UPGRADE_CASE/active-$owner"
+enabled="$UPGRADE_CASE/enabled-$owner"
+case "$action" in
+  enable)
+    if [ -e "$active" ]; then
+      echo "inactive drain assertion ran while A was active" >&2
+      exit 1
+    fi
+    : > "$enabled"
+    printf '{"kind": "enable-inactive", "owner": "%s"}\\n' "$owner" >> "$UPGRADE_CASE/events"
+    exit 0
+    ;;
+  is-enabled)
+    [ -e "$enabled" ] && exit 0 || exit 1
+    ;;
+  is-active)
+    [ -e "$active" ] && exit 0 || exit 3
+    ;;
+  *)
+    exit 90
+    ;;
+esac
+''')
+    systemctl_command.chmod(0o755)
+    sudo_command = binary / 'sudo'
+    sudo_command.write_text(f'''#!/bin/sh
+cmd=$1
+shift
+base=${{cmd##*/}}
+case "$base" in
+  systemctl)
+    exec "{binary}/systemctl" "$@"
+    ;;
+  find|test|jq)
+    is_drain=0
+    n=$#
+    i=0
+    while [ "$i" -lt "$n" ]; do
+      arg=$1
+      shift
+      case "$arg" in
+        *'.mode == "draining"'*) is_drain=1 ;;
+      esac
+      case "$arg" in
+        /var/lib/vm0-runner/*) arg="$UPGRADE_CASE/host$arg" ;;
+      esac
+      set -- "$@" "$arg"
+      i=$((i + 1))
+    done
+    if [ "$base" = "jq" ]; then
+      /usr/bin/jq "$@"
+      rc=$?
+      if [ "$rc" -eq 0 ] && [ "$is_drain" -eq 1 ]; then
+        : > "$UPGRADE_CASE/drain-observed"
+        printf '{{"kind": "drain-observed"}}\\n' >> "$UPGRADE_CASE/events"
+      fi
+      exit "$rc"
+    fi
+    exec "/usr/bin/$base" "$@"
+    ;;
+  *)
+    exec "{helper}" "$cmd" "$@"
+    ;;
+esac
+''')
+    sudo_command.chmod(0o755)
     # Keep the fixture's short poll delay without starting the Python dispatcher.
     sleep_command = binary / 'sleep'
     sleep_command.write_text('#!/bin/sh\nexec /bin/sleep 0.02\n')

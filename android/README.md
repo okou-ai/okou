@@ -927,9 +927,12 @@ Launcher shortcuts use Material Symbols Outlined. Both licenses ship under
 ## CI and Distribution
 
 `.github/workflows/android.yml` checks PRs, merge groups, main pushes and manual
-runs. Like Turbo and Crates, release-please PRs, queued release PRs and release
-commits skip Android validation after release-context detection succeeds. The
-release workflow builds, signs and verifies its APK at the resolved release
+runs. Release Please defers Android validation to the merge queue. When the
+current release entry changes `android/version.txt`, the queue must pass all
+Android checks, including device shards, Release smoke and the Play bundle.
+This applies even if the PR lookup fails or `CI_BYPASS_ANDROID_TEST` is enabled.
+Releases of other components and pushes of release commits skip Android validation.
+The release workflow builds, signs and verifies its APK at the resolved release
 target. It consumes only native artifacts from its own run.
 
 Android CI, Android Capture, Release Please and manual APK builds call
@@ -976,9 +979,9 @@ three Debug device shards and the Release smoke tests. Device shard 2 retains
 the Debug application APK as `okou-android-debug-<revision>` for one day,
 including when device tests fail after packaging. The Release job
 uploads the unsigned APK and compressed R8 map for one day.
-The final `ci-gate-android` check always reports an aggregate result. For
-non-release changes it requires successful change detection and every selected
-job to pass. Cancellation, failure or an unexpected skip fails the gate.
+The final `ci-gate-android` check always reports an aggregate result. It requires
+successful change detection and every selected job to pass. Cancellation,
+failure or an unexpected skip fails the gate.
 Emulator functional evidence does not establish OEM
 input-method behavior or physical-device startup budgets.
 

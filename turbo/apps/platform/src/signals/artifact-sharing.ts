@@ -1,5 +1,6 @@
 import {
   audienceOf,
+  createAudienceChange,
   createSharePeopleSignals,
   type ArtifactAudienceChoice,
 } from "./share-people.ts";
@@ -21,7 +22,7 @@ import { apiClient$, type ApiClientFactory } from "./api-client.ts";
 import type { ArtifactShareIdentity } from "./attachment-resource-url.ts";
 import { authenticatedWebFile } from "../lib/message-url.ts";
 import { createShareLinkCopy } from "./share-link-copy.ts";
-import { resetSignal, throttleCommand } from "./utils.ts";
+import { resetSignal } from "./utils.ts";
 
 // Hosted sites are public publications addressed by their own URL, so the
 // viewer offers their link instead of an artifact permission control.
@@ -58,8 +59,6 @@ export interface ArtifactShareStatus {
   readonly url: string | null;
   readonly shortUrl: string | null;
 }
-
-type Audience = ArtifactShareStatus["audience"];
 
 function visibilityToShareStatus(
   target: ArtifactShareTarget,
@@ -175,7 +174,6 @@ async function loadShareDetails(
 }
 type ShareDetails = Awaited<ReturnType<typeof loadShareDetails>>;
 
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.pending$
 function createAudienceSignals(source: ArtifactShareSource) {
   const request$ = state<
     | ((
@@ -216,10 +214,6 @@ function createAudienceSignals(source: ArtifactShareSource) {
       ? Promise.resolve(saved.details)
       : initialRead;
   });
-  // The last submitted choice. Views read it only while the save is in
-  // flight, so the control keeps the new choice instead of clearing, and a
-  // failed save falls back to the server value.
-  const pending$ = state<Audience | null>(null);
   // Permission selection comes from server details, not submitted arguments.
   const persist$ = command(
     async (
@@ -274,19 +268,11 @@ function createAudienceSignals(source: ArtifactShareSource) {
       );
     },
   );
-  return { details$, pending$, change$: persist$, initialize$ };
+  return { details$, persist$, initialize$ };
 }
 
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.signal$
 function createArtifactShareSession(source: ArtifactShareSource) {
-  // The preview owner installs its live signal after this graph is constructed.
-  const signal$ = state<AbortSignal | null>(null);
-  const {
-    details$,
-    pending$: pendingAudience$,
-    change$: persist$,
-    initialize$,
-  } = createAudienceSignals(source);
+  const { details$, persist$, initialize$ } = createAudienceSignals(source);
   const open$ = state(false);
   const peopleTarget$ = computed(async (get) => {
     const details = await get(details$);
@@ -325,28 +311,18 @@ function createArtifactShareSession(source: ArtifactShareSource) {
       await set(linkCopy.copy$, details.copyUrl, signal);
     }
   });
-  const throttledChange$ = throttleCommand(
-    command(({ set }, choice: ArtifactAudienceChoice, signal: AbortSignal) => {
-      set(linkCopy.clear$);
-      return set(persist$, choice, signal);
-    }),
-    0,
-  );
-  // Records the choice before throttling, so a click queued behind an
-  // in-flight save is what the control shows.
-  const change$ = command(
-    ({ set }, choice: ArtifactAudienceChoice, signal: AbortSignal) => {
-      set(pendingAudience$, audienceOf(choice));
-      return set(throttledChange$, choice, signal);
-    },
+  const { pending$: pendingAudience$, change$ } = createAudienceChange(
+    persist$,
+    linkCopy.clear$,
   );
   return {
     source,
     initialize$,
-    signal$,
     details$,
     pendingAudience$,
-    open$,
+    open$: computed((get) => {
+      return get(open$);
+    }),
     close$,
     show$,
     copy$,
@@ -360,13 +336,22 @@ export type ArtifactShareSession = ReturnType<
   typeof createArtifactShareSession
 >;
 
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.session$.result.signal$
 function createArtifactShareScope() {
-  const source$ = state<ArtifactShareSource | null>(null);
-  // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.signal$
+  const selection$ = state<{
+    readonly source: ArtifactShareSource;
+    readonly signal: AbortSignal;
+  } | null>(null);
+  const view$ = computed((get) => {
+    const selection = get(selection$);
+    return (
+      selection && {
+        ...selection,
+        session: createArtifactShareSession(selection.source),
+      }
+    );
+  });
   const session$ = computed((get) => {
-    const source = get(source$);
-    return source ? createArtifactShareSession(source) : null;
+    return get(view$)?.session ?? null;
   });
   const resetSession$ = resetSignal();
   const select$ = command(
@@ -378,18 +363,17 @@ function createArtifactShareScope() {
       parentSignal.throwIfAborted();
       const signal = set(resetSession$, parentSignal);
       if (!source || !isShareableArtifactReference(source.url)) {
-        set(source$, null);
+        set(selection$, null);
         return;
       }
-      set(source$, source);
-      const session = get(session$)!;
-      set(session.signal$, signal);
-      set(session.initialize$, signal);
+      const selection = { source, signal };
+      set(selection$, selection);
+      set(get(session$)!.initialize$, signal);
       signal.addEventListener(
         "abort",
         () => {
-          if (get(source$) === source) {
-            set(source$, null);
+          if (get(selection$) === selection) {
+            set(selection$, null);
           }
         },
         { once: true },
@@ -397,6 +381,7 @@ function createArtifactShareScope() {
     },
   );
   return {
+    view$,
     session$,
     select$,
   };
@@ -409,7 +394,6 @@ const shareScopes = Object.freeze({
   viewer: createArtifactShareScope(),
   "hover-card": createArtifactShareScope(),
 });
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.session$.result.signal$
 export function getArtifactShareScope(surface: keyof typeof shareScopes) {
   return shareScopes[surface];
 }

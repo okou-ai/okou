@@ -43,7 +43,6 @@ const attachmentId$ = computed((get) => {
   return get(panelSearchParams$).get("pnl_attachmentId");
 });
 // This graph never owns a transcript, a composer or a message card.
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.failed$
 export const toolPanel$ = computed((get) => {
   get(authenticatedSessionKey$);
   get(toolKind$);
@@ -53,7 +52,6 @@ export const toolPanel$ = computed((get) => {
   }
   return createToolPanel(threadId);
 });
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.failed$
 function createToolPanel(threadId: string) {
   const catalog = createThreadGallery(threadId);
   const panel = createThreadPanelSignals(
@@ -63,13 +61,32 @@ function createToolPanel(threadId: string) {
   );
   const headerAutomations = createHeaderAutomationSignals(threadId, panel);
   const failed$ = state(false);
+  const loadAttachment$ = command(
+    async ({ set }, id: string, signal: AbortSignal) => {
+      const [loaded] = await Promise.allSettled([
+        set(setupAttachmentPanel$, threadId, id, panel, signal),
+      ]);
+      signal.throwIfAborted();
+      set(failed$, loaded.status !== "fulfilled" || !loaded.value);
+    },
+  );
   const reload$ = command(async ({ set }, signal: AbortSignal) => {
     set(catalog.reload$);
     await set(panel.refreshPreviewSessions$, signal);
     return false;
   });
   const feedback = createArtifactFeedback(threadId);
-  return { threadId, panel, headerAutomations, reload$, feedback, failed$ };
+  return {
+    threadId,
+    panel,
+    headerAutomations,
+    reload$,
+    feedback,
+    loadAttachment$,
+    failed$: computed((get) => {
+      return get(failed$);
+    }),
+  };
 }
 export interface ToolPanel {
   readonly threadId: string;
@@ -116,12 +133,7 @@ export const setupToolPanel$ = command(
           signal,
         );
       }
-      const [loaded] = await Promise.allSettled([
-        set(setupAttachmentPanel$, threadId, id, panel, signal),
-      ]);
-      signal.throwIfAborted();
-      set(owner.failed$, loaded.status !== "fulfilled" || !loaded.value);
-      return;
+      return set(owner.loadAttachment$, id, signal);
     }
     if (kind === "automations") {
       set(headerAutomations.reloadAutomations$);
@@ -154,7 +166,6 @@ export const setupToolPanel$ = command(
     }
   },
 );
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.failed$
 export const unavailableAttachment$ = computed((get) => {
   const owner = get(toolPanel$);
   return owner && get(owner.failed$) ? owner : null;

@@ -125,6 +125,7 @@ type CodexWorkspaceClaim =
 
 function makeCodexIdToken(opts: {
   readonly accountId: string | null;
+  readonly email?: string;
   readonly planType: string | null;
   readonly workspaceName: string | null;
   readonly workspaceClaim?: CodexWorkspaceClaim;
@@ -155,6 +156,7 @@ function makeCodexIdToken(opts: {
   }
 
   const payload: Record<string, unknown> = {
+    email: opts.email,
     "https://api.openai.com/auth": auth,
   };
   const exp =
@@ -169,6 +171,7 @@ function makeCodexTokenResponse(
   args: {
     readonly accessTokenExpiresAt?: number;
     readonly accountId?: string;
+    readonly email?: string;
     readonly refreshToken?: string;
     readonly workspaceName?: string;
   } = {},
@@ -182,6 +185,7 @@ function makeCodexTokenResponse(
     refresh_token: args.refreshToken ?? "rt_personal_synthetic_high_entropy",
     id_token: makeCodexIdToken({
       accountId,
+      email: args.email,
       planType: "plus",
       workspaceName: args.workspaceName ?? "Personal Acme",
     }),
@@ -193,6 +197,7 @@ export function makeCodexAuthJson(
     readonly accessToken?: string;
     readonly accessTokenExpiresAt?: number;
     readonly accountId?: string | null;
+    readonly email?: string;
     readonly idToken?: string;
     readonly idTokenExpiresAt?: number | null;
     readonly planType?: string | null;
@@ -224,6 +229,7 @@ export function makeCodexAuthJson(
         args.idToken ??
         makeCodexIdToken({
           accountId,
+          email: args.email,
           exp: args.idTokenExpiresAt,
           planType,
           workspaceClaim: args.workspaceClaim,
@@ -246,6 +252,7 @@ export function mockCodexDeviceAuthProvider(
     readonly accessTokenExpiresAt?: number;
     readonly refreshedAccessTokenExpiresAt?: number;
     readonly accountId?: string;
+    readonly email?: string;
     readonly refreshToken?: string;
     readonly workspaceName?: string;
   } = {},

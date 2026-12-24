@@ -328,7 +328,6 @@ const runConnectorActionCallback$ = command(
   },
 );
 
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.continued$
 function createConnectorContinuation(
   descriptor: ConnectorActionDescriptorBase,
 ) {
@@ -363,7 +362,12 @@ function createConnectorContinuation(
       set(continued$, true);
     },
   );
-  return { continued$, finishConnection$ };
+  return {
+    continued$: computed((get) => {
+      return get(continued$);
+    }),
+    finishConnection$,
+  };
 }
 
 function createConnectionCompletion(

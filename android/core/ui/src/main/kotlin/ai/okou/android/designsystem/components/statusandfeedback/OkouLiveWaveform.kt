@@ -5,20 +5,18 @@ import ai.okou.android.designsystem.foundations.OkouControl
 import ai.okou.android.designsystem.foundations.OkouSpace
 import ai.okou.android.rememberReducedMotion
 import androidx.compose.animation.core.withInfiniteAnimationFrameNanos
-import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.CompositingStrategy
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import kotlin.math.pow
 
@@ -42,52 +40,83 @@ fun OkouLiveWaveform(
     isLive: Boolean = true,
 ) {
     val tokens = LocalOkouColors.current.tokens
+    val foreground = tokens.foreground
+    val idleColor = tokens.mutedForeground.copy(alpha = 0.35f)
     val moving = isLive && !rememberReducedMotion()
     val now = remember { mutableLongStateOf(lastSampleNanos) }
     if (moving) {
         LaunchedEffect(Unit) { while (true) withInfiniteAnimationFrameNanos { now.longValue = it } }
     }
-    Canvas(
+    val latestLevels = rememberUpdatedState(levels)
+    val latestSampleNanos = rememberUpdatedState(lastSampleNanos)
+    val latestIntervalMillis = rememberUpdatedState(intervalMillis)
+    val latestMoving = rememberUpdatedState(moving)
+    Spacer(
         modifier
             .clearAndSetSemantics {}
-            .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen },
-    ) {
-        val bar = OkouControl.waveformBar.toPx()
-        val step = bar + OkouControl.waveformGap.toPx()
-        val progress =
-            if (moving) {
-                val elapsed = (now.longValue - lastSampleNanos) / 1_000_000f
-                (elapsed / intervalMillis).coerceIn(0f, 1f)
-            } else 1f
-        val shortest = bar
-        val tallest = size.height
-        val slots = (size.width / step).toInt() + 2
-        for (slot in 0 until slots) {
-            val x = size.width - bar - (slot + progress) * step
-            if (x < -bar) break
-            val index = levels.size - 1 - slot
-            var height = shortest
-            var color = tokens.mutedForeground.copy(alpha = 0.35f)
-            if (index >= 0) {
-                // A gentle curve lifts quiet speech without flattening loud speech.
-                val level = levels[index].coerceIn(0f, 1f).pow(0.8f)
-                height = shortest + level * (tallest - shortest)
-                if (slot == 0) height = shortest + (height - shortest) * minOf(progress * 2f, 1f)
-                color = tokens.foreground
-            }
-            drawRoundRect(
-                color,
-                topLeft = Offset(x, (size.height - height) / 2f),
-                size = Size(bar, height),
-                cornerRadius = CornerRadius(bar / 2f),
-            )
-        }
-        // The leading 24 dp fade out.
-        val fade = OkouSpace.xxl.toPx()
-        drawRect(
-            Brush.horizontalGradient(0f to Color.Transparent, 1f to Color.Black, endX = fade),
-            size = Size(fade, size.height),
-            blendMode = BlendMode.DstIn,
-        )
-    }
+            .drawWithCache {
+                if (size.width <= 0f || size.height <= 0f) return@drawWithCache onDrawBehind {}
+                val bar = OkouControl.waveformBar.toPx()
+                val step = bar + OkouControl.waveformGap.toPx()
+                val fade = OkouSpace.xxl.toPx()
+                val cornerRadius = CornerRadius(bar / 2f)
+                // Bars do not overlap, so a clamped horizontal fade brush on leading bars matches a
+                // DstIn mask pixel-for-pixel without an offscreen layer or background coupling.
+                val activeFadeBrush =
+                    Brush.horizontalGradient(
+                        0f to foreground.copy(alpha = 0f),
+                        1f to foreground,
+                        endX = fade,
+                    )
+                val idleFadeBrush =
+                    Brush.horizontalGradient(
+                        0f to idleColor.copy(alpha = 0f),
+                        1f to idleColor,
+                        endX = fade,
+                    )
+                onDrawBehind {
+                    val currentLevels = latestLevels.value
+                    val progress =
+                        if (latestMoving.value) {
+                            val elapsed = (now.longValue - latestSampleNanos.value) / 1_000_000f
+                            (elapsed / latestIntervalMillis.value).coerceIn(0f, 1f)
+                        } else 1f
+                    val shortest = bar
+                    val tallest = size.height
+                    val slots = (size.width / step).toInt() + 2
+                    for (slot in 0 until slots) {
+                        val x = size.width - bar - (slot + progress) * step
+                        if (x < -bar) break
+                        val index = currentLevels.size - 1 - slot
+                        val hasLevel = index >= 0
+                        var height = shortest
+                        if (hasLevel) {
+                            // A gentle curve lifts quiet speech without flattening loud speech.
+                            val level = currentLevels[index].coerceIn(0f, 1f).pow(0.8f)
+                            height = shortest + level * (tallest - shortest)
+                            if (slot == 0) {
+                                height = shortest + (height - shortest) * minOf(progress * 2f, 1f)
+                            }
+                        }
+                        val topLeft = Offset(x, (size.height - height) / 2f)
+                        val barSize = Size(bar, height)
+                        if (x < fade) {
+                            drawRoundRect(
+                                if (hasLevel) activeFadeBrush else idleFadeBrush,
+                                topLeft = topLeft,
+                                size = barSize,
+                                cornerRadius = cornerRadius,
+                            )
+                        } else {
+                            drawRoundRect(
+                                if (hasLevel) foreground else idleColor,
+                                topLeft = topLeft,
+                                size = barSize,
+                                cornerRadius = cornerRadius,
+                            )
+                        }
+                    }
+                }
+            },
+    )
 }

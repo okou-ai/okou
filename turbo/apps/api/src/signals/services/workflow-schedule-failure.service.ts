@@ -21,9 +21,10 @@ import { settleMorningBriefSchedulePreRunFailure$ } from "./legacy-morning-brief
 import { calculateNextRun } from "./time-automation";
 import { advanceRecurringWorkflowSchedule$ } from "./workflow-automation-run-callback.service";
 import { scheduleFailurePauseValues } from "./workflow-schedule-failure-policy";
-import type {
-  AutomationRow,
-  WorkflowRecurringScheduleClaim,
+import {
+  onceScheduleInputCondition,
+  type AutomationRow,
+  type WorkflowScheduleClaim,
 } from "./workflow-automation-enqueue.service";
 import { workflowAutomationSnapshotCondition } from "./workflow-automation-snapshot";
 
@@ -86,7 +87,8 @@ interface PreRunFailureInput {
   readonly automation: AutomationRow;
   readonly failure: PreRunFailure;
   readonly stillDueAt?: Date;
-  readonly recurringScheduleClaim?: WorkflowRecurringScheduleClaim;
+  readonly scheduleClaim?: WorkflowScheduleClaim;
+  readonly rejectedInputId?: string;
 }
 
 /** Count only the still-due Official row version; a winning concurrent writer remains authoritative. */
@@ -193,7 +195,7 @@ export const recordPreRunFailure$ = command(
     args: PreRunFailureInput,
     signal: AbortSignal,
   ): Promise<void> => {
-    const { automation, failure, stillDueAt, recurringScheduleClaim } = args;
+    const { automation, failure, stillDueAt, scheduleClaim } = args;
     if (await set(recordSelectedMorningBriefPreRunFailure$, args, signal)) {
       return;
     }
@@ -217,9 +219,11 @@ export const recordPreRunFailure$ = command(
           ...(failure.isCreditError
             ? { nextRunAt }
             : scheduleFailurePauseValues(threshold, nextRunAt)),
+          pendingScheduleEventId: args.rejectedInputId ? null : undefined,
           lastRunAt:
-            automation.scheduleType === "loop"
-              ? recurringScheduleClaim?.claimedAt
+            automation.scheduleType === "loop" ||
+            automation.scheduleType === "once"
+              ? scheduleClaim?.claimedAt
               : undefined,
           updatedAt: failureTime,
         },
@@ -232,11 +236,14 @@ export const recordPreRunFailure$ = command(
           automation.scheduleType === "once"
             ? undefined
             : eq(workflowAutomations.enabled, true),
+          args.rejectedInputId
+            ? onceScheduleInputCondition(args.rejectedInputId)
+            : undefined,
           stillDueAt
             ? eq(workflowAutomations.nextRunAt, stillDueAt)
             : undefined,
           workflowAutomationSnapshotCondition(
-            recurringScheduleClaim?.automationSnapshot,
+            scheduleClaim?.automationSnapshot,
           ),
         ),
         feedEvent,
@@ -337,7 +344,14 @@ export const settleRejectedAutomationInput$ = command(
     } else {
       await set(
         recordPreRunFailure$,
-        { automation: target.automation, failure },
+        {
+          automation: target.automation,
+          failure,
+          rejectedInputId:
+            target.automation.scheduleType === "once"
+              ? args.queueEventId
+              : undefined,
+        },
         signal,
       );
     }

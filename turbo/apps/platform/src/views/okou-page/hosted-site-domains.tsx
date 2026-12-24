@@ -1,3 +1,4 @@
+import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import type { ReactNode } from "react";
 import { Collapsible } from "@base-ui/react/collapsible";
 import { useGet, useLastResolved, useLoadable, useSet } from "ccstate-react";
@@ -415,7 +416,7 @@ function ConnectionChecks({
 function ReadyStep({ session, domain }: DomainStepProps) {
   const { t } = useTranslation();
   const copy = useSet(session.domains.copy$);
-  const signal = useGet(session.signal$);
+  const signal = useViewSignal();
   const url = `https://${domain.hostname}`;
   return (
     <TimelineStep state={domain.ready ? "complete" : "waiting"} last>
@@ -426,7 +427,7 @@ function ReadyStep({ session, domain }: DomainStepProps) {
           return $.artifacts.customDomain.ready;
         })}
       </h4>
-      {domain.ready && signal && (
+      {domain.ready && (
         <div className="mt-2 flex items-center gap-2 rounded-lg bg-gray-50 px-3 py-2">
           <code className="min-w-0 flex-1 break-all text-xs">{url}</code>
           <CopyButton
@@ -715,8 +716,7 @@ export function HostedSiteDomains({ session, operations }: DomainPanelProps) {
   const { t } = useTranslation();
   const configuration = useLastResolved(session.domains.settings$);
   const id = useGet(session.domains.managedDomainId$);
-  const signal = useGet(session.signal$);
-  if (!signal || !configuration) {
+  if (!configuration) {
     return null;
   }
   const domain = configuration.domains.find((item) => {

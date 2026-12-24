@@ -71,7 +71,7 @@ def condition(job, values, cancelled=False):
         dependencies = [dependencies]
     if not has_status and any(values[f'needs.{name}.result'] != 'success' for name in dependencies):
         return False
-    expression = re.sub(r'\b(?:github|needs|steps)\.[\w.-]+', lambda m: repr(values[m[0]]), expression)
+    expression = re.sub(r'\b(?:github|needs|steps|vars)\.[\w.-]+', lambda m: repr(values[m[0]]), expression)
     expression = expression.replace('cancelled()', str(cancelled)).replace('always()', 'True')
     expression = expression.replace('&&', ' and ').replace('||', ' or ')
     expression = re.sub(r'!(?!=)', 'not ', expression)
@@ -332,6 +332,7 @@ for needed, play in [(True, True), (True, False), (False, False)]:
         'github.event_name': 'pull_request',
         'needs.detect.result': 'success',
         'needs.detect.outputs.skip': 'false',
+        'needs.detect.outputs.android-release': '',
         'needs.detect.outputs.needed': str(needed).lower(),
         'needs.detect.outputs.play-needed': str(play).lower(),
         'needs.detect.outputs.bypass-android-test': 'false',
@@ -364,6 +365,7 @@ bypass_android = {
     'github.event_name': 'merge_group',
     'needs.detect.result': 'success',
     'needs.detect.outputs.skip': 'false',
+    'needs.detect.outputs.android-release': 'false',
     'needs.detect.outputs.needed': 'true',
     'needs.detect.outputs.play-needed': 'true',
     'needs.detect.outputs.bypass-android-test': 'true',
@@ -380,6 +382,48 @@ gate(android, 'ci-gate-android', bypass_android | {'needs.detect.outputs.needed'
 for job in validation_jobs:
     for result in ['success', 'failure', 'cancelled']:
         gate(android, 'ci-gate-android', bypass_android | {f'needs.{job}.result': result}, False)
+
+# A release must run the full suite even when release-please lookup failed
+# and the ordinary merge queue is bypassed.
+outputs = android['detect']['outputs']
+for flag in ['true', '1', 'false']:
+    for skip, target in [('true', 'true'), ('false', 'true'), ('false', 'false')]:
+        inputs = {
+            'github.event_name': 'merge_group',
+            'steps.release.outputs.skip': skip,
+            'steps.target.outputs.android': target,
+            'steps.changes.outputs.needed': 'true',
+            'steps.changes.outputs.play-needed': 'true',
+            'vars.CI_BYPASS_ANDROID_TEST': flag,
+        }
+        bypass = condition({'if': outputs['bypass-android-test']}, inputs)
+        assert bypass == (target == 'false' and flag != 'false')
+
+release_android = bypass_android | {
+    'needs.detect.outputs.skip': 'true',
+    'needs.detect.outputs.android-release': 'true',
+    'needs.detect.outputs.bypass-android-test': 'false',
+    **{f'needs.{job}.result': 'success' for job in validation_jobs},
+}
+for job in validation_jobs:
+    assert condition(android[job], release_android), job
+    for result in ['skipped', 'failure', 'cancelled']:
+        gate(android, 'ci-gate-android', release_android | {f'needs.{job}.result': result}, False)
+gate(android, 'ci-gate-android', release_android, True)
+gate(android, 'ci-gate-android', release_android | {'needs.detect.outputs.skip': 'false'}, True)
+gate(android, 'ci-gate-android', bypass_android | {'needs.detect.outputs.android-release': 'true'}, False)
+gate(android, 'ci-gate-android', release_android | {
+    'needs.detect.outputs.play-needed': 'false', 'needs.play-bundle.result': 'skipped',
+}, False)
+other_release = bypass_android | {
+    'needs.detect.outputs.skip': 'true',
+    'needs.detect.outputs.bypass-android-test': 'false',
+    'needs.detect.outputs.needed': '',
+    'needs.detect.outputs.play-needed': '',
+}
+gate(android, 'ci-gate-android', other_release, True)
+for target in ['', 'unknown', 'true']:
+    gate(android, 'ci-gate-android', other_release | {'needs.detect.outputs.android-release': target}, False)
 
 print('native-only workflow selection and gates: ok')
 PY

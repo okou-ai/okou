@@ -19,7 +19,7 @@ export const copyChatResourceArtifact$ = command(
     artifactId: string,
     signal: AbortSignal,
   ) => {
-    set(catalog.copyId$, artifactId);
+    set(catalog.selectArtifactForCopy$, artifactId);
     const detailRequest = get(catalog.selectedArtifactDetail$);
     const detail = await detailRequest;
     signal.throwIfAborted();
@@ -67,7 +67,6 @@ export const copyChatResourceArtifact$ = command(
   },
 );
 
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.catalog.copyId$
 export function createChatResourceSignals(
   catalog: ReturnType<typeof createThreadResourceCatalog>,
   initialEventsReady$: Computed<boolean>,
