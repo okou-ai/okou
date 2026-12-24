@@ -11,6 +11,46 @@ private typealias FixtureData = ConnectorHTTPFixtures
 
 @MainActor
 final class ConnectorActionTests: XCTestCase {
+  func testManualSetupKeepsBothRequiredFieldsAndReadableSteps() async throws {
+    let fixture = ChatHTTPFixture.api { request in
+      guard matchesChatRequest(request, method: "GET", path: "/api/connector-catalog/instagram")
+      else { throw URLError(.unsupportedURL) }
+      return ChatHTTPResponse(
+        body: #"""
+          {"connector":{"slug":"instagram","label":"Instagram","description":"Publish content",
+          "authMethods":[{"id":"api-token","label":"API Token","grantKind":"manual",
+          "description":"1. Open the [guide](https://docs.example.invalid/setup#ids).\n2. Choose **Generate token**.",
+          "manualFields":[
+            {"id":"accessToken","label":"Access Token","required":true,"inputType":"password"},
+            {"id":"accountId","label":"Instagram Account ID","required":true,"inputType":"text"}],
+          "startOptions":[]}]}}
+          """#)
+    }
+    let store = store(fixture)
+    defer { store.close() }
+    store.activate(.configuration(target: .builtin("instagram"), threadID: nil))
+    try await waitForBusinessResult(watching: store) { store.active != nil }
+    let flow = try XCTUnwrap(store.active)
+    let help = ConnectorHelpText(source: try XCTUnwrap(flow.method?.description)).content
+    XCTAssertEqual(String(help.characters), "1. Open the guide.\n2. Choose Generate token.")
+    let guide = try XCTUnwrap(help.range(of: "guide"))
+    XCTAssertEqual(help[guide].link?.absoluteString, "https://docs.example.invalid/setup#ids")
+    let step = try XCTUnwrap(help.range(of: "Generate token"))
+    XCTAssertTrue(help[step].inlinePresentationIntent?.contains(.stronglyEmphasized) == true)
+    flow.values["accessToken"] = "example"
+    XCTAssertFalse(flow.canSubmit)
+    flow.values["accountId"] = "123"
+    XCTAssertTrue(flow.canSubmit)
+  }
+
+  func testConnectorHelpKeepsNonWebDestinationsAsText() {
+    let help = ConnectorHelpText(
+      source: "[Local](file:///example) [App](custom://setup) [Account](https://user@docs.invalid)"
+    ).content
+    XCTAssertEqual(String(help.characters), "Local App Account")
+    XCTAssertTrue(help.runs.allSatisfy { $0.link == nil })
+  }
+
   func testExactReconnectRejectsASiblingReceiptAndAllowsRetry() async throws {
     let starts = Mutex(0)
     let fixture = ChatHTTPFixture.api { request in

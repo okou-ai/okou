@@ -220,24 +220,8 @@ struct ConnectorAuthorizationSheet: View {
                 }
                 .okouValuePicker().disabled(flow.busy || flow.waiting)
               }
-              if let description = flow.method?.description {
-                Text(description).font(.okou(.footnote))
-              }
-              ForEach(flow.method?.manualFields ?? []) { field in
-                credential(field.label, key: field.id, secret: field.inputType == "password")
-                  .disabled(flow.busy || flow.waiting)
-              }
-              ForEach(flow.method?.startOptions ?? []) { option in
-                Picker(
-                  option.label,
-                  selection: Binding(
-                    get: { flow.options[option.id] ?? option.defaultValue ?? "" },
-                    set: { flow.options[option.id] = $0 })
-                ) {
-                  ForEach(option.options, id: \.value) { Text($0.label).tag($0.value) }
-                }
-                .okouValuePicker()
-                .disabled(flow.busy || flow.waiting)
+              if let method = flow.method {
+                methodFields(method)
               }
               if flow.status.builtin?.connectNotice == "google-security-warning" {
                 Text(
@@ -316,7 +300,10 @@ struct ConnectorAuthorizationSheet: View {
         flow.options = [:]
       }
     }
-    .presentationDetents([.medium, .large])
+    .presentationDetents(
+      flow.needsConnection && flow.method?.manualFields.isEmpty == false
+        ? [.large] : [.medium, .large]
+    )
     .presentationDragIndicator(.visible)
     .okouSheetBackground()
   }
@@ -342,12 +329,57 @@ struct ConnectorAuthorizationSheet: View {
     return "Confirm and continue"
   }
 
-  @ViewBuilder private func credential(_ label: String, key: String, secret: Bool) -> some View {
+  @ViewBuilder private func methodFields(_ method: ChatConnectorMethod) -> some View {
+    ForEach(method.manualFields) { field in
+      VStack(alignment: .leading, spacing: OkouSpace.xs) {
+        Text(verbatim: field.label)
+          .font(.okou(.footnote).weight(.medium))
+          .foregroundStyle(OkouColor.mutedForeground)
+          .accessibilityHidden(true)
+        credential(
+          field.label, key: field.id, secret: field.inputType == "password",
+          prompt: field.required ? Text("Required", tableName: "ConnectorSetup") : Text("Optional")
+        )
+        .accessibilityLabel(Text(verbatim: field.label))
+      }
+      .disabled(flow.busy || flow.waiting)
+    }
+    ForEach(method.startOptions) { option in
+      Picker(
+        option.label,
+        selection: Binding(
+          get: { flow.options[option.id] ?? option.defaultValue ?? "" },
+          set: { flow.options[option.id] = $0 })
+      ) {
+        ForEach(option.options, id: \.value) { Text($0.label).tag($0.value) }
+      }
+      .okouValuePicker()
+      .disabled(flow.busy || flow.waiting)
+    }
+    if let description = method.description, !description.isEmpty {
+      if method.manualFields.isEmpty {
+        ConnectorHelpText(source: description)
+      } else {
+        DisclosureGroup {
+          ConnectorHelpText(source: description)
+        } label: {
+          Text("Setup instructions", tableName: "ConnectorSetup")
+        }
+        .id(method.id)
+      }
+    }
+  }
+
+  @ViewBuilder private func credential(
+    _ label: String, key: String, secret: Bool, prompt: Text? = nil
+  ) -> some View {
     let value = Binding(get: { flow.values[key] ?? "" }, set: { flow.values[key] = $0 })
     if secret {
-      SecureField(label, text: value).textInputAutocapitalization(.never).autocorrectionDisabled()
+      SecureField(label, text: value, prompt: prompt)
+        .textInputAutocapitalization(.never).autocorrectionDisabled()
     } else {
-      TextField(label, text: value).textInputAutocapitalization(.never).autocorrectionDisabled()
+      TextField(label, text: value, prompt: prompt)
+        .textInputAutocapitalization(.never).autocorrectionDisabled()
     }
   }
 }
