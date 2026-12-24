@@ -3,11 +3,12 @@ package ai.okou.android.chat
 import ai.okou.android.CHAT_IN_PROJECT
 import ai.okou.android.CHAT_PERSONAL
 import ai.okou.android.ContentComposeFixture
+import ai.okou.android.OkouNavDisplay
 import ai.okou.android.TestChatService
 import ai.okou.android.auth.WorkspaceIdentity
-import ai.okou.android.rememberReplyMarkdownCache
 import ai.okou.android.runWithCleanups
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.test.core.app.ApplicationProvider
@@ -514,6 +515,79 @@ internal class ReplyMarkdownCacheTest : ContentComposeFixture() {
                 model.close()
                 assertNull(cache.get(personalKey))
                 assertSame(projectLayout, cache.get(projectKey))
+            }
+        }
+    }
+
+    @Test
+    fun sessionScopedCacheSurvivesRouteSwitchAcrossChats() {
+        val cacheStore =
+            ChatCacheStore(ApplicationProvider.getApplicationContext(), temporary.newFolder())
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        val lease =
+            cacheStore.open(WorkspaceIdentity("https://api.okou.ai", "u1", "s1", "w1")) { true }
+        val model = ConversationHistoryModel(TestChatService(), lease, scope, { true }, {}, {})
+
+        runWithCleanups(
+            { model.close() },
+            { lease.close() },
+            { scope.cancel() },
+            { runBlocking { cacheStore.close() } },
+        ) {
+            val activeThread = mutableStateOf(CHAT_PERSONAL)
+            val disposedThreads = mutableListOf<String>()
+            var observedThread: String? = null
+            var observedLayout: ReplyMarkdown? = null
+            var observedCurrent = false
+
+            compose.setContent {
+                val cache = rememberReplyMarkdownCache(model)
+                CompositionLocalProvider(LocalReplyMarkdownCache provides cache) {
+                    val stack = listOf(activeThread.value)
+                    OkouNavDisplay(backStack = stack, enabled = false) { threadId ->
+                        DisposableEffect(threadId) { onDispose { disposedThreads += threadId } }
+                        val (layout, current) =
+                            rememberReplyMarkdown(
+                                messageId = "reply-$threadId",
+                                blocks = blocks("Settled reply for $threadId"),
+                                earlier = emptyList(),
+                                artifacts = artifactActions(threadId),
+                                interactiveLinks = true,
+                                showCode = false,
+                                requireUrlTerminator = false,
+                                actionContext = ConversationActionContext(threadId),
+                                beforeParsedLayout = null,
+                            )
+                        SideEffect {
+                            observedThread = threadId
+                            observedLayout = layout
+                            observedCurrent = current
+                        }
+                    }
+                }
+            }
+
+            val personalLayout = compose.runOnIdle {
+                assertEquals(CHAT_PERSONAL, observedThread)
+                assertEquals(true, observedCurrent)
+                val layout = checkNotNull(observedLayout)
+                activeThread.value = CHAT_IN_PROJECT
+                layout
+            }
+            compose.runOnIdle {
+                assertEquals(CHAT_IN_PROJECT, observedThread)
+                assertEquals(true, observedCurrent)
+                assertEquals(listOf(CHAT_PERSONAL), disposedThreads)
+                assertNotSame(personalLayout, observedLayout)
+                observedLayout = null
+                observedCurrent = false
+                activeThread.value = CHAT_PERSONAL
+            }
+            compose.runOnIdle {
+                assertEquals(CHAT_PERSONAL, observedThread)
+                assertEquals(listOf(CHAT_PERSONAL, CHAT_IN_PROJECT), disposedThreads)
+                assertSame(personalLayout, observedLayout)
+                assertEquals(true, observedCurrent)
             }
         }
     }

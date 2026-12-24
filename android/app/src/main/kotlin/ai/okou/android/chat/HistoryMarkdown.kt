@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -325,6 +326,22 @@ internal class ReplyMarkdown(
 }
 
 internal val LocalReplyMarkdownCache = staticCompositionLocalOf<ReplyMarkdownCache?> { null }
+
+@Composable
+internal fun rememberReplyMarkdownCache(history: ConversationHistoryModel?): ReplyMarkdownCache? {
+    if (history == null) return null
+    val cache =
+        remember(history) {
+            ReplyMarkdownCache(isThreadUnavailable = { it in history.unavailableThreads.value })
+        }
+    DisposableEffect(history, cache) { onDispose { cache.clear() } }
+    LaunchedEffect(history, cache) {
+        history.unavailableThreads.collect { unavailable ->
+            if (unavailable.isNotEmpty()) cache.evictThreads(unavailable)
+        }
+    }
+    return cache
+}
 
 private const val DefaultReplyMarkdownCacheEntries = 128
 private const val DefaultReplyMarkdownCacheChars = 512 * 1024
