@@ -360,8 +360,22 @@ def collect_workflow_closure(workflow_jobs_map, skip_scripts=()):
     scripts = set()
     queue = []
     skip_scripts = set(skip_scripts)
+    scripts_root = (root / ".github/scripts").resolve()
 
-    def scan_text(text, base_dir=None, *, scan_actions=False):
+    def add_script_path(cand):
+        if not cand.is_file():
+            return
+        resolved_abs = cand.resolve()
+        try:
+            resolved_abs.relative_to(scripts_root)
+        except ValueError:
+            return
+        resolved = str(resolved_abs.relative_to(root.resolve()))
+        if resolved not in scripts and resolved not in skip_scripts:
+            scripts.add(resolved)
+            queue.append(resolved)
+
+    def scan_text(text, base_dir=None, *, scan_actions=False, file_suffix=""):
         if scan_actions:
             for action in re.findall(r"\./(\.github/actions/[A-Za-z0-9_/-]+)", text):
                 action = action.rstrip("/")
@@ -375,36 +389,39 @@ def collect_workflow_closure(workflow_jobs_map, skip_scripts=()):
                                     f.read_text(errors="ignore"),
                                     f.parent,
                                     scan_actions=f.suffix in (".yml", ".yaml"),
+                                    file_suffix=f.suffix,
                                 )
         for match in re.findall(r"\.github/scripts/[A-Za-z0-9_./-]+", text):
-            candidate = root / match.rstrip("/")
-            if candidate.is_file() and match not in scripts and match not in skip_scripts:
-                scripts.add(match)
-                queue.append(match)
+            add_script_path(root / match.rstrip("/"))
         if base_dir is not None:
             for rel_ref in re.findall(
                 r"\$\{?(?:SCRIPT_DIR|script_dir)\}?(?:/\.\.)*/([A-Za-z0-9_./-]+\.(?:sh|py|mjs|cjs|env))",
                 text,
             ):
                 for cand in (base_dir / rel_ref, base_dir.parent / rel_ref, root / ".github/scripts" / rel_ref):
-                    if cand.is_file():
-                        resolved = str(cand.resolve().relative_to(root))
-                        if resolved not in scripts and resolved not in skip_scripts:
-                            scripts.add(resolved)
-                            queue.append(resolved)
+                    add_script_path(cand)
             for src_ref in re.findall(r"shellcheck source=([A-Za-z0-9_./-]+)", text):
                 for cand in (root / src_ref, base_dir / src_ref, root / ".github/scripts" / src_ref):
-                    if cand.is_file():
-                        resolved = str(cand.resolve().relative_to(root))
-                        if resolved not in scripts and resolved not in skip_scripts:
-                            scripts.add(resolved)
-                            queue.append(resolved)
+                    add_script_path(cand)
+            for js_ref in re.findall(r"""(?:from\s+|require\(\s*|import\(\s*)['"](\.[^'"]+)['"]""", text):
+                add_script_path(base_dir / js_ref)
+            if file_suffix == ".py":
+                for mod in re.findall(r"^\s*(?:from|import)\s+([A-Za-z0-9_]+)", text, re.M):
+                    for cand in (base_dir / f"{mod}.py", root / ".github/scripts" / f"{mod}.py"):
+                        add_script_path(cand)
+            for sib_ref in re.findall(
+                r"(?:__file__|BASH_SOURCE\[0\]|dirname[^;\n]+).*?([A-Za-z0-9_./-]+\.(?:sh|py|mjs|cjs|env))",
+                text,
+            ):
+                for cand in (base_dir / sib_ref, base_dir.parent / sib_ref, root / ".github/scripts" / sib_ref):
+                    add_script_path(cand)
 
-    for wf_rel, job_filter in workflow_jobs_map.items():
+    for wf_rel, job_selector in workflow_jobs_map.items():
         wf_data = yaml.safe_load((root / wf_rel).read_text())
-        for job_name, job_def in wf_data.get("jobs", {}).items():
-            if job_filter is None or job_filter(job_name, job_def):
-                scan_text(yaml.dump(job_def), scan_actions=True)
+        jobs = wf_data.get("jobs", {})
+        selected = set(jobs.keys()) if job_selector is None else job_selector(jobs)
+        for job_name in sorted(selected):
+            scan_text(yaml.dump(jobs[job_name]), scan_actions=True)
 
     while queue:
         script_rel = queue.pop(0)
@@ -420,24 +437,39 @@ def collect_workflow_closure(workflow_jobs_map, skip_scripts=()):
                     text,
                     flags=re.S,
                 )
-            scan_text(text, script_path.parent)
+            scan_text(text, script_path.parent, file_suffix=script_path.suffix)
 
     return sorted(actions), sorted(scripts)
 
 
-def is_turbo_ci_job(job_name, job_def):
-    if job_name in ("prepare", "cli-e2e-03-runner-cleanup"):
-        return True
-    cond = str(job_def.get("if", ""))
-    return any(
-        token in cond
-        for token in (
-            "ci-changed",
-            "turbo-runner-consumer-needed",
-            "playwright-runner-consumer-needed",
-            "cli-e2e-consumer-needed",
-        )
+def select_turbo_ci_jobs(jobs):
+    """Select prepare plus all turbo.yml jobs gated on ci-changed/consumers and their downstream jobs."""
+    tokens = (
+        "ci-changed",
+        "turbo-runner-consumer-needed",
+        "playwright-runner-consumer-needed",
+        "cli-e2e-consumer-needed",
     )
+    direct = {
+        name
+        for name, job_def in jobs.items()
+        if any(token in str(job_def.get("if", "")) for token in tokens)
+    }
+    closure = set(direct)
+    changed = True
+    while changed:
+        changed = False
+        for name, job_def in jobs.items():
+            if name in closure or name == "ci-gate-turbo":
+                continue
+            needs = job_def.get("needs", [])
+            if isinstance(needs, str):
+                needs = [needs]
+            if any(dep in closure for dep in needs):
+                closure.add(name)
+                changed = True
+    closure.add("prepare")
+    return closure
 
 
 # 1. Verify wiring parity across all six CI change-detection sites.
@@ -496,7 +528,7 @@ crates_actions, crates_scripts = collect_workflow_closure(
 )
 turbo_actions, turbo_scripts = collect_workflow_closure(
     {
-        ".github/workflows/turbo.yml": is_turbo_ci_job,
+        ".github/workflows/turbo.yml": select_turbo_ci_jobs,
         ".github/workflows/runner-image.yml": None,
         ".github/workflows/runner-image-architecture.yml": None,
     }
@@ -608,6 +640,7 @@ with tempfile.TemporaryDirectory(prefix="runner-image-context-ci-changed-") as t
         (".github/scripts/checks/classify-native-changes.sh", {"crates": False, "turbo": False, "runner-image": False}),
         (".github/scripts/deploy-discord-gateway.sh", {"crates": False, "turbo": False, "runner-image": False}),
         # Scope differentiation:
+        (".github/scripts/release/browser-extension-registry.mjs", {"crates": False, "turbo": True, "runner-image": False}),
         (".github/scripts/release/resolve-browser-extension.mjs", {"crates": False, "turbo": True, "runner-image": False}),
         (".github/actions/web-api-env/action.yml", {"crates": False, "turbo": True, "runner-image": False}),
         (".github/scripts/api-worker-preview.cjs", {"crates": False, "turbo": True, "runner-image": False}),

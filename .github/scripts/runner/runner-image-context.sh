@@ -359,6 +359,7 @@ ci_script_path_matches() {
     .github/scripts/tests/* | .github/scripts/__tests__/*)
       return 1
       ;;
+    .github/scripts/release/browser-extension-registry.mjs | \
     .github/scripts/release/resolve-browser-extension.mjs)
       if [ "$scope" = "turbo" ]; then return 0; fi
       return 1
