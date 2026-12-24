@@ -198,6 +198,8 @@ test(
       executablePath: process.env.CHROME_BIN,
       channel: "chromium",
       args: [
+        // Match the native surface to the Retina screenshot's device scale.
+        "--force-device-scale-factor=2",
         "--disable-extensions-except=" + extension,
         "--load-extension=" + extension,
       ],
@@ -420,10 +422,13 @@ test(
         // Start on a blank page with a still glow and no interaction markers.
         await page.emulateMedia({ reducedMotion: "reduce" });
         await page.bringToFront();
+        // Resize the actual window too. Emulation alone can tile the old
+        // 1280-pixel surface across a 3840-pixel screenshot.
+        const viewport = { width: 1920, height: 960 };
+        await page.setViewportSize(viewport);
         const session = await browser.newCDPSession(page);
         await session.send("Emulation.setDeviceMetricsOverride", {
-          width: 1920,
-          height: 960,
+          ...viewport,
           deviceScaleFactor: 2,
           mobile: false,
         });
@@ -436,8 +441,10 @@ test(
         await page.goto("https://shop.test/glow");
         await page.locator("html > [inert]").waitFor();
         // Capture the user's view. The driver's own screenshot hides the glow.
-        const { data } = await session.send("Page.captureScreenshot");
-        const { contrast, corner, edge } = await page.evaluate(async (png) => {
+        const { data } = await session.send("Page.captureScreenshot", {
+          clip: { x: 0, y: 0, width: viewport.width, height: 40, scale: 1 },
+        });
+        const glow = await page.evaluate(async (png) => {
           const img = new Image();
           img.src = "data:image/png;base64," + png;
           await img.decode();
@@ -455,8 +462,15 @@ test(
           let edge = 0;
           for (let x = 150; x < img.width - 150; x++)
             edge = Math.max(edge, Math.abs(red(x, 6) - red(x - 1, 6)));
-          return { contrast: red(60, 60) - red(0, 0), corner, edge };
+          return {
+            width: img.width,
+            contrast: red(60, 60) - red(0, 0),
+            corner,
+            edge,
+          };
         }, data);
+        assert.equal(glow.width, viewport.width * 2);
+        const { contrast, corner, edge } = glow;
         assert.ok(contrast > 100, "the blue rim fades into the page");
         assert.ok(corner <= 2.5, `corner spike: ${corner}`);
         assert.ok(edge <= 3, `edge color jump: ${edge}`);
