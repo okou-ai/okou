@@ -1,9 +1,11 @@
 package ai.okou.android.artifacts
 
+import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.LocalPlatformAnimationScale
 import ai.okou.android.PagerSettlement
 import ai.okou.android.keyboardInputModeManager
 import ai.okou.android.rememberPagerSettlement
+import ai.okou.android.state.ArtifactImageViewerState
 import android.graphics.Bitmap
 import android.view.View
 import android.view.ViewGroup
@@ -11,21 +13,27 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableFloatState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
@@ -35,15 +43,22 @@ import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.swipeLeft
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.height
+import com.github.panpf.zoomimage.compose.rememberZoomState
 import kotlin.math.abs
 import kotlinx.coroutines.runBlocking
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -72,6 +87,11 @@ class ImageViewerPagerContainmentTest {
     private fun testBitmap(): Bitmap =
         Bitmap.createBitmap(240, 180, Bitmap.Config.ARGB_8888).apply {
             eraseColor(android.graphics.Color.BLUE)
+        }
+
+    private fun portraitReportBitmap(): Bitmap =
+        Bitmap.createBitmap(360, 800, Bitmap.Config.ARGB_8888).apply {
+            eraseColor(android.graphics.Color.DKGRAY)
         }
 
     private fun hasCustomAction(label: String) =
@@ -414,5 +434,207 @@ class ImageViewerPagerContainmentTest {
         active = true
         compose.waitForIdle()
         compose.runOnIdle { assertTrue(barFocus.requestFocus()) }
+    }
+
+    @Test
+    fun narrowPortraitPreviewOnlyNoticeSitsBelowTheFittedImageWhileDownloadableUsesFullStage() {
+        val pager = PagerState(currentPage = 0) { 2 }
+        val tallReport = portraitReportBitmap()
+        compose.setContent {
+            MaterialTheme {
+                val settlement = rememberPagerSettlement(pager)
+                Box(Modifier.size(360.dp, 640.dp).testTag("preview_host")) {
+                    ImageViewerGroup(
+                        pager = pager,
+                        wide = false,
+                        activeUnavailable = false,
+                        countMode = ViewerCountMode.AccessibilityOnly,
+                        keepNeighbors = true,
+                        settlement = settlement,
+                        toolbar = { _, _ -> },
+                    ) { index, zoom, viewer, pagingActions, modifier, animationScale ->
+                        val active = index == settlement.settledPage
+                        ImageViewerPage(
+                            source =
+                                MediaImageSource(
+                                    fallbackBitmap = tallReport,
+                                    previewOnly = index == 0,
+                                ),
+                            description = if (index == 0) "Tall report" else "Downloadable report",
+                            zoom = zoom,
+                            viewer = viewer,
+                            modifier = modifier,
+                            animationScale = animationScale,
+                            pagingFocus =
+                                ViewerPagingFocus(actions = pagingActions, focusForPaging = active),
+                        )
+                    }
+                }
+            }
+        }
+
+        compose.waitForIdle()
+        compose.onNodeWithTag("artifact_preview_count").assertDoesNotExist()
+        val politeLiveRegion =
+            SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite)
+        compose.onNodeWithText("Preview only").assertIsDisplayed().assert(politeLiveRegion)
+        val host = compose.onNodeWithTag("preview_host").getUnclippedBoundsInRoot()
+        val surface = compose.onNodeWithTag("artifact_preview_surface").getUnclippedBoundsInRoot()
+        val image =
+            compose
+                .onNode(
+                    hasTestTag("artifact_image_transform") and hasContentDescription("Tall report"),
+                )
+                .getUnclippedBoundsInRoot()
+        val bar = compose.onNodeWithTag("artifact_preview_only_bar").getUnclippedBoundsInRoot()
+        val notice = compose.onNodeWithText("Preview only").getUnclippedBoundsInRoot()
+        assertEquals(bar.top.value, surface.bottom.value, 0.5f)
+        assertTrue(image.bottom <= bar.top + 0.5.dp)
+        assertTrue(bar.top <= notice.top && notice.bottom <= bar.bottom)
+        assertTrue(surface.height < host.height)
+        val restrictedHeight = surface.height
+
+        compose.onNodeWithTag("image_viewer_pager").performTouchInput { swipeLeft() }
+        compose.waitForIdle()
+        compose.onNodeWithTag("artifact_preview_only_bar").assertDoesNotExist()
+        compose.onNodeWithText("Preview only").assertDoesNotExist()
+        val downloadableSurface =
+            compose.onNodeWithTag("artifact_preview_surface").getUnclippedBoundsInRoot()
+        assertEquals(host.height.value, downloadableSurface.height.value, 0.5f)
+        assertTrue(downloadableSurface.height > restrictedHeight)
+    }
+
+    @Test
+    fun previewOnlyNoticeStaysReadableWithActionFeedbackAndPageCountAcrossPaging() {
+        val pager = PagerState(currentPage = 0) { 2 }
+        val tallReport = portraitReportBitmap()
+        var problem by mutableStateOf<ArtifactProblem?>(ArtifactProblem.Temporary)
+        var snackbarMessage by mutableStateOf<String?>(null)
+        compose.setContent {
+            MaterialTheme {
+                val settlement = rememberPagerSettlement(pager)
+                val snackbar = remember { SnackbarHostState() }
+                LaunchedEffect(snackbarMessage) {
+                    val message = snackbarMessage ?: return@LaunchedEffect
+                    snackbar.showSnackbar(
+                        message = message,
+                        withDismissAction = true,
+                        duration = SnackbarDuration.Indefinite,
+                    )
+                }
+                Box(Modifier.size(360.dp, 640.dp).testTag("preview_host")) {
+                    ImageViewerGroup(
+                        pager = pager,
+                        wide = false,
+                        activeUnavailable = false,
+                        countMode = ViewerCountMode.Visible,
+                        keepNeighbors = true,
+                        settlement = settlement,
+                        toolbar = { _, _ -> },
+                    ) { index, zoom, viewer, pagingActions, modifier, animationScale ->
+                        val active = index == settlement.settledPage
+                        ImageViewerPage(
+                            source =
+                                MediaImageSource(
+                                    thumbnail = if (index == 0) tallReport else null,
+                                    fallbackBitmap = if (index == 1) tallReport else null,
+                                    problem = if (index == 0) problem else null,
+                                    previewOnly = index == 0,
+                                ),
+                            description = if (index == 0) "Restricted report" else "Full report",
+                            zoom = zoom,
+                            viewer = viewer,
+                            modifier = modifier,
+                            animationScale = animationScale,
+                            pagingFocus =
+                                ViewerPagingFocus(actions = pagingActions, focusForPaging = active),
+                            chrome =
+                                ViewerPageChrome(
+                                    shareSnackbar = snackbar.takeIf { active && index == 0 },
+                                ),
+                        )
+                    }
+                }
+            }
+        }
+
+        compose.waitForIdle()
+        val host = compose.onNodeWithTag("preview_host").getUnclippedBoundsInRoot()
+        val bar = compose.onNodeWithTag("artifact_preview_only_bar").getUnclippedBoundsInRoot()
+        val count = compose.onNodeWithTag("artifact_preview_count").getUnclippedBoundsInRoot()
+        val error = compose.onNodeWithText("Couldn’t load image").getUnclippedBoundsInRoot()
+        compose.onNodeWithText("Preview only").assertIsDisplayed()
+        assertTrue(error.bottom < count.top)
+        assertTrue(count.bottom < bar.top)
+
+        compose.runOnIdle {
+            problem = null
+            snackbarMessage = "Link copied."
+        }
+        compose.waitForIdle()
+        val feedback = compose.onNodeWithTag("artifact_action_feedback").getUnclippedBoundsInRoot()
+        compose.onNodeWithText("Link copied.").assertIsDisplayed()
+        compose.onNodeWithText("Preview only").assertIsDisplayed()
+        assertTrue(feedback.bottom < count.top)
+        assertTrue(count.bottom < bar.top)
+
+        compose.onNodeWithTag("image_viewer_pager").performTouchInput { swipeLeft() }
+        compose.waitForIdle()
+        compose.onNodeWithTag("artifact_preview_only_bar").assertDoesNotExist()
+        val countOnDownloadable =
+            compose.onNodeWithTag("artifact_preview_count").getUnclippedBoundsInRoot()
+        assertEquals(8.dp.value, (host.bottom - countOnDownloadable.bottom).value, 1f)
+    }
+
+    @Test
+    fun previewOnlyFooterDoesNotClipAtNarrowLargeFontAndSilencesInactiveLiveRegion() {
+        val tallReport = portraitReportBitmap()
+        var interactive by mutableStateOf(true)
+        compose.setContent {
+            val baseDensity = LocalDensity.current
+            CompositionLocalProvider(
+                LocalDensity provides Density(density = baseDensity.density, fontScale = 2f),
+                LocalDestinationInteractive provides interactive,
+            ) {
+                MaterialTheme {
+                    Box(Modifier.size(320.dp, 640.dp)) {
+                        ImageViewerPage(
+                            source =
+                                MediaImageSource(fallbackBitmap = tallReport, previewOnly = true),
+                            description = "Narrow report",
+                            zoom = rememberZoomState(),
+                            viewer = remember { ArtifactImageViewerState() },
+                            modifier = Modifier,
+                            animationScale = 0f,
+                        )
+                    }
+                }
+            }
+        }
+
+        compose.waitForIdle()
+        val politeLiveRegion =
+            SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite)
+        val noLiveRegion = SemanticsMatcher.keyNotDefined(SemanticsProperties.LiveRegion)
+        val notice = compose.onNodeWithText("Preview only")
+        notice.assertIsDisplayed().assert(politeLiveRegion)
+        val layouts = mutableListOf<TextLayoutResult>()
+        notice.performSemanticsAction(SemanticsActions.GetTextLayoutResult) {
+            assertTrue(it(layouts))
+        }
+        val layout = layouts.single()
+        val textBounds = notice.fetchSemanticsNode().boundsInRoot
+        assertFalse("Preview only overflowed vertically", layout.didOverflowHeight)
+        assertEquals(layout.size.height.toFloat(), textBounds.height, 1f)
+        for (line in 0 until layout.lineCount) {
+            assertFalse("Preview only was ellipsized", layout.isLineEllipsized(line))
+        }
+        val surface = compose.onNodeWithTag("artifact_preview_surface").getUnclippedBoundsInRoot()
+        val bar = compose.onNodeWithTag("artifact_preview_only_bar").getUnclippedBoundsInRoot()
+        assertEquals(bar.top.value, surface.bottom.value, 0.5f)
+
+        compose.runOnIdle { interactive = false }
+        compose.waitForIdle()
+        notice.assertIsDisplayed().assert(noLiveRegion)
     }
 }

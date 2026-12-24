@@ -72,9 +72,21 @@ internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
             clickAfter(fixture.image.title)
             waitDesc("Image actions")
             awaitText("Preview only")
+            desc("Share image").assertDoesNotExist()
+            val surface = tag("artifact_preview_surface").bounds()
+            val bar = tag("artifact_preview_only_bar").bounds()
+            val notice = text("Preview only").bounds()
+            assertTrue(
+                "Preview-only bar must sit below the image viewport",
+                surface.bottom <= bar.top,
+            )
+            assertTrue(
+                "Preview-only text must stay inside its reserved bar",
+                bar.top <= notice.top && notice.bottom <= bar.bottom,
+            )
             desc("Image actions").performClick()
             awaitText("Copy link")
-            assertMissing("Save image", "Share link")
+            assertMissing("Open with", "Save image", "Share link")
             text("Copy link").performClick()
             val clipboard = testClipboard()
             compose.waitUntil(5_000) { clipboard.primaryClip != null }
@@ -82,11 +94,11 @@ internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
             val confirmation = "Link copied. Only you and invited people can open it."
             if (Build.VERSION.SDK_INT == 32) {
                 waitExists(hasText(confirmation), 5_000)
-                val notice = text("Preview only").bounds()
                 val feedback = tag("artifact_action_feedback").bounds()
+                val count = tag("artifact_preview_count").bounds()
                 assertTrue(
-                    "Image status must remain above the Snackbar",
-                    notice.bottom < feedback.top,
+                    "Snackbar must remain above the page count and preview-only status",
+                    feedback.bottom < count.top && count.bottom < bar.top,
                 )
             } else text(confirmation).assertDoesNotExist()
         }

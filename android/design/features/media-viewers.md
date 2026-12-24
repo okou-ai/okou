@@ -15,7 +15,12 @@ access revocation) and the
 - **Stage:** `0dp` fit padding below the `64dp` toolbar (`Surface` background,
   `0dp` image corners/elevation, clipped zoom). Uses the [preview
   transition](../../../mobile/design/shared/motion.md) every preview has; wide expand/collapse
-  reflows in place.
+  reflows in place. When an image is `Preview only`, reserve a flat centered
+  `Surface` footer below the fitted image stage (`bodySmall` `OnSurfaceVariant`,
+  `16dp` horizontal and `8dp` vertical padding, polite live region on the active
+  page) so the entire fitted image stays unobstructed while action feedback and
+  any page counter sit above the footer. Downloadable images keep the full stage
+  with no footer.
 - **States:** Show accessible thumbnail immediately while upgrading to the
   original (preserving zoom/viewpoint); without a thumbnail, show the `250ms`
   shimmering skeleton (`Loading image…` with animations off). Terminal failure
@@ -147,8 +152,11 @@ the failure can reload the same URL.
 ## Verification
 
 - Verify Image viewer zoom/pan/TalkBack custom actions, animated playback vs.
-  reduced-motion frame 0, and `Image details` across full/partial metadata,
-  preview-only, SVG, and unavailable originals.
+  reduced-motion frame 0, narrow portrait `Preview only` footer readability
+  without covering fitted image content or action feedback (including `320dp`
+  `200%` font scale) alongside full-stage downloadable images, and `Image
+  details` across full/partial metadata, preview-only, SVG, and unavailable
+  originals.
 - Verify video paused-on-entry vs. immediate inline Play, speed menu
   (`0.5x–2x`), player-level mute (including `No audio track`), and single-row /
   two-row / `320dp` `200%` control-bar reflow.

@@ -183,7 +183,8 @@ navigation.
 
 - **Count:** More than one item shows `2 / 5` in a `12sp` tabular
   caption inside a flat floating capsule (`12dp` by `4dp` padding) `8dp` above the
-  bottom inset, or above video controls and the diff bar. It takes no touches,
+  bottom inset, or above video controls, the diff bar, and the image
+  preview-only footer. It takes no touches,
   and feedback pills stay above it. When opened from a
   [reply gallery](conversation-content.md#inline-images-and-video), omit the
   capsule and expose the settled position to accessibility services on the
