@@ -438,7 +438,7 @@ final class ConversationCollectionController<Content: View>: UIViewController,
   func scrollTo(_ id: String, anchor: UnitPoint, animated: Bool) {
     guard source.sendTransition?.isActive != true else { return }
     scrolling.scrollTo(id, anchor: anchor, animated: animated)
-    if scrolling.animatesScroll { scrollActivity.setScrolling(true) }
+    if isViewLoaded { scrollActivity.setScrolling(isScrolling) }
   }
 
   func collectionView(

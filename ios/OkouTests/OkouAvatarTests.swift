@@ -176,6 +176,10 @@ final class OkouAvatarTests: XCTestCase {
       content: { _, _ in EmptyView() })
     let controller = ConversationCollectionController(source: view)
     defer { controller.stop() }
+    // Queued scroll requests before viewDidLoad must not crash or mark scroll active.
+    controller.scrollTo("conversation-bottom", anchor: .bottom, animated: true)
+    XCTAssertFalse(controller.scrollActivity.isScrolling)
+
     controller.loadViewIfNeeded()
     let scrollView = UIScrollView()
 
@@ -193,6 +197,14 @@ final class OkouAvatarTests: XCTestCase {
     controller.scrollViewDidEndDragging(scrollView, willDecelerate: true)
     XCTAssertTrue(controller.scrollActivity.isScrolling)
     controller.scrollViewDidEndDecelerating(scrollView)
+    XCTAssertFalse(controller.scrollActivity.isScrolling)
+
+    // Non-animated scrollTo interrupting deceleration clears scroll activity without waiting
+    // for a deceleration delegate callback that UIKit suppresses on setContentOffset.
+    controller.scrollViewWillBeginDragging(scrollView)
+    controller.scrollViewDidEndDragging(scrollView, willDecelerate: true)
+    XCTAssertTrue(controller.scrollActivity.isScrolling)
+    controller.scrollTo("conversation-bottom", anchor: .bottom, animated: false)
     XCTAssertFalse(controller.scrollActivity.isScrolling)
 
     // Animated scroll completion and controller stop clear scroll activity.
