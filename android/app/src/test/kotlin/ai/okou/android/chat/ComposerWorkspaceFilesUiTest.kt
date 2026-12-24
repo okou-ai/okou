@@ -8,7 +8,7 @@ import ai.okou.android.remotedevices.WorkspaceFileMatch
 import ai.okou.android.selectionRange
 import ai.okou.android.setOkouContent
 import ai.okou.android.waitMainIdle
-import ai.okou.android.withTouchModeDisabled
+import ai.okou.android.withKeyboardInput
 import androidx.activity.ComponentDialog
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -201,61 +201,63 @@ internal class ComposerWorkspaceFilesUiTest : ActivityFileFixture() {
     }
 
     @Test
-    fun reconnectDoesNotCarryKeyboardSelectionToAnIdenticalPath() = withTouchModeDisabled {
-        val reconnected = CompletableDeferred<Unit>()
-        render(
-            search = { connection, _ ->
-                if (connection == CHAT_PROJECT) reconnected.complete(Unit)
-                listOf(folder)
-            },
-        ) {
-            input.performClick().performTextInput("@notes")
-            advance(300)
-            waitDesc("Folder, ${folder.path}")
-            input.performKeyInput { pressKey(Key.DirectionDown) }
-            desc("Folder, ${folder.path}").assertIsSelected()
-            compose.runOnIdle {
-                host = CHAT_PROJECT
-                assertTrue(changes.tryEmit(ChatChanges(remoteDevices = true)))
+    fun reconnectDoesNotCarryKeyboardSelectionToAnIdenticalPath() =
+        compose.withKeyboardInput(recreate = false) {
+            val reconnected = CompletableDeferred<Unit>()
+            render(
+                search = { connection, _ ->
+                    if (connection == CHAT_PROJECT) reconnected.complete(Unit)
+                    listOf(folder)
+                },
+            ) {
+                input.performClick().performTextInput("@notes")
+                advance(300)
+                waitDesc("Folder, ${folder.path}")
+                input.performKeyInput { pressKey(Key.DirectionDown) }
+                desc("Folder, ${folder.path}").assertIsSelected()
+                compose.runOnIdle {
+                    host = CHAT_PROJECT
+                    assertTrue(changes.tryEmit(ChatChanges(remoteDevices = true)))
+                }
+                advance(300)
+                waitMainIdle { reconnected.isCompleted }
+                waitDesc("Folder, ${folder.path}")
+                desc("Folder, ${folder.path}").assertIsNotSelected()
+                input.assertIsFocused().assertTextContains("@notes")
             }
-            advance(300)
-            waitMainIdle { reconnected.isCompleted }
-            waitDesc("Folder, ${folder.path}")
-            desc("Folder, ${folder.path}").assertIsNotSelected()
-            input.assertIsFocused().assertTextContains("@notes")
         }
-    }
 
     @Test
-    fun keyboardSelectsADirectoryAloneWithoutSubmitting() = withTouchModeDisabled {
-        render(
-            search = { host, _ ->
-                assertEquals(CHAT_IN_PROJECT, host)
-                listOf(folder, file)
-            },
-        ) { model ->
-            input.performClick().performTextInput("@notes")
-            advance(300)
-            waitDesc("File, ${file.path}")
-            waitExists(hasText("Mention an item"))
-            desc("Folder, ${folder.path}").assertIsDisplayed()
-            input.performKeyInput {
-                pressKey(Key.DirectionDown)
-                pressKey(Key.Enter)
+    fun keyboardSelectsADirectoryAloneWithoutSubmitting() =
+        compose.withKeyboardInput(recreate = false) {
+            render(
+                search = { host, _ ->
+                    assertEquals(CHAT_IN_PROJECT, host)
+                    listOf(folder, file)
+                },
+            ) { model ->
+                input.performClick().performTextInput("@notes")
+                advance(300)
+                waitDesc("File, ${file.path}")
+                waitExists(hasText("Mention an item"))
+                desc("Folder, ${folder.path}").assertIsDisplayed()
+                input.performKeyInput {
+                    pressKey(Key.DirectionDown)
+                    pressKey(Key.Enter)
+                }
+                input.assertIsFocused()
+                // Remove the normal @ completion space to leave exactly one part.
+                input.performKeyInput { pressKey(Key.Backspace) }
+                val state = model.uiState.value
+                assertTrue(state.canSend(target))
+                assertTrue(state.attachments(target).isEmpty())
+                assertEquals(
+                    ComposerMentionTarget.WorkspaceFile(CHAT_PROJECT, folder.path, "directory"),
+                    state.mentions(target).single().target,
+                )
+                assertEquals(1, checkNotNull(state.draft(target)).sendMessageParts().size)
             }
-            input.assertIsFocused()
-            // Remove the normal @ completion space to leave exactly one part.
-            input.performKeyInput { pressKey(Key.Backspace) }
-            val state = model.uiState.value
-            assertTrue(state.canSend(target))
-            assertTrue(state.attachments(target).isEmpty())
-            assertEquals(
-                ComposerMentionTarget.WorkspaceFile(CHAT_PROJECT, folder.path, "directory"),
-                state.mentions(target).single().target,
-            )
-            assertEquals(1, checkNotNull(state.draft(target)).sendMessageParts().size)
         }
-    }
 
     @Test
     @Config(qualifiers = "en-rUS-w600dp-h160dp")
