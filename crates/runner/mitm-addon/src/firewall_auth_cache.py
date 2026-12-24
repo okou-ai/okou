@@ -42,12 +42,12 @@ class _ClientRetryBudget:
     rejection: FirewallAuthCacheEntryIdentity | None = None
 
 
-@dataclass(frozen=True, eq=False, slots=True)
+@dataclass(eq=False, slots=True)
 class FirewallAuthCacheEntryIdentity:
     """Identify a result without retaining credentials in a flow.
 
-    All results of one auth state share a retry budget. A flow keeps it even
-    after a new auth identity replaces that state.
+    Successive results share a retry budget until inference recovers. Older
+    results keep their original budget for requests still in flight.
     """
 
     retry_budget: _ClientRetryBudget = field(default_factory=_ClientRetryBudget, repr=False)
@@ -98,6 +98,9 @@ class _FirewallAuthState:
     in_flight: asyncio.Task[dict] | None = None
     force_refresh_pending: bool = False
     last_force_refresh_monotonic_at: float | None = None
+
+    def owns_entry(self, identity: FirewallAuthCacheEntryIdentity) -> bool:
+        return self.cache is not None and self.cache.identity is identity
 
 
 @dataclass(frozen=True, repr=False)
@@ -222,6 +225,19 @@ def request_force_refresh(cache_key: FirewallAuthCacheKey) -> None:
         state.force_refresh_pending = True
 
 
+def confirm_inference_success(
+    cache_key: FirewallAuthCacheKey,
+    cache_entry_identity: FirewallAuthCacheEntryIdentity,
+) -> None:
+    """Allow another recovery only after the current credential worked."""
+    state = _find_auth_state(cache_key)
+    if state is not None and state.owns_entry(cache_entry_identity):
+        # Even an unused budget can still receive a late 401 after expiry renewal.
+        # Leave it with older entries and move the current entry and future fetches together.
+        state.retry_budget = _ClientRetryBudget()
+        cache_entry_identity.retry_budget = state.retry_budget
+
+
 def invalidate_cached_firewall_headers(
     cache_key: FirewallAuthCacheKey,
     cache_entry_identity: FirewallAuthCacheEntryIdentity,
@@ -233,11 +249,7 @@ def invalidate_cached_firewall_headers(
     Only application keys force OAuth refresh.
     """
     state = _find_auth_state(cache_key)
-    if (
-        state is not None
-        and state.cache is not None
-        and state.cache.identity is cache_entry_identity
-    ):
+    if state is not None and state.owns_entry(cache_entry_identity):
         state.cache = None
         request_force_refresh(cache_key)
 
@@ -246,8 +258,7 @@ def invalidate_cached_firewall_headers(
 
     # The first rejected generation always has a replacement coming: the refresh
     # requested above, a renewal that already started or finished, or the fetch
-    # for a new auth identity. No later generation can retry, even if it
-    # outlasts the refresh cooldown.
+    # for a new auth identity. The refresh cooldown alone never restores a retry.
     budget = cache_entry_identity.retry_budget
     if budget.rejection is None:
         budget.rejection = cache_entry_identity
