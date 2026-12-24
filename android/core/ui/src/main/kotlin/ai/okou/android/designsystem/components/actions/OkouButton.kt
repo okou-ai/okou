@@ -189,12 +189,14 @@ internal fun Modifier.okouPressedBackground(
     return this.drawBehind { drawRect(lerp(container, pressedContainer, press.value)) }
 }
 
+private val NoOpClick: () -> Unit = {}
+
 /**
  * Flat Material-aligned button container whose pressed fill animates in the draw phase, keeping the
  * 48 dp interactive touch target outside the clipped visual shape and Material ripple/focus ring.
  */
 @Composable
-internal fun OkouButtonContainer(
+private fun OkouButtonContainer(
     onClick: () -> Unit,
     modifier: Modifier,
     enabled: Boolean,
@@ -294,9 +296,10 @@ internal fun OkouButtonFrame(
                     }
                 } else Modifier,
             )
+    val activate = if (active) onClick else NoOpClick
     WithButtonFocusOutline(focusRing) {
         OkouButtonContainer(
-            onClick = { if (active) onClick() },
+            onClick = activate,
             modifier = frameModifier,
             enabled = enabled || pending,
             shape = shape,

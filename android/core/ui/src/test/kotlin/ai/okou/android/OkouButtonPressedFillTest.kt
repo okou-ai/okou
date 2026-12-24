@@ -3,11 +3,10 @@ package ai.okou.android
 import ai.okou.android.core.ui.R
 import ai.okou.android.designsystem.components.actions.OkouFloatingIconButton
 import ai.okou.android.designsystem.components.actions.OkouFloatingSurface
-import ai.okou.android.designsystem.components.content.ChatCardButton
-import ai.okou.android.designsystem.components.content.ChatCardButtonEmphasis
 import ai.okou.android.designsystem.components.content.LocalChatCardActions
 import ai.okou.android.designsystem.foundations.LocalOkouColors
 import ai.okou.android.designsystem.foundations.OkouColors
+import android.os.Looper
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,6 +14,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Text
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
@@ -25,14 +25,17 @@ import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
+import java.util.concurrent.TimeUnit
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
@@ -45,6 +48,11 @@ class OkouButtonPressedFillTest : CoreUiActivityFixture() {
         val x =
             if (xOffset != null) with(compose.density) { xOffset.roundToPx() } else pixels.width / 2
         return pixels[x, pixels.height / 2]
+    }
+
+    private fun drainRippleAndIdle() {
+        shadowOf(Looper.getMainLooper()).idleFor(500, TimeUnit.MILLISECONDS)
+        compose.waitForIdle()
     }
 
     private fun Color.sum(): Float = red + green + blue
@@ -70,6 +78,7 @@ class OkouButtonPressedFillTest : CoreUiActivityFixture() {
         assertEquals(okou.floatingControl.toArgb(), sampleFill("floating_surface").toArgb())
 
         val surface = compose.onNodeWithTag("floating_surface")
+        var compositionsAfterReleaseStart = 0
         compose.withManualClock {
             surface.performTouchInput { down(center) }
             compose.drawFrame()
@@ -88,7 +97,7 @@ class OkouButtonPressedFillTest : CoreUiActivityFixture() {
 
             surface.performTouchInput { up() }
             compose.drawFrame()
-            val compositionsAfterReleaseStart = contentCompositions
+            compositionsAfterReleaseStart = contentCompositions
             assertTrue(compositionsAfterReleaseStart <= compositionsAfterPressStart + 1)
 
             repeat(20) { compose.drawFrame() }
@@ -96,14 +105,17 @@ class OkouButtonPressedFillTest : CoreUiActivityFixture() {
             compose.mainClock.advanceTimeBy(1_000)
             compose.waitForIdle()
             assertEquals(compositionsAfterReleaseStart, contentCompositions)
-            assertEquals(okou.floatingControl.toArgb(), sampleFill("floating_surface").toArgb())
         }
+        drainRippleAndIdle()
+        assertEquals(compositionsAfterReleaseStart, contentCompositions)
+        assertEquals(okou.floatingControl.toArgb(), sampleFill("floating_surface").toArgb())
     }
 
     @Test
     fun actionSurfacesDeferPressedFillAndSkipTransparentTextAnimation() {
         lateinit var okou: OkouColors
         var primaryCompositions = 0
+        var outlineCompositions = 0
         var cardCompositions = 0
         var textCompositions = 0
         compose.setOkouContent {
@@ -116,6 +128,14 @@ class OkouButtonPressedFillTest : CoreUiActivityFixture() {
                 ) {
                     SideEffect { primaryCompositions++ }
                     Text("Save")
+                }
+                OkouActionSurface(
+                    onClick = {},
+                    modifier = Modifier.testTag("outline_action"),
+                    treatment = OkouActionTreatment.Outline,
+                ) {
+                    SideEffect { outlineCompositions++ }
+                    Text("Edit")
                 }
                 CompositionLocalProvider(LocalChatCardActions provides true) {
                     OkouActionSurface(
@@ -146,14 +166,24 @@ class OkouButtonPressedFillTest : CoreUiActivityFixture() {
             0.5f,
         )
 
-        compose.withManualClock {
-            for ((tag, readCount) in
-                listOf(
-                    "primary_action" to { primaryCompositions },
-                    "card_action" to { cardCompositions },
-                )) {
-                assertEquals(tag, okou.primaryAction.toArgb(), sampleFill(tag, 5.dp).toArgb())
-                val button = compose.onNodeWithTag(tag)
+        val background = okou.tokens.background
+        val primaryColors = okou.primaryAction to okou.primaryActionPressed
+        val tonalRest = okou.tonalFill.compositeOver(background)
+        val tonalPressed =
+            okou.tokens.statePressed.compositeOver(okou.tonalFill).compositeOver(background)
+        val tonalColors = tonalRest to tonalPressed
+        val cases =
+            listOf(
+                Triple("primary_action", primaryColors, { primaryCompositions }),
+                Triple("outline_action", tonalColors, { outlineCompositions }),
+                Triple("card_action", primaryColors, { cardCompositions }),
+            )
+        for ((tag, colors, readCount) in cases) {
+            val (restColor, pressedColor) = colors
+            assertEquals(tag, restColor.toArgb(), sampleFill(tag, 5.dp).toArgb())
+            val button = compose.onNodeWithTag(tag)
+            var afterReleaseStart = 0
+            compose.withManualClock {
                 val beforePress = readCount()
                 button.performTouchInput { down(center) }
                 compose.drawFrame()
@@ -167,12 +197,12 @@ class OkouButtonPressedFillTest : CoreUiActivityFixture() {
                 assertEquals(tag, afterPressStart, readCount())
                 assertTrue(
                     "$tag reaches its pressed fill",
-                    sampleFill(tag, 5.dp).sum() <= okou.primaryActionPressed.sum() + 0.01f,
+                    sampleFill(tag, 5.dp).sum() <= pressedColor.sum() + 0.01f,
                 )
 
                 button.performTouchInput { up() }
                 compose.drawFrame()
-                val afterReleaseStart = readCount()
+                afterReleaseStart = readCount()
                 assertTrue(tag, afterReleaseStart <= afterPressStart + 1)
 
                 repeat(10) { compose.drawFrame() }
@@ -180,9 +210,13 @@ class OkouButtonPressedFillTest : CoreUiActivityFixture() {
                 compose.mainClock.advanceTimeBy(1_000)
                 compose.waitForIdle()
                 assertEquals(tag, afterReleaseStart, readCount())
-                assertEquals(tag, okou.primaryAction.toArgb(), sampleFill(tag, 5.dp).toArgb())
             }
+            drainRippleAndIdle()
+            assertEquals(tag, afterReleaseStart, readCount())
+            assertEquals(tag, restColor.toArgb(), sampleFill(tag, 5.dp).toArgb())
+        }
 
+        compose.withManualClock {
             val textBefore = textCompositions
             val textButton = compose.onNodeWithTag("text_action")
             textButton.performTouchInput { down(center) }
@@ -233,13 +267,14 @@ class OkouButtonPressedFillTest : CoreUiActivityFixture() {
         )
         enabledNode.performTouchInput { up() }
         compose.mainClock.advanceTimeBy(1_000)
-        compose.waitForIdle()
+        drainRippleAndIdle()
         assertEquals(
             okou.floatingControl.toArgb(),
             sampleFill("floating_icon_enabled", 8.dp).toArgb(),
         )
-        enabledNode.performClick()
         compose.runOnIdle { assertEquals(1, enabledClicks) }
+        enabledNode.performClick()
+        compose.runOnIdle { assertEquals(2, enabledClicks) }
 
         val disabledNode = compose.onNodeWithTag("floating_icon_disabled")
         assertEquals(
@@ -259,51 +294,24 @@ class OkouButtonPressedFillTest : CoreUiActivityFixture() {
     }
 
     @Test
-    fun chatCardButtonPreservesCardHeightAndPressedFill() {
-        lateinit var okou: OkouColors
-        var disabledClicks = 0
+    fun actionButtonInvokesUpdatedLocalFunctionReferenceAfterStateChange() {
+        val dirty = mutableStateOf(false)
+        val events = mutableListOf<String>()
         compose.setOkouContent {
-            okou = LocalOkouColors.current
-            Column(Modifier.background(okou.tokens.background)) {
-                ChatCardButton(
-                    label = "Send",
-                    onClick = {},
-                    modifier = Modifier.testTag("card_send"),
-                    emphasis = ChatCardButtonEmphasis.Primary,
-                )
-                ChatCardButton(
-                    label = "Edit",
-                    onClick = {},
-                    modifier = Modifier.testTag("card_edit"),
-                )
-                ChatCardButton(
-                    label = "Disabled",
-                    onClick = { disabledClicks++ },
-                    modifier = Modifier.testTag("card_disabled"),
-                    emphasis = ChatCardButtonEmphasis.Primary,
-                    enabled = false,
-                )
+            val isDirty = dirty.value
+            fun close() {
+                events += if (isDirty) "discard" else "close"
             }
+            OkouActionButton(
+                label = "Cancel",
+                onClick = ::close,
+                treatment = OkouActionTreatment.Text,
+            )
         }
         compose.waitForIdle()
-
-        assertEquals(
-            "ChatCardButton preserves 44dp visual height",
-            44f,
-            compose.onNodeWithTag("card_send").getUnclippedBoundsInRoot().height.value,
-            0.5f,
-        )
-        assertEquals(
-            okou.tonalFill.compositeOver(okou.tokens.background).toArgb(),
-            sampleFill("card_edit", 5.dp).toArgb(),
-        )
-        val disabledBefore = sampleFill("card_disabled", 5.dp)
-        val disabledNode = compose.onNodeWithTag("card_disabled")
-        disabledNode.performTouchInput { down(center) }
-        compose.mainClock.advanceTimeBy(600)
-        assertEquals(disabledBefore.toArgb(), sampleFill("card_disabled", 5.dp).toArgb())
-        disabledNode.performTouchInput { up() }
+        compose.runOnIdle { dirty.value = true }
         compose.waitForIdle()
-        assertEquals(0, disabledClicks)
+        compose.onNodeWithText("Cancel").performClick()
+        compose.runOnIdle { assertEquals(listOf("discard"), events) }
     }
 }
