@@ -253,7 +253,7 @@ export function HolidayTemplatePage({
   const newYear = season === "newYear";
   const asset = newYear ? newYearAsset : holidayAsset;
   const query = useGet(signals.taskChips.home.templateQuery$);
-  const setQuery = useSet(signals.taskChips.home.templateQuery$);
+  const searchTemplates = useSet(signals.taskChips.home.searchTemplates$);
   const { catalog, isLoading } = useBuiltinTemplateCatalog();
   const copy = t(
     ($) => {
@@ -337,7 +337,7 @@ export function HolidayTemplatePage({
             return $.chat.templates.search;
           })}
           value={query}
-          onChange={setQuery}
+          onChange={searchTemplates}
         />
         {closeButton}
       </div>

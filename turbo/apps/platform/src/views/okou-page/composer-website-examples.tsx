@@ -55,7 +55,7 @@ export function ComposerWebsiteExamples({
   const { catalog, isLoading } = useBuiltinTemplateCatalog();
   const filters = signals.taskChips.websiteExamples;
   const category = useGet(filters.category$);
-  const setCategory = useSet(filters.category$);
+  const selectCategory = useSet(filters.selectCategory$);
   const trayQuery = useGet(filters.query$);
   const resetFilters = useSet(filters.resetFilters$);
   const bindPreviews = useSet(bindWebsitePreviews$);
@@ -78,7 +78,7 @@ export function ComposerWebsiteExamples({
       <TemplateCategoryFilter
         page={page}
         value={category}
-        onValueChange={setCategory}
+        onValueChange={selectCategory}
         label={copy.categoryLabel}
         categories={WEBSITE_EXAMPLE_CATEGORIES.map((value) => {
           return { value, label: copy.categories[value] };
@@ -201,7 +201,7 @@ function WebsiteExampleSearch({
   readonly label: string;
 }) {
   const query = useGet(filters.query$);
-  const setQuery = useSet(filters.query$);
+  const search = useSet(filters.search$);
   return (
     <div className="relative min-w-0">
       <Search
@@ -214,7 +214,7 @@ function WebsiteExampleSearch({
         placeholder={label}
         value={query}
         onChange={(event) => {
-          setQuery(event.currentTarget.value);
+          search(event.currentTarget.value);
         }}
         className="h-8 pl-8"
       />

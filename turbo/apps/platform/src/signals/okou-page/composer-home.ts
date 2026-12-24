@@ -246,7 +246,6 @@ function createHomeSwapCommand(
 }
 
 /** Discovery and its injected prompts are local to each composer. */
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.templateQuery$
 export function createComposerHomeSignals(
   selectedTask$: Computed<ComposerTask | null>,
   openTask$: Command<void, [ComposerTask]>,
@@ -293,12 +292,28 @@ export function createComposerHomeSignals(
   );
   return {
     ...home,
-    templateQuery$,
-    holidayTemplates$,
+    templateQuery$: computed((get) => {
+      return get(templateQuery$);
+    }),
+    searchTemplates$: command(({ set }, query: string) => {
+      set(templateQuery$, query);
+    }),
+    holidayTemplates$: computed((get) => {
+      return get(holidayTemplates$);
+    }),
     openHolidayTemplates$,
-    holidaySeason$,
+    holidaySeason$: computed((get) => {
+      return get(holidaySeason$);
+    }),
     changeHolidaySeason$,
-    holidayRequests$,
+    holidayRequests$: computed((get) => {
+      return get(holidayRequests$);
+    }),
+    editHolidayRequest$: command(({ set }, slug: string, request: string) => {
+      set(holidayRequests$, (requests) => {
+        return new Map(requests).set(slug, request);
+      });
+    }),
     activateCapability$,
     swap$: createHomeSwapCommand(home, openPage$),
   };
