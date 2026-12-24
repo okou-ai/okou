@@ -37,8 +37,8 @@ import type { CSSProperties, ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import {
   deleteStandaloneMailDraft$,
-  gmailReviewId,
   isGmailDraftTimeout,
+  isMailDraftReady,
   type MailDraftSignals,
   type MailInlineImagePreview,
 } from "../../signals/chat-page/mail-draft.ts";
@@ -1537,22 +1537,20 @@ function MailDraftActions({
   const google = useGoogleRemediation() && draft.provider === "gmail";
   const active = draft.status === "draft";
   const outcome = useGet(signals.outcome$);
-  const ready = useLoadable(signals.ready$);
+  const writable = useLoadable(signals.writableDraft$);
   const unresolved = outcome === "unknown" && draft.status !== "sent";
   const writing = useGet(signals.writing$);
-  const pending = writing !== null;
+  const canWrite =
+    writing === null && writable.state === "hasData" && writable.data === draft;
   const reloadDraft = useSet(signals.reloadDraft$);
   const providerName = draft.provider === "gmail" ? "Gmail" : "Outlook";
   const openInProvider = getMailDraftProviderUrl(draft);
 
   const onDelete = () => {
-    detach(
-      deleteDraft(signals, gmailReviewId(draft), rootSignal),
-      Reason.DomCallback,
-    );
+    detach(deleteDraft(signals, draft, rootSignal), Reason.DomCallback);
   };
   const onSend = () => {
-    detach(send(gmailReviewId(draft), rootSignal), Reason.DomCallback);
+    detach(send(draft, rootSignal), Reason.DomCallback);
   };
   if (approval) {
     return (
@@ -1572,7 +1570,7 @@ function MailDraftActions({
           type="button"
           variant="ghost"
           size="sm"
-          disabled={pending || unresolved}
+          disabled={!canWrite}
           className="text-destructive hover:text-destructive"
           onClick={onDelete}
         >
@@ -1628,7 +1626,7 @@ function MailDraftActions({
             type="button"
             size="sm"
             className={mailSendClass(google)}
-            disabled={pending || ready.state !== "hasData" || !ready.data}
+            disabled={!canWrite || !isMailDraftReady(draft)}
             onClick={onSend}
           >
             {writing === "send" ? (

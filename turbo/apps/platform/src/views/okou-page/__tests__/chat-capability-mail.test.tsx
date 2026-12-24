@@ -51,6 +51,7 @@ import {
   publishRunUpdate,
 } from "./chat-run-test-fixtures.ts";
 import { findNamedMenuItem } from "./chat-attachment-test-helpers.ts";
+import { batchOutlookDraft, mailResponse } from "./mail-batch-test-helpers.ts";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 
 const context = testContext();
@@ -1612,6 +1613,50 @@ test("a confirmed draft stays locked when history reopens the panel before the p
   }
   await screen.findByText("Email sent");
   expect(sends).toBe(1);
+});
+
+test("switching Outlook drafts hides the previous message and its actions until the new draft loads", async () => {
+  const firstId = crypto.randomUUID();
+  const secondId = crypto.randomUUID();
+  const first = batchOutlookDraft(1);
+  const second = batchOutlookDraft(2);
+  const release = context.mocks.deferred<void>();
+  let delayDetails = false;
+  context.mocks.api(mailContract.getDraft, async ({ params, respond }) => {
+    const id = params.mailDraftId;
+    if (id === secondId && delayDetails) {
+      await release.promise;
+    }
+    return respond(200, mailResponse(id, id === firstId ? first : second));
+  });
+  installCapabilityChat({
+    events: completedConversation(
+      `${mailUrl(firstId)}\n\n${mailUrl(secondId)}`,
+    ),
+  });
+  await setupPage({ context, path: RUN_PATH, host: "app.okou.ai" });
+  await readyChat();
+  const panel = await openMail("Open draft email: " + first.subject);
+  await within(panel).findByText(first.body);
+  expect(action("Delete", panel)).toBeEnabled();
+
+  const next = await findButton("Open draft email: " + second.subject);
+  delayDetails = true;
+  click(next);
+  try {
+    const loading = await screen.findByRole("complementary", {
+      name: "Loading email details",
+    });
+    expect(screen.queryByText(first.body)).toBeNull();
+    expect(within(loading).queryByText("Delete")).toBeNull();
+    expect(within(loading).queryByText("Send")).toBeNull();
+  } finally {
+    release.resolve();
+  }
+  const updated = await screen.findByTestId("mail-draft-sidebar");
+  await within(updated).findByText(second.body);
+  expect(action("Delete", updated)).toBeEnabled();
+  expect(action("Send", updated)).toBeEnabled();
 });
 
 test("Send, revisit, and delete mail drafts from chat", async () => {
