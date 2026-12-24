@@ -59,15 +59,13 @@ class SharedSheetAndRowTest {
 
     @Test
     fun sheetTitleSectionLabelRowAndNoteStartOnOneEdge() {
-        compose.setContent {
-            OkouTheme(dark = false) {
-                SettingsSheet(title = "Chat options", onDismiss = {}) {
-                    OkouSectionHeader("Model")
-                    SettingsGroup {
-                        OkouCheckRow("Balanced", selected = true, onClick = {})
-                    }
-                    OkouSectionNote("Applies to new messages.")
+        compose.setOkouContent {
+            SettingsSheet(title = "Chat options", onDismiss = {}) {
+                OkouSectionHeader("Model")
+                SettingsGroup {
+                    OkouCheckRow("Balanced", selected = true, onClick = {})
                 }
+                OkouSectionNote("Applies to new messages.")
             }
         }
 
@@ -79,23 +77,21 @@ class SharedSheetAndRowTest {
     @Test
     fun choiceSheetDrawsItsOptionsOnOneCardOverTheGroupedGround() {
         lateinit var okou: OkouColors
-        compose.setContent {
-            OkouTheme(dark = false) {
-                okou = LocalOkouColors.current
-                SettingsChoiceSheet(
-                    title = "Repeat",
-                    dismiss = {},
-                    options = listOf("Never", "Daily", "Weekly"),
-                    selectedIndex = 1,
-                    optionKey = { it },
-                ) { option, position ->
-                    OkouCheckRow(
-                        option,
-                        selected = option == "Daily",
-                        onClick = {},
-                        modifier = position.testTag(option),
-                    )
-                }
+        compose.setOkouContent {
+            okou = LocalOkouColors.current
+            SettingsChoiceSheet(
+                title = "Repeat",
+                dismiss = {},
+                options = listOf("Never", "Daily", "Weekly"),
+                selectedIndex = 1,
+                optionKey = { it },
+            ) { option, position ->
+                OkouCheckRow(
+                    option,
+                    selected = option == "Daily",
+                    onClick = {},
+                    modifier = position.testTag(option),
+                )
             }
         }
 
@@ -168,18 +164,16 @@ class SharedSheetAndRowTest {
     @Test
     fun cardButtonsDeepenUnderAFingerAndRecover() {
         lateinit var okou: OkouColors
-        compose.setContent {
-            OkouTheme(dark = false) {
-                okou = LocalOkouColors.current
-                Column(Modifier.background(okou.tokens.background)) {
-                    ChatCardButton(
-                        "Send",
-                        onClick = {},
-                        modifier = Modifier.testTag("Send"),
-                        emphasis = ChatCardButtonEmphasis.Primary,
-                    )
-                    ChatCardButton("Edit", onClick = {}, modifier = Modifier.testTag("Edit"))
-                }
+        compose.setOkouContent {
+            okou = LocalOkouColors.current
+            Column(Modifier.background(okou.tokens.background)) {
+                ChatCardButton(
+                    "Send",
+                    onClick = {},
+                    modifier = Modifier.testTag("Send"),
+                    emphasis = ChatCardButtonEmphasis.Primary,
+                )
+                ChatCardButton("Edit", onClick = {}, modifier = Modifier.testTag("Edit"))
             }
         }
         // Between the button's edge and its label.

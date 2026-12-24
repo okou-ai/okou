@@ -26,11 +26,13 @@ import {
   parseRawRows,
   pgTimestampWithoutTimezoneToDateSchema,
 } from "../../lib/db-raw-rows";
-import { retentionEventRowSelection } from "./chat-event-row-read.service";
+import {
+  chatEventRetentionCutoff,
+  retentionEventRowSelection,
+} from "./chat-event-row-read.service";
 import { nowDate, timestampWithoutTimeZone } from "../../lib/time";
 import { db$, rawSqlReadDb$, writeDb$ } from "../external/db";
 
-const CHAT_EVENT_RETENTION_DAYS = 30;
 const CHAT_EVENT_RETENTION_SCAN_LIMIT = 2500;
 const CHAT_EVENT_RETENTION_DELETE_CHUNK = 500;
 /**
@@ -279,12 +281,7 @@ const deleteEvents$ = command(
 
 const loadRetentionScanStart$ = command(async ({ get }) => {
   const db = get(rawSqlReadDb$);
-  const cutoffQuery = sql`
-      SELECT (
-        timezone('UTC', now())
-        - ${CHAT_EVENT_RETENTION_DAYS} * interval '1 day'
-      )::timestamp AS cutoff
-    `;
+  const cutoffQuery = sql`SELECT ${chatEventRetentionCutoff()} AS cutoff`;
   const rows = parseRawRows(cutoffRowSchema, await db.execute(cutoffQuery));
   const cutoffDate = rows[0]?.cutoff;
   if (cutoffDate === undefined) {

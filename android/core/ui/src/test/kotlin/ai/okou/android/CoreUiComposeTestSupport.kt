@@ -12,6 +12,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.test.junit4.AndroidComposeTestRule
+import androidx.compose.ui.test.junit4.ComposeContentTestRule
 import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -31,6 +32,10 @@ abstract class CoreUiActivityFixture {
 abstract class CoreUiContentFixture {
     @get:Rule val compose = createComposeRule()
 }
+
+internal fun ComposeContentTestRule.setOkouContent(
+    content: @Composable () -> Unit,
+) = setContent { OkouTheme(dark = false, content = content) }
 
 internal class TestMotionDurationScale(initial: Float = 1f) : MotionDurationScale {
     val state = mutableFloatStateOf(initial)

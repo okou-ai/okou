@@ -12,6 +12,8 @@ import ai.okou.android.chat.ConversationThinkingMark
 import ai.okou.android.chat.STATIC_RUNNING_FRAME
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.components.content.OkouPictureLoading
+import ai.okou.android.designsystem.components.statusandfeedback.OkouActivityBadge
+import ai.okou.android.designsystem.components.statusandfeedback.OkouBadgeKind
 import ai.okou.android.designsystem.components.statusandfeedback.OkouBanner
 import ai.okou.android.designsystem.components.statusandfeedback.OkouBannerAction
 import ai.okou.android.designsystem.components.statusandfeedback.OkouBannerTone
@@ -20,7 +22,6 @@ import ai.okou.android.designsystem.components.statusandfeedback.OkouEmptyState
 import ai.okou.android.designsystem.components.statusandfeedback.OkouLoadErrorRow
 import ai.okou.android.designsystem.components.statusandfeedback.OkouLoadingMark
 import ai.okou.android.designsystem.components.statusandfeedback.OkouLoadingRow
-import ai.okou.android.designsystem.components.statusandfeedback.OkouRunningBadge
 import ai.okou.android.designsystem.components.statusandfeedback.OkouRunningSpinner
 import ai.okou.android.designsystem.components.statusandfeedback.OkouUnreadBadge
 import ai.okou.android.designsystem.components.statusandfeedback.OkouUsageMeter
@@ -92,7 +93,9 @@ internal fun CatalogStatusAndFeedback() {
                 OkouUnreadBadge(visible = true) { BadgedGlyph(UiR.drawable.okou_ic_more_vert) }
             }
             StatusSampleLine("A working chat inside a folded project") {
-                OkouRunningBadge(visible = true) { BadgedGlyph(UiR.drawable.okou_ic_folder) }
+                OkouActivityBadge(OkouBadgeKind.Running) {
+                    BadgedGlyph(UiR.drawable.okou_ic_folder)
+                }
             }
         }
         OkouCatalogSection(

@@ -40,13 +40,7 @@ import android.Manifest
 import android.app.NotificationManager
 import android.content.Intent
 import android.os.Looper
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsSelected
-import androidx.compose.ui.test.hasContentDescription
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.*
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import java.io.IOException
@@ -293,7 +287,7 @@ internal class NotificationTapRoutingTest : EmptyComposeFixture() {
             awaitClerkWorkspaceSelection(expected, workspaceId, sdkWorkspace, auth.state)
         }
         auth.state.value =
-            testAuthenticationState(user = "user-a", session = "session-a", workspace = "org-a")
+            testAuthenticationState()
                 .copy(
                     membershipAccess = listOf(MembershipAccess("org-a", "org:member", emptyList())),
                 )
@@ -358,7 +352,7 @@ internal class NotificationTapRoutingTest : EmptyComposeFixture() {
             compose.waitForIdle()
             shadowOf(Looper.getMainLooper()).idle()
             assertNotNull(app.notificationTaps.pending.value)
-            auth.state.value = testAuthenticationState("user-a", "session-a", "org-a")
+            auth.state.value = testAuthenticationState("user-a", "session-a")
             waitMainText("Restored reply A", substring = true)
             // Mismatched userId tap must be dropped without leaving the workspace.
             sendNewIntent(notificationTapIntent("user-other", "org-b", THREAD_B, RUN_B))

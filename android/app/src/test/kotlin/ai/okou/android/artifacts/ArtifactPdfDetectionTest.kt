@@ -832,8 +832,7 @@ class ArtifactPdfDetectionTest {
             assertTrue(secondSource.file.delete())
             failDownload = true
             model.resume()
-            val failed = model.awaitProblem(pdfId, ArtifactProblem.Temporary)
-            assertNull(failed?.content)
+            assertNull(model.awaitProblem(pdfId, ArtifactProblem.Temporary)?.content)
         }
     }
 
@@ -885,15 +884,13 @@ class ArtifactPdfDetectionTest {
 
             // Neighbor stays PreparedPdf without downloading remote bytes or touching pdf_cache.
             model.previewStore.prepareNeighbors(visit, index = 0, ready = true)
-            val neighborPrepared = model.await<ArtifactContent.PreparedPdf>(pdfId)
-            assertNull(neighborPrepared.access?.save)
+            assertNull(model.await<ArtifactContent.PreparedPdf>(pdfId).access?.save)
             assertEquals(0, remoteDownloads.get())
             assertTrue(pdfCacheDir.listFiles().orEmpty().isEmpty())
 
             // Selecting promotes to LocalPdf with Save/Share access and still 0 remote downloads.
             model.select(pdfId, pdfItem)
-            val promoted = model.await<ArtifactContent.LocalPdf>(pdfId)
-            assertNotNull(promoted.access?.save)
+            assertNotNull(model.await<ArtifactContent.LocalPdf>(pdfId).access?.save)
             assertEquals(0, remoteDownloads.get())
             assertTrue(pdfCacheDir.listFiles().orEmpty().isEmpty())
 
@@ -1013,8 +1010,7 @@ class ArtifactPdfDetectionTest {
             failRemoteDownload = true
             model.previewStore.fallbackFromLocalPdf(pdfId)
             assertNull(model.observePreview(pdfId).value?.content)
-            val failed = model.awaitProblem(pdfId, ArtifactProblem.Temporary)
-            assertNull(failed?.content)
+            assertNull(model.awaitProblem(pdfId, ArtifactProblem.Temporary)?.content)
             assertFalse(model.previewStore.canUseLocalPdf(pdfId))
         }
     }

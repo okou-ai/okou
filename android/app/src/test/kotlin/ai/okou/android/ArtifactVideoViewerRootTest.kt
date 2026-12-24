@@ -10,14 +10,7 @@ import ai.okou.android.chat.EditableComposerDraft
 import ai.okou.android.chat.TextDisposition
 import ai.okou.android.core.ui.R as UiR
 import androidx.activity.ComponentDialog
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.hasContentDescription
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.test.swipeLeft
-import androidx.compose.ui.test.swipeRight
+import androidx.compose.ui.test.*
 import androidx.lifecycle.Lifecycle
 import java.io.File
 import java.nio.file.Files
@@ -35,10 +28,7 @@ import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.RecordedRequest
 import org.json.JSONObject
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowDialog
@@ -527,8 +517,7 @@ internal class ArtifactVideoViewerRootTest : ArtifactCatalogRootTestFixture() {
             val videoTile =
                 hasContentDescription("Demo clip.mp4") and inTag("chat-message-attachments")
             waitExists(videoTile)
-            node(videoTile).assertIsDisplayed()
-            text("Voice memo.mp3").assertIsDisplayed()
+            assertDisplayed(node(videoTile), text("Voice memo.mp3"))
             compose.waitForIdle()
             assertEquals(0, pendingApp.remoteMediaRequests.get())
             node(videoTile).performClick()

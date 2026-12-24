@@ -17,25 +17,7 @@ import ai.okou.android.settings.ConfirmedSetting
 import ai.okou.android.settings.UsagePackCredits
 import ai.okou.android.settings.testAccountProfile
 import android.os.Looper
-import androidx.compose.ui.test.SemanticsMatcher
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsEnabled
-import androidx.compose.ui.test.assertIsFocused
-import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.assertIsSelected
-import androidx.compose.ui.test.assertTextContains
-import androidx.compose.ui.test.getUnclippedBoundsInRoot
-import androidx.compose.ui.test.hasAnyAncestor
-import androidx.compose.ui.test.hasAnyDescendant
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.isDialog
-import androidx.compose.ui.test.onAllNodesWithTag
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performTextInput
-import androidx.compose.ui.test.performTextInputSelection
-import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.*
 import androidx.compose.ui.text.TextRange
 import java.time.Duration
 import kotlinx.coroutines.CompletableDeferred
@@ -254,8 +236,7 @@ internal class ColdStartEntryRootTest : PendingWorkspaceStartupFixture() {
     @Config(application = FreshWorkspaceAccessApplication::class)
     fun uncachedCreditPageShowsReadFailureWhenAccessCheckStops() {
         waitTag("chat_$CHAT_PERSONAL")
-        desc("Settings").performClick()
-        text("Credit balance").performClick()
+        clickThrough(desc("Settings"), text("Credit balance"))
         failAccessCheck()
         val failure = str(UiR.string.chat_list_first_load_failed)
         awaitLabel(failure).assertIsDisplayed()
@@ -419,8 +400,7 @@ internal class ColdStartEntryRootTest : PendingWorkspaceStartupFixture() {
         waitExists(hasText(workspaceFailure))
         assertEquals(1, nodeCount(hasText(workspaceFailure)))
         val searchBarBounds = tag("chat_search_bar").getUnclippedBoundsInRoot()
-        text(searching).assertDoesNotExist()
-        text(loadingChats).assertDoesNotExist()
+        assertMissing(text(searching), text(loadingChats))
         text(label(UiR.string.chat_list_first_load_failed)).assertIsDisplayed()
         tag("search_type_Chats").performScrollTo().performClick().assertIsSelected()
         assertEquals(1, nodeCount(hasText(workspaceFailure)))

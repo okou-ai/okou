@@ -118,16 +118,14 @@ internal class ConnectorAccountNamingModelTest : ConnectorModelTestFixture() {
             model.startBrowserAuth(accountId = CONNECTOR_CALENDAR_SECONDARY, open = true)
             fixture.reauthorizeCalendar()
             model.checkAuthorization()
-            val reauthorized = model.awaitAuthorized()
-            assertFalse(reauthorized.action?.addedAccount == true)
+            assertFalse(model.awaitAuthorized().action?.addedAccount == true)
         }
 
         withModel("gmail") { fixture, model ->
             model.startBrowserAuth(open = true)
             fixture.authorizeGmail(displayName = "Existing mailbox")
             model.checkAuthorization()
-            val deduplicated = model.awaitAuthorized()
-            assertTrue(deduplicated.action?.addedAccount == true)
+            assertTrue(model.awaitAuthorized().action?.addedAccount == true)
             model.dismissAction()
 
             assertFalse(model.openPostConnectNaming(CONNECTOR_GMAIL_ACCOUNT))
@@ -192,8 +190,7 @@ internal class ConnectorAccountNamingModelTest : ConnectorModelTestFixture() {
                 proactiveReconnect = true,
             )
             model.customAuthorization.submitValues(mapOf("api_key" to "secret-2"))
-            val reconnected = model.awaitAuthorized()
-            assertFalse(reconnected.action?.addedAccount == true)
+            assertFalse(model.awaitAuthorized().action?.addedAccount == true)
             model.dismissAction()
 
             // Automatic OAuth custom connector add emits addedAccount and opens naming.

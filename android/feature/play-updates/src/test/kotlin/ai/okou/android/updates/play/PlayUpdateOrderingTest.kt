@@ -110,6 +110,14 @@ internal abstract class PlayUpdateOrderingFixture {
         flow.observe()
     }
 
+    protected fun deliverProgressOutOfOrder() {
+        play.setBytesDownloaded(125)
+        play.setBytesDownloaded(150)
+        shadowOf(Looper.getMainLooper()).idle()
+        listener.onStateUpdate(events.removeLast())
+        deliver()
+    }
+
     protected fun withdraw() {
         play.setBytesDownloaded(150)
         play.downloadCompletes()
@@ -158,11 +166,7 @@ internal class PlayUpdateDiscoveryTest : PlayUpdateOrderingFixture() {
     fun theFirstCheckKeepsTheFurthestProgress() = runTest {
         openWindow()
         refreshDuring {
-            play.setBytesDownloaded(125)
-            play.setBytesDownloaded(150)
-            shadowOf(Looper.getMainLooper()).idle()
-            listener.onStateUpdate(events.removeLast())
-            deliver()
+            deliverProgressOutOfOrder()
         }
         assertEquals(75, flow.status.progress?.percent)
     }
@@ -298,11 +302,7 @@ internal class PlayUpdateOrderingTest : PlayUpdateOrderingFixture() {
 
     @Test
     fun lateProgressCannotMoveTheDownloadBackwards() = runTest {
-        play.setBytesDownloaded(125)
-        play.setBytesDownloaded(150)
-        shadowOf(Looper.getMainLooper()).idle()
-        listener.onStateUpdate(events.removeLast())
-        deliver()
+        deliverProgressOutOfOrder()
         assertEquals(75, flow.status.progress?.percent)
     }
 

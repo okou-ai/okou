@@ -1,7 +1,8 @@
 package ai.okou.android
 
 import ai.okou.android.designsystem.components.statusandfeedback.LocalOkouRunningSpinnerClock
-import ai.okou.android.designsystem.components.statusandfeedback.OkouRunningBadge
+import ai.okou.android.designsystem.components.statusandfeedback.OkouActivityBadge
+import ai.okou.android.designsystem.components.statusandfeedback.OkouBadgeKind
 import ai.okou.android.designsystem.components.statusandfeedback.OkouRunningSpinner
 import ai.okou.android.designsystem.components.statusandfeedback.OkouRunningSpinnerClock
 import ai.okou.android.designsystem.foundations.OkouMotion
@@ -67,7 +68,9 @@ internal class OkouRunningSpinnerTest {
                             repeat(count) { index ->
                                 SideEffect { spinnerCompositions++ }
                                 if (index == 0) {
-                                    OkouRunningBadge(visible = true) { Box(Modifier.size(20.dp)) }
+                                    OkouActivityBadge(OkouBadgeKind.Running) {
+                                        Box(Modifier.size(20.dp))
+                                    }
                                 } else {
                                     OkouRunningSpinner(Modifier.testTag("spinner_$index"))
                                 }
@@ -132,7 +135,7 @@ internal class OkouRunningSpinnerTest {
                 CompositionLocalProvider(LocalPlatformAnimationScale provides platformScale) {
                     Column {
                         OkouRunningSpinner()
-                        OkouRunningBadge(visible = true) { Box(Modifier.size(20.dp)) }
+                        OkouActivityBadge(OkouBadgeKind.Running) { Box(Modifier.size(20.dp)) }
                     }
                 }
             }

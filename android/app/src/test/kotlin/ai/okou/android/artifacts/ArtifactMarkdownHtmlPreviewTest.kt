@@ -12,15 +12,15 @@ import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.OkouTheme
 import ai.okou.android.assertDisplayed
 import ai.okou.android.chat.ArtifactMarkdownDocument
-import ai.okou.android.chat.ChatArtifactActions
 import ai.okou.android.chat.ConversationCodeActions
-import ai.okou.android.chat.ConversationLinkActions
 import ai.okou.android.chat.ConversationUiState
 import ai.okou.android.chat.HistoryPhase
 import ai.okou.android.chat.HtmlSizeKey
 import ai.okou.android.chat.LocalMarkdownHtmlPreview
 import ai.okou.android.chat.MarkdownHtmlPreviewHost
 import ai.okou.android.chat.startChatWebView
+import ai.okou.android.chat.testArtifactActions
+import ai.okou.android.chat.testLinkActions
 import ai.okou.android.clipboardManager
 import ai.okou.android.core.markdown.R as MarkdownR
 import ai.okou.android.core.ui.R as UiR
@@ -37,43 +37,16 @@ import android.os.Looper
 import android.util.AndroidRuntimeException
 import android.webkit.WebView
 import androidx.compose.foundation.ScrollState
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.*
 import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.test.ExperimentalTestApi
-import androidx.compose.ui.test.SemanticsNodeInteraction
-import androidx.compose.ui.test.assertCountEquals
-import androidx.compose.ui.test.assertHeightIsEqualTo
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.assertIsNotFocused
-import androidx.compose.ui.test.doubleClick
-import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.StateRestorationTester
-import androidx.compose.ui.test.onAllNodesWithTag
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performFirstLinkClick
-import androidx.compose.ui.test.performKeyInput
-import androidx.compose.ui.test.performMouseInput
-import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performTextInput
-import androidx.compose.ui.test.performTextReplacement
-import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -543,8 +516,8 @@ internal class ArtifactMarkdownHtmlPreviewTest : ActivityComposeFixture() {
         val document = ArtifactMarkdownDocument(source)
         val actions =
             ArtifactDocumentActions(
-                media = ChatArtifactActions({ _, _ -> }, null, {}),
-                links = ConversationLinkActions({ _, _ -> }, null, {}),
+                media = testArtifactActions(),
+                links = testLinkActions(),
                 code = ConversationCodeActions({ _, _ -> }, null, {}, {}),
             )
         lateinit var find: PreviewFindController

@@ -19,83 +19,52 @@ def fixture(package):
     ET.SubElement(app, "provider", {A + "name": policy["SHARED"], A + "exported": "false",
                                   A + "enabled": "false", A + "grantUriPermissions": "false",
                                   A + "authorities": package + ".clerk.shared-session-sync"})
-    launcher = ET.SubElement(app, "activity", {A + "name": "ai.okou.android.MainActivity", A + "exported": "true"})
-    route = ET.SubElement(launcher, "intent-filter")
-    ET.SubElement(route, "action", {A + "name": "android.intent.action.MAIN"})
-    ET.SubElement(route, "category", {A + "name": "android.intent.category.LAUNCHER"})
-    ET.SubElement(launcher, "meta-data", {
-        A + "name": "android.app.shortcuts",
-        A + "resource": "@xml/shortcuts",
-    })
-    for tile_name in [policy["QS_NEW_CHAT_TILE"], policy["QS_VOICE_TILE"]]:
-        tile = ET.SubElement(app, "service", {
-            A + "name": tile_name,
-            A + "exported": "true",
-            A + "permission": "android.permission.BIND_QUICK_SETTINGS_TILE",
-        })
-        tile_filter = ET.SubElement(tile, "intent-filter")
-        ET.SubElement(tile_filter, "action", {A + "name": "android.service.quicksettings.action.QS_TILE"})
+    def component(tag, name, *, exported="true", permission=None):
+        attrs = {A + "name": name, A + "exported": exported}
+        if permission:
+            attrs[A + "permission"] = permission
+        return ET.SubElement(app, tag, attrs)
+
+    def route(owner, action, *categories, verify=False, **data):
+        target = ET.SubElement(owner, "intent-filter", {A + "autoVerify": "true"} if verify else {})
+        ET.SubElement(target, "action", {A + "name": action})
+        for category in categories:
+            ET.SubElement(target, "category", {A + "name": "android.intent.category." + category})
+        if data:
+            ET.SubElement(target, "data", {A + key: value for key, value in data.items()})
+
+    def browsable(owner, scheme, host, **options):
+        route(owner, "android.intent.action.VIEW", "DEFAULT", "BROWSABLE", scheme=scheme, host=host, **options)
+
+    launcher = component("activity", "ai.okou.android.MainActivity")
+    route(launcher, "android.intent.action.MAIN", "LAUNCHER")
+    ET.SubElement(launcher, "meta-data", {A + "name": "android.app.shortcuts", A + "resource": "@xml/shortcuts"})
+    for tile_name in (policy["QS_NEW_CHAT_TILE"], policy["QS_VOICE_TILE"]):
+        tile = component("service", tile_name, permission="android.permission.BIND_QUICK_SETTINGS_TILE")
+        route(tile, "android.service.quicksettings.action.QS_TILE")
     for widget_name, widget_xml in policy["WIDGET_PROVIDERS"].items():
-        widget = ET.SubElement(app, "receiver", {
-            A + "name": widget_name,
-            A + "exported": "true",
-        })
-        widget_filter = ET.SubElement(widget, "intent-filter")
-        ET.SubElement(widget_filter, "action", {A + "name": "android.appwidget.action.APPWIDGET_UPDATE"})
-        ET.SubElement(widget, "meta-data", {
-            A + "name": "android.appwidget.provider",
-            A + "resource": widget_xml,
-        })
-    ET.SubElement(app, "service", {
-        A + "name": policy["WIDGET_REMOTE_VIEWS_SERVICE"],
-        A + "exported": "false",
-        A + "permission": "android.permission.BIND_REMOTEVIEWS",
-    })
-    callback = ET.SubElement(app, "activity", {A + "name": policy["CONNECTOR_CALLBACK"], A + "exported": "true"})
-    https_route = ET.SubElement(callback, "intent-filter", {A + "autoVerify": "true"})
-    ET.SubElement(https_route, "action", {A + "name": "android.intent.action.VIEW"})
-    for category in ["DEFAULT", "BROWSABLE"]:
-        ET.SubElement(https_route, "category", {A + "name": "android.intent.category." + category})
-    ET.SubElement(https_route, "data", {
-        A + "scheme": "https",
-        A + "host": "app.okou.ai",
-        A + "path": "/native/connector-authorization",
-    })
-    scheme_route = ET.SubElement(callback, "intent-filter")
-    ET.SubElement(scheme_route, "action", {A + "name": "android.intent.action.VIEW"})
-    for category in ["DEFAULT", "BROWSABLE"]:
-        ET.SubElement(scheme_route, "category", {A + "name": "android.intent.category." + category})
-    ET.SubElement(scheme_route, "data", {
-        A + "scheme": "ai.okou.android",
-        A + "host": "connector-authorization",
-    })
-    share = ET.SubElement(app, "activity", {A + "name": policy["SHARE"], A + "exported": "true"})
-    for action in ["SEND", "SEND_MULTIPLE"]:
-        route = ET.SubElement(share, "intent-filter")
-        ET.SubElement(route, "action", {A + "name": "android.intent.action." + action})
-        ET.SubElement(route, "category", {A + "name": "android.intent.category.DEFAULT"})
-        ET.SubElement(route, "data", {A + "mimeType": "*/*"})
-    receiver = ET.SubElement(app, "activity", {A + "name": policy["SSO"], A + "exported": "true"})
-    for suffix in ["callback", "oauth"]:
-        route = ET.SubElement(receiver, "intent-filter")
-        ET.SubElement(route, "action", {A + "name": "android.intent.action.VIEW"})
-        for category in ["DEFAULT", "BROWSABLE"]:
-            ET.SubElement(route, "category", {A + "name": "android.intent.category." + category})
-        ET.SubElement(route, "data", {A + "scheme": "clerk", A + "host": package + "." + suffix})
-    ET.SubElement(app, "receiver", {A + "name": policy["PROFILE"], A + "exported": "true", A + "permission": "android.permission.DUMP"})
-    fcm_receiver = ET.SubElement(app, "receiver", {
-        A + "name": policy["FCM_RECEIVER"],
-        A + "exported": "true",
-        A + "permission": "com.google.android.c2dm.permission.SEND",
-    })
-    fcm_filter = ET.SubElement(fcm_receiver, "intent-filter")
-    ET.SubElement(fcm_filter, "action", {A + "name": "com.google.android.c2dm.intent.RECEIVE"})
-    fcm_service = ET.SubElement(app, "service", {A + "name": policy["FCM_SERVICE"], A + "exported": "false"})
-    service_filter = ET.SubElement(fcm_service, "intent-filter")
-    ET.SubElement(service_filter, "action", {A + "name": "com.google.firebase.MESSAGING_EVENT"})
-    ET.SubElement(app, "service", {A + "name": policy["REVOCATION"], A + "exported": "true", A + "permission": "com.google.android.gms.auth.api.signin.permission.REVOCATION_NOTIFICATION"})
+        widget = component("receiver", widget_name)
+        route(widget, "android.appwidget.action.APPWIDGET_UPDATE")
+        ET.SubElement(widget, "meta-data", {A + "name": "android.appwidget.provider", A + "resource": widget_xml})
+    component("service", policy["WIDGET_REMOTE_VIEWS_SERVICE"],
+              exported="false", permission="android.permission.BIND_REMOTEVIEWS")
+    callback = component("activity", policy["CONNECTOR_CALLBACK"])
+    browsable(callback, "https", "app.okou.ai", path="/native/connector-authorization", verify=True)
+    browsable(callback, "ai.okou.android", "connector-authorization")
+    share = component("activity", policy["SHARE"])
+    for action in ("SEND", "SEND_MULTIPLE"):
+        route(share, "android.intent.action." + action, "DEFAULT", mimeType="*/*")
+    receiver = component("activity", policy["SSO"])
+    for suffix in ("callback", "oauth"):
+        browsable(receiver, "clerk", package + "." + suffix)
+    component("receiver", policy["PROFILE"], permission="android.permission.DUMP")
+    fcm = component("receiver", policy["FCM_RECEIVER"], permission="com.google.android.c2dm.permission.SEND")
+    route(fcm, "com.google.android.c2dm.intent.RECEIVE")
+    route(component("service", policy["FCM_SERVICE"], exported="false"), "com.google.firebase.MESSAGING_EVENT")
+    component("service", policy["REVOCATION"],
+              permission="com.google.android.gms.auth.api.signin.permission.REVOCATION_NOTIFICATION")
     if package.endswith(".debug"):
-        ET.SubElement(app, "activity", {A + "name": "androidx.activity.ComponentActivity", A + "exported": "true"})
+        component("activity", "androidx.activity.ComponentActivity")
     return root
 
 

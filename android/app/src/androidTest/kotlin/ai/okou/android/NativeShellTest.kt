@@ -104,21 +104,19 @@ class NativeShellTest {
             openAppearance()
             awaitSelected(SettingsR.string.appearance_system)
             dismissAppearance()
+            fun revealSystemAppearance() {
+                val id = SettingsR.string.appearance_system
+                reveal(label(id), app.getString(id))
+            }
             mode.nightMode = UiModeManager.MODE_NIGHT_YES
             awaitActivity("Android night configuration applies") { isNight(it) }
-            reveal(
-                label(SettingsR.string.appearance_system),
-                app.getString(SettingsR.string.appearance_system),
-            )
+            revealSystemAppearance()
             awaitBars(light = false)
             mode.nightMode = UiModeManager.MODE_NIGHT_NO
             awaitActivity("Android light configuration applies") { !isNight(it) }
-            reveal(
-                label(SettingsR.string.appearance_system),
-                app.getString(SettingsR.string.appearance_system),
-            )
+            revealSystemAppearance()
             awaitBars(light = true)
-            assertTrue("System Back key injected", device.pressKeyCode(KeyEvent.KEYCODE_BACK))
+            device.pressBackKey()
             device.awaitChatList(app)
         }
 
@@ -147,7 +145,7 @@ class NativeShellTest {
                 }
             }
             fun dismissPicker(selected: Int) {
-                assertTrue(device.pressKeyCode(KeyEvent.KEYCODE_BACK))
+                device.pressBackKey()
                 await("Preference picker is dismissed") {
                     device.findCurrent(appearanceOption(selected)) == null
                 }
@@ -156,7 +154,7 @@ class NativeShellTest {
             device.openChatListSettings(app)
             button(UiR.string.updates_title).click()
             text(UiR.string.updates_check)
-            assertTrue(device.pressKeyCode(KeyEvent.KEYCODE_BACK))
+            device.pressBackKey()
             await("Update details are dismissed") {
                 device.findCurrent(label(UiR.string.updates_check)) == null
             }
@@ -174,7 +172,7 @@ class NativeShellTest {
             }
             openPicker(SettingsR.string.language_zh_hant, SettingsR.string.language_zh_hant)
             dismissPicker(SettingsR.string.language_zh_hant)
-            assertTrue(device.pressKeyCode(KeyEvent.KEYCODE_BACK))
+            device.pressBackKey()
             device.awaitChatList(app)
             closeActivity()
             launch()
@@ -218,11 +216,8 @@ class NativeShellTest {
             }
             assertEquals(listOf(expectedActivity), activeMainActivities())
 
-            assertTrue("System Back key injected", device.pressKeyCode(KeyEvent.KEYCODE_BACK))
-            assertTrue(
-                "Back from root chat list leaves the app",
-                device.waitGone(app.pkgSelector()),
-            )
+            device.pressBackKey()
+            device.assertGone(app.pkgSelector(), "Back from root chat list leaves the app")
         }
 
     @Test
@@ -264,10 +259,7 @@ class NativeShellTest {
                     activeMainActivities() == listOf(expectedActivity)
             }
 
-            assertTrue(
-                "System Back closes child activity",
-                device.pressKeyCode(KeyEvent.KEYCODE_BACK),
-            )
+            device.pressBackKey("System Back closes child activity")
             device.awaitChatList(app)
             awaitActivity("Closing child returned to original MainActivity and SessionModel") {
                 activity ->
@@ -276,14 +268,8 @@ class NativeShellTest {
                     ViewModelProvider(activity)[SessionModel::class.java] === expectedSession
             }
 
-            assertTrue(
-                "System Back from root leaves app",
-                device.pressKeyCode(KeyEvent.KEYCODE_BACK),
-            )
-            assertTrue(
-                "Back from root chat list leaves the app",
-                device.waitGone(app.pkgSelector()),
-            )
+            device.pressBackKey("System Back from root leaves app")
+            device.assertGone(app.pkgSelector(), "Back from root chat list leaves the app")
         }
 
     private fun startNonLauncherMain(): Pair<MainActivity, SessionModel> {
@@ -366,7 +352,7 @@ class NativeShellTest {
     }
 
     private fun dismissAppearance() {
-        assertTrue(device.pressKeyCode(KeyEvent.KEYCODE_BACK))
+        device.pressBackKey()
         await("Appearance sheet is dismissed") {
             !device.hasObject(appearanceOption(SettingsR.string.appearance_system))
         }
@@ -431,7 +417,7 @@ class NativeShellTest {
         activeActivities().filterIsInstance<MainActivity>()
 
     private fun await(description: String, check: () -> Boolean) {
-        assertTrue(description, device.waitCondition { check() })
+        device.assertEventually(description) { check() }
     }
 
     private fun isNight(activity: MainActivity): Boolean =
@@ -957,6 +943,17 @@ internal class SettingsScroll(private val device: UiDevice) {
         return true
     }
 }
+
+internal fun UiDevice.pressBackKey(message: String = "Could not inject Back") =
+    assertTrue(message, pressKeyCode(KeyEvent.KEYCODE_BACK))
+
+internal fun UiDevice.assertEventually(message: String? = null, condition: UiDevice.() -> Boolean) =
+    assertTrue(message, waitCondition(predicate = condition))
+
+internal fun UiDevice.assertGone(
+    selector: BySelector,
+    message: String = "Expected $selector to disappear",
+) = assertTrue(message, waitGone(selector))
 
 internal fun UiDevice.waitCondition(
     timeoutMs: Long = NATIVE_WAIT_MS,

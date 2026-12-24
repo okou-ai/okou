@@ -16,22 +16,7 @@ import ai.okou.android.feature.connectors.R as ConnectorsR
 import ai.okou.android.foryou.ForYouService
 import ai.okou.android.share.IncomingShare
 import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.test.SemanticsMatcher
-import androidx.compose.ui.test.assertHasClickAction
-import androidx.compose.ui.test.assertHasNoClickAction
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsEnabled
-import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.assertTextContains
-import androidx.compose.ui.test.getUnclippedBoundsInRoot
-import androidx.compose.ui.test.hasClickAction
-import androidx.compose.ui.test.hasContentDescription
-import androidx.compose.ui.test.hasSetTextAction
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.*
 import java.util.concurrent.CountDownLatch
 import kotlinx.coroutines.CompletableDeferred
 import okhttp3.mockwebserver.MockResponse
@@ -315,8 +300,7 @@ internal class ForYouStartupRootTest : PendingWorkspaceStartupFixture() {
         }
         val removed = str(R.string.auth_access_removed)
         waitExists(hasText(removed))
-        entry.assertDoesNotExist()
-        desc(loading).assertDoesNotExist()
+        assertMissing(entry, desc(loading))
         assertTrue(!forYouApp.cardsRequested.isCompleted)
     }
 

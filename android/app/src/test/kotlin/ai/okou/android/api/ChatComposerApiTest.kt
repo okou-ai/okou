@@ -18,18 +18,12 @@ import ai.okou.android.chat.TextDisposition
 import ai.okou.android.chat.plainText
 import ai.okou.android.completedEventWire
 import ai.okou.android.historyEventWire
+import ai.okou.android.jsonResponse
 import ai.okou.android.runComposerApiTest
 import java.io.RandomAccessFile
 import java.util.UUID
 import java.util.concurrent.CopyOnWriteArrayList
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.decodeFromJsonElement
-import kotlinx.serialization.json.encodeToJsonElement
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
-import okhttp3.mockwebserver.MockResponse
+import kotlinx.serialization.json.*
 import okhttp3.mockwebserver.RecordedRequest
 import org.junit.Assert.*
 import org.junit.Rule
@@ -73,7 +67,7 @@ class ChatComposerApiTest {
                         "/put/part2" -> ""
                         else -> error("Unexpected upload route $path")
                     }
-                MockResponse().setHeader("Content-Type", "application/json").setBody(response)
+                jsonResponse(response)
             }
             for ((name, size) in sizeFor) {
                 val staged = files.newFile(name)
@@ -146,9 +140,7 @@ class ChatComposerApiTest {
             val writes = CopyOnWriteArrayList<JsonObject>()
             fixture.chats.commandResponse = { request ->
                 writes += Json.parseToJsonElement(request.body.clone().readUtf8()).jsonObject
-                MockResponse()
-                    .setHeader("Content-Type", "application/json")
-                    .setBody("""{"sync":$sync,"refresh":true}""")
+                jsonResponse("""{"sync":$sync,"refresh":true}""")
             }
             for (target in listOf(ServerDraftTarget(), ServerDraftTarget(CHAT_PERSONAL))) {
                 val result = fixture.service.commitDraft(target, body)

@@ -5,6 +5,7 @@ import ai.okou.android.api.ResponseLimitExceeded
 import ai.okou.android.api.SignedTransferClient
 import ai.okou.android.api.expectFailure
 import ai.okou.android.api.imageVersion
+import ai.okou.android.enqueueBody
 import ai.okou.android.releaseLatches
 import ai.okou.android.requireRequest
 import android.net.Uri
@@ -68,8 +69,8 @@ class ArtifactPdfFilesTest {
         var cache = newCache()
         try {
             withPdfServer { server, transfers ->
-                server.enqueue(MockResponse().setBody("%PDF-1.7 first"))
-                server.enqueue(MockResponse().setBody("%PDF-1.7 second"))
+                server.enqueueBody("%PDF-1.7 first")
+                server.enqueueBody("%PDF-1.7 second")
                 val first = server.url("/doc.pdf?X-Amz-Signature=sig1")
                 val rotated =
                     first.newBuilder().setQueryParameter("X-Amz-Signature", "sig2").build()
@@ -107,8 +108,8 @@ class ArtifactPdfFilesTest {
     @Test
     fun pinnedUnreadableBytesDoNotBlockFreshReads() = runBlocking {
         withPdfFiles { server, files ->
-            server.enqueue(MockResponse().setBody("corrupt-pdf"))
-            server.enqueue(MockResponse().setBody("%PDF-healthy"))
+            server.enqueueBody("corrupt-pdf")
+            server.enqueueBody("%PDF-healthy")
             val url = server.url("/doc.pdf")
             val version = imageVersion("pdf-corrupt", url)
             files.withFile(url, version) { old ->
@@ -140,7 +141,7 @@ class ArtifactPdfFilesTest {
                 createReadFile = { File.createTempFile("read-", ".pdf", workingDir) },
                 maxFileBytes = 32L,
             ) { server, files ->
-                server.enqueue(MockResponse().setBody("X".repeat(64)))
+                server.enqueueBody("X".repeat(64))
                 val url = server.url("/huge.pdf")
                 expectFailure<ResponseLimitExceeded> {
                     files.withFile(url, "huge-key") { fail("Oversized PDF should fail") }
@@ -158,7 +159,7 @@ class ArtifactPdfFilesTest {
         withPdfServer { server, transfers ->
             val url = server.url("/shared-workspace.pdf")
             server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE))
-            server.enqueue(MockResponse().setBody("%PDF-workspace-1"))
+            server.enqueueBody("%PDF-workspace-1")
             ArtifactPdfFiles(::mediaTestContext, transfers).use { files ->
                 val abandoned =
                     async(start = CoroutineStart.UNDISPATCHED) {
@@ -216,7 +217,7 @@ class ArtifactPdfFilesTest {
     @Test
     fun closeCancelsInFlightTransfersWhilePreservingDiskBytesForNextSession() = runBlocking {
         withPdfServer { server, transfers ->
-            server.enqueue(MockResponse().setBody("%PDF-cached"))
+            server.enqueueBody("%PDF-cached")
             server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE))
             val urlCached = server.url("/cached.pdf")
             val urlSlow = server.url("/slow.pdf")
@@ -264,7 +265,7 @@ class ArtifactPdfFilesTest {
                     .setSocketPolicy(SocketPolicy.DISCONNECT_DURING_RESPONSE_BODY),
             )
             for (body in listOf("%PDF-complete", "%PDF-after-eviction", "%PDF-after-os-purge")) {
-                server.enqueue(MockResponse().setBody(body))
+                server.enqueueBody(body)
             }
             val v1 = imageVersion("p1", url)
             expectFailure<IOException> {
@@ -327,8 +328,8 @@ class ArtifactPdfFilesTest {
             diskCache = { brokenCache },
             createReadFile = { File.createTempFile("read-", ".pdf", workingDir) },
         ) { server, files ->
-            server.enqueue(MockResponse().setBody("%PDF-corrupt"))
-            server.enqueue(MockResponse().setBody("%PDF-recovered"))
+            server.enqueueBody("%PDF-corrupt")
+            server.enqueueBody("%PDF-recovered")
             val url = server.url("/fallback.pdf")
             val version = imageVersion("fallback-v1", url)
             assertNull(files.withFile(url, version, cachedOnly = true) { it.file })
@@ -353,7 +354,7 @@ class ArtifactPdfFilesTest {
     @Test
     fun onReleaseFiresOnceWhenLastReaderLeavesOrOwnerCloses() = runBlocking {
         withPdfServer { server, transfers ->
-            server.enqueue(MockResponse().setBody("%PDF-release"))
+            server.enqueueBody("%PDF-release")
             val url = server.url("/release.pdf")
             val version = imageVersion("rel-1", url)
             ArtifactPdfFiles(::mediaTestContext, transfers).use { files ->
@@ -399,7 +400,7 @@ class ArtifactPdfFilesTest {
     @Test
     fun artifactZipFilesDelegatesToZipDiskCache() = runBlocking {
         withPdfServer { server, transfers ->
-            server.enqueue(MockResponse().setBody("PK-v1"))
+            server.enqueueBody("PK-v1")
             val url = server.url("/bundle.zip")
             val version = imageVersion("zip-1", url)
             ArtifactZipFiles(::mediaTestContext, transfers).use { files ->

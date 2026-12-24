@@ -146,7 +146,7 @@ session remains active, return to the initiating page with inline error
 feedback. Keep any pending workspace access check running so Settings becomes
 usable when verification completes.
 
-Inside the [native account profile](settings.md#account-and-security), Clerk
+Inside the [native account profile](../../../mobile/design/features/settings.md#account-and-security), Clerk
 handles its own sign-out, account switching and deletion prompts. When the
 active session ends or changes, close the previous profile and workspace and
 show sign-in or the new account's workspace flow.

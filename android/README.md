@@ -919,10 +919,10 @@ holds access, workspace metadata and chat sync to verify the first display with
 and without cached chats, along with late access removal.
 Shared font bytes/licenses are sourced from `ios/Okou/Resources/Fonts` during
 the build; the app does not keep a second font copy in source. Its launcher
-vector retains the geometry from `ios/Assets/AppIcon.svg`. App controls use
-locally packaged [Lucide icons](../docs/android/android-development.md#interface-icons).
-Launcher shortcuts use Material Symbols Outlined. Both licenses ship under
-`assets/licenses`.
+vector retains the geometry from `ios/Assets/AppIcon.svg`. App controls and
+launcher shortcuts use locally packaged
+[Lucide icons](../docs/android/android-development.md#interface-icons), whose
+ISC license ships under `assets/licenses`.
 
 ## CI and Distribution
 

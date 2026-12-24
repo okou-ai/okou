@@ -791,8 +791,7 @@ internal class DefaultModelAccountRefreshTest : DefaultModelSettingsTestFixture(
         fixture.selectAutoElsewhere()
         assertEquals("auto", m.openWithModels().selectedModel)
         m.select(GPT)
-        val saved = m.awaitSettled()
-        assertEquals(GPT, saved.selectedModel)
+        assertEquals(GPT, m.awaitSettled().selectedModel)
         assertEquals(1, fixture.writes.size)
 
         m.showSettings(Dest.ModelAccounts)

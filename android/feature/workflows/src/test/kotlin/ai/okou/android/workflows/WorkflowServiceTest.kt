@@ -32,11 +32,7 @@ import java.time.Instant
 import java.time.LocalDate
 import kotlin.time.TimeSource
 import kotlinx.coroutines.runBlocking
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonNull
-import kotlinx.serialization.json.encodeToJsonElement
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.*
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import org.junit.Assert.*
@@ -163,8 +159,7 @@ class WorkflowServiceTest {
             val detail = ops.workflow(workflowId)
             assertEquals(workflowId, detail.id)
             assertEquals("Release checklist", detail.displayName)
-            val workspaceRules = ops.workflowAutomations()
-            assertEquals(ruleId, workspaceRules.single().automation.id)
+            assertEquals(ruleId, ops.workflowAutomations().single().automation.id)
             val updated =
                 ops.updateAutomation(
                     ruleId,
@@ -180,8 +175,7 @@ class WorkflowServiceTest {
                     ),
                 )
             assertEquals(ruleId, updated.id)
-            val disabled = ops.setAutomationEnabled(ruleId, enabled = false)
-            assertFalse(disabled.enabled)
+            assertFalse(ops.setAutomationEnabled(ruleId, enabled = false).enabled)
             server.assertRequest("GET", "/api/workflows/$workflowId")
             server.assertRequest("GET", "/api/workflow-automations")
             server.assertRequest("PATCH", "/api/workflow-automations/$ruleId")

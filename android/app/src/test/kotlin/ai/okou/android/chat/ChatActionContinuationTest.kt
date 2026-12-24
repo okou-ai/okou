@@ -10,9 +10,7 @@ import ai.okou.android.chat.CodexResetModel.Phase
 import ai.okou.android.completeOnExit
 import ai.okou.android.runComposerApiTest
 import ai.okou.android.runStep
-import ai.okou.android.settings.ModelAccountFramework
 import ai.okou.android.settings.ModelAccountSubscription
-import ai.okou.android.settings.ModelAccountType
 import ai.okou.android.settings.SubscriptionResetResult
 import ai.okou.android.testConfirmedChat
 import kotlinx.coroutines.CompletableDeferred
@@ -27,10 +25,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonPrimitive
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 
 internal fun historyWithInput(
@@ -155,11 +150,7 @@ class ChatActionContinuationTest {
             val mixedActionId = "AAAAAAAA-BBBB-4CCC-8DDD-EEEEEEEEEEEE"
             val history =
                 MutableStateFlow(
-                    historyWithInput(
-                        CHAT_PERSONAL.uppercase(),
-                        mixedActionId.lowercase(),
-                        FollowupDelivery.Sent,
-                    ),
+                    historyWithInput(CHAT_PERSONAL.uppercase(), mixedActionId.lowercase()),
                 )
             val continuation = ChatActionContinuation(api.service, history)
             assertEquals(
@@ -441,7 +432,7 @@ class ChatActionContinuationTest {
         val service =
             fakeCodexResetService(
                 onSubscription = { accountId ->
-                    codexSubscription(accountId, "$accountId@example.test")
+                    resettableCodexSubscription(accountId)
                 },
                 onReset = { _, _ -> throw httpError(503) },
             )
@@ -473,7 +464,7 @@ class ChatActionContinuationTest {
                         }
                     } else {
                         secondGate.hold()
-                        codexSubscription(accountId, "fresh@example.com")
+                        resettableCodexSubscription(accountId, "fresh@example.com")
                     }
                 },
             )
@@ -509,20 +500,6 @@ class ChatActionContinuationTest {
             override suspend fun resetSubscription(accountId: String, idempotencyKey: String) =
                 onReset(accountId, idempotencyKey)
         }
-
-    private fun codexSubscription(accountId: String, email: String) =
-        ModelAccountSubscription(
-            id = accountId,
-            type = ModelAccountType.CODEX_OAUTH_TOKEN,
-            framework = ModelAccountFramework.CODEX,
-            accountEmail = email,
-            createdAt = "2026-12-07T00:00:00Z",
-            updatedAt = "2026-12-07T00:00:00Z",
-            needsReconnect = false,
-            lastRefreshErrorCode = null,
-            subscriptionResetSupported = true,
-            subscriptionResetCredits = 1,
-        )
 
     private suspend fun TestScope.withCodexResetModel(
         service: CodexResetService,

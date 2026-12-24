@@ -9,19 +9,9 @@ import ai.okou.android.setOkouContent
 import ai.okou.android.testConfirmedChat
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.*
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.SideEffect
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -33,14 +23,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.test.SemanticsNodeInteraction
-import androidx.compose.ui.test.TouchInjectionScope
-import androidx.compose.ui.test.captureToImage
-import androidx.compose.ui.test.click
-import androidx.compose.ui.test.getUnclippedBoundsInRoot
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.test.swipe
+import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
@@ -663,12 +646,8 @@ internal class ChatRowSwipeTest : ContentComposeFixture() {
     }
 
     private fun setSwipeRow(
-        width: Dp = 300.dp,
-        height: Dp = 56.dp,
-        start: ChatRowAction? = ChatRowAction.MarkRead,
         delete: ChatRowAction? = null,
         themed: Boolean = true,
-        dark: Boolean = false,
         surfaceBackground: Boolean = false,
         foregroundTag: String? = null,
         onAction: (ChatRowAction) -> Unit = {},
@@ -681,12 +660,12 @@ internal class ChatRowSwipeTest : ContentComposeFixture() {
                 val bg =
                     if (surfaceBackground) MaterialTheme.colorScheme.surface else Color.Unspecified
                 Box(
-                    Modifier.width(width)
+                    Modifier.width(300.dp)
                         .let { if (surfaceBackground) it.background(bg) else it }
                         .testTag("swipe"),
                 ) {
                     ChatRowSwipe(
-                        start,
+                        ChatRowAction.MarkRead,
                         ChatRowAction.Archive,
                         onAction,
                         activeSwipe = activeSwipe(),
@@ -695,7 +674,7 @@ internal class ChatRowSwipeTest : ContentComposeFixture() {
                         Box(
                             modifier
                                 .fillMaxWidth()
-                                .height(height)
+                                .height(56.dp)
                                 .let { if (surfaceBackground) it.background(bg) else it }
                                 .let {
                                     if (onClick != null) it.clickable(onClick = onClick) else it
@@ -707,7 +686,7 @@ internal class ChatRowSwipeTest : ContentComposeFixture() {
                     }
                 }
             }
-            if (themed) OkouTheme(dark = dark) { wrap(content) } else wrap(content)
+            if (themed) OkouTheme(dark = false) { wrap(content) } else wrap(content)
         }
         return tag("swipe")
     }
@@ -717,12 +696,13 @@ internal class ChatRowSwipeTest : ContentComposeFixture() {
         row: SemanticsNodeInteraction,
         fromLeft: Boolean,
         columns: IntRange,
-        rows: IntRange = 18 until 38,
     ): Int {
         val pixels = row.captureToImage().toPixelMap()
         return columns.sumOf { distance ->
             val x = if (fromLeft) distance else pixels.width - distance - 1
-            rows.count { y -> pixels[x, y].luminance() > .9f && pixels[x, y] != pixels[x, 2] }
+            (18 until 38).count { y ->
+                pixels[x, y].luminance() > .9f && pixels[x, y] != pixels[x, 2]
+            }
         }
     }
 }

@@ -431,7 +431,7 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
                     .setResponseCode(404)
             }
             val images = InlineArtifactImages(api.service.artifacts, scope) { artifactProblem(it) }
-            val artifacts = ChatArtifactActions({ _, _ -> }, null, {}, images, CHAT_PERSONAL)
+            val artifacts = testArtifactActions(images = images, threadId = CHAT_PERSONAL)
             val items =
                 listOf(
                     MarkdownMediaItem(
@@ -642,14 +642,7 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
                     }
                 val source = mutableStateOf("/artifacts/${fixture.readyReference}")
                 val images = InlineArtifactImages(api.service.artifacts, imageScope, onImageFailure)
-                val artifacts =
-                    ChatArtifactActions(
-                        threadId = "t-1",
-                        open = { _, _ -> },
-                        restoreKey = null,
-                        restored = {},
-                        images = images,
-                    )
+                val artifacts = testArtifactActions(images = images, threadId = "t-1")
                 compose.setOkouContent {
                     CompositionLocalProvider(
                         LocalPlatformAnimationScale provides platformScale,
@@ -755,7 +748,7 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
         cache = ChatCacheStore(compose.activity.application, temporary.newFolder())
         val identity = WorkspaceIdentity("https://fixture.example", "user", "session", "workspace")
         lease = cache.open(identity) { true }
-        val chat = testConfirmedChat(id = CHAT_PERSONAL, title = "Conversation")
+        val chat = testConfirmedChat(title = "Conversation")
         model = compose.runOnUiThread {
             ConversationHistoryModel(service, lease, scope, { true }, {}, {}).also { it.open(chat) }
         }

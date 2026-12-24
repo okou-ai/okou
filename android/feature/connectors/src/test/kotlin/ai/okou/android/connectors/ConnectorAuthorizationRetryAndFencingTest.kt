@@ -12,9 +12,9 @@ import ai.okou.android.FixtureCustomConnector
 import ai.okou.android.FixtureCustomField
 import ai.okou.android.LatchGate
 import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.ApiTransport
 import ai.okou.android.jsonResponse
 import ai.okou.android.releaseLatches
+import ai.okou.android.testApiTransport
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
@@ -31,24 +31,14 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.test.StandardTestDispatcher
-import kotlinx.coroutines.test.TestScope
-import kotlinx.coroutines.test.advanceTimeBy
-import kotlinx.coroutines.test.resetMain
-import kotlinx.coroutines.test.runCurrent
-import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.test.setMain
-import kotlinx.coroutines.test.testTimeSource
+import kotlinx.coroutines.test.*
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonPrimitive
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.RecordedRequest
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -111,12 +101,8 @@ internal class ConnectorAuthorizationRetryAndFencingTest : ConnectorModelTestFix
         authorized: () -> Boolean = { true },
         block: suspend (ConnectorService, CustomConnectorAuthorization) -> Unit,
     ) {
-        ApiTransport(
-                server.url("/"),
-                { "fixture-token" },
-                version = "1.0.0",
-                allowLoopbackCleartext = true,
-            )
+        server
+            .testApiTransport("1.0.0") { "fixture-token" }
             .use { transport ->
                 val service = ConnectorService(transport) {}
                 val auth =

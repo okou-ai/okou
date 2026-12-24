@@ -69,7 +69,7 @@ internal class AssistantRecoveryRefreshTest : AssistantRecoveryTestFixture() {
                 remote.provider = "antigravity"
                 remote.subscriptions =
                     subscriptionsBody(
-                        antigravitySubscription("google-a", resetAt = resetA, isActive = true),
+                        antigravitySubscription("google-a", resetAt = resetA),
                         antigravitySubscription("google-b", resetAt = resetB, isActive = false),
                     )
             },
@@ -88,7 +88,7 @@ internal class AssistantRecoveryRefreshTest : AssistantRecoveryTestFixture() {
             f.remote.subscriptions =
                 subscriptionsBody(
                     antigravitySubscription("google-a", resetAt = resetA, isActive = false),
-                    antigravitySubscription("google-b", resetAt = resetB, isActive = true),
+                    antigravitySubscription("google-b", resetAt = resetB),
                 )
             f.recovery.showConversation(true)
             val updated =

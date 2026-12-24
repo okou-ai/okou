@@ -34,30 +34,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.test.SemanticsMatcher
-import androidx.compose.ui.test.assert
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsEnabled
-import androidx.compose.ui.test.assertIsFocused
-import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.assertIsSelected
-import androidx.compose.ui.test.assertTextContains
-import androidx.compose.ui.test.hasAnyAncestor
-import androidx.compose.ui.test.hasClickAction
-import androidx.compose.ui.test.hasContentDescription
-import androidx.compose.ui.test.hasSetTextAction
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.isDialog
-import androidx.compose.ui.test.isEnabled
+import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.AndroidComposeTestRule
-import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performKeyInput
-import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performSemanticsAction
-import androidx.compose.ui.test.performTextReplacement
-import androidx.compose.ui.test.pressKey
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -807,8 +785,7 @@ internal class ConnectorConversationCardTest : ActivityComposeFixture() {
         }
 
     private fun selectDuration(label: String) {
-        text("Access duration").performClick()
-        text(label).performClick()
+        clickThrough(text("Access duration"), text(label))
     }
 
     private fun openManualConnectSheet(sent: List<SendRequestVariant1>? = null) {
@@ -857,7 +834,7 @@ internal class ConnectorConversationCardTest : ActivityComposeFixture() {
     ): HistoryTranscript =
         projectEvents(
             if (role == HistoryRole.Assistant) {
-                testHistoryEvent(requestId, 1, threadId, type = "output.message")
+                testHistoryEvent(requestId, 1, threadId)
             } else {
                 promptInputHistoryEvent(requestId, threadId, "Calendar")
             },

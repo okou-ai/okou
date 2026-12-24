@@ -149,8 +149,17 @@ With the back tab and baseline fixed, the front cover pivots out from the
 bottom. Its top edge levels about 40% into the fold, then the lower-left tip
 lifts to reveal the gap in the open glyph. Keep the rounded strokes the same
 width throughout, allowing the edges to overlap. The chevron turns from the
-reading direction to down. Both icons retrace their motion on collapse. Show
-restored Projects in their saved state immediately.
+reading direction to down. Both icons retrace their motion on collapse. Folder
+badges and their transparent `2dp` cutout scale and fade together from the same
+fold progress across the closed `60%` of the fold (`0%` ↔ `60%` expansion):
+exiting cleanly as the front cover lifts on expand, staying hidden until the
+cover closes past `40%` on collapse, and reversing smoothly in place on
+interruption. While a Project stays collapsed, status changes between none,
+working, and unread animate badge scale, opacity, and a single shared cutout
+over `150ms` ease-out (`press`) without one badge clipping the other. Show
+restored Projects, newly created auto-expanded Projects, closing snapshots, and
+reduced-motion changes in their final badge and icon state immediately, and
+stop the working spinner once hidden.
 
 An expanded Project without chats renders no placeholder rows; its menu and
 right swipe start a chat in it.
@@ -395,10 +404,14 @@ all as read`, divider, `New project`), For You first and `Show all chats` last
 - Verify LTR/RTL swipes: sky fill for read/unread, brand dark gray for archive,
   restore, and Project `New chat`, a white glyph with no label growing to `112%`
   at the threshold, haptics, and Undo rollback.
-- Check that the folder, chevron and child list move together in LTR and RTL,
-  reverse smoothly on a second tap, and settle immediately with reduced motion.
-  The folder tab and baseline must stay in place as the cover flips, including
-  the first and last frames.
+- Check that the folder, chevron, folder badge, and child list move together in
+  LTR and RTL, reverse smoothly on a second tap, and settle immediately with
+  reduced motion. The folder tab and baseline must stay in place as the cover
+  flips, including the first and last frames; the badge and cutout must exit
+  early as the cover lifts, stay hidden early during collapse before scaling in
+  as the cover closes, animate collapsed `working` ↔ `unread` ↔ none changes
+  over `150ms` (including at `200%` font scale) without flashing a cleared
+  badge on collapse, and stop the working spinner once hidden.
 - Verify Project create/rename/reorder/archive/delete and `Create and move`
   failure recovery, focus restoration, and narrow/`200%` font wrapping.
 - Verify status selection, replacement and removal from both menus, including

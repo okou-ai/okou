@@ -1,11 +1,10 @@
 package ai.okou.android.remotedevices
 
 import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.ApiTransport
-import ai.okou.android.api.WorkspaceTokenProvider
 import ai.okou.android.api.generated.remotedevices.RemoteDevicesApi
 import ai.okou.android.jsonResponse
 import ai.okou.android.requireRequest
+import ai.okou.android.testApiTransport
 import kotlinx.coroutines.test.runTest
 import okhttp3.mockwebserver.MockWebServer
 import org.junit.Assert.assertEquals
@@ -23,12 +22,8 @@ internal class WorkspaceFileSearchTest {
     fun aDeniedConnectionOnlyRequestsFilesystemAccessToTheProjectHost() = runTest {
         val host = "11111111-1111-4111-8111-111111111111"
         MockWebServer().use { server ->
-            ApiTransport(
-                    server.url("/"),
-                    WorkspaceTokenProvider { "test" },
-                    "1.0.0",
-                    allowLoopbackCleartext = true,
-                )
+            server
+                .testApiTransport("1.0.0") { "test" }
                 .use { api ->
                     val access = ComputerSessionAccess(api, api.createService<RemoteDevicesApi>())
                     server.enqueue(

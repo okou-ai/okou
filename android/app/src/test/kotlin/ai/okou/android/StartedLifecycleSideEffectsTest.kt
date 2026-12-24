@@ -91,11 +91,7 @@ import ai.okou.android.settings.PushDiagnosticsSettings
 import android.os.Looper
 import android.webkit.WebView
 import androidx.compose.foundation.focusable
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.PagerState
@@ -103,13 +99,7 @@ import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -728,8 +718,7 @@ internal class StartedLifecycleSideEffectsTest : ActivityFileFixture() {
             showDialog = false
         }
         lifecycle.pauseAndWait()
-        action.assertDoesNotExist()
-        popup.assertDoesNotExist()
+        assertMissing(action, popup)
         lifecycle.onIdleThenResume {
             assertTrue(testPopupWindows().isEmpty())
             showMenu = false

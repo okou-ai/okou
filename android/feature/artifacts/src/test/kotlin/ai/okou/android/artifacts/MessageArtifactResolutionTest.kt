@@ -3,6 +3,7 @@ package ai.okou.android.artifacts
 import ai.okou.android.api.parseHttpsUrl
 import ai.okou.android.chat.ConversationLink
 import ai.okou.android.chat.conversationLink
+import ai.okou.android.jsonResponse
 import android.graphics.Bitmap
 import android.graphics.Color
 import java.io.ByteArrayOutputStream
@@ -67,7 +68,7 @@ class MessageArtifactResolutionTest {
                     val url = if (isCover) coverUrl else origUrl
                     val name = if (isCover) cover else ref
                     val preview = if (isCover) "null" else "\"$coverRef\""
-                    artifactJsonResponse(
+                    jsonResponse(
                         """{"url":"$url","expiresAt":"2099-01-01T00:00:00.000Z","downloadUrl":"$url","downloadAllowed":true,"filename":"$name","contentType":"image/png","previewImageUrl":$preview,"target":{"kind":"file","id":"11111111-1111-4111-8111-111111111111"}}""",
                     )
                 }
@@ -294,7 +295,7 @@ class MessageArtifactResolutionTest {
         assertNotNull(info.linkSource)
 
         api.onPath("/api/artifact-references/slidesdeck.html") {
-            artifactJsonResponse(
+            jsonResponse(
                 """{"url":"https://pv-slides.okou.app/index.html","expiresAt":"2099-01-01T00:00:00.000Z","downloadUrl":"https://pv-slides.okou.app/index.html","downloadAllowed":false,"filename":"slidesdeck.html","contentType":"text/html","target":{"kind":"html","id":"11111111-1111-4111-8111-111111111111"}}""",
             )
         }
@@ -744,7 +745,7 @@ class MessageArtifactResolutionTest {
             val ref = "abc1234567.md"
             val fileUrl = api.server.url("/artifact-bytes/shared-doc.md").toString()
             api.onPath("/api/artifact-references/$ref") {
-                artifactJsonResponse(
+                jsonResponse(
                     """{
                       "artifactId": "art-snap-1",
                       "url": "$fileUrl",

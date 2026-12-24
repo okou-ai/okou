@@ -26,15 +26,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.IntState
-import androidx.compose.runtime.SideEffect
-import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -47,27 +39,8 @@ import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.WindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.test.assertHeightIsEqualTo
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsFocused
-import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.assertIsNotFocused
-import androidx.compose.ui.test.assertIsNotSelected
-import androidx.compose.ui.test.assertIsSelected
-import androidx.compose.ui.test.assertTextContains
-import androidx.compose.ui.test.assertWidthIsEqualTo
-import androidx.compose.ui.test.click
-import androidx.compose.ui.test.getUnclippedBoundsInRoot
-import androidx.compose.ui.test.hasScrollToIndexAction
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.isDialog
-import androidx.compose.ui.test.isSelectable
+import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.StateRestorationTester
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performScrollToIndex
-import androidx.compose.ui.test.performTextReplacement
-import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -377,8 +350,6 @@ internal class SettingsChoiceListTest : ActivityComposeFixture() {
                 dismissFailure = { failure.value = null },
                 saveResult = saved.value,
                 dismissSaveResult = { if (saved.value == it) saved.value = null },
-                copyResult = null,
-                dismissCopied = {},
             )
             ArtifactActionFeedback(snackbar)
         }
@@ -447,10 +418,8 @@ internal class SettingsChoiceListTest : ActivityComposeFixture() {
     fun shortProjectDialogKeepsItsTitleAndCanSubmitAtLargeTextSize() = largeText {
         val editor = ProjectCreationEditor(restoreFocus = false)
         var submitted: String? = null
-        compose.setContent {
-            OkouTheme {
-                CreateProjectDialog(editor, null, create = { submitted = it }, dismiss = {})
-            }
+        compose.setSystemThemedContent {
+            CreateProjectDialog(editor, null, create = { submitted = it }, dismiss = {})
         }
         text("New project").assertIsDisplayed()
         desc("Project name").performTextReplacement("Field notes")
@@ -468,21 +437,19 @@ internal class SettingsChoiceListTest : ActivityComposeFixture() {
                 DefaultModelChoice("model-$it", "Model $it", true, emptyList(), null, null)
             }
         withTouchMode(false) {
-            compose.setContent {
-                OkouTheme {
-                    if (open.value) {
-                        ModelPickerSheet(
-                            title = "Model",
-                            choices = choices,
-                            selectedId = selected.value,
-                            effort = null,
-                            fast = false,
-                            select = { selected.value = it },
-                            selectEffort = {},
-                            selectFast = {},
-                            dismiss = { open.value = false },
-                        )
-                    }
+            compose.setSystemThemedContent {
+                if (open.value) {
+                    ModelPickerSheet(
+                        title = "Model",
+                        choices = choices,
+                        selectedId = selected.value,
+                        effort = null,
+                        fast = false,
+                        select = { selected.value = it },
+                        selectEffort = {},
+                        selectFast = {},
+                        dismiss = { open.value = false },
+                    )
                 }
             }
             val back = desc("Back")
@@ -566,42 +533,40 @@ internal class SettingsChoiceListTest : ActivityComposeFixture() {
         val step = mutableIntStateOf(0)
         var dismissedStep = -1
         val editor = ProjectCreationEditor(restoreFocus = false)
-        compose.setContent {
-            OkouTheme {
-                when (step.intValue) {
-                    0 -> PersonalInstructionsSettings(model = null, dismiss = { dismissedStep = 0 })
-                    1 ->
-                        FirstInputDestinationSheet(
-                            projects =
-                                listOf(
-                                    ConfirmedProject(
-                                        id = "p-1",
-                                        name = "Roadmap",
-                                        createdAt = "2026-01-01T00:00:00Z",
-                                        updatedAt = "2026-01-01T00:00:00Z",
-                                    ),
+        compose.setSystemThemedContent {
+            when (step.intValue) {
+                0 -> PersonalInstructionsSettings(model = null, dismiss = { dismissedStep = 0 })
+                1 ->
+                    FirstInputDestinationSheet(
+                        projects =
+                            listOf(
+                                ConfirmedProject(
+                                    id = "p-1",
+                                    name = "Roadmap",
+                                    createdAt = "2026-01-01T00:00:00Z",
+                                    updatedAt = "2026-01-01T00:00:00Z",
                                 ),
-                            selected = DraftSendDestination(),
-                            dismiss = { dismissedStep = 1 },
-                            select = {},
-                            nameProject = {},
-                        )
-                    2 ->
-                        ConversationQueueModal(
-                            entries = emptyList(),
-                            controls = null,
-                            snackbar = null,
-                            position = rememberLazyListState(),
-                            onDismiss = { dismissedStep = 2 },
-                        )
-                    3 ->
-                        SettingsSheet(
-                            title = "Google Calendar",
-                            onDismiss = { dismissedStep = 3 },
-                            pinActions = true,
-                            fullScreenInShortWindow = true,
-                        ) {}
-                }
+                            ),
+                        selected = DraftSendDestination(),
+                        dismiss = { dismissedStep = 1 },
+                        select = {},
+                        nameProject = {},
+                    )
+                2 ->
+                    ConversationQueueModal(
+                        entries = emptyList(),
+                        controls = null,
+                        snackbar = null,
+                        position = rememberLazyListState(),
+                        onDismiss = { dismissedStep = 2 },
+                    )
+                3 ->
+                    SettingsSheet(
+                        title = "Google Calendar",
+                        onDismiss = { dismissedStep = 3 },
+                        pinActions = true,
+                        fullScreenInShortWindow = true,
+                    ) {}
             }
         }
         for (current in 0..3) {

@@ -49,27 +49,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsEnabled
-import androidx.compose.ui.test.assertIsFocused
-import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.assertIsNotFocused
-import androidx.compose.ui.test.assertIsOn
-import androidx.compose.ui.test.assertIsSelected
-import androidx.compose.ui.test.assertTextContains
-import androidx.compose.ui.test.click
-import androidx.compose.ui.test.hasAnyAncestor
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.isDialog
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performImeAction
-import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performScrollToNode
-import androidx.compose.ui.test.performTextClearance
-import androidx.compose.ui.test.performTextInput
-import androidx.compose.ui.test.performTextReplacement
-import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.Density
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
@@ -218,8 +198,7 @@ internal class WorkspaceComputersModalsScreenTest : ActivityFileFixture() {
             unmergedText("Sharing").performTouchInput { click() }
             advance(300)
         }
-        unmergedText("Sharing").assertDoesNotExist()
-        tag("computer-sharing-sheet").assertDoesNotExist()
+        assertMissing(unmergedText("Sharing"), tag("computer-sharing-sheet"))
     }
 
     @Test
@@ -292,8 +271,7 @@ internal class WorkspaceComputersModalsScreenTest : ActivityFileFixture() {
             .assertTextContains("Offline", substring = true)
             .performClick()
         tag("computer-setup").assertDoesNotExist()
-        tag("computer-detail").assertIsDisplayed()
-        partialText("Screen Recording and Accessibility").assertIsDisplayed()
+        assertDisplayed(tag("computer-detail"), partialText("Screen Recording and Accessibility"))
         clickBack()
         tag(computerRowKey("dev-owned")).assertIsDisplayed()
     }
@@ -418,8 +396,7 @@ internal class WorkspaceComputersModalsScreenTest : ActivityFileFixture() {
                 ),
             )
         attachDetail(model)
-        tag("computer-manage").performClick()
-        text("Rename computer").performClick()
+        clickThrough(tag("computer-manage"), text("Rename computer"))
         val input = tag("computer-rename-input")
         input.performTextReplacement("New Mac")
         input.performImeAction()

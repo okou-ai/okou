@@ -15,6 +15,13 @@ internal abstract class ConversationLinkFixture {
     protected val actionId = "22222222-2222-4222-8222-222222222222"
     protected val accountId = "33333333-3333-4333-8333-333333333333"
     protected val requestId = "44444444-4444-4444-8444-444444444444"
+    protected val authorizeUrl =
+        "/connectors/github/connect?threadId=$threadId&callbackPrompt=Continue"
+    protected val customConnectUrl = "/connectors/_my-conn/connect?threadId=$threadId"
+    protected val reconnectUrl =
+        "/connectors/custom:$accountId/reconnect/$deviceId?threadId=$threadId"
+    protected val permissionsUrl =
+        "/connectors/permissions?ref=github&permission=read&orgId=org_1&userId=user_1&threadId=$threadId&callbackPrompt=Check+tax+%2B+fees&method=GET&path=%2Ffiles&reason=Review"
     protected val actionContext =
         ConversationActionContext(threadId, orgId = "org_1", userId = "user_1")
 
@@ -319,13 +326,9 @@ internal class ConversationUrlScannerTest : ConversationLinkFixture() {
         val raw = "Open https://a.okou.io/abc1234567.png"
         assertFalse(hasStreamingUrlBoundary(raw, raw.length))
         assertFalse(hasStreamingUrlBoundary("$raw.", raw.length))
-        assertTrue(hasStreamingUrlBoundary("$raw ", raw.length))
-        assertTrue(hasStreamingUrlBoundary("$raw\n", raw.length))
-        assertTrue(hasStreamingUrlBoundary("$raw)", raw.length))
-        assertTrue(hasStreamingUrlBoundary("$raw）", raw.length))
-        assertTrue(hasStreamingUrlBoundary("$raw】", raw.length))
-        assertTrue(hasStreamingUrlBoundary("$raw. Next", raw.length))
-        assertTrue(hasStreamingUrlBoundary("$raw。 ", raw.length))
+        for (suffix in listOf(" ", "\n", ")", "）", "】", ". Next", "。 ")) {
+            assertTrue("suffix: [$suffix]", hasStreamingUrlBoundary(raw + suffix, raw.length))
+        }
 
         val first = "https://[2001:db8::1]/images?size[]=small"
         val second = "https://example.com/?filter=items[0]"
@@ -361,15 +364,15 @@ internal class ConversationUrlScannerTest : ConversationLinkFixture() {
                 "Continue",
                 ConnectorConversationAction.Authorize("github", null),
             ),
-            classify("/connectors/github/connect?threadId=$threadId&callbackPrompt=Continue"),
+            classify(authorizeUrl),
         )
         assertEquals(
             ConnectorConversationAction.CustomConnect("_my-conn"),
-            classify("/connectors/_my-conn/connect?threadId=$threadId").action,
+            classify(customConnectUrl).action,
         )
         assertEquals(
             ConnectorConversationAction.CustomReconnect(accountId, deviceId),
-            classify("/connectors/custom:$accountId/reconnect/$deviceId?threadId=$threadId").action,
+            classify(reconnectUrl).action,
         )
         assertEquals(
             ConnectorConversationAction.MemberApproval("github", false, accountId, requestId),
@@ -378,10 +381,7 @@ internal class ConversationUrlScannerTest : ConversationLinkFixture() {
                 )
                 .action,
         )
-        val single =
-            classify(
-                "/connectors/permissions?ref=github&permission=read&orgId=org_1&userId=user_1&threadId=$threadId&callbackPrompt=Check+tax+%2B+fees&method=GET&path=%2Ffiles&reason=Review",
-            )
+        val single = classify(permissionsUrl)
         assertEquals("Check tax + fees", single.prompt)
         assertEquals(
             ConnectorConversationAction.Permissions(

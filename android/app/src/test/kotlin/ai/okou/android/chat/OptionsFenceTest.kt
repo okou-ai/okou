@@ -2,10 +2,7 @@ package ai.okou.android.chat
 
 import ai.okou.android.CHAT_PERSONAL
 import java.util.Locale
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 
 internal const val PlanOptionsJson =

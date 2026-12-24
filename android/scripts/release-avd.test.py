@@ -11,6 +11,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 import release_avd
 
@@ -69,6 +70,15 @@ class AvdCacheFixture(unittest.TestCase):
 
     def restore_env(self, **extra):
         return dict(os.environ, OKOU_AVD_ROOT=str(self.root), PATH=f"{self.runner}:{os.environ['PATH']}", **extra)
+
+    def watch_extraction(self):
+        tar = self.runner / "tar"
+        tar.write_text("#!/bin/sh\ntouch unpacked\n")
+        tar.chmod(0o755)
+
+    def assert_not_extracted(self):
+        self.assertFalse((self.runner / "unpacked").exists())
+        self.assertFalse(self.home.exists())
 
     def assert_interrupted_restore(self, *args, **extra):
         tar = self.runner / "tar"
@@ -159,9 +169,7 @@ class ReleaseAvdTest(AvdCacheFixture):
         self.publish()
         valid_inputs = release_avd.fingerprint(self.root)
         now = datetime.now(timezone.utc)
-        tar = self.runner / "tar"
-        tar.write_text("#!/bin/sh\ntouch unpacked\n")
-        tar.chmod(0o755)
+        self.watch_extraction()
         for label, meta_kwargs in [
             ("missing-inputs", dict(modified=now)),
             ("missing-last-modified", dict(inputs=valid_inputs)),
@@ -170,12 +178,8 @@ class ReleaseAvdTest(AvdCacheFixture):
         ]:
             with self.subTest(case=label):
                 self.write_remote_meta(**meta_kwargs)
-                ready, stdout = self.restore()
-                self.assertFalse(ready)
-                self.assertIn("incompatible or expired", stdout)
-                self.assertFalse((self.runner / "unpacked").exists())
-                self.assertFalse(self.home.exists())
-        tar.unlink()
+                self.assert_incompatible()
+        (self.runner / "tar").unlink()
         self.write_remote_meta(
             inputs=valid_inputs,
             modified=now,
@@ -207,28 +211,22 @@ class ReleaseAvdTest(AvdCacheFixture):
         self.assert_interrupted_restore()
         self.assertTrue(self.image.exists())
 
-    def test_changed_sdk_skips_extraction(self):
-        self.publish()
-        tar = self.runner / "tar"
-        tar.write_text("#!/bin/sh\ntouch unpacked\n")
-        tar.chmod(0o755)
-        (self.image / "source.properties").write_text("Pkg.Revision=2\n")
+    def assert_incompatible(self):
         ready, stdout = self.restore()
         self.assertFalse(ready)
         self.assertIn("incompatible or expired", stdout)
-        self.assertFalse((self.runner / "unpacked").exists())
-        self.assertFalse(self.home.exists())
+        self.assert_not_extracted()
+
+    def test_changed_sdk_skips_extraction(self):
+        self.publish()
+        self.watch_extraction()
+        (self.image / "source.properties").write_text("Pkg.Revision=2\n")
+        self.assert_incompatible()
 
     def test_expired_snapshot_skips_extraction(self):
         self.publish(age_days=14)
-        tar = self.runner / "tar"
-        tar.write_text("#!/bin/sh\ntouch unpacked\n")
-        tar.chmod(0o755)
-        ready, stdout = self.restore()
-        self.assertFalse(ready)
-        self.assertIn("incompatible or expired", stdout)
-        self.assertFalse((self.runner / "unpacked").exists())
-        self.assertFalse(self.home.exists())
+        self.watch_extraction()
+        self.assert_incompatible()
 
     def test_seed_rejects_external_files(self):
         (self.home / "unexpected").symlink_to(self.root / "adbkey")
@@ -264,21 +262,20 @@ class GmdAvdTest(AvdCacheFixture):
         self.publish_archive(age_days)
 
     def restore(self):
-        orig_path = os.environ["PATH"]
-        os.environ["PATH"] = f"{self.runner}:{orig_path}"
-        try:
+        with patch.dict(os.environ, PATH=self.restore_env()["PATH"]):
             release_avd.restore_gmd(
                 self.root, self.runtime_sdk, self.staging_sdk, versions_toml=self.versions,
             )
-        finally:
-            os.environ["PATH"] = orig_path
         self.assertFalse((self.root / "avd.tar.zst").exists())
         self.assertFalse((self.root / "avd.headers").exists())
         return (self.root / "ready").is_file()
 
-    def test_warm_boot_updates_metadata_without_requesting_refresh(self):
+    def restore_snapshot(self):
         self.publish()
         self.assertTrue(self.restore())
+
+    def test_warm_boot_updates_metadata_without_requesting_refresh(self):
+        self.restore_snapshot()
         out = self.runner / "github-output"
         # Quick Boot writes the successful load count back to snapshot.pb.
         release_avd.gmd_snapshot(self.home).write_bytes(b"updated-metadata")
@@ -288,24 +285,21 @@ class GmdAvdTest(AvdCacheFixture):
 
     def test_same_size_ram_rewrite_requests_refresh(self):
         os.utime(self.ram, (100, 100))
-        self.publish()
-        self.assertTrue(self.restore())
+        self.restore_snapshot()
         self.ram.write_bytes(b"newram")
         out = self.runner / "github-output"
         self.assertTrue(release_avd.check_gmd_refresh(self.root, out))
         self.assertEqual(out.read_text(), "refresh-avd=true\n")
 
     def test_replaced_ram_with_preserved_timestamp_requests_refresh(self):
-        self.publish()
-        self.assertTrue(self.restore())
+        self.restore_snapshot()
         replacement = self.runner / "replacement"
         shutil.copy2(self.ram, replacement)
         replacement.replace(self.ram)
         self.assertTrue(release_avd.check_gmd_refresh(self.root))
 
     def test_incomplete_restored_snapshot_requests_refresh(self):
-        self.publish()
-        self.assertTrue(self.restore())
+        self.restore_snapshot()
         for path in (release_avd.gmd_snapshot(self.home), self.ram):
             with self.subTest(file=path.name):
                 original = path.read_bytes()
@@ -345,19 +339,15 @@ class GmdAvdTest(AvdCacheFixture):
             ),
         )
         self.publish()
-        tar = self.runner / "tar"
-        tar.write_text("#!/bin/sh\ntouch unpacked\n")
-        tar.chmod(0o755)
+        self.watch_extraction()
         self.versions.write_text('agp = "9.6.0"\n', encoding="utf-8")
         self.assertFalse(self.restore())
-        self.assertFalse((self.runner / "unpacked").exists())
-        self.assertFalse(self.home.exists())
+        self.assert_not_extracted()
 
         self.versions.write_text('agp = "9.5.3"\n', encoding="utf-8")
         (self.staging_sdk / "emulator/source.properties").write_text("Pkg.Revision=2\n")
         self.assertFalse(self.restore())
-        self.assertFalse((self.runner / "unpacked").exists())
-        self.assertFalse(self.home.exists())
+        self.assert_not_extracted()
 
     def test_corrupt_archive_cleans_up_without_ready(self):
         self.publish()

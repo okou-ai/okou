@@ -172,8 +172,7 @@ class ModelUsageSettingsTest {
             model.hide()
             model.show("Asia/Shanghai")
             assertNull(model.state.value.data.value)
-            val initial = model.state.first { it.data.initialFailure }
-            assertNull(initial.data.refreshFailure)
+            assertNull(model.state.first { it.data.initialFailure }.data.refreshFailure)
             model.hide()
         }
     }
@@ -413,8 +412,7 @@ class ModelUsageSettingsTest {
             fixture.creditUsageRecordStatus = 500
             model.hide()
             model.show(timezone = "Asia/Shanghai", isAdmin = true)
-            val expired = model.state.first { it.myData.initialFailure }
-            assertNull(expired.myData.value)
+            assertNull(model.state.first { it.myData.initialFailure }.myData.value)
 
             // Leaving Settings resets tab and ranges back to defaults.
             model.leaveSettings()

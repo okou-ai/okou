@@ -15,13 +15,7 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.captureToImage
-import androidx.compose.ui.test.click
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performSemanticsAction
-import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.test.swipe
+import androidx.compose.ui.test.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
@@ -522,7 +516,6 @@ internal class ChatListReadSwipeTest : ChatListInteractionFixture() {
         includeProject: Boolean = false,
         layoutDirection: LayoutDirection? = null,
         animationScale: Float? = null,
-        newChat: (String?) -> Unit = {},
         performRowAction: ((MutableState<ChatListUiState>) -> (String, ChatRowAction) -> Boolean)? =
             null,
     ): MutableState<ChatListUiState> {
@@ -538,7 +531,6 @@ internal class ChatListReadSwipeTest : ChatListInteractionFixture() {
             expandProjects = if (includeProject) setOf(MENU_PROJECT) else emptySet(),
             layoutDirection = layoutDirection,
             animationScale = animationScale,
-            newChat = newChat,
             performRowAction = performRowAction?.invoke(state) ?: markReadOnSwipe(state),
         )
         return state
@@ -553,14 +545,12 @@ internal class ChatListReadSwipeTest : ChatListInteractionFixture() {
     }
 
     private fun swipeRightAndTrackNextRow(
-        first: String = MENU_CHAT_A,
-        nextId: String = MENU_CHAT_B,
         interruptAt: Int = 7,
         duringExit: ((advanceFrames: (Int) -> Unit) -> Unit)? = null,
     ): List<Dp> {
-        val next = chatNode(nextId)
+        val next = chatNode(MENU_CHAT_B)
         return compose.runWithManualClockResult {
-            chatNode(first).swipeRight()
+            chatNode(MENU_CHAT_A).swipeRight()
             val positions = mutableListOf<Dp>()
             fun advanceFrames(count: Int) {
                 repeat(count) {

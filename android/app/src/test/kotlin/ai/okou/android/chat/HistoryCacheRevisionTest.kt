@@ -63,7 +63,7 @@ internal class HistoryAccessTest : HistoryCacheTestFixture() {
             val initial = checkpoint()
             val reply = row("new-reply", 38)
             val later = row("later-reply", 39)
-            val barrier = Barrier()
+            val barrier = RequestBarrier()
             val requested = CompletableDeferred<HistoryCursor>()
             val respond = CompletableDeferred<Unit>()
             val svc =
@@ -129,7 +129,7 @@ internal class HistoryAccessTest : HistoryCacheTestFixture() {
             )
         for ((error, phase, previouslyDenied) in cases) {
             sessionTest { lease, svc, model ->
-                val barrier = Barrier()
+                val barrier = RequestBarrier()
                 val snapshot = checkpoint().copy(replaced = true)
                 barrier.run {
                     if (previouslyDenied) {
@@ -192,7 +192,7 @@ internal class HistoryAccessTest : HistoryCacheTestFixture() {
             val other = checkpoint(CHAT_IN_PROJECT)
             lease.save(other)
             val baselines = lease.historyBaselines(listOf(CHAT_PERSONAL, CHAT_IN_PROJECT))
-            val barrier = Barrier()
+            val barrier = RequestBarrier()
             driver.beforeDelete = barrier::hold
             val requested = CompletableDeferred<HistoryCursor>()
             val resume = CompletableDeferred<Unit>()
@@ -241,7 +241,7 @@ internal class HistoryAccessTest : HistoryCacheTestFixture() {
                 val baseline = lease.baseline()
                 val deleted = CompletableDeferred<Unit>()
                 driver.beforeDelete = { deleted.complete(Unit) }
-                val barrier = Barrier()
+                val barrier = RequestBarrier()
                 val writer = async {
                     lease.saveWarmed(checkpoint(CHAT_IN_PROJECT), 1234) {
                         barrier.hold()
@@ -352,7 +352,7 @@ internal class HistoryAccessTest : HistoryCacheTestFixture() {
     @Test
     fun anOlderWarmingCommitCannotDismissADenialFromANewerRequest() =
         sessionTest { lease, _, model ->
-            val barrier = Barrier()
+            val barrier = RequestBarrier()
             barrier.run {
                 val original = checkpoint()
                 lease.save(original)
@@ -508,7 +508,7 @@ internal class HistoryCacheRevisionTest : HistoryCacheTestFixture() {
                     lease.save(original, 100)
                     // A push is committing 38 when the foreground warmer reads the previous WAL
                     // snapshot.
-                    val barrier = Barrier()
+                    val barrier = RequestBarrier()
                     val push = async {
                         lease.appendSingle(history(38..38).rows, 200) {
                             barrier.hold()
@@ -656,7 +656,7 @@ internal class HistoryCacheRevisionTest : HistoryCacheTestFixture() {
             driverLeaseTest { driver, lease ->
                 val original = history(2..2)
                 lease.save(original)
-                val barrier = Barrier()
+                val barrier = RequestBarrier()
                 driver.beforePayload = {
                     barrier.hold()
                     if (failRead) throw IOException("Unreadable old snapshot")
@@ -707,7 +707,7 @@ internal class HistoryCacheRevisionTest : HistoryCacheTestFixture() {
         val store = cache(driver)
         val old = openLease(store)
         old.saveChecked(history(1..2))
-        val barrier = Barrier()
+        val barrier = RequestBarrier()
         driver.beforePayload = barrier::hold
         val reader = async { runCatching { old.cachedHistory() } }
         val replacement = barrier.run {
@@ -732,7 +732,7 @@ internal class HistoryCacheRevisionTest : HistoryCacheTestFixture() {
         val lease = openLease(store)
         val data = history(1..2)
         lease.save(data)
-        val barrier = Barrier()
+        val barrier = RequestBarrier()
         driver.beforePayload = barrier::hold
         val reader = async { runCatching { lease.cachedHistory() } }
         barrier.await()
@@ -937,27 +937,6 @@ internal class HistoryCacheRevisionTest : HistoryCacheTestFixture() {
 internal abstract class HistoryCacheTestFixture : ConversationHistoryTestFixture() {
     protected val noReads = ReadWork(0, 0)
     protected val emptyCursor = HistoryCursor()
-
-    protected class Barrier {
-        private val entered = CompletableDeferred<Unit>()
-        private val release = CountDownLatch(1)
-
-        fun hold() {
-            entered.complete(Unit)
-            check(release.await(5, TimeUnit.SECONDS))
-        }
-
-        suspend fun await() = entered.await()
-
-        fun release() = release.countDown()
-
-        suspend fun <T> run(block: suspend () -> T): T =
-            try {
-                block()
-            } finally {
-                release()
-            }
-    }
 
     protected fun openLease(store: ChatCacheStore = cache()) = store.open(identity) { true }
 

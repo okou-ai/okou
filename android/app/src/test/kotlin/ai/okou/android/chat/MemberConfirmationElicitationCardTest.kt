@@ -35,24 +35,7 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.test.SemanticsMatcher
-import androidx.compose.ui.test.SemanticsNodeInteraction
-import androidx.compose.ui.test.assert
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsEnabled
-import androidx.compose.ui.test.assertIsFocused
-import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.hasClickAction
-import androidx.compose.ui.test.hasSetTextAction
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.isEnabled
-import androidx.compose.ui.test.onRoot
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performFirstLinkClick
-import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performSemanticsAction
-import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelStore
@@ -62,10 +45,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.After
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
@@ -507,8 +487,7 @@ internal class MemberConfirmationElicitationCardTest : ConversationActionCardTes
         }
         render(fontScale = 2f) { ElicitationActionCard(request) }
         val rootWidth = compose.onRoot().bounds().right
-        val notifyBounds = awaitCardText("Tell Okou I approved").displayedBounds()
-        assertTrue(notifyBounds.right <= rootWidth)
+        assertTrue(awaitCardText("Tell Okou I approved").displayedBounds().right <= rootWidth)
     }
 
     @Test
@@ -713,7 +692,7 @@ internal class ConversationOptionsCardTest : ConversationActionCardTestFixture()
         val opened = mutableListOf<ConversationLink>()
         renderOptionsMarkdown(
             source = { "| Plan |\n| --- |\n| [Inspect]($valid) |\n\n$invalid" },
-            links = ConversationLinkActions({ link, _ -> opened += link }, null, {}),
+            links = testLinkActions { link, _ -> opened += link },
         )
         awaitTag("conversation_unavailable_action_card")
         text("Inspect").performFirstLinkClick()

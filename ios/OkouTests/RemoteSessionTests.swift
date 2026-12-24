@@ -149,15 +149,29 @@ final class RemoteSessionTests: XCTestCase {
     XCTAssertEqual(bytes, Data([0]))
   }
 
-  func testDroppingControlDuringADragReleasesTheHostButton() async {
+  func testLosingControlEndsTheShiftDragWithoutOpeningWindowsOnTheHost() async {
     let peer = DesktopPeer()
     let desktop = remote(peer)
+    desktop.windowAction(.showDesktop)
+    XCTAssertTrue(desktop.present(control: true))
+    desktop.tap(.shift)
     desktop.beginDrag(at: CGPoint(x: 0.25, y: 0.5))
+    XCTAssertTrue(desktop.dragging)
+    XCTAssertEqual(desktop.feedbackModifiers, [.shift: .once])
+    desktop.windowAction(.allWindows)
     await desktop.flush()
     desktop.control(false)
+    XCTAssertFalse(desktop.dragging)
+    XCTAssertTrue(desktop.feedbackModifiers.isEmpty)
+    desktop.windowAction(.showDesktop)
+    desktop.control(true)
     await desktop.flush()
     let bytes = await peer.received
-    XCTAssertEqual(bytes.suffix(12), Data([3, 1, 1, 0, 1, 128, 3, 0, 1, 0, 1, 128]))
+    let positioned = Data([3, 0, 1, 0, 1, 128])
+    let shiftDown = Data([2, 1, 0, 0, 0xff, 0xe1])
+    let drag = Data([3, 1, 1, 0, 1, 128, 3, 0, 1, 0, 1, 128])
+    let shiftUp = Data([2, 0, 0, 0, 0xff, 0xe1])
+    XCTAssertEqual(bytes, positioned + shiftDown + drag + shiftUp)
   }
 
   func testDraggingBeyondThePictureStopsAtTheLastHostPixel() async {
@@ -169,13 +183,32 @@ final class RemoteSessionTests: XCTestCase {
     XCTAssertEqual(bytes, Data([3, 0, 3, 255, 2, 255]))
   }
 
-  func testChineseIMECommitReachesTheDesktopAsAUnicodeKeyStroke() async {
+  func testSwitchingWindowsReleasesOptionBeforeTheNextChineseCommit() async {
     let peer = DesktopPeer()
     let desktop = remote(peer)
+    XCTAssertTrue(desktop.present(control: true))
+    desktop.lock(.option)
+    desktop.key("ArrowLeft")
+    await desktop.flush()
+    desktop.windowAction(.showDesktop)
+    XCTAssertTrue(desktop.feedbackModifiers.isEmpty)
+    desktop.windowAction(.allWindows)
     desktop.text("中")
     await desktop.flush()
     let bytes = await peer.received
-    XCTAssertEqual(bytes, Data([2, 1, 1, 0, 78, 45, 2, 0, 1, 0, 78, 45]))
+    // Each host key event carries its direction and a big-endian keysym.
+    let expected: [(UInt8, UInt32)] = [
+      (1, 0xffe9), (1, 0xff51), (0, 0xff51), (0, 0xffe9),
+      (1, 0xfe11), (1, 0xffc8), (0, 0xffc8), (0, 0xfe11),
+      (1, 0xffe3), (1, 0xff52), (0, 0xff52), (0, 0xffe3),
+      (1, 0x0100_4e2d), (0, 0x0100_4e2d)
+    ]
+    var packets = Data()
+    for (direction, symbol) in expected {
+      packets.append(contentsOf: [2, direction])
+      withUnsafeBytes(of: symbol.bigEndian) { packets.append(contentsOf: $0) }
+    }
+    XCTAssertEqual(bytes, packets)
   }
 
   func testASecondZoomKeepsTheSameTargetUnderTheFingers() throws {

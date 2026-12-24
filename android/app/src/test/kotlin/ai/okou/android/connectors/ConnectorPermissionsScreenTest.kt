@@ -172,8 +172,7 @@ internal class ConnectorPermissionsScreenTest : ActivityComposeFixture() {
             assertTrue(
                 hasAny(hasText("Ask every time")),
             )
-            assertMissing("Apply", "Cancel")
-            assertMissing("Reset")
+            assertMissing("Apply", "Cancel", "Reset")
             assertTrue(fixture.firewallReads.isEmpty())
         }
 

@@ -9,7 +9,6 @@ import ai.okou.android.selectionRange
 import ai.okou.android.setOkouContent
 import ai.okou.android.waitMainIdle
 import ai.okou.android.withKeyboardInput
-import androidx.activity.ComponentDialog
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
@@ -17,18 +16,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.InterceptPlatformTextInput
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsFocused
-import androidx.compose.ui.test.assertIsNotSelected
-import androidx.compose.ui.test.assertIsSelected
-import androidx.compose.ui.test.assertTextContains
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performKeyInput
-import androidx.compose.ui.test.performTextInput
-import androidx.compose.ui.test.performTextInputSelection
-import androidx.compose.ui.test.performTextReplacement
-import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.test.*
 import androidx.compose.ui.text.TextRange
 import java.io.IOException
 import kotlinx.coroutines.CompletableDeferred
@@ -39,7 +27,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.robolectric.annotation.Config
-import org.robolectric.shadows.ShadowDialog
 
 @Config(qualifiers = "en-rUS-w400dp-h800dp")
 internal class ComposerWorkspaceFilesUiTest : ActivityFileFixture() {
@@ -283,10 +270,7 @@ internal class ComposerWorkspaceFilesUiTest : ActivityFileFixture() {
                 waitDesc("File, ${file.path}")
                 waitExists(hasText("Mention an item"))
                 desc("Folder, ${folder.path}").assertIsDisplayed()
-                input.performKeyInput {
-                    pressKey(Key.DirectionDown)
-                    pressKey(Key.Enter)
-                }
+                input.selectNextSuggestion()
                 input.assertIsFocused()
                 // Remove the normal @ completion space to leave exactly one part.
                 input.performKeyInput { pressKey(Key.Backspace) }
@@ -317,11 +301,7 @@ internal class ComposerWorkspaceFilesUiTest : ActivityFileFixture() {
             search.performClick().performTextReplacement("src")
             waitDesc("File, ${file.path}")
             desc("Folder, ${folder.path}").assertDoesNotExist()
-            compose.runOnIdle {
-                (ShadowDialog.getLatestDialog() as ComponentDialog)
-                    .onBackPressedDispatcher
-                    .onBackPressed()
-            }
+            pressDialogBack()
             search.assertDoesNotExist()
             input.assertIsFocused().assertTextContains(draft)
             assertEquals(caret, input.selectionRange())
@@ -377,8 +357,7 @@ internal class ComposerWorkspaceFilesUiTest : ActivityFileFixture() {
                 textGaps = listOf(ComposerTextGap("a", "Read @src later"), ComposerTextGap("b")),
             )
         render(initial, search = { _, _ -> listOf(file, folder) }) { model ->
-            val gap = tag("composer_gap_a")
-            gap.performClick().performTextInputSelection(TextRange(9))
+            tag("composer_gap_a").performClick().performTextInputSelection(TextRange(9))
             advance(300)
             waitDesc("File, ${file.path}")
             desc("File, ${file.path}").performClick()

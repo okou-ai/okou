@@ -160,8 +160,7 @@ internal suspend fun withCanonicalServer(
         if (dispatcher != null) server.dispatcher = dispatcher
         server.start()
         val origin = server.url("/").toString().trimEnd('/')
-        val auth =
-            FakePushAuthentication(testPushAuthState("user-a", "sess-a", "org-a")).apply(setupAuth)
+        val auth = FakePushAuthentication(testPushAuthState("user-a", "sess-a")).apply(setupAuth)
         CanonicalAndroidPushService(
                 origin,
                 auth,

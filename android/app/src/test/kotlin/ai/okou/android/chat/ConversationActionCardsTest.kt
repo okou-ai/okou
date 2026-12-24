@@ -17,9 +17,6 @@ import ai.okou.android.joinFixtureJobs
 import ai.okou.android.releaseLatches
 import ai.okou.android.remotedevices.RemoteDeviceDuration
 import ai.okou.android.runStep
-import ai.okou.android.settings.ModelAccountFramework
-import ai.okou.android.settings.ModelAccountSubscription
-import ai.okou.android.settings.ModelAccountType
 import ai.okou.android.settings.SubscriptionResetResult
 import ai.okou.android.withTestMain
 import androidx.lifecycle.ViewModel
@@ -77,7 +74,7 @@ class ConversationActionCardsTest {
                 directory = {
                     remoteReads++
                     RemoteDeviceDirectorySnapshot(
-                        listOf(RemoteDeviceDirectoryEntry(deviceId, "Desktop", false, null)),
+                        listOf(RemoteDeviceDirectoryEntry(deviceId, "Desktop", false)),
                     )
                 },
             )
@@ -255,7 +252,6 @@ class ConversationActionCardsTest {
                                             RemoteDeviceServicePolicy(
                                                 RemoteDevicePolicyService.EXEC,
                                                 RemoteDevicePolicyAction.ASK,
-                                                null,
                                             ),
                                         ),
                                 ),
@@ -542,10 +538,8 @@ class ConversationActionCardsTest {
 
             connectorModel.openAuthorization(cardId, ready.entry)
             connectorModel.authorizing.first { it?.presented == true }
-            val checkStarted = CompletableDeferred<Unit>()
             sharedConnector.startAndHoldGmailVerification(fixture) {
                 fixture.selectDefaultAccount(CONNECTOR_GMAIL_ACCOUNT)
-                checkStarted.complete(Unit)
                 connectorModel.hideAuthorizationForNavigation()
                 assertEquals(false, connectorModel.authorizing.value?.presented)
                 assertEquals(ConversationAuthorizationOwner.ConnectorCard, overlay.owner.value)
@@ -555,7 +549,6 @@ class ConversationActionCardsTest {
                 assertNull(mailModel.reconnect.value)
                 assertEquals("gmail", sharedConnector.uiState.value.slug)
             }
-            checkStarted.await()
 
             connectorModel.entries.first { it[cardId]?.phase == ConnectorCardPhase.Applied }
             assertNull(connectorModel.authorizing.value)
@@ -810,12 +803,7 @@ class ConversationActionCardsTest {
             mailModel.reconnect.first { it == null }
             assertNull(overlay.owner.value)
             assertNull(sharedConnector.uiState.value.slug)
-            assertTrue(
-                connectorModel
-                    .observe(cardId, request)
-                    .first { it.canOpenAuthorization }
-                    .canOpenAuthorization,
-            )
+            connectorModel.observe(cardId, request).first { it.canOpenAuthorization }
             connectorModel.openAuthorization(cardId, ready.entry)
             connectorModel.authorizing.first { it?.presented == true }
             assertEquals(CONNECTOR_CALENDAR, sharedConnector.uiState.value.slug)
@@ -902,12 +890,7 @@ class ConversationActionCardsTest {
             assertEquals(baseline, emissions.size)
             assertEquals(FollowupState.Idle, model.currentCard(keyA, bankingRequest).followup)
 
-            history.value =
-                historyWithInput(
-                    bankingRequest.threadId,
-                    keyC.clientEventId,
-                    FollowupDelivery.Sent,
-                )
+            history.value = historyWithInput(bankingRequest.threadId, keyC.clientEventId)
             runCurrent()
             assertEquals(baseline, emissions.size)
 
@@ -1219,19 +1202,7 @@ class ConversationActionCardsTest {
     private fun codexResetService(onRead: () -> Unit): CodexResetService =
         object : CodexResetService {
             override suspend fun subscription(accountId: String) =
-                ModelAccountSubscription(
-                        id = accountId,
-                        type = ModelAccountType.CODEX_OAUTH_TOKEN,
-                        framework = ModelAccountFramework.CODEX,
-                        accountEmail = "$accountId@example.test",
-                        createdAt = "2026-12-07T00:00:00Z",
-                        updatedAt = "2026-12-07T00:00:00Z",
-                        needsReconnect = false,
-                        lastRefreshErrorCode = null,
-                        subscriptionResetSupported = true,
-                        subscriptionResetCredits = 1,
-                    )
-                    .also { onRead() }
+                resettableCodexSubscription(accountId).also { onRead() }
 
             override suspend fun resetSubscription(
                 accountId: String,

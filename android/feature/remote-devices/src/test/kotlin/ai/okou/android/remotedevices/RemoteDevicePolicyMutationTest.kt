@@ -34,18 +34,15 @@ import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.RecordedRequest
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 internal class RemoteDevicePolicyMutationTest : RemoteDeviceDirectoryFixture() {
     @Test
     fun changePolicyUsesControlOrMacTargetAndRefreshesDirectory() = runHarness { h ->
-        val controlDevice = ownedDevice(id = "dev-control", unifiedAccess = false)
-        val macDevice = ownedDevice(id = "dev-mac", unifiedAccess = true, batchAccess = false)
+        val controlDevice = ownedDevice(id = "dev-control")
+        val macDevice = ownedDevice(id = "dev-mac", unifiedAccess = true)
         openWith(h, controlDevice, macDevice)
         h.model.changePolicy(controlDevice.id, Allow(RemoteDeviceDuration.HOURS_24))
         runCurrent()
@@ -130,7 +127,7 @@ internal class RemoteDevicePolicyMutationTest : RemoteDeviceDirectoryFixture() {
     @Test
     fun saveSharingRejectsEmptyMembersAndSharedWithMeDevices() = runHarness { h ->
         val mine = ownedDevice(id = "dev-mine", sharing = Private)
-        val shared = sharedDevice(id = "dev-shared")
+        val shared = sharedDevice()
         openWith(h, mine, shared)
         val overLimit = (1..(RemoteDeviceSharingMaxMembers + 1)).map { "u-$it" }
         assertEquals(Cancelled, saveSharingAndRun(h, mine.id, Members(emptyList())))

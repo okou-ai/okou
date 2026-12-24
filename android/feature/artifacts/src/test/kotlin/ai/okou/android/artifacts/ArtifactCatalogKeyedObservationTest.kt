@@ -3,6 +3,7 @@ package ai.okou.android.artifacts
 import ai.okou.android.LatchGate
 import ai.okou.android.MemorySnapshotClock
 import ai.okou.android.chat.ChatAttachmentReference
+import ai.okou.android.jsonResponse
 import android.content.Context
 import android.graphics.Bitmap
 import androidx.lifecycle.ViewModelStore
@@ -251,7 +252,7 @@ class ArtifactCatalogKeyedObservationTest {
                                 val status = catalogStatus(key)
                                 if (status != 200) MockResponse().setResponseCode(status)
                                 else
-                                    artifactJsonResponse(
+                                    jsonResponse(
                                         singleArtifactCatalogJson("art-${key ?: catalogFallback}"),
                                     )
                             }
@@ -295,7 +296,7 @@ class ArtifactCatalogKeyedObservationTest {
         size: Int = 40,
     ): MockResponse {
         val source = sourceChatId?.let { """"$it"""" } ?: "null"
-        return artifactJsonResponse(
+        return jsonResponse(
             """{"id":"$id","title":"$title","kind":"file","createdAt":"2026-04-01T12:00:00.000Z","updatedAt":"2026-04-01T12:00:00.000Z","thumbnail":null,"sourceChatThreadId":$source,"file":{"id":"$fileId","filename":"$filename","contentType":"$contentType","size":$size,"url":"$fileUrl","previewImageUrl":null}}""",
         )
     }
@@ -310,7 +311,7 @@ class ArtifactCatalogKeyedObservationTest {
             path.startsWith("/api/host/sites/") && path.endsWith("/url") -> {
                 val slug = path.removePrefix("/api/host/sites/").removeSuffix("/url")
                 val id = checkNotNull(sitesBySlug[slug])
-                artifactJsonResponse(
+                jsonResponse(
                     """{"siteId":"$id","artifactId":"$id","publicSlug":"$slug","url":"https://$slug.okou.app/","isActive":true,"effectiveUrl":"https://$slug.okou.app/"}""",
                 )
             }
@@ -333,7 +334,7 @@ class ArtifactCatalogKeyedObservationTest {
             fileSource = { chatA },
             routes = { _, path ->
                 if (path.endsWith("/relations/communications")) {
-                    artifactJsonResponse(
+                    jsonResponse(
                         """{"items":[{"threadId":"$chatB","title":"Related to $path","status":"idle","sentCount":1,"receivedCount":1,"lastMessageAt":"2026-01-02T00:00:00Z"}]}""",
                     )
                 } else null
@@ -533,8 +534,7 @@ class ArtifactCatalogKeyedObservationTest {
             routes = { _, path ->
                 val bytesUrl = server.url("/artifact-bytes/$checklistId").toString()
                 when (path) {
-                    "/api/artifacts/catalog" ->
-                        artifactJsonResponse(singleArtifactCatalogJson(checklistId))
+                    "/api/artifacts/catalog" -> jsonResponse(singleArtifactCatalogJson(checklistId))
                     "/api/artifacts/catalog/$checklistId" ->
                         fileDetailResponse(
                             checklistId,
@@ -543,11 +543,11 @@ class ArtifactCatalogKeyedObservationTest {
                             fileUrl = "/artifacts/$ref",
                         )
                     "/api/artifact-references/$ref" ->
-                        artifactJsonResponse(
+                        jsonResponse(
                             """{"artifactId":"$checklistId","url":"$bytesUrl","expiresAt":"2027-01-01T00:00:00.000Z","downloadUrl":"$bytesUrl","downloadAllowed":true,"filename":"checklist.md","contentType":"text/markdown","target":{"kind":"file","id":"$checklistId"}}""",
                         )
                     "/api/artifact-references/$ref/download" ->
-                        artifactJsonResponse(
+                        jsonResponse(
                             """{"kind":"file","filename":"checklist.md","contentType":"text/markdown","url":"$bytesUrl"}""",
                         )
                     "/api/artifacts/catalog/$summaryId" -> fileDetailResponse(summaryId, "Summary")
@@ -601,8 +601,7 @@ class ArtifactCatalogKeyedObservationTest {
             defaultBytes = "content",
             routes = { _, path ->
                 when (path) {
-                    "/api/artifacts/catalog" ->
-                        artifactJsonResponse(singleArtifactCatalogJson("seq-3"))
+                    "/api/artifacts/catalog" -> jsonResponse(singleArtifactCatalogJson("seq-3"))
                     "/api/artifacts/catalog/art-fail" -> MockResponse().setResponseCode(400)
                     else -> null
                 }
@@ -1084,7 +1083,7 @@ class ArtifactCatalogKeyedObservationTest {
             routes = { _, path ->
                 when {
                     path == "/api/artifacts/catalog" ->
-                        artifactJsonResponse(singleArtifactCatalogJson("art-hidden-file"))
+                        jsonResponse(singleArtifactCatalogJson("art-hidden-file"))
                     path == "/api/artifacts/catalog/art-hidden-file" ->
                         fileDetailResponse("art-hidden-file", "Hidden File", chatA)
                     path == "/api/artifacts/catalog/$siteId" ->

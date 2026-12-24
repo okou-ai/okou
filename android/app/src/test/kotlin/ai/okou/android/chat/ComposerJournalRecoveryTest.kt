@@ -18,6 +18,7 @@ import ai.okou.android.auth.workspaceStorageKey
 import ai.okou.android.cancelAndJoinFixtureJobs
 import ai.okou.android.completeOnExit
 import ai.okou.android.jsonBody
+import ai.okou.android.jsonResponse
 import ai.okou.android.releaseLatches
 import ai.okou.android.runAllCleanups
 import ai.okou.android.runStep
@@ -42,22 +43,10 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.job
-import kotlinx.coroutines.test.StandardTestDispatcher
-import kotlinx.coroutines.test.TestDispatcher
-import kotlinx.coroutines.test.TestScope
-import kotlinx.coroutines.test.advanceTimeBy
-import kotlinx.coroutines.test.runCurrent
-import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.*
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonElement
-import kotlinx.serialization.json.JsonNull
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.decodeFromJsonElement
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.*
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.SocketPolicy
 import org.junit.Assert.*
@@ -199,9 +188,7 @@ internal abstract class ComposerJournalTestFixture : AppFilesFixture() {
     ) {
         api.chats.interceptCommandPath(path, "PUT") { request ->
             api.requests += request
-            MockResponse()
-                .setHeader("Content-Type", "application/json")
-                .setBody("""{"sync":${receipt(request.jsonBody())},"refresh":false}""")
+            jsonResponse("""{"sync":${receipt(request.jsonBody())},"refresh":false}""")
         }
     }
 }
@@ -417,12 +404,8 @@ internal class ComposerDraftReadTest : ComposerJournalTestFixture() {
         val snapshot = syncSnapshot(4)
         f.api.drafts[path] = JsonObject(plainDraftDocument("From Web") + ("sync" to snapshot))
         f.acceptSyncedDrafts(path)
-        val reading = CompletableDeferred<Unit>()
-        val releaseRead = CountDownLatch(1)
-        f.api.beforeDraftRead = {
-            reading.complete(Unit)
-            check(releaseRead.await(15, TimeUnit.SECONDS))
-        }
+        val reading = RequestBarrier(timeoutSeconds = 15)
+        f.api.beforeDraftRead = { reading.hold() }
         val posting = CompletableDeferred<Unit>()
         f.api.rejectSend = rejected
         f.api.beforeSendReturn = {
@@ -430,7 +413,7 @@ internal class ComposerDraftReadTest : ComposerJournalTestFixture() {
             if (readFirst) check(f.releaseSend.await(15, TimeUnit.SECONDS))
         }
         model.open(target)
-        try {
+        releaseLatches(reading.latch, f.releaseSend) {
             reading.await()
             if (!refresh) model.edit(target, "Quick reply")
             model.send(target)
@@ -439,14 +422,11 @@ internal class ComposerDraftReadTest : ComposerJournalTestFixture() {
             assertEquals(!refresh, CHAT_PERSONAL in markers)
             posting.await()
             if (readFirst) {
-                releaseRead.countDown()
+                reading.release()
                 assertNotNull(model.awaitSync().entry(target).pending)
             } else {
                 model.uiState.first { it.entry(target).receipt != null }
             }
-        } finally {
-            releaseRead.countDown()
-            f.releaseSend.countDown()
         }
         val state =
             model.uiState.first {
@@ -507,18 +487,12 @@ internal class ComposerDraftReadTest : ComposerJournalTestFixture() {
             f.api.requests += request
             f.api.drafts[path] = JsonObject(plainDraftDocument("From Web") + ("sync" to newer))
             listDuringReset.complete(ChatDraftOrder.current())
-            MockResponse()
-                .setHeader("Content-Type", "application/json")
-                .setBody("""{"sync":$newer,"refresh":true}""")
+            jsonResponse("""{"sync":$newer,"refresh":true}""")
         }
-        val refreshing = CompletableDeferred<Unit>()
-        val release = CountDownLatch(1)
-        f.api.beforeDraftRead = {
-            refreshing.complete(Unit)
-            check(release.await(15, TimeUnit.SECONDS))
-        }
+        val refreshing = RequestBarrier(timeoutSeconds = 15)
+        f.api.beforeDraftRead = { refreshing.hold() }
         val marked = setOf(CHAT_PERSONAL)
-        releaseLatches(release) {
+        refreshing.run {
             model.send(target)
             val newerList = listDuringReset.await()
             refreshing.await()
@@ -567,26 +541,19 @@ internal class ComposerDraftReadTest : ComposerJournalTestFixture() {
         whileReading: () -> Unit = {},
     ): EditableComposerDraft {
         holdSend(model)
-        val reading = CompletableDeferred<Unit>()
-        val releaseRead = CountDownLatch(1)
-        api.beforeDraftRead = {
-            reading.complete(Unit)
-            check(releaseRead.await(15, TimeUnit.SECONDS))
-        }
-        try {
+        val reading = RequestBarrier(timeoutSeconds = 15)
+        api.beforeDraftRead = { reading.hold() }
+        releaseLatches(reading.latch, releaseSend) {
             model.open(target)
             reading.await()
             whileReading()
             if (readFirst) {
-                releaseRead.countDown()
+                reading.release()
                 assertNotNull(model.awaitSync().entry(target).pending)
             } else {
                 releaseSend.countDown()
                 model.uiState.first { it.entry(target).receipt != null }
             }
-        } finally {
-            releaseRead.countDown()
-            releaseSend.countDown()
         }
         val state =
             model.uiState.first {
@@ -611,8 +578,7 @@ internal class ComposerDraftReadTest : ComposerJournalTestFixture() {
         val model = f.openSynced()
         val newer = plan(CHAT_PROJECT)
         f.api.drafts[path] = newer
-        val draft = f.refreshDuringSend(model, readFirst = true)
-        assertEquals(newer, draft.draftDocument())
+        assertEquals(newer, f.refreshDuringSend(model, readFirst = true).draftDocument())
         assertTrue(f.api.requests.none { it.method == "PUT" || it.method == "PATCH" })
     }
 
@@ -621,8 +587,7 @@ internal class ComposerDraftReadTest : ComposerJournalTestFixture() {
         f.api.drafts[path] = plainDraftDocument("Original")
         val model = f.openSynced()
         f.api.drafts[path] = plainDraftDocument("From Web")
-        val draft = f.refreshDuringSend(model, readFirst = false)
-        assertEquals("From Web", draft.text)
+        assertEquals("From Web", f.refreshDuringSend(model, readFirst = false).text)
         assertTrue(f.api.requests.none { it.method == "PUT" || it.method == "PATCH" })
     }
 
@@ -674,21 +639,19 @@ internal class ComposerDraftReadTest : ComposerJournalTestFixture() {
     fun queuedRefreshStillUsesTheReceiptOfAnInFlightSave() = check { f ->
         val saved = syncSnapshot(5)
         f.api.drafts[path] = JsonObject(plainDraftDocument("") + ("sync" to syncSnapshot(4)))
-        val writing = CompletableDeferred<Unit>()
-        val release = CountDownLatch(1)
+        val writing = RequestBarrier(timeoutSeconds = 15)
         f.acceptSyncedDrafts(path) { body ->
             val clearing = body["sent"] == JsonPrimitive(true)
             val version = if (clearing) syncSnapshot(6) else saved
             f.api.drafts[path] = JsonObject(body - "sent" + ("sync" to version))
             if (!clearing) {
-                writing.complete(Unit)
-                check(release.await(15, TimeUnit.SECONDS))
+                writing.hold()
             }
             version
         }
         val model = f.openSynced()
         model.edit(target, "Original")
-        releaseLatches(release) {
+        writing.run {
             writing.await()
             model.send(target)
             model.uiState.first {
@@ -715,8 +678,7 @@ internal class ComposerDraftReadTest : ComposerJournalTestFixture() {
         model.uiState.first {
             it.draft(target)?.dirty == false && it.entry(target).text == "Local edit"
         }
-        val draft = f.refreshDuringSend(model, readFirst = true)
-        assertFalse(draft.hasContent)
+        assertFalse(f.refreshDuringSend(model, readFirst = true).hasContent)
         val writes = f.api.requests.filter { it.method == "PATCH" }.map { it.jsonBody() }
         assertEquals(2, writes.size)
         assertEquals("Local edit", writes.first().plainText())
@@ -753,31 +715,24 @@ internal class ComposerDraftDeliveryTest : ComposerJournalTestFixture() {
         model.awaitSync()
         holdSend(model)
         model.edit(target, ComposerInlineContent(artifact.title, listOf(mention)))
-        val saving = CompletableDeferred<Unit>()
-        val releasePatch = CountDownLatch(1)
+        val saving = RequestBarrier(timeoutSeconds = 15)
         val releaseSecond = CountDownLatch(1)
-        api.beforeDraftWrite = {
-            saving.complete(Unit)
-            check(releasePatch.await(15, TimeUnit.SECONDS))
-        }
+        api.beforeDraftWrite = { saving.hold() }
         releaseSend.countDown()
-        try {
+        releaseLatches(saving.latch, releaseSecond) {
             saving.await()
             model.uiState.first { it.canSend(target) }
             api.rejectSend = rejected
             api.beforeSendReturn = { check(releaseSecond.await(15, TimeUnit.SECONDS)) }
             model.send(target)
             if (patchFirst) {
-                releasePatch.countDown()
+                saving.release()
                 assertNotNull(model.awaitSync().entry(target).pending)
             }
             releaseSecond.countDown()
             val settled = model.uiState.first { it.entry(target).receipt != null }
             val expected = if (rejected) TextDisposition.Rejected else TextDisposition.Accepted
             assertEquals(expected, settled.entry(target).receipt?.disposition)
-        } finally {
-            releasePatch.countDown()
-            releaseSecond.countDown()
         }
         model.awaitSync(durable = true)
         val patches = api.requests.filter { it.method == "PATCH" }.map { it.jsonBody() }
@@ -995,8 +950,7 @@ internal class ComposerDraftDeliveryTest : ComposerJournalTestFixture() {
         val (model, eventId) = rejectOriginal(f)
         model.open(target)
         model.uiState.first { it.entry(target).text == "Original" }
-        val state = f.acceptRetry(model, eventId)
-        assertEquals("", state.entry(target).text)
+        assertEquals("", f.acceptRetry(model, eventId).entry(target).text)
         assertSignedDraftReset(f)
     }
 
@@ -1018,8 +972,7 @@ internal class ComposerDraftDeliveryTest : ComposerJournalTestFixture() {
         val (model, eventId) = rejectOriginal(f)
         model.edit(target, "Local follow-up")
         model.uiState.first { it.draft(target)?.needsSave == false }
-        val state = f.acceptRetry(model, eventId)
-        assertEquals("Local follow-up", state.entry(target).text)
+        assertEquals("Local follow-up", f.acceptRetry(model, eventId).entry(target).text)
         val write = f.api.requests.single { it.method == "PUT" }.jsonBody()
         assertEquals(JsonPrimitive(false), write["sent"])
         assertEquals("Local follow-up", write.plainText())
@@ -1124,20 +1077,15 @@ internal class ComposerDraftSaveDuringSendTest : ComposerJournalTestFixture() {
         val original = syncSnapshot(4)
         val newer = syncSnapshot(7, epoch = 2)
         api.drafts[path] = JsonObject(plainDraftDocument("Saved") + ("sync" to original))
-        val saving = CompletableDeferred<Unit>()
-        val releaseSave = CountDownLatch(1)
+        val saving = RequestBarrier(timeoutSeconds = 15)
         api.chats.interceptCommandPath(path, "PUT") { request ->
             api.requests += request
-            saving.complete(Unit)
-            check(releaseSave.await(15, TimeUnit.SECONDS))
-            MockResponse()
-                .setHeader("Content-Type", "application/json")
-                .setBody("""{"sync":$newer,"refresh":true}""")
+            saving.hold()
+            jsonResponse("""{"sync":$newer,"refresh":true}""")
         }
         val model = openSynced()
         val oldList = ChatDraftOrder.current()
-        val refreshing = CompletableDeferred<Unit>()
-        val releaseRead = CountDownLatch(1)
+        val refreshing = RequestBarrier(timeoutSeconds = 15)
         fun retry() {
             val receipt = checkNotNull(model.entry().receipt)
             assertEquals(TextDisposition.Rejected, receipt.disposition)
@@ -1146,22 +1094,19 @@ internal class ComposerDraftSaveDuringSendTest : ComposerJournalTestFixture() {
             assertNotNull(model.entry().pending)
         }
         model.edit(target, "Original")
-        releaseLatches(releaseSave, releaseRead, releaseSend) {
+        releaseLatches(saving.latch, refreshing.latch, releaseSend) {
             saving.await()
             // Web sent the previous draft and started another before Android's save arrived.
             api.drafts[path] = JsonObject(plainDraftDocument("From Web") + ("sync" to newer))
             val newerList = ChatDraftOrder.current()
-            api.beforeDraftRead = {
-                refreshing.complete(Unit)
-                check(releaseRead.await(15, TimeUnit.SECONDS))
-            }
+            api.beforeDraftRead = { refreshing.hold() }
             if (delivery == Delivery.Pending) holdSend(model)
             else {
                 api.rejectSend = delivery != Delivery.Accepted
                 model.send(target)
                 model.uiState.first { it.entry(target).receipt != null && target.key !in it.busy }
             }
-            releaseSave.countDown()
+            saving.release()
             refreshing.await()
             if (delivery == Delivery.RetryDuringRefresh) retry()
             val flags = model.uiState.value.listDraftFlags()
@@ -1211,17 +1156,15 @@ internal class ComposerDraftSaveDuringSendTest : ComposerJournalTestFixture() {
     fun lateSaveAfterRejectedSendDoesNotUploadTheAutomaticClear() = check { f ->
         val saved = syncSnapshot(7)
         f.api.drafts[path] = JsonObject(plainDraftDocument("") + ("sync" to syncSnapshot(4)))
-        val saving = CompletableDeferred<Unit>()
-        val releaseSave = CountDownLatch(1)
+        val saving = RequestBarrier(timeoutSeconds = 15)
         f.acceptSyncedDrafts(path) {
-            saving.complete(Unit)
-            check(releaseSave.await(15, TimeUnit.SECONDS))
+            saving.hold()
             saved
         }
         f.api.rejectSend = true
         val model = f.openSynced()
         model.edit(target, "Original")
-        releaseLatches(releaseSave) {
+        saving.run {
             saving.await()
             model.send(target)
             model.uiState.first {
@@ -1246,11 +1189,9 @@ internal class ComposerDraftSaveDuringSendTest : ComposerJournalTestFixture() {
         val initial = syncSnapshot(4)
         val saved = syncSnapshot(7)
         f.api.drafts[path] = JsonObject(plainDraftDocument("") + ("sync" to initial))
-        val saving = CompletableDeferred<Unit>()
-        val releaseSave = CountDownLatch(1)
+        val saving = RequestBarrier(timeoutSeconds = 15)
         f.acceptSyncedDrafts(path) {
-            saving.complete(Unit)
-            check(releaseSave.await(15, TimeUnit.SECONDS))
+            saving.hold()
             saved
         }
         f.api.rejectSend = true
@@ -1261,7 +1202,7 @@ internal class ComposerDraftSaveDuringSendTest : ComposerJournalTestFixture() {
         val artifact = ComposerMentionTarget.Artifact(CHAT_EVENT, "Plan")
         val mention = ComposerInlineMention(0, artifact.title.length, artifact)
         model.edit(project, ComposerInlineContent(artifact.title, listOf(mention)))
-        releaseLatches(releaseSave) {
+        saving.run {
             saving.await()
             model.send(project)
             model.edit(project, "Next")

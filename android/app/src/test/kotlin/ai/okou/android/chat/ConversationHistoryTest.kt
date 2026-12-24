@@ -40,12 +40,7 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.test.StandardTestDispatcher
-import kotlinx.coroutines.test.TestScope
-import kotlinx.coroutines.test.UnconfinedTestDispatcher
-import kotlinx.coroutines.test.advanceTimeBy
-import kotlinx.coroutines.test.runCurrent
-import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.*
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import okhttp3.mockwebserver.MockResponse
@@ -99,7 +94,6 @@ internal abstract class ConversationHistoryTestFixture : AppFilesFixture() {
 
     protected open class Service(
         var onThreadDetail: (suspend (String) -> ThreadDetail)? = null,
-        var onMarkRead: (suspend Service.(String, String?) -> ReadState)? = null,
         var onSuggestFollowup: (suspend (String, String) -> ConversationFollowup?)? = null,
     ) : TestChatService() {
         val requested = mutableListOf<HistoryCursor>()
@@ -135,8 +129,10 @@ internal abstract class ConversationHistoryTestFixture : AppFilesFixture() {
             return rowsRead(threadId, cursor)
         }
 
+        var onMarkRead: suspend () -> ReadState = { defaultMarkRead() }
+
         override suspend fun markRead(threadId: String, throughEventId: String?): ReadState =
-            onMarkRead?.invoke(this, threadId, throughEventId) ?: defaultMarkRead()
+            onMarkRead()
 
         fun defaultMarkRead(): ReadState {
             markCount++
@@ -908,8 +904,7 @@ internal class ConversationHistoryTest : ConversationHistoryTestFixture() {
         val tail = row(id = "tail-event", seq = 39)
         val staleAppend =
             newer.copy(rows = newer.rows + tail, cursor = HistoryCursor(tail.id, tail.seqId))
-        val staleWrite = lease.saveHistory(staleAppend, 300, append)
-        assertNull(staleWrite)
+        assertNull(lease.saveHistory(staleAppend, 300, append))
         val persisted = checkNotNull(lease.loadHistory(CHAT_PERSONAL))
         assertEquals(rebuilt.rows + tail, persisted.checkpoint.rows)
     }
@@ -1223,16 +1218,22 @@ internal class ConversationHistoryTest : ConversationHistoryTestFixture() {
 internal class ConversationHistoryReadStateTest : ConversationHistoryTestFixture() {
     private class Service(
         onThreadDetail: (suspend (String) -> ThreadDetail)? = null,
-        onMarkRead:
-            (suspend ConversationHistoryTestFixture.Service.(String, String?) -> ReadState)? =
-            null,
-    ) : ConversationHistoryTestFixture.Service(onThreadDetail, onMarkRead) {
+    ) : ConversationHistoryTestFixture.Service(onThreadDetail) {
         init {
             rowsRead = singlePageRowsRead {
                 testHistoryEvent(thread = it, type = "run.completed")
             }
         }
     }
+
+    private fun readService(beforeReply: suspend Service.() -> Unit) =
+        Service().apply {
+            onMarkRead = {
+                markCount++
+                beforeReply()
+                ReadState(CHAT_DATE)
+            }
+        }
 
     private val completedRunRow
         get() = row(id = "completed-event", seq = 38, type = "run.completed", payload = "null")
@@ -1476,7 +1477,7 @@ internal class ConversationHistoryReadStateTest : ConversationHistoryTestFixture
         val service =
             Service().apply {
                 onThreadDetail = { ThreadDetail(serverReadAt) }
-                onMarkRead = { _, _ ->
+                onMarkRead = {
                     serverReadAt = CHAT_DATE
                     defaultMarkRead()
                 }
@@ -1511,16 +1512,11 @@ internal class ConversationHistoryReadStateTest : ConversationHistoryTestFixture
     fun aNewlyDisplayedCheckpointIsMarkedAfterAnOlderReadRequestCompletes() = runTest {
         val firstReadGate = SuspendGate()
         val firstConfirmed = CompletableDeferred<Unit>()
-        val service =
-            Service().apply {
-                onMarkRead = { _, _ ->
-                    markCount++
-                    if (markCount == 1) {
-                        firstReadGate.hold()
-                    }
-                    ReadState(CHAT_DATE)
-                }
+        val service = readService {
+            if (markCount == 1) {
+                firstReadGate.hold()
             }
+        }
         withHistoryModel(
             service,
             onRead = { firstConfirmed.complete(Unit) },
@@ -1549,7 +1545,7 @@ internal class ConversationHistoryReadStateTest : ConversationHistoryTestFixture
         val explicitWrite = CompletableDeferred<Unit>()
         val service =
             Service().apply {
-                onMarkRead = { _, _ ->
+                onMarkRead = {
                     requestGate.hold()
                     defaultMarkRead()
                 }
@@ -1589,15 +1585,10 @@ internal class ConversationHistoryReadStateTest : ConversationHistoryTestFixture
     @Test
     fun staleReceiptsAndUncertainWritesWaitForNewConfirmation() = runTest {
         var failRead = true
-        val service =
-            Service().apply {
-                onMarkRead = { _, _ ->
-                    markCount++
-                    if (failRead) throw httpError(503)
-                    marked.complete(Unit)
-                    ReadState(CHAT_DATE)
-                }
-            }
+        val service = readService {
+            if (failRead) throw httpError(503)
+            marked.complete(Unit)
+        }
         val failures = mutableListOf<Exception>()
         withHistoryModel(service, onFailure = { failures += it }) { model, _ ->
             val visit = model.openReadyVisit()
@@ -1628,15 +1619,11 @@ internal class ConversationHistoryReadStateTest : ConversationHistoryTestFixture
     fun automaticReadRetriesSafeConnectionFailuresButYieldsToANewerExplicitWrite() = runTest {
         val explicit = CompletableDeferred<Unit>()
         var preceding: Job? = null
-        val service =
-            Service().apply {
-                onMarkRead = { _, _ ->
-                    markCount++
-                    throw ApiFailure.Network(
-                        ConnectException("Read acknowledgement did not connect"),
-                    )
-                }
-            }
+        val service = readService {
+            throw ApiFailure.Network(
+                ConnectException("Read acknowledgement did not connect"),
+            )
+        }
         withReadSession(service, { preceding }, explicit) { visit, expected ->
             runStep { visit.confirmDisplayed(expected) }
             assertEquals(1, service.markCount)
@@ -1676,18 +1663,13 @@ internal class ConversationHistoryReadStateTest : ConversationHistoryTestFixture
         val firstGate = SuspendGate()
         val nextGate = SuspendGate()
         var publications = 0
-        val service =
-            Service().apply {
-                onMarkRead = { _, _ ->
-                    markCount++
-                    if (markCount == 1) {
-                        firstGate.hold()
-                    } else {
-                        nextGate.hold()
-                    }
-                    ReadState(CHAT_DATE)
-                }
+        val service = readService {
+            if (markCount == 1) {
+                firstGate.hold()
+            } else {
+                nextGate.hold()
             }
+        }
         withHistoryModel(
             service,
             onRead = { publications++ },

@@ -10,12 +10,12 @@ import ai.okou.android.R
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.assertDisplayed
 import ai.okou.android.assertMissing
-import ai.okou.android.chat.ChatArtifactActions
 import ai.okou.android.chat.ChatAttachmentFilePreview
 import ai.okou.android.chat.ChatAttachmentReference
 import ai.okou.android.chat.ConversationCodeSource
 import ai.okou.android.chat.ConversationInlineImage
 import ai.okou.android.chat.FullCodePage
+import ai.okou.android.chat.testArtifactActions
 import ai.okou.android.core.markdown.R as MarkdownR
 import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
@@ -425,7 +425,7 @@ internal class PreviewDesignAlignmentTest : ActivityFileFixture() {
             try {
                 val images =
                     InlineArtifactImages(api.service.artifacts, scope) { ArtifactProblem.Temporary }
-                val actions = ChatArtifactActions({ _, _ -> }, null, {}, images, CHAT_PERSONAL)
+                val actions = testArtifactActions(images = images, threadId = CHAT_PERSONAL)
                 setInteractiveContent {
                     Box(Modifier.width(140.dp)) {
                         ConversationInlineImage(
@@ -705,8 +705,7 @@ internal class PreviewDesignAlignmentTest : ActivityFileFixture() {
             showVisit("denied-img", "Denied photo", ArtifactKind.Image, imageUnavailable)
             assertMissing(desc(imageActions), text(viewSource))
             showVisit("denied-doc", "Denied doc", ArtifactKind.File, accessDenied)
-            desc(moreActions).assertDoesNotExist()
-            text(viewSource).assertDoesNotExist()
+            assertMissing(desc(moreActions), text(viewSource))
         }
     }
 

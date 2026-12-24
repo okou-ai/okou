@@ -4,7 +4,7 @@ import ai.okou.android.ActivityComposeFixture
 import ai.okou.android.OkouTheme
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.auth.FeatureSwitchSnapshot
-import ai.okou.android.jsonResponse
+import ai.okou.android.enqueueJson
 import ai.okou.android.requireRequest
 import ai.okou.android.withMockApiTransport
 import androidx.compose.runtime.CompositionLocalProvider
@@ -71,7 +71,7 @@ internal class GmailAttachmentCardTest : ActivityComposeFixture() {
                 }
             }
             compose.waitForCardText("Read Gmail attachments?")
-            server.enqueue(jsonResponse("""{"kind":"ready"}"""))
+            server.enqueueJson("""{"kind":"ready"}""")
             compose.waitUntilAtLeastOneExists(hasText(approve) and isEnabled(), 5_000)
             val read = server.requireRequest()
             assertEquals("GET", read.method)

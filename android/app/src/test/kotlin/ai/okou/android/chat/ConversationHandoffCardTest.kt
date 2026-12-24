@@ -32,21 +32,8 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.test.ComposeUiTestConfig
-import androidx.compose.ui.test.assertCountEquals
-import androidx.compose.ui.test.assertHasNoClickAction
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsEnabled
-import androidx.compose.ui.test.assertIsFocused
-import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.hasClickAction
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.isEnabled
+import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.compose.ui.test.onAllNodesWithTag
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performFirstLinkClick
 import androidx.compose.ui.unit.height
 import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -316,7 +303,7 @@ internal class ConversationHandoffCardTest : ComposeRuleFixture {
             compose.waitForCardText("Link Wallet connected")
             text("Continue").assertIsEnabled()
             compose.runOnIdle {
-                history.value = historyWithInput(threadId, authorizationId, FollowupDelivery.Sent)
+                history.value = historyWithInput(threadId, authorizationId)
             }
             compose.waitForCardText("Follow-up sent")
             assertMissing("Continue")
@@ -643,7 +630,7 @@ internal class ConversationHandoffCardTest : ComposeRuleFixture {
             source = source,
             messageId = messageId,
             requireUrlTerminator = requireUrlTerminator,
-            links = ConversationLinkActions({ link, _ -> onOpenLink(link) }, null, {}),
+            links = testLinkActions { link, _ -> onOpenLink(link) },
             actionContext = ConversationActionContext(threadId),
         )
     }

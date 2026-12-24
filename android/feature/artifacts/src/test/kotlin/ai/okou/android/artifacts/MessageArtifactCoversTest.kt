@@ -1,6 +1,7 @@
 package ai.okou.android.artifacts
 
 import ai.okou.android.api.parseHttpsUrl
+import ai.okou.android.jsonResponse
 import android.graphics.Bitmap
 import android.graphics.Color
 import java.io.ByteArrayOutputStream
@@ -59,11 +60,11 @@ class MessageArtifactCoversTest {
             seen += path
             when (path) {
                 "/api/artifact-references/$refWithSize" ->
-                    artifactJsonResponse(
+                    jsonResponse(
                         """{"url":"$fileUrl","expiresAt":"2099-01-01T00:00:00.000Z","downloadUrl":"$fileUrl","downloadAllowed":true,"filename":"report.csv","contentType":"text/csv","sizeBytes":245760,"artifactId":"art-sized-1","target":{"kind":"file","id":"11111111-1111-4111-8111-111111111111"}}""",
                     )
                 "/api/artifact-references/$refLegacy" ->
-                    artifactJsonResponse(
+                    jsonResponse(
                         """{"url":"$fileUrl","expiresAt":"2099-01-01T00:00:00.000Z","downloadUrl":"$fileUrl","downloadAllowed":true,"filename":"legacy.csv","contentType":"text/csv","artifactId":"art-legacy-1","target":{"kind":"file","id":"22222222-2222-4222-8222-222222222222"}}""",
                     )
                 else -> null
@@ -118,11 +119,11 @@ class MessageArtifactCoversTest {
         api.commandResponse = { req ->
             when (req.requestUrl?.encodedPath) {
                 "/api/artifact-references/$slideRef" ->
-                    artifactJsonResponse(
+                    jsonResponse(
                         """{"url":"$slideFileUrl","expiresAt":"2099-01-01T00:00:00.000Z","downloadUrl":"$slideFileUrl","downloadAllowed":true,"filename":"deck.pptx","contentType":"application/vnd.openxmlformats-officedocument.presentationml.presentation","sizeBytes":1048576,"previewImageUrl":"$slideCoverUrl","target":{"kind":"file","id":"33333333-3333-4333-8333-333333333333"}}""",
                     )
                 "/api/artifact-references/$docRef" ->
-                    artifactJsonResponse(
+                    jsonResponse(
                         """{"url":"$docFileUrl","expiresAt":"2099-01-01T00:00:00.000Z","downloadUrl":"$docFileUrl","downloadAllowed":true,"filename":"spec.pdf","contentType":"application/pdf","sizeBytes":524288,"previewImageUrl":"$docCoverUrl","target":{"kind":"file","id":"44444444-4444-4444-8444-444444444444"}}""",
                     )
                 "/covers/slide.png" -> pngResponse(slideBytes)

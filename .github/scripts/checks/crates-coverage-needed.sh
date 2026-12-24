@@ -20,13 +20,6 @@ git -C "$repo_root" diff --no-renames --name-only -z "$base" HEAD -- > "$changed
 coverage_needed=false
 while IFS= read -r -d '' path; do
   case "$path" in
-    # These exact tests validate deployment workflows and run independently
-    # in Security's workflow-script shards. No directory-wide test exemption:
-    # unknown or newly shared scripts must still require coverage.
-    .github/scripts/tests/staging-workflow-test.sh | \
-    .github/scripts/tests/web-api-env-action-test.sh)
-      continue
-      ;;
     # Rust tests read these Turbo-owned corpora directly. The firewall base
     # URL corpus also exercises runner-provider's catalog cache.
     turbo/packages/pi-agent-runtime/src/test/fixtures/*.json | \
@@ -36,16 +29,15 @@ while IFS= read -r -d '' path; do
     turbo/packages/connectors/src/__tests__/firewall-base-url-validation-contract.json | \
     turbo/packages/connectors/src/__tests__/public-destination-policy-contract.json | \
     crates/* | rust-toolchain | rust-toolchain.toml | .cargo/* | \
-    docker/toolchain/* | scripts/crate-changed.sh | \
-    .github/workflows/crates.yml | .github/workflows/runner-image.yml | \
-    .github/workflows/runner-image-architecture.yml | \
-    .github/actions/setup-aws-cli/* | .github/actions/setup-r2-sccache/* | \
-    .github/actions/setup-ssh-tunnel/* | .github/actions/provision/* | \
-    .github/actions/report-memory-peak/* | .github/scripts/* | ansible/*)
+    docker/toolchain/* | scripts/crate-changed.sh)
       coverage_needed=true
       break
       ;;
   esac
 done < "$changed_files"
+
+if [[ "$coverage_needed" != "true" ]]; then
+  coverage_needed=$("$repo_root/.github/scripts/runner/runner-image-context.sh" ci-changed crates "$base")
+fi
 
 printf '%s\n' "$coverage_needed"

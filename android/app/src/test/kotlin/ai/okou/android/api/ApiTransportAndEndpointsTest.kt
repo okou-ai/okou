@@ -10,6 +10,7 @@ import ai.okou.android.chat.HistoryCursor
 import ai.okou.android.chat.HistoryEvent
 import ai.okou.android.chat.readHistoryNdjson
 import ai.okou.android.chat.toHistoryBatch
+import ai.okou.android.enqueueBody
 import ai.okou.android.historyEventWire
 import ai.okou.android.requireRequest
 import ai.okou.android.testImageContext
@@ -47,7 +48,7 @@ class ApiTransportAndEndpointsTest {
         MockWebServer().use { server ->
             server.start()
             for (jwt in listOf("first-jwt", "renewed-jwt")) {
-                server.enqueue(MockResponse().setBody("""{"token":"$jwt"}"""))
+                server.enqueueBody("""{"token":"$jwt"}""")
             }
             server.apiClient(token = "workspace-token").use { api ->
                 assertEquals("first-jwt", api.realtimeToken())
@@ -67,7 +68,7 @@ class ApiTransportAndEndpointsTest {
     fun emptyRealtimeTokenResponseIsRejectedAsIncompatible() = runTest {
         MockWebServer().use { server ->
             server.start()
-            server.enqueue(MockResponse().setBody("""{"token":""}"""))
+            server.enqueueBody("""{"token":""}""")
             server.apiClient(token = "workspace-token").use { api ->
                 expectFailure<ApiFailure.IncompatibleResponse> { api.realtimeToken() }
             }
@@ -149,7 +150,7 @@ class ApiTransportAndEndpointsTest {
     @Test
     fun closeShutsDownTheDispatcherBeforeIdleTlsEvictionCompletes() {
         FixtureHttpsServer().use { fixture ->
-            fixture.server.enqueue(MockResponse().setBody("ok"))
+            fixture.server.enqueueBody("ok")
             fixture.server.start()
             val executor = Executors.newSingleThreadExecutor()
             val client = httpClient().dispatcher(okhttp3.Dispatcher(executor)).build()

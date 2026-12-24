@@ -7,20 +7,7 @@ import android.content.Intent
 import androidx.activity.ComponentDialog
 import androidx.browser.customtabs.CustomTabsIntent
 import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.test.SemanticsMatcher
-import androidx.compose.ui.test.SemanticsNodeInteraction
-import androidx.compose.ui.test.assertCountEquals
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsFocused
-import androidx.compose.ui.test.hasAnyAncestor
-import androidx.compose.ui.test.hasClickAction
-import androidx.compose.ui.test.hasContentDescription
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.isEnabled
-import androidx.compose.ui.test.isOff
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.dp
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -83,15 +70,13 @@ internal class ConversationRunDebugRootTest : MainActivityFixture() {
         seq: Long,
         text: String,
         run: String?,
-        id: String = eventId(seq.toInt()),
-    ) = promptEventWire(id, seq, text, run = run)
+    ) = promptEventWire(eventId(seq.toInt()), seq, text, run = run)
 
     private fun replyEvent(
         seq: Long,
         content: String,
         run: String?,
-        id: String = eventId(seq.toInt()),
-    ) = replyEventWire(id, seq, content, run = run)
+    ) = replyEventWire(eventId(seq.toInt()), seq, content, run = run)
 
     private fun terminalEvent(
         seq: Long,
@@ -274,8 +259,7 @@ internal class ConversationRunDebugRootTest : MainActivityFixture() {
         openDebugChat(hasText("Native history reply"))
         val more = node(moreButtonMatcher).assertIsDisplayed()
         // Selecting messages to share hides the reply action bar, the way to the run logs with it.
-        desc("Chat actions").performClick()
-        text("Share chat").performClick()
+        clickThrough(desc("Chat actions"), text("Share chat"))
         waitExists(hasText("Select all"))
         assertMissing(tag("conversation_reply_actions"), more)
         desc("Close").performClick()

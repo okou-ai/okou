@@ -32,6 +32,7 @@ import {
 } from "@okouai/db/schema/chat-event";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import { chatThreadDrafts } from "@okouai/db/schema/chat-thread-draft";
+import { projects } from "@okouai/db/schema/project";
 import {
   and,
   desc,
@@ -207,6 +208,14 @@ export function chatIndicators(
         lastTerminalAt: chatThreads.lastTerminalAt,
       })
       .from(chatThreads)
+      .leftJoin(
+        projects,
+        and(
+          eq(projects.id, chatThreads.projectId),
+          eq(projects.userId, chatThreads.userId),
+          eq(projects.orgId, chatThreads.orgId),
+        ),
+      )
       .where(
         and(
           visibleThreads,
@@ -216,6 +225,17 @@ export function chatIndicators(
           or(
             isNull(chatThreads.lastReadAt),
             gt(chatThreads.lastTerminalAt, chatThreads.lastReadAt),
+          ),
+          // Restoring a Project must not let pre-archive replies take unread slots.
+          or(
+            isNull(chatThreads.projectId),
+            and(
+              eq(projects.archived, false),
+              or(
+                isNull(projects.lastArchivedAt),
+                gt(chatThreads.lastTerminalAt, projects.lastArchivedAt),
+              ),
+            ),
           ),
           // Check all active runs, including those outside the active window.
           args.includeActiveUnread

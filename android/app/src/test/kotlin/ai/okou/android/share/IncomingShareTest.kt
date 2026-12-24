@@ -173,8 +173,7 @@ class IncomingShareTest {
                     arrayListOf(fileUri, ownPrefix, userPrefixedOwn, selfUidUri, external),
                 )
             }
-        val share = extractIncomingShare(app, intent)
-        assertEquals(listOf(external), share?.uris)
+        assertEquals(listOf(external), extractIncomingShare(app, intent)?.uris)
     }
 
     @Test

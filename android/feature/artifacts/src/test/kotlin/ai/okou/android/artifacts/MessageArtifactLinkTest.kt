@@ -3,10 +3,7 @@ package ai.okou.android.artifacts
 import ai.okou.android.api.parseHttpsUrl
 import ai.okou.android.chat.TrustedPlatformUrls
 import okhttp3.HttpUrl.Companion.toHttpUrl
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 
 class MessageArtifactLinkTest {
@@ -468,7 +465,6 @@ class MessageArtifactLinkTest {
             )
         val info = ArtifactInfo(item, sourceChatId = TEST_CHAT_PERSONAL, resource = resource)
 
-        // access.name takes priority over resource.name and item.title
         val withAccess =
             previewWithAccess(
                 id = id,
@@ -479,33 +475,20 @@ class MessageArtifactLinkTest {
                 fileId = "file-from-access",
                 info = info,
             )
-        assertEquals(
-            ArtifactQuoteMetadata("file-from-access", "access-name.md", id),
-            withAccess.resolveQuoteMetadata(),
+        fun check(preview: ArtifactPreviewState, fileId: String, name: String) =
+            assertEquals(ArtifactQuoteMetadata(fileId, name, id), preview.resolveQuoteMetadata())
+        check(withAccess, "file-from-access", "access-name.md")
+        check(
+            ArtifactPreviewState(id = id, item = item, info = info),
+            "file-from-resource",
+            "resource-name.md",
         )
-
-        // Falls back to resource.name when access is absent or has blank name
-        val withoutAccess = ArtifactPreviewState(id = id, item = item, info = info)
-        assertEquals(
-            ArtifactQuoteMetadata("file-from-resource", "resource-name.md", id),
-            withoutAccess.resolveQuoteMetadata(),
-        )
-
-        // Falls back to item.title when both access.name and resource.name are blank
         val blankNames =
-            previewWithAccess(
-                id = id,
-                title = item.title,
-                url = resource.url,
-                type = "text/markdown",
-                accessName = "",
-                fileId = "file-from-access",
+            withAccess.copy(
+                access = checkNotNull(withAccess.access).copy(name = ""),
                 info = info.copy(resource = resource.copy(name = "   ")),
             )
-        assertEquals(
-            ArtifactQuoteMetadata("file-from-access", "Item Title.md", id),
-            blankNames.resolveQuoteMetadata(),
-        )
+        check(blankNames, "file-from-access", "Item Title.md")
     }
 
     @Test
@@ -535,44 +518,31 @@ class MessageArtifactLinkTest {
 
     @Test
     fun resolveQuoteMetadataReturnsNullForPublishedExternalUnavailableOrIncompleteStates() {
-        val nullPreview: ArtifactPreviewState? = null
-        assertNull(nullPreview.resolveQuoteMetadata())
-
+        fun checkAbsent(preview: ArtifactPreviewState?) = assertNull(preview.resolveQuoteMetadata())
+        checkAbsent(null)
         val publishedLink = "https://a.okou.io/abc1234567.md"
-        assertNull(
+        checkAbsent(
             previewWithAccess(
-                    id = publishedLink,
-                    title = "public.md",
-                    url = publishedLink,
-                    type = "text/markdown",
-                    fileId = null,
-                )
-                .resolveQuoteMetadata(),
+                publishedLink,
+                "public.md",
+                url = publishedLink,
+                type = "text/markdown",
+                fileId = null,
+            ),
         )
-
         val externalId = externalMediaPreviewId("https://cdn.example.com/photo.png")
-        assertNull(
+        checkAbsent(
             ArtifactPreviewState(
-                    id = externalId,
-                    item = ArtifactItem(externalId, "photo.png", ArtifactKind.Image, null),
-                )
-                .resolveQuoteMetadata(),
+                id = externalId,
+                item = ArtifactItem(externalId, "photo.png", ArtifactKind.Image, null),
+            ),
         )
-
-        assertNull(previewWithAccess(id = "art-1", fileId = "  ").resolveQuoteMetadata())
-        assertNull(
-            previewWithAccess(id = "art-2", title = " ", fileId = "file-2").resolveQuoteMetadata(),
-        )
-
+        checkAbsent(previewWithAccess("art-1", fileId = "  "))
+        checkAbsent(previewWithAccess("art-2", title = " ", fileId = "file-2"))
         for (problem in
             listOf(ArtifactProblem.Denied, ArtifactProblem.Missing, ArtifactProblem.Unavailable)) {
-            assertNull(
-                previewWithAccess(
-                        id = "art-unavail",
-                        fileId = "file-unavail",
-                        problem = problem,
-                    )
-                    .resolveQuoteMetadata(),
+            checkAbsent(
+                previewWithAccess("art-unavail", fileId = "file-unavail", problem = problem),
             )
         }
     }

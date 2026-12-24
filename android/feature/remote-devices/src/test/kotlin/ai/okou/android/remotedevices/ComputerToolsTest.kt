@@ -2,10 +2,7 @@ package ai.okou.android.remotedevices
 
 import java.nio.ByteBuffer
 import kotlinx.coroutines.test.runTest
-import org.junit.Assert.assertArrayEquals
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 
 internal class ComputerToolsTest {

@@ -22,14 +22,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.test.SemanticsNodeInteraction
-import androidx.compose.ui.test.assertCountEquals
-import androidx.compose.ui.test.assertHasNoClickAction
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.hasContentDescription
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.performFirstLinkClick
+import androidx.compose.ui.test.*
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.font.FontStyle
@@ -428,11 +421,9 @@ internal class ConversationMarkdownSyntaxTest : ContentComposeFixture() {
     }
 
     private fun recordingLinks(opened: MutableList<ConversationLink> = mutableListOf()) =
-        ConversationLinkActions(
-            open = { link, _ -> opened += link },
-            restoreKey = null,
-            restored = {},
-        )
+        testLinkActions { link, _ ->
+            opened += link
+        }
 
     private fun dummyCodeBody(id: String) =
         ConversationCodeBody(
