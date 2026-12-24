@@ -5238,6 +5238,7 @@
     "agentsUnsupported": "로컬 에이전트를 보려면 Okou Node를 업데이트하세요",
     "agentsWaiting": "{{n}}개 승인 대기",
     "allow": "허용",
+    "approvalActionFailed": "승인 결과를 전송하지 못했습니다. 다시 시도하거나 터미널에서 응답하세요.",
     "cancel": "취소",
     "clean": "변경 없음",
     "cleanHint": "이 폴더의 변경 사항이 여기에 표시됩니다.",

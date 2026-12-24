@@ -1,31 +1,26 @@
 import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
-import { Button, cn, Input, Skeleton } from "@okouai/ui";
+import {
+  Badge,
+  Button,
+  cn,
+  CopyButton,
+  ElapsedTime,
+  Input,
+  Skeleton,
+} from "@okouai/ui";
 import { useGet, useSet } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
-import {
-  Bot,
-  Copy,
-  MonitorOff,
-  RefreshCw,
-  Terminal,
-  Wrench,
-} from "lucide-react";
+import { Bot, MonitorOff, RefreshCw, Terminal, Wrench } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import { detach, Reason } from "../../signals/utils.ts";
 import {
+  folderAgentBadgeKey,
   hasAnyReadyHook,
-  localAgentCountdownNow$,
-  localAgentPanelState$,
   localAgentSummaries$,
-  localApprovalDenyDraft$,
-  localApprovalExpandedId$,
   matchFolderAgentSummary,
-  resolveLocalApproval$,
-  setDenyReasonText$,
-  toggleApprovalExpanded$,
-  toggleDenyReason$,
   type Harness,
+  type LocalAgentPanel,
   type LocalAgentSession,
   type PendingApproval,
   type SessionStatus,
@@ -79,8 +74,8 @@ function formatCountdown(remainingMs: number): string {
   return `${minutes}:${String(seconds).padStart(2, "0")}`;
 }
 
-function formatElapsed(sinceMs: number, currentMs: number): string {
-  const diffSec = Math.max(0, Math.floor((currentMs - sinceMs) / 1000));
+function formatElapsed(elapsedMs: number): string {
+  const diffSec = Math.max(0, Math.floor(elapsedMs / 1000));
   if (diffSec < 60) {
     return `${diffSec}s`;
   }
@@ -100,7 +95,14 @@ export function LocalAgentSidebarBadge({
   readonly path: string | null | undefined;
 }) {
   const { t } = useTranslation();
-  const summaries = useGet(localAgentSummaries$);
+  const summaries = useGet(localAgentSummaries$, {
+    equalityFn: (previous, next) => {
+      return (
+        folderAgentBadgeKey(previous, connectionId, path) ===
+        folderAgentBadgeKey(next, connectionId, path)
+      );
+    },
+  });
   if (!connectionId || !path) {
     return null;
   }
@@ -116,14 +118,13 @@ export function LocalAgentSidebarBadge({
       { n: counts.waiting },
     );
     return (
-      <span
+      <Badge
         aria-label={label}
-        title={label}
-        className="flex shrink-0 items-center gap-1 rounded-full bg-amber-500/12 px-1.5 py-0.5 font-mono text-[11px] font-medium tabular-nums text-amber-700 dark:text-amber-300"
+        className="shrink-0 rounded-full border-transparent bg-amber-500/12 px-1.5 font-mono text-[11px] font-medium tabular-nums text-amber-700 dark:text-amber-300"
       >
         <span aria-hidden className="size-1.5 rounded-full bg-amber-500" />
         {counts.waiting}
-      </span>
+      </Badge>
     );
   }
   if (counts.running > 0) {
@@ -134,62 +135,94 @@ export function LocalAgentSidebarBadge({
       { n: counts.running },
     );
     return (
-      <span
+      <Badge
         aria-label={label}
-        title={label}
-        className="flex shrink-0 items-center gap-1 rounded-full bg-emerald-500/12 px-1.5 py-0.5 font-mono text-[11px] font-medium tabular-nums text-emerald-700 dark:text-emerald-300"
+        className="shrink-0 rounded-full border-transparent bg-emerald-500/12 px-1.5 font-mono text-[11px] font-medium tabular-nums text-emerald-700 dark:text-emerald-300"
       >
         <span
           aria-hidden
           className="size-1.5 rounded-full bg-emerald-500 motion-safe:animate-pulse"
         />
         {counts.running}
-      </span>
+      </Badge>
     );
   }
   return null;
 }
 
-function ApprovalCountdown({ expiresAtMs }: { readonly expiresAtMs: number }) {
-  const currentMs = useGet(localAgentCountdownNow$);
-  const remainingMs = Math.max(0, expiresAtMs - currentMs);
-  const urgent = remainingMs <= 20_000;
+function ApprovalCountdown({
+  createdAtMs,
+  expiresAtMs,
+}: {
+  readonly createdAtMs: number;
+  readonly expiresAtMs: number;
+}) {
+  const budgetMs = Math.max(0, expiresAtMs - createdAtMs);
   return (
-    <span
-      className={cn(
-        "ml-auto shrink-0 font-mono text-xs tabular-nums",
-        urgent ? "text-amber-700 dark:text-amber-300" : "text-muted-foreground",
-      )}
+    <ElapsedTime
+      startTime={createdAtMs}
+      className="ml-auto shrink-0 font-mono text-xs tabular-nums"
     >
-      {formatCountdown(remainingMs)}
-    </span>
+      {(elapsedMs) => {
+        const remainingMs = Math.max(0, budgetMs - elapsedMs);
+        const urgent = remainingMs <= 20_000;
+        return (
+          <span
+            className={
+              urgent
+                ? "text-amber-700 dark:text-amber-300"
+                : "text-muted-foreground"
+            }
+          >
+            {formatCountdown(remainingMs)}
+          </span>
+        );
+      }}
+    </ElapsedTime>
   );
 }
 
 function ApprovalActions({
+  localAgent,
   approval,
   reasonOpen,
   reasonText,
 }: {
+  readonly localAgent: LocalAgentPanel;
   readonly approval: PendingApproval;
   readonly reasonOpen: boolean;
   readonly reasonText: string;
 }) {
   const { t } = useTranslation();
   const signal = useViewSignal();
-  const toggleDenyReason = useSet(toggleDenyReason$);
-  const setDenyReasonText = useSet(setDenyReasonText$);
-  const [actionLoadable, resolveApproval] = useLoadableSet(
-    resolveLocalApproval$,
+  const toggleDenyReason = useSet(localAgent.toggleDenyReason$);
+  const setDenyReasonText = useSet(localAgent.setDenyReasonText$);
+  const [allowLoadable, allowApproval] = useLoadableSet(
+    localAgent.allowApproval$,
   );
-  const submitting = actionLoadable.state === "loading";
+  const [denyLoadable, denyApproval] = useLoadableSet(localAgent.denyApproval$);
+  const allowPending = allowLoadable.state === "loading";
+  const denyPending = denyLoadable.state === "loading";
+  const submitting = allowPending || denyPending;
+  const failed =
+    allowLoadable.state === "hasError" || denyLoadable.state === "hasError";
 
   return (
     <>
       {reasonOpen && (
-        <div className="mt-2">
+        <form
+          className="mt-2"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (!submitting) {
+              detach(
+                denyApproval(approval.id, reasonText, signal),
+                Reason.DomCallback,
+              );
+            }
+          }}
+        >
           <Input
-            className="h-8 text-xs"
             value={reasonText}
             disabled={submitting}
             placeholder={t(($) => {
@@ -201,24 +234,8 @@ function ApprovalActions({
             onChange={(event) => {
               setDenyReasonText(approval.id, event.currentTarget.value);
             }}
-            onKeyDown={(event) => {
-              if (event.key === "Enter" && !submitting) {
-                event.preventDefault();
-                detach(
-                  resolveApproval(
-                    {
-                      approvalId: approval.id,
-                      decision: "deny",
-                      reason: reasonText,
-                    },
-                    signal,
-                  ),
-                  Reason.DomCallback,
-                );
-              }
-            }}
           />
-        </div>
+        </form>
       )}
 
       <div className="mt-2.5 flex items-center gap-1.5">
@@ -226,19 +243,10 @@ function ApprovalActions({
           type="button"
           variant="default"
           size="xs"
-          pending={submitting}
+          pending={allowPending}
           disabled={submitting}
           onClick={() => {
-            detach(
-              resolveApproval(
-                {
-                  approvalId: approval.id,
-                  decision: "allow",
-                },
-                signal,
-              ),
-              Reason.DomCallback,
-            );
+            detach(allowApproval(approval.id, signal), Reason.DomCallback);
           }}
         >
           {t(($) => {
@@ -249,15 +257,13 @@ function ApprovalActions({
           type="button"
           variant="neutral"
           size="xs"
+          pending={denyPending}
           disabled={submitting}
           onClick={() => {
             detach(
-              resolveApproval(
-                {
-                  approvalId: approval.id,
-                  decision: "deny",
-                  reason: reasonOpen ? reasonText : undefined,
-                },
+              denyApproval(
+                approval.id,
+                reasonOpen ? reasonText : undefined,
                 signal,
               ),
               Reason.DomCallback,
@@ -287,22 +293,32 @@ function ApprovalActions({
               })}
         </Button>
       </div>
+
+      {failed && (
+        <p role="alert" className="mt-2 text-xs text-destructive">
+          {t(($) => {
+            return $.projectGit.approvalActionFailed;
+          })}
+        </p>
+      )}
     </>
   );
 }
 
 function ApprovalCard({
+  localAgent,
   approval,
   extraCount,
 }: {
+  readonly localAgent: LocalAgentPanel;
   readonly approval: PendingApproval;
   readonly extraCount: number;
 }) {
   const { t } = useTranslation();
   const harnessName = useHarnessLabel(approval.harness);
-  const expandedId = useGet(localApprovalExpandedId$);
-  const denyDraft = useGet(localApprovalDenyDraft$);
-  const toggleExpanded = useSet(toggleApprovalExpanded$);
+  const expandedId = useGet(localAgent.expandedApprovalId$);
+  const denyDraft = useGet(localAgent.denyDraft$);
+  const toggleExpanded = useSet(localAgent.toggleApprovalExpanded$);
   const expanded = expandedId === approval.id;
   const reasonOpen =
     denyDraft?.approvalId === approval.id && denyDraft.open === true;
@@ -313,7 +329,7 @@ function ApprovalCard({
     <section
       aria-label={`${harnessName} ${approval.toolName}`}
       data-testid="local-agent-approval-slot"
-      className="mx-3 mb-2 shrink-0 rounded-2xl border border-amber-500/30 bg-gray-50 p-3 dark:bg-muted/40"
+      className="mx-3 mb-2 shrink-0 rounded-2xl border border-amber-500/30 bg-card p-3"
     >
       <div className="flex items-center gap-1.5 text-xs">
         <span
@@ -323,20 +339,23 @@ function ApprovalCard({
         <span className="truncate font-medium text-foreground">
           {harnessName}
         </span>
-        <span className="shrink-0 rounded-md bg-background px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground">
+        <Badge className="shrink-0 font-mono text-[11px] text-muted-foreground">
           {approval.toolName}
-        </span>
+        </Badge>
         {extraCount > 0 && (
-          <span className="shrink-0 rounded-full bg-amber-500/15 px-1.5 py-0.5 font-mono text-[11px] font-medium tabular-nums text-amber-800 dark:text-amber-300">
+          <Badge className="shrink-0 rounded-full border-transparent bg-amber-500/15 px-1.5 font-mono text-[11px] font-medium tabular-nums text-amber-800 dark:text-amber-300">
             {t(
               ($) => {
                 return $.projectGit.queueMore;
               },
               { n: extraCount },
             )}
-          </span>
+          </Badge>
         )}
-        <ApprovalCountdown expiresAtMs={approval.expiresAtMs} />
+        <ApprovalCountdown
+          createdAtMs={approval.createdAtMs}
+          expiresAtMs={approval.expiresAtMs}
+        />
       </div>
 
       {approval.command && (
@@ -370,6 +389,7 @@ function ApprovalCard({
       )}
 
       <ApprovalActions
+        localAgent={localAgent}
         approval={approval}
         reasonOpen={reasonOpen}
         reasonText={reasonText}
@@ -378,30 +398,32 @@ function ApprovalCard({
   );
 }
 
-export function LocalAgentApprovalSlot() {
-  const panelState = useGet(localAgentPanelState$);
-  if (panelState.kind !== "ready") {
-    return null;
-  }
-  const [head, ...rest] = panelState.snapshot.approvals;
+export function LocalAgentApprovalSlot({
+  localAgent,
+}: {
+  readonly localAgent: LocalAgentPanel;
+}) {
+  const head = useGet(localAgent.headApproval$);
+  const extraCount = useGet(localAgent.extraApprovalCount$);
   if (!head) {
     return null;
   }
-  return <ApprovalCard approval={head} extraCount={rest.length} />;
+  return (
+    <ApprovalCard
+      key={head.id}
+      localAgent={localAgent}
+      approval={head}
+      extraCount={extraCount}
+    />
+  );
 }
 
-function SessionCard({
-  session,
-  currentMs,
-}: {
-  readonly session: LocalAgentSession;
-  readonly currentMs: number;
-}) {
+function SessionCard({ session }: { readonly session: LocalAgentSession }) {
   const harnessName = useHarnessLabel(session.harness);
   return (
     <article
       data-agent-session={session.key}
-      className="rounded-2xl border border-border bg-gray-50 px-3 py-2.5 dark:bg-muted/30"
+      className="rounded-2xl border border-border bg-card px-3 py-2.5"
     >
       <div className="flex items-center gap-2 text-xs">
         <span
@@ -414,14 +436,18 @@ function SessionCard({
         <span className="truncate font-medium text-foreground">
           {harnessName}
         </span>
-        <span className="ml-auto shrink-0 font-mono text-[11px] tabular-nums text-muted-foreground">
-          {formatElapsed(session.updatedAtMs, currentMs)}
-        </span>
+        <ElapsedTime
+          startTime={session.updatedAtMs}
+          className="ml-auto shrink-0 font-mono text-[11px] tabular-nums text-muted-foreground"
+        >
+          {(elapsedMs) => {
+            return formatElapsed(elapsedMs);
+          }}
+        </ElapsedTime>
       </div>
 
       {session.activity && (
         <p
-          title={session.activity}
           className={cn(
             "mt-1.5 text-xs leading-relaxed text-muted-foreground",
             session.status === "running" ||
@@ -468,16 +494,21 @@ function LoadingAgents() {
   );
 }
 
-export function LocalAgentListView() {
+export function LocalAgentListView({
+  localAgent,
+}: {
+  readonly localAgent: LocalAgentPanel;
+}) {
   const { t } = useTranslation();
-  const panelState = useGet(localAgentPanelState$);
-  const currentMs = useGet(localAgentCountdownNow$);
+  const kind = useGet(localAgent.kind$);
+  const sessions = useGet(localAgent.sessions$);
+  const hooks = useGet(localAgent.hooks$);
 
-  if (panelState.kind === "connecting") {
+  if (kind === "connecting") {
     return <LoadingAgents />;
   }
 
-  if (panelState.kind === "offline") {
+  if (kind === "offline") {
     return (
       <div
         role="status"
@@ -493,7 +524,7 @@ export function LocalAgentListView() {
     );
   }
 
-  if (panelState.kind === "unsupported") {
+  if (kind === "unsupported") {
     return (
       <div
         role="status"
@@ -509,10 +540,8 @@ export function LocalAgentListView() {
     );
   }
 
-  const { sessions, hooks } = panelState.snapshot;
-
   if (sessions.length === 0) {
-    if (!hasAnyReadyHook(hooks)) {
+    if (hooks && !hasAnyReadyHook(hooks)) {
       return (
         <div
           role="status"
@@ -524,29 +553,19 @@ export function LocalAgentListView() {
               return $.projectGit.hooksMissing;
             })}
           </p>
-          <div className="flex items-center gap-1.5 rounded-xl border border-border bg-gray-50 py-1.5 pl-3 pr-1.5 font-mono text-xs text-foreground dark:bg-muted/40">
+          <div className="flex items-center gap-1.5 rounded-xl border border-border bg-card py-1.5 pl-3 pr-1.5 font-mono text-xs text-foreground">
             <Terminal
               aria-hidden
               className="size-3.5 shrink-0 text-muted-foreground"
             />
             <span>{HOOKS_FIX_COMMAND}</span>
-            <Button
-              type="button"
-              variant="quiet"
-              size="icon-2xs"
-              showTooltip
+            <CopyButton
+              text={HOOKS_FIX_COMMAND}
               aria-label={t(($) => {
                 return $.projectGit.copyCommand;
               })}
-              onClick={() => {
-                detach(
-                  navigator.clipboard.writeText(HOOKS_FIX_COMMAND),
-                  Reason.DomCallback,
-                );
-              }}
-            >
-              <Copy className="size-3.5" />
-            </Button>
+              className="size-6 p-1 [&>svg]:size-3.5"
+            />
           </div>
         </div>
       );
@@ -569,13 +588,7 @@ export function LocalAgentListView() {
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto px-3 pb-3">
       {sessions.map((session) => {
-        return (
-          <SessionCard
-            key={session.key}
-            session={session}
-            currentMs={currentMs}
-          />
-        );
+        return <SessionCard key={session.key} session={session} />;
       })}
     </div>
   );

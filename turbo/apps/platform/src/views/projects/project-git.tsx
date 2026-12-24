@@ -50,16 +50,13 @@ import {
   type GitSummary,
 } from "../../signals/projects/project-git.ts";
 import {
-  localAgentPanelState$,
-  type LocalAgentPanelState,
-} from "../../signals/projects/project-local-agent.ts";
-import {
   LocalAgentApprovalSlot,
   LocalAgentListView,
   LocalAgentSidebarBadge,
 } from "./project-local-agents.tsx";
 import {
   hasChange,
+  hasGitSelection$,
   gitSelection$,
   gitDetail$,
   selectGitFile$,
@@ -401,26 +398,6 @@ function CleanChanges() {
   );
 }
 
-function resolveEffectiveLocalTab(
-  explicit: LocalPanelTab | null,
-  status: GitStatus | GitStatusError | null,
-  agentState: LocalAgentPanelState,
-  hasFileSelection: boolean,
-): LocalPanelTab {
-  if (explicit) {
-    return explicit;
-  }
-  if (hasFileSelection) {
-    return "changes";
-  }
-  const gitCleanOrNotRepo =
-    status === "notRepository" ||
-    (typeof status === "object" && status !== null && status.count === 0);
-  const hasAgents =
-    agentState.kind === "ready" && agentState.snapshot.sessions.length > 0;
-  return gitCleanOrNotRepo && hasAgents ? "agents" : "changes";
-}
-
 function LocalPanelTabs({
   activeTab,
   changesCount,
@@ -495,9 +472,10 @@ function Review({ project, reader }: { project: Project; reader: Reader }) {
   const { t } = useTranslation();
   const result = useLastLoadable(reader.status$);
   const loading = useLoadableState(reader.status$) === "loading";
-  const agentState = useGet(localAgentPanelState$);
+  const agentCount = useGet(reader.localAgent.sessionCount$);
   const explicitTab = useGet(explicitLocalTab$);
-  const selection = useGet(gitSelection$);
+  const hasSelection = useGet(hasGitSelection$);
+  const initialTab = useGet(reader.initialTab$);
   const status =
     result.state === "hasData"
       ? result.data
@@ -505,14 +483,8 @@ function Review({ project, reader }: { project: Project; reader: Reader }) {
         ? "failed"
         : null;
   const ready = typeof status === "object" ? status : null;
-  const activeTab = resolveEffectiveLocalTab(
-    explicitTab,
-    status,
-    agentState,
-    selection !== null,
-  );
-  const agentCount =
-    agentState.kind === "ready" ? agentState.snapshot.sessions.length : 0;
+  const activeTab: LocalPanelTab | null =
+    explicitTab ?? (hasSelection ? "changes" : initialTab);
 
   return (
     <>
@@ -560,14 +532,18 @@ function Review({ project, reader }: { project: Project; reader: Reader }) {
           </span>
         )}
       </div>
-      <LocalAgentApprovalSlot />
-      <LocalPanelTabs
-        activeTab={activeTab}
-        changesCount={ready?.count ?? 0}
-        agentCount={agentCount}
-      />
-      {activeTab === "agents" ? (
-        <LocalAgentListView />
+      <LocalAgentApprovalSlot localAgent={reader.localAgent} />
+      {activeTab !== null && (
+        <LocalPanelTabs
+          activeTab={activeTab}
+          changesCount={ready?.count ?? 0}
+          agentCount={agentCount}
+        />
+      )}
+      {activeTab === null ? (
+        <LoadingChanges />
+      ) : activeTab === "agents" ? (
+        <LocalAgentListView localAgent={reader.localAgent} />
       ) : (
         <ReviewChangesBody status={status} ready={ready} />
       )}

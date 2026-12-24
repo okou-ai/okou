@@ -1512,7 +1512,9 @@ test("shows sidebar agent badges, pins approvals across tabs, and preserves sele
     "link",
     "Open local workspace for Website",
   );
-  await within(summary).findByLabelText("1 waiting for approval");
+  await expect(
+    within(summary).findByLabelText("1 waiting for approval"),
+  ).resolves.toBeInTheDocument();
 
   // Open Local Panel from chat header; defaults to Changes because files > 0.
   click(await findFastControl("button", "Website local"));
@@ -1612,7 +1614,7 @@ test("defaults to Agents tab when repository is clean and agents are active, or 
     "true",
   );
 
-  // When no agents are active and hooks are not installed, show the doctor --fix command.
+  // When agents clear mid-session, stay on Agents (no tab yank) and show the hooks setup command.
   sessionStream.push?.({
     revision: 2,
     path: local.path,
@@ -1620,7 +1622,193 @@ test("defaults to Agents tab when repository is clean and agents are active, or 
     approvals: [],
     sessions: [],
   });
-  click(await findFastControl("radio", /Agents/));
   await screen.findByText("Hooks not installed");
   expect(screen.getByText("okou-node doctor --fix")).toBeInTheDocument();
+  await expect(findFastControl("radio", /Agents/)).resolves.toHaveAttribute(
+    "aria-checked",
+    "true",
+  );
+});
+
+test("recovers local agent sidebar badge after an initial 409 HOST_OFFLINE response", async () => {
+  showProjectRows();
+  installDesktopDevice();
+  const local = {
+    ...project("Website"),
+    connectionId: CONNECTION_ID,
+    path: HOME + "/dev/site",
+  };
+  const thread = chatListThread(931, "Recover offline node", {
+    projectId: local.id,
+  });
+  mockChatLifecycle(context, { threadId: thread.id });
+
+  const firstOfflineAttempt = context.mocks.deferred<void>();
+  context.mocks.api(nodeTunnelContract.connectV3, ({ respond }) => {
+    firstOfflineAttempt.resolve();
+    return respond(409, {
+      error: { code: "HOST_OFFLINE", message: "The computer is offline" },
+    });
+  });
+
+  await projectEditor(context, [local], {
+    featureSwitches: { [FeatureSwitchKey.ProjectGitStatus]: true },
+    threads: [thread],
+    path: "/chats/" + thread.id,
+  });
+
+  await firstOfflineAttempt.promise;
+
+  // Bring the computer back online; 409 HOST_OFFLINE must not have blacklisted it.
+  mockTunnelNode(context, {
+    nodeId: CONNECTION_ID,
+    fs({ path }) {
+      if (path === "/v1/fs/git/summary") {
+        return {
+          status: 200,
+          body: { branch: "main", oid: "12345678", count: 0 },
+        };
+      }
+      return { status: 404, body: { error: { code: "not_found" } } };
+    },
+    localAgent: {
+      summary(send) {
+        send({
+          revision: 1,
+          hooks: { claude: "ready", codex: "missing", antigravity: "missing" },
+          byCwd: [{ cwd: local.path, waiting: 1, running: 0, total: 1 }],
+        });
+      },
+    },
+  });
+
+  // Hide and restore tab visibility so summary streams reconnect immediately without waiting 5s.
+  const hiddenSpy = vi.spyOn(document, "hidden", "get");
+  hiddenSpy.mockReturnValue(true);
+  document.dispatchEvent(new Event("visibilitychange"));
+  hiddenSpy.mockReturnValue(false);
+  document.dispatchEvent(new Event("visibilitychange"));
+  hiddenSpy.mockRestore();
+
+  const summary = await findFastControl(
+    "link",
+    "Open local workspace for Website",
+  );
+  await expect(
+    within(summary).findByLabelText("1 waiting for approval"),
+  ).resolves.toBeInTheDocument();
+});
+
+test("preserves deny reason draft and shows an error alert when an approval request fails", async () => {
+  showProjectRows();
+  installDesktopDevice();
+  const local = {
+    ...project("Website"),
+    connectionId: CONNECTION_ID,
+    path: HOME + "/dev/site",
+  };
+  const hooks = {
+    claude: "ready",
+    codex: "ready",
+    antigravity: "ready",
+  } as const;
+  const resolvedRequests: { id: string; body: unknown }[] = [];
+  let pushSessions: ((snapshot: unknown) => void) | null = null;
+  let attempts = 0;
+
+  mockTunnelNode(context, {
+    nodeId: CONNECTION_ID,
+    fs({ path }) {
+      if (path === "/v1/fs/git/status") {
+        return {
+          status: 200,
+          body: { branch: "main", oid: "12345678", files: [] },
+        };
+      }
+      return { status: 404, body: { error: { code: "not_found" } } };
+    },
+    localAgent: {
+      sessions(_path, send) {
+        pushSessions = send;
+        send({
+          revision: 1,
+          path: local.path,
+          hooks,
+          approvals: [
+            {
+              id: "apr-err-1",
+              harness: "claude",
+              sessionId: "sess-err-1",
+              toolName: "Bash",
+              command: "rm -rf dist",
+              createdAtMs: now() - 5000,
+              expiresAtMs: now() + 60_000,
+            },
+          ],
+          sessions: [
+            {
+              key: "claude:sess-err-1",
+              harness: "claude",
+              sessionId: "sess-err-1",
+              cwd: local.path,
+              status: "waiting_approval",
+              startedAtMs: now() - 5000,
+              updatedAtMs: now(),
+              activity: "rm -rf dist",
+              canApprove: true,
+              subagents: [],
+            },
+          ],
+        });
+      },
+      approve(approvalId, body) {
+        attempts += 1;
+        resolvedRequests.push({ id: approvalId, body });
+        if (attempts === 1) {
+          return { status: 500, body: { error: { code: "internal" } } };
+        }
+        pushSessions?.({
+          revision: 2,
+          path: local.path,
+          hooks,
+          approvals: [],
+          sessions: [],
+        });
+        return { status: 200, body: { ok: true } };
+      },
+    },
+  });
+
+  await projectEditor(context, [local], {
+    path: "/projects/" + local.id + "?pnl_type=local&pnl_projectId=" + local.id,
+  });
+
+  const approvalSlot = await screen.findByTestId("local-agent-approval-slot");
+  click(await findFastControl("button", "Reason", approvalSlot));
+  const reasonInput =
+    within(approvalSlot).getByPlaceholderText("Reason (optional)");
+  await userEvent.type(reasonInput, "Keep dist folder{Enter}");
+
+  await expect(
+    within(approvalSlot).findByRole("alert"),
+  ).resolves.toHaveTextContent(
+    "Could not send decision. Try again or respond in the terminal.",
+  );
+  expect(reasonInput).toHaveValue("Keep dist folder");
+
+  // Retrying via form submit succeeds and clears the approval slot.
+  await userEvent.type(reasonInput, "{Enter}");
+  await waitFor(() => {
+    expect(screen.queryByTestId("local-agent-approval-slot")).toBeNull();
+  });
+  expect(resolvedRequests).toStrictEqual([
+    {
+      id: "apr-err-1",
+      body: { decision: "deny", message: "Keep dist folder" },
+    },
+    {
+      id: "apr-err-1",
+      body: { decision: "deny", message: "Keep dist folder" },
+    },
+  ]);
 });

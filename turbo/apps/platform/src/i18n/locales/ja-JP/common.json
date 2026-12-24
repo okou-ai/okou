@@ -5238,6 +5238,7 @@
     "agentsUnsupported": "ローカルエージェントを表示するには Okou Node を更新してください",
     "agentsWaiting": "{{n}}件承認待ち",
     "allow": "許可",
+    "approvalActionFailed": "承認結果を送信できませんでした。再試行するかターミナルで応答してください。",
     "cancel": "キャンセル",
     "clean": "変更なし",
     "cleanHint": "このフォルダ内の変更がここに表示されます。",

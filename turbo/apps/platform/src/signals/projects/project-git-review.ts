@@ -38,6 +38,10 @@ export const gitSelection$ = computed((get): FileChoice | null => {
   return { file, kind, raw: params.get("pnl_gitView") === "file" };
 });
 
+export const hasGitSelection$ = computed((get) => {
+  return get(gitSelection$) !== null;
+});
+
 // The command owns cancellation. Only a rendered detail reads the file.
 const resetFile$ = resetSignal();
 const openFileReader$ = createDemandReader(

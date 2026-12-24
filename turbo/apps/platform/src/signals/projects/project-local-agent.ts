@@ -3,7 +3,7 @@ import {
   NodeTunnelError,
   type NodeTunnelSession,
 } from "@okouai/core/node-tunnel/session";
-import { command, computed, state } from "ccstate";
+import { command, computed, state, type Command, type State } from "ccstate";
 import {
   array,
   boolean,
@@ -14,7 +14,6 @@ import {
   type infer as Infer,
 } from "zod";
 
-import { now } from "../../lib/time.ts";
 import {
   acquireControl$,
   ControlRefused,
@@ -22,10 +21,10 @@ import {
 } from "../node-tunnel-transport.ts";
 import { onDomEventFn, resetSignal, setLoop } from "../utils.ts";
 
-export const harnessSchema = zEnum(["claude", "codex", "antigravity"]);
+const harnessSchema = zEnum(["claude", "codex", "antigravity"]);
 export type Harness = Infer<typeof harnessSchema>;
 
-export const sessionStatusSchema = zEnum([
+const sessionStatusSchema = zEnum([
   "waiting_approval",
   "running",
   "done",
@@ -100,7 +99,7 @@ const summarySnapshotSchema = object({
   hooks: hooksHealthSchema,
   byCwd: array(cwdSummarySchema),
 });
-export type LocalAgentSummarySnapshot = Infer<typeof summarySnapshotSchema>;
+type LocalAgentSummarySnapshot = Infer<typeof summarySnapshotSchema>;
 
 const sessionsSnapshotSchema = object({
   revision: number().int().nonnegative(),
@@ -110,7 +109,7 @@ const sessionsSnapshotSchema = object({
   sessions: array(sessionSnapshotSchema),
   lastResolution: approvalResolutionSchema.optional(),
 });
-export type LocalAgentSessionsSnapshot = Infer<typeof sessionsSnapshotSchema>;
+type LocalAgentSessionsSnapshot = Infer<typeof sessionsSnapshotSchema>;
 
 export type LocalAgentPanelState =
   | { readonly kind: "connecting" }
@@ -118,16 +117,16 @@ export type LocalAgentPanelState =
   | { readonly kind: "unsupported" }
   | { readonly kind: "offline" };
 
-export type ApprovalActionOutcome =
-  | { readonly kind: "resolved" }
-  | { readonly kind: "already_resolved" }
-  | { readonly kind: "not_found" }
-  | { readonly kind: "offline" };
-
 export interface FolderAgentCounts {
   readonly waiting: number;
   readonly running: number;
   readonly total: number;
+}
+
+export interface DenyDraft {
+  readonly approvalId: string;
+  readonly open: boolean;
+  readonly text: string;
 }
 
 function normalizeDir(raw: string): string {
@@ -138,10 +137,7 @@ function normalizeDir(raw: string): string {
   return trimmed.replace(/\/+$/u, "");
 }
 
-export function pathMatchesFolder(
-  sessionCwd: string,
-  folderPath: string,
-): boolean {
+function pathMatchesFolder(sessionCwd: string, folderPath: string): boolean {
   const cwd = normalizeDir(sessionCwd);
   const target = normalizeDir(folderPath);
   if (!cwd || !target) {
@@ -176,6 +172,27 @@ export function matchFolderAgentSummary(
   return total > 0 ? { waiting, running, total } : null;
 }
 
+export function folderAgentBadgeKey(
+  summaries: ReadonlyMap<string, LocalAgentSummarySnapshot>,
+  connectionId: string | null | undefined,
+  folderPath: string | null | undefined,
+): string {
+  if (!connectionId || !folderPath) {
+    return "";
+  }
+  const counts = matchFolderAgentSummary(
+    summaries.get(connectionId),
+    folderPath,
+  );
+  if (!counts) {
+    return "";
+  }
+  if (counts.waiting > 0) {
+    return `w:${counts.waiting}`;
+  }
+  return counts.running > 0 ? `r:${counts.running}` : "";
+}
+
 export function hasAnyReadyHook(hooks: HooksHealth): boolean {
   return (
     hooks.claude === "ready" ||
@@ -184,12 +201,60 @@ export function hasAnyReadyHook(hooks: HooksHealth): boolean {
   );
 }
 
+function sameHooksHealth(a: HooksHealth, b: HooksHealth): boolean {
+  return (
+    a.claude === b.claude &&
+    a.codex === b.codex &&
+    a.antigravity === b.antigravity
+  );
+}
+
+function sameSummaryContent(
+  a: LocalAgentSummarySnapshot | undefined,
+  b: LocalAgentSummarySnapshot,
+): boolean {
+  if (!a || !sameHooksHealth(a.hooks, b.hooks)) {
+    return false;
+  }
+  if (a.byCwd.length !== b.byCwd.length) {
+    return false;
+  }
+  return a.byCwd.every((entry, index) => {
+    const next = b.byCwd[index];
+    return (
+      next !== undefined &&
+      entry.cwd === next.cwd &&
+      entry.waiting === next.waiting &&
+      entry.running === next.running &&
+      entry.total === next.total
+    );
+  });
+}
+
+function samePendingApproval(
+  a: PendingApproval | null,
+  b: PendingApproval | null,
+): boolean {
+  if (a === b) {
+    return true;
+  }
+  if (!a || !b) {
+    return false;
+  }
+  return (
+    a.id === b.id &&
+    a.harness === b.harness &&
+    a.toolName === b.toolName &&
+    a.command === b.command &&
+    a.expiresAtMs === b.expiresAtMs
+  );
+}
+
 const MAX_SSE_BUFFER_BYTES = 262_144;
 
-async function* parseSseEvents<T>(
+async function* readSseFrames(
   body: ReadableStream<Uint8Array>,
-  parse: (value: unknown) => T,
-): AsyncGenerator<T> {
+): AsyncGenerator<unknown> {
   const decoder = new TextDecoder();
   let pending = "";
   for await (const chunk of body) {
@@ -201,10 +266,17 @@ async function* parseSseEvents<T>(
     pending = events.pop() ?? "";
     for (const event of events) {
       if (event.startsWith("data: ")) {
-        yield parse(JSON.parse(event.slice(6)));
+        yield JSON.parse(event.slice(6));
       }
     }
   }
+}
+
+function isHostUnsupported(error: ControlRefused): boolean {
+  return (
+    error.response.status === 409 &&
+    error.response.body.error.code === "HOST_UNSUPPORTED"
+  );
 }
 
 // Rollout fallback (surface: new App -> older installed okou-node).
@@ -213,7 +285,7 @@ async function* parseSseEvents<T>(
 // node.local-agent.v1. Follow-up: agency-deployment-compatibility-cleanup.
 function isUnsupportedServiceError(error: unknown): boolean {
   if (error instanceof ControlRefused) {
-    return error.response.status === 409;
+    return isHostUnsupported(error);
   }
   if (error instanceof NodeTunnelError) {
     return (
@@ -225,13 +297,16 @@ function isUnsupportedServiceError(error: unknown): boolean {
   return false;
 }
 
-async function consumeLocalAgentSse<T>(
+type SseOpenOutcome =
+  | { readonly kind: "stream"; readonly body: ReadableStream<Uint8Array> }
+  | { readonly kind: "unsupported" }
+  | { readonly kind: "error" };
+
+async function openLocalAgentSse(
   session: NodeTunnelSession,
   path: string,
-  parse: (value: unknown) => T,
-  onSnapshot: (snapshot: T) => void,
   signal: AbortSignal,
-): Promise<"ended" | "unsupported" | "error"> {
+): Promise<SseOpenOutcome> {
   signal.throwIfAborted();
   const [fetched] = await Promise.allSettled([
     nodeTunnelFetch(session, "svc:local-agent", {
@@ -243,20 +318,18 @@ async function consumeLocalAgentSse<T>(
   ]);
   signal.throwIfAborted();
   if (fetched.status === "rejected") {
-    return isUnsupportedServiceError(fetched.reason) ? "unsupported" : "error";
+    return {
+      kind: isUnsupportedServiceError(fetched.reason) ? "unsupported" : "error",
+    };
   }
   const response = fetched.value;
   if (response.status === 404 || response.status === 405) {
-    return "unsupported";
+    return { kind: "unsupported" };
   }
   if (response.status !== 200) {
-    return "error";
+    return { kind: "error" };
   }
-  for await (const snapshot of parseSseEvents(response.body, parse)) {
-    signal.throwIfAborted();
-    onSnapshot(snapshot);
-  }
-  return "ended";
+  return { kind: "stream", body: response.body };
 }
 
 // ---------------------------------------------------------------------------
@@ -267,20 +340,77 @@ const summaryByConnection$ = state<
   ReadonlyMap<string, LocalAgentSummarySnapshot>
 >(new Map());
 const unsupportedSummaryConnections$ = state<ReadonlySet<string>>(new Set());
+const inactiveSummaryConnections$ = state<ReadonlySet<string>>(new Set());
+const summaryConnectionIds$ = state<readonly string[]>([]);
 const activeSummaryKey$ = state("");
-const summaryWorkspace$ = state<{
-  readonly connectionIds: readonly string[];
-  readonly signal: AbortSignal;
-} | null>(null);
 const resetSummaryStreams$ = resetSignal();
 
 export const localAgentSummaries$ = computed((get) => {
   return get(summaryByConnection$);
 });
 
+const markSummaryUnsupported$ = command(
+  ({ get, set }, connectionId: string) => {
+    const next = new Set(get(unsupportedSummaryConnections$));
+    next.add(connectionId);
+    set(unsupportedSummaryConnections$, next);
+  },
+);
+
+const markSummaryInactive$ = command(({ get, set }, connectionId: string) => {
+  const next = new Set(get(inactiveSummaryConnections$));
+  next.add(connectionId);
+  set(inactiveSummaryConnections$, next);
+});
+
+const reactivateSummary$ = command(({ get, set }, connectionId: string) => {
+  const inactive = get(inactiveSummaryConnections$);
+  if (!inactive.has(connectionId)) {
+    return;
+  }
+  const next = new Set(inactive);
+  next.delete(connectionId);
+  set(inactiveSummaryConnections$, next);
+  set(activeSummaryKey$, "");
+});
+
+const applySummarySnapshot$ = command(
+  ({ get, set }, connectionId: string, snapshot: LocalAgentSummarySnapshot) => {
+    const current = get(summaryByConnection$);
+    if (sameSummaryContent(current.get(connectionId), snapshot)) {
+      return;
+    }
+    const next = new Map(current);
+    next.set(connectionId, snapshot);
+    set(summaryByConnection$, next);
+  },
+);
+
+async function consumeSummaryFrames(
+  body: ReadableStream<Uint8Array>,
+  onSnapshot: (snapshot: LocalAgentSummarySnapshot) => boolean,
+  signal: AbortSignal,
+): Promise<"ended" | "inactive" | "error"> {
+  const reader = readSseFrames(body)[Symbol.asyncIterator]();
+  for (;;) {
+    const [step] = await Promise.allSettled([reader.next()]);
+    signal.throwIfAborted();
+    if (step.status === "rejected") {
+      return step.reason instanceof NodeTunnelError ? "error" : "ended";
+    }
+    if (step.value.done) {
+      return "ended";
+    }
+    const snapshot = summarySnapshotSchema.parse(step.value.value);
+    if (!onSnapshot(snapshot)) {
+      return "inactive";
+    }
+  }
+}
+
 const readSummaryConnection$ = command(
   async (
-    { get, set },
+    { set },
     connectionId: string,
     signal: AbortSignal,
   ): Promise<boolean> => {
@@ -289,65 +419,66 @@ const readSummaryConnection$ = command(
     ]);
     signal.throwIfAborted();
     if (acquired.status === "rejected") {
-      if (acquired.reason instanceof ControlRefused) {
-        if (acquired.reason.response.status === 409) {
-          const next = new Set(get(unsupportedSummaryConnections$));
-          next.add(connectionId);
-          set(unsupportedSummaryConnections$, next);
-        }
+      if (
+        acquired.reason instanceof ControlRefused &&
+        isHostUnsupported(acquired.reason)
+      ) {
+        set(markSummaryUnsupported$, connectionId);
         return true;
       }
       return false;
     }
     const { session, release } = acquired.value;
-    const [consumed] = await Promise.allSettled([
-      consumeLocalAgentSse(
+    const outcome = await (async (): Promise<
+      "ended" | "unsupported" | "inactive" | "error"
+    > => {
+      const opened = await openLocalAgentSse(
         session,
         "/v1/local-agent/summary",
-        (value) => {
-          return summarySnapshotSchema.parse(value);
-        },
+        signal,
+      );
+      if (opened.kind !== "stream") {
+        return opened.kind;
+      }
+      return await consumeSummaryFrames(
+        opened.body,
         (snapshot) => {
-          const next = new Map(get(summaryByConnection$));
-          next.set(connectionId, snapshot);
-          set(summaryByConnection$, next);
+          set(applySummarySnapshot$, connectionId, snapshot);
+          return hasAnyReadyHook(snapshot.hooks);
         },
         signal,
-      ),
-    ]).finally(release);
+      );
+    })().finally(release);
     signal.throwIfAborted();
-    if (consumed.status === "fulfilled" && consumed.value === "unsupported") {
-      const next = new Set(get(unsupportedSummaryConnections$));
-      next.add(connectionId);
-      set(unsupportedSummaryConnections$, next);
+    if (outcome === "unsupported") {
+      set(markSummaryUnsupported$, connectionId);
+      return true;
+    }
+    if (outcome === "inactive") {
+      set(markSummaryInactive$, connectionId);
       return true;
     }
     return false;
   },
 );
 
-const restartSummaryStreams$ = command(({ get, set }) => {
-  const workspace = get(summaryWorkspace$);
-  if (!workspace || workspace.signal.aborted) {
-    set(resetSummaryStreams$);
-    set(activeSummaryKey$, "");
-    return;
-  }
-  if (document.hidden) {
+const syncSummaryLoops$ = command(({ get, set }, parent: AbortSignal) => {
+  if (parent.aborted || document.hidden) {
     set(resetSummaryStreams$);
     set(activeSummaryKey$, "");
     return;
   }
   const unsupported = get(unsupportedSummaryConnections$);
-  const ids = workspace.connectionIds.filter((id) => {
-    return !unsupported.has(id);
+  const inactive = get(inactiveSummaryConnections$);
+  const ids = get(summaryConnectionIds$).filter((id) => {
+    return !unsupported.has(id) && !inactive.has(id);
   });
   const key = JSON.stringify(ids);
   if (key === get(activeSummaryKey$)) {
     return;
   }
   set(activeSummaryKey$, key);
-  const streamSignal = set(resetSummaryStreams$, workspace.signal);
+  const streamSignal = set(resetSummaryStreams$, parent);
   for (const connectionId of ids) {
     setLoop(
       async () => {
@@ -360,28 +491,27 @@ const restartSummaryStreams$ = command(({ get, set }) => {
 });
 
 export const bindLocalAgentWorkspace$ = command(
-  ({ get, set }, signal: AbortSignal) => {
+  ({ set }, signal: AbortSignal) => {
     set(summaryByConnection$, new Map());
     set(unsupportedSummaryConnections$, new Set());
+    set(inactiveSummaryConnections$, new Set());
+    set(summaryConnectionIds$, []);
     set(activeSummaryKey$, "");
-    set(summaryWorkspace$, { connectionIds: [], signal });
     document.addEventListener(
       "visibilitychange",
       onDomEventFn(() => {
-        set(restartSummaryStreams$);
+        set(syncSummaryLoops$, signal);
       }),
       { signal },
     );
     signal.addEventListener(
       "abort",
       () => {
-        if (get(summaryWorkspace$)?.signal !== signal) {
-          return;
-        }
-        set(summaryWorkspace$, null);
+        set(summaryConnectionIds$, []);
+        set(activeSummaryKey$, "");
         set(summaryByConnection$, new Map());
         set(unsupportedSummaryConnections$, new Set());
-        set(activeSummaryKey$, "");
+        set(inactiveSummaryConnections$, new Set());
       },
       { once: true },
     );
@@ -389,227 +519,247 @@ export const bindLocalAgentWorkspace$ = command(
 );
 
 export const syncLocalAgentSummaryConnections$ = command(
-  ({ get, set }, connectionIds: readonly string[]) => {
-    const workspace = get(summaryWorkspace$);
-    if (!workspace || workspace.signal.aborted) {
+  ({ set }, connectionIds: readonly string[], signal: AbortSignal) => {
+    if (signal.aborted) {
       return;
     }
-    const sorted = [...new Set(connectionIds)].sort();
-    set(summaryWorkspace$, { connectionIds: sorted, signal: workspace.signal });
-    set(restartSummaryStreams$);
+    set(summaryConnectionIds$, [...new Set(connectionIds)].sort());
+    set(syncSummaryLoops$, signal);
   },
 );
 
 // ---------------------------------------------------------------------------
-// Panel-scoped /v1/local-agent/sessions SSE stream & approval action
+// Panel-scoped /v1/local-agent/sessions SSE stream & approval actions
 // ---------------------------------------------------------------------------
 
-export interface PanelSessionProvider {
-  readonly path: string;
-  readonly getSession: (
-    owner: AbortSignal,
-  ) => Promise<NodeTunnelSession | null>;
+async function consumePanelFrames(
+  body: ReadableStream<Uint8Array>,
+  onSnapshot: (snapshot: LocalAgentSessionsSnapshot) => void,
+  signal: AbortSignal,
+): Promise<"ended" | "error"> {
+  const reader = readSseFrames(body)[Symbol.asyncIterator]();
+  for (;;) {
+    const [step] = await Promise.allSettled([reader.next()]);
+    signal.throwIfAborted();
+    if (step.status === "rejected") {
+      return step.reason instanceof NodeTunnelError ? "error" : "ended";
+    }
+    if (step.value.done) {
+      return "ended";
+    }
+    const snapshot = sessionsSnapshotSchema.parse(step.value.value);
+    onSnapshot(snapshot);
+  }
 }
 
-const panelAgentState$ = state<LocalAgentPanelState>({ kind: "connecting" });
-const panelProvider$ = state<PanelSessionProvider | null>(null);
-const expandedApprovalId$ = state<string | null>(null);
-const denyDraft$ = state<{
-  readonly approvalId: string;
-  readonly open: boolean;
-  readonly text: string;
-} | null>(null);
-const countdownNow$ = state(now());
-const countdownActive$ = state(false);
-const resetCountdown$ = resetSignal();
-
-export const localAgentPanelState$ = computed((get) => {
-  return get(panelAgentState$);
-});
-
-export const localAgentCountdownNow$ = computed((get) => {
-  return get(countdownNow$);
-});
-
-export const localApprovalExpandedId$ = computed((get) => {
-  return get(expandedApprovalId$);
-});
-
-export const localApprovalDenyDraft$ = computed((get) => {
-  return get(denyDraft$);
-});
-
-export const toggleApprovalExpanded$ = command(
-  ({ get, set }, approvalId: string) => {
-    set(
-      expandedApprovalId$,
-      get(expandedApprovalId$) === approvalId ? null : approvalId,
-    );
-  },
-);
-
-export const toggleDenyReason$ = command(({ get, set }, approvalId: string) => {
-  const current = get(denyDraft$);
-  if (current?.approvalId === approvalId && current.open) {
-    set(denyDraft$, null);
-  } else {
-    set(denyDraft$, { approvalId, open: true, text: "" });
-  }
-});
-
-export const setDenyReasonText$ = command(
-  ({ set }, approvalId: string, text: string) => {
-    set(denyDraft$, { approvalId, open: true, text });
-  },
-);
-
-const syncApprovalCountdown$ = command(
-  ({ get, set }, hasApprovals: boolean, parent: AbortSignal) => {
-    if (!hasApprovals) {
-      if (get(countdownActive$)) {
-        set(countdownActive$, false);
-        set(resetCountdown$);
+function createApprovalCommands(
+  getSession: (owner: AbortSignal) => Promise<NodeTunnelSession | null>,
+  expandedApprovalIdState$: State<string | null>,
+  denyDraftState$: State<DenyDraft | null>,
+) {
+  const submitDecision$ = command(
+    async (
+      { set },
+      approvalId: string,
+      body: { readonly decision: "allow" | "deny"; readonly message?: string },
+      signal: AbortSignal,
+    ) => {
+      const session = await getSession(signal);
+      signal.throwIfAborted();
+      if (!session) {
+        throw new Error("Local computer is offline");
       }
-      return;
-    }
-    set(countdownNow$, now());
-    if (get(countdownActive$)) {
-      return;
-    }
-    set(countdownActive$, true);
-    const loopSignal = set(resetCountdown$, parent);
-    loopSignal.addEventListener(
-      "abort",
-      () => {
-        set(countdownActive$, false);
-      },
-      { once: true },
-    );
-    setLoop(
-      () => {
-        set(countdownNow$, now());
-        return false;
-      },
-      1000,
-      loopSignal,
-    );
-  },
-);
+      const response = await postNodeLocalAgentJson(
+        session,
+        `/v1/local-agent/approvals/${encodeURIComponent(approvalId)}`,
+        body,
+        signal,
+      );
+      signal.throwIfAborted();
+      if (response.status === 200 || response.status === 409) {
+        set(expandedApprovalIdState$, null);
+        set(denyDraftState$, null);
+        return;
+      }
+      throw new Error(`Approval request failed (${response.status})`);
+    },
+  );
 
-const readPanelLocalAgent$ = command(
-  async (
-    { set },
-    provider: PanelSessionProvider,
-    signal: AbortSignal,
-  ): Promise<boolean> => {
-    const session = await provider.getSession(signal);
-    signal.throwIfAborted();
-    if (!session) {
-      set(panelAgentState$, { kind: "offline" });
-      return true;
+  const allowApproval$ = command(
+    async ({ set }, approvalId: string, signal: AbortSignal) => {
+      await set(submitDecision$, approvalId, { decision: "allow" }, signal);
+    },
+  );
+
+  const denyApproval$ = command(
+    async (
+      { set },
+      approvalId: string,
+      reason: string | undefined,
+      signal: AbortSignal,
+    ) => {
+      const trimmed = reason?.trim();
+      await set(
+        submitDecision$,
+        approvalId,
+        trimmed ? { decision: "deny", message: trimmed } : { decision: "deny" },
+        signal,
+      );
+    },
+  );
+
+  const toggleApprovalExpanded$ = command(
+    ({ get, set }, approvalId: string) => {
+      set(
+        expandedApprovalIdState$,
+        get(expandedApprovalIdState$) === approvalId ? null : approvalId,
+      );
+    },
+  );
+
+  const toggleDenyReason$ = command(({ get, set }, approvalId: string) => {
+    const current = get(denyDraftState$);
+    if (current?.approvalId === approvalId && current.open) {
+      set(denyDraftState$, null);
+    } else {
+      set(denyDraftState$, { approvalId, open: true, text: "" });
     }
-    const query = new URLSearchParams({ path: provider.path });
-    const [consumed] = await Promise.allSettled([
-      consumeLocalAgentSse(
+  });
+
+  const setDenyReasonText$ = command(
+    ({ set }, approvalId: string, text: string) => {
+      set(denyDraftState$, { approvalId, open: true, text });
+    },
+  );
+
+  return {
+    allowApproval$,
+    denyApproval$,
+    toggleApprovalExpanded$,
+    toggleDenyReason$,
+    setDenyReasonText$,
+  };
+}
+
+export function createLocalAgentPanel(
+  connectionId: string,
+  path: string,
+  getSession: (owner: AbortSignal) => Promise<NodeTunnelSession | null>,
+  recordAgent$: Command<void, [boolean]>,
+) {
+  const panelState$ = state<LocalAgentPanelState>({ kind: "connecting" });
+  const headApprovalState$ = state<PendingApproval | null>(null);
+  const expandedApprovalIdState$ = state<string | null>(null);
+  const denyDraftState$ = state<DenyDraft | null>(null);
+
+  const applySnapshot$ = command(
+    ({ get, set }, snapshot: LocalAgentSessionsSnapshot) => {
+      set(panelState$, { kind: "ready", snapshot });
+      const nextHead = snapshot.approvals[0] ?? null;
+      if (!samePendingApproval(get(headApprovalState$), nextHead)) {
+        set(headApprovalState$, nextHead);
+      }
+      set(recordAgent$, snapshot.sessions.length > 0);
+    },
+  );
+
+  const setUnavailable$ = command(
+    ({ set }, kind: "offline" | "unsupported") => {
+      set(panelState$, { kind });
+      set(headApprovalState$, null);
+      set(recordAgent$, false);
+    },
+  );
+
+  const readOnce$ = command(
+    async ({ set }, signal: AbortSignal): Promise<boolean> => {
+      const session = await getSession(signal);
+      signal.throwIfAborted();
+      if (!session) {
+        set(setUnavailable$, "offline");
+        return false;
+      }
+      const query = new URLSearchParams({ path });
+      const opened = await openLocalAgentSse(
         session,
         `/v1/local-agent/sessions?${query.toString()}`,
-        (value) => {
-          return sessionsSnapshotSchema.parse(value);
-        },
+        signal,
+      );
+      signal.throwIfAborted();
+      if (opened.kind === "unsupported") {
+        set(setUnavailable$, "unsupported");
+        return true;
+      }
+      if (opened.kind === "error") {
+        set(setUnavailable$, "offline");
+        return false;
+      }
+      const outcome = await consumePanelFrames(
+        opened.body,
         (snapshot) => {
-          set(panelAgentState$, { kind: "ready", snapshot });
-          set(syncApprovalCountdown$, snapshot.approvals.length > 0, signal);
+          set(applySnapshot$, snapshot);
         },
         signal,
-      ),
-    ]);
-    signal.throwIfAborted();
-    if (consumed.status === "fulfilled" && consumed.value === "unsupported") {
-      set(panelAgentState$, { kind: "unsupported" });
-      return true;
-    }
-    if (consumed.status === "rejected" || consumed.value === "error") {
-      set(panelAgentState$, { kind: "offline" });
-    }
-    return false;
-  },
-);
+      );
+      signal.throwIfAborted();
+      if (outcome === "error") {
+        set(setUnavailable$, "offline");
+      }
+      return false;
+    },
+  );
 
-export const setupLocalAgentPanel$ = command(
-  ({ get, set }, provider: PanelSessionProvider, signal: AbortSignal) => {
-    set(panelProvider$, provider);
-    set(panelAgentState$, { kind: "connecting" });
-    set(expandedApprovalId$, null);
-    set(denyDraft$, null);
+  const start$ = command(({ set }, signal: AbortSignal) => {
+    set(reactivateSummary$, connectionId);
     setLoop(
       async () => {
-        return await set(readPanelLocalAgent$, provider, signal);
+        return await set(readOnce$, signal);
       },
       5000,
       signal,
     );
-    signal.addEventListener(
-      "abort",
-      () => {
-        if (get(panelProvider$) === provider) {
-          set(panelProvider$, null);
-          set(panelAgentState$, { kind: "connecting" });
-          set(expandedApprovalId$, null);
-          set(denyDraft$, null);
-          set(syncApprovalCountdown$, false, signal);
-        }
-      },
-      { once: true },
-    );
-  },
-);
+  });
 
-export const resolveLocalApproval$ = command(
-  async (
-    { get, set },
-    params: {
-      readonly approvalId: string;
-      readonly decision: "allow" | "deny";
-      readonly reason?: string;
-    },
-    signal: AbortSignal,
-  ): Promise<ApprovalActionOutcome> => {
-    const provider = get(panelProvider$);
-    if (!provider) {
-      return { kind: "offline" };
-    }
-    const session = await provider.getSession(signal);
-    signal.throwIfAborted();
-    if (!session) {
-      return { kind: "offline" };
-    }
-    const body =
-      params.decision === "deny" && params.reason?.trim()
-        ? { decision: "deny", message: params.reason.trim() }
-        : { decision: params.decision };
-    const [posted] = await Promise.allSettled([
-      postNodeLocalAgentJson(
-        session,
-        `/v1/local-agent/approvals/${encodeURIComponent(params.approvalId)}`,
-        body,
-        signal,
-      ),
-    ]);
-    signal.throwIfAborted();
-    if (posted.status === "rejected") {
-      return { kind: "offline" };
-    }
-    const { status } = posted.value;
-    if (status === 200) {
-      set(expandedApprovalId$, null);
-      set(denyDraft$, null);
-      return { kind: "resolved" };
-    }
-    if (status === 409) {
-      set(expandedApprovalId$, null);
-      set(denyDraft$, null);
-      return { kind: "already_resolved" };
-    }
-    return status === 404 ? { kind: "not_found" } : { kind: "offline" };
-  },
-);
+  const actions = createApprovalCommands(
+    getSession,
+    expandedApprovalIdState$,
+    denyDraftState$,
+  );
+
+  return {
+    kind$: computed((get) => {
+      return get(panelState$).kind;
+    }),
+    sessions$: computed((get): readonly LocalAgentSession[] => {
+      const current = get(panelState$);
+      return current.kind === "ready" ? current.snapshot.sessions : [];
+    }),
+    sessionCount$: computed((get) => {
+      const current = get(panelState$);
+      return current.kind === "ready" ? current.snapshot.sessions.length : 0;
+    }),
+    hooks$: computed((get): HooksHealth | null => {
+      const current = get(panelState$);
+      return current.kind === "ready" ? current.snapshot.hooks : null;
+    }),
+    headApproval$: computed((get) => {
+      return get(headApprovalState$);
+    }),
+    extraApprovalCount$: computed((get) => {
+      const current = get(panelState$);
+      return current.kind === "ready"
+        ? Math.max(0, current.snapshot.approvals.length - 1)
+        : 0;
+    }),
+    expandedApprovalId$: computed((get) => {
+      return get(expandedApprovalIdState$);
+    }),
+    denyDraft$: computed((get) => {
+      return get(denyDraftState$);
+    }),
+    start$,
+    ...actions,
+  };
+}
+
+export type LocalAgentPanel = ReturnType<typeof createLocalAgentPanel>;
