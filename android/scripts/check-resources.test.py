@@ -283,6 +283,7 @@ class ResourcePolicyTest(unittest.TestCase):
             '<string name="in_tools" translatable="false">D</string>'
             '<string name="in_android_r" translatable="false">E</string>'
             '<string name="in_external_r" translatable="false">F</string>'
+            '<string name="in_aliased_external_r" translatable="false">F2</string>'
             '<string name="in_test" translatable="false">G</string>'
             '<string name="unused_import" translatable="false">H</string>',
         )
@@ -303,11 +304,16 @@ class ResourcePolicyTest(unittest.TestCase):
             "val layout = R.layout.preview\n",
         )
         self.write(
+            "app/src/main/kotlin/ExternalAlias.kt",
+            "import com.clerk.ui.R as R\nval extAlias = R.string.in_aliased_external_r\n",
+        )
+        self.write(
             "app/src/test/kotlin/ScreenTest.kt",
             "import ai.okou.android.core.ui.R as UiR\nval t = UiR.string.in_test\n",
         )
         self.assertCountEqual(
             [
+                f"{CORE}/values/strings.xml: unused string/in_aliased_external_r",
                 f"{CORE}/values/strings.xml: unused string/in_android_r",
                 f"{CORE}/values/strings.xml: unused string/in_comment",
                 f"{CORE}/values/strings.xml: unused string/in_external_r",
@@ -371,6 +377,54 @@ class ResourcePolicyTest(unittest.TestCase):
         self.assertTrue(any("string/a" in e and "UnusedResources" in e for e in errors))
         self.assertTrue(any("string/b" in e and "UnusedResources" in e for e in errors))
         self.assertTrue(any("okou_logo.xml" in e and "UnusedResources" in e for e in errors))
+
+    def test_raw_xml_files_are_treated_as_opaque_resources(self):
+        self.write(
+            f"{APP}/raw/sample_doc.xml",
+            '<!DOCTYPE html><doc ref="@string/not_referenced_by_raw"/>',
+        )
+        self.write(f"{APP}/raw/unused_doc.xml", "<!DOCTYPE html><unclosed>")
+        self.values(
+            f"{APP}/values/strings.xml",
+            '<string name="not_referenced_by_raw" translatable="false">Raw</string>',
+        )
+        self.use("R.raw.sample_doc")
+        self.assertCountEqual(
+            [
+                f"{APP}/raw/unused_doc.xml: unused raw/unused_doc",
+                f"{APP}/values/strings.xml: unused string/not_referenced_by_raw",
+            ],
+            audit.violations(self.root),
+        )
+
+    def test_styleable_inline_attrs_and_wildcard_imports(self):
+        self.values(
+            f"{CORE}/values/attrs.xml",
+            '<declare-styleable name="Panel"><attr name="panelRadius" format="dimension"/></declare-styleable>'
+            '<declare-styleable name="WildcardBox"><attr name="boxPad" format="dimension"/></declare-styleable>'
+            '<declare-styleable name="DeadBox"><attr name="deadPad" format="dimension"/></declare-styleable>',
+        )
+        self.write(
+            "app/src/main/kotlin/Styleables.kt",
+            "import ai.okou.android.core.ui.R as UiR\n"
+            "import ai.okou.android.core.ui.R.styleable.*\n"
+            "val panel = UiR.styleable.Panel\n"
+            "val pad = WildcardBox_boxPad\n",
+        )
+        self.assertCountEqual(
+            [
+                f"{CORE}/values/attrs.xml: unused attr/deadPad",
+                f"{CORE}/values/attrs.xml: unused declare-styleable/DeadBox",
+            ],
+            audit.violations(self.root),
+        )
+
+    def test_malformed_xml_does_not_cascade_into_unused_errors(self):
+        self.write("app/src/main/AndroidManifest.xml", "<manifest>")
+        self.values(f"{APP}/values/themes.xml", '<style name="Theme.Okou"/>')
+        errors = audit.violations(self.root)
+        self.assertEqual(1, len(errors), errors)
+        self.assertIn("AndroidManifest.xml", errors[0])
 
 
 if __name__ == "__main__":

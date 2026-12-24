@@ -156,17 +156,18 @@ def resources(
     relative: Path,
     is_library: bool,
     errors: list[str],
+    parse_errors: list[str],
     edges: dict[Key, set[Key]],
 ) -> Iterator[tuple[Key, bool]]:
     """Yield valid resource identities, locale-parity flag, and record XML reference edges."""
     folder = path.parent.name.split("-", 1)[0]
-    if path.suffix != ".xml":
+    if path.suffix != ".xml" or folder == "raw":
         if folder != "values":
             # A nine-patch foo.9.png has the same resource name as foo.xml.
             yield (folder, path.name.split(".", 1)[0]), False
         return
 
-    root_el = parse_xml(path, relative, errors)
+    root_el = parse_xml(path, relative, parse_errors)
     if root_el is None:
         return
     if is_library:
@@ -197,10 +198,10 @@ def resources(
                 attr_name = attr.get("name")
                 if not attr_name:
                     continue
+                if not attr_name.startswith("android:"):
+                    edges[key].add(("attr", attr_name))
                 if "format" in attr.attrib or len(attr):
                     yield ("attr", attr_name), False
-                else:
-                    edges[key].add(("attr", attr_name))
 
 
 def module_namespaces(modules: list[Path]) -> set[str]:
@@ -236,7 +237,7 @@ def extract_code_refs(
         pkg, res_type, res_name, alias = match.groups()
         local = is_local_r_package(pkg, namespaces)
         if res_type is None:
-            if alias is None:
+            if alias is None or alias == "R":
                 if not local:
                     bare_r_local = False
             elif local:
@@ -274,14 +275,21 @@ def extract_code_refs(
                 refs.add((kind, name))
         if wildcard_types:
             by_type: dict[str, set[str]] = defaultdict(set)
+            styleables: set[str] = set()
             for kind, name in declared:
                 if kind in wildcard_types:
                     by_type[kind].add(name)
                     if "." in name:
                         by_type[kind].add(name.replace(".", "_"))
+                elif kind == "declare-styleable" and "styleable" in wildcard_types:
+                    styleables.add(name)
             for kind, candidates in by_type.items():
                 for name in candidates & body_idents:
                     refs.add((kind, name))
+            if styleables:
+                for ident in body_idents:
+                    if ident in styleables or any(ident.startswith(f"{s}_") for s in styleables):
+                        refs.add(("styleable", ident))
 
     return refs
 
@@ -291,7 +299,7 @@ def collect_root_refs(
     modules: list[Path],
     namespaces: set[str],
     declared: dict[Key, dict[Path, Path]],
-    errors: list[str],
+    parse_errors: list[str],
 ) -> set[Key]:
     refs: set[Key] = set()
     for module in modules:
@@ -301,7 +309,7 @@ def collect_root_refs(
                 continue
             manifest = source_dir / "AndroidManifest.xml"
             if manifest.is_file():
-                tree = parse_xml(manifest, manifest.relative_to(root), errors)
+                tree = parse_xml(manifest, manifest.relative_to(root), parse_errors)
                 if tree is not None:
                     refs.update(extract_xml_refs(tree))
             for ext in ("*.kt", "*.java"):
@@ -352,6 +360,7 @@ def reachable_resources(
 
 def violations(root: Path) -> list[str]:
     errors: list[str] = []
+    parse_errors: list[str] = []
     owners: dict[Key, dict[Path, Path]] = defaultdict(dict)
     value_keys: set[Key] = set()
     base_defined: set[tuple[Path, Key]] = set()
@@ -371,7 +380,7 @@ def violations(root: Path) -> list[str]:
                     continue
                 relative = path.relative_to(root)
                 folder = path.parent.name
-                for key, translated in resources(path, relative, is_library, errors, edges):
+                for key, translated in resources(path, relative, is_library, errors, parse_errors, edges):
                     owners[key].setdefault(module, relative)
                     if not folder.startswith("values-"):
                         base_defined.add((module, key))
@@ -408,19 +417,21 @@ def violations(root: Path) -> list[str]:
                 errors.append(f"{path}: duplicate {kind}/{name} already defined in {owner}")
 
     namespaces = module_namespaces(modules)
-    root_refs = collect_root_refs(root, modules, namespaces, owners, errors)
-    reachable = reachable_resources(root_refs, owners, edges)
-    unused_entries: list[tuple[Path, str, str]] = []
-    for key, definitions in owners.items():
-        if key in reachable:
-            continue
-        kind, name = key
-        for module, path in definitions.items():
-            if (module, key) in extra_only and (module, key) not in base_defined:
+    root_refs = collect_root_refs(root, modules, namespaces, owners, parse_errors)
+    errors.extend(parse_errors)
+    if not parse_errors:
+        reachable = reachable_resources(root_refs, owners, edges)
+        unused_entries: list[tuple[Path, str, str]] = []
+        for key, definitions in owners.items():
+            if key in reachable:
                 continue
-            unused_entries.append((path, kind, name))
-    for path, kind, name in sorted(unused_entries):
-        errors.append(f"{path}: unused {kind}/{name}")
+            kind, name = key
+            for module, path in definitions.items():
+                if (module, key) in extra_only and (module, key) not in base_defined:
+                    continue
+                unused_entries.append((path, kind, name))
+        for path, kind, name in sorted(unused_entries):
+            errors.append(f"{path}: unused {kind}/{name}")
     return errors
 
 
