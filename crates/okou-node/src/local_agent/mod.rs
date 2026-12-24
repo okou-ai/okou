@@ -16,6 +16,9 @@ use serde::{Deserialize, Serialize};
 pub use state::{Hub, ResolveError};
 
 pub const HOLD_BUDGET_SECS: u64 = 122;
+/// Hold budget while the terminal prompt stays hidden until the hook returns; a
+/// longer hold would lock the user out of approving locally.
+pub const BLOCKING_HOLD_BUDGET_SECS: u64 = 30;
 pub const RELAY_WAIT_SECS: u64 = 126;
 pub const HOOK_TIMEOUT_SECS: u64 = 130;
 
@@ -223,6 +226,32 @@ pub struct RelayEnvelope {
     pub ppid: u32,
     pub observed_at_ms: u64,
     pub payload: serde_json::Value,
+}
+
+/// Whether a `PermissionRequest` can be answered with allow/deny from Okou.
+/// `AskUserQuestion` needs the user to pick an option in the terminal.
+pub fn accepts_external_decision(payload: &serde_json::Value) -> bool {
+    payload.get("tool_name").and_then(serde_json::Value::as_str) != Some("AskUserQuestion")
+}
+
+impl RelayEnvelope {
+    /// Whether the CLI hides its own prompt until this `PermissionRequest` hook
+    /// returns: always for Codex, and for Claude Code's subagents.
+    pub fn blocks_terminal_prompt(&self) -> bool {
+        self.harness == Harness::Codex
+            || self
+                .payload
+                .get("agent_id")
+                .is_some_and(serde_json::Value::is_string)
+    }
+
+    pub fn hold_budget_secs(&self) -> u64 {
+        if self.blocks_terminal_prompt() {
+            BLOCKING_HOLD_BUDGET_SECS
+        } else {
+            HOLD_BUDGET_SECS
+        }
+    }
 }
 
 pub fn now_ms() -> u64 {
