@@ -304,17 +304,22 @@ class ChatRunningWaveComposeTest {
 
             compose.waitForIdle()
             var published = compose.runOnIdle { frame.longValue }
+            var observedPublish = false
             var attempts = 0
             while (attempts < 4) {
                 compose.mainClock.advanceTimeByFrame()
                 val candidate = compose.runOnIdle { frame.longValue }
                 if (candidate >= 0 && candidate != published) {
                     published = candidate
+                    observedPublish = true
                     break
                 }
                 attempts++
             }
-            assertTrue("expected an active published frame, got $published", published >= 0)
+            assertTrue(
+                "expected a fresh published frame, got $published",
+                observedPublish && published >= 0,
+            )
 
             // A single 16 ms vsync falls under the 30 ms (~30 fps) threshold and must not publish.
             compose.mainClock.advanceTimeByFrame()
@@ -327,6 +332,59 @@ class ChatRunningWaveComposeTest {
                 "expected throttled publish after >= 30 ms, published=$published next=$next",
                 next - published >= 30_000_000L,
             )
+        }
+    }
+
+    @Test
+    fun sharedFramePausesWhenDestinationIsNotInteractiveAndResumesOnReturn() {
+        compose.runWithManualClock {
+            var interactive by mutableStateOf(true)
+            lateinit var frame: LongState
+            compose.setContent {
+                val lifecycle = remember { TestLifecycleOwner(Lifecycle.State.STARTED) }
+                CompositionLocalProvider(
+                    LocalLifecycleOwner provides lifecycle,
+                    LocalDestinationInteractive provides interactive,
+                ) {
+                    val list = rememberLazyListState()
+                    frame = rememberRunningWaveFrame(list, setOf("running"))
+                    LazyColumn(Modifier.height(52.dp).testTag("list"), state = list) {
+                        item(key = "running") { Spacer(Modifier.height(52.dp)) }
+                    }
+                }
+            }
+
+            fun sample(): Long {
+                compose.waitForIdle()
+                compose.mainClock.advanceTimeBy(80)
+                return compose.runOnIdle { frame.longValue }
+            }
+
+            val activeFrame = sample()
+            assertTrue(
+                "expected active frame while interactive, got $activeFrame",
+                activeFrame >= 0,
+            )
+
+            // Losing interactivity (back-stacked underlay) pauses the clock without snapping to
+            // static mid-transition.
+            compose.runOnIdle { interactive = false }
+            val pausedFrame = compose.runOnIdle { frame.longValue }
+            assertTrue(
+                "expected paused frame >= active ($activeFrame), got $pausedFrame",
+                pausedFrame >= activeFrame,
+            )
+            assertEquals(pausedFrame, sample())
+            assertEquals(pausedFrame, sample())
+
+            // Returning to foreground resumes advancing immediately.
+            compose.runOnIdle { interactive = true }
+            assertTrue(sample() > pausedFrame)
+
+            // Reduced motion still resets to static even while paused on a back-stacked underlay.
+            compose.runOnIdle { interactive = false }
+            compose.runOnIdle { Snapshot.withMutableSnapshot { scale.floatValue = 0f } }
+            assertEquals(STATIC_RUNNING_FRAME, sample())
         }
     }
 }
