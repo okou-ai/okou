@@ -218,9 +218,11 @@ probes.
 - **Connection details:** `System`, `Client` (product and version), `Sharing`,
   and `Last seen` while an owned computer is not online. Individual connections
   are not listed one by one.
-- **Manage computer menu:** Hidden on `Shared with me` computers; holds owner
-  management actions (`Rename` and destructive `Delete`; plus `New chat` and
-  `System usage` on Android).
+- **Manage computer menu:** Holds owner management actions (`Rename` and
+  destructive `Delete`, omitted on `Shared with me` computers; plus `New chat`
+  and `System usage` on Android) and hides the menu button when no eligible
+  actions remain (so it is always hidden on `Shared with me` computers on iOS,
+  while Android keeps it whenever `New chat` or `System usage` is available).
 
 ### Platform differences (Computer detail)
 
