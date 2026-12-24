@@ -108,31 +108,19 @@ class ConversationThinkingMarkTest {
         }
 
         // t = 49.0 s (phase = 0.50, sweep = 0.75) and t = 1.4 s (phase = 0.70, sweep = 0.25) share
-        // palette index 0 hold (blend = 0) and peak breath (1.0), isolating the white sweep pass.
-        val unswept = capturePixels("mark")
-        val swept = renderAt(frame, 1_400_000_000L)
-        assertMaskedCutoutAndCorners(unswept)
-        assertMaskedCutoutAndCorners(swept)
+        // palette index 0 hold (blend = 0) and peak breath (1.0), isolating the early sweep pass.
+        val unsweptEarly = capturePixels("mark")
+        val sweptEarly = renderAt(frame, 1_400_000_000L)
+        val earlyCenterX = assertSweepHighlight(unsweptEarly, sweptEarly)
 
-        var brightenedPixels = 0
-        for (y in 0 until unswept.height) {
-            for (x in 0 until unswept.width) {
-                val before = unswept[x, y]
-                val after = swept[x, y]
-                if (before == Color.Black) {
-                    assertEquals("sweep leaked onto background at ($x,$y)", Color.Black, after)
-                } else {
-                    assertTrue(
-                        "sweep darkened blue channel at ($x,$y): $before -> $after",
-                        after.blue + 0.01f >= before.blue,
-                    )
-                    if (after.blue - before.blue > 0.12f) brightenedPixels++
-                }
-            }
-        }
+        // t = 26.95 s (sweep = 0.8125) and t = 18.55 s (sweep = 0.3125) share palette index 1 hold
+        // (blend = 0) and halfCycles = 1.25, isolating the later right-side sweep pass.
+        val unsweptLate = renderAt(frame, 26_950_000_000L)
+        val sweptLate = renderAt(frame, 18_550_000_000L)
+        val lateCenterX = assertSweepHighlight(unsweptLate, sweptLate)
         assertTrue(
-            "expected visible sweep highlight band, brightenedPixels=$brightenedPixels",
-            brightenedPixels > 40,
+            "expected sweep highlight to move right, early=$earlyCenterX late=$lateCenterX",
+            lateCenterX > earlyCenterX + 8.0,
         )
     }
 
@@ -177,6 +165,37 @@ class ConversationThinkingMarkTest {
     }
 
     private fun capturePixels(tag: String): PixelMap = compose.onNodeWithTag(tag).pixels()
+
+    private fun assertSweepHighlight(unswept: PixelMap, swept: PixelMap): Double {
+        assertMaskedCutoutAndCorners(unswept)
+        assertMaskedCutoutAndCorners(swept)
+
+        var brightenedPixels = 0
+        var sumX = 0L
+        for (y in 0 until unswept.height) {
+            for (x in 0 until unswept.width) {
+                val before = unswept[x, y]
+                val after = swept[x, y]
+                if (before == Color.Black) {
+                    assertEquals("sweep leaked onto background at ($x,$y)", Color.Black, after)
+                } else {
+                    assertTrue(
+                        "sweep darkened blue channel at ($x,$y): $before -> $after",
+                        after.blue + 0.01f >= before.blue,
+                    )
+                    if (after.blue - before.blue > 0.12f) {
+                        brightenedPixels++
+                        sumX += x
+                    }
+                }
+            }
+        }
+        assertTrue(
+            "expected visible sweep highlight band, brightenedPixels=$brightenedPixels",
+            brightenedPixels > 40,
+        )
+        return sumX.toDouble() / brightenedPixels
+    }
 
     private fun assertMaskedCutoutAndCorners(pixels: PixelMap) {
         val lastX = pixels.width - 1

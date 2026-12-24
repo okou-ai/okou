@@ -856,6 +856,83 @@ while True:
                             runner.kill()
                             runner.wait()
 
+    def test_runner_reports_lost_instrumentation_and_separates_app_failures(self):
+        start = "12-24 16:17:40.946  2271  2290 I TestRunner: started: gallery(CaptureScenario)\n"
+        finished = "12-24 16:17:58.000  2271  2290 I TestRunner: finished: gallery(CaptureScenario)\n"
+        other_died = "12-24 16:17:50.000   534   614 I am_proc_died: [0,1322,com.android.inputmethod.latin,0,7]\n"
+        app_died = "12-24 16:17:50.000   534   614 I am_proc_died: [0,2271,ai.okou.android.debug,0,7]\n"
+        app_crash = "12-24 16:17:50.000   534   614 I am_crash: [0,2271,ai.okou.android.debug,1,RuntimeException,boom]\n"
+        app_anr = "12-24 16:17:50.000   534   614 I am_anr  : [0,2271,ai.okou.android.debug,1,Input dispatching timed out]\n"
+        fatal_java = "12-24 16:17:50.000  2271  2290 E AndroidRuntime: FATAL EXCEPTION: main\n"
+        fatal_native = "12-24 16:17:50.000  2271  2365 F libc    : Fatal signal 11 (SIGSEGV), code 1\n"
+        for outcome, streams, expect_lost in (
+            ("lost", [start], True),
+            ("lost-after-reconnect", [start, ""], True),
+            ("lost-with-unrelated-death", [start + other_died], True),
+            ("finished-then-teardown-fail", [start + finished], False),
+            ("later-stream-finished", [start, start + finished], False),
+            ("app-proc-died", [start + app_died], False),
+            ("app-crash", [start + app_crash], False),
+            ("app-anr", [start + app_anr], False),
+            ("fatal-java", [start + fatal_java], False),
+            ("fatal-native", [start + fatal_native], False),
+        ):
+            with self.subTest(outcome=outcome), tempfile.TemporaryDirectory() as temporary:
+                root = Path(temporary)
+                for index, contents in enumerate(streams):
+                    (root / f"logcat-{index}").write_text(contents)
+                logs = root / "logs"
+                logs.mkdir()
+                # Pre-existing logcat data before this run must never trigger a diagnostic.
+                (logs / "emulator-5554.log").write_text(start)
+                tools = root / "platform-tools"
+                tools.mkdir()
+                adb = tools / "adb"
+                adb.write_text('''#!/usr/bin/env python3
+import os
+from pathlib import Path
+import signal
+import sys
+import time
+root = Path(os.environ['ANDROID_HOME'])
+if sys.argv[1] == 'devices':
+    print('List of devices attached\\nemulator-5554\\tdevice')
+else:
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
+    stream, *remaining = sorted(root.glob('logcat-*'))
+    print(stream.read_text(), end='', flush=True)
+    if remaining:
+        stream.unlink()
+        sys.exit(0)
+    (root / 'reader-ready').touch()
+    while True:
+        time.sleep(0.1)
+''')
+                adb.chmod(0o755)
+                command = root / "command.py"
+                command.write_text('''import os
+from pathlib import Path
+import sys
+import time
+root = Path(os.environ['ANDROID_HOME'])
+while not (root / 'reader-ready').exists():
+    time.sleep(0.01)
+sys.exit(7)
+''')
+                result = subprocess.run(
+                    [sys.executable, str(SCRIPTS / "run-native-tests.py"),
+                     "--timeout-seconds", "30", str(logs), "--", sys.executable, str(command)],
+                    env=dict(os.environ, ANDROID_HOME=str(root)),
+                    capture_output=True, timeout=15,
+                )
+                self.assertEqual(result.returncode, 7, (result.stdout, result.stderr))
+                self.assertEqual((logs / "emulator-5554.log").read_text(), start + "".join(streams))
+                self.assertEqual(result.stderr.count(b"::error"), int(expect_lost), result.stderr)
+                if expect_lost:
+                    self.assertIn(b"Android instrumentation lost", result.stderr)
+                    self.assertIn(b"gallery(CaptureScenario)", result.stderr)
+                    self.assertIn(b"emulator-5554.log", result.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()
