@@ -46,14 +46,13 @@ updates and account changes confirmed in conversations or mail review.
 
 ### Catalog cards
 
-Follow iOS `ComposerConnectorDirectory`. Each connector is a Material 3 `Card`
-themed as iOS `OkouSurfaceStyle`: `CardFill`, no edge, `20dp` corners, `8dp`
-apart on the `16dp` page edge. The whole card opens the connector; a two-pane
-layout marks the open connector with the `secondaryContainer` fill and selected
-semantics.
+Each connector is a borderless Material 3 `Card` in the shared directory card
+style: `CardFill`, no edge, `20dp` corners, `8dp` apart on the `16dp` page
+edge. The whole card opens the connector; a two-pane layout marks the open
+connector with the `secondaryContainer` fill and selected semantics.
 
 - Content: `16dp` leading, `6dp` trailing and `12dp` vertical padding, with
-  `12dp` gaps. A `44dp` logo tile (iOS `OkouLogoTile`: `FieldFill`, corners at
+  `12dp` gaps. A `44dp` logo tile (`FieldFill`, corners at
   27 % of the tile) holds a `24dp` mark. Next comes the name in `bodyLarge`
   Medium on one line, then up to two `bodySmall` supporting lines: the
   description, or the custom protocol · target. Last, in a `48dp` column, is a
@@ -62,14 +61,14 @@ semantics.
   opens the connector either way.
 - Connected state: words in `bodySmall`, with no dot. Use supporting text
   while the accounts work and the shared attention label (a `warning` glyph
-  before ink words) when any account needs attention, as iOS's "Reconnect
-  required".
-- Section headings (`Connected`, `Custom`, `Recommended`, `Discover`) follow
-  iOS `okouSectionHeader()`: `bodyMedium` Medium in `onSurface`, `8dp` above
+  before ink words) when any account needs attention (such as `Reconnect
+  required`).
+- Section headings (`Connected`, `Custom`, `Recommended`, `Discover`) use the
+  shared section header style: `bodyMedium` Medium in `onSurface`, `8dp` above
   their cards, `20dp` above a following group.
 - Loading shows three skeleton cards whose lines start where the real name does.
   Empty states use the shared empty layout with a tonal action.
-- In-flow status notes follow iOS `OkouBanner`: a `TonalFill` card at `16dp`
+- In-flow status notes use the shared banner style: a `TonalFill` card at `16dp`
   corners, `12dp × 8dp` padding. A failed read is supporting text, never
   `Error`.
 
@@ -78,8 +77,7 @@ semantics.
 Display service purpose, linked accounts, and the hero card's actions: `Connect`
 (filled amber) for the first account or `Add account` (tonal) thereafter, and
 tonal `Permissions` when a built-in service has firewall rules (omitted for
-custom connectors). The layout follows iOS `ComposerConnectorDetail`. Direct
-opens from a workflow use [250ms horizontal
+custom connectors). Direct opens from a workflow use [250ms horizontal
 slide-over](../shared/motion.md#page-transitions-and-predictive-back).
 Keep [notification switch failures](notifications.md#tap-routing-and-tray-sync)
 in the open detail or Permissions pane, including while content is loading
@@ -87,14 +85,14 @@ or unavailable. Returning to the workflow dismisses that pane's Snackbar.
 
 | Region                 | Specification                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Service mark and title | Catalog: `44 × 44dp` logo tile with a `24dp` mark. Detail: `64 × 64dp` logo tile with a `36dp` mark. Both tiles use iOS `OkouLogoTile`: `FieldFill`, corners at 27 % of the tile. Invert only brand marks designated for dark inversion; `150ms` fade on first load; reserve slot on error. Custom connector marks see [Custom connectors](custom-connectors.md#catalog-and-detail-presentation).                                                                                   |
-| Hero card              | Material 3 `Card` themed as iOS `OkouSurfaceStyle` (`CardFill`, `20dp` corners), `20dp` padding, centred, `12dp` between groups. Inside: the tile; the name in iOS Title 3 (`20sp` SemiBold) over the description in `onSurfaceVariant` (`4dp` gap); then the actions, `8dp` below, side by side at equal widths `8dp` apart, stacked above `1.3×` font scale, each with a `16dp` glyph (`plug` for `Connect`, `plus` for `Add account`, `shield-check` for `Permissions`). |
-| Accounts               | An `Accounts` heading (iOS `okouSectionHeader()`) `16dp` below the hero, shown only when accounts exist or their read is pending or failed. Below it, one card of the same style holds Material 3 list items with hairline dividers inset `16dp`.                                                                                                                                                                                                                                                       |
+| Service mark and title | Catalog: `44 × 44dp` logo tile with a `24dp` mark. Detail: `64 × 64dp` logo tile with a `36dp` mark. Both tiles use `FieldFill` with corners at 27 % of the tile. Invert only brand marks designated for dark inversion; `150ms` fade on first load; reserve slot on error. Custom connector marks see [Custom connectors](custom-connectors.md#catalog-and-detail-presentation).                                                                                                                            |
+| Hero card              | Borderless Material 3 `Card` (`CardFill`, `20dp` corners), `20dp` padding, centred, `12dp` between groups. Inside: the tile; the name in Title 3 (`20sp` SemiBold) over the description in `onSurfaceVariant` (`4dp` gap); then the actions, `8dp` below, side by side at equal widths `8dp` apart, stacked above `1.3×` font scale, each with a `16dp` glyph (`plug` for `Connect`, `plus` for `Add account`, `shield-check` for `Permissions`).                                                              |
+| Accounts               | An `Accounts` section header `16dp` below the hero, shown only when accounts exist or their read is pending or failed. Below it, one card of the same style holds Material 3 list items with hairline dividers inset `16dp`.                                                                                                                                                                                                                                                                            |
 | Account row            | Material 3 list item: `bodyLarge` name on one line; `bodySmall` identifier and status (`2dp` gap); trailing chevron. Use the shared attention label (a `warning` glyph before ink words) for `Reconnect required`, `Permission update required`, `Setup incomplete`, and `Setup unavailable`.                                                                                                                                                                                                           |
 
 - **Facts card:** After the accounts, once their read settles, a card of the same
-  style lists `Status`, the full `Category` name, and `Sign in with`, as iOS
-  `ComposerConnectorDetail.facts`: label leading, value trailing.
+  style lists `Status`, the full `Category` name, and `Sign in with`: label
+  leading, value trailing.
 - **Account panel:** The account's actions are rows in grouped cards on the
   sheet's ground, without chevrons, the destructive one in red. Shows distinct
   identifier, connection status (with urgent repair action above policy when
@@ -117,8 +115,8 @@ or unavailable. Returning to the workflow dismisses that pane's Snackbar.
 ### Access policy row
 
 Transparent Material 3 `ListItem` labeled `Access policy` opening the anchored
-`244dp` menu (`16dp` `onSurfaceVariant` trailing `chevron-down`, as iOS
-`ConnectorAccountPolicyMenu`'s chevron, restoring row focus on close).
+`244dp` menu (`16dp` `onSurfaceVariant` trailing `chevron-down`, restoring row
+focus on close).
 Supporting text shows `Allow always`, `Deny`, `Access expired` (server-confirmed
 expiry, still allowing menu changes without reconnecting), or localized time
 remaining (`Allowed · 7 days remaining`, rounding up to the next minute).
@@ -151,7 +149,7 @@ explanation that connecting an account enables editing.
 - **Draft staging & Apply:** Stage individual edits, batch edits, and `Reset`
   (every rule back to its default) in one local draft (`Ask each time` for
   catalog default; localized remaining time for active grants). Pinned bottom
-  `Cancel` / `Apply` (no rule above, as iOS's bottom bar; scrolls with content
+  `Cancel` / `Apply` (no rule above; scrolls with content
   below `480dp` or `< 240dp` available height) with animated wrapping save-error
   status `8dp` above actions and refresh-failure Snackbars overlaid above the
   list.
@@ -172,8 +170,8 @@ explanation that connecting an account enables editing.
 Connect, Add, Reconnect, and Update permissions open one [shared adaptive
 panel](../shared/components.md#menus-panels-and-confirmation-dialogs) headed by
 action, service, and known account name. Single methods open directly; multiple
-built-in methods are one card of choice rows with a trailing check
-(`OkouCheckRow`), as every single choice; repairs use the account's original
+built-in methods are one card of single-choice rows with a trailing check,
+as in other single-choice panels; repairs use the account's original
 method. Custom connectors use the same panel for `Custom OAuth app`,
 `Automatic`, `API authentication`, and `No authentication` modes.
 
@@ -253,7 +251,7 @@ changes are kept.`) without discarding edits, close silently if untouched when
 - Verify post-connect naming (in-place substep, six preset chips, exclusions,
   concurrent readbacks) and Firewall Permissions read-only vs. editable modes,
   category batch menus, `Reset to defaults`, and `320dp` / `200%` wrapping.
-- Verify the iOS-aligned look in light and dark: catalog cards (`44dp` tile,
+- Verify visual presentation in light and dark: catalog cards (`44dp` tile,
   `8dp` gaps, `16dp` edge, attention text in `warning`), the detail hero card
   (`64dp` tile, Title 3 name, equal-width `Connect`/`Add account` and
   `Permissions`, stacked above `1.3×` font scale), the accounts card with inset

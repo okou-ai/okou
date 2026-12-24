@@ -164,8 +164,9 @@ Before adding or changing product UI, update the relevant section of the
 [Android design specification](../../android/design/README.md#maintaining-the-specification).
 Verify behavior and presentation against its acceptance scenarios.
 
-The [Android Design System](android-design-system.md) maps the iOS visual standard onto
-Material: color roles, tokens, Lucide icons, shared components, exceptions and the catalog.
+The [Android Design System](android-design-system.md) maps shared mobile visual tokens
+onto Android and Material 3: color roles, metrics, Lucide icons, composable index,
+platform-native boundaries, and the debug catalog.
 
 Use Kotlin and Compose for application UI and native APIs for OS interactions.
 Use the [external link rule](../../android/design/shared/layout-and-navigation.md#external-links)
@@ -201,10 +202,10 @@ generated Material 3 Tonal Spot schemes (`android/scripts/theme/generate.mjs`).
 Palette identifiers follow the shared workspace preferences. Dynamic color is
 off: the app never takes its scheme from the wallpaper. Shared brand assets and
 the licensed Geist fonts retain their source artwork and licenses; Android
-controls own dp/sp, touch targets, scaling, back navigation and focus. Do not
-copy Apple materials or SwiftUI APIs; translate iOS values through the design
-system's mapping. Material components read the themed scheme; verify contrast
-against the actual adjacent surface for product-specific color treatments.
+controls own dp/sp, touch targets, scaling, back navigation and focus. Keep platform-only
+capabilities on their owning platform (do not replicate iOS Liquid Glass or copy Apple
+materials or SwiftUI APIs into Compose). Material components read the themed scheme;
+verify contrast against the actual adjacent surface for product-specific color treatments.
 
 Use string resources for product copy and preserve user text verbatim. Keep
 IME composition, selection, undo and cursor state with the editing owner.

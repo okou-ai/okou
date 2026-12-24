@@ -12,12 +12,12 @@ Open from the account avatar at the start of the
 restores the prior scroll position and focus; leaving Settings preserves the
 active chat, draft, or list.
 
-Groups follow iOS Settings: the person and their workspace first, Support near
-the end, and Account with `Sign out` last.
+Groups follow the shared Settings order: the person and their workspace first,
+Support near the end, and Account with `Sign out` last.
 
 | Group          | Contents                                                                                                                                                                                                                                                                                                        |
 | -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Profile        | A card with no header (`OkouAccountRow`): the `40dp` account photo, the name, and the email under it. An account without a name leads with its email.                                                                                                                                                           |
+| Profile        | A headerless account card: the `40dp` account photo, the name, and the email under it. An account without a name leads with its email.                                                                                                                                                                          |
 | Workspace      | Workspace switcher row; [Credit balance](credits.md#credit-balance); [Credit usage](credits.md#credit-usage); `Open Okou on web`. Switching workspaces returns to the new list.                                                                                                                                 |
 | Models         | [Default model](models.md#model-panel), [Subscriptions](models.md#subscriptions-and-limits), and [Model usage](models.md#model-usage) (when enabled for the workspace).                                                                                                                                         |
 | Tools          | Built-in tools (including image generation model). Omit this group when Built-in tools is unavailable.                                                                                                                                                                                                          |
@@ -28,43 +28,43 @@ the end, and Account with `Sign out` last.
 | About          | Open source licenses (always available, including during cold start or after workspace read failure).                                                                                                                                                                                                           |
 | Account        | [Account and security](#account-and-security) with the current email, [Email updates](#email-updates), and [`Sign out`](workspace.md#sign-out-and-reauthenticate) in `Error` behind the [shared confirmation dialog](../shared/components.md#menus-panels-and-confirmation-dialogs) with a destructive confirm. |
 
-iOS's Connections group is not repeated here: connectors and computers live in
-[Workspace search](inbox.md).
+Connectors and computers live in [Workspace search](workspace-search.md) rather
+than inside Settings.
 
 - **Geometry:** `720dp` max width, `16dp` side insets on phones (`24dp` in
-  wide windows), small `TopAppBar` (`titleMedium`, iOS's inline title) on the
+  wide windows), small `TopAppBar` (`titleMedium` inline title) on the
   grouped ground with no divider. Content that scrolls under the bar fades into
-  the ground over `16dp` (`topScrollEdge`) instead of being cut. Every Settings
-  page, Overview and child pages alike, is the iOS inset grouped list
-  ([inset grouped rows](../shared/components.md#list-rows-and-segmented-lists)):
-  the `groupedBackground` ground with borderless, shadowless `groupedRow` cards
-  at iOS's `26dp` corners, `24dp` between groups, and section headers and notes
+  the ground over `16dp` instead of being cut. Every Settings
+  page, Overview and child pages alike, uses the shared
+  [inset grouped rows](../shared/components.md#list-rows-and-segmented-lists):
+  the `GroupedBackground` ground with borderless, shadowless `GroupedRow` cards
+  at `26dp` corners, `24dp` between groups, and section headers and notes
   on the row text's `16dp` inset. A note, scope line or status line on the
   ground is `bodySmall` `OnSurfaceVariant`; an explanation of a control is a
   note under its card, not a second line inside the row. Every row in the
   Workspace card shares the `40dp` slot of the workspace logo, so the titles
-  start on one edge; the switcher row ends in an `chevron-down` glyph and opens
-  its menu there. Standard rows are iOS grouped rows on Material's `ListItem`
+  start on one edge; the switcher row ends in a `chevron-down` glyph and opens
+  its menu there. Standard rows use grouped Material `ListItem` rows
   (`bodyLarge` title, footnote `OnSurfaceVariant` supporting text, a `20dp`
   leading icon in the `28dp` slot, `15dp` above and below), with the current
   value in `bodyLarge` `TrailingValue` before a `16dp` `TrailingValue` chevron,
   stacking below the title at narrow widths or large text sizes. A row without
   an icon has no icon slot.
 - **Dividers:** One hairline between two rows of a card, from the title's edge
-  to the card's edge (`SettingsDivider`): after the `28dp` icon slot, after the
+  to the card's edge: after the `28dp` icon slot, after the
   `40dp` mark in a card of accounts or people, or on the `16dp` text inset when
   the rows have no leading item. None above the first row or below the last.
-- **Filters on the ground:** `OkouFilterChip(grouped = true)` and
-  `WorkspaceFilterRow(ground = …)`: a resting chip is `groupedRow`, the chosen
-  one `groupedSelected`, and the strip's edges fade into the ground behind it.
+- **Filters on the ground:** Filter chips sitting on `GroupedBackground` use
+  `GroupedRow` at rest and `GroupedSelected` when chosen, with the filter
+  strip's edges fading into the ground behind it.
 - Disabled content uses `38%` `OnSurface`.
   Overview and Developer options keep their own scroll positions; Personal
   instructions opens as a sheet over Overview.
 - **Loading, empty and failed states:** First loads draw the content's outline
-  in the shared `skeleton` grey with its one shimmer (iOS `okouShimmer()`),
+  in the shared `skeleton` grey with its one shimmer,
   never ad-hoc container fills. A placeholder row has the metrics of the row it
   stands for (icon slot, line heights, switch), so nothing moves when the
-  content arrives. An empty result on a child page is the iOS
+  content arrives. An empty result on a child page uses the shared
   empty state: a `24dp` `OnSurfaceVariant` glyph on a `52dp` `state-hover`
   circle, a `bodyLarge` Medium title and a `bodyMedium` `OnSurfaceVariant`
   description, centred at most `300dp` wide. A failed read is muted status,
@@ -269,7 +269,7 @@ ID is absent).
   can open them.
 - Verify Time zone ordering/aliases, Email updates failure handling, and Open
   source licenses search/detail wrapping at `320dp` and `200%` font scale.
-- In light and dark themes, check each child page against its iOS counterpart:
+- In light and dark themes, verify each Settings child page:
   white cards on the grouped ground with no outline, skeletons in `skeleton`
   grey sharing one shimmer (breathing in place under Remove animations), muted
   failed-read lines, and no amber outside a primary commit.

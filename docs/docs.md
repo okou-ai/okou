@@ -142,8 +142,9 @@ owning surface.
   concurrency, native interaction, persistence, and verification.
 - [iOS ccstate](ios/ios-ccstate.md): Swift graph construction, shared Task reads,
   SwiftUI bindings, commands, invalidation, cancellation, and native adapters.
-- [Mobile Design System](ios/mobile-design-system.md): native design authority,
-  shared Web color roles, mobile tokens, assets, reusable components, and previews.
+- [Mobile Design System](ios/mobile-design-system.md): iOS design-system guide:
+  shared mobile design/copy parity, Web color roles, iOS tokens, Liquid Glass and HIG
+  boundaries, Lucide assets, SwiftUI components, and catalog previews.
 - [Native SwiftLint rules](ios/ios-lint.md): graph, render, accessor, transport,
   and failure boundaries, native allowances, and static-analysis limits.
 - [iOS testing](ios/ios-testing.md): native entry points, package contracts,
@@ -154,9 +155,10 @@ owning surface.
 
 - [Android development](android/android-development.md): native ownership,
   concurrency, shared design sources, and service/release boundaries.
-- [Android Design System](android/android-design-system.md): the Android counterpart
-  of the Mobile Design System: iOS visuals on Material mechanics, shared Web color
-  roles, tokens, Lucide assets, components, exceptions, and the debug catalog.
+- [Android Design System](android/android-design-system.md): Android engineering
+  design-system guide: shared mobile design/copy parity on Material 3 mechanics, Web
+  color roles, tokens, Lucide assets, composable index, platform boundaries, and catalog
+  (normative product UX specs live in `android/design/`).
 - [Android local storage](android/android-local-storage.md): storage selection,
   workspace identity, backup, and recovery.
 - [CCState principles on Android](android/android-ccstate.md): single-source

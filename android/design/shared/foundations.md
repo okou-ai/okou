@@ -4,10 +4,10 @@
 
 | Source                      | Responsibility                                                                                                                                                                                                                                           |
 | --------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| iOS and Web design          | Page layout and hierarchy (following iOS for existing features), shared Web color roles, Geist and Geist Mono, Lucide icons, and the branded look of Okou's signature surfaces ([Android Design System](../../../docs/android/android-design-system.md)) |
-| Android platform            | Window size classes, system insets and IME, nonlinear font scaling, Long Press timing and haptics, system pickers, predictive Back                                                                                                                       |
-| Compose Material 3 defaults | System chrome and behavior (switches, checkboxes, radios, sliders, sheets, dialogs, Snackbars, menus, pickers, tabs, top app bars, Back), themed with Okou tokens, with its default geometry, state layers, interaction, and motion                      |
-| Material theme              | Okou color roles mapped onto the Material scheme, iOS type sizes and Okou weights on the Material type slots, Okou shapes, standard motion scheme                                                                                                        |
+| Shared Okou brand & mobile design | Shared mobile page hierarchy and shipped copy across Android and iOS, shared Web color roles, Geist and Geist Mono, Lucide icons, and Okou's signature surfaces ([Android Design System](../../../docs/android/android-design-system.md)) |
+| Android platform                  | Window size classes, system insets and IME, nonlinear font scaling, Long Press timing and haptics, system pickers, predictive Back                                                                                                       |
+| Compose Material 3 defaults       | System chrome and behavior (switches, checkboxes, radios, sliders, sheets, dialogs, Snackbars, menus, pickers, tabs, top app bars, Back), themed with Okou tokens, with its default geometry, state layers, interaction, and motion      |
+| Material theme                    | Okou color roles mapped onto the Material scheme, shared mobile type sizes and Okou weights on the Material type slots, Okou shapes, standard motion scheme                                                                              |
 | Okou product values         | Explicit dimensions, thresholds, semantic role mappings, and registered exceptions defined in this specification                                                                                                                                         |
 | Runtime data                | Confirmed content, permissions, capabilities, versions, progress, quotas, and model multipliers                                                                                                                                                          |
 
@@ -17,25 +17,25 @@ than duplicating library constants in feature chapters.
 ## Typography
 
 Use **Geist** with Android's system font fallback chain for missing glyphs
-(including CJK and accessibility font-weight adjustments). Each iOS text style
-takes the Material role that plays it, at the iOS size, on Geist's natural
-`1.3` line height with `0sp` letter spacing: Title `28` → `headlineMedium`,
-Title 2 `22` → `titleLarge`, Headline `17` SemiBold → `titleMedium`, Body `17`
-→ `bodyLarge`, Subheadline `15` → `bodyMedium`, Subheadline medium `15` →
-`titleSmall` and `labelLarge`, Footnote `13` → `bodySmall`, Caption `12` →
-`labelMedium`, Caption 2 `11` → `labelSmall`. Display, `headlineLarge`, and
-`headlineSmall` play no iOS role and keep Material's sizes. iOS styles with no
-Material slot are extras: Large title `34`, Title 3 `20/26`, and Callout `16`.
-Weights: display, headline, `titleLarge`, and `titleMedium` SemiBold (600);
-`titleSmall` and `labelLarge` Medium (500); body, `labelMedium`, and
-`labelSmall` Normal (400), as iOS draws them.
+(including CJK and accessibility font-weight adjustments). Shared mobile text
+roles map onto Material 3 slots on Geist's natural `1.3` line height with `0sp`
+letter spacing: Title `28sp` → `headlineMedium`, Title 2 `22sp` → `titleLarge`,
+Headline `17sp` SemiBold → `titleMedium`, Body `17sp` → `bodyLarge`, Subheadline
+`15sp` → `bodyMedium`, Subheadline medium `15sp` → `titleSmall` and
+`labelLarge`, Footnote `13sp` → `bodySmall`, Caption `12sp` → `labelMedium`,
+Caption 2 `11sp` → `labelSmall`. Display, `headlineLarge`, and `headlineSmall`
+keep Material's sizes. Extra shared mobile styles without a direct Material
+slot are Large title `34sp`, Title 3 `20/26sp`, and Callout `16sp`. Weights:
+display, headline, `titleLarge`, and `titleMedium` SemiBold (600); `titleSmall`
+and `labelLarge` Medium (500); body, `labelMedium`, and `labelSmall` Normal
+(400).
 
-Code uses **Geist Mono**, the face iOS bundles: Markdown code and code blocks
-at `85%` of Body (`14.45sp`) on a `1.45` line height, and `17sp` / `12sp`
-monospaced text where iOS uses Body or Caption monospaced. Author UI styles using only
-the four standard weights—Normal (400), Medium (500), SemiBold (600), and Bold
-(700)—and avoid ad-hoc font sizes, line heights, or intermediate weights (such
-as 550 or 650).
+Code uses **Geist Mono**: Markdown code and code blocks at `85%` of Body
+(`14.45sp`) on a `1.45` line height, and `17sp` / `12sp` monospaced text for
+Body and Caption monospaced roles. Author UI styles using only the four
+standard weights—Normal (400), Medium (500), SemiBold (600), and Bold (700)—and
+avoid ad-hoc font sizes, line heights, or intermediate weights (such as 550 or
+650).
 
 Use `sp` for text and line height and `dp` for geometry. When a responsive
 threshold is expressed in base-font units (`em`), convert from scaled `16sp`.
@@ -49,7 +49,7 @@ titles, and statuses even when truncated visually.
 | `headlineMedium` | SemiBold (600)                                                               | Full-screen entry and new-chat welcome titles (regular height)                                                                                                                                                 |
 | `headlineSmall`  | SemiBold (600); `500` on Credits balance & KPIs                              | Confirmation dialog titles, workflow/connector/computer detail titles, Credits balance, usage KPIs                                                                                                             |
 | `titleLarge`     | SemiBold (600); `700` on Markdown H1                                         | Compact dialog/entry/welcome titles, device codes, H1                                                                                                                                                          |
-| `titleMedium`    | SemiBold (600); `700` on Markdown H2–H6                                      | Small `TopAppBar` and sheet titles, the conversation's included (iOS's inline title), workspace name in the Inbox header, Markdown H2–H6 headings, failure/action card headings, empty and load-failure titles |
+| `titleMedium`    | SemiBold (600); `700` on Markdown H2–H6                                      | Small `TopAppBar` and sheet titles (including conversation titles), workspace name in the Inbox header, Markdown H2–H6 headings, failure/action card headings, empty and load-failure titles |
 | `titleSmall`     | Medium (500)                                                                 | Section and group headings across Settings, catalogs, workspace search, Find, resources, and Chat options                                                                                                      |
 | `bodyLarge`      | Normal (400); `500` for unread Inbox rows; `600` for detail section headings | Conversation replies and user bubbles, composer and form inputs, search fields, list/settings titles, the Inbox `New Message` capsule, setting choices                                                         |
 | `bodyMedium`     | Normal (400); `500` on Snackbar copy                                         | Supporting copy, subtitles, sheet explanations, collapsed earlier replies, trigger sources, Snackbar copy                                                                                                      |
@@ -114,12 +114,12 @@ Announce type and name once. Keep copy, selection and Find free of decorative ma
   `0.5dp`; controls, cards and chips have no border; independent keyboard focus
   outlines use `2dp`.
 - **Corner radii:** Code cards and Markdown tables use `8dp`; action cards use
-  `12dp`; text fields, menus, and buttons use iOS's `14dp` control radius;
+  `12dp`; text fields, menus, and buttons use the `14dp` control radius;
   transcript cards and conversation resource cards use `16dp`; the Snackbar
-  card uses `20dp`; inset grouped cards (Settings, grouped sheets) use iOS's
-  `26dp`; the open composer, adaptive panels, and confirmation dialogs use
-  `28dp`. Search fields, filter chips, floating controls, and the one-line
-  composer are full capsules.
+  card uses `20dp`; inset grouped cards (Settings, grouped sheets) use `26dp`;
+  the open composer, adaptive panels, and confirmation dialogs use `28dp`.
+  Search fields, filter chips, floating controls, and the one-line composer are
+  full capsules.
 - **Touch targets:** Every standalone interactive action has at least a
   `48 × 48dp` touch target with its icon centered.
 - _Registered touch-target exceptions:_
@@ -140,27 +140,27 @@ Announce type and name once. Keep copy, selection and Find free of decorative ma
 ## Theme and color
 
 The default Okou palette maps the shared Web color roles onto Material 3 in
-light and dark, matching iOS: a white page and white sheets, neutral fills, no
-tonal tint, ink `Primary`, and amber kept for a filled commit. The seven other
-workspace palettes are Material Color Utilities Tonal Spot schemes (standard
-contrast) generated from their seeds; Okou's own roles (`Running`, `QuietMark`,
-`Placeholder`, `TrailingValue`, `GroupedBackground`, `FloatingControl` and the
-other tonal fills, swipe fills) stay the same in every palette. Apply the active
-workspace's resolved display mode to both the app and system bars.
+light and dark, aligned across Okou's mobile clients: a white page and white
+sheets, neutral fills, no tonal tint, ink `Primary`, and amber reserved for a
+filled commit. The seven other workspace palettes are Material Color Utilities
+Tonal Spot schemes (standard contrast) generated from their seeds; Okou's own
+roles (`Running`, `QuietMark`, `Placeholder`, `TrailingValue`,
+`GroupedBackground`, `FloatingControl` and the other tonal fills, swipe fills)
+stay the same in every palette. Apply the active workspace's resolved display
+mode to both the app and system bars.
 
 - **Contrast floors:** Verify actual composited contrast in light, dark,
   selected, and pressed states—at least **4.5:1** for body and enabled action
   text, and at least **3:1** for functional icons, static status marks,
   independent focus outlines, active loading segments, and switch tracks/thumbs.
-- **Borders:** Use `Outline` (`gray-600` in both appearances, darker than the
-  iOS field border so it keeps 3:1) for boundaries essential to recognizing an
-  interactive control (checkboxes, off-state switches). Use `OutlineVariant`
-  (the Web `border`) for decorative hairlines: dividers, tables, picture frames,
-  and timelines. Outlined buttons keep the Web's lighter `gray-400` edge, since
-  their label identifies them. The composer, focused or not, and every neutral
-  control standing on its own over a page use `FloatingControl` inside
-  `FloatingControlEdge` ([Floating controls](components.md#floating-controls)):
-  a neutral fill alone is under `1.1:1` on every light ground.
+- **Borders:** Controls, cards, secondary buttons, filter chips, text fields at
+  rest, the composer, and floating controls use neutral tonal fills with no
+  border ([Floating controls](components.md#floating-controls)). Use `Outline`
+  (`gray-600` in both appearances, keeping 3:1 contrast on the page) only where
+  a boundary is essential to recognize control state or focus (checkboxes,
+  off-state switches, focused text fields, latched terminal modifier keys). Use
+  `OutlineVariant` (the Web `border`) for `0.5dp` decorative hairlines on
+  dividers, tables, picture frames, and timelines.
 - **Semantic roles:**
   - `Background` / `Surface` under content and edge fades; `OnSurface` for
     primary text; `OnSurfaceVariant` for supporting copy.
@@ -179,8 +179,8 @@ workspace's resolved display mode to both the app and system bars.
     the state. `Placeholder` (`gray-600`) for placeholders and prompt capsules;
     `TrailingValue` (`gray-700`) for a row's current value and chevron.
   - `GroupedBackground` under grouped pages (Settings, grouped sheets), with
-    `GroupedRow` cards: iOS `systemGroupedBackground` (`#F2F2F7` light, black
-    dark) under white (`#1C1C1E` dark) rows.
+    `GroupedRow` cards: grouped page ground (`#F2F2F7` light, black dark) under
+    white (`#1C1C1E` dark) rows.
   - A switch between light and dark changes every surface at once: an animated
     color takes both ends from the current theme and animates only its own
     progress, never the color itself.
@@ -192,7 +192,7 @@ workspace's resolved display mode to both the app and system bars.
     Run failures and temporary read, connection, or check failures use ordinary
     surfaces and `OnSurfaceVariant`.
   - Snackbars are a flat `FloatingControl` card with `OnSurface` text and an
-    `OnSurface` action, as iOS draws chat feedback; inverse roles are not used.
+    `OnSurface` action; inverse roles are not used.
 - **Keyboard focus outlines:** Use the surface's main text color (`OnSurface`
   on neutral surfaces and Snackbars, the paired ink foreground inside filled
   amber controls) for independent `2dp` focus outlines.
@@ -209,9 +209,9 @@ control not listed here uses its Material 3 default role mapping.
 | [Saved workflow recap labels](../features/conversation-cards.md#workflow-recaps)                                                                                                                                                                   | Read-only connector and output labels use `OnSurface` text and check marks on `SurfaceContainerHigh`.                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | [Queue count](../features/composer.md#send-and-queue)                                                                                                                                                                                              | `Primary` (ink) container with `OnPrimary` numeral.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | [Send, microphone](../features/composer.md#send-and-queue), and primary commits                                                                                                                                                                    | `PrimaryAction` amber fill with `OnPrimaryAction` ink glyph or label; the focus outline uses the ink foreground.                                                                                                                                                                                                                                                                                                                                                                                                                                 |
-| Switches                                                                                                                                                                                                                                           | `PrimaryAction` amber checked track with a white thumb, as iOS tints its toggle; a disabled checked switch keeps a faded amber. Amber on white is below the `3:1` floor, so the thumb position, its size, and the off-state outline carry the state too.                                                                                                                                                                                                                                                                                         |
-| [Stop](../features/composer.md#queue-and-stop)                                                                                                                                                                                                     | Solid `32dp` `Interrupt` circle with a white `10dp` square (`2dp` corners) inside the `48dp` target.                                                                                                                                                                                                                                                                                                                                                                                                                                             |
-| Floating controls ([Inbox header and bottom bar](../features/inbox.md#home-toolbar), [conversation app bar](../features/conversation.md#transcript-and-app-bar))                                                                                   | Flat `FloatingControl` circle or capsule, no edge or shadow, `OnSurface` glyph; the `New chat` capsule's glyph and label use `Placeholder`.                                                                                                                                                                                                                                                                                                                                                                         |
+| Switches                                                                                                                                                                                                                                           | `PrimaryAction` amber checked track with a white thumb; a disabled checked switch keeps a faded amber. Amber on white is below the `3:1` floor, so the thumb position, its size, and the off-state outline carry the state too.                                                                                                                                                                                                                                                                                                                    |
+| [Stop](../features/composer.md#queue-and-stop)                                                                                                                                                                                                     | Solid `Interrupt` circle (`FilledIconButton`) with a white `16dp` square glyph inside the `48dp` target.                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| Floating controls ([Inbox header and bottom bar](../features/inbox.md#home-toolbar), [conversation app bar](../features/conversation.md#transcript-and-app-bar))                                                                                   | Flat `FloatingControl` circle or capsule, no edge or shadow, `OnSurface` glyph; the `New Message` capsule's glyph and label use `Placeholder`.                                                                                                                                                                                                                                                                                                                                                                     |
 | [Inbox rows](../features/inbox.md#chat-and-project-rows) and [For You entry](../features/for-you.md#inbox-entry)                                                                                                                                   | Status glyphs, trailing marks, and the Project fold chevron use `QuietMark`; the unread dot and Project badges use `Running`. Selected or disabled rows tint marks with the row's content color.                                                                                                                                                                                                                                                                                                                                                 |
 | [Inbox row swipes](../features/inbox.md#row-gestures-and-menu)                                                                                                                                                                                     | Read/unread on `SwipeReadState` (sky); archive/restore and Project `New chat` on `SwipeNeutral` (brand dark gray); white glyph only.                                                                                                                                                                                                                                                                                                                                                                                                             |
 | [Filter chips](components.md#search-bars-and-filters)                                                                                                                                                                                              | `CardFill` capsule with a `MutedForeground` label and no line; selected uses `gray-300` with an `OnSurface` label at the same weight.                                                                                                                                                                                                                                                                                                                                                                                     |
@@ -248,12 +248,12 @@ Sign-in fields inherit theme roles through the sign-in SDK integration; see
 
 ## Icons
 
-Use [Lucide](https://lucide.dev) `1.49.0`, the set Web and iOS use: 24-unit
-paths with a `2`-unit stroke and round caps and joins, drawn at a `20dp`
-intrinsic size, tinted by the component, and auto-mirrored for directional
-navigation. Resource names did not change when the glyphs did; the module
-manifests map each resource to its Lucide name. For the pipeline, pinning, and
-license, see [Android Design System
+Use [Lucide](https://lucide.dev) `1.49.0`, the icon set shared across Web, iOS,
+and Android: 24-unit paths with a `2`-unit stroke and round caps and joins,
+drawn at a `20dp` intrinsic size, tinted by the component, and auto-mirrored
+for directional navigation. Resource names did not change when the glyphs did;
+the module manifests map each resource to its Lucide name. For the pipeline,
+pinning, and license, see [Android Design System
 iconography](../../../docs/android/android-design-system.md#iconography).
 
 - **Standard sizes:** Toolbar, floating-control, row, and status-column glyphs
@@ -284,7 +284,7 @@ iconography](../../../docs/android/android-design-system.md#iconography).
 | Use                                               | Lucide                                                                                                               |
 | ------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
 | Navigation, direction, disclosure, and stepping   | `arrow-left`, `arrow-right`, `arrow-up`, `arrow-down`, `chevron-left`, `chevron-right`, `chevron-up`, `chevron-down` |
-| Toolbar, menus, search, and filtering             | `search`, `list-filter`, `settings`, `ellipsis-vertical` (overflow, wherever iOS draws `•••`), `x`, `plus`           |
+| Toolbar, menus, search, and filtering             | `search`, `list-filter`, `settings`, `ellipsis-vertical` (Android vertical overflow `⋮`), `x`, `plus`                |
 | Creation, editing, sharing, copying, and deletion | `square-pen`, `pencil`, `copy`, `share-2`, `trash-2`, `arrow-up-right`, `info`, `eye`, `eye-off`                     |
 | Fullscreen, media, and notifications              | `maximize-2`, `minimize-2`, `play`, `pause`, `volume-2`, `volume-x`, `mic`, `bell`, `bell-off`                       |
 | Workspace hubs and common objects                 | `message-circle`, `message-square`, `folder`, `folder-open`, `workflow`, `puzzle`, `monitor`, `users`, `file-text`   |

@@ -20,8 +20,8 @@ conversation approval card changes.
   tinting the filter button when narrowed to `My computers` or `Shared with me`.
 - **Default `All` (blank query):** Show `My computers` (with linked owned
   computers `used / limit` in the section heading when a workspace limit
-  applies), then `Shared with me`, then [Okou Cloud Computers](#okou-cloud-computers),
-  as iOS orders them. While the computers load or fail, the skeleton or failure
+  applies), then `Shared with me`, then [Okou Cloud Computers](#okou-cloud-computers).
+  While the computers load or fail, the skeleton or failure
   stands in their place above the cloud card. Hide Okou Cloud Computers when a
   search query is active or when scope is narrowed to `My computers` or
   `Shared with me`.
@@ -30,16 +30,16 @@ conversation approval card changes.
   connections. Never probe owner host presence for computers shared with the
   current member. Isolate per-host presence failures so a row degrades cleanly
   to its last-seen timestamp without failing the directory.
-- **Computer card:** One card per computer, as iOS draws it, `10dp` apart:
+- **Computer card:** One card per computer, `10dp` apart:
   `CardFill` at the `20dp` card radius with no line, `12dp` padding and spacing.
   Its first row opens the detail: the `56dp`-wide computer picture without a
   tile, the name in `titleMedium` on at most two lines, the status line
   (`bodySmall`, muted, after a `6dp` dot: `success` when online, muted
   otherwise, none for shared computers), `Update available` or `Updating…` when
-  it applies, and the shared trailing chevron. The picture is iOS
-  `ComputerImage`, in color: a display for shared computers and unknown
-  software, a Mac or (by name) a Mac laptop for the desktop client, a server for
-  the node client.
+  it applies, and the shared trailing chevron. The colored computer illustration
+  shows a display for shared computers and unknown
+  software, a Mac or (by name) a Mac laptop for the desktop client, and a server
+  for the node client.
   - Under it stand the computer's [session
     buttons](remote-sessions.md#entry-and-session-chrome), which open the viewer
     over the list without opening the detail.
@@ -52,7 +52,7 @@ conversation approval card changes.
   computers` with `Clear search` when a search returns no matches. Recovery
   actions are tonal buttons, as in every empty state; `Connect a computer` in
   the empty directory is the page's one commit and takes the filled primary
-  button, as on iOS.
+  button.
 
 ## Connect a computer
 
@@ -73,16 +73,17 @@ computer first (counting each owned computer with a connection once, separately
 from cloud concurrency). Closing returns to the directory and restores keyboard
 focus to the entry action.
 
-- Choose `Mac` or `Linux` with full-width Material segmented buttons (the iOS
-  segmented picker's counterpart), themed as the Okou segment control: a `48dp`
+- Choose `Mac` or `Linux` with full-width Material segmented buttons themed as
+  the shared segment control: a `48dp`
   capsule on `segment-track`, the selected segment on `segment-selected`,
   borders in the track colour so no seams show, no check mark so both segments
   keep their width, and `bodyMedium` medium labels in `OnSurfaceVariant` until
   selected. Start on Mac. Keep the selection during refresh and resize. Ask
   members to use the same account and workspace as on the phone. Copy links or
   commands only on request.
-- Show each command as the iOS code block: the neutral `FieldFill` ground, `8dp`
-  corners, monospace text and a muted `16dp` copy glyph in a `48dp` target.
+- Show each command in the shared code-block surface: the neutral `FieldFill`
+  ground, `8dp` corners, monospace text and a muted `16dp` copy glyph in a
+  `48dp` target.
 - **Mac:** Under the setup illustration (`208 × 144dp` at most), give the Okou
   Desktop download for Apple silicon and macOS 14 or later. In System Settings →
   Privacy & Security, explain how to enable Screen Recording and Accessibility
@@ -100,7 +101,7 @@ focus to the entry action.
   before the steps appeared. Show
   `No new computer found. Check your workspace and try again.` or
   `Couldn’t check the connection. Try again.` above the actions as a quiet
-  `OnSurfaceVariant` note (never red, as on iOS), preserving the instructions
+  `OnSurfaceVariant` note (never red), preserving the instructions
   after a failed check.
 - Show all newly linked computers above the steps, even if a new registration
   filled the last slot. Use the directory’s status and rows. A linked computer
@@ -127,14 +128,14 @@ Material filled card at the large (`20dp`) radius in `CardFill`, `16dp` padding:
   `Medium` `OnSurface` numerals, or `titleMedium` `Medium` when stacked, paired
   with `8dp` legend dots matching the 3-segment bar for `Working for you`,
   `Other members`, and `Available now` when a finite limit applies), followed on
-  finite-limit plans by a `6dp` capsule 3-segment activity bar (the iOS meter's
-  shape) using `running` sky (working for you), `quietMark` grey (other members)
+  finite-limit plans by a `6dp` capsule 3-segment activity bar
+  using `running` sky (working for you), `quietMark` grey (other members)
   and the neutral `fillSelected` track (available capacity; its legend dot adds
   an `OutlineVariant` hairline), plus workspace isolation copy (`Each cloud
   computer runs in an isolated environment.`). On unlimited workspaces, omit
   `Available now`, the activity bar, and the busy callout. When all finite slots
-  are busy (`Available now` is `0`), display a status line as iOS `OkouBanner`
-  (`.status`): a `TonalFill` card at the `16dp` chat radius, a muted `16dp`
+  are busy (`Available now` is `0`), display a status banner:
+  a `TonalFill` card at the `16dp` chat radius, a muted `16dp`
   `clock` glyph and one `bodySmall` muted sentence, never a coloured fill: `All
   cloud computers are busy. New messages wait until a slot opens.`
 - **Manage limit** is an ink (`OnSurface`) text action, never amber.
@@ -166,12 +167,12 @@ Selecting a computer opens its detail screen (full screen on phone with
 right pane on wide two-pane layouts with `Select a computer` placeholder when
 none is selected). Computers shared with the current member (`Shared with me`)
 strictly hide Rename, Delete, Sharing changes, Software updates, and owner host probes.
-As iOS `ComputerDetails`, white grouped cards stand on the `groupedBackground`
+White inset grouped cards stand on the `GroupedBackground`
 ground, which the app bar shares; the bar is titled `Computer details` and holds
 the `Manage computer` overflow menu, on wide panes too (without Back).
 
 - **Identity card:** the `112dp`-wide computer picture over the computer name in
-  Title 3 (`okouTitle3`), the status line, and the session buttons.
+  Title 3 (`20sp` SemiBold), the status line, and the session buttons.
 - **Help card:** only when no session can open: why (the client needs an update,
   the computer is not connected, or it offers no session), the Mac permission
   guidance for an owned, offline Mac, and `Check connection`, which reads the
@@ -205,8 +206,8 @@ A chat that could not open says so inside the identity card.
   owned computers and check shared access when opening. Show CPU usage, used and
   total memory, used and total home disk and download and upload rates. Use a
   dash for missing data and stable, wrapping label and value rows. The rows
-  stand in one grouped card. Until the first sample show a loading row (iOS
-  `OkouLoadingRow`: a small muted spinner and `Connecting…`); on failure show
+  stand in one grouped card. Until the first sample show a quiet loading row (a
+  small muted spinner and `Connecting…`); on failure show
   one muted sentence (never red) and offer retry. Read only while the panel is
   visible and resumed. Stop on dismissal or access loss.
 
@@ -216,8 +217,8 @@ A chat that could not open says so inside the identity card.
 allow`, until when a timed grant lasts, `Partial access` (some services
   allowed), or `Blocked`.
 - The row opens the [shared adaptive
-  panel](../shared/components.md#menus-panels-and-confirmation-dialogs) (iOS
-  `ComputerAccessSheet`) with grouped rows: `Ask every time` (or stopping the
+  panel](../shared/components.md#menus-panels-and-confirmation-dialogs) with
+  grouped rows: `Ask every time` (or stopping the
   current access and asking again), the workspace-permitted durations, each with
   a chevron, and `Block access`. Asking and blocking apply at once.
 - A duration first turns the panel to `Allow agent access?`: the computer, the
@@ -263,7 +264,7 @@ members` on read failure). Enable `Save` only when the audience changed and is
 Your changes are kept.` or `Still closing previous access. Try again
 shortly.`) inline in the `Error` status row `8dp` above the actions; restore
   focus to the `Sharing` row on dismiss or save.
-- **Rename dialog:** A Material dialog (iOS uses an alert) with a single-line
+- **Rename dialog:** A Material dialog with a single-line
   outlined text field (`1..120` trimmed characters) using shared rename form
   validation (`Enter a name.` / `Name is too long.`), enabling `Save` only when
   trimmed text differs from the confirmed name. Keep the dialog open on save
@@ -295,6 +296,6 @@ shortly.`) inline in the `Error` status row `8dp` above the actions; restore
   `Sharing` expansion-only reverification, `Rename`, `Delete`, strict
   `Shared with me` read-only gating, and `320dp` / `200%` / light & dark / RTL
   layouts.
-- Compare with iOS in light and dark: no amber outside a primary commit, the
-  green online dot, the centred identity card, and stacked session buttons at
-  large font sizes.
+- Verify visual presentation in light and dark: no amber outside a primary
+  commit, the green online dot, the centred identity card, and stacked session
+  buttons at large font sizes.

@@ -7,8 +7,8 @@ the active workspace one card at a time.
 ## Inbox entry
 
 Place `For you` at the top of the scrolling Inbox list above Projects and
-chats, laid out as a chat row, as iOS draws the way into For You: the
-full-pill row shape, padding, ripple, and focus of chat rows, the `20dp`
+chats, laid out as a chat row: the full-pill row shape, padding, ripple, and
+focus of chat rows, the `20dp`
 `hand-heart` glyph in `QuietMark` in the `22dp` status column, and the title on
 the chat titles' edge (`10dp` gap).
 
@@ -22,25 +22,24 @@ the chat titles' edge (`10dp` gap).
 
 ## Detail, deck, and dock
 
-Follows the iOS For You pattern (`docs/ios/mobile-design-system.md#for-you`,
-`ForYouView`). Open full screen on phones or in the detail pane on wide windows
-under the host's `64dp` small `TopAppBar`: the title `For you` over a second
+Open full screen on phones or in the detail pane on wide windows under the
+host's `64dp` small `TopAppBar`: the title `For you` over a second
 line, `Okou’s picks to handle` (`bodySmall`, `OnSurface` at `72%`); no count or
 place in the deck.
 
 - **Warm ground:** For You is the one page whose ground is not the white canvas:
-  the grouped ground (`groupedBackground`) warmed at the top by a `brandSubtle`
+  the grouped ground (`GroupedBackground`) warmed at the top by a `brandSubtle`
   wash (`55%` → `25%` at `42%` → `0`, a warm brown at night). The brand's line
-  brush (`thinking_texture`, in the action amber at `12%` by day and `8%` at night)
+  brush (in the action amber at `12%` by day and `8%` at night)
   stands in the four corners, each a quarter turn from the last, masked away
-  well before the middle where the card is, as iOS `ForYouCover`. One drawing
+  well before the middle where the card is. One drawing
   spans the app bar, the body and the space behind the system bars. While a
   direction is written the ground recedes under the page canvas (`80%`), on the
   same progress as the card.
 - **One card at a time:** Only the front card can be read; it stays until it is
   handled (a direction, the member's own direction, or Dismiss). There is no
   swipe paging and no Previous/Next or counter. The card fills the room from
-  `16dp` under the app bar (iOS `24pt` under its shorter header) down to the
+  `16dp` under the app bar down to the
   deck's foot above the dock (`2 × 8dp` layer drop `+ 8dp`), on every phone;
   it may always take `60%` of the room. Room the text doesn't need lies between
   heading and actions, so the actions stay at the card's foot. The dock's room is
@@ -48,9 +47,9 @@ place in the deck.
   card's top never moves.
 - **Card:** white (`background-50` at night) at `28dp` sheet radius, no border
   or shadow, `440dp` readable width, `16dp` phone / `24dp` wide page insets,
-  `24dp` above the heading and `20dp` elsewhere. A Title 3 (`okouTitle3`) title
-  over `bodyLarge` `OnSurfaceVariant` reason (`8dp` apart), then `20dp` to the
-  directions.
+  `24dp` above the heading and `20dp` elsewhere. A Title 3 (`20sp` SemiBold)
+  title over `bodyLarge` `OnSurfaceVariant` reason (`8dp` apart), then `20dp` to
+  the directions.
 - **Source:** a quiet chip above the title (`message-circle` `16dp`, the source
   chat's title or `View source`, `chevron-right` in `quietMark`; `bodyMedium`
   `OnSurfaceVariant` on the `stateHover` layer, `8dp` corners, `36dp` visible /
@@ -59,7 +58,7 @@ place in the deck.
 - **Directions:** each a raised button: label (`bodyLarge` medium) over at most
   two lines of description (`bodyMedium` `OnSurfaceVariant`, omitted when
   blank), `16dp` padding, `14dp` corners, `FieldFill` over the card with no
-  line, Material ripple plus the iOS ease-in to `98%` (`150ms`, none under
+  line, Material ripple plus a `150ms` press ease-in to `98%` (none under
   reduced motion), `8dp` apart. No trailing chevron and no line saying where it
   lands; TalkBack hears `Send to a new chat` or `Prepare a draft in the existing
   chat` as the click label. While a choice is under way a `2dp` line runs along
@@ -71,16 +70,15 @@ place in the deck.
   heading less than a third of the card (large text), heading and directions
   scroll together.
 - **Deck:** up to two layers peek under the front card, each the card's fill,
-  `8dp` lower, `4%` narrower and `14%` fainter than the one above, flat (iOS's
-  faint stack shadow is dropped: Android keeps elevation for layers that float
-  over content); the deck runs out as the cards do and hides while a direction
-  is written.
-- **Motion:** everything moves on the page's one spring (`OkouMotion.dock()`,
-  iOS response `0.38`, damping `0.86`). A handled card sinks away (fade + scale
+  `8dp` lower, `4%` narrower and `14%` fainter than the one above, flat (no
+  stack shadow: Android keeps elevation for layers that float over content); the
+  deck runs out as the cards do and hides while a direction is written.
+- **Motion:** everything moves on the shared dock spring (`0.38s` response,
+  `86%` damped). A handled card sinks away (fade + scale
   to `94%` from its foot, ease-out over `140ms`) in front while the next rises
   out of the deck (`8dp` lower, `96%`, solid within the first `30%`); the
   caught-up and failure panels rise `24dp` from `96%` into the card's place.
-  Under reduced motion every change is immediate, as on iOS.
+  Under reduced motion every change is immediate.
 - **Haptics:** `Confirm` when a card is handled, `Reject` on an action failure.
 - **Read semantics:** Mark a card read and decrement the Inbox unread count once it
   stands in front of a resumed page (after one frame). Remove handled, expired,
@@ -91,11 +89,10 @@ place in the deck.
 Below a suggestion card, where a chat keeps its composer (`56dp` row, `8dp`
 gap, `8dp` above the bottom edge, readable width):
 
-- The inbox's floating New Message capsule (`OkouFloatingCapsule`,
-  `square-pen`, `What do you have in mind?` in the placeholder grey) opens the
+- The shared floating prompt capsule (`square-pen`,
+  `What do you have in mind?` in the placeholder grey) opens the
   member's own direction; TalkBack click label `Write your own direction`.
-- A floating round `x` (`OkouFloatingIconButton`) opens [Dismiss](#dismiss)'s
-  menu.
+- A floating round `x` button opens [Dismiss](#dismiss)'s menu.
 - Automation and credit cards have no dock: it sinks away and returns with the
   next suggestion. The dock fades back in when the direction editor closes.
 
@@ -151,13 +148,13 @@ as space reaches `144dp`, the IME hides, or the editor closes.
 
 ## Dismiss
 
-The dock's `x` opens a menu anchored to it, as on iOS, headed `Tell Okou why. It
-shapes what comes next.` with the reasons in the iOS order: `Done`, `Won’t do`,
+The dock's `x` opens a menu anchored to it, headed `Tell Okou why. It
+shapes what comes next.` with the reasons in order: `Done`, `Won’t do`,
 `Later`, `Less like this`, and, after a separator, `Just dismiss`. A choice
 closes the menu and holds the card until it is saved; the card's leaving is the
 confirmation. A failure keeps the card and says so in the page's Snackbar.
 
-Automation cards, as iOS: the title `Automation paused`, the failure count
+Automation cards show the title `Automation paused`, the failure count
 (`bodyLarge` `OnSurfaceVariant`), the automation itself in an inset card (name
 in `bodyLarge` medium over its description in `bodyMedium`), then the recovery
 note and `Paused on …` (`bodyMedium` `OnSurfaceVariant`). Compact side-by-side
@@ -168,7 +165,7 @@ retire the interrupted notice. Keep any newer notice eligible for display.
 ## Purchased credit expiration
 
 `Purchased credits expire within 7 days` and `Purchased credits expire within 24
-hours` (`titleLarge`, iOS Title 2) format amount and expiration in the device
+hours` (`titleLarge`, `22sp` SemiBold) format amount and expiration in the device
 locale and time zone (`bodyLarge` `OnSurfaceVariant`), with a compact tonal
 button (`18dp` `circle-check` + `Got it`). Success removes the card; failure
 shows `Couldn’t acknowledge the credit expiry reminder.` in a Snackbar and
@@ -190,7 +187,7 @@ Isolate cards, read state, and unread counts per workspace.
 ## Verification
 
 - Verify the warm ground with its brush corners, card, deck layers, dock, and
-  caught-up panel in light/dark against iOS, the card filling the room on small
+  caught-up panel in light and dark themes, the card filling the room on small
   and large phones, the sink/rise motion and the direction opening and closing
   on one spring (immediate with animations off).
 - Verify the Inbox entry's unread dot and count update once the front card is

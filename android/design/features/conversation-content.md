@@ -6,8 +6,8 @@ and (where noted) [Personal Instructions](settings.md#personal-instructions).
 
 ## Markdown formatting
 
-Replies use `bodyLarge` (`12dp` paragraph gap) and follow iOS
-`OkouMarkdownStyle`: SemiBold (`600`) headings in `headlineMedium` (H1),
+Replies use `bodyLarge` (`12dp` paragraph gap) with the shared mobile Markdown
+scale: SemiBold (`600`) headings in `headlineMedium` (H1),
 `titleLarge` (H2) and `titleMedium` (H3–H6, H6 in `OnSurfaceVariant`), `24dp`
 above a heading and `16dp` below it; SemiBold strong text; links in the `link`
 blue (`Tertiary`) without an underline. Inline code is `Monospace` at `85%` on a
@@ -98,8 +98,8 @@ subsequent mentions. Keep unmatched markers, escaped syntax and code literal.
 
 ## Tables
 
-Render Markdown tables inside a horizontally scrollable rounded card as iOS
-`OkouMarkdownTableStyle` does (`8dp` corners, hairline gray-400 border, no cell
+Render Markdown tables inside a horizontally scrollable rounded card (`8dp`
+corners, hairline gray-400 border, no cell
 dividers, `bodyLarge` cells, `13 × 6dp` padding, SemiBold header row on the
 selected state layer, every second body row on the hover state layer, Find
 `SecondaryContainer` highlight above alternating fills). Give columns their
@@ -266,10 +266,10 @@ contrast).
 
 | Element         | Specification                                                                                                                                                                                                                                                       |
 | --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Code card       | Full reply width, `12dp` block gap, hover state layer fill with no line, `8dp` corners, `0dp` elevation (iOS `OkouCodeBlockStyle`).                                                                                                                   |
+| Code card       | Full reply width, `12dp` block gap, hover state layer fill with no line, `8dp` corners, `0dp` elevation.                                                                                                                                             |
 | Header          | `>= 32dp` height, `12dp` start padding, `labelMedium` Medium label in `OnSurfaceVariant`, `16dp` gray-600 `Copy code` glyph in a `48 × 32dp` slot (touch area extended to `48dp`) that shows a check for `1.5s` after copying, outside horizontal scroll.           |
 | Source & footer | `Monospace` at `85%` of `bodyLarge` with `1.45em` line height (`4`-space tabs, `12dp` side/bottom padding); footer separated by `1dp` divider (`>= 48dp`, `bodySmall` count, `TextButton` wrapping on narrow widths).                                               |
-| Syntax roles    | iOS code colours (Textual's default theme), light and dark: semibold magenta keyword, red string, blue or sand number, slate comment, green added and red deleted diff lines, `OnSurface` plain. A colour moves toward `OnSurface` only as far as `>= 4.5:1` needs. |
+| Syntax roles    | Shared mobile syntax palette (Textual's default theme), light and dark: semibold magenta keyword, red string, blue or sand number, slate comment, green added and red deleted diff lines, `OnSurface` plain. A colour moves toward `OnSurface` only as far as `>= 4.5:1` needs. |
 | Diagram frame   | Full reply width at `4:3`, control radius, hairline border, aspect-fit drawing with an expand glyph; caption and disclosure rows are `>= 48dp` targets (`Surface` nodes, `SecondaryContainer` emphasis).                                                            |
 | Full Code       | `Surface`, `16dp` inset, small `TopAppBar` (`titleLarge`), Back + expand/collapse + `Copy code`; `250ms` static skeleton (`Loading code…`) while loading.                                                                                                           |
 
@@ -283,8 +283,8 @@ contrast).
   LaTeX across light/dark, RTL, Find highlights, Copy, and `200%` font scale.
 - Verify table column sizing, horizontal scroll, Copy table, inline image/video
   loading/unavailable states, and instant Play launch into the video viewer.
-- Compare headings, quotes, rules, tables, inline code chips and code block
-  headers with iOS side by side in light and dark.
+- Verify headings, quotes, rules, tables, inline code chips, and code block
+  headers in light and dark themes.
 - Verify mixed media stay grouped and nearby text stays in place as previews
   arrive out of order, items stream in and pages change. Check both strip
   fades, rapid toggles, reduced motion, selection, viewer order and return

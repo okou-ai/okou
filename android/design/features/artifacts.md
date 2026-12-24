@@ -106,7 +106,7 @@ Show a static server cover for published static HTML sites without an embedded
 web view, with `Open in browser` in the toolbar. A site without a cover shows
 the preview empty state (`No preview is available for this website`) with a
 tonal `Open in browser`; the page is never blank. Frame the cover (and any still
-picture in the reading column) as the iOS result card frames its cover: the
+picture in the reading column) like a result-card cover: the
 `16dp` chat corner and a hairline `OutlineVariant` edge over the neutral
 `fillHover` ground. For hosted websites and presentations, `Open in browser`
 launches Android Custom Tabs with the authorized temporary preview link when
@@ -135,7 +135,7 @@ WebView](../shared/layout-and-navigation.md#authenticated-first-party-in-app-web
   extension stays readable; the full name stays accessible. It changes when the
   page settles. While the file is unknown the bar names the list it came from
   (`Artifacts`, `Search results`, `Chat resources`). `Share file`/`Share image`
-  stands in the bar, as on iOS. A page with nothing to share, such as a website
+  stands in the bar. A page with nothing to share, such as a website
   or hosted slides, has `Open in browser` in that place.
 - **Reading pages have no header.** The content starts `16dp` below the bar.
 - **Menu (`ellipsis-vertical`):** Only authorized actions, and no menu when
@@ -154,13 +154,13 @@ WebView](../shared/layout-and-navigation.md#authenticated-first-party-in-app-web
   absent while a file is read, after a refusal, and for a locked entry.
 - **Page actions:** An unsupported file offers a centered `Open with` below the
   status copy when permitted, or `Open in browser` when it lives on the web.
-  These are the compact tonal buttons (iOS `OkouButtonStyle`): a `14dp` corner
+  These are compact tonal buttons: a `14dp` corner
   on `TonalFill`, an ink `15sp` semibold label, `12dp` by `8dp` padding, the
   `48dp` target, and half opacity when disabled; never an amber label.
 - **Waiting & failure:** Hold type geometry through the `250ms` threshold on the
-  neutral `fillHover` ground (`8dp` corner, iOS `OkouPictureLoading`) with the
-  skeleton shimmer crossing it; on terminal failure show the preview empty state
-  (iOS `OkouEmptyState`): the kind's `24dp` glyph in `OnSurfaceVariant` on a
+  neutral `fillHover` ground (`8dp` corner) with the
+  skeleton shimmer crossing it; on terminal failure show the shared preview
+  empty state: the kind's `24dp` glyph in `OnSurfaceVariant` on a
   `52dp` `fillHover` circle, `16dp` above `Couldn’t load preview`, `No preview
   is available for this file`, or `Source unavailable` in `17sp` medium
   `OnSurface` (at most `300dp` wide inside `24dp` padding), and its tonal
@@ -181,8 +181,8 @@ and returning to the original opener on Back even if the underlying list
 shifted). Restore position for touch, and position plus focus for keyboard
 navigation.
 
-- **Count:** More than one item shows `2 / 5` as iOS does: a `12sp` tabular
-  caption in a flat floating capsule (`12dp` by `4dp` padding) `8dp` above the
+- **Count:** More than one item shows `2 / 5` in a `12sp` tabular
+  caption inside a flat floating capsule (`12dp` by `4dp` padding) `8dp` above the
   bottom inset, or above video controls and the diff bar. It takes no touches,
   and feedback pills stay above it. When opened from a
   [reply gallery](conversation-content.md#inline-images-and-video), omit the
@@ -199,8 +199,7 @@ navigation.
   immediate neighbors from cache without auto-playing adjacent audio/video or
   unsolicited remote downloads for uncached PDFs/archives. Request additional
   directory pages seamlessly at loaded boundaries with a small floating edge
-  loader (above video controls), as iOS draws a loading page (`OkouLoadingRow`
-  in `OkouFloatingPanelStyle`): a flat panel at the `14dp` control corner on the
+  loader (above video controls): a flat panel at the `14dp` control corner on the
   [floating control](../shared/components.md#floating-controls) fill, holding a
   `36dp` line with `16dp` side padding around a `16dp` `OnSurfaceVariant`
   spinner, and `Couldn’t load more` as one `15sp` `OnSurfaceVariant` line in the
@@ -304,7 +303,15 @@ conversation's [composer draft](composer.md#quoted-passages).
   navigates to the source chat so System Back returns to the preserved artifact
   preview and reading position for multi-passage quoting.
 
-## Verification - Compare previews with iOS in both themes: code and JSON blocks and CSV/TSV tables on the neutral layers, preview empty states with their glyph circle, status banners for partial previews, framed website covers and the floating edge loader. No amber appears outside the active Find match and filled primary commits (outline actions, sort arrows, the wrap toggle and the diff selection are ink or neutral). Viewer type follows iOS sizes 1:1 (Body `17sp`, Subheadline `15sp`, Footnote `13sp`).
+## Verification
+
+- Verify previews in light and dark themes: code and JSON blocks and CSV/TSV
+  tables on the neutral layers, preview empty states with their glyph circle,
+  status banners for partial previews, framed website covers, and the floating
+  edge loader. Confirm no amber appears outside the active Find match and filled
+  primary commits (outline actions, sort arrows, the wrap toggle, and diff
+  selection remain ink or neutral), and viewer text follows the shared mobile
+  type scale (Body `17sp`, Subheadline `15sp`, Footnote `13sp`).
 
 - Check favorite status and failure recovery across lists and previews, search
   and page through favorites, and remove unavailable entries. Compare an
