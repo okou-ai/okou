@@ -43,36 +43,31 @@ export function OnboardingComputerPage() {
       }}
       onBack={flow.goBack}
     >
-      <div
-        ref={mount}
-        className="mx-auto flex w-full max-w-[560px] flex-col gap-4"
-      >
-        {device ? (
-          <div
-            role="status"
-            className={cn(
-              surfaceVariants(),
-              "flex items-center gap-3 border-primary p-4",
-            )}
-          >
-            <span
-              className="flex size-6 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground"
-              aria-hidden="true"
+      <div ref={mount} className="mx-auto w-full max-w-[560px]">
+        <div className={cn(surfaceVariants(), "overflow-hidden")}>
+          {device ? (
+            <div
+              role="status"
+              className="flex items-center gap-2.5 border-b border-divider bg-muted/50 px-5 py-3.5 text-sm font-medium text-foreground sm:px-6"
             >
-              <Check size={14} />
-            </span>
-            <span className="min-w-0 text-sm font-medium text-foreground wrap-anywhere">
-              {t(
-                ($) => {
-                  return $.onboarding.sourcesFirst.computer.registered;
-                },
-                { name: device.displayName },
-              )}
-            </span>
+              <Check
+                size={16}
+                aria-hidden="true"
+                className="shrink-0 text-emerald-600"
+              />
+              <span className="min-w-0 wrap-anywhere">
+                {t(
+                  ($) => {
+                    return $.onboarding.sourcesFirst.computer.registered;
+                  },
+                  { name: device.displayName },
+                )}
+              </span>
+            </div>
+          ) : null}
+          <div className="p-5 sm:p-6">
+            <ComputerInstallOptions />
           </div>
-        ) : null}
-        <div className={cn(surfaceVariants(), "p-5 sm:p-6")}>
-          <ComputerInstallOptions />
         </div>
       </div>
     </OnboardingStepLayout>
