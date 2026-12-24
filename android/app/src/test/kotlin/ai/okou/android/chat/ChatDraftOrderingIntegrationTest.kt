@@ -115,7 +115,7 @@ private fun draftTailEvent(id: String, seq: Long, hasDraft: Boolean): ChatEvents
 
 private fun initialDraftChatEvents(): ChatEvents =
     TestJson.decodeFromString(
-        """{"events":[${chatEventWire(seq = 17, extra = ",\"hasDraft\":true")}],"hasMore":false}""",
+        """{"events":[${chatEventWire(seq = 16)},${chatEventWire(id = seqId(17), seq = 17, kind = "sort_touched", extra = ",\"hasDraft\":true")}],"hasMore":false}""",
     )
 
 internal class HomeScreenWidgetDraftOrderingIntegrationTest : AppFilesFixture() {

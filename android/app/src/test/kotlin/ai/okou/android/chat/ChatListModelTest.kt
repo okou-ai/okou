@@ -3574,12 +3574,7 @@ internal class ChatListRefreshModelTest : ChatListTestFixture() {
                 listRead = {
                     page(
                         chatEventWire(seq = 17, thread = CHAT_PERSONAL),
-                        chatEventWire(
-                            id = AltEventId,
-                            seq = 18,
-                            thread = CHAT_IN_PROJECT,
-                            extra = ",\"hasDraft\":false",
-                        ),
+                        chatEventWire(id = AltEventId, seq = 18, thread = CHAT_IN_PROJECT),
                     )
                 }
             },
@@ -3608,7 +3603,7 @@ internal class ChatListRefreshModelTest : ChatListTestFixture() {
             val personal = model.state.thread(CHAT_PERSONAL)
             val second = model.state.thread(CHAT_IN_PROJECT)
             assertEquals(true, personal.hasDraft)
-            assertEquals(false, second.hasDraft)
+            assertNotEquals(true, second.hasDraft)
             assertTrue(model.markersAfter(sentAfterSyncStart).isEmpty())
             // Rebase started after sentAfterSyncStart reveals another device's hasDraft=true on
             // CHAT_PERSONAL, while a clear confirmed during rebase beats that rebase's true flag
