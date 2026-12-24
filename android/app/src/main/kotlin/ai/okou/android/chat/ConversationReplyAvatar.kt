@@ -17,7 +17,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.MonotonicFrameClock
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
@@ -42,7 +41,6 @@ import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onVisibilityChanged
-import androidx.compose.ui.platform.InfiniteAnimationPolicy
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
@@ -51,8 +49,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
-import kotlin.coroutines.ContinuationInterceptor
-import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.flow.collectLatest
 
 internal val ReplyAvatarSize = OkouAvatarSize.message
@@ -60,34 +56,16 @@ internal val ReplyAvatarSize = OkouAvatarSize.message
 internal const val AvatarIdleCycleNanos = 8_000_000_000L
 internal const val AvatarFrameIntervalNanos = 33_000_000L
 
-internal var debugLastAvatarPlayback: ReplyAvatarPlayback? = null
-
 // The activity and its first reply occupy different lazy items. The conversation owns
 // playback so replacing the visible host does not restart the eight-second animation.
 internal class ReplyAvatarPlayback(
     private val isScrolling: () -> Boolean = { false },
     private val isReducedMotion: () -> Boolean = { false },
-    private val debugLifecycle: () -> String = { "?" },
 ) {
     private val visibleHosts = HashSet<Any>(2)
     private var hasVisibleHost by mutableStateOf(false)
     private var elapsedNanosState by mutableLongStateOf(0L)
     private var accumulatedNanos = 0L
-    internal var debugBoundHosts = 0
-    internal var debugVisibilityCalls = 0
-    internal var debugLastVisibility: Boolean? = null
-    internal var debugStartCount = 0
-    internal var debugMode = "none"
-    internal var debugLoopEnters = 0
-    internal var debugLoopErr = "none"
-    internal var debugPlayErr = "none"
-    internal var debugClock = "?"
-    internal var debugPolicy = "?"
-    internal var debugDisp = "?"
-    internal var debugFrameCount = 0
-    internal var debugTickCount = 0
-    internal var debugDrawCount = 0
-    internal var debugLastProgress = -1f
 
     // Read strictly inside the Canvas draw phase so 30fps ticks trigger zero recompositions.
     internal val elapsedNanos: Long
@@ -96,78 +74,47 @@ internal class ReplyAvatarPlayback(
     internal val progress: Float
         get() = (elapsedNanosState % AvatarIdleCycleNanos).toFloat() / AvatarIdleCycleNanos
 
-    internal fun debugSummary(): String =
-        "bound=$debugBoundHosts,hosts=${visibleHosts.size},vis=$hasVisibleHost," +
-            "visCalls=$debugVisibilityCalls($debugLastVisibility)," +
-            "scroll=${isScrolling()},red=${isReducedMotion()},lc=${debugLifecycle()}," +
-            "starts=$debugStartCount,mode=$debugMode,loop=$debugLoopEnters," +
-            "loopErr=$debugLoopErr,playErr=$debugPlayErr," +
-            "clk=$debugClock,pol=$debugPolicy,disp=$debugDisp," +
-            "frames=$debugFrameCount,ticks=$debugTickCount,elapsed=$elapsedNanos," +
-            "draws=$debugDrawCount,prog=$debugLastProgress"
-
     fun visibility(host: Any, visible: Boolean) {
-        debugVisibilityCalls++
-        debugLastVisibility = visible
         val changed = if (visible) visibleHosts.add(host) else visibleHosts.remove(host)
         if (changed) hasVisibleHost = visibleHosts.isNotEmpty()
     }
 
     suspend fun playWhileVisible() {
-        debugStartCount++
-        debugClock = coroutineContext[MonotonicFrameClock]?.javaClass?.simpleName ?: "null"
-        debugPolicy = coroutineContext[InfiniteAnimationPolicy]?.javaClass?.simpleName ?: "null"
-        debugDisp = coroutineContext[ContinuationInterceptor]?.javaClass?.simpleName ?: "null"
-        try {
-            snapshotFlow {
-                when {
-                    isReducedMotion() -> PlaybackMode.ReducedMotion
-                    hasVisibleHost && !isScrolling() -> PlaybackMode.Playing
-                    else -> PlaybackMode.Paused
-                }
+        snapshotFlow {
+            when {
+                isReducedMotion() -> PlaybackMode.ReducedMotion
+                hasVisibleHost && !isScrolling() -> PlaybackMode.Playing
+                else -> PlaybackMode.Paused
             }
-                .collectLatest { mode ->
-                    debugMode = mode.name
-                    when (mode) {
-                        PlaybackMode.ReducedMotion -> {
-                            accumulatedNanos = 0L
-                            elapsedNanosState = 0L
-                        }
-                        PlaybackMode.Paused -> Unit
-                        PlaybackMode.Playing -> {
-                            debugLoopEnters++
-                            var lastFrameNanos = Long.MIN_VALUE
-                            var pendingDeltaNanos = 0L
-                            try {
-                                while (true) {
-                                    withInfiniteAnimationFrameNanos { frameNanos ->
-                                        debugFrameCount++
-                                        if (lastFrameNanos != Long.MIN_VALUE) {
-                                            val delta =
-                                                (frameNanos - lastFrameNanos).coerceAtLeast(0L)
-                                            accumulatedNanos =
-                                                (accumulatedNanos + delta) % AvatarIdleCycleNanos
-                                            pendingDeltaNanos += delta
-                                            if (pendingDeltaNanos >= AvatarFrameIntervalNanos) {
-                                                elapsedNanosState = accumulatedNanos
-                                                debugTickCount++
-                                                pendingDeltaNanos = 0L
-                                            }
-                                        }
-                                        lastFrameNanos = frameNanos
+        }
+            .collectLatest { mode ->
+                when (mode) {
+                    PlaybackMode.ReducedMotion -> {
+                        accumulatedNanos = 0L
+                        elapsedNanosState = 0L
+                    }
+                    PlaybackMode.Paused -> Unit
+                    PlaybackMode.Playing -> {
+                        var lastFrameNanos = Long.MIN_VALUE
+                        var pendingDeltaNanos = 0L
+                        while (true) {
+                            withInfiniteAnimationFrameNanos { frameNanos ->
+                                if (lastFrameNanos != Long.MIN_VALUE) {
+                                    val delta = (frameNanos - lastFrameNanos).coerceAtLeast(0L)
+                                    accumulatedNanos =
+                                        (accumulatedNanos + delta) % AvatarIdleCycleNanos
+                                    pendingDeltaNanos += delta
+                                    if (pendingDeltaNanos >= AvatarFrameIntervalNanos) {
+                                        elapsedNanosState = accumulatedNanos
+                                        pendingDeltaNanos = 0L
                                     }
                                 }
-                            } catch (t: Throwable) {
-                                debugLoopErr = "${t.javaClass.simpleName}:${t.message}"
-                                throw t
+                                lastFrameNanos = frameNanos
                             }
                         }
                     }
                 }
-        } catch (t: Throwable) {
-            debugPlayErr = "${t.javaClass.simpleName}:${t.message}"
-            throw t
-        }
+            }
     }
 
     private enum class PlaybackMode {
@@ -182,18 +129,14 @@ internal fun rememberReplyAvatarPlayback(
     scrollState: ScrollableState? = null,
 ): ReplyAvatarPlayback {
     val reducedMotion = rememberUpdatedState(rememberReducedMotion())
-    val lifecycle = LocalLifecycleOwner.current.lifecycle
     val playback =
         remember(scrollState) {
-            val created =
-                ReplyAvatarPlayback(
-                    isScrolling = { scrollState?.isScrollInProgress == true },
-                    isReducedMotion = { reducedMotion.value },
-                    debugLifecycle = { lifecycle.currentState.name },
-                )
-            debugLastAvatarPlayback = created
-            created
+            ReplyAvatarPlayback(
+                isScrolling = { scrollState?.isScrollInProgress == true },
+                isReducedMotion = { reducedMotion.value },
+            )
         }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(playback, lifecycle) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { playback.playWhileVisible() }
     }
@@ -238,7 +181,6 @@ internal fun OkouAvatar(
     val host = remember { AvatarHost() }
     if (playback != null) {
         DisposableEffect(playback) {
-            playback.debugBoundHosts++
             if (host.visible) playback.visibility(host, true)
             onDispose { playback.visibility(host, false) }
         }
@@ -274,14 +216,11 @@ internal fun OkouAvatar(
             Canvas(Modifier.matchParentSize()) {
                 val width = this.size.width * AvatarArtworkScale
                 val height = this.size.height * AvatarArtworkScale
-                val progress = playback.progress
-                playback.debugDrawCount++
-                playback.debugLastProgress = progress
                 translate(
                     left = this.size.width * AvatarArtworkLeft,
                     top = this.size.height * AvatarArtworkTop,
                 ) {
-                    drawOkouIdleAvatar(progress, pose, Size(width, height))
+                    drawOkouIdleAvatar(playback.progress, pose, Size(width, height))
                 }
             }
         } else {

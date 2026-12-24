@@ -135,12 +135,11 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
 
     @Test
     fun workingHeaderStaysWithItsDisplayedPromptUntilTheTerminalReplyIsPresented() {
-        open(1, running = true)
-        val working = label(R.string.conversation_processing).assertIsDisplayed()
-        val bounds = avatar().displayedBounds()
-        assertEquals(0, avatarImageViewCount())
         compose.runWithManualClock {
-            nextFrameAndSettle()
+            open(1, running = true)
+            val working = label(R.string.conversation_processing).assertIsDisplayed()
+            val bounds = avatar().displayedBounds()
+            assertEquals(0, avatarImageViewCount())
             val rest = avatarPixels()
             assertAvatarAnimates()
             holdControls(true)
@@ -167,11 +166,10 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
 
     @Test
     fun activeAvatarResumesWithTheActivityAndStopsWhenMotionIsDisabled() {
-        open(1, running = true)
-        val bounds = avatar().displayedBounds()
-        assertEquals(0, avatarImageViewCount())
         compose.runWithManualClock {
-            nextFrameAndSettle()
+            open(1, running = true)
+            val bounds = avatar().displayedBounds()
+            assertEquals(0, avatarImageViewCount())
             val beforeStop = assertAvatarAnimates()
             val scenario = compose.activityRule.scenario
             scenario.moveToState(Lifecycle.State.CREATED)
@@ -197,13 +195,12 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
 
     @Test
     fun growingFirstReplyKeepsItsTopAndPlacesTheStatusOnTheSameFrame() {
-        open(1, running = true)
-        val before = avatar().displayedBounds()
-        val footer = label(R.string.conversation_processing)
-        val opening = "Opening paragraph"
-        assertEquals(0, avatarImageViewCount())
         compose.runWithManualClock {
-            nextFrameAndSettle()
+            open(1, running = true)
+            val before = avatar().displayedBounds()
+            val footer = label(R.string.conversation_processing)
+            val opening = "Opening paragraph"
+            assertEquals(0, avatarImageViewCount())
             val rest = avatarPixels()
             assertAvatarAnimates()
             streamChunk(0, opening)
@@ -240,11 +237,10 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
     @Test
     @Config(qualifiers = "en-rUS-w400dp-h320dp")
     fun replyAvatarStopsOutsideTheViewportAndRestartsOnReturn() {
-        open(1, running = true)
-        streamChunk(0, "Opening paragraph")
-        assertEquals(0, avatarImageViewCount())
         compose.runWithManualClock {
-            nextFrameAndSettle()
+            open(1, running = true)
+            streamChunk(0, "Opening paragraph")
+            assertEquals(0, avatarImageViewCount())
             assertAvatarAnimates()
 
             // Keep the reply itself on screen while its header leaves the viewport.
@@ -271,17 +267,16 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
     @Test
     @Config(qualifiers = "en-rUS-w400dp-h320dp")
     fun latestAssistantAvatarAnimatesWhileEarlierGroupsStayStaticAndPauseDuringScroll() {
-        open(10)
-        assertEquals(0, avatarImageViewCount())
-        val earlierAvatar =
-            node(hasTestTag("conversation_reply_avatar") and inTag("message_${eventId(9)}"))
-                .assertIsDisplayed()
-        val latestAvatar =
-            node(hasTestTag("conversation_reply_avatar") and inTag("message_${eventId(10)}"))
-                .assertIsDisplayed()
-        val conversation = tag("conversation")
         compose.runWithManualClock {
-            nextFrameAndSettle()
+            open(10)
+            assertEquals(0, avatarImageViewCount())
+            val earlierAvatar =
+                node(hasTestTag("conversation_reply_avatar") and inTag("message_${eventId(9)}"))
+                    .assertIsDisplayed()
+            val latestAvatar =
+                node(hasTestTag("conversation_reply_avatar") and inTag("message_${eventId(10)}"))
+                    .assertIsDisplayed()
+            val conversation = tag("conversation")
             val earlierBefore = avatarPixels(earlierAvatar)
             assertAvatarAnimates(latestAvatar)
             assertTrue(
@@ -303,34 +298,6 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
             nextFrameAndSettle()
             latestAvatar.assertIsDisplayed()
             assertAvatarAnimates(latestAvatar)
-        }
-    }
-
-    @Test
-    fun diagStandaloneAutoAdvance() {
-        compose.setOkouContent {
-            val playback = rememberReplyAvatarPlayback()
-            OkouAvatar(ReplyAvatarSize, Modifier.testTag("diag_avatar"), playback = playback)
-        }
-        compose.waitForIdle()
-        compose.runWithManualClock {
-            nextFrameAndSettle()
-            assertAvatarAnimates(tag("diag_avatar"))
-        }
-    }
-
-    @Test
-    fun diagScopedAutoAdvance() {
-        compose.setOkouContent {
-            ScopedEntryLifecycleOwner(Lifecycle.State.RESUMED) {
-                val playback = rememberReplyAvatarPlayback()
-                OkouAvatar(ReplyAvatarSize, Modifier.testTag("diag_avatar"), playback = playback)
-            }
-        }
-        compose.waitForIdle()
-        compose.runWithManualClock {
-            nextFrameAndSettle()
-            assertAvatarAnimates(tag("diag_avatar"))
         }
     }
 
@@ -962,18 +929,11 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
         node: SemanticsNodeInteraction = avatar(),
         stepMillis: Long = 2_000L,
     ): IntArray {
-        val clockBefore = compose.mainClock.currentTime
-        val stateBefore = debugLastAvatarPlayback?.debugSummary() ?: "null"
         val before = avatarPixels(node)
         advanceAndSettle(stepMillis)
         val after = avatarPixels(node)
-        val clockAfter = compose.mainClock.currentTime
-        val stateAfter = debugLastAvatarPlayback?.debugSummary() ?: "null"
         assertFalse(
-            "Expected avatar pixels to change after ${stepMillis}ms " +
-                "(clock=$clockBefore->$clockAfter, pixels=${before.size}, " +
-                "uniqueBefore=${before.toSet().size}, uniqueAfter=${after.toSet().size}, " +
-                "before=[$stateBefore], after=[$stateAfter])",
+            "Expected avatar pixels to change after ${stepMillis}ms",
             before.contentEquals(after),
         )
         return after
@@ -1054,11 +1014,26 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
                 )
             }
         }
-        waitTag("message_${eventId(initialRows)}", 5_000)
-        row(initialRows).assertIsDisplayed()
-        waitIdle(5_000) {
-            model.uiState.value.phase == HistoryPhase.Ready &&
-                model.readSessionFor(CHAT_PERSONAL) != null
+        if (compose.mainClock.autoAdvance) {
+            waitTag("message_${eventId(initialRows)}", 5_000)
+            row(initialRows).assertIsDisplayed()
+            waitIdle(5_000) {
+                model.uiState.value.phase == HistoryPhase.Ready &&
+                    model.readSessionFor(CHAT_PERSONAL) != null
+            }
+        } else {
+            compose.waitUntil(5_000) {
+                shadowOf(Looper.getMainLooper()).idle()
+                advanceFrame()
+                hasAny(hasTestTag("message_${eventId(initialRows)}")) &&
+                    compose.runOnIdle {
+                        model.uiState.value.phase == HistoryPhase.Ready &&
+                            model.readSessionFor(CHAT_PERSONAL) != null
+                    }
+            }
+            nextFrameAndSettle()
+            nextFrameAndSettle()
+            row(initialRows).assertIsDisplayed()
         }
     }
 

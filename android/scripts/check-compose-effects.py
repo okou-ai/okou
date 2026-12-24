@@ -213,6 +213,7 @@ COROUTINE_SCOPE_OWNER_ALLOWED = frozenset(
 INFINITE_ANIMATION_ALLOWED = frozenset(
     {
         Path("app/src/main/kotlin/ai/okou/android/chat/ChatRunningWave.kt"),
+        Path("app/src/main/kotlin/ai/okou/android/chat/ConversationReplyAvatar.kt"),
         Path("core/ui/src/main/kotlin/ai/okou/android/designsystem/components/statusandfeedback/OkouShimmer.kt"),
         Path("core/ui/src/main/kotlin/ai/okou/android/designsystem/components/statusandfeedback/OkouRunningSpinner.kt"),
         Path("core/ui/src/main/kotlin/ai/okou/android/designsystem/components/statusandfeedback/OkouLiveWaveform.kt"),

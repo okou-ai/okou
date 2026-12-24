@@ -760,28 +760,20 @@ internal class ConversationRouteTest : ConversationRouteTestFixture() {
             }
         assertEquals(afterDrag, anchor.bounds())
         assertEquals(readCount, fixture.readRequests.get())
-        tag("conversation_jump").performClick()
-        assertDisplayed("The first reply")
-        awaitReadAcknowledgment(model, readCount + 1)
-        assertEquals(0, imageViewCount())
-        val replyAvatar =
-            node(hasTestTag("conversation_reply_avatar") and inTag(messageTag(13)))
-                .assertIsDisplayed()
         compose.runWithManualClock {
-            nextFrameAndSettle()
-            val clockBefore = compose.mainClock.currentTime
-            val stateBefore = debugLastAvatarPlayback?.debugSummary() ?: "null"
+            tag("conversation_jump").performClick()
+            advanceAndSettle(400)
+            assertDisplayed("The first reply")
+            awaitReadAcknowledgment(model, readCount + 1)
+            assertEquals(0, imageViewCount())
+            val replyAvatar =
+                node(hasTestTag("conversation_reply_avatar") and inTag(messageTag(13)))
+                    .assertIsDisplayed()
             val settledStart = replyAvatar.captureToImage().toPixelMap().buffer.copyOf()
             advanceAndSettle(2_000)
             val settledAfter = replyAvatar.captureToImage().toPixelMap().buffer
-            val clockAfter = compose.mainClock.currentTime
-            val stateAfter = debugLastAvatarPlayback?.debugSummary() ?: "null"
             assertFalse(
-                "Expected the newest answer's avatar to keep moving after its run ends " +
-                    "(clock=$clockBefore->$clockAfter, pixels=${settledStart.size}, " +
-                    "uniqueBefore=${settledStart.toSet().size}, " +
-                    "uniqueAfter=${settledAfter.toSet().size}, " +
-                    "before=[$stateBefore], after=[$stateAfter])",
+                "Expected the newest answer's avatar to keep moving after its run ends",
                 settledStart.contentEquals(settledAfter),
             )
         }
