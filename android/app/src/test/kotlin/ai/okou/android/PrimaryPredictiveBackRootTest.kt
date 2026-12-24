@@ -76,6 +76,25 @@ internal class PrimaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture() 
     }
 
     @Test
+    fun theListLeadsBackToTheChatItWasOpenedFromOrToANewOne() {
+        startOnList()
+        val back = PredictiveBackGesture(compose)
+        val returning = desc("Back to chat")
+        returning.performClick()
+        assertDisplayed("New chat")
+        back.dragCommit()
+
+        text("Personal chat").performClick()
+        back.dragCommit()
+        tag("chat_list").assertIsDisplayed()
+        returning.performClick()
+        tag("conversation").assertIsDisplayed()
+        assertDisplayed("Personal chat")
+        back.dragCommit()
+        tag("chat_list").assertIsDisplayed()
+    }
+
+    @Test
     fun phoneSearchRevealsHomeAfterReturningFromAChatResult() {
         val back = startBack()
         val titleBounds = tag("chat_$CHAT_PERSONAL").fetchSemanticsNode().boundsInRoot
@@ -116,6 +135,14 @@ internal class PrimaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture() 
             titleInk,
             preview[inkX, inkY].luminance(),
             0.12f,
+        )
+        // Rows pass behind the header on the page's own ground, whichever that is by now.
+        val betweenControls = 230
+        val page = preview[betweenControls, titleYs.last]
+        assertEquals(
+            "Header rows off the page's ground",
+            emptyList<Int>(),
+            (0 until 64).filter { y -> preview[betweenControls, y] != page },
         )
         back.cancel()
         query.assertTextContains("personal")

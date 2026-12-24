@@ -5,6 +5,7 @@ import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.OkouConfirmationDialog
 import ai.okou.android.R
+import ai.okou.android.ScrollUnderBar
 import ai.okou.android.WithButtonFocusOutline
 import ai.okou.android.WorkspaceMenu
 import ai.okou.android.WorkspaceMenuItem
@@ -29,6 +30,7 @@ import ai.okou.android.rememberContentPresentationSkeleton
 import ai.okou.android.rememberDestinationResumed
 import ai.okou.android.rememberReducedMotion
 import ai.okou.android.restoreFocusIfKeyboard
+import ai.okou.android.underFloatingBars
 import ai.okou.android.updateFocusOutline
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
@@ -119,6 +121,7 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
@@ -269,6 +272,7 @@ internal fun ChatListScreen(
     cachedRowsOpen: Boolean,
     startupPending: Boolean,
     startupRecovery: @Composable (() -> Unit)?,
+    ground: () -> Color,
     openProjectCreation: (() -> Unit)? = null,
     retryLoad: () -> Unit = {},
     forYou: ForYouEntry? = null,
@@ -677,7 +681,7 @@ internal fun ChatListScreen(
             LaunchedWhenInteractive(moveFocus, moveFocusSection, pending) {
                 if (moveFocusSection?.collapsed == true) {
                     val key = projectRowKey(moveFocus.projectId)
-                    if (listState.layoutInfo.visibleItemsInfo.none { it.key == key }) {
+                    if (!listState.shows(key)) {
                         sections.findScrollAnchor(key, 0)?.let {
                             listState.requestScrollToItem(it.index)
                         }
@@ -702,7 +706,7 @@ internal fun ChatListScreen(
                     if (
                         row == null ||
                             (createdProject != null &&
-                                (row.offset < layout.viewportStartOffset ||
+                                (row.offset < 0 ||
                                     row.offset + row.size > layout.viewportEndOffset))
                     )
                         listState.requestScrollToItem(anchor.index)
@@ -736,9 +740,7 @@ internal fun ChatListScreen(
             ) {
                 val enabled =
                     if (request.rowKey == ForYouRowKey) forYou != null else chatActionsEnabled
-                val visible =
-                    enabled &&
-                        listState.layoutInfo.visibleItemsInfo.any { it.key == request.rowKey }
+                val visible = enabled && listState.shows(request.rowKey)
                 if (!visible || !undoRowFocus.requestFocus()) listFocus.requestFocus()
             }
             undoReturnFocus.finish(request)
@@ -782,10 +784,23 @@ internal fun ChatListScreen(
                 .focusable()
                 .then(restoreUndoFocus)
                 .testTag("chat_list")
-                .semantics { contentDescription = listLabel },
+                .semantics { contentDescription = listLabel }
+                // iOS blurs rows away under the header's glass; here they dissolve behind it.
+                .underFloatingBars(
+                    ground,
+                    title =
+                        with(LocalDensity.current) {
+                            MaterialTheme.typography.titleMedium.lineHeight.toDp()
+                        },
+                    above = {
+                        if (listState.firstVisibleItemIndex > 0) Int.MAX_VALUE
+                        else listState.firstVisibleItemScrollOffset
+                    },
+                ),
             contentPadding =
                 PaddingValues(
                     start = listInset,
+                    top = ScrollUnderBar,
                     end = listInset,
                     bottom = bottomSpace,
                 ),
@@ -1266,11 +1281,9 @@ private fun visibleSlotHeight(
 
 private class SwipeAnchor(private val list: LazyListState, active: Boolean) {
     private val offsets =
-        if (active) list.layoutInfo.visibleItemsInfo.associate { it.key to it.offset }
-        else emptyMap()
+        if (active) list.shownItems().associate { it.key to it.offset } else emptyMap()
     private val clippedKey: Any? =
-        if (active) list.layoutInfo.visibleItemsInfo.firstOrNull()?.takeIf { it.offset < 0 }?.key
-        else null
+        if (active) list.shownItems().firstOrNull()?.takeIf { it.offset < 0 }?.key else null
     private val clippedOffset: Int = clippedKey?.let { -(offsets[it] ?: 0) } ?: 0
     private var clippedFraction: (() -> Float)? = null
     private var userScrolled = false
@@ -1290,9 +1303,7 @@ private class SwipeAnchor(private val list: LazyListState, active: Boolean) {
     fun isAnchored(key: String?) =
         remember(this, key) {
             derivedStateOf(structuralEqualityPolicy()) {
-                key != null &&
-                    (key == clippedKey ||
-                        list.layoutInfo.visibleItemsInfo.firstOrNull()?.key == key)
+                key != null && (key == clippedKey || list.shownItems().firstOrNull()?.key == key)
             }
         }
 
@@ -1328,7 +1339,7 @@ private class SwipeAnchor(private val list: LazyListState, active: Boolean) {
             if (list.isScrollInProgress) markUserScrolled()
             return
         }
-        val visible = list.layoutInfo.visibleItemsInfo
+        val visible = list.shownItems()
         val clipped = clippedKey
         val fraction = clippedFraction
         if (clipped != null && fraction != null) {
@@ -1382,7 +1393,7 @@ private class SwipeAnchor(private val list: LazyListState, active: Boolean) {
             requestedKey = null
         }
         if (!returning || list.canScrollForward) return
-        for (item in list.layoutInfo.visibleItemsInfo) {
+        for (item in list.shownItems()) {
             val target = targetOffset(item.key) ?: continue
             if (item.offset <= target) return
             val index =
@@ -1627,10 +1638,16 @@ private fun ChatListFilter.emptyMessage(): Int =
 
 private data class ChatListScrollAnchor(val index: Int, val offset: Int)
 
+/** The rows below the header. Those before them may still pass behind the header. */
+private fun LazyListState.shownItems(): List<LazyListItemInfo> =
+    layoutInfo.visibleItemsInfo.filter { it.index >= firstVisibleItemIndex }
+
+private fun LazyListState.shows(key: Any): Boolean = shownItems().any { it.key == key }
+
 private suspend fun LazyListState.revealMovedProject(key: String, index: Int, previousSize: Int) {
     val layout = layoutInfo
     val item = layout.visibleItemsInfo.firstOrNull { it.key == key && it.index == index }
-    val start = layout.viewportStartOffset
+    val start = 0 // The rows' resting edge. The viewport starts higher, behind the header.
     val end =
         maxOf(
             start + (item?.size ?: previousSize),

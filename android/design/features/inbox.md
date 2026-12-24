@@ -5,7 +5,10 @@
 The chat list is workspace home on phones and wide windows, capped at `720dp`:
 a header at the top, the list, and a thumb-reach
 bottom bar. The header row keeps app-bar height (`>= 64dp`, `8dp` vertical
-padding, the shared app-bar side padding) and holds one control at each edge:
+padding, the shared app-bar side padding) and holds one control at each edge.
+Rows run on behind it and [dissolve
+there](../shared/layout-and-navigation.md#app-bars) into the `sidebar` ground;
+they pass plainly behind the bottom bar:
 
 - **Workspace switcher (start):** The
   [workspace logo](workspace.md#workspace-identity-and-switching) at `28dp`,
@@ -16,12 +19,14 @@ padding, the shared app-bar side padding) and holds one control at each edge:
   `Switch workspace, <name>`, opening the workspace switcher
   menu. Until the name is known, a `112 × 16dp` skeleton block holds its place;
   until there is a workspace to list, the control is disabled.
-- **List menu (end):** One `48dp` floating control with the `list-filter`
-  glyph (accessible name `Filter`, state the current filter). On `Chats` it is
-  a circle; on any other filter it becomes a capsule that also names the filter
-  (`16sp` Medium; `16dp` side padding, `6dp` gap), so a filtered list never
-  reads as missing chats. It opens the
-  [list menu](#filters-and-bulk-read).
+- **List menu and way back (end):** One floating capsule of `48dp` controls. The
+  first has the `list-filter` glyph (accessible name `Filter`, state the current
+  filter); any filter other than `Chats` also names itself (`16sp` Medium;
+  `16dp` side padding, `6dp` gap), so a filtered list never reads as missing
+  chats. It opens the [list menu](#filters-and-bulk-read). The second,
+  `arrow-right` (`Back to chat`), returns to the conversation opened last, or to
+  New chat when there is none or it has left the list. Beside an open
+  conversation in two panes the menu stands alone.
 - The header has no Settings, search, or More control, and no divider.
 - Place [For You](for-you.md#inbox-entry) at the top of the scrolling list in
   every filter, loaded or not, above Projects and chats. Do not add separate
@@ -358,9 +363,10 @@ with one pane Snackbar.
 
 - Verify the header: the workspace switcher (logo in a `48dp` floating circle
   and the name) opens the switcher and reads `Switch workspace, <name>`; the
-  list menu is a circle on `Chats` and names `Unread`, `Archived`, or `Muted`
-  otherwise. Check that update availability leaves the menu in place and
-  the avatar announces the new version.
+  list menu names `Unread`, `Archived`, or `Muted`, and `Back to chat` returns
+  to the last conversation, or to New chat before any was opened. Check that rows
+  pass behind the header's controls and are gone where its name ends, and that
+  update availability leaves the menu in place and the avatar announces the new version.
 - Verify menu order (four filters with a check on the active one, divider, `Mark
 all as read`, divider, `New project`), For You first and `Show all chats` last
   in each filter, and bulk read.

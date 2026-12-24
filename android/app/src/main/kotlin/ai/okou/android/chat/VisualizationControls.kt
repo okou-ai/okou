@@ -19,6 +19,7 @@ import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -176,5 +177,8 @@ internal fun VisualizationOptions(
         onClick = { onEdit { VisualizationSelection() } },
         enabled = enabled && selection != null,
         treatment = OkouActionTreatment.Text,
+        // The label starts on the rows' text edge.
+        contentPadding =
+            PaddingValues(horizontal = OkouListDefaults.RowEdge, vertical = OkouSpace.sm),
     )
 }

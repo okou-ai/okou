@@ -14,7 +14,9 @@ import ai.okou.android.chat.label
 import ai.okou.android.chat.sidebarRow
 import ai.okou.android.chat.sidebarRowColors
 import ai.okou.android.chat.sidebarRowLine
+import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.designsystem.components.actions.OkouFloatingGroup
 import ai.okou.android.designsystem.components.actions.OkouFloatingIconButton
 import ai.okou.android.designsystem.components.actions.OkouFloatingSurface
 import ai.okou.android.designsystem.components.identity.OkouProfileAvatar
@@ -116,8 +118,8 @@ private fun Modifier.sidebarGround(): Modifier =
 
 /**
  * The switcher (the workspace's logo in a flat round control with its name beside it, opening the
- * workspace list) and the chat list menu in one flat round control, as the app's header draws them.
- * Android has no close arrow beside it: system back closes the list.
+ * workspace list), then the chat list menu and the way back to the chat in one flat capsule, as the
+ * app's header draws them.
  */
 @Composable
 private fun SidebarHeaderSample() {
@@ -165,50 +167,64 @@ private fun SidebarHeaderSample() {
                 alignment = Alignment.Start,
             )
         }
-        Box {
+        OkouFloatingGroup {
+            Box {
+                OkouFloatingSurface(
+                    onClick = { filterOpen = true },
+                    modifier = Modifier.size(OkouControl.minimumTarget),
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            painterResource(UiR.drawable.okou_ic_filter_list),
+                            stringResource(R.string.chat_filter),
+                            Modifier.size(OkouIconSize.standard),
+                        )
+                    }
+                }
+                WorkspaceMenu(
+                    expanded = filterOpen,
+                    items =
+                        ChatListFilter.entries.map { choice ->
+                            WorkspaceMenuItem(
+                                stringResource(choice.label()),
+                                icon = choice.icon(),
+                                selected = filter == choice,
+                            ) {
+                                filter = choice
+                                filterOpen = false
+                            }
+                        } +
+                            listOf(
+                                WorkspaceMenuItem(
+                                    stringResource(R.string.chat_mark_all_read),
+                                    R.drawable.ic_done_all,
+                                ) {
+                                    filterOpen = false
+                                },
+                                WorkspaceMenuItem(
+                                    stringResource(R.string.chat_project_create),
+                                    R.drawable.ic_create_new_folder,
+                                ) {
+                                    filterOpen = false
+                                },
+                            ),
+                    close = { filterOpen = false },
+                    separatorsBefore =
+                        setOf(ChatListFilter.entries.size, ChatListFilter.entries.size + 1),
+                )
+            }
             OkouFloatingSurface(
-                onClick = { filterOpen = true },
+                onClick = {},
                 modifier = Modifier.size(OkouControl.minimumTarget),
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
-                        painterResource(UiR.drawable.okou_ic_filter_list),
-                        stringResource(R.string.chat_filter),
+                        painterResource(MediaR.drawable.okou_ic_arrow_forward),
+                        stringResource(R.string.chat_return),
                         Modifier.size(OkouIconSize.standard),
                     )
                 }
             }
-            WorkspaceMenu(
-                expanded = filterOpen,
-                items =
-                    ChatListFilter.entries.map { choice ->
-                        WorkspaceMenuItem(
-                            stringResource(choice.label()),
-                            icon = choice.icon(),
-                            selected = filter == choice,
-                        ) {
-                            filter = choice
-                            filterOpen = false
-                        }
-                    } +
-                        listOf(
-                            WorkspaceMenuItem(
-                                stringResource(R.string.chat_mark_all_read),
-                                R.drawable.ic_done_all,
-                            ) {
-                                filterOpen = false
-                            },
-                            WorkspaceMenuItem(
-                                stringResource(R.string.chat_project_create),
-                                R.drawable.ic_create_new_folder,
-                            ) {
-                                filterOpen = false
-                            },
-                        ),
-                close = { filterOpen = false },
-                separatorsBefore =
-                    setOf(ChatListFilter.entries.size, ChatListFilter.entries.size + 1),
-            )
         }
     }
 }

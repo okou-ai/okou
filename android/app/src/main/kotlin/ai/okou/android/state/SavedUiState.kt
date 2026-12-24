@@ -1454,6 +1454,10 @@ internal class ConversationUiState(
     private val pages: RecentPageState,
     private val composerSlots: MutableState<Map<String, String>>,
 ) {
+    /** The page opened last: a chat's id, or `new:` and its Project for a draft. */
+    val lastId: String?
+        get() = pages.lastId
+
     fun open(id: String) {
         val expired = pages.open(id)
         val slots = composerSlots.value
