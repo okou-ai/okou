@@ -1,7 +1,7 @@
 import { useGet, useLastResolved, useLoadable, useSet } from "ccstate-react";
 import { Expand, ImageOff, Loader2, Play } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { cn, ScrollArea, ScrollBar, ToggleButton } from "@okouai/ui";
+import { cn, ScrollArea, ToggleButton } from "@okouai/ui";
 import { attachmentThumbnailUrl } from "../../signals/attachment-resource-url.ts";
 import type { ArtifactSignals } from "../../signals/chat-page/artifact-card-signals.ts";
 import type {
@@ -17,7 +17,9 @@ import { shouldUseNativeAnchorNavigation } from "./attachment-preview.tsx";
 import { attachmentFilenameFromUrl } from "./attachment-url.ts";
 import { ChatCard } from "./components/chat-card.tsx";
 
-const thumbnailSize = { width: 128, height: 128 } as const;
+// Keep the top crop sharp on tall pages. The strip and the uncropped swipe
+// preview share one width-limited image, capped at the delivery size limit.
+const thumbnailSize = { width: 128, height: 2048 } as const;
 
 const frameSize = { width: 1080, height: 2160 } as const;
 
@@ -537,7 +539,7 @@ export function ChatMediaGalleryView({
                       className={cn(
                         "relative size-12 shrink-0 overflow-hidden border-(length:--border-width-emphasis) bg-muted p-0 hover:opacity-90 @[34rem]:size-13",
                         index === position
-                          ? "border-link dark:border-link"
+                          ? "border-primary dark:border-primary"
                           : "border-transparent",
                       )}
                     >
@@ -547,8 +549,6 @@ export function ChatMediaGalleryView({
                 })}
               </ScrollArea.Content>
             </ScrollArea.Viewport>
-            <ScrollBar orientation="horizontal" />
-            <ScrollBar />
           </ScrollArea.Root>
         )}
       </div>

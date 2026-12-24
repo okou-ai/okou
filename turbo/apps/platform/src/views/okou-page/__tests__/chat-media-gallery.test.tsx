@@ -143,20 +143,22 @@ test("a horizontal swipe switches the gallery while vertical scrolling leaves th
   );
 });
 
-test("the strip thumbnail holds the frame until the selected image loads", async () => {
+test("the gallery reuses a tall attachment preview while the selected image loads", async () => {
   await reply(`[01](${prefix}one.png) · [02](${prefix}two.jpg)`);
   const second = await findAction("button", "2 / 2 · 02");
   click(second);
   const selected = await screen.findByRole("img", { name: "02" });
   const frame = selected.closest("a");
   const placeholder = frame?.querySelector('img[aria-hidden="true"]');
-  expect(placeholder).toHaveAttribute(
+  const thumbnail = second.querySelector("img");
+  expect(thumbnail).toHaveAttribute(
     "src",
-    second.querySelector("img")?.getAttribute("src"),
+    expect.stringContaining("width=128,height=2048,fit=scale-down"),
   );
+  expect(placeholder).toHaveAttribute("src", thumbnail?.getAttribute("src"));
   Object.defineProperties(selected, {
-    naturalWidth: { value: 900 },
-    naturalHeight: { value: 1600 },
+    naturalWidth: { value: 155 },
+    naturalHeight: { value: 2160 },
   });
   fireEvent.load(selected);
   expect(placeholder).not.toBeInTheDocument();
@@ -176,7 +178,7 @@ test("gallery thumbnails resize supported direct images and retain external URLs
   const small = getAction("button", "1 / 2 · Letter").querySelector("img");
   expect(small).toHaveAttribute(
     "src",
-    expect.stringContaining("width=128,height=128"),
+    expect.stringContaining("width=128,height=2048,fit=scale-down"),
   );
   const cover = getAction("button", "2 / 2 · Cover");
   expect(cover.querySelector("img")).toHaveAttribute("src", outside);
