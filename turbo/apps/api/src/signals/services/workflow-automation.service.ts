@@ -129,7 +129,10 @@ import {
   hasEnabledGoogleCalendarConsumer$,
   stageGoogleCalendarWatchTargetForReconfiguration$,
 } from "./google-calendar-automation-watch.service";
-import { workflowAutomationToggleCondition } from "./workflow-automation-write-condition";
+import {
+  isUserSchedule,
+  workflowAutomationToggleCondition,
+} from "./workflow-automation-write-condition";
 import { notionConfigWithConnectorId } from "./notion-automation-account.service";
 import { readWorkflowAutomationConnectorAccount$ } from "./workflow-automation-account.service";
 import {
@@ -3395,6 +3398,13 @@ const updateEventAutomationForWorkflow$ = command(
   },
 );
 
+function scheduleChanged(): AutomationActionFailure {
+  return {
+    kind: "conflict",
+    message: "The schedule changed. Refresh it and try again.",
+  };
+}
+
 export const updateWorkflowAutomation$ = command(
   async (
     { set },
@@ -3470,7 +3480,7 @@ export const updateWorkflowAutomation$ = command(
           : {}),
         updatedAt: now,
       })
-      .where(eq(workflowAutomations.id, automation.id))
+      .where(observedWorkflowAutomationCondition(automation))
       .returning(
         automationWithChatThreadColumns({
           orgId: automation.orgId,
@@ -3480,7 +3490,7 @@ export const updateWorkflowAutomation$ = command(
       );
     signal.throwIfAborted();
     if (!row) {
-      throw new Error("Failed to update workflow automation");
+      return scheduleChanged();
     }
     return {
       kind: "ok",
@@ -3868,6 +3878,7 @@ type AutomationRowWithThread = AutomationRow & {
 
 type PersistEnabledResult =
   | AutomationActionFailure
+  | { readonly kind: "schedule-changed" }
   | { readonly kind: "ok"; readonly row: AutomationRowWithThread };
 
 function enabledWebhookEntitlementPlan(orgId: string) {
@@ -3923,6 +3934,9 @@ function changedEnableTarget(
   automation: AutomationRow,
   account: PreparedEnabledAccount,
 ): PersistEnabledResult {
+  if (isUserSchedule(automation)) {
+    return { kind: "schedule-changed" };
+  }
   if (automation.officialBlueprintKey !== null) {
     return { kind: "conflict", message: OFFICIAL_AUTOMATION_CHANGED_MESSAGE };
   }
@@ -3986,7 +4000,10 @@ const persistEnabledWorkflowAutomation$ = command(
           .update(workflowAutomations)
           .set(values)
           .where(
-            and(workflowAutomationToggleCondition(args.automation), eligible),
+            and(
+              workflowAutomationToggleCondition(args.automation, true),
+              eligible,
+            ),
           )
           .returning({
             ...observedAutomationColumns(),
@@ -4038,7 +4055,7 @@ const persistEnabledWorkflowAutomation$ = command(
                     args.account.eventConnectorId,
                   ),
                 )
-              : workflowAutomationToggleCondition(args.automation),
+              : workflowAutomationToggleCondition(args.automation, true),
           )
           .returning(automationWithChatThreadColumns(owner)),
       );
@@ -4226,12 +4243,19 @@ const enableGoogleFormsAutomation$ = command(
   },
 );
 
-const loadToggleableAutomation$ = command(
+function nextRunAtForToggle(row: AutomationRow, enabled: boolean, now: Date) {
+  return row.kind === "schedule"
+    ? resolveNextRunAt(rowToSchedule(row), enabled, now, row.lastRunAt)
+    : row.nextRunAt;
+}
+
+const prepareAutomationToggle$ = command(
   async (
     { set },
     args: AutomationActionInput,
+    enabled: boolean,
     signal: AbortSignal,
-  ): Promise<OwnedAutomation | AutomationActionFailure> => {
+  ): Promise<OwnedAutomation | AutomationResult> => {
     const owned = await set(loadOwnedAutomation$, args, signal);
     signal.throwIfAborted();
     if ("kind" in owned) {
@@ -4243,7 +4267,33 @@ const loadToggleableAutomation$ = command(
         message: "Manage this built-in task in the Proactive settings.",
       };
     }
+    if (
+      isUserSchedule(owned.automation) &&
+      owned.automation.enabled === enabled
+    ) {
+      return {
+        kind: "ok",
+        summary: await set(rowToSummary$, owned.automation, owned, signal),
+      };
+    }
     return owned;
+  },
+);
+
+// A concurrent toggle may have fulfilled this request. Never apply a time
+// computed from an earlier revision to a schedule that has since been edited.
+const resolveChangedScheduleToggle$ = command(
+  async (
+    { set },
+    args: AutomationActionInput,
+    enabled: boolean,
+    signal: AbortSignal,
+  ): Promise<AutomationResult> => {
+    const current = await set(prepareAutomationToggle$, args, enabled, signal);
+    if ("kind" in current) {
+      return current;
+    }
+    return scheduleChanged();
   },
 );
 
@@ -4253,21 +4303,13 @@ export const enableWorkflowAutomation$ = command(
     args: AutomationActionInput,
     signal: AbortSignal,
   ): Promise<AutomationResult> => {
-    const owned = await set(loadToggleableAutomation$, args, signal);
+    const owned = await set(prepareAutomationToggle$, args, true, signal);
     if ("kind" in owned) {
       return owned;
     }
     const { automation } = owned;
     const now = nowDate();
-    const nextRunAt =
-      automation.kind === "schedule"
-        ? resolveNextRunAt(
-            rowToSchedule(automation),
-            true,
-            now,
-            automation.lastRunAt,
-          )
-        : automation.nextRunAt;
+    const nextRunAt = nextRunAtForToggle(automation, true, now);
     // Forms publishes its watch and cursor with activation. It must not
     // pass through the generic enable-then-reconcile path.
     if (automation.eventType === "google-forms-response-submitted") {
@@ -4346,6 +4388,9 @@ export const enableWorkflowAutomation$ = command(
       },
       signal,
     );
+    if (enabled.kind === "schedule-changed") {
+      return await set(resolveChangedScheduleToggle$, args, true, signal);
+    }
     if (enabled.kind !== "ok") {
       return enabled;
     }
@@ -4401,7 +4446,7 @@ const persistDisabledWorkflowAutomation$ = command(
             ? {}
             : { officialIntendedEnabled: false }),
         })
-        .where(workflowAutomationToggleCondition(args.automation))
+        .where(workflowAutomationToggleCondition(args.automation, false))
         .returning({
           ...observedAutomationColumns(),
           chatThreadId: automationChatThreadSubquery({
@@ -4442,14 +4487,12 @@ export const disableWorkflowAutomation$ = command(
     args: AutomationActionInput,
     signal: AbortSignal,
   ): Promise<AutomationResult> => {
-    const writeDb = set(writeDb$);
-    const owned = await set(loadToggleableAutomation$, args, signal);
+    const owned = await set(prepareAutomationToggle$, args, false, signal);
     if ("kind" in owned) {
       return owned;
     }
     const now = nowDate();
-    const nextRunAt =
-      owned.automation.kind === "schedule" ? null : owned.automation.nextRunAt;
+    const nextRunAt = nextRunAtForToggle(owned.automation, false, now);
     const row = await set(
       persistDisabledWorkflowAutomation$,
       { automation: owned.automation, nextRunAt, now },
@@ -4457,6 +4500,9 @@ export const disableWorkflowAutomation$ = command(
     );
     signal.throwIfAborted();
     if (!row) {
+      if (isUserSchedule(owned.automation)) {
+        return await set(resolveChangedScheduleToggle$, args, false, signal);
+      }
       if (owned.automation.officialBlueprintKey !== null) {
         return {
           kind: "conflict",
@@ -4467,7 +4513,7 @@ export const disableWorkflowAutomation$ = command(
     }
     if (supportedNotionEventType(row.eventType)) {
       const currentTime = nowDate();
-      await writeDb
+      await set(writeDb$)
         .update(notionWorkflowPendingEvents)
         .set({
           status: "skipped",
