@@ -78,7 +78,7 @@ async fn publish(cache: &HomeImageCache, paths: &RunnerPaths, reuse_key: &str) -
 }
 
 #[tokio::test]
-async fn startup_reconciliation_does_not_repeat_the_inventory_warning() {
+async fn startup_reconciliation_does_not_repeat_the_inventory_summary() {
     let (dir, home, mut refresh, cache) = fixture();
     let paths = RunnerPaths::new(dir.path().join("runner"));
     let busy = publish(&cache, &paths, "busy").await;
@@ -119,6 +119,7 @@ async fn startup_reconciliation_does_not_repeat_the_inventory_warning() {
         .filter(|event| event.fields.get("reason").is_some_and(|r| r == "missing"))
         .collect();
     assert_eq!(missing.len(), 1);
+    assert_eq!(missing[0].level, tracing::Level::INFO);
     assert_eq!(missing[0].fields["count"], "1");
     refresh.drain().await.unwrap();
 }

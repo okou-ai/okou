@@ -259,14 +259,18 @@ async fn unreadable_business_data_allows_inventory_inspection_gc_and_checkout() 
     }
 }
 
-fn assert_missing_summary(events: &[CapturedEvent], count: usize) {
-    let missing: Vec<_> = events
+fn missing_events(events: &[CapturedEvent]) -> Vec<&CapturedEvent> {
+    events
         .iter()
         .filter(|event| event.fields.get("reason").is_some_and(|r| r == "missing"))
-        .collect();
+        .collect()
+}
+
+fn assert_missing_summary(events: &[CapturedEvent], count: usize) {
+    let missing = missing_events(events);
     assert_eq!(missing.len(), usize::from(count > 0));
     if let Some(event) = missing.first() {
-        assert_eq!(event.level, tracing::Level::WARN);
+        assert_eq!(event.level, tracing::Level::INFO);
         assert_eq!(event.fields["count"], count.to_string());
         assert_eq!(event.field_kinds["count"], "u64");
     }
@@ -294,15 +298,18 @@ async fn home_cache_scans_summarize_missing_fingerprints_once_per_scan() {
         )
         .unwrap();
     }
-    let (_, events) = capture_future_events(f.metadata("first")).await;
     let path = f.cache.entry_paths(&f.key("first")).metadata();
-    assert!(events.iter().any(|event| {
-        event.fields.get("reason").is_some_and(|r| r == "missing")
-            && event
-                .fields
-                .get("path")
-                .is_some_and(|p| p == &path.display().to_string())
-    }));
+    for _ in 0..2 {
+        let (metadata, events) = capture_future_events(f.metadata("first")).await;
+        assert_eq!(
+            metadata.business.storage_fingerprints,
+            StorageFingerprints::default()
+        );
+        let missing = missing_events(&events);
+        assert_eq!(missing.len(), 1);
+        assert_eq!(missing[0].level, tracing::Level::INFO);
+        assert_eq!(missing[0].fields["path"], path.display().to_string());
+    }
     let busy = f.key("busy");
     let lock = runner_host::lock::acquire(f.cache.entry_lock_path(&busy))
         .await
@@ -440,10 +447,8 @@ async fn malformed_future_or_unsafe_storage_fingerprints_fall_back_to_reused_emp
         assert_eq!(states.len(), 1);
         assert_missing_summary(&events, 0);
         assert!(events.iter().any(|event| {
-            event
-                .fields
-                .get("reason")
-                .is_some_and(|r| r == expected_reason)
+            event.level == tracing::Level::WARN
+                && event.fields.get("reason").map(String::as_str) == Some(expected_reason)
                 && event.fields["path"] == metadata_path.display().to_string()
         }));
         assert_eq!(f.cache.inspect().await.unwrap().summary.reusable_entries, 1);
@@ -464,7 +469,8 @@ async fn malformed_future_or_unsafe_storage_fingerprints_fall_back_to_reused_emp
             Some(&StorageFingerprints::default())
         );
         assert!(captured.entries().iter().any(|event| {
-            event.fields.get("reason").map(String::as_str) == Some(expected_reason)
+            event.level == tracing::Level::WARN
+                && event.fields.get("reason").map(String::as_str) == Some(expected_reason)
         }));
 
         // Verify reused-filesystem clean+download semantics (Some(empty) != None).

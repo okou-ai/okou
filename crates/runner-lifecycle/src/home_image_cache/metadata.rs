@@ -10,7 +10,7 @@ use serde_json::value::RawValue;
 use std::os::unix::fs::MetadataExt;
 use std::path::Path;
 use tokio::fs;
-use tracing::warn;
+use tracing::{info, warn};
 
 /// The only authority selecting an immutable generation image.
 /// Only the seven core fields participate in cache eligibility.
@@ -261,11 +261,11 @@ impl MetadataReader {
         Self::Scan { missing: 0 }
     }
 
-    pub(super) fn warn_missing_fingerprints(self) {
+    pub(super) fn report_missing_fingerprints(self) {
         if let Self::Scan { missing } = self
             && missing > 0
         {
-            warn!(
+            info!(
                 reason = "missing",
                 count = missing,
                 "home cache scan found entries missing the storageFingerprints hint"
@@ -370,7 +370,7 @@ fn decode_storage_fingerprints(
 ) -> StorageFingerprints {
     let Some(raw) = raw else {
         match reader {
-            MetadataReader::Single => warn!(
+            MetadataReader::Single => info!(
                 path = %path.display(),
                 reason = "missing",
                 "home cache metadata missing storageFingerprints hint; falling back to empty fingerprints"
