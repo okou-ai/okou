@@ -2210,6 +2210,7 @@
         "resultStopped": "{{succeeded}} 封已完成 · 剩餘 {{remaining}} 封未傳送",
         "resultStoppedAwaiting": "{{succeeded}} 封已完成 · {{failed}} 封失敗 · {{awaitingConfirmation}} 等待傳送確認 · 剩餘 {{remaining}} 封未傳送",
         "resultStoppedFailed": "{{succeeded}} 封已完成 · {{failed}} 封失敗 · 剩餘 {{remaining}} 封未傳送",
+        "resultWithSkipped": "{{summary}} · 已略過 {{skipped}} 封",
         "search": "搜尋主旨或寄件者",
         "selectAll": "全選",
         "selected": "已選 {{quantity}} 封",

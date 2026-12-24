@@ -2210,6 +2210,7 @@
         "resultStopped": "{{succeeded}} selesai · {{remaining}} belum terkirim",
         "resultStoppedAwaiting": "{{succeeded}} selesai · {{failed}} gagal · {{awaitingConfirmation}} Menunggu konfirmasi pengiriman · {{remaining}} belum terkirim",
         "resultStoppedFailed": "{{succeeded}} selesai · {{failed}} gagal · {{remaining}} belum terkirim",
+        "resultWithSkipped": "{{summary}} · {{skipped}} dilewati",
         "search": "Cari berdasarkan subjek atau pengirim",
         "selectAll": "Pilih semua",
         "selected": "{{quantity}} dipilih",

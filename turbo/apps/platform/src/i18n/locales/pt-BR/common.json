@@ -2254,6 +2254,7 @@
         "resultStopped": "{{succeeded}} concluídos · {{remaining}} não enviados",
         "resultStoppedAwaiting": "{{succeeded}} concluídos · {{failed}} com falha · {{awaitingConfirmation}} Aguardando confirmação de envio · {{remaining}} não enviados",
         "resultStoppedFailed": "{{succeeded}} concluídos · {{failed}} com falha · {{remaining}} não enviados",
+        "resultWithSkipped": "{{summary}} · {{skipped}} ignorados",
         "search": "Buscar por assunto ou remetente",
         "selectAll": "Selecionar tudo",
         "selected": "{{quantity}} selecionados",

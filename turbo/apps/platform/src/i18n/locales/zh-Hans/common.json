@@ -2210,6 +2210,7 @@
         "resultStopped": "{{succeeded}} 封已完成 · 剩余 {{remaining}} 封未发送",
         "resultStoppedAwaiting": "{{succeeded}} 封已完成 · {{failed}} 封失败 · {{awaitingConfirmation}} 等待发送确认 · 剩余 {{remaining}} 封未发送",
         "resultStoppedFailed": "{{succeeded}} 封已完成 · {{failed}} 封失败 · 剩余 {{remaining}} 封未发送",
+        "resultWithSkipped": "{{summary}} · 已跳过 {{skipped}} 封",
         "search": "搜索主题或发件人",
         "selectAll": "全选",
         "selected": "已选 {{quantity}} 封",

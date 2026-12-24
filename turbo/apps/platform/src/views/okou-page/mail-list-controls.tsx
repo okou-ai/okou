@@ -90,7 +90,7 @@ export function MailFilters({
   );
 }
 
-export function MailResultText({ result }: { readonly result: MailResult }) {
+function useMailResultText(result: MailResult) {
   const { t } = useTranslation();
   if (
     result.queued > 0 &&
@@ -175,4 +175,23 @@ export function MailResultText({ result }: { readonly result: MailResult }) {
     },
     { succeeded: result.succeeded, failed: result.failed },
   );
+}
+
+export function MailResultText({
+  result,
+  showSkipped = false,
+}: {
+  readonly result: MailResult;
+  readonly showSkipped?: boolean;
+}) {
+  const { t } = useTranslation();
+  const summary = useMailResultText(result);
+  return showSkipped
+    ? t(
+        ($) => {
+          return $.chat.mail.manager.resultWithSkipped;
+        },
+        { summary, skipped: result.skipped },
+      )
+    : summary;
 }

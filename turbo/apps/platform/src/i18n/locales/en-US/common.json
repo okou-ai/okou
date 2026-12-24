@@ -2226,6 +2226,7 @@
         "resultStopped": "{{succeeded}} completed · {{remaining}} not sent",
         "resultStoppedAwaiting": "{{succeeded}} completed · {{awaitingConfirmation}} awaiting confirmation · {{failed}} failed · {{remaining}} not sent",
         "resultStoppedFailed": "{{succeeded}} completed · {{failed}} failed · {{remaining}} not sent",
+        "resultWithSkipped": "{{summary}} · {{skipped}} skipped",
         "search": "Search by subject or sender",
         "selectAll": "Select all",
         "selected": "{{quantity}} selected",

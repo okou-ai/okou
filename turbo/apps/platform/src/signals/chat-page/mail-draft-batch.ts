@@ -175,6 +175,32 @@ export function isBatchRowSelected(
   return initialSelection ? initialSelection.has(mailDraftId) : false;
 }
 
+function updateSelection(
+  policy: BatchSelectionPolicy,
+  ids: readonly string[],
+  checked: boolean,
+): BatchSelectionPolicy {
+  if (policy.mode === "initial") {
+    const overrides = new Map(policy.overrides);
+    for (const id of ids) {
+      overrides.set(id, checked);
+    }
+    return { mode: "initial", overrides };
+  }
+  const all = policy.mode === "all";
+  const exceptions = new Set(all ? policy.deselected : policy.selected);
+  for (const id of ids) {
+    if (checked === all) {
+      exceptions.delete(id);
+    } else {
+      exceptions.add(id);
+    }
+  }
+  return all
+    ? { mode: "all", deselected: exceptions }
+    : { mode: "none", selected: exceptions };
+}
+
 type BatchBulk = ReturnType<typeof createMailBulkSignals<MailDraftBatchRow>>;
 
 export interface MailDraftBatchSignals extends BatchBulk {
@@ -201,8 +227,8 @@ export interface MailDraftBatchSignals extends BatchBulk {
   readonly selectionPolicy$: Computed<BatchSelectionPolicy>;
   readonly initialSelection$: Computed<Promise<ReadonlySet<string>>>;
   readonly selectedDrafts$: Computed<Promise<readonly MailDraftBatchRow[]>>;
-  readonly select$: Command<void, [string, boolean]>;
-  readonly selectAll$: Command<void, [boolean]>;
+  readonly select$: Command<Promise<void>, [string, boolean, AbortSignal]>;
+  readonly selectAll$: Command<Promise<void>, [boolean, AbortSignal]>;
   readonly visibleLimit$: Computed<number>;
   readonly scrollEndRef$: ReturnType<typeof createBatchScrollEndRef>;
   readonly rowsRefs: Record<
@@ -441,6 +467,28 @@ function createBatchSummarySignals(
     },
   );
 
+  const readBatch$ = command(async ({ get, set }, signal: AbortSignal) => {
+    const owner = get(members$);
+    // A notice can replace the read while restoring the sidebar from the URL.
+    // Follow the replacement in this session, including when the old read fails.
+    while (true) {
+      const request = get(storedBatch$);
+      const [result] = await Promise.allSettled([request]);
+      signal.throwIfAborted();
+      if (get(members$) !== owner) {
+        return null;
+      }
+      if (get(storedBatch$) !== request) {
+        continue;
+      }
+      if (result.status === "rejected") {
+        throw result.reason;
+      }
+      set(commitBatch$, result.value);
+      return result.value;
+    }
+  });
+
   // A new request owns a new ref. React retires the previous one on refresh
   // or unmount. Its failure remains visible through the card loadable.
   const previewRef$ = computed((get) => {
@@ -469,7 +517,7 @@ function createBatchSummarySignals(
       reloadBatch$,
       reloadIfMember$,
     },
-    commitBatch$,
+    readBatch$,
     members$,
   };
 }
@@ -520,12 +568,17 @@ function createReviewRows(
       rows: readonly { mailDraftId: string; draft: MailReviewDraft | null }[],
     ) => {
       const { snapshots } = get(entries$);
+      let completed = 0;
       for (const row of rows) {
         const snapshot$ = snapshots.get(row.mailDraftId);
         if (snapshot$ && row.draft) {
           set(snapshot$, row.draft);
+          if (row.draft.status === "sent" || row.draft.status === "deleted") {
+            completed++;
+          }
         }
       }
+      return completed;
     },
   );
   // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return<Map>.result<Promise>.signals.gmailAttachments.files$
@@ -557,13 +610,14 @@ function createBatchReviewSignals(
   batchId: string,
   registry: MailDraftCardSignalsRegistry,
   summary: ReturnType<typeof createBatchSummarySignals>,
+  checkpoint: ReturnType<typeof gmailBatchSelection>,
 ) {
   const {
-    card: { storedBatch$, reloadBatch$ },
+    card: { reloadBatch$ },
     members$,
-    commitBatch$,
   } = summary;
   const resetReviewSignal$ = resetSignal();
+  const streaming$ = state(false);
   const reviewReaderState$ = state<MailReviewReader | null>(null);
   const reviewReader$ = computed((get) => {
     return get(reviewReaderState$);
@@ -575,12 +629,13 @@ function createBatchReviewSignals(
     createReviewRows(registry, reviewReader$);
   const consumeReviewStream$ = command(
     async ({ get, set }, reader: MailReviewReader, signal: AbortSignal) => {
+      let completed = 0;
       for await (const items of reader.items) {
         signal.throwIfAborted();
         if (get(reviewReader$) !== reader) {
           return;
         }
-        set(rememberRows$, items);
+        completed += set(rememberRows$, items);
         const stored = get(get(members$));
         set(reviewStatusesState$, (current) => {
           let next: Map<string, MailDraftStatus | null> | null = null;
@@ -597,6 +652,13 @@ function createBatchReviewSignals(
           }
           return next ?? current;
         });
+      }
+      if (get(reviewReader$) !== reader) {
+        return;
+      }
+      set(streaming$, false);
+      if (completed === get(memberDrafts$).length) {
+        await set(checkpoint.update$, { type: "complete" }, signal);
       }
     },
   );
@@ -624,6 +686,7 @@ function createBatchReviewSignals(
     if (get(reviewStatusesState$).size > 0) {
       set(reviewStatusesState$, new Map());
     }
+    set(streaming$, true);
     set(reviewReaderState$, reader);
     detach(
       set(consumeReviewStream$, reader, reviewSignal),
@@ -639,27 +702,16 @@ function createBatchReviewSignals(
 
   const preparePanel$ = command(async ({ get, set }, signal: AbortSignal) => {
     const owner = get(members$);
-    // A notice can replace the read while restoring the sidebar from the URL.
-    // Follow the replacement in this session, including when the old read fails.
-    let batch: StoredMailDraftBatch | null;
-    while (true) {
-      const request = get(storedBatch$);
-      const [result] = await Promise.allSettled([request]);
-      signal.throwIfAborted();
-      if (get(members$) !== owner) {
-        return null;
-      }
-      if (get(storedBatch$) !== request) {
-        continue;
-      }
-      if (result.status === "rejected") {
-        throw result.reason;
-      }
-      batch = result.value;
-      break;
-    }
-    set(commitBatch$, batch);
+    const batch = await set(summary.readBatch$, signal);
+    signal.throwIfAborted();
     if (!batch) {
+      return null;
+    }
+    if (get(memberDrafts$).length === 0) {
+      await set(checkpoint.update$, { type: "open", batch }, signal);
+      signal.throwIfAborted();
+    }
+    if (get(members$) !== owner) {
       return null;
     }
     set(registerMembers$, batch);
@@ -676,6 +728,9 @@ function createBatchReviewSignals(
     reviewStatuses$: computed((get) => {
       return get(reviewStatusesState$);
     }),
+    streaming$: computed((get) => {
+      return get(streaming$);
+    }),
     rowById$,
     rows$,
     rememberRows$,
@@ -686,13 +741,15 @@ function createBatchReviewSignals(
 
 // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.selectedDrafts$.result<Promise>[].signals.gmailAttachments.files$
 function createBatchSelectionSignals(
-  batchId: string,
-  rows$: Computed<Promise<readonly MailDraftBatchRow[]>>,
+  checkpoint: ReturnType<typeof gmailBatchSelection>,
+  {
+    rows$,
+    streaming$,
+  }: Pick<ReturnType<typeof createBatchReviewSignals>, "rows$" | "streaming$">,
   filter$: Computed<ThreadMailFilter>,
   pending$: State<MailConfirmation<MailDraftBatchRow> | null>,
   result$: State<MailResult | null>,
 ) {
-  const checkpoint = gmailBatchSelection(batchId);
   const policy$ = state<BatchSelectionPolicy>({
     mode: "initial",
     overrides: new Map(),
@@ -700,10 +757,8 @@ function createBatchSelectionSignals(
 
   const initialSelection$ = computed(
     async (get): Promise<ReadonlySet<string>> => {
-      const [rows, restored] = await Promise.all([
-        get(rows$),
-        get(checkpoint.restored$),
-      ]);
+      const restored = get(checkpoint.restored$);
+      const rows = await get(rows$);
       return new Set(
         rows
           .filter((row) => {
@@ -729,70 +784,60 @@ function createBatchSelectionSignals(
     },
   );
 
-  const select$ = command(({ get, set }, id: string, checked: boolean) => {
-    if (get(pending$) !== null) {
-      return;
-    }
-    const current = get(policy$);
-    if (current.mode === "all") {
-      const deselected = new Set(current.deselected);
-      if (checked) {
-        deselected.delete(id);
-      } else {
-        deselected.add(id);
+  const rememberSelection$ = command(
+    async ({ get, set }, signal: AbortSignal) => {
+      const policy = get(policy$);
+      const empty = policy.mode === "none" && policy.selected.size === 0;
+      // A visible row can be unchecked before the other rows resolve.
+      // Require a fresh choice on reload until the full selection is known.
+      if (empty || get(streaming$)) {
+        await set(checkpoint.update$, { type: "select", mails: [] }, signal);
+        if (empty) {
+          return;
+        }
       }
-      set(policy$, { mode: "all", deselected });
-    } else if (current.mode === "none") {
-      const selected = new Set(current.selected);
-      if (checked) {
-        selected.add(id);
-      } else {
-        selected.delete(id);
+      const selected = await get(selectedDrafts$);
+      signal.throwIfAborted();
+      if (get(policy$) === policy) {
+        await set(
+          checkpoint.update$,
+          { type: "select", mails: selected },
+          signal,
+        );
       }
-      set(policy$, { mode: "none", selected });
-    } else {
-      const overrides = new Map(current.overrides);
-      overrides.set(id, checked);
-      set(policy$, { mode: "initial", overrides });
-    }
-    set(result$, null);
-  });
+    },
+  );
 
-  const selectAll$ = command(({ get, set }, checked: boolean) => {
-    if (get(pending$) !== null || get(filter$) === "sent") {
-      return;
-    }
-    const next: BatchSelectionPolicy = checked
-      ? { mode: "all", deselected: new Set<string>() }
-      : { mode: "none", selected: new Set<string>() };
-    set(policy$, next);
-    set(result$, null);
-  });
+  const select$ = command(
+    async ({ get, set }, id: string, checked: boolean, signal: AbortSignal) => {
+      if (get(pending$) !== null) {
+        return;
+      }
+      set(policy$, updateSelection(get(policy$), [id], checked));
+      set(result$, null);
+      await set(rememberSelection$, signal);
+    },
+  );
+
+  const selectAll$ = command(
+    async ({ get, set }, checked: boolean, signal: AbortSignal) => {
+      if (get(pending$) !== null || get(filter$) === "sent") {
+        return;
+      }
+      const next: BatchSelectionPolicy = checked
+        ? { mode: "all", deselected: new Set<string>() }
+        : { mode: "none", selected: new Set<string>() };
+      set(policy$, next);
+      set(result$, null);
+      await set(rememberSelection$, signal);
+    },
+  );
 
   const deselectIds$ = command(({ get, set }, ids: readonly string[]) => {
     if (ids.length === 0) {
       return;
     }
-    const current = get(policy$);
-    if (current.mode === "none") {
-      const selected = new Set(current.selected);
-      for (const id of ids) {
-        selected.delete(id);
-      }
-      set(policy$, { mode: "none", selected });
-    } else if (current.mode === "all") {
-      const deselected = new Set(current.deselected);
-      for (const id of ids) {
-        deselected.add(id);
-      }
-      set(policy$, { mode: "all", deselected });
-    } else {
-      const overrides = new Map(current.overrides);
-      for (const id of ids) {
-        overrides.set(id, false);
-      }
-      set(policy$, { mode: "initial", overrides });
-    }
+    set(policy$, updateSelection(get(policy$), ids, false));
   });
 
   const readSelectedIds$ = command(
@@ -806,7 +851,6 @@ function createBatchSelectionSignals(
   );
 
   return {
-    checkpoint,
     selectionPolicy$: computed((get) => {
       return get(policy$);
     }),
@@ -832,12 +876,14 @@ export function createMailDraftBatchSignals(
   const url = mailDraftBatchRefUrl(window.location.origin, batchId);
   const originalUrl = url.href;
   const href = `${url.pathname}${url.search}`;
+  const checkpoint = gmailBatchSelection(batchId);
 
   const summary = createBatchSummarySignals(batchId, summaryReads$);
   const { rememberRows$, ...review } = createBatchReviewSignals(
     batchId,
     registry,
     summary,
+    checkpoint,
   );
 
   const filter$ = state<ThreadMailFilter>("all");
@@ -850,8 +896,8 @@ export function createMailDraftBatchSignals(
   const result$ = state<MailResult | null>(null);
 
   const selection = createBatchSelectionSignals(
-    batchId,
-    review.rows$,
+    checkpoint,
+    review,
     filterRead$,
     pending$,
     result$,
@@ -864,7 +910,7 @@ export function createMailDraftBatchSignals(
     pending$,
     {
       result$,
-      remember$: selection.checkpoint.remember$,
+      remember$: checkpoint.update$,
     },
   );
 
