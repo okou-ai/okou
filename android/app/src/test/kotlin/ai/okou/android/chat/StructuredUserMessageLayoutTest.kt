@@ -355,12 +355,29 @@ internal class StructuredUserMessageLayoutTest : ActivityComposeFixture() {
         )
     }
 
+    private val weeklyReview =
+        """{"type":"template","titleSnapshot":"Weekly Review","template":{"type":"presentation","selection":{"templateId":"deck:review","outputFormat":"pptx"}}}"""
+
+    @Test
+    fun multiwordTemplateMovesTogetherWhenItFitsOnAFreshLine() {
+        val message = entry(textPart("Use this "), weeklyReview)
+        compose.setOkouContent {
+            Box(Modifier.width(328.dp)) { ConversationMessageRow(message) }
+        }
+        val layout = rawText("Use this Template Weekly Review").textLayoutResult()
+        val rendered = layout.layoutInput.text
+        val reference = rendered.spanStyles.single()
+        val icon =
+            (reference.start until reference.end).first { Character.isSpaceChar(rendered[it]) }
+        assertEquals(2, layout.lineCount)
+        assertEquals(1, layout.getLineForOffset(icon))
+        assertEquals(1, layout.getLineForOffset(rendered.text.indexOf("Review")))
+        assertEquals("Use this Weekly Review", rendered.withoutReferenceDecorations())
+    }
+
     @Test
     fun templateOnlyBubbleStartsOnTheFirstLineAtDoubleFontScale() {
-        val message =
-            entry(
-                """{"type":"template","titleSnapshot":"Weekly Review","template":{"type":"presentation","selection":{"templateId":"deck:review","outputFormat":"pptx"}}}""",
-            )
+        val message = entry(weeklyReview)
         compose.setOkouContent {
             CompositionLocalProvider(
                 LocalDensity provides Density(LocalDensity.current.density, fontScale = 2f),

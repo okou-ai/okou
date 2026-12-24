@@ -18,9 +18,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.SolidColor
@@ -29,6 +31,7 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.res.stringResource
@@ -81,7 +84,8 @@ internal fun ComposerReferenceField(
     val scroll = rememberScrollState()
     val live = controller.liveMentions(mentions)
     val targets = live.map { it.target }.distinct()
-    val marks = referenceMarks(targets.map { it.kind })
+    var lineWidth by remember { mutableIntStateOf(0) }
+    val marks = referenceMarks(targets.map { it.kind }, textStyle) { lineWidth }
     val labels by
         rememberUpdatedState(
             remember(targets, marks) {
@@ -155,7 +159,8 @@ internal fun ComposerReferenceField(
                         top = textPadding,
                         end = endPadding,
                         bottom = textPadding,
-                    ),
+                    )
+                    .onSizeChanged { lineWidth = it.width },
                 contentAlignment = alignment,
             ) {
                 if (state.text.isEmpty()) {

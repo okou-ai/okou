@@ -62,7 +62,9 @@ import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.LineHeightStyle
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.LayoutDirection
@@ -122,7 +124,12 @@ private const val ReferenceStart = "\u2066\u200e"
 private const val ReferenceEnd = "\u2009\u2069"
 private const val Decoration = "reference-decoration"
 
-internal class ReferenceMark(val type: String, val painter: Painter, largeText: Boolean) {
+internal class ReferenceMark(
+    val type: String,
+    val painter: Painter,
+    largeText: Boolean,
+    private val fitsLine: ((String) -> Boolean)?,
+) {
     // At 16sp, three nonbreaking spaces measure about 12dp in Geist. Reserve
     // twice that for the icon. Use tighter slots when the text is enlarged.
     val dividerSlot = "\u00a0".repeat(if (largeText) 2 else 3)
@@ -132,11 +139,12 @@ internal class ReferenceMark(val type: String, val painter: Painter, largeText: 
     val prefix = iconSlot + type.keepTogether() + dividerSlot
 
     fun display(name: String): String {
-        // Keep the initial name or path component with the type. Let the native line
-        // breaker use spaces and slashes further along instead of splitting later words.
+        // A multiword template can move to the next line as a unit. For a longer
+        // title, keep only the initial component with the type and wrap naturally.
         val split = name.indexOfAny(charArrayOf(' ', '/'), startIndex = 1)
         val label =
-            if (split < 0) name.keepTogether()
+            if (split < 0 || fitsLine?.invoke(prefix + name + ReferenceEnd) == true)
+                name.keepTogether()
             else name.substring(0, split).keepTogether() + name.substring(split)
         return prefix + label + ReferenceEnd
     }
@@ -159,13 +167,37 @@ private fun String.keepTogether(): String {
 }
 
 @Composable
-internal fun referenceMarks(kinds: List<ReferenceKind>): Map<ReferenceKind, ReferenceMark> =
+internal fun referenceMarks(
+    kinds: List<ReferenceKind>,
+    style: TextStyle,
+    lineWidth: () -> Int,
+): Map<ReferenceKind, ReferenceMark> =
     kinds.distinct().associateWith { kind ->
         val type = stringResource(kind.label)
         val icon = painterResource(kind.icon)
         val largeText = LocalDensity.current.fontScale > 1.3f
-        remember(type, icon, largeText) { ReferenceMark(type, icon, largeText) }
+        val fits = if (kind == ReferenceKind.Template) templateLineFit(style, lineWidth()) else null
+        remember(type, icon, largeText, fits) { ReferenceMark(type, icon, largeText, fits) }
     }
+
+@Composable
+private fun templateLineFit(style: TextStyle, width: Int): (String) -> Boolean {
+    val measurer = rememberTextMeasurer()
+    val labelStyle = style.merge(MaterialTheme.colorScheme.referenceStyle)
+    return remember(measurer, labelStyle, width) {
+        { label ->
+            width > 0 &&
+                !measurer
+                    .measure(
+                        label,
+                        style = labelStyle,
+                        maxLines = 1,
+                        constraints = Constraints(maxWidth = width),
+                    )
+                    .hasVisualOverflow
+        }
+    }
+}
 
 internal val ColorScheme.referenceStyle: SpanStyle
     // The icon and divider already reserve their own spacing. Extra tracking on every
@@ -315,7 +347,11 @@ internal fun InlineUserText(
     runStart: Int,
 ) {
     val colors = MaterialTheme.colorScheme
-    val marks = referenceMarks(run.mapNotNull { it.inlineReference?.kind })
+    var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
+    val marks =
+        referenceMarks(run.mapNotNull { it.inlineReference?.kind }, style) {
+            layout?.layoutInput?.constraints?.maxWidth ?: 0
+        }
     val interactive = LocalDestinationInteractive.current
     val targets = run.indices.map { navigation?.get(runStart + it).orEmpty() }
     val hasUrls = targets.any { group -> group.any { it is UserMessageLink.Url } }
@@ -403,7 +439,6 @@ internal fun InlineUserText(
             }
             visual to readable.toAnnotatedString()
         }
-    var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
     val modifier =
         Modifier.semantics { text = readable }.referenceDecoration(marks.values, colors) { layout }
     WithReferenceSelectionColors(marks.isNotEmpty() || hasUrls) {

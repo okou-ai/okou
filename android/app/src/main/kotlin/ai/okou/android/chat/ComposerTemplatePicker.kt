@@ -31,7 +31,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.retain.retain
-import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -178,9 +177,7 @@ private fun KeepTemplatePosition(
         }
     }
     // LazyColumn follows the old first key even at the top when workspace results arrive late.
-    val atStart = Snapshot.withoutReadObservation {
-        position.firstVisibleItemIndex == 0 && position.firstVisibleItemScrollOffset == 0
-    }
+    val atStart = !position.canScrollBackward
     LaunchedWhenInteractive(workspace, builtins, anchor) {
         if (position.isScrollInProgress) return@LaunchedWhenInteractive
         if (anchor == null) {

@@ -340,6 +340,9 @@ the capsule folded and the keyboard hidden.
 
 Insert at the caret or replace the selected range in the original editor.
 Keep the title and settings together even when two titles are identical.
+In the editor and sent bubble, move the icon, type and full title together
+to a fresh line when they fit there, even for titles with spaces. Let longer
+titles wrap at word boundaries when possible.
 Typing the same name creates ordinary text. Changing a template leaves
 [Visualization](#visualization) and the rest of the draft intact. A template
 alone enables Send. Choosing one never sends, starts generation or grants access.
