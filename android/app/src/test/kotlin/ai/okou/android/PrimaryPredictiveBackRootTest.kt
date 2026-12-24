@@ -1,5 +1,6 @@
 package ai.okou.android
 
+import ai.okou.android.chat.ChatReadPhase
 import ai.okou.android.chat.ChatRowAction
 import ai.okou.android.feature.settings.R as SettingsR
 import android.view.KeyEvent
@@ -77,7 +78,7 @@ internal class PrimaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture() 
     @Test
     fun phoneSearchRevealsHomeAfterReturningFromAChatResult() {
         val back = startBack()
-        val titleBounds = text("Personal chat").fetchSemanticsNode().boundsInRoot
+        val titleBounds = tag("chat_$CHAT_PERSONAL").fetchSemanticsNode().boundsInRoot
         val home = compose.onRoot().captureToImage().toPixelMap()
         val titleXs = titleBounds.left.toInt() until titleBounds.right.toInt()
         val titleYs = titleBounds.top.toInt() until titleBounds.bottom.toInt()
@@ -103,6 +104,11 @@ internal class PrimaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture() 
         assertTrue(
             "Expected Search to contract from $expanded, saw $dragging",
             dragging.width < expanded.width,
+        )
+        tag("chat_list").assertDoesNotExist()
+        assertEquals(
+            titleBounds,
+            unmergedTag("chat_$CHAT_PERSONAL").fetchSemanticsNode().boundsInRoot,
         )
         val preview = compose.onRoot().captureToImage().toPixelMap()
         assertEquals(
@@ -479,6 +485,15 @@ internal class PrimaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture() 
 
     private fun startOnList() {
         app.responseGate.countDown()
+        waitIdle {
+            val state =
+                compose.activity.sessionModel().uiState.value.ready?.chats?.uiState?.value
+                    ?: return@waitIdle false
+            state.confirmedAt != null &&
+                state.projectsPhase == ChatReadPhase.Ready &&
+                state.indicatorsPhase == ChatReadPhase.Ready
+        }
+        awaitText("Research")
         awaitText("Personal chat")
     }
 
