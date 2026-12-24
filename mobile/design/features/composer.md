@@ -329,13 +329,17 @@ deletion behavior.
   `"Choose one web link or up to 10 files of 512 MB or less each."` on
   unsupported selections) and opens an in-extension `New chat` composer
   (`Cancel` + `Okou` wordmark, inline text editing, image paste, and removable
-  attachment chips) without switching into the main app. Sending checks the AI
-  data-sharing consent gate, uploads files, creates the chat, and sends directly
-  from the extension—locking `Cancel` and interactive dismissal while sending
-  and reconciling unconfirmed sends with
-  `"Send not confirmed. Retry to check before sending again."` (separately, the
-  main-app composer still displays a `Shared on this device: <filename>` `Add` /
-  `Discard` banner if residual device-inbox files are present).
+  attachment chips) without switching into the main app. Because the extension
+  cannot read the main app sandbox's saved consent, every send attempt prompts
+  `"Share with AI services?"` before uploading files, creating the chat, and
+  sending directly from the extension. `Cancel` and interactive dismissal stay
+  enabled during consent confirmation and file uploads, locking only once chat
+  creation or message submission is in flight; if a send fails unconfirmed,
+  `Cancel` unlocks while text editing and chip removal stay locked during
+  reconciliation (`"Send not confirmed. Retry to check before sending again."`).
+  Separately, the main-app composer still displays a
+  `Shared on this device: <filename>` `Add` / `Discard` banner if residual
+  device-inbox files are present.
 
 ## Reply forks
 
@@ -832,9 +836,11 @@ submitted draft, attachments, destination, and any follow-up edits.
     banner; verify explicit draft conflict (`Keep this draft` / `Use other
     device's draft`) and uneditable draft (`Open on web`) banners, plus the
     in-extension Share Extension `New chat` composer (`1` web link or up to `10`
-    files `<= 512 MB`, `Cancel`/dismiss lock while sending, and
-    `"Send not confirmed. Retry to check before sending again."`
-    reconciliation); verify `Project
+    files `<= 512 MB`, per-send AI data-sharing prompt, `Cancel`/dismiss enabled
+    during consent and uploads and locked once chat creation or message
+    submission is in flight, and editing/removal locked while reconciling
+    `"Send not confirmed. Retry to check before sending again."`); verify
+    `Project
     skill` label, headerless `@` card, `File too large (max 512 MB).`, Send
     disabled until attachments finish, Return inserting newline, and fitted
     `New chat` fork sheet with `Discard draft?` guard.

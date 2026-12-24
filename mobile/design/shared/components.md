@@ -307,8 +307,9 @@ Platform surface treatments:
     section headings and prose use `bodyLarge`. Anchor pinned bottom action bars
     to the page surface with no divider above them and trailing natural-width
     buttons `8dp` apart. Status labels use `bodySmall` `OnSurfaceVariant` with a
-    `6dp` dot (`6dp` gap): `Success` green for enabled/online states and
-    `QuietMark` for paused/offline states (never amber); items requiring
+    `6dp` dot (`6dp` gap): `Success` green for enabled/online states,
+    `QuietMark` for paused workflow automations, and `OnSurfaceVariant` for
+    offline computers (never amber); items requiring
     attention use the shared attention label (warning orange `triangle-alert`
     glyph before ink text). Uses Material 3 primary tabs with equal widths and
     an `OnSurface` ink indicator (scrolling horizontally when the widest label

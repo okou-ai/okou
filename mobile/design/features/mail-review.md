@@ -81,8 +81,11 @@ Gmail times out while reading a single draft:
   their existing presentation with no manual retry button. On iOS, omit the
   inline card `Try again` button (`View details to try again`) and keep the
   quiet `Try again` load-error row inside the review sheet (omitting retry when
-  a draft is unavailable or deleted). An unconfirmed write lock continues to
-  take precedence over read-timeout presentation on both platforms.
+  a draft is unavailable or deleted). On Android, an unconfirmed write lock
+  continues to take precedence over read-timeout presentation; on iOS, write
+  actions stay locked until readback confirms status, while a read-timeout
+  refresh renders `Couldn’t load draft` with read-only `Try again` on the card
+  (and beneath the attempt error inside the review sheet).
 
 ## Review panel
 
