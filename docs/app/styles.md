@@ -393,12 +393,14 @@ commands and retain `Button` activation, including reapplying the current policy
 `ask` and `mixed` do not imply Deny. Use `SegmentControl` for radio groups whose
 selection should follow arrow-key focus.
 
-Both buttons keep `showTooltip` off by default. Enabling it requires an
-`aria-label`, which also supplies the tooltip content. Native `title` is always
-removed: browser tooltips must not be used in application controls. The shared
-tooltip supports disabled triggers and preserves full-width tile layout.
-Visible labels and essential explanations
-remain available without hovering. Use accessible names for icon controls and
+Both buttons keep `showTooltip` off by default. Turn it on only where a hover hint
+helps, such as an icon control in a standalone toolbar. Leave it off for controls
+repeated in lists, galleries or cards, where each one mounts its own tooltip
+trigger. Every icon control needs an `aria-label` either way; with the tooltip on,
+the label also supplies its content. Native `title` is always removed: browser
+tooltips must not be used in application controls. The shared tooltip supports
+disabled triggers and preserves full-width tile layout. Visible labels and
+essential explanations remain available without hovering. Use accessible names for icon controls and
 visible help or `aria-describedby` / `aria-description` for input requirements.
 Preserve document titles and iframe accessible names; component props named
 `title` that render ordinary text are unaffected.
