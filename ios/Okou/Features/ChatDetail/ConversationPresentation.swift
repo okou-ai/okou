@@ -3,6 +3,11 @@ import ChatData
 import ChatDomain
 import Foundation
 
+enum AutomaticRead {
+  case pending(through: Date)
+  case settled(through: Date?)
+}
+
 /// Owns a conversation's shared history/read work and disposable native presentation window.
 @MainActor
 final class ConversationPresentation {
@@ -21,7 +26,7 @@ final class ConversationPresentation {
   private let runUsage: ConversationRunUsageStore
   private let isClosed: @MainActor () -> Bool
   private let isVisible: @MainActor () -> Bool
-  private let didMarkRead: @MainActor (Date?) -> Void
+  private let didMarkRead: @MainActor (AutomaticRead) -> Void
   private let didSettle: @MainActor () -> Void
   private let confirmHistory: @MainActor (ChatHistory, ConversationQuestions) -> Void
   private let replacePending: @MainActor ([PendingMessage]) -> Void
@@ -41,7 +46,8 @@ final class ConversationPresentation {
     conversation: ConversationStore, projection: ConversationProjection, sync: ChatSync,
     commands: ChatCommands, reads: ConversationReadResources, lifecycleTasks: LifecycleTasks,
     liveOutput: ConversationLiveOutput, isClosed: @escaping @MainActor () -> Bool,
-    isVisible: @escaping @MainActor () -> Bool, didMarkRead: @escaping @MainActor (Date?) -> Void,
+    isVisible: @escaping @MainActor () -> Bool,
+    didMarkRead: @escaping @MainActor (AutomaticRead) -> Void,
     didSettle: @escaping @MainActor () -> Void,
     confirmHistory: @escaping @MainActor (ChatHistory, ConversationQuestions) -> Void,
     replacePending: @escaping @MainActor ([PendingMessage]) -> Void,
@@ -117,7 +123,8 @@ final class ConversationPresentation {
   private var readTask: Task<Void, Never>? {
     didSet { updateSync { $0.isMarkingRead = readTask != nil } }
   }
-  private var readAgain = false
+  // The latest displayed delivery can advance while the previous write is still in flight.
+  private var pendingRead: (id: UUID, boundary: ChatHistory.ReadBoundary)?
   private var refreshGeneration = UUID()
   private var expansionTask: Task<Void, Never>?
   private var renderWindow = ConversationRenderWindow()
@@ -218,7 +225,7 @@ final class ConversationPresentation {
   }
 
   func didDisplayLatest(_ eventID: String) {
-    guard !closed, history?.readBoundary?.eventID == eventID else { return }
+    guard !closed, isVisible(), history?.readBoundary?.eventID == eventID else { return }
     displayedReadEventID = eventID
     _ = markVisibleDeliveryRead()
   }
@@ -227,70 +234,78 @@ final class ConversationPresentation {
     guard !closed, !needsUpgrade, !Task.isCancelled, historySyncError == nil,
       let boundary = history?.readBoundary, boundary.eventID == displayedReadEventID
     else { return nil }
-    if let readTask {
-      readAgain = true
+    guard isVisible() else { return readTask }
+    if suppressAutomaticRead {
+      // Preserve the explicitly unread delivery; a later delivery can be read normally.
+      if let manualUnreadThrough {
+        if boundary.watermark > manualUnreadThrough { suppressAutomaticRead = false }
+      } else {
+        manualUnreadThrough = boundary.watermark
+      }
+    }
+    guard !suppressAutomaticRead, locallyReadThrough != boundary else {
+      readSyncError = nil
       return readTask
     }
+    // Capture visibility before yielding. Returning to the sidebar does not undo a display.
+    if pendingRead?.boundary != boundary {
+      pendingRead = (UUID(), boundary)
+      didMarkRead(.pending(through: boundary.watermark))
+    }
+    if let readTask { return readTask }
     let generation = refreshGeneration
     let task = Task { [weak self, weak conversation = conversation] in
       guard let self, let conversation else { return }
       defer { withExtendedLifetime(conversation) {} }
       defer {
-        if refreshGeneration == generation { readTask = nil }
+        if refreshGeneration == generation {
+          readTask = nil
+          finishAutomaticRead()
+        }
         didSettle()
       }
-      repeat {
-        let thread = conversation.thread
-        guard !closed, !needsUpgrade, !Task.isCancelled, refreshGeneration == generation else {
+      while let request = pendingRead, !closed, !needsUpgrade, !Task.isCancelled,
+        refreshGeneration == generation
+      {
+        do {
+          let watermark = try await commands.markRead(
+            threadID: conversation.thread.id, through: request.boundary)
+          guard !closed, !Task.isCancelled, refreshGeneration == generation else { return }
+          guard pendingRead?.id == request.id else { continue }
+          readSyncError = nil
+          if watermark == request.boundary.watermark { locallyReadThrough = request.boundary }
+          finishAutomaticRead(through: watermark)
+        } catch {
+          guard !closed, !Task.isCancelled, refreshGeneration == generation,
+            !(error is CancellationError)
+          else { return }
+          guard pendingRead?.id == request.id else {
+            if (error as? APIClientError)?.statusCode == 426 { report(error) }
+            continue
+          }
+          readSyncError = error.localizedDescription
+          report(error)
           return
         }
-        readAgain = false
-        guard let boundary = history?.readBoundary, boundary.eventID == displayedReadEventID,
-          isVisible()
-        else { return }
-        if suppressAutomaticRead {
-          if let manualUnreadThrough {
-            // Preserve the explicitly unread delivery; a later delivery can be read normally.
-            if boundary.watermark > manualUnreadThrough { suppressAutomaticRead = false }
-          } else {
-            manualUnreadThrough = boundary.watermark
-          }
-        }
-        if !suppressAutomaticRead, locallyReadThrough != boundary {
-          do {
-            let watermark = try await commands.markRead(threadID: thread.id, through: boundary)
-            guard !closed, !Task.isCancelled, refreshGeneration == generation else { return }
-            readSyncError = nil
-            if let watermark {
-              if watermark == boundary.watermark { locallyReadThrough = boundary }
-              if suppressAutomaticRead {
-                manualUnreadThrough = max(manualUnreadThrough ?? watermark, watermark)
-              }
-            }
-            if !suppressAutomaticRead { didMarkRead(watermark) }
-          } catch {
-            guard !closed, !Task.isCancelled, refreshGeneration == generation,
-              !(error is CancellationError)
-            else { return }
-            if readAgain, displayedReadEventID != boundary.eventID { continue }
-            readSyncError = error.localizedDescription
-            report(error)
-            return
-          }
-        } else {
-          readSyncError = nil
-        }
-      } while readAgain && !closed && !needsUpgrade && !Task.isCancelled
+      }
     }
     lifecycleTasks.track(task)
     readTask = task
     return task
   }
 
+  private func finishAutomaticRead(through watermark: Date? = nil) {
+    guard pendingRead != nil else { return }
+    pendingRead = nil
+    didMarkRead(.settled(through: watermark))
+  }
+
   func setAutomaticReadSuppressed(_ suppressed: Bool, resetReadWatermark: Bool = false) {
     guard let thread = conversation?.thread else { return }
     guard !closed else { return }
     if suppressed {
+      displayedReadEventID = nil
+      finishAutomaticRead()
       manualUnreadThrough = [
         history?.readBoundary?.watermark, thread.unreadAt, locallyReadThrough?.watermark
       ].compactMap { $0 }.max()
@@ -463,7 +478,7 @@ final class ConversationPresentation {
     refreshTask = nil
     readTask?.cancel()
     readTask = nil
-    readAgain = false
+    finishAutomaticRead()
     displayedReadEventID = nil
     readResources.pause()
     refreshAgain = false
