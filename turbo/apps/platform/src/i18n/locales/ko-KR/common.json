@@ -102,6 +102,7 @@
         "sendMessage": "메시지 보내기",
         "setIcon": "아이콘 설정 (Ctrl+Shift+1-9)",
         "showShortcuts": "단축키 표시",
+        "togglePanel": "오른쪽 패널 표시 전환",
         "togglePin": "채팅 고정 / 고정 해제",
         "toggleSidebar": "사이드바 토글"
       },

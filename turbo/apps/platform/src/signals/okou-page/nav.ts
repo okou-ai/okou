@@ -5,7 +5,7 @@ import { pageLayout$ } from "../react-router.ts";
 import {
   detachedNavigateTo$,
   pathParams$,
-  panelSearchParams$,
+  panelRouteParams$,
 } from "../route.ts";
 import { ROUTES, type RouteKey } from "../route-paths.ts";
 
@@ -91,14 +91,14 @@ export const recordLastVisitedChatPage$ = command(({ get, set }) => {
   if (route === "home") {
     set(internalLastVisitedChatPage$, {
       pathname: ROUTES.home,
-      options: { panel: get(panelSearchParams$) },
+      options: { panel: get(panelRouteParams$) },
     });
     return;
   }
   if (route === "forYou") {
     set(internalLastVisitedChatPage$, {
       pathname: ROUTES.forYou,
-      options: { panel: get(panelSearchParams$) },
+      options: { panel: get(panelRouteParams$) },
     });
     return;
   }
@@ -109,7 +109,7 @@ export const recordLastVisitedChatPage$ = command(({ get, set }) => {
         pathname: ROUTES.project,
         options: {
           pathParams: { projectId },
-          panel: get(panelSearchParams$),
+          panel: get(panelRouteParams$),
         },
       });
     }
@@ -122,7 +122,7 @@ export const recordLastVisitedChatPage$ = command(({ get, set }) => {
         pathname: ROUTES.chat,
         options: {
           pathParams: { threadId },
-          panel: get(panelSearchParams$),
+          panel: get(panelRouteParams$),
         },
       });
     }

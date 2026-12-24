@@ -174,6 +174,7 @@ export interface ChatPanelSignals {
     Promise<boolean>,
     [AbortSignal]
   >;
+  readonly markThreadReadIfNeeded$: Command<Promise<void>, [AbortSignal]>;
   readonly subscribeChatThread$: Command<Promise<void>, [AbortSignal]>;
   // -- Thinking indicator ---------------------------------------------------
   readonly thinkingPhrase$: Computed<string>;

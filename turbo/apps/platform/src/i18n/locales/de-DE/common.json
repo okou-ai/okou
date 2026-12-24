@@ -102,6 +102,7 @@
         "sendMessage": "Nachricht senden",
         "setIcon": "Symbol festlegen (Strg+Umschalt+1-9)",
         "showShortcuts": "Tastaturkürzel anzeigen",
+        "togglePanel": "Rechten Bereich ein- oder ausblenden",
         "togglePin": "Chat anheften / lösen",
         "toggleSidebar": "Seitenleiste umschalten"
       },

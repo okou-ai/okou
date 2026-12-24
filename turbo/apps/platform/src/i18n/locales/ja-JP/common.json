@@ -102,6 +102,7 @@
         "sendMessage": "メッセージを送信する",
         "setIcon": "アイコンの設定 (Ctrl+Shift+1-9)",
         "showShortcuts": "ショートカットを表示する",
+        "togglePanel": "右パネルの表示切り替え",
         "togglePin": "チャットをピン留め／解除する",
         "toggleSidebar": "サイドバーの切り替え"
       },

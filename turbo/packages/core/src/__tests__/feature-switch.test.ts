@@ -34,6 +34,7 @@ describe("isFeatureEnabled", () => {
     FeatureSwitchKey.ChatReplyModelAvatar,
     FeatureSwitchKey.UnarchiveIntegrationReplies,
     FeatureSwitchKey.ForYouReflection,
+    FeatureSwitchKey.WorkspacePanelShortcut,
     FeatureSwitchKey.KeepPanelOnNavigation,
     FeatureSwitchKey.RealtimeDrafts,
     FeatureSwitchKey.RunEstimate,

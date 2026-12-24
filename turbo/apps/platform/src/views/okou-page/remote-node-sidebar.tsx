@@ -363,7 +363,7 @@ function NodePanel({
             supported={!!device?.supportsResources}
           />
         </TabsContent>
-        {terminal && (terminalOpen || tab === "terminal") && (
+        {terminal && terminalOpen && (
           <TabsContent value="terminal" keepMounted className="min-h-0 flex-1">
             <RemoteTerminal
               cwd={cwd}

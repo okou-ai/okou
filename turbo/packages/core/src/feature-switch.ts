@@ -67,6 +67,13 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
       "Download the previous CLI session from a backup when the Runner cannot reuse it locally.",
     enabled: false,
   },
+  [FeatureSwitchKey.WorkspacePanelShortcut]: {
+    maintainer: "ethan@okou.ai",
+    description:
+      "Collapse and restore the workspace panel with Command or Ctrl + Shift + B.",
+    enabled: false,
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+  },
   [FeatureSwitchKey.KeepPanelOnNavigation]: {
     maintainer: "ethan@okou.ai",
     description: "Keep the side panel open when switching chats or pages.",

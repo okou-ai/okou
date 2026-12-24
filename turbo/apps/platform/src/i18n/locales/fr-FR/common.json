@@ -103,6 +103,7 @@
         "sendMessage": "Envoyer un message",
         "setIcon": "Définir l'icône (Ctrl+Maj+1-9)",
         "showShortcuts": "Afficher les raccourcis",
+        "togglePanel": "Afficher ou masquer le panneau de droite",
         "togglePin": "Épingler / détacher la discussion",
         "toggleSidebar": "Activer/désactiver la barre latérale"
       },

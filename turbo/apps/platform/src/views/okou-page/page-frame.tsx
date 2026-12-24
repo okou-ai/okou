@@ -1,6 +1,7 @@
 import type { CSSProperties, ReactNode } from "react";
 import { hideAppSkeletonOnContentReadyRef$ } from "../../signals/app-skeleton.ts";
 import { useGet, useSet } from "ccstate-react";
+import { panelCollapsed$ } from "../../signals/chat-page/panel-location.ts";
 import { panelSession$ } from "../../signals/chat-page/setup-panel.ts";
 import { ViewLifetime } from "@okouai/ui/components/ui/view-lifetime";
 import { cn } from "@okouai/ui";
@@ -184,7 +185,9 @@ export function SplitPane({
 }: FrameProps & { readonly panel: WorkspacePanel }) {
   const session = useGet(panelSession$);
   const ready = useSet(hideAppSkeletonOnContentReadyRef$);
-  const { open, widthKey = "default", animateEntry = true, fullscreen } = panel;
+  const collapsed = useGet(panelCollapsed$);
+  const open = panel.open && !collapsed;
+  const { widthKey = "default", animateEntry = true, fullscreen } = panel;
   const width =
     useGet(workspacePanelWidths$)[widthKey] ??
     workspacePanelDefaultWidth(widthKey);
@@ -220,13 +223,16 @@ export function SplitPane({
           data-sidebar-layout-resizing={workspaceResizing ? "true" : undefined}
           className={cn(
             // Stretch every panel across the slot, even when its contents are short.
-            "flex min-h-0 min-w-0 flex-col overflow-hidden md:rounded-2xl xl:rounded-l-none",
+            "min-h-0 min-w-0 flex-col overflow-hidden md:rounded-2xl xl:rounded-l-none",
+            collapsed ? "hidden" : "flex",
             pwaNavigation && !fullscreen && "[--okou-safe-b:0px]",
             transition,
             open
               ? "flex-1 basis-0 xl:w-[var(--chat-thread-sidebar-width)] xl:flex-none xl:basis-[var(--chat-thread-sidebar-width)] xl:border-l xl:border-border"
               : "pointer-events-none w-0 flex-none basis-0",
           )}
+          hidden={collapsed}
+          inert={collapsed}
           aria-hidden={!open}
         >
           {session && (
