@@ -190,8 +190,8 @@ no transcript notice.
   with play/pause disc, uniformly pitched progress-only waveform (carrying no
   recording amplitude data, marking the played portion in the shared purple
   `VoiceProgress` role over muted remaining bars), and tabular duration (`0:05`,
-  elapsed while playing or paused, total restored at completion, or `–:––` /
-  `Voice` until known).
+  elapsed while playing or paused, total restored at completion, or `–:––`
+  until known).
   - Resolve private audio only on play, follow the
     [media buffering delay](media-viewers.md#video-and-audio-playback) for the
     loading indicator, advance clips in document order, pause on background,
@@ -200,10 +200,11 @@ no transcript notice.
     (`14dp` inset) as a `245 × 48dp` full capsule pill on `CardFill` (in a
     mixed message only the voice pill plays audio; while buffering, swaps the
     play glyph to `hourglass` inside the disc). Keep the duration of recent
-    locally sent recordings within the workspace session; for multiple clips
-    display the current clip number and count; let the row grow with text and
-    shorten the pattern first; show `Can’t play audio` in place on failure and
-    let the same action retry.
+    locally sent recordings within the workspace session; let the row grow with
+    text and shorten the pattern first; on failure swap the disc glyph to
+    `circle-alert` (exposing `Can’t play audio` and, for multiple clips, the
+    current clip number and count in TalkBack state descriptions) and let the
+    same action retry.
   - **iOS:** Renders one sequential voice player pill outside the text bubble
     backed by the native system media player—using the `245 × 48pt` full pill
     for voice-only messages and the `136 × 44pt` compact pill when mixed with
@@ -449,7 +450,7 @@ Count saved workflow cards and their confirmation as one reply (Android).
 | Visible replies this turn | Summary row                                                                                                                                      |
 | ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Zero                      | Omit; use activity, pending, or failure feedback.                                                                                                |
-| One                       | Static summary beside the avatar, above the reply (`>= 32dp` on Android; `Working` / `Completed` or elapsed duration).                           |
+| One                       | Static summary beside the avatar, above the reply (`>= 32dp` on Android; elapsed duration `Working for <duration>` / `Worked for <duration>`, omitted on Android if duration is unavailable; phase in accessibility state description). |
 | Two or more               | Expandable [inline text action](../shared/components.md#inline-text-actions) showing duration + step count (collapsed by default, restored per turn). |
 
 Format execution duration excluding pre-start queue wait (`Working for 1 min ·
@@ -547,10 +548,12 @@ superseded the turn.
     messages will continue as usual.`.
 - **iOS:**
   - **Action copy & billing:** Uses the same failure families, `Try again` /
-    `Continue` labels, and latest-turn action gating with platform copy:
-    `Reset · N left` (for Codex usage resets), `Open model settings` (for model
-    switching / provider settings), and `Out of credits` with `Check credits`
-    (without App Store billing suppression).
+    `Continue` / `Switch model` labels, and latest-turn action gating with
+    platform copy: `Reset · N left` (for Codex usage resets), `Open model
+    settings` (for provider quota/credential settings—the iOS counterpart of
+    Android's `Open Subscriptions`), and `Out of credits` with `Check credits`
+    to refresh balance (suppressing raw billing error text and omitting
+    purchase/checkout links).
 
 ## Reply actions
 
@@ -859,6 +862,7 @@ rules deliver here.
     glass `Scroll to bottom` button (`> 20pt`), 30fps `idle` avatar only on the
     latest assistant group, direct `Share response` menu (`Copy link for the
     workspace`, `Copy public link`, `Share text…`), `Usage unavailable` retry
-    chip, failure recovery copy (`Try again`, `Reset · N left`, `Open model
-    settings`, `Out of credits` / `Check credits`), and selection `Quote` /
+    chip, failure recovery copy (`Try again`, `Switch model`, `Reset · N left`,
+    `Open model settings`, `Out of credits` / `Check credits`), and selection
+    `Quote` /
     `Fork` into the fitted `New chat` sheet.

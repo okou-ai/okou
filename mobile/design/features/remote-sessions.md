@@ -19,8 +19,9 @@ privacy on Android; privacy-sensitive rendering plus closing active and Picture
 in Picture sessions when the device locks on iOS).
 
 - **Top bar:** Back / Close control, computer name over session status
-  (`Connecting…`, `In control`, `View only`, or `Disconnected`), and session
-  tools.
+  (`Connecting…`, `In control`, or `View only`; iOS also shows `Disconnected`
+  in the subtitle, whereas Android clears the subtitle on Recovery and shows
+  the failure reason in the viewer body), and session tools.
 - **Mode switch:** When the computer offers both modes, show a `Desktop` /
   `Terminal` segmented control under the bar; switching releases the previous
   connection.
@@ -71,7 +72,8 @@ in Picture sessions when the device locks on iOS).
 Keep `Connecting…` visible while the host waits for screen-sharing permission
 (up to 90 seconds on Android); closing or Back cancels the attempt. Fit the
 display without distorting its aspect ratio. Support pinch-to-zoom, panning the
-enlarged display, and a quick `Zoom` / `Fit` toggle (`Fit to screen` reset).
+enlarged display, and a quick `Zoom` / `Fit` toggle (resetting to fit the
+screen via `Fit`).
 
 Send committed text before subsequent keys such as Enter without forwarding IME
 composition. `View only` (`lock`) stops remote input while preserving local
@@ -239,26 +241,27 @@ discarding offers on change, lock, view-only, interruption, or reconnect).
 ## Remote terminal
 
 Create a shell when none exists on first entry, attach directly when only one
-shell exists, or present the `Terminal sessions` sheet/panel when multiple
-shells exist. On refresh, preserve the relative order of surviving shells,
-update titles, and append new shells, using the same name or numbered fallback
-(`Terminal N`) in both the picker and the end confirmation. Prefer the last
-host-confirmed shell on reconnect.
+shell exists, or offer `Terminal sessions` selection when multiple shells exist
+without a matching resume target. On refresh, preserve the relative order of
+surviving shells, update titles, and append new shells, using the shell name or
+numbered fallback (`Terminal N`). Prefer the last host-confirmed shell on
+reconnect.
 
 Expose shell switching, `New terminal`, and `End terminal` in `Terminal
-sessions`, confirming `End terminal` behind a destructive confirmation
-explaining that running commands stop for everyone while closing the viewer
-keeps terminals running. Only the controller sends input or size changes; keep
-the host grid aligned with the latest local size across rapid keyboard show/hide
-cycles.
+sessions`, guarding `End terminal` behind a destructive confirmation warning
+that running commands will stop for everyone. Only the controller sends input
+or size changes; keep the host grid aligned with the latest local size across
+rapid keyboard show/hide cycles.
 
 ### Platform differences (Remote terminal)
 
 - **Android:**
-  - Uses the shared adaptive `Terminal sessions` panel: `New terminal` is a
-    tonal button, `End terminal` is a red text action, and
-    `This terminal is unavailable.` is a muted status line. Back only closes the
-    viewer.
+  - Automatically opens the shared adaptive `Terminal sessions` panel when
+    multiple shells exist on entry: `New terminal` is a tonal button,
+    `End terminal` is a red text action, and `This terminal is unavailable.` is
+    a muted status line. `End terminal` confirms with title `End <name>?` (using
+    the shell name or `Terminal N`) and body `Running commands will stop for
+    everyone who uses this terminal.`. Back only closes the viewer.
   - Until the host confirms control, a row above the terminal (`16dp` side
     padding) shows `View only` in `bodyMedium` with a tonal `Take control`
     button at its trailing edge.
@@ -272,10 +275,14 @@ cycles.
     accepted keystrokes in order before a shell switch and discards queued input
     if control is revoked.
 - **iOS:**
-  - Header shell picker button (`<title>` + `chevron-down`) opens the
-    `Terminal sessions` sheet (with a checkmark on the active shell,
+  - When multiple shells exist without a matching resume target, shows a
+    centered `Terminal sessions` button on the canvas rather than auto-opening
+    the sheet. The header shell picker button (`<title>` + `chevron-down`) opens
+    the `Terminal sessions` sheet (with a checkmark on the active shell,
     `New terminal`, destructive `End terminal`, and footer
-    `"Closing the viewer keeps terminals running."`).
+    `"Closing the viewer keeps terminals running."`). `End terminal` confirms
+    with fixed title `End this terminal for everyone?` and body `Running
+    commands will stop. Closing the viewer keeps the terminal running.`.
   - View-only banner above the terminal reads `Viewing this terminal` with a
     bordered `Take control` button.
   - A bottom toolbar tracks the keyboard and offers `New terminal`, `Ctrl+C`,

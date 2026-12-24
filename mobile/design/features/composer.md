@@ -191,9 +191,12 @@ reviewed mail drafts, or
 stack a bounded scrollable quote region inside the shared composer card frame
 above the bottom toolbar.
 
-- Each quote header has a `2`-unit RTL-aware `OnSurfaceVariant` leading border,
-  `12` start padding, optional single-line source label (mail or artifact),
-  two-line ellipsized muted excerpt, and an independent remove (`×`) button.
+- Each quote header has a `2`-unit RTL-aware leading border, muted quote
+  excerpt, and an independent remove (`×`) button. On Android, headers use
+  `12dp` start padding, an optional single-line source label (mail or
+  artifact), and a two-line ellipsized excerpt; on iOS, headers use `10pt`
+  start padding and render the muted excerpt without a source label or two-line
+  truncation cap.
 - Place a dedicated note editor (`Ask or comment on this quote`) directly below
   each quote, showing interstitial text editors around quotes when non-empty or
   focused (keeping a newly emptied editor visible while its `+` menu is open

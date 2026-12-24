@@ -117,10 +117,11 @@ rules across search and chat cards—recognizing canonical artifact links,
 authenticated file uploads, CDN URLs, hosted/published sites, and official
 template previews while rejecting unsafe path traversal and serving
 published/public files without account credentials. Both recognize official
-templates by complete catalog URL (showing social images, brand guide covers and
-pages, and illustration references as images; opening official HTML embeds as
-published sites; keeping other files on the same static host as ordinary links),
-show in-chat artifact cards (including shared collapsed-work `Deliverables (N)`
+templates by complete catalog URL (opening illustration references and
+cataloged images as images, official HTML embeds as published sites, and
+keeping unlisted files on the same static host as ordinary links; social and
+brand-guide template sets are currently in Android's catalog only), show
+in-chat artifact cards (including shared collapsed-work `Deliverables (N)`
 + `View all` rails and sheets; see
 [Result cards](conversation-cards.md#result-cards) and
 [Run activity and turn summaries](conversation.md#run-activity-and-turn-summaries))
@@ -218,9 +219,10 @@ failures.
     share or save`, spinning with `Downloading file` while fetching) when a
     shareable file is not yet cached locally, and `chevron-left` /
     `chevron-right` (`Previous image` / `Next image`) for multi-image galleries.
-    Preview-only ZIP archives hide the download/share button when download is
-    disallowed. `Details` and `View source conversation` are not currently
-    shipped on iOS.
+    Preview-only ZIP archives and preview-only videos hide the download/share
+    button when download is disallowed (preview-only images, PDFs, and
+    documents are currently rejected on download rather than opened on iOS).
+    `Details` and `View source conversation` are not currently shipped on iOS.
   - **Hosted websites & covers:** Hosted websites render live inside an embedded
     ephemeral web viewer (see
     [Presentation viewer](media-viewers.md#presentation-viewer)) with off-screen
@@ -438,7 +440,8 @@ conversation's [composer draft](composer.md#quoted-passages).
   - Verify inline filename title, direct toolbar icons (`Copy content`,
     `Share or save to Files` / `Download file to share or save` /
     `Share website link`, `chevron-left`/`chevron-right` for image galleries,
-    trailing `x`), and preview-only ZIP hiding download/share when disallowed.
+    trailing `x`), and preview-only ZIP archives and videos hiding
+    download/share when disallowed.
   - Verify embedded ephemeral web viewer for hosted websites, off-screen
     website cover snapshots on chat cards, `File details unavailable`
     disclosure, image-only pager with `2 / 5` count on uploaded attachments

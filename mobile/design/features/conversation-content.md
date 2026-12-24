@@ -19,10 +19,11 @@ Android) without an underline; and Geist Mono inline code at `85%` on a
   hour cycle (refreshing display, Copy, and Find on Android when locale or time
   settings change; Workspace Search matches source text; invalid or missing
   attributes show inner text).
-- **Strikethrough & CJK flanking:** Support GFM `~~text~~` (keeping single `~`
-  literal and striking through links like other text) and CJK punctuation
-  flanking / emphasized-autolink repair matching Web while keeping pure-ASCII
-  literals, escapes, code, URLs, and incomplete streaming tokens literal.
+- **Strikethrough & emphasized autolinks:** Support GFM `~~text~~` (keeping
+  single `~` literal and striking through links like other text) and
+  emphasized-autolink repair adjacent to non-ASCII/CJK characters while keeping
+  pure-ASCII literals, escapes, code, URLs, and incomplete streaming tokens
+  literal.
 - **Task lists:** Render read-only GFM task lists (unordered, ordered, nested)
   aligned to the first text line (`20dp` `square-check` in `Primary` ink and
   `square` in `OnSurfaceVariant` on Android, shifting to `OnSecondaryContainer`
@@ -40,6 +41,8 @@ Android) without an underline; and Geist Mono inline code at `85%` on a
 ### Platform differences (Markdown formatting)
 
 - **Android:**
+  - **CJK punctuation flanking:** Applies general CJK punctuation delimiter
+    flanking repair matching Web (in addition to emphasized-autolink repair).
   - **Full-length inline code:** Renders every inline code span as a `gray-200`
     chip with `4dp` corners regardless of length.
   - **Safe inline HTML (Android-only beyond `<time>`):** Renders
@@ -71,7 +74,8 @@ Android) without an underline; and Geist Mono inline code at `85%` on a
     chips up to `40` characters in prose and `17` characters inside table cells
     so long tokens never widen columns or break wrapping; longer spans and
     VoiceOver sessions fall back to plain styled monospace text.
-  - **Current scope:** Safe inline HTML beyond `<time>`, hex color swatches,
+  - **Current scope:** General CJK punctuation delimiter flanking repair (beyond
+    emphasized autolinks), safe inline HTML beyond `<time>`, hex color swatches,
     footnotes, and native LaTeX math typesetting are not currently shipped on
     iOS.
 
@@ -330,8 +334,8 @@ highlighting, and original indentation/line endings/LTR whitespace preserved).
 
 - Verify shared Markdown rendering across Android and iOS in light and dark:
   headings (`24` above / `16` below), blue links without underline, blockquotes,
-  hairline horizontal rules, GFM strikethrough, task lists, CJK punctuation
-  flanking, `<time datetime>` locale/timezone formatting, table visual style
+  hairline horizontal rules, GFM strikethrough, task lists, emphasized-autolink
+  repair, `<time datetime>` locale/timezone formatting, table visual style
   and width-fit algorithm (`80` floor / `160` word cap, proportional slack
   before horizontal scroll), inline media galleries (`10%` height grouping,
   `image_grid`/`image_list`, `16:9` unsized/video frames, `400`/`480`/panorama/
@@ -340,7 +344,8 @@ highlighting, and original indentation/line endings/LTR whitespace preserved).
   Mermaid diagrams (`Diagram` header, `4:3` frame, zoomable viewer, `Diagram
   source` disclosure).
 - On Android:
-  - Verify footnotes (repeated references, long formatted notes, dismissal,
+  - Verify CJK punctuation delimiter flanking repair, footnotes (repeated
+    references, long formatted notes, dismissal,
     return to exact occurrence, narrow screens, dark mode, large type, keyboard
     navigation, read-only Share), safe inline HTML beyond `<time>`, hex color
     swatches, and inline/display LaTeX across light/dark, RTL, Find highlights,

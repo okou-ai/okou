@@ -119,7 +119,7 @@ Dynamic Color. The other glyphs take the widget's color roles.
 | `2×1` (`110 × 40dp`)      | Compact pill: `New chat` primary button + `Voice input`.                                  |
 | `4×1` (`250 × 40dp`, def) | Full pill: Okou mark + `What can I help with?` (New chat) + `Voice input` + `Take photo`. |
 | `5×1` (`320 × 40dp`)      | Full pill + `Photos` and `Files`.                                                         |
-| `2×2` (`110 × 110dp`)     | Card: `New chat` pill over 2 icon-only tonal buttons (`Voice input` and `Take photo` accessible labels). |
+| `2×2` (`110 × 110dp`)     | Card: `New chat` pill over 2 icon-only tonal buttons (`Start voice input` and `Take a photo for Okou` accessible labels). |
 | `4×2` (`250 × 110dp`)     | Card: prompt pill (New chat) over 4 tonal tiles (`Voice`, `Camera`, `Photos`, `Search`).  |
 
 ### Status and Chats widget

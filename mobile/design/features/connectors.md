@@ -279,11 +279,12 @@ a local staged draft, `Reset` back to catalog defaults, and a pinned bottom
     (`1 hour`, `24 hours`, `7 days`, `Always`) applied to staged allows and a
     `Set all permissions` batch menu (`Allow all`, `Deny all`).
   - Categories render as navigation rows showing their aggregate summary
-    (`Allow`, `Deny`, or `Mixed`) and push dedicated category subpages with a
-    `Set category` batch menu (`Allow all`, `Deny all`, footer
+    (`Allow`, `Deny`, `Ask`, or `Mixed`) and push dedicated category subpages
+    with a `Set category` batch menu (`Allow all`, `Deny all`, footer
     `"Apply on the Permissions page to save."`) above individual permission
-    rows. Unknown endpoints render under an `Unknown operations` section (note
-    copy difference from Android's `Other endpoints`).
+    rows (which show `Ask`, `Allow`, or `Deny`). Unknown endpoints render under
+    an `Unknown operations` section (note copy difference from Android's `Other
+    endpoints`).
   - Individual rule menus offer `Allow` and `Deny` (applying the top `Allow for`
     duration to staged allows, whereas Android rule menus expose the four allow
     durations plus `Deny` directly; neither platform offers per-rule `Ask every

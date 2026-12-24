@@ -73,18 +73,20 @@ rows on the page with a hairline between them, no cards.
 
 Before a query is entered:
 
-- `All` and `Chats` stay strictly local (no remote requests) and show
-  `Recent chats`.
+- `All` and `Chats` show local `Recent chats` without querying messages or
+  artifacts.
 - `Messages` shows the centered empty state `Search messages` (`messages-square`)
   over `Find a message by any word in it.`.
-- **Android:** `Recent chats` lists up to eight recently opened authorized
-  unarchived chats (falling back to recent chats) with nothing above them; the
-  category chips are the way into the `Workflows`, `Artifacts`, `Connectors`,
-  and `Computers` directories/catalogs.
-- **iOS:** `Recent chats` lists local chats respecting the Sidebar's active
-  filter context (`Archived` / `Unread`). Blank `Workflows` lists all workspace
-  workflows (`Loading workflows…` while loading, or an inline retry row on
-  error). Blank `Artifacts` shows `Search artifacts` (`layers` icon) over
+- **Android:** Blank `All` and `Chats` stay strictly local (no remote requests)
+  and `Recent chats` lists up to eight recently opened authorized unarchived
+  chats (falling back to recent chats) with nothing above them; the category
+  chips are the way into the `Workflows`, `Artifacts`, `Connectors`, and
+  `Computers` directories/catalogs.
+- **iOS:** Opening Search preloads workspace workflows in the background while
+  blank `All` and `Chats` render local `Recent chats` respecting the Sidebar's
+  active filter context (`Archived` / `Unread`). Blank `Workflows` lists all
+  workspace workflows (`Loading workflows…` while loading, or an inline retry
+  row on error). Blank `Artifacts` shows `Search artifacts` (`layers` icon) over
   `Find a file, site or deck by its name.` because artifact search is
   server-backed.
 

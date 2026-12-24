@@ -9,7 +9,9 @@ cookies, reuse an application-owned
 [disposable media cache](../shared/state-and-feedback.md#data-patterns)
 (ignoring rotating URL signatures while honoring canonical file versions and
 access revocation), and keep restricted `Preview only` status off the media
-canvas. While waiting for media to load, Android uses
+canvas where preview-only playback is supported (all media types on Android;
+preview-only videos on iOS, while preview-only images and PDFs are currently
+Android-only). While waiting for media to load, Android uses
 [full-screen media skeletons](../shared/state-and-feedback.md#full-screen-media-skeletons),
 whereas iOS shows a quiet loading indicator (`Loading result…` for images and
 PDFs, `Loading page…` over hosted web previews, or a centered spinner on the
@@ -95,16 +97,18 @@ on-canvas `Preview only` overlay over the image.
     in app memory.
   - Terminal failures replace the stage with the full-screen
     `"Unable to open result"` empty state and `"Retry"` rather than retaining
-    the thumbnail under a bottom error pill.
+    the thumbnail under a bottom error pill. Preview-only images (where
+    download is disallowed) are currently rejected on download rather than
+    rendered on iOS.
   - `Image details`, Reduced Motion frame-0 holding, and TalkBack pan/fit/page
     custom actions are currently Android-only.
 
 ## Video and audio playback
 
-Both Android and iOS show video poster thumbnails before playback, pause
-automatically on view disappearance or backgrounding, fetch signed media without
-app credentials or cookies, and keep any `Preview only` restriction off the
-video stage.
+Both Android and iOS show video poster thumbnails on in-chat cards and tiles,
+pause automatically on view disappearance or backgrounding, fetch signed media
+without app credentials or cookies, and keep any `Preview only` restriction off
+the video stage.
 
 ### Platform differences (Video and audio playback)
 
@@ -151,7 +155,10 @@ video stage.
 - **iOS:**
   - Uses the native system media player (supporting system fullscreen, Picture
     in Picture, AirPlay, scrubbing, and native playback-speed selection).
-  - Video previews autoplay on entry while audio previews start paused. Starting
+  - Video previews show a centered spinner while resolving and autoplay on
+    entry (without a poster stage before playback, and hiding toolbar
+    download/share when `Preview only` disallows download), while audio
+    previews start paused. Starting
     playback claims the shared playback audio session so Silent Mode does not
     mute output; if another call or recording blocks the audio session, playback
     pauses and shows a retryable error banner:
@@ -194,8 +201,9 @@ without overlaying `Preview only` on PDF pages.
   - Renders PDFs (both top-level artifacts and extracted ZIP PDF entries) inside
     native **Quick Look**, which owns multi-page scrolling, zoom, text
     selection, password entry, thumbnail scrubber, and link handling directly.
-  - Custom `3:4` skeletons, unified in-preview Find, text-selection `Quote`, and
-    custom `Open link?` confirmation dialogs are currently Android-only.
+  - Custom `3:4` skeletons, preview-only PDF opening (when download is
+    disallowed), unified in-preview Find, text-selection `Quote`, and custom
+    `Open link?` confirmation dialogs are currently Android-only.
 
 ## Presentation viewer
 
@@ -231,9 +239,12 @@ external links off to the system browser.
     websites.
   - Overlays a floating `"Loading page…"` capsule while loading, automatically
     renews an expired signed HTML preview URL once on authorization failure or
-    expiry before showing
-    an inline retryable error row, places `Share website link` (`share`) in the
-    toolbar, and offers `"Open in browser"` alongside `"Retry"` on load failure.
+    expiry before showing an inline retryable error row, places
+    `Share website link` (`share`) in the toolbar for hosted and published site
+    URLs (file, reference, and published HTML presentations use the file
+    download/share action instead), and offers `"Open in browser"` alongside
+    `"Retry"` on hosted-site resolution failure (in-webview HTTP/navigation
+    failures show the inline `"Retry"` error row).
   - File-backed `.pptx` files open in native **Quick Look** rather than a
     fallback summary card.
 
@@ -243,8 +254,8 @@ external links off to the system browser.
   (`1x ↔ 3x`, max `>= 4x`), zoomed-pan priority over paging, accessible
   `Zoom in`/`Zoom out`, memory-safe animated and `> 16 MP` rendering,
   credential/cookie-free signed media transport, auto-pause on disappear, no
-  on-canvas `Preview only` overlay, and isolated ephemeral HTTPS web viewing on
-  both platforms.
+  on-canvas `Preview only` overlay where preview-only playback is supported,
+  and isolated ephemeral HTTPS web viewing on both platforms.
 - On Android:
   - Verify Image viewer zoom/pan/TalkBack custom actions, animated playback vs.
     reduced-motion frame 0, full-stage unobstructed display for preview-only
@@ -271,4 +282,6 @@ external links off to the system browser.
   - Verify native Quick Look for PDF and `.pptx` files, and the isolated
     ephemeral web viewer for both hosted presentations and hosted websites
     (floating `"Loading page…"`, 1-time expired URL renewal,
-    `Share website link`, and `"Open in browser"` on failure).
+    `Share website link` for hosted/published sites vs. file download/share for
+    file/reference presentations, and `"Open in browser"` on hosted-site
+    resolution failure).

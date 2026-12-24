@@ -29,9 +29,9 @@ spacing):
   [session buttons](remote-sessions.md#entry-and-session-chrome), opening the
   viewer directly over the list without opening detail.
 - **Agent access summary:** When the agent currently has access, a muted line
-  with a `16`-unit `shield-check` summarizes it (`Always allowed` or until when;
-  on iOS, `Agent access · <status>` or `Network access` while network forwarding
-  is active). Asking and blocking draw no line.
+  with a `16`-unit `shield-check` summarizes it (`Agent access · <status>` with
+  `Always allowed`, `Until <time>`, or `Partial access`, or `Network access`
+  while network forwarding is active). Asking and blocking draw no line.
 - **Empty directory:** Shows `Connect your first computer`, supporting sentence
   `View your desktop, use a terminal or let your agent work on your computer.`,
   and a primary filled `Connect a computer` button (or the workspace computer

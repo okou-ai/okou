@@ -205,8 +205,9 @@ revoked access.
     into the single iOS system share sheet from the preview toolbar (`share`
     labeled `Share or save to Files`, or `download` labeled
     `Download file to share or save` / `Downloading file` when the file is not
-    yet cached locally). Preview-only ZIP archives omit download/share when
-    download is disallowed.
+    yet cached locally). Preview-only ZIP archives and preview-only videos omit
+    download/share when download is disallowed (preview-only images, PDFs, and
+    documents are currently rejected on download rather than opened on iOS).
   - Hosted websites place `Share website link` (`share`) in the toolbar to share
     the site URL through the system share sheet.
   - Separate `Open with` / `Save file` commands, artifact link sharing, website
@@ -225,9 +226,10 @@ revoked access.
     `Deselect all`, `Only me` default, `People in this workspace` option,
     snapshot scope, the `Link created` panel after creation, and child
     `Manage access` Back.
-  - Open `Share reply` and `Share chat` → `Preview` with an assistant visual
-    between two paragraphs. Verify its position, scroll past it, and check that
-    disabling HTML previews shows the source in the same place.
+  - Open `Share reply` (the `Preview` panel) and in-place `Share chat`
+    selection mode with an assistant visual between two paragraphs. Verify its
+    position, scroll past it, and check that disabling HTML previews shows the
+    source in the same place.
   - Verify Artifact link prefetching, audience + role transitions (`Invited
     people` ↔ `Workspace` ↔ `Anyone with the link`), uncertain-save
     `Last confirmed access` recovery, `Open with` confirmation-gated Android
@@ -248,4 +250,4 @@ revoked access.
     alert.
   - Verify consolidated toolbar `"Share or save to Files"` /
     `"Download file to share or save"` and `Share website link` export, plus
-    hiding download/share on preview-only ZIPs.
+    hiding download/share on preview-only ZIP archives and videos.

@@ -349,8 +349,7 @@ heading. Start at the top even when the originating menu was scrolled.
 Both platforms share the nine status presets in order—✅ `Done`, 🔥 `Urgent`, ❌
 `No`, ⚠️ `Risk`, 💡 `Idea`, ❓ `Question`, ⏳ `Waiting`, 👀 `Watching`, 🚀
 `Shipped`—plus `Clear status` (`x`) after a separator when a status emoji is
-present. A status is one leading emoji token at the start of the chat title; run,
-mute, and unread indicators remain independent.
+present; run, mute, and unread indicators remain independent.
 
 - **Android:**
   - Show `Status` (`circle-check`) after `Rename` in
@@ -384,7 +383,9 @@ mute, and unread indicators remain independent.
   - Opens as an inline native `Status` (`circle-check`) submenu inside the chat
     context menu and open-chat `•••` menu, showing the 9 presets with a check on
     the current preset and `Clear status` (`x`) below a divider whenever the
-    title has a leading status emoji.
+    trimmed title contains a status emoji (splitting the first emoji anywhere in
+    the trimmed title to match Web, and allowing `Clear status` even on an
+    emoji-only title).
 
 ## Reads and local state
 
@@ -422,12 +423,15 @@ silent while preserving in-memory state.
 - **Concurrency:** Pending deletion of one Project blocks only conflicting
   actions on that same Project and hides `Move to project` for its member chats
   until settled, leaving other Projects editable.
-- **Create & rename:** Trim ends, require nonblank input, and enforce `<= 120`
-  characters across both platforms.
-  - **Android:** `New project`, `Rename project`, and `Rename chat` use the
+- **Create & rename:** Trim ends and require nonblank input across both
+  platforms; enforce `<= 120` characters on Project names (`New project` and
+  `Rename project`), with no `120`-character client cap on chat titles.
+  - **Android:** `New project` and `Rename project` use the
     [shared dialog](../shared/components.md#menus-panels-and-confirmation-dialogs)
-    over one outlined field, focused on open, prompting `Project name` or
-    `Chat title` (`Project name must be 120 characters or fewer.`). The
+    over one outlined field, focused on open, prompting `Project name`
+    (`Project name must be 120 characters or fewer.`), while `Rename chat` opens
+    as a [nested page](#manage-chat) inside `Manage chat` prompting `Chat title`
+    without the `120`-character Project cap. The
     keyboard's Done submits. Standalone creation shows `Creating…` /
     `Checking…`, keeps the name on failure (`Couldn’t create the project. Your
     name is kept.`), replays with the same Project identity if the same trimmed
@@ -435,10 +439,11 @@ silent while preserving in-memory state.
     to `Chats`, expands the new Project, scrolls to it, and restores keyboard
     focus to its header. Rename shows `Saving…` and `Couldn’t save. Your changes
     are kept.` on failure.
-  - **iOS:** `New project`, `Rename project`, and `Rename` use a native alert
-    dialog with a `120`-character text field (`Project name` / chat title),
-    reopening with the entered name and error message if saving fails. A newly
-    created Project joins the end of the Projects list expanded.
+  - **iOS:** `New project`, `Rename project`, and `Rename` (alert title
+    `Rename chat`, placeholder `Chat title`) use a native alert dialog—enforcing
+    the `120`-character cap on `Project name` only—and reopen with the entered
+    name and error message if saving fails. A newly created Project joins the
+    end of the Projects list expanded.
 - **Delete Project:** Uses the
   [shared confirmation dialog](../shared/components.md#menus-panels-and-confirmation-dialogs)
   (`"Delete project?"` / `"Your chats will be kept and moved out of this

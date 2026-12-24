@@ -8,9 +8,11 @@ content viewer.
 
 ## Conversation card and link routing
 
-Both Android and iOS promote a trusted single-draft or enabled batch link in its
-own top-level paragraph to a full-width
-[conversation resource card](conversation-cards.md#conversation-resource-cards):
+Both Android and iOS promote trusted single-draft and batch links to full-width
+[conversation resource cards](conversation-cards.md#conversation-resource-cards)
+(Android promotes standalone top-level paragraph links after checking batch
+capability; iOS promotes both standalone and inline prose links outside code
+spans, code blocks, and tables without a client batch-capability gate):
 
 - **Single draft card:** Uses the shared summary card layout with a `16`-unit
   `mail` glyph in `OnSurfaceVariant` (no tile or provider mark) and a trailing
@@ -47,12 +49,12 @@ own top-level paragraph to a full-width
     `N bounced` when confirmed enabled). Unavailable or deleted single cards
     stay visible without an open action or trailing chevron.
 - **iOS:**
-  - Promotes standalone top-level single-draft and batch links into native cards
-    (`Loading email draft…` / `Loading emails…` while fetching;
+  - Promotes both standalone and inline prose single-draft and batch links
+    (outside code spans, code blocks, and tables, splitting surrounding prose
+    around the card and without a client batch-capability gate) into native
+    cards (`Loading email draft…` / `Loading emails…` while fetching;
     `View details to try again` or `Tap to try again` on load failure;
-    `Email draft unavailable` / `Email batch unavailable` when absent). Inline
-    prose mail links stay ordinary external links rather than opening native
-    review.
+    `Email draft unavailable` / `Email batch unavailable` when absent).
   - Shows batch delivery progress as `N sent · M not sent` (joined with
     `K queued` and `B bounced` when non-zero, prefixed with `N emails` if
     total members exceed those states).

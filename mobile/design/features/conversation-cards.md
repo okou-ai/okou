@@ -181,7 +181,10 @@ pickers) use the shared inline action card.
   one request in one chat (a later message with identical text starts a
   separate request) and submits under a deterministic event identity so
   user-initiated retries deduplicate cleanly. Recognize recorded chat-history
-  outcomes (`Follow-up sent`, `Follow-up rejected`, `Follow-up revoked`)
+  outcomes (sent/continued, rejected, or revoked/withdrawn—rendered as
+  `Follow-up sent`, `Follow-up rejected`, `Follow-up revoked` on Android, and
+  per-card continuation labels such as `Chat continued`, `Continuation
+  rejected`, `Continuation withdrawn`, or `<outcome> · Chat continued` on iOS)
   passively without background receipt polling or automatic post-failure retry
   loops. When a follow-up fails, end the local attempt, report the failure,
   preserve any confirmed grant, and keep continuation available for explicit
@@ -340,8 +343,11 @@ progress tracking, foreground/policy refresh, and explicit continuation.
     temporarily unavailable.
 - **iOS specifics:**
   - Uses the shared summary card (`Permissions requested`, `shield-check`,
-    `N services · M permissions` for batches; connector icon/title for single
-    cards) opening the approval sheet with status banners (`Checking
+    `N services · M permissions` for batches; `shield-check` with title
+    `<connector> permissions` and subtitle `Allow <permission>` /
+    `Deny <permission>` for single firewall permission cards; `link` icon with
+    connector title for single connect/reconnect cards) opening the approval
+    sheet with status banners (`Checking
     permissions…`, `Saving permissions…`, `Permissions allowed · Continue
     chat`, `Permissions allowed · Chat continued`, `Permission request
     unavailable`, `Check permission status`) and browser OAuth in the user's
@@ -452,7 +458,8 @@ skips it; expired or mismatched requests show `Action unavailable`).
 - **Form controls & separated chat questions:**
   - **No fields:** Inline card with `Submit` and decline/cancel actions.
   - **Single required choice (`<= 4` options):** Inline choice rows on the
-    card, disabling `Submit` until answered.
+    card (Android disables `Submit` until answered; iOS keeps `Submit` enabled
+    and validates inline with `"This field is required."` on tap).
   - **Larger forms:** [Summary card](#conversation-action-cards) opening the
     form sheet (`Submit` + decline/cancel or `Skip`).
   - **Non-member chat questions:** Eligible chat questions send structured

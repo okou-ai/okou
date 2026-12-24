@@ -230,7 +230,7 @@ Both platforms share the quiet empty-state layout:
 
 | Element | Empty                                                                                             | Terminal load failure                                                                                   |
 | ------- | ------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
-| Mark    | A `24`-unit muted glyph (`search` by default) on a `52`-unit `state-hover` circle; decorative     | The same mark (Android default `refresh-cw`, or surface-specific icon)                                  |
+| Mark    | A `24`-unit muted glyph (`search` by default) on a `52`-unit `state-hover` circle; decorative     | The same mark (Android default `circle-alert`, or surface-specific icon)                                |
 | Text    | `17` Medium primary foreground title, optional `15` muted description, `16` below the mark        | `Couldn’t load` title; never red                                                                        |
 | Actions | At most one or two compact actions (`16` below text; tonal on Android, outline on iOS)            | Optional `Try again` (`16` below title) only where manual retry applies; omitted on automatic-only reads |
 | Width   | At most `300` wide inside `24` of padding                                                         | Same                                                                                                    |
