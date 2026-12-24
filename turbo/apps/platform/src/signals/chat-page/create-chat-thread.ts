@@ -556,7 +556,6 @@ function renderChatGroups(
   return groups.map((group) => {
     return {
       ...group,
-      // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.userMessageRenderDocument.voicePlayer.elapsed$
       events: group.events.map((event) => {
         const document = resources.userMessageDocuments.get(event.id);
         return {
@@ -585,7 +584,6 @@ function createRenderedChatGroups(
     const { activeGroups, allGroups } = get(semanticGroups$);
     // Resolve each run before windowing can separate a reply from its prompt.
     const modelsByRun = new Map<string, string>();
-    // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.events[].userMessageRenderDocument.voicePlayer.elapsed$
     const groups = allGroups.map(({ role, events }) => {
       return {
         beginEventId: events[0]!.event.id,
@@ -626,7 +624,6 @@ function chatEventUserMessage(
 }
 
 const registerUserMessageRenderDocument$ = command(
-  // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.voicePlayer.elapsed$
   (
     { set },
     document: UserMessageDocument,
@@ -741,7 +738,6 @@ const registerUserMessageRenderDocument$ = command(
   },
 );
 
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return[].userMessageRenderDocument.voicePlayer.elapsed$
 function enrichedChatEventsFromSemantic(
   entries: readonly SemanticChatEventState[],
   modelsByRun: Map<string, string>,
@@ -1551,7 +1547,6 @@ function createOptionsSelectionReceipts(
 const summaryOnly$ = computed(() => {
   return false;
 });
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.eventRenderResources$.result.userMessageDocuments<ReadonlyMap>.voicePlayer.elapsed$
 function createPagedEventResources({
   chatActionContext,
   chatEvents,
@@ -1646,7 +1641,6 @@ function createPagedEventResources({
 
   const { internalUserMessageDocuments$, ensureUserMessageDocuments$ } =
     createUserMessageRenderDocumentSignals(artifactCardSignals, eventTrees$);
-  // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.userMessageDocuments<ReadonlyMap>.voicePlayer.elapsed$
   const eventRenderResources$ = computed((get): ChatEventRenderResources => {
     return {
       trees: get(eventTrees$),
@@ -2422,7 +2416,6 @@ function createEnsureVisibleEventTrees({
         Reason.Daemon,
         "Refresh project Git status",
       );
-      // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return[].userMessageRenderDocument.voicePlayer.elapsed$
       const visibleEvents = groups.flatMap((group) => {
         return group.events;
       });
