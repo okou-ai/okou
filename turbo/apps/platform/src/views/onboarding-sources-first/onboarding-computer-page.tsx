@@ -1,6 +1,7 @@
 import { useLoadable, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import { Check } from "lucide-react";
+import { cn, surfaceVariants } from "@okouai/ui";
 import { captureDeveloperSetup$ } from "../../signals/bootstrap/source-onboarding-telemetry.ts";
 import { onboardingComputer$ } from "../../signals/onboarding/onboarding-computer.ts";
 import { onboardingSubscriptionStatus$ } from "../../signals/onboarding/onboarding-subscription-connect.ts";
@@ -42,14 +43,25 @@ export function OnboardingComputerPage() {
       }}
       onBack={flow.goBack}
     >
-      <div ref={mount} className="mx-auto w-full max-w-lg">
+      <div
+        ref={mount}
+        className="mx-auto flex w-full max-w-[560px] flex-col gap-4"
+      >
         {device ? (
           <div
             role="status"
-            className="flex items-center gap-2 rounded-xl bg-muted p-4"
+            className={cn(
+              surfaceVariants(),
+              "flex items-center gap-3 border-primary p-4",
+            )}
           >
-            <Check size={18} aria-hidden className="shrink-0" />
-            <span className="wrap-anywhere">
+            <span
+              className="flex size-6 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground"
+              aria-hidden="true"
+            >
+              <Check size={14} />
+            </span>
+            <span className="min-w-0 text-sm font-medium text-foreground wrap-anywhere">
               {t(
                 ($) => {
                   return $.onboarding.sourcesFirst.computer.registered;
@@ -58,9 +70,10 @@ export function OnboardingComputerPage() {
               )}
             </span>
           </div>
-        ) : (
+        ) : null}
+        <div className={cn(surfaceVariants(), "p-5 sm:p-6")}>
           <ComputerInstallOptions />
-        )}
+        </div>
       </div>
     </OnboardingStepLayout>
   );

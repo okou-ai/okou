@@ -314,6 +314,8 @@ async function finishWithComputer(computer: RemoteDeviceWireItem) {
   click(await screen.findByText("Codex"));
   click(await findAction("button", "Continue"));
   await screen.findByText(`${computer.displayName} is linked to your account`);
+  await expect(findAction("link", "Download for macOS")).resolves.toBeVisible();
+  await expect(findAction("button", "Copy command")).resolves.toBeVisible();
   click(await findAction("button", "Continue"));
   const composer = await screen.findByRole("textbox", { name: "Message" });
   expect(events).toContainEqual(
