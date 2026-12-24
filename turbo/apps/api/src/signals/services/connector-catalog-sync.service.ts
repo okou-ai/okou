@@ -395,7 +395,6 @@ export const syncConnectorCatalog$ = command(
       });
     }
     if (
-      !preview &&
       pointer.catalogDigest === servingHash &&
       pointer.catalogVersion === servingCatalog?.catalogVersion
     ) {

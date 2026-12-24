@@ -55,13 +55,13 @@ def context(ios=True, ts=False, event='pull_request', release=False, codeql=None
         'needs.detect-native-only.outputs.ios-only': str(ios).lower(),
         'needs.detect-native-only.outputs.codeql-needed': str(codeql).lower(),
         'needs.detect-native-only.outputs.workflow-script-tests-needed': 'true',
-        'needs.prepare.outputs.api-changed': str(api).lower(),
-        'needs.prepare.outputs.crates-changed': str(crates).lower(),
-        'needs.prepare.outputs.ci-changed': str(ci).lower(),
-        'needs.prepare.outputs.turbo-runner-consumer-needed': 'false',
-        'needs.prepare.outputs.playwright-runner-consumer-needed': 'false',
-        'needs.prepare.outputs.cli-e2e-consumer-needed': str(not ios and not release).lower(),
-        'needs.prepare.outputs.job-ref': 'pr-42',
+        'needs.preflight.outputs.api-changed': str(api).lower(),
+        'needs.preflight.outputs.crates-changed': str(crates).lower(),
+        'needs.preflight.outputs.ci-changed': str(ci).lower(),
+        'needs.preflight.outputs.turbo-runner-consumer-needed': 'false',
+        'needs.preflight.outputs.playwright-runner-consumer-needed': 'false',
+        'needs.preflight.outputs.cli-e2e-consumer-needed': str(not ios and not release).lower(),
+        'needs.preflight.outputs.job-ref': 'pr-42',
     }
     for job in set(turbo) | set(security) | set(benchmark):
         values[f'needs.{job}.result'] = 'success'
@@ -135,7 +135,7 @@ assert not condition(ts_checks_step, {'steps.release.outputs.skip': 'true'})
 
 for result in ['failure', 'cancelled', 'skipped']:
     blocked = context(ios=False, ts=True) | {'needs.preflight.result': result}
-    for downstream in ['validate-release-presence', 'prepare', 'file-size-check', 'test-api', 'deploy-app']:
+    for downstream in ['validate-release-presence', 'file-size-check', 'test-api', 'deploy-api', 'deploy-app']:
         assert not condition(turbo[downstream], blocked), (downstream, result)
     assert condition(turbo['ci-gate-turbo'], blocked)
     gate(turbo, 'ci-gate-turbo', blocked, False)
@@ -248,7 +248,7 @@ e2e = ['cli-e2e-02-browser', 'cli-e2e-02-playwright',
 runner_e2e = e2e[2:]
 for needed in ['false', 'true']:
     selected = context(ios=False, ts=True) | {
-        'needs.prepare.outputs.turbo-runner-consumer-needed': needed,
+        'needs.preflight.outputs.turbo-runner-consumer-needed': needed,
     }
     for job in e2e:
         for failure in ['failure', 'cancelled']:

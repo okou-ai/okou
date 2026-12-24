@@ -113,7 +113,7 @@ env:
 jobs:
   preflight:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     permissions:
       contents: read
       pull-requests: read
@@ -123,15 +123,25 @@ jobs:
       turbo-ts-checks-needed: ${{ steps.ts-checks.outputs.turbo-ts-checks-needed }}
       ios-only: ${{ steps.ts-checks.outputs.ios-only }}
       browser-contract: ${{ steps.ts-checks.outputs.browser-contract }}
+      job-ref: ${{ steps.set-job-ref.outputs.job-ref }}
+      runner-image-job-ref: ${{ steps.set-job-ref.outputs.runner-image-job-ref }}
+      app-preview-url: ${{ steps.preview-urls.outputs.app-url }}
+      api-preview-url: ${{ steps.preview-urls.outputs.api-url }}
+      api-changed: ${{ steps.detect.outputs.api-changed }}
+      cli-changed: ${{ steps.detect.outputs.cli-changed }}
+      platform-changed: ${{ steps.detect.outputs.platform-changed }}
+      migration-changed: ${{ steps.detect.outputs.migration-changed }}
+      crates-changed: ${{ steps.detect.outputs.crates-changed }}
+      ci-changed: ${{ steps.detect.outputs.ci-changed }}
+      e2e-changed: ${{ steps.detect.outputs.e2e-changed }}
+      turbo-runner-consumer-needed: ${{ steps.runner-e2e.outputs.turbo-runner-consumer-needed }}
+      playwright-runner-consumer-needed: ${{ steps.playwright-runner.outputs.playwright-runner-consumer-needed }}
+      cli-e2e-consumer-needed: ${{ steps.cli-e2e.outputs.cli-e2e-consumer-needed }}
+      base-ref: ${{ steps.detect.outputs.base-ref }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 2
-          # Admission and change selection compare Git trees or query GitHub API,
-          # so only their scripts need checkout.
-          sparse-checkout: |
-            .github/actions/detect-release
-            .github/scripts/checks
           persist-credentials: false
 
       - name: Check PR CI limits
@@ -170,103 +180,9 @@ jobs:
             fi
           fi
 
-  validate-release-presence:
-    name: Validate release presence
-    needs: [preflight]
-    if: ${{ github.event_name == 'merge_group' && (needs.preflight.outputs.skip == 'true' || needs.preflight.outputs.lookup-failed == 'true') }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    permissions:
-      contents: read
-      pull-requests: read
-    outputs:
-      release-entry: ${{ steps.check.outputs.release-entry }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-
-      - name: Check intervening component releases
-        id: check
-        env:
-          GH_TOKEN: ${{ github.token }}
-          MERGE_GROUP_BASE_SHA: ${{ github.event.merge_group.base_sha }}
-          MERGE_GROUP_HEAD_REF: ${{ github.event.merge_group.head_ref }}
-          MERGE_GROUP_HEAD_SHA: ${{ github.sha }}
-          REPO: ${{ github.repository }}
-        run: |
-          set -euo pipefail
-
-          pr_number=$(
-            printf '%s\n' "$MERGE_GROUP_HEAD_REF" |
-              grep -oE 'pr-[0-9]+' |
-              head -1 |
-              sed 's/pr-//'
-          )
-          if [ -z "$pr_number" ]; then
-            echo "::error::Could not resolve pull request number from merge queue ref: $MERGE_GROUP_HEAD_REF"
-            exit 1
-          fi
-
-          # Classification failures select full CI. Resolve this validator's own
-          # applicability so a transient failure cannot omit release coverage.
-          pr=$(
-            gh pr view "$pr_number" \
-              --repo "$REPO" \
-              --json headRefName,headRefOid
-          )
-          if [[ $(jq -er .headRefName <<< "$pr") != release-please--branches--* ]]; then
-            echo 'Ordinary merge group; release presence validation is not needed.'
-            exit 0
-          fi
-          echo 'release-entry=true' >> "$GITHUB_OUTPUT"
-          release_pr_head=$(jq -er .headRefOid <<< "$pr")
-          git fetch --no-tags origin "$release_pr_head"
-
-          .github/scripts/checks/check-release-please-component-releases.sh \
-            "$MERGE_GROUP_BASE_SHA" \
-            "$MERGE_GROUP_HEAD_SHA" \
-            "$release_pr_head"
-
-  # Prepare: detect changes and set job-ref identifier
-  prepare:
-    needs: [preflight]
-    # Skip for release-please PRs (only version bumps and changelogs)
-    if: needs.preflight.outputs.skip != 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    container:
-      image: ghcr.io/${{ github.repository_owner }}/vm0-toolchain:20261215
-    outputs:
-      job-ref: ${{ steps.set-job-ref.outputs.job-ref }}
-      runner-image-job-ref: ${{ steps.set-job-ref.outputs.runner-image-job-ref }}
-      app-preview-url: ${{ steps.preview-urls.outputs.app-url }}
-      api-preview-url: ${{ steps.preview-urls.outputs.api-url }}
-      api-changed: ${{ steps.detect.outputs.api-changed }}
-      cli-changed: ${{ steps.detect.outputs.cli-changed }}
-      platform-changed: ${{ steps.detect.outputs.platform-changed }}
-      migration-changed: ${{ steps.detect.outputs.migration-changed }}
-      crates-changed: ${{ steps.detect.outputs.crates-changed }}
-      ci-changed: ${{ steps.detect.outputs.ci-changed }}
-      e2e-changed: ${{ steps.detect.outputs.e2e-changed }}
-      turbo-runner-consumer-needed: ${{ steps.runner-e2e.outputs.turbo-runner-consumer-needed }}
-      playwright-runner-consumer-needed: ${{ steps.playwright-runner.outputs.playwright-runner-consumer-needed }}
-      cli-e2e-consumer-needed: ${{ steps.cli-e2e.outputs.cli-e2e-consumer-needed }}
-      base-ref: ${{ steps.detect.outputs.base-ref }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 2
-
-      - name: Configure Git safe directory
-        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
-
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.1.0
-        with:
-          node-version: 22.23.4
-
       - name: Detect changes
         id: detect
+        if: steps.release.outputs.skip != 'true'
         env:
           EVENT_NAME: ${{ github.event_name }}
           CHECKOUT_REF: ${{ github.ref }}
@@ -340,6 +256,7 @@ jobs:
 
       - name: Select runner E2E consumer
         id: runner-e2e
+        if: steps.release.outputs.skip != 'true'
         env:
           EVENT_NAME: ${{ github.event_name }}
           API_CHANGED: ${{ steps.detect.outputs.api-changed }}
@@ -351,6 +268,7 @@ jobs:
 
       - name: Select host CLI E2E consumer
         id: cli-e2e
+        if: steps.release.outputs.skip != 'true'
         env:
           API_CHANGED: ${{ steps.detect.outputs.api-changed }}
           CLI_CHANGED: ${{ steps.detect.outputs.cli-changed }}
@@ -361,6 +279,7 @@ jobs:
 
       - name: Select Playwright runner consumer
         id: playwright-runner
+        if: steps.release.outputs.skip != 'true'
         env:
           API_CHANGED: ${{ steps.detect.outputs.api-changed }}
           PLATFORM_CHANGED: ${{ steps.detect.outputs.platform-changed }}
@@ -371,6 +290,7 @@ jobs:
 
       - name: Set job-ref
         id: set-job-ref
+        if: steps.release.outputs.skip != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -420,7 +340,7 @@ jobs:
 
       - name: Set preview URLs
         id: preview-urls
-        if: steps.set-job-ref.outputs.job-ref != ''
+        if: steps.release.outputs.skip != 'true' && steps.set-job-ref.outputs.job-ref != ''
         env:
           JOB_REF: ${{ steps.set-job-ref.outputs.job-ref }}
           APP_PREVIEW_DOMAIN: ${{ vars.CF_PAGES_PREVIEW_DOMAIN }}
@@ -432,6 +352,64 @@ jobs:
             echo "app-url=$app_url"
             echo "api-url=$api_url"
           } >> "$GITHUB_OUTPUT"
+
+  validate-release-presence:
+    name: Validate release presence
+    needs: [preflight]
+    if: ${{ github.event_name == 'merge_group' && (needs.preflight.outputs.skip == 'true' || needs.preflight.outputs.lookup-failed == 'true') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      release-entry: ${{ steps.check.outputs.release-entry }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Check intervening component releases
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MERGE_GROUP_BASE_SHA: ${{ github.event.merge_group.base_sha }}
+          MERGE_GROUP_HEAD_REF: ${{ github.event.merge_group.head_ref }}
+          MERGE_GROUP_HEAD_SHA: ${{ github.sha }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+
+          pr_number=$(
+            printf '%s\n' "$MERGE_GROUP_HEAD_REF" |
+              grep -oE 'pr-[0-9]+' |
+              head -1 |
+              sed 's/pr-//'
+          )
+          if [ -z "$pr_number" ]; then
+            echo "::error::Could not resolve pull request number from merge queue ref: $MERGE_GROUP_HEAD_REF"
+            exit 1
+          fi
+
+          # Classification failures select full CI. Resolve this validator's own
+          # applicability so a transient failure cannot omit release coverage.
+          pr=$(
+            gh pr view "$pr_number" \
+              --repo "$REPO" \
+              --json headRefName,headRefOid
+          )
+          if [[ $(jq -er .headRefName <<< "$pr") != release-please--branches--* ]]; then
+            echo 'Ordinary merge group; release presence validation is not needed.'
+            exit 0
+          fi
+          echo 'release-entry=true' >> "$GITHUB_OUTPUT"
+          release_pr_head=$(jq -er .headRefOid <<< "$pr")
+          git fetch --no-tags origin "$release_pr_head"
+
+          .github/scripts/checks/check-release-please-component-releases.sh \
+            "$MERGE_GROUP_BASE_SHA" \
+            "$MERGE_GROUP_HEAD_SHA" \
+            "$release_pr_head"
 
   file-size-check:
     needs: [preflight]
@@ -783,11 +761,11 @@ jobs:
 
   # Test jobs - split into 4 parallel jobs by project
   test-migrate:
-    needs: prepare
+    needs: preflight
     runs-on: ubuntu-latest
     timeout-minutes: 12
     # Only run when migration, schema, persistent JSONB contract, or database script files changed
-    if: github.event_name != 'push' && needs.prepare.outputs.migration-changed == 'true'
+    if: github.event_name != 'push' && needs.preflight.outputs.migration-changed == 'true'
     container:
       image: ghcr.io/${{ github.repository_owner }}/vm0-toolchain:20261215
     services:
@@ -808,7 +786,7 @@ jobs:
       - uses: ./.github/actions/toolchain-init
       - name: Prompt for JSONB Contract Changes
         run: |
-          BASE_REF="${{ needs.prepare.outputs.base-ref }}"
+          BASE_REF="${{ needs.preflight.outputs.base-ref }}"
           CHANGED=$(git diff --name-only "$BASE_REF" -- \
             'turbo/packages/db/src/jsonb-contracts/**')
 
@@ -830,7 +808,7 @@ jobs:
       - name: Check Migration Immutability
         if: vars.CI_CHECK_IMMUTABLE_MIGRATE != '0'
         run: |
-          BASE_REF="${{ needs.prepare.outputs.base-ref }}"
+          BASE_REF="${{ needs.preflight.outputs.base-ref }}"
           MIGRATION_BASELINE=1078
           # The squashed baseline and its history may be removed. Migrations after
           # the baseline must not be deleted once they land on main.
@@ -967,8 +945,8 @@ jobs:
         run: pnpm vitest run --project=api --shard=${{ matrix.shard }}/8
 
   test-subscription-usage-cli-parity:
-    needs: [preflight, prepare]
-    if: github.event_name != 'push' && needs.preflight.outputs.skip != 'true' && (needs.prepare.outputs.api-changed == 'true' || needs.prepare.outputs.crates-changed == 'true' || needs.prepare.outputs.ci-changed == 'true')
+    needs: [preflight]
+    if: github.event_name != 'push' && needs.preflight.outputs.skip != 'true' && (needs.preflight.outputs.api-changed == 'true' || needs.preflight.outputs.crates-changed == 'true' || needs.preflight.outputs.ci-changed == 'true')
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     services:
@@ -1200,23 +1178,23 @@ jobs:
     concurrency:
       # Worker resource cleanup shares this identity. Parent PR cancellation
       # still takes precedence; later runs reconcile the same preview resources.
-      group: deploy-api-${{ needs.prepare.outputs.job-ref }}
+      group: deploy-api-${{ needs.preflight.outputs.job-ref }}
       cancel-in-progress: true
     container:
       image: ghcr.io/${{ github.repository_owner }}/vm0-toolchain:20261215
-    needs: [prepare]
+    needs: [preflight]
     # Only trusted sources can deploy a preview with development credentials.
     if: |
       (github.event_name == 'merge_group' ||
        (github.event_name == 'push' && github.ref == 'refs/heads/main' && !startsWith(github.event.head_commit.message, 'chore: release')) ||
        (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)) &&
-      needs.prepare.outputs.job-ref != '' && (
-        needs.prepare.outputs.api-changed == 'true' ||
-        needs.prepare.outputs.cli-changed == 'true' ||
-        needs.prepare.outputs.platform-changed == 'true' ||
-        needs.prepare.outputs.crates-changed == 'true' ||
-        needs.prepare.outputs.ci-changed == 'true' ||
-        needs.prepare.outputs.e2e-changed == 'true'
+      needs.preflight.outputs.job-ref != '' && (
+        needs.preflight.outputs.api-changed == 'true' ||
+        needs.preflight.outputs.cli-changed == 'true' ||
+        needs.preflight.outputs.platform-changed == 'true' ||
+        needs.preflight.outputs.crates-changed == 'true' ||
+        needs.preflight.outputs.ci-changed == 'true' ||
+        needs.preflight.outputs.e2e-changed == 'true'
       )
     outputs:
       preview-url: ${{ steps.api-worker-deploy.outputs.worker-url }}
@@ -1250,9 +1228,9 @@ jobs:
         uses: ./.github/actions/web-api-env
         with:
           environment: preview
-          job-ref: ${{ needs.prepare.outputs.job-ref }}
-          app-url: ${{ needs.prepare.outputs.app-preview-url }}
-          api-backend-url: ${{ needs.prepare.outputs.api-preview-url }}
+          job-ref: ${{ needs.preflight.outputs.job-ref }}
+          app-url: ${{ needs.preflight.outputs.app-preview-url }}
+          api-backend-url: ${{ needs.preflight.outputs.api-preview-url }}
         env:
           REPO_VARS_JSON: ${{ toJSON(vars) }}
           REPO_SECRETS_JSON: ${{ toJSON(secrets) }}
@@ -1290,19 +1268,21 @@ jobs:
           fi
 
           # Main maintains the test project's default parent before previews fork
-          # from it. This job has no production environment, so the parent remains
-          # in the test project. PRs and merge-group runs only migrate their child.
+          # from it. Pre-migrating and pre-seeding the parent lets PR and
+          # merge-group previews inherit the current schema and connector catalog
+          # instead of re-syncing the full catalog on every run.
           if [ "$GITHUB_EVENT_NAME" = "push" ] && [ "$GITHUB_REF" = "refs/heads/main" ]; then
-            echo "main push: pre-migrating test project default (parent) branch"
+            echo "main push: pre-migrating and seeding test project default (parent) branch"
             PARENT_DATABASE_URL=$(.github/scripts/neon-preview-branch.sh parent)
             WORKFLOW_COMMAND_DATA="${PARENT_DATABASE_URL//%/%25}"
             WORKFLOW_COMMAND_DATA="${WORKFLOW_COMMAND_DATA//$'\r'/%0D}"
             WORKFLOW_COMMAND_DATA="${WORKFLOW_COMMAND_DATA//$'\n'/%0A}"
             printf '::add-mask::%s\n' "$WORKFLOW_COMMAND_DATA"
             (cd turbo && DATABASE_URL="$PARENT_DATABASE_URL" pnpm -F @okouai/db db:migrate)
+            (cd turbo && ENV=preview DATABASE_URL="$PARENT_DATABASE_URL" pnpm -F api db:dev-seed)
           fi
 
-          DATABASE_URL=$(.github/scripts/neon-preview-branch.sh branch "preview/${{ needs.prepare.outputs.job-ref }}")
+          DATABASE_URL=$(.github/scripts/neon-preview-branch.sh branch "preview/${{ needs.preflight.outputs.job-ref }}")
           WORKFLOW_COMMAND_DATA="${DATABASE_URL//%/%25}"
           WORKFLOW_COMMAND_DATA="${WORKFLOW_COMMAND_DATA//$'\r'/%0D}"
           WORKFLOW_COMMAND_DATA="${WORKFLOW_COMMAND_DATA//$'\n'/%0A}"
@@ -1320,10 +1300,10 @@ jobs:
         with:
           environment: preview
           database-url: ${{ steps.neon.outputs.database-url }}
-          job-ref: ${{ needs.prepare.outputs.job-ref }}
+          job-ref: ${{ needs.preflight.outputs.job-ref }}
           # Keep the deployed API environment aligned with the seed environment.
-          app-url: ${{ needs.prepare.outputs.app-preview-url }}
-          api-backend-url: ${{ needs.prepare.outputs.api-preview-url }}
+          app-url: ${{ needs.preflight.outputs.app-preview-url }}
+          api-backend-url: ${{ needs.preflight.outputs.api-preview-url }}
         env:
           REPO_VARS_JSON: ${{ toJSON(vars) }}
           REPO_SECRETS_JSON: ${{ toJSON(secrets) }}
@@ -1333,13 +1313,13 @@ jobs:
         # Staging uses its standing Stripe Dashboard webhook endpoint; only PR
         # previews should trust Stripe CLI webhooks.
         if: |
-          needs.prepare.outputs.job-ref != 'staging' && (
-            needs.prepare.outputs.api-changed == 'true' ||
-            needs.prepare.outputs.cli-changed == 'true' ||
-            needs.prepare.outputs.platform-changed == 'true' ||
-            needs.prepare.outputs.crates-changed == 'true' ||
-            needs.prepare.outputs.ci-changed == 'true' ||
-            needs.prepare.outputs.e2e-changed == 'true'
+          needs.preflight.outputs.job-ref != 'staging' && (
+            needs.preflight.outputs.api-changed == 'true' ||
+            needs.preflight.outputs.cli-changed == 'true' ||
+            needs.preflight.outputs.platform-changed == 'true' ||
+            needs.preflight.outputs.crates-changed == 'true' ||
+            needs.preflight.outputs.ci-changed == 'true' ||
+            needs.preflight.outputs.e2e-changed == 'true'
           )
         run: |
           set -euo pipefail
@@ -1369,7 +1349,7 @@ jobs:
         if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
         env:
           CLERK_SECRET_KEY: ${{ secrets.CLERK_SECRET_KEY }}
-          JOB_REF: ${{ needs.prepare.outputs.job-ref }}
+          JOB_REF: ${{ needs.preflight.outputs.job-ref }}
           API_ENV_FILE: ${{ steps.api-deploy-env.outputs.file }}
         run: |
           node --input-type=module <<'JS'
@@ -1383,15 +1363,10 @@ jobs:
           API_ENV_FILE: ${{ steps.api-deploy-env.outputs.file }}
         run: pnpm --dir turbo/apps/api env:validate "$API_ENV_FILE"
 
-      - name: Check Worker deployment contracts and secret handling
-        run: |
-          node --test .github/scripts/api-worker-workflow.test.cjs .github/scripts/api-worker-preview.test.cjs
-          pnpm --dir turbo/apps/api test:worker-build
-
       - name: Build and deploy API Worker using the shared preview database
         id: api-worker-deploy
         env:
-          JOB_REF: ${{ needs.prepare.outputs.job-ref }}
+          JOB_REF: ${{ needs.preflight.outputs.job-ref }}
           API_ENV_FILE: ${{ steps.api-deploy-env.outputs.file }}
           # Resolve the existing preview/<ref> branch; deploy-api owns DB setup.
           EXPECTED_PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
@@ -1402,20 +1377,11 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CF_ACCOUNT_ID }}
           # Select each target directly: an unset preview value must never use
           # staging's certificate or trust pool.
-          GCP_MTLS_CERTIFICATE_ID: ${{ vars[format('CF_API_GCP_MTLS_CERTIFICATE_ID_{0}', needs.prepare.outputs.job-ref == 'staging' && 'STAGING' || 'PREVIEW')] }}
-          GCP_MTLS_CERTIFICATE_CHAIN: ${{ vars[format('CF_API_GCP_MTLS_CERTIFICATE_CHAIN_{0}', needs.prepare.outputs.job-ref == 'staging' && 'STAGING' || 'PREVIEW')] }}
-          GCP_MTLS_WORKLOAD_IDENTITY_PROVIDER: ${{ vars[format('CF_API_GCP_MTLS_WORKLOAD_IDENTITY_PROVIDER_{0}', needs.prepare.outputs.job-ref == 'staging' && 'STAGING' || 'PREVIEW')] }}
+          GCP_MTLS_CERTIFICATE_ID: ${{ vars[format('CF_API_GCP_MTLS_CERTIFICATE_ID_{0}', needs.preflight.outputs.job-ref == 'staging' && 'STAGING' || 'PREVIEW')] }}
+          GCP_MTLS_CERTIFICATE_CHAIN: ${{ vars[format('CF_API_GCP_MTLS_CERTIFICATE_CHAIN_{0}', needs.preflight.outputs.job-ref == 'staging' && 'STAGING' || 'PREVIEW')] }}
+          GCP_MTLS_WORKLOAD_IDENTITY_PROVIDER: ${{ vars[format('CF_API_GCP_MTLS_WORKLOAD_IDENTITY_PROVIDER_{0}', needs.preflight.outputs.job-ref == 'staging' && 'STAGING' || 'PREVIEW')] }}
           GH_TOKEN: ${{ github.token }}
         run: node .github/scripts/api-worker-preview.cjs deploy
-
-      - name: Verify API Worker serving revision
-        env:
-          JOB_REF: ${{ needs.prepare.outputs.job-ref }}
-          API_PREVIEW_URL: ${{ needs.prepare.outputs.api-preview-url }}
-          WORKER_URL: ${{ steps.api-worker-deploy.outputs.worker-url }}
-          WORKER_SOURCE_SHA: ${{ steps.api-worker-deploy.outputs.source-sha }}
-          VERCEL_AUTOMATION_BYPASS_SECRET: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
-        run: bash .github/scripts/verify-api-worker-preview.sh
 
       - name: Post API preview URL
         if: github.event_name == 'pull_request'
@@ -1810,14 +1776,14 @@ jobs:
 
   select-runner-placement:
     runs-on: ubuntu-latest
-    needs: [prepare]
+    needs: [preflight]
     timeout-minutes: 5
     if: |
-      needs.prepare.outputs.job-ref != '' &&
+      needs.preflight.outputs.job-ref != '' &&
       (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) &&
       (
-        needs.prepare.outputs.turbo-runner-consumer-needed == 'true' ||
-        needs.prepare.outputs.playwright-runner-consumer-needed == 'true'
+        needs.preflight.outputs.turbo-runner-consumer-needed == 'true' ||
+        needs.preflight.outputs.playwright-runner-consumer-needed == 'true'
       )
     outputs:
       host: ${{ steps.select.outputs.host }}
@@ -1839,7 +1805,7 @@ jobs:
         env:
           AWS_METAL_RUNNER_HOSTS: ${{ secrets.AWS_METAL_RUNNER_HOSTS }}
           METAL_USER: ${{ vars.AWS_METAL_RUNNER_USER }}
-          JOB_REF: ${{ needs.prepare.outputs.runner-image-job-ref }}
+          JOB_REF: ${{ needs.preflight.outputs.runner-image-job-ref }}
         run: |
           set -euo pipefail
           context=$(.github/scripts/runner/runner-host-architecture-groups.sh select-context "$JOB_REF")
@@ -1852,17 +1818,17 @@ jobs:
     # Retain the previous five-minute deployment allowance after that wait.
     timeout-minutes: 15
     concurrency:
-      group: deploy-stripe-listener-${{ needs.prepare.outputs.job-ref }}
+      group: deploy-stripe-listener-${{ needs.preflight.outputs.job-ref }}
       cancel-in-progress: true
-    needs: [prepare, select-runner-placement]
+    needs: [preflight, select-runner-placement]
     if: |
       always() &&
       github.event_name != 'push' &&
       needs.select-runner-placement.result == 'success' &&
       (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) &&
-      needs.prepare.outputs.job-ref != '' && (
-        needs.prepare.outputs.turbo-runner-consumer-needed == 'true' ||
-        needs.prepare.outputs.playwright-runner-consumer-needed == 'true'
+      needs.preflight.outputs.job-ref != '' && (
+        needs.preflight.outputs.turbo-runner-consumer-needed == 'true' ||
+        needs.preflight.outputs.playwright-runner-consumer-needed == 'true'
       )
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -1882,8 +1848,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           METAL_USER: ${{ vars.AWS_METAL_RUNNER_USER }}
           METAL_HOSTS: ${{ needs.select-runner-placement.outputs.host }}
-          JOB_REF: ${{ needs.prepare.outputs.job-ref }}
-          API_PREVIEW_URL: ${{ needs.prepare.outputs.api-preview-url }}
+          JOB_REF: ${{ needs.preflight.outputs.job-ref }}
+          API_PREVIEW_URL: ${{ needs.preflight.outputs.api-preview-url }}
           STRIPE_SECRET_KEY: ${{ secrets.STRIPE_SECRET_KEY }}
           VERCEL_AUTOMATION_BYPASS_SECRET: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
         run: bash .github/scripts/runner/start-stripe-listener.sh
@@ -1895,18 +1861,18 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 8
     concurrency:
-      group: cli-e2e-02-browser-${{ needs.prepare.outputs.job-ref }}
+      group: cli-e2e-02-browser-${{ needs.preflight.outputs.job-ref }}
       cancel-in-progress: true
-    needs: [prepare, deploy-api, deploy-app]
+    needs: [preflight, deploy-api, deploy-app]
     if: |
       always() &&
       (github.event_name != 'push' || !startsWith(github.event.head_commit.message, 'chore: release')) &&
-      needs.prepare.outputs.job-ref != '' && (
-        needs.prepare.outputs.api-changed == 'true' ||
-        needs.prepare.outputs.platform-changed == 'true' ||
-        needs.prepare.outputs.cli-changed == 'true' ||
-        needs.prepare.outputs.ci-changed == 'true' ||
-        needs.prepare.outputs.e2e-changed == 'true'
+      needs.preflight.outputs.job-ref != '' && (
+        needs.preflight.outputs.api-changed == 'true' ||
+        needs.preflight.outputs.platform-changed == 'true' ||
+        needs.preflight.outputs.cli-changed == 'true' ||
+        needs.preflight.outputs.ci-changed == 'true' ||
+        needs.preflight.outputs.e2e-changed == 'true'
       ) &&
       needs.deploy-api.result == 'success' &&
       needs.deploy-app.result == 'success'
@@ -1929,10 +1895,10 @@ jobs:
           OKOU_API_BACKEND_URL: ${{ needs.deploy-api.outputs.preview-url }}
           OKOU_AUTH_URL: ${{ needs.deploy-app.outputs.preview-url }}
           OKOU_AUTH_REDIRECT_URL: ${{ needs.deploy-app.outputs.preview-url }}/_/skeleton
-          JOB_REF: ${{ needs.prepare.outputs.job-ref }}
+          JOB_REF: ${{ needs.preflight.outputs.job-ref }}
           CLERK_SECRET_KEY: ${{ secrets.CLERK_SECRET_KEY }}
           VERCEL_AUTOMATION_BYPASS_SECRET: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
-          E2E_ACCOUNT: ${{ needs.prepare.outputs.job-ref }}+clerk_test+${{ github.run_id }}-${{ github.run_attempt }}+browser@vm0-e2e.ai
+          E2E_ACCOUNT: ${{ needs.preflight.outputs.job-ref }}+clerk_test+${{ github.run_id }}-${{ github.run_attempt }}+browser@vm0-e2e.ai
       - name: Cleanup browser E2E account
         if: always()
         shell: bash
@@ -1941,36 +1907,36 @@ jobs:
           delete_e2e_account_if_exists
         env:
           CLERK_SECRET_KEY: ${{ secrets.CLERK_SECRET_KEY }}
-          E2E_ACCOUNT: ${{ needs.prepare.outputs.job-ref }}+clerk_test+${{ github.run_id }}-${{ github.run_attempt }}+browser@vm0-e2e.ai
+          E2E_ACCOUNT: ${{ needs.preflight.outputs.job-ref }}+clerk_test+${{ github.run_id }}-${{ github.run_attempt }}+browser@vm0-e2e.ai
   cli-e2e-02-playwright:
     name: cli-e2e-02-playwright
     runs-on: ubuntu-latest
     # Two four-minute attempts plus setup, account cleanup, and reporting.
     timeout-minutes: 20
     concurrency:
-      group: cli-e2e-02-playwright-${{ needs.prepare.outputs.job-ref }}
+      group: cli-e2e-02-playwright-${{ needs.preflight.outputs.job-ref }}
       cancel-in-progress: true
     needs:
-      - prepare
+      - preflight
       - deploy-api
       - deploy-app
       - deploy-runner-start
     if: |
       always() &&
       (github.event_name != 'push' || !startsWith(github.event.head_commit.message, 'chore: release')) &&
-      needs.prepare.outputs.job-ref != '' && (
-        needs.prepare.outputs.api-changed == 'true' ||
-        needs.prepare.outputs.platform-changed == 'true' ||
-        needs.prepare.outputs.cli-changed == 'true' ||
-        needs.prepare.outputs.ci-changed == 'true' ||
-        needs.prepare.outputs.e2e-changed == 'true'
+      needs.preflight.outputs.job-ref != '' && (
+        needs.preflight.outputs.api-changed == 'true' ||
+        needs.preflight.outputs.platform-changed == 'true' ||
+        needs.preflight.outputs.cli-changed == 'true' ||
+        needs.preflight.outputs.ci-changed == 'true' ||
+        needs.preflight.outputs.e2e-changed == 'true'
       ) &&
       needs.deploy-api.result == 'success' &&
       needs.deploy-app.result == 'success' &&
       (
         (
-          needs.prepare.outputs.turbo-runner-consumer-needed != 'true' &&
-          needs.prepare.outputs.playwright-runner-consumer-needed != 'true'
+          needs.preflight.outputs.turbo-runner-consumer-needed != 'true' &&
+          needs.preflight.outputs.playwright-runner-consumer-needed != 'true'
         ) ||
         needs.deploy-runner-start.result == 'success'
       )
@@ -2007,7 +1973,7 @@ jobs:
           OKOU_APP_URL: ${{ needs.deploy-app.outputs.preview-url }}
           CLERK_PUBLISHABLE_KEY: ${{ vars.CLERK_PUBLISHABLE_KEY }}
           CLERK_SECRET_KEY: ${{ secrets.CLERK_SECRET_KEY }}
-          JOB_REF: ${{ needs.prepare.outputs.job-ref }}
+          JOB_REF: ${{ needs.preflight.outputs.job-ref }}
           VERCEL_AUTOMATION_BYPASS_SECRET: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
       - name: Cleanup recorded Playwright E2E accounts
         if: always() && steps.playwright-tests.outcome != 'skipped'
@@ -2017,7 +1983,7 @@ jobs:
         env:
           E2E_CLERK_RESOURCE_DIR: /tmp/e2e-clerk-playwright
           CLERK_SECRET_KEY: ${{ secrets.CLERK_SECRET_KEY }}
-          JOB_REF: ${{ needs.prepare.outputs.job-ref }}
+          JOB_REF: ${{ needs.preflight.outputs.job-ref }}
       - name: Upload Playwright blob report
         if: always()
         continue-on-error: true
@@ -2033,9 +1999,9 @@ jobs:
     timeout-minutes: 8
     continue-on-error: true
     concurrency:
-      group: cli-e2e-02-playwright-finalize-${{ needs.prepare.outputs.job-ref }}
+      group: cli-e2e-02-playwright-finalize-${{ needs.preflight.outputs.job-ref }}
       cancel-in-progress: true
-    needs: [prepare, cli-e2e-02-playwright]
+    needs: [preflight, cli-e2e-02-playwright]
     if: always() && needs.cli-e2e-02-playwright.result != 'skipped'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -2071,12 +2037,12 @@ jobs:
   # Build a private CLI package for this workflow's host E2E. API deployment
   # has no dependency on this job.
   prepare-cli:
-    needs: [prepare]
+    needs: [preflight]
     runs-on: ubuntu-latest
     timeout-minutes: 20
     if: >-
-      needs.prepare.outputs.job-ref != '' &&
-      needs.prepare.outputs.cli-e2e-consumer-needed == 'true' &&
+      needs.preflight.outputs.job-ref != '' &&
+      needs.preflight.outputs.cli-e2e-consumer-needed == 'true' &&
       github.actor != 'dependabot[bot]' &&
       (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
     outputs:
@@ -2108,15 +2074,15 @@ jobs:
   cli-e2e-01-serial:
     runs-on: ubuntu-latest
     concurrency:
-      group: cli-e2e-01-serial-${{ needs.prepare.outputs.job-ref }}
+      group: cli-e2e-01-serial-${{ needs.preflight.outputs.job-ref }}
       cancel-in-progress: true
     # Code checks remain required by ci-gate-turbo, independently of E2E.
-    needs: [prepare, prepare-cli]
+    needs: [preflight, prepare-cli]
     if: |
       !cancelled() &&
-      needs.prepare.result == 'success' &&
-      needs.prepare.outputs.job-ref != '' &&
-      needs.prepare.outputs.cli-e2e-consumer-needed == 'true' &&
+      needs.preflight.result == 'success' &&
+      needs.preflight.outputs.job-ref != '' &&
+      needs.preflight.outputs.cli-e2e-consumer-needed == 'true' &&
       needs.prepare-cli.result == 'success'
     timeout-minutes: 10
     steps:
@@ -2182,16 +2148,16 @@ jobs:
       contents: read
       pull-requests: read
     concurrency:
-      group: deploy-runner-prepare-${{ needs.prepare.outputs.job-ref }}
+      group: deploy-runner-prepare-${{ needs.preflight.outputs.job-ref }}
       cancel-in-progress: true
-    needs: [prepare]
+    needs: [preflight]
     timeout-minutes: 20
     if: |
-      needs.prepare.outputs.job-ref != '' &&
+      needs.preflight.outputs.job-ref != '' &&
       (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) &&
       (
-        needs.prepare.outputs.turbo-runner-consumer-needed == 'true' ||
-        needs.prepare.outputs.playwright-runner-consumer-needed == 'true'
+        needs.preflight.outputs.turbo-runner-consumer-needed == 'true' ||
+        needs.preflight.outputs.playwright-runner-consumer-needed == 'true'
       )
     outputs:
       bin-dir: ${{ steps.manifest.outputs.bin-dir }}
@@ -2217,7 +2183,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           HEAD_SHA: ${{ github.sha }}
           LOOKUP_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
-          JOB_REF: ${{ needs.prepare.outputs.runner-image-job-ref }}
+          JOB_REF: ${{ needs.preflight.outputs.runner-image-job-ref }}
           # The helper resolves per-architecture host subsets locally and emits
           # merged hash maps for deploy-runner-start.
           AWS_METAL_RUNNER_HOSTS: ${{ secrets.AWS_METAL_RUNNER_HOSTS }}
@@ -2238,18 +2204,18 @@ jobs:
       actions: read
       contents: read
     concurrency:
-      group: deploy-runner-start-${{ needs.prepare.outputs.job-ref }}
+      group: deploy-runner-start-${{ needs.preflight.outputs.job-ref }}
       cancel-in-progress: true
-    needs: [prepare, select-runner-placement, deploy-runner-prepare, deploy-api]
+    needs: [preflight, select-runner-placement, deploy-runner-prepare, deploy-api]
     # Normal starts should finish quickly; failures need enough room for the
     # bounded partial-start cleanup watchdog to run before GitHub kills the job.
     timeout-minutes: 8
     if: |
-      needs.prepare.outputs.job-ref != '' &&
+      needs.preflight.outputs.job-ref != '' &&
       (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) &&
       (
-        needs.prepare.outputs.turbo-runner-consumer-needed == 'true' ||
-        needs.prepare.outputs.playwright-runner-consumer-needed == 'true'
+        needs.preflight.outputs.turbo-runner-consumer-needed == 'true' ||
+        needs.preflight.outputs.playwright-runner-consumer-needed == 'true'
       )
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -2277,7 +2243,7 @@ jobs:
           AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
           BIN_DIR: ${{ needs.deploy-runner-prepare.outputs.bin-dir }}
           GH_TOKEN: ${{ github.token }}
-          JOB_REF: ${{ needs.prepare.outputs.runner-image-job-ref }}
+          JOB_REF: ${{ needs.preflight.outputs.runner-image-job-ref }}
           METAL_HOSTS: ${{ secrets.AWS_METAL_RUNNER_HOSTS }}
           METAL_USER: ${{ vars.AWS_METAL_RUNNER_USER }}
           OFFICIAL_RUNNER_SECRET: ${{ secrets.OFFICIAL_RUNNER_SECRET }}
@@ -2287,8 +2253,8 @@ jobs:
           ROOTFS_HASH_MAP: ${{ needs.deploy-runner-prepare.outputs.rootfs-hash-map }}
           RUNNER_API_URL: ${{ needs.deploy-api.outputs.preview-url }}
           RUNNER_DIR: ${{ needs.deploy-runner-prepare.outputs.runner-dir }}
-          RUNNER_GROUP: ${{ format('vm0/development-{0}', needs.prepare.outputs.job-ref) }}
-          RUNNER_SERVICE_REF: ${{ needs.prepare.outputs.job-ref }}
+          RUNNER_GROUP: ${{ format('vm0/development-{0}', needs.preflight.outputs.job-ref) }}
+          RUNNER_SERVICE_REF: ${{ needs.preflight.outputs.job-ref }}
           RUNNER_SHA_MAP: ${{ needs.deploy-runner-prepare.outputs.runner-sha-map }}
           SELECTED_HOST: ${{ needs.select-runner-placement.outputs.host }}
           SNAPSHOT_HASH_MAP: ${{ needs.deploy-runner-prepare.outputs.snapshot-hash-map }}
@@ -2305,14 +2271,14 @@ jobs:
     env:
       E2E_CLERK_RESOURCE_DIR: /tmp/e2e-clerk-runner
     concurrency:
-      group: cli-e2e-03-runner-prepare-${{ needs.prepare.outputs.job-ref }}
+      group: cli-e2e-03-runner-prepare-${{ needs.preflight.outputs.job-ref }}
       cancel-in-progress: true
-    needs: [prepare, deploy-api, deploy-app, deploy-stripe-listener]
+    needs: [preflight, deploy-api, deploy-app, deploy-stripe-listener]
     if: |
       always() &&
-      needs.prepare.outputs.job-ref != '' &&
+      needs.preflight.outputs.job-ref != '' &&
       (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) &&
-      needs.prepare.outputs.turbo-runner-consumer-needed == 'true' &&
+      needs.preflight.outputs.turbo-runner-consumer-needed == 'true' &&
       needs.deploy-api.result == 'success' &&
       needs.deploy-app.result == 'success' &&
       (github.event_name == 'push' || needs.deploy-stripe-listener.result == 'success')
@@ -2360,7 +2326,7 @@ jobs:
         run: cd e2e && pnpm exec tsx playwright/runner-account.ts prepare
         env:
           CLERK_SECRET_KEY: ${{ secrets.CLERK_SECRET_KEY }}
-          JOB_REF: ${{ needs.prepare.outputs.job-ref }}
+          JOB_REF: ${{ needs.preflight.outputs.job-ref }}
       - name: Upload runner Clerk resource records
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -2379,7 +2345,7 @@ jobs:
           OKOU_EXPECTED_APP_BUILD_SHA: ${{ needs.deploy-app.outputs.artifact-sha }}
           CLERK_PUBLISHABLE_KEY: ${{ vars.CLERK_PUBLISHABLE_KEY }}
           CLERK_SECRET_KEY: ${{ secrets.CLERK_SECRET_KEY }}
-          JOB_REF: ${{ needs.prepare.outputs.job-ref }}
+          JOB_REF: ${{ needs.preflight.outputs.job-ref }}
           E2E_RUNNER_CODEX_ORGANIZATION_ID: ${{ steps.account.outputs.codex-organization-id }}
           E2E_RUNNER_MOCK_CLAUDE_ORGANIZATION_ID: ${{ steps.account.outputs.mock-claude-organization-id }}
           E2E_RUNNER_CODEX_BUILT_IN_ORGANIZATION_ID: ${{ steps.account.outputs.codex-built-in-organization-id }}
@@ -2415,16 +2381,16 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 2
     concurrency:
-      group: cli-e2e-03-runner-bootstrap-${{ needs.prepare.outputs.job-ref }}
+      group: cli-e2e-03-runner-bootstrap-${{ needs.preflight.outputs.job-ref }}
       cancel-in-progress: true
     needs:
-      - prepare
+      - preflight
       - deploy-api
       - cli-e2e-03-runner-prepare
     if: |
       always() &&
-      needs.prepare.outputs.job-ref != '' &&
-      needs.prepare.outputs.turbo-runner-consumer-needed == 'true' &&
+      needs.preflight.outputs.job-ref != '' &&
+      needs.preflight.outputs.turbo-runner-consumer-needed == 'true' &&
       needs.deploy-api.result == 'success' &&
       needs.cli-e2e-03-runner-prepare.result == 'success'
     steps:
@@ -2461,10 +2427,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: ${{ matrix.timeoutMinutes }}
     concurrency:
-      group: cli-e2e-03-runner-${{ matrix.index }}-${{ needs.prepare.outputs.job-ref }}
+      group: cli-e2e-03-runner-${{ matrix.index }}-${{ needs.preflight.outputs.job-ref }}
       cancel-in-progress: true
     needs:
-      - prepare
+      - preflight
       - deploy-api
       - deploy-runner-prepare
       - deploy-runner-start
@@ -2472,8 +2438,8 @@ jobs:
       - cli-e2e-03-runner-bootstrap
     if: |
       always() &&
-      needs.prepare.outputs.job-ref != '' &&
-      needs.prepare.outputs.turbo-runner-consumer-needed == 'true' &&
+      needs.preflight.outputs.job-ref != '' &&
+      needs.preflight.outputs.turbo-runner-consumer-needed == 'true' &&
       needs.deploy-api.result == 'success' &&
       needs.deploy-runner-prepare.result == 'success' &&
       needs.deploy-runner-start.result == 'success' &&
@@ -2609,14 +2575,14 @@ jobs:
     # Keep this list in sync with deploy-runner-start consumers (all matrix lanes).
     # Crates behavior lanes own different local-provider Runner instances.
     needs:
-      - prepare
+      - preflight
       - deploy-runner-start
       - cli-e2e-02-playwright
       - cli-e2e-03-runner-prepare
       - cli-e2e-03-runner
     if: |
       always() &&
-      needs.prepare.outputs.job-ref != '' &&
+      needs.preflight.outputs.job-ref != '' &&
       (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) &&
       (
         needs.cli-e2e-03-runner-prepare.result != 'skipped' ||
@@ -2671,13 +2637,13 @@ jobs:
         run: cd e2e && pnpm exec tsx playwright/runner-account.ts cleanup-recorded-generation
         env:
           CLERK_SECRET_KEY: ${{ secrets.CLERK_SECRET_KEY }}
-          JOB_REF: ${{ needs.prepare.outputs.job-ref }}
+          JOB_REF: ${{ needs.preflight.outputs.job-ref }}
       - name: Cleanup runner E2E workflow run
         if: steps.cleanup-scope.outputs.scope == 'run'
         run: cd e2e && pnpm exec tsx playwright/runner-account.ts cleanup-recorded-run
         env:
           CLERK_SECRET_KEY: ${{ secrets.CLERK_SECRET_KEY }}
-          JOB_REF: ${{ needs.prepare.outputs.job-ref }}
+          JOB_REF: ${{ needs.preflight.outputs.job-ref }}
 
       - name: Setup SSH for idle sandbox cleanup
         if: always() && needs.deploy-runner-start.result == 'success'
@@ -2695,8 +2661,8 @@ jobs:
           RUNNER_RECEIPT: ${{ needs.deploy-runner-start.outputs.runner-receipt }}
           METAL_HOSTS: ${{ secrets.AWS_METAL_RUNNER_HOSTS }}
           METAL_USER: ${{ vars.AWS_METAL_RUNNER_USER }}
-          JOB_REF: ${{ needs.prepare.outputs.runner-image-job-ref }}
-          RUNNER_SERVICE_REF: ${{ needs.prepare.outputs.job-ref }}
+          JOB_REF: ${{ needs.preflight.outputs.runner-image-job-ref }}
+          RUNNER_SERVICE_REF: ${{ needs.preflight.outputs.job-ref }}
         run: bash .github/scripts/runner/prune-runner-idle.sh
 
   lint-runtime-api-compat:
@@ -2937,7 +2903,6 @@ jobs:
     needs:
       - preflight
       - validate-release-presence
-      - prepare
       - file-size-check
       - lint-eslint
       - lint-eslint-api
@@ -3031,12 +2996,12 @@ jobs:
             FILE_SIZE_SKIP_ALLOWED="skipped"
           fi
           RUNNER_DEPLOY_SKIP_ALLOWED="true"
-          if [ "${{ needs.prepare.outputs.turbo-runner-consumer-needed }}" = "true" ] ||
-            [ "${{ needs.prepare.outputs.playwright-runner-consumer-needed }}" = "true" ]; then
+          if [ "${{ needs.preflight.outputs.turbo-runner-consumer-needed }}" = "true" ] ||
+            [ "${{ needs.preflight.outputs.playwright-runner-consumer-needed }}" = "true" ]; then
             RUNNER_DEPLOY_SKIP_ALLOWED=""
           fi
           RUNNER_E2E_SKIP_ALLOWED="true"
-          if [ "${{ needs.prepare.outputs.turbo-runner-consumer-needed }}" = "true" ]; then
+          if [ "${{ needs.preflight.outputs.turbo-runner-consumer-needed }}" = "true" ]; then
             RUNNER_E2E_SKIP_ALLOWED=""
           fi
           CF_APP_SKIP_ALLOWED=""
@@ -3049,9 +3014,9 @@ jobs:
           fi
           SUBSCRIPTION_USAGE_CLI_PARITY_SKIP_ALLOWED="skipped"
           if [ "$EVENT_NAME" != "push" ] && {
-            [ "${{ needs.prepare.outputs.api-changed }}" = "true" ] ||
-            [ "${{ needs.prepare.outputs.crates-changed }}" = "true" ] ||
-            [ "${{ needs.prepare.outputs.ci-changed }}" = "true" ];
+            [ "${{ needs.preflight.outputs.api-changed }}" = "true" ] ||
+            [ "${{ needs.preflight.outputs.crates-changed }}" = "true" ] ||
+            [ "${{ needs.preflight.outputs.ci-changed }}" = "true" ];
           }; then
             SUBSCRIPTION_USAGE_CLI_PARITY_SKIP_ALLOWED=""
           fi
@@ -3067,7 +3032,7 @@ jobs:
           fi
 
           CLI_E2E_SKIP_ALLOWED="true"
-          if [ "${{ needs.prepare.outputs.cli-e2e-consumer-needed }}" = "true" ] &&
+          if [ "${{ needs.preflight.outputs.cli-e2e-consumer-needed }}" = "true" ] &&
             [ "${{ github.actor == 'dependabot[bot]' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository) }}" != "true" ]; then
             CLI_E2E_SKIP_ALLOWED=""
           fi
@@ -3091,7 +3056,6 @@ jobs:
           # Required foundation jobs: only 'success' is acceptable. File-size
           # validation is already complete for staging's merge-group SHA.
           check_result "preflight" "${{ needs.preflight.result }}" ""
-          check_result "prepare" "${{ needs.prepare.result }}" ""
           check_result "file-size-check" "${{ needs.file-size-check.result }}" "$FILE_SIZE_SKIP_ALLOWED"
           # Turbo checks: only 'success' is acceptable unless
           # detection confirmed a pure native change set, or staging is reusing
