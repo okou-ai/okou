@@ -1,5 +1,21 @@
 # Changelog
 
+## [11.62.12](https://github.com/okou-ai/okou/compare/cli-v11.62.11...cli-v11.62.12) (2026-12-24)
+
+
+### Bug Fixes
+
+* **app:** show the active harness version in technical run stats ([#59231](https://github.com/okou-ai/okou/issues/59231)) ([580bdae](https://github.com/okou-ai/okou/commit/580bdaed248a90f10587552b13af731cbb42f057))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 3.109.1
+    * @okouai/core bumped to 8.1032.2
+    * @okouai/pi-agent-runtime bumped to 1.59.52
+
 ## [11.62.11](https://github.com/okou-ai/okou/compare/cli-v11.62.10...cli-v11.62.11) (2026-12-24)
 
 

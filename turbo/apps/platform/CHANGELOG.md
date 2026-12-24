@@ -14,6 +14,31 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1357.1](https://github.com/okou-ai/okou/compare/app-v0.1357.0...app-v0.1357.1) (2026-12-24)
+
+
+### Bug Fixes
+
+* **app:** show the active harness version in technical run stats ([#59231](https://github.com/okou-ai/okou/issues/59231)) ([580bdae](https://github.com/okou-ai/okou/commit/580bdaed248a90f10587552b13af731cbb42f057))
+
+
+### Refactoring
+
+* **app:** keep browser display state private to its owners ([#59247](https://github.com/okou-ai/okou/issues/59247)) ([a017b9e](https://github.com/okou-ai/okou/commit/a017b9e8ef5d9304af36345c07cebb12c14c1e3d)) [#59208](https://github.com/okou-ai/okou/issues/59208)
+* **app:** keep voice playback state private ([#59244](https://github.com/okou-ai/okou/issues/59244)) ([7cec940](https://github.com/okou-ai/okou/commit/7cec940ffe59711d75b71f59afbc5149ce41b1dc)) [#59208](https://github.com/okou-ai/okou/issues/59208)
+* **app:** keep workspace approval scope private to each request ([#59241](https://github.com/okou-ai/okou/issues/59241)) ([e8f8b30](https://github.com/okou-ai/okou/commit/e8f8b30bb6011d1f3e9fab9365abb6f5b6b99134)) [#59208](https://github.com/okou-ai/okou/issues/59208)
+* **platform:** keep artifact catalog activation and reload state private ([#59245](https://github.com/okou-ai/okou/issues/59245)) ([bc47f7f](https://github.com/okou-ai/okou/commit/bc47f7f1304afc5a1e07def123a92af8a45bb294))
+* **platform:** keep for you card and session state private ([#59249](https://github.com/okou-ai/okou/issues/59249)) ([c68bb10](https://github.com/okou-ai/okou/commit/c68bb109f712760d3c63be30c378596bc1114ed6)) [#59208](https://github.com/okou-ai/okou/issues/59208)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.109.1
+    * @okouai/core bumped to 8.1032.2
+    * @okouai/ui bumped to 1.34.8
+
 ## [0.1357.0](https://github.com/okou-ai/okou/compare/app-v0.1356.0...app-v0.1357.0) (2026-12-24)
 
 

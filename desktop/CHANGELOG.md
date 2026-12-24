@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.52.2](https://github.com/okou-ai/okou/compare/desktop-v1.52.1...desktop-v1.52.2) (2026-12-24)
+
+
+### Bug Fixes
+
+* **desktop:** align the computers scrollbar with the sidebar edge ([#59243](https://github.com/okou-ai/okou/issues/59243)) ([71eb6a5](https://github.com/okou-ai/okou/commit/71eb6a54e14081dfd3cc0206b6ab7dbe2c3e23c0))
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+* Release of `turbo/apps/desktop-browser-extension`
+
 ## [1.52.1](https://github.com/okou-ai/okou/compare/desktop-v1.52.0...desktop-v1.52.1) (2026-12-24)
 
 

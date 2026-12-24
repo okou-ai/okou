@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.2](https://github.com/okou-ai/okou/compare/desktop-browser-extension-v0.3.1...desktop-browser-extension-v0.3.2) (2026-12-24)
+
+
+### Bug Fixes
+
+* **browser:** smooth the chrome activity glow on high-density displays ([#59238](https://github.com/okou-ai/okou/issues/59238)) ([ad50fa2](https://github.com/okou-ai/okou/commit/ad50fa282a8513cab74b9e0378d32af2eb80f392))
+
 ## [0.3.1](https://github.com/okou-ai/okou/compare/desktop-browser-extension-v0.3.0...desktop-browser-extension-v0.3.1) (2026-12-23)
 
 

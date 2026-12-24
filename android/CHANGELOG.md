@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.213.0](https://github.com/okou-ai/okou/compare/android-v0.212.0...android-v0.213.0) (2026-12-24)
+
+
+### Features
+
+* **android:** keep financial links inline in the play build ([#59203](https://github.com/okou-ai/okou/issues/59203)) ([8e7708c](https://github.com/okou-ai/okou/commit/8e7708cf641353c120eb518b7adeea35be8f758c))
+
+
+### Performance Improvements
+
+* **android:** cache thinking mark texture bitmap and sweep brush ([#59230](https://github.com/okou-ai/okou/issues/59230)) ([ddec378](https://github.com/okou-ai/okou/commit/ddec3789364587012fad4da1787bbf2117242b47))
+
+### Release Dependencies
+
+* Release of `crates/okou-node-android`
+
 ## [0.212.0](https://github.com/okou-ai/okou/compare/android-v0.211.0...android-v0.212.0) (2026-12-24)
 
 
