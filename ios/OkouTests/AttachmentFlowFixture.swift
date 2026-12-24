@@ -72,11 +72,8 @@ final class AttachmentFlowFixture: Sendable {
         guard request.url?.query == nil, let workflows else { throw URLError(.unsupportedURL) }
         return try await workflows(request)
       case "/api/chat-threads/\(id)/composer-draft":
-        if request.httpMethod == "PUT" {
-          await draftCommit()
-          return try Self.commitDraft(request, state: state)
-        }
-        return try await Self.threadDraftResponse(request, state: state, draftRead: draftRead)
+        return try await Self.threadDraftResponse(
+          request, state: state, draftRead: draftRead, draftCommit: draftCommit)
       case "/api/web/file-url":
         let id =
           fileChecks.keys.first {
@@ -228,13 +225,17 @@ final class AttachmentFlowFixture: Sendable {
   }
 
   private static func threadDraftResponse(
-    _ request: URLRequest, state: AttachmentFlowState, draftRead: @Sendable () async -> Void
+    _ request: URLRequest, state: AttachmentFlowState, draftRead: @Sendable () async -> Void,
+    draftCommit: @Sendable () async -> Void
   ) async throws -> ChatHTTPResponse {
     guard request.url?.query == nil else { throw URLError(.unsupportedURL) }
     switch request.httpMethod {
     case "GET":
       await draftRead()
       return try ChatHTTPResponse(json: state.value.withLock { $0.draft })
+    case "PUT":
+      await draftCommit()
+      return try commitDraft(request, state: state)
     case "PATCH":
       let draft = try JSONDecoder().decode(ComposerDraft.self, from: chatRequestBody(request))
       state.value.withLock { $0.draft = draft }

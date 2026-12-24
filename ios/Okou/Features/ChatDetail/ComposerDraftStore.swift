@@ -686,9 +686,8 @@ extension ComposerDraftStore {
     guard !closed, !sendingDraft else { return false }
     readDuration = started.duration(to: .now)
     syncWarning = nil
-    if submitted != nil, let snapshot = remote.sync, snapshot.signature == baseline?.sync?.signature
-    {
-      reads.confirm(snapshot)
+    if submitted != nil, let sync = remote.sync, sync.signature == baseline?.sync?.signature {
+      reads.confirm(sync)
       return true
     }
     // A different version belongs to the editor, even when its text is identical.
