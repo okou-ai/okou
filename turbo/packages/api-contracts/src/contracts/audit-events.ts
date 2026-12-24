@@ -10,6 +10,7 @@ import {
   uuid,
   type infer as zInfer,
 } from "zod";
+import { computerUseHostKindSchema } from "../validators/computer-use";
 import { authHeadersSchema, initContract } from "./base";
 import { apiErrorSchema } from "./errors";
 
@@ -106,7 +107,12 @@ export const auditEventSchema = object({
   deviceId: uuid().nullable(),
   deviceName: string().nullable(),
   connectionId: uuid().nullable(),
-  connectionKind: zenum(["ssh", "vnc", "desktop", "ios"]).nullable(),
+  connectionKind: zenum([
+    ...computerUseHostKindSchema.options,
+    "ssh",
+    "vnc",
+    "ios",
+  ]).nullable(),
   threadId: uuid().nullable(),
   threadTitle: string().nullable(),
   runId: uuid().nullable(),

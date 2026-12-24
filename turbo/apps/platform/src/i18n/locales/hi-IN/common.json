@@ -585,6 +585,7 @@
       "desktop": "डेस्कटॉप",
       "ios": "iOS",
       "ssh": "SSH",
+      "standalone": "स्वतंत्र नोड",
       "vnc": "VNC"
     },
     "current": {
@@ -598,7 +599,6 @@
       "today": "आज, {{date}}",
       "yesterday": "कल, {{date}}"
     },
-    "deletedMarker": "हटाया गया",
     "description": "इस वर्कस्पेस में आपकी पहचान की जाँच, कनेक्टर की अनुमतियाँ, खाते और डिवाइस ऐक्सेस।",
     "detail": {
       "access": "पहुँच",
@@ -657,7 +657,7 @@
       "allEvents": "सभी ईवेंट",
       "allResources": "सभी संसाधन",
       "clearRunFilter": "रन फ़िल्टर हटाएँ",
-      "deletedResourceOption": "{{name}} (हटाया गया)",
+      "deletedResourceOption": "हटाया गया · {{name}}",
       "eventLabel": "इवेंट",
       "resourceLabel": "कनेक्टर या डिवाइस",
       "runChip": "रन {{id}}",

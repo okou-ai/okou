@@ -585,6 +585,7 @@
       "desktop": "桌面",
       "ios": "iOS",
       "ssh": "SSH",
+      "standalone": "独立节点",
       "vnc": "VNC"
     },
     "current": {
@@ -598,7 +599,6 @@
       "today": "今天，{{date}}",
       "yesterday": "昨天，{{date}}"
     },
-    "deletedMarker": "已删除",
     "description": "你在此工作区的身份验证、连接器权限、账号和设备访问记录。",
     "detail": {
       "access": "访问状态",
@@ -657,7 +657,7 @@
       "allEvents": "全部事件",
       "allResources": "全部资源",
       "clearRunFilter": "清除 Run 筛选",
-      "deletedResourceOption": "{{name}}（已删除）",
+      "deletedResourceOption": "已删除 · {{name}}",
       "eventLabel": "事件",
       "resourceLabel": "连接器或设备",
       "runChip": "Run {{id}}",
