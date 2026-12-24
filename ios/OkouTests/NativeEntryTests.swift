@@ -48,7 +48,7 @@ final class NativeEntryTests: XCTestCase {
     XCTAssertFalse(sent.userMessage.text.contains("@Pass"))
   }
 
-  func testTabCommitsTheChosenIdentityWhenTwoChatsHaveTheSameTitle() async throws {
+  func testTabDeliversTheChosenBudgetChatAfterFileMatchesReorderIdenticalTitles() async throws {
     let fixture = AttachmentFlowFixture()
     let chat = fixture.conversation()
     defer { chat.close() }
@@ -61,10 +61,24 @@ final class NativeEntryTests: XCTestCase {
     try await eventually { editor.mentionSuggestions.count == 2 }
     let second = try XCTUnwrap(editor.mentionSuggestions.last)
     try sendKey(UIKeyCommand.inputDownArrow, to: view)
+
+    // The computer returns a file above two identically named chats after keyboard selection.
+    let estimate = ComposerMentionSuggestion(
+      referenceID: AttachmentFlowFixture.fileID, title: "Budget.xlsx", kind: .file)
+    editor.registerMentions(
+      view, query: "Bu", suggestions: source.suggestions(for: "Bu", files: [estimate]))
+    XCTAssertEqual(editor.mentionSuggestions.first?.title, "Budget.xlsx")
     try sendKey("\t", to: view)
     XCTAssertEqual(
       chat.composer.document.parts.compactMap { $0["threadId"]?.string }, [second.referenceID])
     XCTAssertNil(editor.mentionQuery)
+    view.insertText("compare")
+    await chat.send()
+    let messages = fixture.state.value.withLock { $0.accepted.map(\.message.userMessage) }
+    XCTAssertEqual(messages.count, 1)
+    let delivered = try XCTUnwrap(messages.first)
+    XCTAssertEqual(delivered.parts.compactMap { $0["threadId"]?.string }, [second.referenceID])
+    XCTAssertTrue(delivered.text.contains("compare"))
   }
 
   func testConfirmingMarkedTextAndImmediatelyPressingReturnKeepsLiteralInput() async throws {
@@ -84,19 +98,34 @@ final class NativeEntryTests: XCTestCase {
     XCTAssertTrue(try fixture.sentMessages().isEmpty)
   }
 
-  func testASelectionFromADismissedMenuCannotReplaceTheNextWord() async throws {
+  func testReturnAndALateTapCannotUseAChatDisplacedByMatchingFiles() async throws {
     let fixture = AttachmentFlowFixture()
     let chat = fixture.conversation()
     defer { chat.close() }
-    let view = try await focus(chat, source: .init(threads: [row(storeThreadID, name: "Meals")]))
+    let source = ComposerMentionSource(threads: [
+      row(storeThreadID, name: "Meals"), row(storeRunID, name: "Menus")
+    ])
+    let view = try await focus(chat, source: source)
     view.insertText("@Me")
     let editor = chat.composer.editor
-    let previous = try XCTUnwrap(editor.mentionSuggestions.first)
+    try await eventually { editor.mentionSuggestions.count == 2 }
+    let previous = try XCTUnwrap(editor.mentionSuggestions.last)
+    try sendKey(UIKeyCommand.inputDownArrow, to: view)
+    let folders = (1...8).map {
+      ComposerMentionSuggestion(
+        referenceID: AttachmentFlowFixture.fileID, title: "Menu \($0)", kind: .directory)
+    }
+    editor.registerMentions(
+      view, query: "Me", suggestions: source.suggestions(for: "Me", files: folders))
+    XCTAssertFalse(editor.mentionSuggestions.contains(previous))
+    XCTAssertFalse(editor.handleMentionKey("\r", in: view))
+    XCTAssertEqual(chat.draft, "@Me")
     try sendKey(UIKeyCommand.inputEscape, to: view)
     view.insertText(" later")
     editor.insertMention(previous)
     XCTAssertEqual(chat.draft, "@Me later")
     XCTAssertNil(editor.mentionQuery)
+    XCTAssertTrue(try fixture.sentMessages().isEmpty)
   }
 
   func testCutCopiesOnlyTheSelectedReferenceAndPreservesTheUnselectedOne() async throws {
