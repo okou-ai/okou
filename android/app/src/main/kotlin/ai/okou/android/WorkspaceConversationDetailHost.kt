@@ -44,8 +44,10 @@ import ai.okou.android.chat.ConversationUiState as HistoryConversationUiState
 import ai.okou.android.chat.HistoryInlineReference
 import ai.okou.android.chat.HistoryPhase
 import ai.okou.android.chat.LocalConversationComposerLink
+import ai.okou.android.chat.LocalReplyMarkdownCache
 import ai.okou.android.chat.LocalSendMotion
 import ai.okou.android.chat.NewConversationWelcome
+import ai.okou.android.chat.ReplyMarkdownCache
 import ai.okou.android.chat.SendFlightOverlay
 import ai.okou.android.chat.SendMotion
 import ai.okou.android.chat.WorkspaceRenameTarget
@@ -91,6 +93,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.Stable
@@ -1037,9 +1040,11 @@ internal fun ColumnScope.WorkspaceMainDetailHost(
         var followup by remember(chatTarget, confirmedTarget) { mutableStateOf<String?>(null) }
         val sendMotion = remember { SendMotion() }
         val composerLink = remember(pageThread?.id) { ConversationComposerLink() }
+        val replyMarkdownCache = rememberReplyMarkdownCache(models.history)
         CompositionLocalProvider(
             LocalSendMotion provides sendMotion.takeUnless { rememberReducedMotion() },
             LocalConversationComposerLink provides composerLink,
+            LocalReplyMarkdownCache provides replyMarkdownCache,
         ) {
             WorkspaceConversationTranscriptHost(
                 state = state,
@@ -1075,6 +1080,22 @@ internal fun ColumnScope.WorkspaceMainDetailHost(
         }
         SendFlightOverlay(sendMotion)
     }
+}
+
+@Composable
+internal fun rememberReplyMarkdownCache(history: ConversationHistoryModel?): ReplyMarkdownCache? {
+    if (history == null) return null
+    val cache =
+        remember(history) {
+            ReplyMarkdownCache(isThreadUnavailable = { it in history.unavailableThreads.value })
+        }
+    DisposableEffect(history, cache) { onDispose { cache.clear() } }
+    LaunchedEffect(history, cache) {
+        history.unavailableThreads.collect { unavailable ->
+            if (unavailable.isNotEmpty()) cache.evictThreads(unavailable)
+        }
+    }
+    return cache
 }
 
 @Composable
