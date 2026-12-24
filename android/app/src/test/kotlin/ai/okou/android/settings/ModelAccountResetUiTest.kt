@@ -977,11 +977,8 @@ internal class ModelAccountResetUiTest : ActivityFileFixture() {
                     }
                 OkouTheme(dark = false) {
                     WorkspaceSettingsVisibility(model, destination, settingsMounted)
-                    OkouNavDisplay(
-                        backStack = backStack,
-                        modifier = Modifier.fillMaxSize(),
-                        enabled = true,
-                    ) { route ->
+                    OkouNavDisplay(backStack = backStack, modifier = Modifier.fillMaxSize()) { route
+                        ->
                         when (route) {
                             HostRoute.Workspace -> Box(Modifier.fillMaxSize()) { Text("Home") }
                             is HostRoute.Settings -> {

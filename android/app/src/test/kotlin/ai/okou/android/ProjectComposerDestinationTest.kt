@@ -79,9 +79,6 @@ internal class ProjectComposerDestinationTest : ChatComposerRootTestFixture() {
     private val projectNameInput
         get() = node(hasSetTextAction() and hasAnyAncestor(isDialog()))
 
-    private fun jsonError(status: Int, code: String, message: String) =
-        jsonResponse("""{"error":{"code":"$code","message":"$message"}}""").setResponseCode(status)
-
     private fun startComposer(open: (() -> Unit)? = { text("New Message").performClick() }) {
         app.contextGate.countDown()
         if (open != null) open()
@@ -298,8 +295,7 @@ internal class ProjectComposerDestinationTest : ChatComposerRootTestFixture() {
         back.performClick()
         openProjectDraft("Research")
         assertDestination("Research")
-        projectNameInput.assertDoesNotExist()
-        newProject.assertDoesNotExist()
+        assertMissing(projectNameInput, newProject)
         openNewProjectEditor()
         assertEquals("", projectNameText())
     }

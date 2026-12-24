@@ -33,7 +33,7 @@ class NativeComposerDraftTest {
                     readyJobs = ::composerJobs,
                     releaseBeforeClose = requestGate.release::countDown,
                 )
-            fun await(condition: () -> Boolean) = assertTrue(device.waitCondition { condition() })
+            fun await(condition: () -> Boolean) = device.assertEventually { condition() }
             val enabledEditText = editText(enabled = true)
             fun activeEditor() = editor(enabled = true)
             text(R.string.chat_new_message).click()

@@ -10,16 +10,11 @@ import ai.okou.android.chat.HistoryInlineReference
 import ai.okou.android.chat.editableContent
 import ai.okou.android.chat.plainDraftDocument
 import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.text.TextRange
 import androidx.lifecycle.ViewModelProvider
 import java.util.concurrent.CountDownLatch
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.jsonArray
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.*
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -117,16 +112,10 @@ internal class ComposerResourceMentionRootTest : ChatComposerRootTestFixture() {
             waitExists(artifact)
             node(artifact).performClick()
             input.assertIsFocused().assertTextContains("Weekly", substring = true)
-            assertEquals(
-                "Before Weekly  after @Weekly",
-                input.fetchSemanticsNode().config[SemanticsProperties.InputText].text,
-            )
+            input.assertRawDraft("Before Weekly  after @Weekly")
             input.performTextInput("@wee")
             waitExists(computer)
-            input.performKeyInput {
-                pressKey(Key.DirectionDown)
-                pressKey(Key.Enter)
-            }
+            input.selectNextSuggestion()
             input.assertIsFocused()
             val selected =
                 listOf(
@@ -164,10 +153,7 @@ internal class ComposerResourceMentionRootTest : ChatComposerRootTestFixture() {
         waitExists(artifact)
         node(artifact).performClick()
         input.performKeyInput { pressKey(Key.Backspace) }
-        assertEquals(
-            "Weekly",
-            input.fetchSemanticsNode().config[SemanticsProperties.InputText].text,
-        )
+        input.assertRawDraft("Weekly")
         sendButton().performClick()
         val retry = hasText(str(R.string.conversation_delivery_retry)) and hasClickAction()
         waitExists(retry, useUnmergedTree = true)

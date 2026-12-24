@@ -7,11 +7,7 @@ import ai.okou.android.api.generated.HistorySnapshotVariant2
 import ai.okou.android.testHistoryEvent
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runTest
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertSame
-import org.junit.Assert.assertTrue
-import org.junit.Assert.fail
+import org.junit.Assert.*
 import org.junit.Test
 
 internal class ConversationHistoryPaginationTest {

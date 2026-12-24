@@ -2,9 +2,9 @@ package ai.okou.android.chat
 
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.ApiTransport
-import ai.okou.android.api.WorkspaceTokenProvider
 import ai.okou.android.errorResponse
 import ai.okou.android.jsonResponse
+import ai.okou.android.testApiTransport
 import ai.okou.android.withTouchMode
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.graphics.Color
@@ -29,17 +29,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonNull
-import kotlinx.serialization.json.add
-import kotlinx.serialization.json.addJsonObject
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.jsonArray
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
-import kotlinx.serialization.json.put
-import kotlinx.serialization.json.putJsonArray
-import kotlinx.serialization.json.putJsonObject
+import kotlinx.serialization.json.*
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
@@ -359,13 +349,7 @@ internal class BankingTestServer(
                 }
             }
         server.start()
-        transport =
-            ApiTransport(
-                server.url("/"),
-                WorkspaceTokenProvider { "test-token" },
-                version = "0.1.0",
-                allowLoopbackCleartext = true,
-            )
+        transport = server.testApiTransport { "test-token" }
         service = CanonicalBankingActionService(transport, reverify)
     }
 

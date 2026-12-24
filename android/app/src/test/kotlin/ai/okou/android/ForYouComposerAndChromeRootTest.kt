@@ -9,39 +9,12 @@ import ai.okou.android.foryou.ForYouCard
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.test.SemanticsMatcher
-import androidx.compose.ui.test.SemanticsNodeInteraction
-import androidx.compose.ui.test.assert
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsEnabled
-import androidx.compose.ui.test.assertIsFocused
-import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.assertIsNotFocused
-import androidx.compose.ui.test.assertTextContains
-import androidx.compose.ui.test.assertTouchHeightIsEqualTo
-import androidx.compose.ui.test.assertTouchWidthIsEqualTo
-import androidx.compose.ui.test.click
-import androidx.compose.ui.test.getUnclippedBoundsInRoot
-import androidx.compose.ui.test.hasClickAction
-import androidx.compose.ui.test.hasContentDescription
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.onAllNodesWithTag
-import androidx.compose.ui.test.onRoot
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performSemanticsAction
-import androidx.compose.ui.test.performTextInput
-import androidx.compose.ui.test.performTextInputSelection
-import androidx.compose.ui.test.performTextReplacement
-import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.test.waitUntilExactlyOneExists
+import androidx.compose.ui.test.*
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpRect
-import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.serialization.json.jsonArray
@@ -213,10 +186,7 @@ internal class ForYouComposerAndChromeRootTest : ForYouRootFixture() {
         input.performTextInput("@pers")
         val choice = str(R.string.composer_mention_chat_item, "Personal chat")
         awaitDescription(choice, 8_000).performClick()
-        assertEquals(
-            "@Personal chat ",
-            input.fetchSemanticsNode().config[SemanticsProperties.InputText].text,
-        )
+        input.assertRawDraft("@Personal chat ")
         input.assertTextContains("Chat", substring = true)
         send.assertIsEnabled().performClick()
         awaitText(NEXT_SUGGESTION_TITLE)
@@ -305,11 +275,9 @@ internal class ForYouComposerAndChromeRootTest : ForYouRootFixture() {
             advanceFrame()
             advance(96)
             // Part way, the directions are still leaving while the input is already growing.
-            option.assertExists()
-            input.assertExists()
+            assertExists(option, input)
             advance(1_000)
-            option.assertDoesNotExist()
-            dockWrite.assertDoesNotExist()
+            assertMissing(option, dockWrite)
             compose.runOnIdle { forYouModel().closeDirection(FIRST_SUGGESTION) }
             advanceFrame()
             advance(96)
@@ -568,8 +536,6 @@ internal class ForYouComposerAndChromeRootTest : ForYouRootFixture() {
         assertEquals(fixture.feedback[0], fixture.feedback[1])
     }
 
-    private fun nonClickableText(label: String) = hasText(label) and hasClickAction().not()
-
     private fun await(matcher: SemanticsMatcher) {
         awaitMatch(matcher).assertIsDisplayed()
     }
@@ -602,26 +568,6 @@ internal class ForYouComposerAndChromeRootTest : ForYouRootFixture() {
         assertEquals(expected.lineHeight, layout.layoutInput.style.lineHeight)
         assertEquals(expected.fontWeight, layout.layoutInput.style.fontWeight)
         assertEquals(GeistFontFamily, layout.layoutInput.style.fontFamily)
-    }
-
-    private fun assertTextStyle(node: SemanticsNodeInteraction, style: TextStyle) =
-        assertTextStyle(node, style.fontSize, style.lineHeight, style.fontWeight)
-
-    private fun assertTextStyle(
-        node: SemanticsNodeInteraction,
-        fontSize: TextUnit,
-        lineHeight: TextUnit,
-        fontWeight: FontWeight?,
-        letterSpacing: TextUnit? = null,
-    ) {
-        val layout = node.assertIsDisplayed().textLayoutResult()
-        val style = layout.layoutInput.style
-        assertEquals(1, layout.lineCount)
-        assertEquals(fontSize, style.fontSize)
-        assertEquals(lineHeight, style.lineHeight)
-        if (letterSpacing != null) assertEquals(letterSpacing, style.letterSpacing)
-        assertEquals(fontWeight, style.fontWeight)
-        assertEquals(GeistFontFamily, style.fontFamily)
     }
 
     private fun assertMatchingFrames(

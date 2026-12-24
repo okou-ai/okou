@@ -32,19 +32,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.test.assertIsFocused
-import androidx.compose.ui.test.assertIsNotDisplayed
-import androidx.compose.ui.test.assertTextContains
-import androidx.compose.ui.test.getUnclippedBoundsInRoot
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performKeyInput
-import androidx.compose.ui.test.performSemanticsAction
-import androidx.compose.ui.test.performTextInput
-import androidx.compose.ui.test.performTextInputSelection
-import androidx.compose.ui.test.performTextReplacement
-import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.test.*
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -417,10 +405,7 @@ internal class ComposerWorkflowPresentationTest : ActivityFileFixture() {
             assertEquals(TextRange(0), selection())
             input.performTextInput("Use ")
             input.assertTextContains("Skill", substring = true)
-            assertEquals(
-                "Use $text",
-                input.fetchSemanticsNode().config[SemanticsProperties.InputText].text,
-            )
+            input.assertRawDraft("Use $text")
             assertEquals(
                 listOf(ComposerInlineMention(4, 4 + text.length, skill)),
                 model.uiState.value.mentions(target),
@@ -493,10 +478,7 @@ internal class ComposerWorkflowPresentationTest : ActivityFileFixture() {
             )
             input.performTextInput("Use ")
             input.assertTextContains("Skill", substring = true)
-            assertEquals(
-                "Use $label",
-                input.fetchSemanticsNode().config[SemanticsProperties.InputText].text,
-            )
+            input.assertRawDraft("Use $label")
             assertEquals(listOf(binding.shiftedBy(4)), draft()?.blockContent(noteId)?.mentions)
             assertEquals(listOf(binding), draft()?.blockContent(gapId)?.mentions)
         }

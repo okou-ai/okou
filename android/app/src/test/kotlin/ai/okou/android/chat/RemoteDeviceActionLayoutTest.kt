@@ -22,29 +22,9 @@ import ai.okou.android.resolvePalette
 import ai.okou.android.setOkouContent
 import ai.okou.android.withKeyboardInput
 import androidx.activity.ComponentActivity
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.test.ComposeUiTestConfig
-import androidx.compose.ui.test.SemanticsNodeInteraction
-import androidx.compose.ui.test.assertCountEquals
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsEnabled
-import androidx.compose.ui.test.assertIsFocused
-import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.hasClickAction
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
+import androidx.compose.runtime.*
+import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.compose.ui.test.onAllNodesWithTag
-import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performFirstLinkClick
-import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -170,7 +150,7 @@ internal class RemoteDeviceActionLayoutTest : ComposeRuleFixture {
             }
             compose.onApprovalText(initial).assertIsDisplayed()
             compose.runOnIdle {
-                case.history.value = historyWithInput(threadId, actionId, FollowupDelivery.Sent)
+                case.history.value = historyWithInput(threadId, actionId)
             }
             compose.onApprovalText("Follow-up sent").assertIsDisplayed()
             compose.onApprovalText("Continue").assertDoesNotExist()
@@ -196,7 +176,7 @@ internal class RemoteDeviceActionLayoutTest : ComposeRuleFixture {
                 entry = { device(name = deviceName) },
                 approveConnection = { thread, id ->
                     granted += thread to id
-                    ApprovedRemoteDevice(id, deviceName, true, null)
+                    ApprovedRemoteDevice(id, deviceName, true)
                 },
             )
         setNarrowDarkMarkdown(
@@ -320,7 +300,7 @@ internal class RemoteDeviceActionLayoutTest : ComposeRuleFixture {
             ApprovalMarkdown(
                 source = markdown.second,
                 messageId = markdown.first,
-                links = ConversationLinkActions({ link, _ -> opened += link }, null, {}),
+                links = testLinkActions { link, _ -> opened += link },
             )
         }
         fun assertCards(approvalCount: Int, unavailableCount: Int) {
@@ -472,7 +452,7 @@ internal class RemoteDeviceActionLayoutTest : ComposeRuleFixture {
                     device(
                         name = "Build Mac",
                         services = emptyList(),
-                        resourcePolicy = RemoteDeviceResourcePolicy(resourceAction, null),
+                        resourcePolicy = RemoteDeviceResourcePolicy(resourceAction),
                     )
                 },
                 approveService = { id, target, thread ->
@@ -510,7 +490,7 @@ internal class RemoteDeviceActionLayoutTest : ComposeRuleFixture {
                                 serviceItem(PolicyService.EXEC, serviceAction),
                                 serviceItem(PolicyService.FS, serviceAction),
                             ),
-                        resourcePolicy = RemoteDeviceResourcePolicy(resourceAction, null),
+                        resourcePolicy = RemoteDeviceResourcePolicy(resourceAction),
                         unifiedAccess = true,
                     )
                 },
@@ -585,7 +565,7 @@ internal class RemoteDeviceActionLayoutTest : ComposeRuleFixture {
                 },
                 approveConnection = { _, _ ->
                     if (failApproval) throw ApiFailure.Network(ConnectException("Offline"))
-                    ApprovedRemoteDevice(deviceId, "Desktop", true, null)
+                    ApprovedRemoteDevice(deviceId, "Desktop", true)
                 },
             )
         setApprovalCard(service, request = request(followup = null), changes = changes)
@@ -622,7 +602,7 @@ internal class RemoteDeviceActionLayoutTest : ComposeRuleFixture {
                         entry = { device() },
                         approveConnection = { _, _ ->
                             releaseApprove.await()
-                            ApprovedRemoteDevice(deviceId, "Desktop", true, null)
+                            ApprovedRemoteDevice(deviceId, "Desktop", true)
                         },
                     )
                 var failFirstSend = true
@@ -694,7 +674,7 @@ internal class RemoteDeviceActionLayoutTest : ComposeRuleFixture {
         compose.onApprovalText(label).performScrollTo().assertIsDisplayed()
 
     private fun serviceItem(service: PolicyService, action: PolicyAction) =
-        RemoteDeviceServicePolicy(service, action, null)
+        RemoteDeviceServicePolicy(service, action)
 
     private fun singleDeviceService(
         entry: suspend () -> RemoteDeviceDirectoryEntry,

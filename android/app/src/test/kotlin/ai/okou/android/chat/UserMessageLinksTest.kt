@@ -37,7 +37,7 @@ internal class UserMessageLinksTest : ActivityComposeFixture() {
     private val actions =
         UserMessageActions(
             ConversationActionContext(CHAT_PERSONAL),
-            ConversationLinkActions({ link, _ -> opened += link }, null, {}),
+            testLinkActions { link, _ -> opened += link },
             artifacts = null,
             canInvoke = { !sharing },
         ) {

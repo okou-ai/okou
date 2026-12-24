@@ -68,7 +68,7 @@ class NativeInstructionsTest {
                     it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD
                 }
             fun awaitIme(visible: Boolean) {
-                assertTrue(device.waitCondition { imeVisible() == visible })
+                device.assertEventually { imeVisible() == visible }
             }
             device.openChatListSettings(app)
             text(R.string.settings)
@@ -93,7 +93,7 @@ class NativeInstructionsTest {
             assertTrue(device.pressKeyCode(KeyEvent.KEYCODE_ENTER))
             assertTrue(editor().text.contains('\n'))
             assertEquals(0, fixture.requests.count { it.method == "PUT" })
-            assertTrue(device.pressKeyCode(KeyEvent.KEYCODE_BACK))
+            device.pressBackKey()
             awaitIme(false)
             reveal(SettingsR.string.instructions_title)
             device.waitForIdle()
@@ -101,9 +101,9 @@ class NativeInstructionsTest {
             assertTrue(editor(requireFocus = true).text.contains("Native **instructions** 👋"))
             device.waitForIdle()
             assertFalse("Recreation reopened the dismissed keyboard", imeVisible())
-            assertTrue(device.pressKeyCode(KeyEvent.KEYCODE_BACK))
+            device.pressBackKey()
             reveal(SettingsR.string.instructions_unsaved)
-            assertTrue(device.pressKeyCode(KeyEvent.KEYCODE_BACK))
+            device.pressBackKey()
             assertTrue(editor(requireFocus = true).text.contains("Native **instructions** 👋"))
 
             editor().click()
@@ -111,14 +111,12 @@ class NativeInstructionsTest {
             scenario.recreate()
             assertTrue(editor(requireFocus = true).text.contains("Native **instructions** 👋"))
             awaitIme(true)
-            assertTrue(device.pressKeyCode(KeyEvent.KEYCODE_BACK))
+            device.pressBackKey()
             awaitIme(false)
             click(UiR.string.instructions_save)
-            assertTrue(
-                device.waitCondition {
-                    fixture.saved.content.contains("Native **instructions** 👋")
-                },
-            )
+            device.assertEventually {
+                fixture.saved.content.contains("Native **instructions** 👋")
+            }
             assertTrue(fixture.saved.content.contains("Native **instructions** 👋"))
             reveal(SettingsR.string.appearance)
             fixture.beforeRead = {
@@ -130,7 +128,7 @@ class NativeInstructionsTest {
             val localDraft = "Keep this local draft"
             editor().text = localDraft
             refreshGate.release.countDown()
-            assertTrue(device.waitCondition { !model.uiState.value.busy })
+            device.assertEventually { !model.uiState.value.busy }
             editor().click()
             editor(requireFocus = true)
             awaitIme(true)
@@ -154,11 +152,9 @@ class NativeInstructionsTest {
             val webText = "Changed on Web"
             fixture.externalEdit(webText)
             scenario.onActivity { model.refresh() }
-            assertTrue(
-                device.waitCondition {
-                    model.uiState.value.let { !it.busy && it.saved?.content == webText }
-                },
-            )
+            device.assertEventually {
+                model.uiState.value.let { !it.busy && it.saved?.content == webText }
+            }
             assertEquals(beforeRefresh, editor(requireFocus = true).text)
             if (composition != null) {
                 instrumentation.runOnMainSync {
@@ -171,7 +167,7 @@ class NativeInstructionsTest {
                 editor(requireFocus = true, expectedText = "中文")
             }
             assertTrue(imeVisible())
-            assertTrue(device.pressKeyCode(KeyEvent.KEYCODE_BACK))
+            device.pressBackKey()
             awaitIme(false)
             assertEquals(1, fixture.requests.count { it.method == "PUT" })
             assertTrue(text(app.getString(UiR.string.instructions_save)).isEnabled)
@@ -181,9 +177,9 @@ class NativeInstructionsTest {
             reveal(SettingsR.string.appearance)
             click(SettingsR.string.instructions_title)
             assertEquals(webText, editor(expectedText = webText).text)
-            assertTrue(device.pressKeyCode(KeyEvent.KEYCODE_BACK))
+            device.pressBackKey()
             reveal(SettingsR.string.appearance)
-            assertTrue(device.pressKeyCode(KeyEvent.KEYCODE_BACK))
+            device.pressBackKey()
             device.awaitChatList(app)
         }
 }

@@ -518,8 +518,7 @@ class StatusChatsWidgetProviderTest {
                 StatusChatsWidgetProvider::class.java,
                 R.layout.widget_status_chats_signed_out,
             )
-        val provider = StatusChatsWidgetProvider()
-        provider.onUpdate(app, manager, intArrayOf(widgetId))
+        StatusChatsWidgetProvider().onUpdate(app, manager, intArrayOf(widgetId))
         assertNotNull(shadowManager.getViewFor(widgetId))
 
         StatusChatsWidgetProvider.refreshAll(app, null)

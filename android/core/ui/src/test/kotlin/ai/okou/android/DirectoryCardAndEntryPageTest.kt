@@ -11,19 +11,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsEnabled
-import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.getUnclippedBoundsInRoot
-import androidx.compose.ui.test.hasSetTextAction
-import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.compose.ui.test.onFirst
-import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.unit.dp
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -41,19 +30,17 @@ class DirectoryCardAndEntryPageTest {
 
     @Test
     fun aLoadingCardKeepsTheRealCardsTextEdge() {
-        compose.setContent {
-            OkouTheme(dark = false) {
-                Column {
-                    OkouDirectoryCard(
-                        title = "GitHub",
-                        selected = false,
-                        onClick = {},
-                        mark = {},
-                    ) {
-                        Text("Issues and pull requests")
-                    }
-                    OkouDirectoryCardSkeleton()
+        compose.setOkouContent {
+            Column {
+                OkouDirectoryCard(
+                    title = "GitHub",
+                    selected = false,
+                    onClick = {},
+                    mark = {},
+                ) {
+                    Text("Issues and pull requests")
                 }
+                OkouDirectoryCardSkeleton()
             }
         }
 
@@ -75,12 +62,10 @@ class DirectoryCardAndEntryPageTest {
     @Test
     fun anEntryPagesBrandAndReadingStayWhereTheyAreWhenMoreArrives() {
         val more = mutableStateOf(false)
-        compose.setContent {
-            OkouTheme(dark = false) {
-                EntryPage(footer = { Box(Modifier.testTag("footer").height(52.dp)) }) {
-                    EntryHeading("Update Okou to continue", "This version is no longer supported.")
-                    if (more.value) Text("The download didn’t finish.")
-                }
+        compose.setOkouContent {
+            EntryPage(footer = { Box(Modifier.testTag("footer").height(52.dp)) }) {
+                EntryHeading("Update Okou to continue", "This version is no longer supported.")
+                if (more.value) Text("The download didn’t finish.")
             }
         }
 
@@ -99,16 +84,14 @@ class DirectoryCardAndEntryPageTest {
     @Test
     fun aTypedTimeIsPickedOnlyWhileItIsValid() {
         var picked: Pair<Int, Int>? = null
-        compose.setContent {
-            OkouTheme(dark = false) {
-                OkouTimePickerDialog(
-                    title = "Time",
-                    hour = 9,
-                    minute = 0,
-                    onDismiss = {},
-                    onPick = { hour, minute -> picked = hour to minute },
-                )
-            }
+        compose.setOkouContent {
+            OkouTimePickerDialog(
+                title = "Time",
+                hour = 9,
+                minute = 0,
+                onDismiss = {},
+                onPick = { hour, minute -> picked = hour to minute },
+            )
         }
 
         val inputs = compose.onAllNodes(hasSetTextAction())

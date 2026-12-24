@@ -27,10 +27,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runTest
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -113,8 +110,7 @@ class OkouFirebaseMessagingServiceTest {
         val nm = app.getSystemService(NotificationManager::class.java)
         shadowOf(nm).setNotificationsEnabled(true)
         if (signedIn) {
-            app.fakeAuthentication.state.value =
-                testPushAuthState(user = "user-a", session = "sess-a", workspace = "org-a")
+            app.fakeAuthentication.state.value = testPushAuthState(session = "sess-a")
         }
         return app to nm
     }
@@ -156,8 +152,7 @@ class OkouFirebaseMessagingServiceTest {
 
         val job = launch {
             delay(50)
-            auth.state.value =
-                testPushAuthState(user = "user-a", session = "sess-a", workspace = "org-a")
+            auth.state.value = testPushAuthState(session = "sess-a")
         }
         val postedMatching = app.handleRun("run-1")
         job.join()

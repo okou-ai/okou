@@ -302,35 +302,22 @@ internal class ChatComposerShareTest : ChatComposerModelTestFixture() {
         val authority = "com.external.receive.uritext"
         val image = Uri.parse("content://$authority/photo.png")
         registerTypedProvider(authority, mapOf("photo.png" to "image/png"))
-        val partition =
-            partitionReceivedClipData(
-                app,
-                clip("image/png", ClipData.Item(image.toString(), null, image)),
-            )
-        assertEquals(listOf(image), partition.attachments.map { it.uri })
-        assertEquals(setOf(0), partition.consumedItemIndices)
-
-        val emptyTextPartition =
-            partitionReceivedClipData(app, clip("image/png", ClipData.Item("", null, image)))
-        assertEquals(listOf(image), emptyTextPartition.attachments.map { it.uri })
-        assertEquals(setOf(0), emptyTextPartition.consumedItemIndices)
+        for (text in listOf(image.toString(), "")) {
+            val partition =
+                partitionReceivedClipData(app, clip("image/png", ClipData.Item(text, null, image)))
+            assertEquals(text, listOf(image), partition.attachments.map { it.uri })
+            assertEquals(text, setOf(0), partition.consumedItemIndices)
+        }
     }
 
     @Test
     fun plainTextAndWebUrlsAreLeftUntouched() {
-        val plain = ClipData.newPlainText("text", "Just plain text")
-        val httpsUri =
-            clip(
-                ClipDescription.MIMETYPE_TEXT_URILIST,
-                ClipData.Item(Uri.parse("https://example.com/report.pdf")),
+        assertRejected(ClipData.newPlainText("text", "Just plain text"))
+        for (url in listOf("https://example.com/report.pdf", "http://example.com/image.png")) {
+            assertRejected(
+                clip(ClipDescription.MIMETYPE_TEXT_URILIST, ClipData.Item(Uri.parse(url))),
             )
-        val httpUri =
-            clip(
-                ClipDescription.MIMETYPE_TEXT_URILIST,
-                ClipData.Item(Uri.parse("http://example.com/image.png")),
-            )
-
-        for (clip in listOf(plain, httpsUri, httpUri)) assertRejected(clip)
+        }
     }
 
     @Test
@@ -517,36 +504,17 @@ internal class ChatComposerShareTest : ChatComposerModelTestFixture() {
         val uri = Uri.parse("content://$authority/payload")
         registerTypedProvider(authority, mapOf("payload" to "image/*"))
 
+        fun hint(label: String, vararg types: String) =
+            singleHint(clip(label, arrayOf(*types), ClipData.Item(uri)))
         assertNull(singleHint(ClipData.newRawUri("photo", uri)))
-        assertEquals(
-            "image/png",
-            singleHint(
-                clip(
-                    "photo",
-                    arrayOf("image/png", ClipDescription.MIMETYPE_TEXT_URILIST),
-                    ClipData.Item(uri),
-                ),
-            ),
-        )
+        assertEquals("image/png", hint("photo", "image/png", ClipDescription.MIMETYPE_TEXT_URILIST))
         assertEquals(
             "application/pdf",
-            singleHint(
-                clip(
-                    "doc",
-                    arrayOf(ClipDescription.MIMETYPE_TEXT_INTENT, "application/pdf"),
-                    ClipData.Item(uri),
-                ),
-            ),
+            hint("doc", ClipDescription.MIMETYPE_TEXT_INTENT, "application/pdf"),
         )
-        assertNull(
-            singleHint(
-                clip(ClipDescription.MIMETYPE_TEXT_PLAIN, ClipData.Item(uri.toString(), null, uri)),
-            ),
-        )
-        assertEquals(
-            "text/plain",
-            singleHint(clip(ClipDescription.MIMETYPE_TEXT_PLAIN, ClipData.Item(uri))),
-        )
+        val plain = ClipDescription.MIMETYPE_TEXT_PLAIN
+        assertNull(singleHint(clip(plain, ClipData.Item(uri.toString(), null, uri))))
+        assertEquals("text/plain", hint("clip", plain))
     }
 
     private fun clip(

@@ -120,8 +120,7 @@ internal class GmailTriggerCardTest : ActivityComposeFixture() {
                 attempts.removeFirst()
             }
             compose.waitForCardText("personal@example.org")
-            text("personal@example.org").performClick()
-            text("Connect and create trigger").performClick()
+            clickThrough("personal@example.org", "Connect and create trigger")
             val message = "Couldn’t connect Gmail. Try again."
             compose.waitForCardText(message)
             assertMissing("Check status")

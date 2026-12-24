@@ -50,12 +50,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.SideEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.InputMode
@@ -68,31 +63,7 @@ import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.WindowInfo
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.test.SemanticsMatcher
-import androidx.compose.ui.test.SemanticsNodeInteraction
-import androidx.compose.ui.test.assert
-import androidx.compose.ui.test.assertHasClickAction
-import androidx.compose.ui.test.assertHeightIsEqualTo
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsEnabled
-import androidx.compose.ui.test.assertIsFocused
-import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.assertIsNotFocused
-import androidx.compose.ui.test.assertIsSelected
-import androidx.compose.ui.test.assertWidthIsEqualTo
-import androidx.compose.ui.test.getUnclippedBoundsInRoot
-import androidx.compose.ui.test.hasClickAction
-import androidx.compose.ui.test.hasContentDescription
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.isEnabled
-import androidx.compose.ui.test.isSelectable
-import androidx.compose.ui.test.isSelected
-import androidx.compose.ui.test.onAllNodesWithTag
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performSemanticsAction
-import androidx.compose.ui.test.performTextInputSelection
-import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.*
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Density
@@ -651,8 +622,7 @@ internal class OkouAppTest : ActivityComposeFixture() {
         val projectText = unmergedText("New project")
         val labelStart = projectText.getUnclippedBoundsInRoot().left
         for (label in listOf("Mark all as read", "Chats", "Unread", "Archived", "Muted")) {
-            val option = unmergedText(label)
-            assertEquals(labelStart, option.getUnclippedBoundsInRoot().left)
+            assertEquals(labelStart, unmergedText(label).getUnclippedBoundsInRoot().left)
         }
         assertEquals(12.dp, labelStart - projectIcon.getUnclippedBoundsInRoot().right)
     }
@@ -665,8 +635,7 @@ internal class OkouAppTest : ActivityComposeFixture() {
         selectAppearance("Dark")
         val notice =
             text(compose.activity.getString(SettingsR.string.settings_appearance_sync_failed))
-        notice.assertIsDisplayed()
-        text("Dark").assertIsDisplayed()
+        assertDisplayed(notice, text("Dark"))
         compose.runOnIdle { fail = false }
         text("Appearance").performClick()
         compose.onNode(isSelectable() and hasText("Dark")).assertIsSelected()
@@ -734,8 +703,7 @@ internal class OkouAppTest : ActivityComposeFixture() {
                     node(entry).performClick()
                     nextFrameAndSettle()
                     advance(450)
-                    tag("chat-model-list").assertIsDisplayed()
-                    notice.assertIsDisplayed()
+                    assertDisplayed(tag("chat-model-list"), notice)
                     advance(2_100)
                     notice.assertDoesNotExist()
                 }

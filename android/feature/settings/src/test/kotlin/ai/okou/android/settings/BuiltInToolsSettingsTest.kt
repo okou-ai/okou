@@ -19,11 +19,7 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.builtins.SetSerializer
 import kotlinx.serialization.builtins.serializer
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -434,7 +430,6 @@ class BuiltInToolsSettingsTest {
                     cache = cache,
                     authorized = { true },
                     onSessionFailure = { sessionFailures += it },
-                    nowMillis = System::currentTimeMillis,
                     catalogClock = catalogClock,
                     notice = { notices += it },
                 )

@@ -108,7 +108,7 @@ class NativeUpdateTest {
                 assertEquals(Lifecycle.State.STARTED, it.lifecycle.currentState)
             }
             download.complete(Unit)
-            assertTrue(device.waitCondition { owner.state.value.canInstall })
+            device.assertEventually { owner.state.value.canInstall }
             find(app.pkgText(UpdatesR.string.updates_ready))
             instrumentation.runOnMainSync { owner.installation.install(release) }
             val waiting = app.pkgText(UpdatesR.string.updates_waiting_to_install)
@@ -121,7 +121,7 @@ class NativeUpdateTest {
             device.awaitKeyboardFocus(app.pkgText(UiR.string.updates_close))
             captureUpdate(device, "details-waiting-to-install")
             assertTrue(device.pressDPadCenter())
-            assertTrue(device.waitGone(app.pkgText(UiR.string.updates_close)))
+            device.assertGone(app.pkgText(UiR.string.updates_close))
             revealSettingsUpdate(app.getString(UiR.string.updates_title))
             device.enabledUpdateControl(title)
             captureUpdate(device, "settings-waiting-to-install")
@@ -391,12 +391,12 @@ class NativeUpdateTest {
             // The sheet stands on its actions: facts that arrive grow it upwards.
             fun detailsBounds() = button(close).visibleBounds
             fun closeDetails() {
-                assertTrue(device.pressKeyCode(KeyEvent.KEYCODE_BACK))
-                assertTrue("Back did not dismiss the update details", device.waitGone(close))
+                device.pressBackKey()
+                device.assertGone(close, "Back did not dismiss the update details")
                 button(updateTitle)
             }
             fun backToChatList() {
-                assertTrue(device.pressKeyCode(KeyEvent.KEYCODE_BACK))
+                device.pressBackKey()
                 device.awaitChatList(app)
             }
             device.openChatListSettings(app)
@@ -537,9 +537,9 @@ class NativeUpdateTest {
             assertDetailsUnchanged()
             captureState("details-compatible-check-failed")
             instrumentation.runOnMainSync { owner.check() }
-            assertTrue(device.waitGone(checkError))
+            device.assertGone(checkError)
             click(UiR.string.updates_close)
-            assertTrue(device.waitGone(close))
+            device.assertGone(close)
 
             backToChatList()
             fun assertControlsStay() {
@@ -587,17 +587,17 @@ class NativeUpdateTest {
             // A popup can close without emitting the accessibility event that pressBack awaits.
             for (keyCode in listOf(KeyEvent.KEYCODE_ESCAPE, KeyEvent.KEYCODE_BACK)) {
                 assertTrue(device.pressKeyCode(keyCode))
-                assertTrue(device.waitGone(app.pkgText(inbox)))
+                device.assertGone(app.pkgText(inbox))
                 device.awaitKeyboardFocus(filterAction)
                 pressMenuAndFocus(inbox, device::pressDPadCenter)
             }
-            assertTrue(device.pressKeyCode(KeyEvent.KEYCODE_BACK))
-            assertTrue(device.waitGone(app.pkgText(inbox)))
+            device.pressBackKey()
+            device.assertGone(app.pkgText(inbox))
             device.awaitKeyboardFocus(filterAction)
             captureState("toolbar-focused")
             pressMenuAndFocus(inbox, device::pressDPadCenter)
             device.click(settingsBounds.centerX(), settingsBounds.centerY())
-            assertTrue(device.waitGone(app.pkgText(inbox)))
+            device.assertGone(app.pkgText(inbox))
             assertFalse(device.hasObject(app.pkgText(updateTarget)))
             fun openSettingsUpdateRow(status: String, captureName: String) {
                 device.openChatListSettings(app)
@@ -634,7 +634,7 @@ class NativeUpdateTest {
             captureState("toolbar-progress")
 
             download.get().completeExceptionally(IOException("fixture download failed"))
-            assertTrue(device.waitCondition { owner.state.value.transfer is UpdateTransfer.Failed })
+            device.assertEventually { owner.state.value.transfer is UpdateTransfer.Failed }
             captureState("toolbar-failed")
             openSettingsUpdateRow(
                 app.getString(UiR.string.updates_download_failed),
@@ -724,8 +724,7 @@ class NativeUpdateTest {
             button(search).click()
             val searchQuery = "fixture query"
             val searchEditor = editText()
-            val searchField = requireNotNull(find(searchEditor))
-            searchField.setText(searchQuery)
+            requireNotNull(find(searchEditor)).setText(searchQuery)
             val searchWithQuery = By.copy(searchEditor).text(searchQuery)
             val permissionHeading = app.pkgText(UpdatesR.string.updates_allow_install)
             val later = app.pkgText(UpdatesR.string.updates_later)
@@ -736,7 +735,7 @@ class NativeUpdateTest {
                 check(file.parentFile!!.isDirectory || file.parentFile!!.mkdirs())
                 file.writeText("verified package from the service fixture")
                 check(download.get().complete(file)) { "Expected a pending fixture download" }
-                assertTrue(device.waitCondition { owner.state.value.canInstall })
+                device.assertEventually { owner.state.value.canInstall }
                 awaitFocusedWindowShowing(searchWithQuery)
                 assertFalse(device.hasObject(permissionHeading))
                 captureState("search-download-complete")
@@ -796,15 +795,11 @@ class NativeUpdateTest {
             candidate.set(belowMinimum)
             owner.requireUpdate(RequiredUpdate("99.1.0"))
             val checkVersions = app.pkgText(UpdatesR.string.updates_check_compatible)
-            assertTrue(
-                device.waitCondition {
-                    owner.state.value.let {
-                        it.required &&
-                            it.check == UpdateCheck.Checked &&
-                            it.candidate == belowMinimum
-                    }
-                },
-            )
+            device.assertEventually {
+                owner.state.value.let {
+                    it.required && it.check == UpdateCheck.Checked && it.candidate == belowMinimum
+                }
+            }
             exists(UiR.string.updates_unavailable)
             assertFalse(device.hasObject(app.pkgText(updateTarget)))
             assertFalse(
@@ -838,8 +833,8 @@ class NativeUpdateTest {
             assertEquals(activeLocale, app.resources.configuration.locales.toLanguageTags())
             assertTrue(owner.state.value.required)
             takeScreenshot().writeToTestStorage("android-update-required-restored")
-            assertTrue(device.pressKeyCode(KeyEvent.KEYCODE_BACK))
-            assertTrue(device.waitGone(app.pkgSelector()))
+            device.pressBackKey()
+            device.assertGone(app.pkgSelector())
             scenario.close()
             scenario = ActivityScenario.launch(MainActivity::class.java)
             exists(UiR.string.updates_required)
@@ -850,12 +845,10 @@ class NativeUpdateTest {
             automation.adoptShellPermissionIdentity("android.permission.MODIFY_DAY_NIGHT_MODE")
             adoptedNightModePermission = true
             mode.nightMode = UiModeManager.MODE_NIGHT_YES
-            assertTrue(
-                device.waitCondition {
-                    (app.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
-                        Configuration.UI_MODE_NIGHT_YES
-                },
-            )
+            device.assertEventually {
+                (app.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
+                    Configuration.UI_MODE_NIGHT_YES
+            }
             exists(UiR.string.updates_required)
             assertNotNull(text(progressLabel))
             captureState("required-progress-dark")
@@ -907,10 +900,7 @@ private fun NativeCaseScope.revealSettingsUpdate(label: String): SettingsRowMeas
                 "(lastSnapshot=$lastSnapshot)"
         }
     }
-    assertTrue(
-        "Expected chat list to close before revealing $label",
-        device.waitGone(chatListRegion(app)),
-    )
+    device.assertGone(chatListRegion(app), "Expected chat list to close before revealing $label")
     checkNotNull(device.waitObject(settingsSelector)) {
         "Expected scrollable Settings container before revealing $label"
     }

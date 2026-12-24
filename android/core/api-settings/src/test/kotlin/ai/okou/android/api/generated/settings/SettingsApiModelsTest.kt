@@ -2,10 +2,7 @@ package ai.okou.android.api.generated.settings
 
 import ai.okou.android.api.generated.CanonicalOptional
 import kotlinx.serialization.json.Json
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 
 class SettingsApiModelsTest {

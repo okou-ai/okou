@@ -6,10 +6,8 @@ import ai.okou.android.CHAT_PERSONAL
 import ai.okou.android.ChatListApiFixture
 import ai.okou.android.ComposerApiFixture
 import ai.okou.android.LocalDestinationInteractive
-import ai.okou.android.OkouTheme
 import ai.okou.android.chat.ArtifactMarkdownDocument
 import ai.okou.android.chat.CURRENT_COMPOSER_JOURNAL_FORMAT
-import ai.okou.android.chat.ChatArtifactActions
 import ai.okou.android.chat.ChatAttachmentReference
 import ai.okou.android.chat.ChatComposerModel
 import ai.okou.android.chat.ComposerCommit
@@ -24,17 +22,19 @@ import ai.okou.android.chat.ComposerTarget
 import ai.okou.android.chat.ConversationCodeActions
 import ai.okou.android.chat.ConversationCodeTarget
 import ai.okou.android.chat.ConversationLink
-import ai.okou.android.chat.ConversationLinkActions
 import ai.okou.android.chat.ConversationMermaidRenderer
 import ai.okou.android.chat.ConversationTextContextMenuKeys
 import ai.okou.android.chat.EditableComposerDraft
 import ai.okou.android.chat.ServerDraftTarget
 import ai.okou.android.chat.TextSelectionFixture
+import ai.okou.android.chat.testArtifactActions
+import ai.okou.android.chat.testLinkActions
 import ai.okou.android.chat.textDraftPart
 import ai.okou.android.copyTable
 import ai.okou.android.hasTableCopy
 import ai.okou.android.own
 import ai.okou.android.releaseLatches
+import ai.okou.android.setSystemThemedContent
 import ai.okou.android.state.ArtifactPageState
 import ai.okou.android.state.rememberArtifactPageState
 import ai.okou.android.testConfirmedChat
@@ -51,15 +51,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.longClick
-import androidx.compose.ui.test.onAllNodesWithContentDescription
-import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.*
 import androidx.compose.ui.text.TextRange
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.util.concurrent.CountDownLatch
@@ -73,14 +65,12 @@ import org.robolectric.Shadows.shadowOf
 internal class ArtifactSelectionQuoteUiTest : TextSelectionFixture() {
     private fun renderWithContextMenu(content: @Composable () -> Unit): CapturingToolbarProvider {
         val provider = CapturingToolbarProvider()
-        compose.setContent {
-            OkouTheme {
-                CompositionLocalProvider(
-                    LocalDestinationInteractive provides true,
-                    LocalTextContextMenuToolbarProvider provides provider,
-                    content = content,
-                )
-            }
+        compose.setSystemThemedContent {
+            CompositionLocalProvider(
+                LocalDestinationInteractive provides true,
+                LocalTextContextMenuToolbarProvider provides provider,
+                content = content,
+            )
         }
         compose.waitForIdle()
         return provider
@@ -103,8 +93,8 @@ internal class ArtifactSelectionQuoteUiTest : TextSelectionFixture() {
         onOpenFullCode: (ConversationCodeTarget) -> Unit = {},
     ): ArtifactDocumentActions =
         ArtifactDocumentActions(
-            media = ChatArtifactActions(open = { _, _ -> }, restoreKey = null, restored = {}),
-            links = ConversationLinkActions(open = { _, _ -> }, restoreKey = null, restored = {}),
+            media = testArtifactActions(),
+            links = testLinkActions(),
             code =
                 ConversationCodeActions(
                     open = { target, _ -> onOpenFullCode(target) },
@@ -724,7 +714,7 @@ internal class ArtifactSelectionQuoteUiTest : TextSelectionFixture() {
             }
             releaseLatches(holdSend) {
                 compose.runOnUiThread { composer.open(ComposerTarget()) }
-                compose.setContent { OkouTheme {} }
+                compose.setSystemThemedContent {}
                 waitMainIdle(5_000) {
                     composer.uiState.value.journal != null &&
                         composer.uiState.value.context == ComposerContext.Ready
@@ -766,10 +756,8 @@ internal class ArtifactSelectionQuoteUiTest : TextSelectionFixture() {
                 shouldAccept
             }
         var action: PdfSelectionQuoteAction? = null
-        compose.setContent {
-            OkouTheme {
-                action = rememberArtifactPdfSelectionQuoteAction(target) { accepted += 1 }
-            }
+        compose.setSystemThemedContent {
+            action = rememberArtifactPdfSelectionQuoteAction(target) { accepted += 1 }
         }
         compose.waitForIdle()
         val resolved = checkNotNull(action)
@@ -969,11 +957,7 @@ internal class ArtifactSelectionQuoteUiTest : TextSelectionFixture() {
         val preview =
             markdownPreview("art-md-no-quote", "readonly.md", "file-md-no-quote", markdown)
         val provider =
-            renderArtifactPreview(
-                { preview },
-                target = { null },
-                documentActions = markdownDocumentActions(),
-            )
+            renderArtifactPreview({ preview }, documentActions = markdownDocumentActions())
         text("Read-only intro.").performScrollTo().performTouchInput {
             longClick()
         }

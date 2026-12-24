@@ -1,11 +1,11 @@
 package ai.okou.android.designsystem
 
-import ai.okou.android.OkouTheme
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.catalog.CatalogPage
 import ai.okou.android.designsystem.catalog.CatalogPageContent
 import ai.okou.android.designsystem.catalog.OkouDesignSystemCatalog
+import ai.okou.android.setOkouContent
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.getValue
@@ -14,19 +14,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toPixelMap
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.captureToImage
-import androidx.compose.ui.test.getUnclippedBoundsInRoot
-import androidx.compose.ui.test.hasScrollToNodeAction
-import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.onRoot
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.width
 import org.junit.Assert.assertEquals
@@ -47,9 +36,7 @@ class DesignSystemCatalogTest {
     @Test
     fun everyPageStartsOnOneMarginAndLeavesItsTitleToTheBar() {
         var page by mutableStateOf(CatalogPage.entries.first())
-        compose.setContent {
-            OkouTheme(dark = false) { Box { key(page) { CatalogPageContent(page) } } }
-        }
+        compose.setOkouContent { Box { key(page) { CatalogPageContent(page) } } }
         for (next in CatalogPage.entries) {
             compose.runOnIdle { page = next }
             val summary = compose.onNodeWithText(next.summary).getUnclippedBoundsInRoot()

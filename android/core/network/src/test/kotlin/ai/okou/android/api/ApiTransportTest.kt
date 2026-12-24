@@ -1,5 +1,6 @@
 package ai.okou.android.api
 
+import ai.okou.android.enqueueBody
 import ai.okou.android.requireRequest
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonObject
@@ -98,8 +99,7 @@ class ApiTransportTest {
             server,
             transport,
             primary ->
-            server.enqueue(MockResponse().setBody("""{"ok":true}"""))
-            server.enqueue(MockResponse().setBody("""{"ok":true}"""))
+            server.enqueueBody("""{"ok":true}""", """{"ok":true}""")
             val secondary = transport.createService<SecondaryTransportTestService>()
             assertEquals(
                 "true",
@@ -143,7 +143,7 @@ class ApiTransportTest {
             }
         withTransport(tokens = tokens) { server, transport, service ->
             server.enqueue(MockResponse().setResponseCode(401))
-            server.enqueue(MockResponse().setBody("""{"ok":true}"""))
+            server.enqueueBody("""{"ok":true}""")
             server.enqueue(MockResponse().setResponseCode(401))
             server.enqueue(MockResponse().setResponseCode(204))
             assertEquals(
@@ -278,7 +278,7 @@ class ApiTransportTest {
         withTransport(
             tokens = WorkspaceTokenProvider { error("token provider must not be called") },
         ) { server, transport, primary ->
-            server.enqueue(MockResponse().setBody("""{"ok":true}"""))
+            server.enqueueBody("""{"ok":true}""")
             server.enqueue(
                 MockResponse()
                     .setResponseCode(503)

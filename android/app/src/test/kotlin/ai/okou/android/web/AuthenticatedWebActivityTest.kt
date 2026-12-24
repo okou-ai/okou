@@ -57,10 +57,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -233,7 +230,7 @@ class AuthenticatedWebActivityTest {
     fun activityFinishesImmediatelyWhenProcessTokenOrSessionIsInvalid() {
         val app = ApplicationProvider.getApplicationContext<AuthenticatedWebTestApplication>()
         val auth = app.authentication as TestAuthentication
-        auth.state.value = testAuthenticationState("user-a", "sess-a", "org-a")
+        auth.state.value = testAuthenticationState("user-a", "sess-a")
 
         val invalidIntents =
             listOf(
@@ -264,7 +261,7 @@ class AuthenticatedWebActivityTest {
                 { app.updates.requireUpdate(RequiredUpdate("99.0.0")) },
             )
         triggers.forEachIndexed { index, trigger ->
-            auth.state.value = testAuthenticationState("user-a", "sess-a", "org-a")
+            auth.state.value = testAuthenticationState("user-a", "sess-a")
             withLaunchedActivity(app) { activity ->
                 compose.waitUntil(5_000) { app.transferCalls.size == index + 1 }
                 assertFalse(activity.isFinishing)
@@ -321,7 +318,7 @@ class AuthenticatedWebActivityTest {
     fun darkThemeActivityMountsMatchParentWebViewAndVisibleCloseButton() {
         val app = ApplicationProvider.getApplicationContext<AuthenticatedWebTestApplication>()
         val auth = app.authentication as TestAuthentication
-        auth.state.value = testAuthenticationState("user-a", "sess-a", "org-a")
+        auth.state.value = testAuthenticationState("user-a", "sess-a")
         val beforeCount = app.createdWebViews.size
         withLaunchedActivity(app, themeMode = OkouThemeMode.DARK) {
             compose.waitUntil(5_000) { app.createdWebViews.size > beforeCount }
@@ -360,7 +357,7 @@ class AuthenticatedWebActivityTest {
                 val profileStore =
                     AuthenticatedWebProfileStore(backend = backend, scope = backgroundScope)
 
-                val auth = TestAuthentication(testAuthenticationState("user-a", "sess-a", "org-a"))
+                val auth = TestAuthentication(testAuthenticationState("user-a", "sess-a"))
                 auth.signOutAction = { auth.state.value = AuthenticationState(initialized = true) }
 
                 val viewModelStore = ViewModelStore()

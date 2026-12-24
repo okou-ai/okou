@@ -2,20 +2,8 @@ package ai.okou.android
 
 import android.view.View
 import androidx.compose.ui.graphics.toPixelMap
-import androidx.compose.ui.test.SemanticsNodeInteraction
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertTextContains
-import androidx.compose.ui.test.captureToImage
-import androidx.compose.ui.test.getUnclippedBoundsInRoot
-import androidx.compose.ui.test.hasAnyAncestor
-import androidx.compose.ui.test.hasClickAction
-import androidx.compose.ui.test.hasContentDescription
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.AndroidComposeTestRule
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performFirstLinkClick
-import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.unit.DpRect
 import androidx.compose.ui.unit.width
 import androidx.navigationevent.DirectNavigationEventInput
@@ -317,8 +305,7 @@ internal class SecondaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture(
         val images = ready.chatArtifacts.inlineImages
         waitMainIdle(8_000) { images.thumbnail(CHAT_PERSONAL, imageSource) != null }
         val beforeImages = image.references.toList()
-        desc("Chat actions").performClick()
-        text("Chat resources").performClick()
+        clickThrough(desc("Chat actions"), text("Chat resources"))
         val resources = tag("chat_artifact_resources").assertIsDisplayed()
         val back = PredictiveBackGesture(compose)
         val cachedImage = unmergedNode(hasContentDescription(image.readyAlt) and hasClickAction())
@@ -454,8 +441,7 @@ internal class SecondaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture(
     }
 
     private fun openFindMessages(query: String): SemanticsNodeInteraction {
-        desc("Chat actions").performClick()
-        text("Find messages").performClick()
+        clickThrough(desc("Chat actions"), text("Find messages"))
         return tag("conversation_find_query").apply { performTextReplacement(query) }
     }
 

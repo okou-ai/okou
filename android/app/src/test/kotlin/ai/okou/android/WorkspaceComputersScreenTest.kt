@@ -33,25 +33,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.test.SemanticsMatcher
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsEnabled
-import androidx.compose.ui.test.assertIsFocused
-import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.assertTextContains
-import androidx.compose.ui.test.getUnclippedBoundsInRoot
-import androidx.compose.ui.test.hasAnyAncestor
-import androidx.compose.ui.test.hasContentDescription
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.isDialog
-import androidx.compose.ui.test.isPopup
-import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onFirst
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performScrollToNode
-import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.Density
 import java.io.IOException
 import kotlin.time.Duration.Companion.hours
@@ -312,8 +294,7 @@ internal class WorkspaceComputersScreenTest : WorkspaceComputersScreenFixture() 
         val cloud = tag("cloud-computers-section").getUnclippedBoundsInRoot()
         assertTrue(cloud.top > shared.bottom)
         text("Okou Cloud Computers").assertIsDisplayed()
-        tag("cloud-manage-limit").assertIsDisplayed()
-        tag("cloud-busy-callout").assertIsDisplayed()
+        assertDisplayed(tag("cloud-manage-limit"), tag("cloud-busy-callout"))
         tag("cloud-active-chat-chat-active").assertIsDisplayed().assertTextContains("Deploy build")
         tag("cloud-active-chat-chat-archived-active").assertDoesNotExist()
         tag("computers-directory").performScrollToNode(hasTestTag(computerRowKey("dev-owned")))
@@ -517,8 +498,7 @@ internal class WorkspaceComputersScreenTest : WorkspaceComputersScreenFixture() 
         dispatchIme(0)
         back.performClick()
         text("Reconnect").assertDoesNotExist()
-        terminal.assertIsDisplayed()
-        tag("computer-detail").assertIsDisplayed()
+        assertDisplayed(terminal, tag("computer-detail"))
     }
 
     @Test

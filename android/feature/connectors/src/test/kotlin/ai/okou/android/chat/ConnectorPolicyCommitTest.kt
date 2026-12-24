@@ -68,6 +68,18 @@ class ConnectorPolicyCommitTest {
     private suspend fun ConnectorPolicyApprovalStore.awaitPhase(phase: Phase) =
         entries.first { it[id]?.phase == phase }.getValue(id)
 
+    private suspend fun ConnectorPolicyApprovalStore.failFollowup(
+        messages: ConnectorTestContinuation,
+        review: ConnectorPolicyApprovalStore.Entry,
+    ): ConnectorPolicyApprovalStore.Entry {
+        messages.rejectSend = true
+        confirmPolicy(id, review)
+        return entries.first { it[id]?.followup == FollowupState.Failed }.getValue(id)
+    }
+
+    private suspend fun ConnectorPolicyApprovalStore.awaitCheckedEntry() =
+        entries.first { it[id]?.phase != Phase.Reading }.getValue(id)
+
     private suspend fun ConnectorApiFixture.setMemberAccess(choice: ConnectorAccountPolicyChoice) =
         service.setAccountPolicy(member.connector, member.connectionId, choice)
 
@@ -77,9 +89,7 @@ class ConnectorPolicyCommitTest {
         withReview(member, receipts = receipts) { fixture, messages, review ->
             val request = review.request
             activate(id, request)
-            messages.rejectSend = true
-            confirmPolicy(id, review)
-            val _ = entries.first { it[id]?.followup == FollowupState.Failed }
+            val _ = failFollowup(messages, review)
             deactivate(id)
             assertEquals(1, receipts.subscriptionCount.value)
 
@@ -109,7 +119,7 @@ class ConnectorPolicyCommitTest {
 
             fixture.denyPolicyReads = false
             onChatChanges(change)
-            val restored = entries.first { it[id]?.phase != Phase.Reading }.getValue(id)
+            val restored = awaitCheckedEntry()
             assertEquals(Phase.Ready, restored.phase)
             assertTrue(restored.needsPolicyChange)
             assertTrue(fixture.memberApprovals.isEmpty())
@@ -120,9 +130,7 @@ class ConnectorPolicyCommitTest {
     fun returningToAnUnavailableMemberRestoresTheReceiptAfterGrantRevocation() {
         val receipts = MutableStateFlow<FollowupDelivery?>(null)
         withReview(member, receipts = receipts) { fixture, messages, review ->
-            messages.rejectSend = true
-            confirmPolicy(id, review)
-            val _ = entries.first { it[id]?.followup == FollowupState.Failed }
+            val _ = failFollowup(messages, review)
             val change = ChatChanges(connectorAccountAccess = true)
             fixture.setMemberAccess(ConnectorAccountPolicyChoice.Deny)
             onChatChanges(change)
@@ -136,7 +144,7 @@ class ConnectorPolicyCommitTest {
             receipts.value = FollowupDelivery.Sent
             fixture.rejectPolicyReadStatus = null
             activate(id, review.request)
-            val restored = entries.first { it[id]?.phase != Phase.Reading }.getValue(id)
+            val restored = awaitCheckedEntry()
             assertEquals(Phase.Applied, restored.phase)
             assertEquals(FollowupState.Sent, restored.followup)
             assertEquals(listOf(member.connectionId), fixture.memberApprovals.toList())
@@ -147,9 +155,7 @@ class ConnectorPolicyCommitTest {
     @Test
     fun deniedMemberStaysUnavailableUntilTheAccessCheckCompletes() =
         withReview(member) { fixture, messages, review ->
-            messages.rejectSend = true
-            confirmPolicy(id, review)
-            val _ = entries.first { it[id]?.followup == FollowupState.Failed }
+            val _ = failFollowup(messages, review)
             val change = ChatChanges(connectorAccountAccess = true)
             fixture.denyPolicyReads = true
             onChatChanges(change)
@@ -164,7 +170,7 @@ class ConnectorPolicyCommitTest {
                 assertEquals(Phase.Unavailable, observeEntry(id, review.request).first()?.phase)
                 confirmPolicy(id, review)
             }
-            val restored = entries.first { it[id]?.phase != Phase.Reading }.getValue(id)
+            val restored = awaitCheckedEntry()
             assertEquals(Phase.Applied, restored.phase)
             assertEquals(FollowupState.Failed, restored.followup)
             assertEquals(listOf(member.connectionId), fixture.memberApprovals.toList())
@@ -194,8 +200,7 @@ class ConnectorPolicyCommitTest {
                     )
                 val action = batch.copy(items = listOf(calendar), batch = false)
                 val request = ConnectorConversationRequest(thread, "Continue", action)
-                suspend fun afterRefresh() =
-                    store.entries.first { it[id]?.phase != Phase.Reading }.getValue(id)
+                suspend fun afterRefresh() = store.awaitCheckedEntry()
 
                 store.activate(id, request)
                 messages.rejectSend = true
@@ -302,13 +307,11 @@ class ConnectorPolicyCommitTest {
     @Test
     fun manualRetryChecksTheMemberEvenWithoutANotification() =
         withReview(member) { fixture, messages, review ->
-            messages.rejectSend = true
-            confirmPolicy(id, review)
-            val _ = entries.first { it[id]?.followup == FollowupState.Failed }
+            val _ = failFollowup(messages, review)
             fixture.setMemberAccess(ConnectorAccountPolicyChoice.Deny)
             messages.rejectSend = false
             retryFollowup(id)
-            val checked = entries.first { it[id]?.phase != Phase.Reading }.getValue(id)
+            val checked = awaitCheckedEntry()
             assertEquals(Phase.Ready, checked.phase)
             assertEquals(FollowupState.Idle, checked.followup)
             assertEquals(listOf(member.connectionId), fixture.memberApprovals.toList())
@@ -323,9 +326,7 @@ class ConnectorPolicyCommitTest {
                 override fun now() = now
             }
         withReview(member, clock) { fixture, messages, review ->
-            messages.rejectSend = true
-            confirmPolicy(id, review)
-            val failed = entries.first { it[id]?.followup == FollowupState.Failed }.getValue(id)
+            val failed = failFollowup(messages, review)
             now = checkNotNull(failed.member?.expiresAt)
             messages.rejectSend = false
             retryFollowup(id)
@@ -354,13 +355,11 @@ class ConnectorPolicyCommitTest {
     @Test
     fun memberDenialAfterFailedMessageRestoresReviewWithoutResending() =
         withReview(member) { fixture, messages, review ->
-            messages.rejectSend = true
-            confirmPolicy(id, review)
-            val _ = entries.first { it[id]?.followup == FollowupState.Failed }
+            val _ = failFollowup(messages, review)
             fixture.setMemberAccess(ConnectorAccountPolicyChoice.Deny)
             messages.rejectSend = false
             onChatChanges(ChatChanges(connectorAccountAccess = true))
-            val changed = entries.first { it[id]?.phase != Phase.Reading }.getValue(id)
+            val changed = awaitCheckedEntry()
             assertEquals(Phase.Ready, changed.phase)
             assertTrue(changed.needsPolicyChange)
             assertEquals(FollowupState.Idle, changed.followup)

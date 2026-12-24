@@ -21,17 +21,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
-import androidx.compose.ui.test.SemanticsMatcher
-import androidx.compose.ui.test.assertHeightIsAtLeast
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsEnabled
-import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.captureToImage
-import androidx.compose.ui.test.click
-import androidx.compose.ui.test.getUnclippedBoundsInRoot
-import androidx.compose.ui.test.hasContentDescription
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ApplicationProvider
@@ -181,8 +171,7 @@ internal class VoicePlaybackTest : ActivityComposeFixture() {
             awaitPlaying(first)
             advance(300)
             val loading = voiceLoading()
-            val pause = node(loading).assertExists()
-            assertEquals(bounds, pause.getUnclippedBoundsInRoot())
+            assertEquals(bounds, node(loading).assertExists().getUnclippedBoundsInRoot())
             compose.runOnIdle { checkNotNull(players.current).emitReady(5_000L) }
             node(loading).assertDoesNotExist()
             compose.runOnIdle { checkNotNull(players.current).emitEnded() }
@@ -228,8 +217,7 @@ internal class VoicePlaybackTest : ActivityComposeFixture() {
             playback ->
             play().performClick()
             awaitPlaying(first)
-            val pause = desc(R.string.voice_pause)
-            pause.assertIsEnabled()
+            desc(R.string.voice_pause).assertIsEnabled()
             clip("0:00").assertIsDisplayed()
             compose.runOnIdle { interactive.value = false }
             play().assertDoesNotExist()

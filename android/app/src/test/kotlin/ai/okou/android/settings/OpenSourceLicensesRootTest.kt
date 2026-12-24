@@ -17,30 +17,11 @@ import ai.okou.android.withKeyboardInput
 import ai.okou.android.withTestFontScale
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.test.ExperimentalTestApi
-import androidx.compose.ui.test.SemanticsNodeInteraction
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsEnabled
-import androidx.compose.ui.test.assertIsFocused
-import androidx.compose.ui.test.assertTextContains
-import androidx.compose.ui.test.getUnclippedBoundsInRoot
-import androidx.compose.ui.test.hasContentDescription
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.isFocused
-import androidx.compose.ui.test.onRoot
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performKeyInput
-import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performSemanticsAction
-import androidx.compose.ui.test.performTextReplacement
-import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.runBlocking
 import org.junit.After
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Before
 import org.junit.Test
 import org.robolectric.Shadows.shadowOf
@@ -168,8 +149,7 @@ internal class OpenSourceLicensesRootTest : MainActivityFixture() {
     @Test
     @Config(application = FreshWorkspaceAccessApplication::class)
     fun returnsToListWhenRecreatedDetailIdIsAbsentFromInstalledCatalog() {
-        val search = openReadyWorkspaceLicenses()
-        search.performTextReplacement("Unicode-3.0")
+        openReadyWorkspaceLicenses().performTextReplacement("Unicode-3.0")
         text("Mermaid Native").performClick()
         text("Notices").performScrollTo().assertIsDisplayed()
         assertTrue(

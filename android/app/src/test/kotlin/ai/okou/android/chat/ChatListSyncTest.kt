@@ -529,7 +529,7 @@ class ChatListSyncTest {
         val flags = threadDraftFlags(drafts)
         val threads =
             listOf(
-                testConfirmedChat(id = CHAT_PERSONAL).copy(hasDraft = false),
+                testConfirmedChat().copy(hasDraft = false),
                 testConfirmedChat(id = CHAT_IN_PROJECT).copy(hasDraft = true),
                 testConfirmedChat(id = "remote-draft").copy(hasDraft = true),
             )

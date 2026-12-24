@@ -7,28 +7,7 @@ import ai.okou.android.chat.ConversationHistorySync
 import androidx.activity.ComponentDialog
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.test.SemanticsMatcher
-import androidx.compose.ui.test.SemanticsNodeInteraction
-import androidx.compose.ui.test.assertCountEquals
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsFocused
-import androidx.compose.ui.test.assertIsNotFocused
-import androidx.compose.ui.test.assertTextContains
-import androidx.compose.ui.test.assertTouchHeightIsEqualTo
-import androidx.compose.ui.test.assertTouchWidthIsEqualTo
-import androidx.compose.ui.test.hasAnyAncestor
-import androidx.compose.ui.test.hasClickAction
-import androidx.compose.ui.test.hasContentDescription
-import androidx.compose.ui.test.hasScrollToIndexAction
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.isEnabled
-import androidx.compose.ui.test.longClick
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performFirstLinkClick
-import androidx.compose.ui.test.performScrollToKey
-import androidx.compose.ui.test.performTextInput
-import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.dp
 import java.time.Duration
 import java.time.LocalDate
@@ -80,6 +59,20 @@ internal class ConversationUsageRootTest : ArtifactCatalogRootTestFixture() {
     private fun actionButton(description: String) =
         node(hasContentDescription(description) and hasClickAction())
 
+    private fun assertUsageAboveFinishMark(promptBottom: Float? = null) {
+        val header = tag("conversation_reply_header").bounds()
+        val actions = tag("conversation_reply_actions").bounds()
+        val finishMark = tag("conversation_finish_mark").bounds()
+        if (promptBottom != null) assertEquals(24f, header.top.value - promptBottom, 1f)
+        assertEquals(8f, (actions.top - header.bottom).value, 1f)
+        assertEquals(14f, (finishMark.top - actions.bottom).value, 1f)
+    }
+
+    private fun openUsage() {
+        desc("Credit usage").performClick()
+        awaitText("Total credits")
+    }
+
     private fun assertHiddenActionBar() {
         waitGone(hasTestTag("conversation_reply_actions"), 8_000)
         tag("conversation_finish_mark").assertIsDisplayed()
@@ -105,8 +98,7 @@ internal class ConversationUsageRootTest : ArtifactCatalogRootTestFixture() {
         awaitText("148")
         assertEquals(initialBounds, actions.bounds())
         assertEquals(listOf(HISTORY_RUN), usage.reads.single().chatEventIds)
-        desc("Credit usage").performClick()
-        awaitText("Total credits")
+        openUsage()
         assertDisplayed("Recorded model name", "Data Search", "Nano Banana 2 Lite")
     }
 
@@ -194,8 +186,7 @@ internal class ConversationUsageRootTest : ArtifactCatalogRootTestFixture() {
         setSingleTurnHistory("Stop this run", "run.cancelled")
         openPersonalChat()
         val stopped = tag("conversation_stopped").bounds()
-        val actions = tag("conversation_reply_actions").bounds()
-        assertEquals(8.dp, actions.top - stopped.bottom)
+        assertEquals(8.dp, tag("conversation_reply_actions").bounds().top - stopped.bottom)
     }
 
     @Test
@@ -241,15 +232,9 @@ internal class ConversationUsageRootTest : ArtifactCatalogRootTestFixture() {
         setSingleTurnHistory("Complete without reply", promptId = promptId)
         openPersonalChat()
         val prompt = tag("message_$promptId").bounds()
-        val header = tag("conversation_reply_header").bounds()
-        val actions = tag("conversation_reply_actions").bounds()
-        val finishMark = tag("conversation_finish_mark").bounds()
-        assertEquals(24f, (header.top - prompt.bottom).value, 1f)
-        assertEquals(8f, (actions.top - header.bottom).value, 1f)
-        assertEquals(14f, (finishMark.top - actions.bottom).value, 1f)
+        assertUsageAboveFinishMark(prompt.bottom.value)
         desc("Copy reply").assertDoesNotExist()
-        desc("Credit usage").performClick()
-        awaitText("Total credits")
+        openUsage()
     }
 
     @Test
@@ -296,13 +281,8 @@ internal class ConversationUsageRootTest : ArtifactCatalogRootTestFixture() {
         ConversationUsageApiFixture(app.fixture)
         app.fixture.setChatHistory(terminalEvent(1, "run.completed"))
         openPersonalChat()
-        val header = tag("conversation_reply_header").bounds()
-        val actions = tag("conversation_reply_actions").bounds()
-        val finishMark = tag("conversation_finish_mark").bounds()
-        assertEquals(8f, (actions.top - header.bottom).value, 1f)
-        assertEquals(14f, (finishMark.top - actions.bottom).value, 1f)
-        desc("Credit usage").performClick()
-        awaitText("Total credits")
+        assertUsageAboveFinishMark()
+        openUsage()
     }
 
     @Test
@@ -343,8 +323,7 @@ internal class ConversationUsageRootTest : ArtifactCatalogRootTestFixture() {
         awaitListAndNames()
         text("Personal chat").performClick()
         awaitText("Launch marker", partial = true)
-        desc("Chat actions").performClick()
-        text("Find messages").performClick()
+        clickThrough(desc("Chat actions"), text("Find messages"))
         val query = tag("conversation_find_query")
         query.performTextInput("Launch marker")
         waitExists(hasFindMatchCount(20))
@@ -549,8 +528,7 @@ internal class ConversationUsageRootTest : ArtifactCatalogRootTestFixture() {
     }
 
     private fun openArchivedFilter(): SemanticsNodeInteraction {
-        desc("Filter").performClick()
-        text("Archived").performClick()
+        clickThrough(desc("Filter"), text("Archived"))
         return awaitTagNode("chat_$CHAT_PERSONAL")
     }
 

@@ -3,30 +3,18 @@ package ai.okou.android.chat
 import ai.okou.android.ComposeRuleFixture
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.LocalPlatformAnimationScale
-import ai.okou.android.OkouTheme
 import ai.okou.android.R
 import ai.okou.android.TestMotionDurationScale
 import ai.okou.android.bounds
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.runWithManualClock
+import ai.okou.android.setOkouContent
 import ai.okou.android.textLayoutResult
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.*
 import androidx.compose.material3.lightColorScheme
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -40,19 +28,8 @@ import androidx.compose.ui.platform.SoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.test.ComposeUiTestConfig
-import androidx.compose.ui.test.SemanticsMatcher
-import androidx.compose.ui.test.SemanticsNodeInteraction
-import androidx.compose.ui.test.assert
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.captureToImage
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.isPopup
+import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.performSemanticsAction
-import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -100,11 +77,6 @@ internal class VoiceGestureTest : ComposeRuleFixture {
 
     private fun absent(vararg ids: Int) = ids.forEach { textRes(it).assertDoesNotExist() }
 
-    private fun setThemedContent(dark: Boolean = false, content: @Composable () -> Unit) =
-        compose.setContent {
-            OkouTheme(dark, content = content)
-        }
-
     private fun assertHoldState(
         action: VoiceAction? = null,
         expectedRequests: List<Boolean>? = null,
@@ -143,7 +115,7 @@ internal class VoiceGestureTest : ComposeRuleFixture {
             requests += hold
             if (accepted) recording = VoiceCapture(hold, mode)
         }
-        setThemedContent {
+        compose.setOkouContent {
             CompositionLocalProvider(
                 LocalSoftwareKeyboardController provides keyboard,
                 LocalPlatformAnimationScale provides scale,
@@ -362,7 +334,7 @@ internal class VoiceGestureTest : ComposeRuleFixture {
         val hold = VoiceHold(capture, keyboard) { center }
         // A direction change can finish layout between long-press acceptance and popup placement.
         center = left
-        setThemedContent { VoiceOverlay(hold) }
+        compose.setOkouContent { VoiceOverlay(hold) }
         val mic = tag("voice_overlay_mic")
         assertCenterNear(mic, left)
         val targets = onIdle { checkNotNull(capture.targets) }
@@ -441,7 +413,7 @@ internal class VoiceGestureTest : ComposeRuleFixture {
     fun rolesChangeInPlaceWithOnlyTheCurrentActionLiveAndSnapAtZeroScale() {
         var role by mutableStateOf(ComposerPrimaryRole.Send)
         val clicks = mutableListOf<ComposerPrimaryRole>()
-        setThemedContent {
+        compose.setOkouContent {
             CompositionLocalProvider(LocalPlatformAnimationScale provides scale) {
                 ComposerPrimaryButton(role, enabled = true, onClick = { clicks += role })
             }
@@ -485,7 +457,7 @@ internal class VoiceGestureTest : ComposeRuleFixture {
 
     @Test
     fun stoppingKeepsTheStopLabelAndSaysWhatItIsDoing() {
-        setThemedContent {
+        compose.setOkouContent {
             ComposerPrimaryButton(
                 ComposerPrimaryRole.Stop,
                 enabled = false,
@@ -507,7 +479,7 @@ internal class VoiceGestureTest : ComposeRuleFixture {
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun bothTimerSizesKeepTabularDigitsAndTheSameWidthAcrossSeconds() {
         var elapsed by mutableIntStateOf(0)
-        setThemedContent {
+        compose.setOkouContent {
             Column {
                 VoiceTimer(elapsed)
                 VoiceTimer(elapsed, large = true)
@@ -536,7 +508,7 @@ internal class VoiceGestureTest : ComposeRuleFixture {
         val capture = VoiceCapture(holding = true).apply { seconds = 8 }
         val density = compose.density.density
         val hold = VoiceHold(capture, keyboard) { Offset(280f * density, 480f * density) }
-        setThemedContent(dark = true) {
+        compose.setOkouContent(dark = true) {
             CompositionLocalProvider(LocalDensity provides Density(density, fontScale = 2f)) {
                 Box(Modifier.fillMaxSize()) { VoiceOverlay(hold) }
             }
@@ -567,7 +539,7 @@ internal class VoiceGestureTest : ComposeRuleFixture {
                     Offset(280f * density, 480f * density)
                 },
             )
-        setThemedContent {
+        compose.setOkouContent {
             CompositionLocalProvider(
                 LocalDestinationInteractive provides interactive,
                 LocalPlatformAnimationScale provides scale,

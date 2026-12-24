@@ -10,7 +10,7 @@ import ai.okou.android.chat.RemoteDevicePolicyService.FORWARD
 import ai.okou.android.chat.RemoteDevicePolicyService.FS
 import ai.okou.android.chat.RemoteDeviceResourcePolicy
 import ai.okou.android.chat.RemoteDeviceServicePolicy
-import ai.okou.android.jsonResponse
+import ai.okou.android.enqueueJson
 import ai.okou.android.withMockApiTransport
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -54,7 +54,7 @@ internal class RemoteDeviceDirectoryPolicyTest {
             """
                 .trimIndent()
         withMockApiTransport { server, transport ->
-            repeat(2) { server.enqueue(jsonResponse(response)) }
+            repeat(2) { server.enqueueJson(response) }
             val directory = CanonicalRemoteDeviceDirectoryService(transport, {}, workspaceResources)
             val actions = CanonicalRemoteDeviceActionService(transport) {}
             val devices = directory.listDevices().associateBy { it.id }

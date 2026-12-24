@@ -15,18 +15,11 @@ import ai.okou.android.api.generated.SendRequestVariant1
 import ai.okou.android.api.generated.SendRequestVariant2
 import ai.okou.android.api.generated.SendRequestVariant3
 import ai.okou.android.api.generated.SendRequestVariant4
+import ai.okou.android.enqueueBody
 import ai.okou.android.requireRequest
 import ai.okou.android.withMockApiTransport
 import kotlinx.coroutines.test.runTest
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonNull
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.decodeFromJsonElement
-import kotlinx.serialization.json.encodeToJsonElement
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.*
 import okhttp3.MultipartBody
 import okhttp3.mockwebserver.MockResponse
 import org.junit.Assert.*
@@ -243,7 +236,7 @@ class ChatCommandBindingsTest {
                 }
             }
         withMockApiTransport(tokens = tokens) { server, transport ->
-            server.enqueue(MockResponse().setBody("""{"enabled":true,"required":true}"""))
+            server.enqueueBody("""{"enabled":true,"required":true}""")
             val api = ApiClient(transport)
             val result = runCatching { api.reverify() }
             assertEquals("cancelled", result.exceptionOrNull()?.message)
@@ -260,7 +253,7 @@ class ChatCommandBindingsTest {
                 .addFormDataPart("options", "{}")
                 .build()
         withMockApiTransport(tokens = { "test-session" }) { server, transport ->
-            server.enqueue(MockResponse().setBody("""{"transcript":"Hello","language":"en"}"""))
+            server.enqueueBody("""{"transcript":"Hello","language":"en"}""")
             server.enqueue(MockResponse().setResponseCode(204))
             val api = ApiClient(transport)
             assertEquals("Hello", api.transcribeVoice(body))
@@ -285,11 +278,9 @@ class ChatCommandBindingsTest {
             val upload = server.url("/storage")
             val meta =
                 """"id":"$id","filename":"voice.wav","contentType":"audio/wav","size":2,"url":"/private""""
-            server.enqueue(
-                MockResponse().setBody("""{$meta,"uploadUrl":"$upload","uploadHeaders":{}}"""),
-            )
+            server.enqueueBody("""{$meta,"uploadUrl":"$upload","uploadHeaders":{}}""")
             server.enqueue(MockResponse())
-            server.enqueue(MockResponse().setBody("{$meta}"))
+            server.enqueueBody("{$meta}")
             val api = ApiClient(transport)
             SignedTransferClient(allowLoopbackCleartext = true).use { transfers ->
                 val result =

@@ -10,10 +10,7 @@ import ai.okou.android.workflows.ComposerWorkflowSnapshot
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.text.TextRange
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 
 internal class ComposerMentionMatchingTest {
@@ -124,7 +121,7 @@ internal class ComposerMentionMatchingTest {
 
     @Test
     fun emptyQueryListsLoadedProjectsAndVisibleTitledChats() {
-        val confirmed = testConfirmedChat(id = CHAT_PERSONAL, title = chat.title)
+        val confirmed = testConfirmedChat(title = chat.title)
         val source =
             composerMentionSource(
                 listOf(ConfirmedProject(CHAT_PROJECT, project.title, CHAT_DATE, CHAT_DATE)),

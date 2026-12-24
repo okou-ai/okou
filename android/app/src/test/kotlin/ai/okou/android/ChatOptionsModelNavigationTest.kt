@@ -8,27 +8,7 @@ import android.os.SystemClock
 import android.view.MotionEvent
 import androidx.activity.ComponentDialog
 import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.test.SemanticsNodeInteraction
-import androidx.compose.ui.test.assertCountEquals
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsEnabled
-import androidx.compose.ui.test.assertIsFocused
-import androidx.compose.ui.test.assertIsOn
-import androidx.compose.ui.test.assertIsSelected
-import androidx.compose.ui.test.assertTextContains
-import androidx.compose.ui.test.getUnclippedBoundsInRoot
-import androidx.compose.ui.test.hasAnyAncestor
-import androidx.compose.ui.test.hasContentDescription
-import androidx.compose.ui.test.hasSetTextAction
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.isEnabled
-import androidx.compose.ui.test.isSelectable
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performSemanticsAction
-import androidx.compose.ui.test.performTextInput
-import androidx.compose.ui.test.performTextInputSelection
+import androidx.compose.ui.test.*
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.unit.dp
 import java.util.concurrent.CountDownLatch
@@ -88,8 +68,7 @@ internal class ChatOptionsModelNavigationTest : ChatComposerRootTestFixture() {
     @Config(application = CachedAutoModelApplication::class)
     fun failedCatalogShowsCachedAutoUntilReopenConfirmsTheNewServerSelection() {
         val app = startApp<CachedAutoModelApplication>()
-        text("New Message").performClick()
-        tag("message_input").performClick()
+        clickThrough(text("New Message"), tag("message_input"))
         val mark = hasTestTag("composer-model")
         waitExists(mark and isEnabled())
         node(modelMark("Okou")).assertIsDisplayed().performClick()
@@ -190,8 +169,7 @@ internal class ChatOptionsModelNavigationTest : ChatComposerRootTestFixture() {
     @Test
     fun switchFailureClearsTheDraftComposerAndKeepsItsDeadlineInTheModelPicker() {
         val _ = startDraftApp()
-        text("New Message").performClick()
-        tag("message_input").performClick()
+        clickThrough(text("New Message"), tag("message_input"))
         val picker = hasTestTag("composer-model") and isEnabled()
         waitExists(picker)
         val failure = hasText(str(R.string.auth_switch_workspace_failed))
@@ -323,8 +301,7 @@ internal class ChatOptionsModelNavigationTest : ChatComposerRootTestFixture() {
         assertMissing(tag("chat-options-model"), tag("chat-options-clear"))
         dismissSheet()
         waitGone(hasTestTag("connector-sheet"))
-        val editor = tag("message_input")
-        editor.performClick().performTextInput("Nothing to keep")
+        tag("message_input").performClick().performTextInput("Nothing to keep")
         tag("chat-options-button").performClick()
         waitExists(hasTestTag("chat-options-clear") and isEnabled())
         tag("chat-options-clear").performClick()

@@ -1,16 +1,9 @@
 package ai.okou.android.auth
 
-import ai.okou.android.OkouTheme
 import ai.okou.android.TestOkouApplication
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsEnabled
-import androidx.compose.ui.test.assertIsNotEnabled
+import ai.okou.android.setOkouContent
+import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
-import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performTextInput
 import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -29,7 +22,7 @@ class NativeAuthenticationTest {
     private val model = NativeAuthModel(service)
 
     private fun show() {
-        compose.setContent { OkouTheme(dark = false) { NativeAuthentication(model) } }
+        compose.setOkouContent { NativeAuthentication(model) }
     }
 
     private fun tap(text: String) {

@@ -24,16 +24,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.MutableState
-import androidx.compose.runtime.State
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.*
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.InputMode
@@ -42,18 +33,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.test.SemanticsNodeInteraction
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsFocused
-import androidx.compose.ui.test.click
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performScrollToIndex
-import androidx.compose.ui.test.performScrollToKey
-import androidx.compose.ui.test.performSemanticsAction
-import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.test.swipe
+import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
@@ -349,7 +329,7 @@ internal class ChatListSwipeMotionTest : ChatListInteractionFixture() {
     fun declinedArchiveSlidesBackFromTheReleasePosition() {
         val state = mutableStateOf(projectList(chat(MENU_CHAT_A, "Chat")))
         val opened = mutableListOf<String>()
-        setChatListContent(state, performRowAction = { _, _ -> false }, open = { opened += it.id })
+        setChatListContent(state, open = { opened += it.id })
         val row = chatNode(MENU_CHAT_A)
         val start = row.bounds().left
         compose.runWithManualClock {
@@ -1071,8 +1051,7 @@ internal class ChatListMenuStabilityTest : ChatListInteractionFixture() {
                         )
                     EditorPanel(page, dismiss = {}, back = {})
                 }
-                val last = text("Shipped").assertIsDisplayed().assertIsFocused()
-                last.press(Key.DirectionUp)
+                text("Shipped").assertIsDisplayed().assertIsFocused().press(Key.DirectionUp)
                 text("Watching").assertIsDisplayed().assertIsFocused().press(Key.Enter)
                 assertEquals("👀", chosen)
             }

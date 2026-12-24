@@ -14,7 +14,7 @@ import ai.okou.android.connectors.MemberConfirmationCallback
 import ai.okou.android.connectors.MemberConfirmationForm
 import ai.okou.android.connectors.MemberConfirmationSource
 import ai.okou.android.connectors.MemberToolGrant
-import ai.okou.android.jsonResponse
+import ai.okou.android.enqueueJson
 import ai.okou.android.requireRequest
 import ai.okou.android.runStep
 import java.io.IOException
@@ -32,10 +32,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
 import okhttp3.mockwebserver.MockWebServer
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 
 internal class FakeMemberConfirmationBackend {
@@ -632,8 +629,7 @@ class MemberConfirmationElicitationModelTest {
         runCurrent()
 
         runStep { history.value = ConversationUiState() }
-        val settled = card(grant)
-        assertEquals(Revoked, settled.entry)
+        assertEquals(Revoked, card(grant).entry)
         assertEquals(1, backend.reverifyCount)
         assertTrue(backend.answers.isEmpty())
         assertTrue(composer.writes.isEmpty())
@@ -679,24 +675,16 @@ class MemberConfirmationElicitationModelTest {
                 .use { api ->
                     val connectors = ConnectorService(api.transport, api::reverify)
                     val service = MemberConfirmationService(connectors.memberConfirmations)
-                    server.enqueue(
-                        jsonResponse(
-                            """{"payload":{"v":1,"source":"Okou","grant":{"slug":"google-drive","toolName":"share"},"title":"Allow connector tool?","message":"Allow google-drive to use share across your accounts and chats?","requestedSchema":{"type":"object","properties":{"duration":{"type":"string","title":"Allow for","enum":["1h","24h","7d","always"],"enumNames":["1 hour","24 hours","7 days","Always"],"default":"1h"}},"required":["duration"]}},"token":"$MemberConfirmationTestToken","source":"okou"}""",
-                        ),
+                    server.enqueueJson(
+                        """{"payload":{"v":1,"source":"Okou","grant":{"slug":"google-drive","toolName":"share"},"title":"Allow connector tool?","message":"Allow google-drive to use share across your accounts and chats?","requestedSchema":{"type":"object","properties":{"duration":{"type":"string","title":"Allow for","enum":["1h","24h","7d","always"],"enumNames":["1 hour","24 hours","7 days","Always"],"default":"1h"}},"required":["duration"]}},"token":"$MemberConfirmationTestToken","source":"okou"}""",
+                        """{"enabled":true,"required":false}""",
                     )
-                    server.enqueue(jsonResponse("""{"enabled":true,"required":false}"""))
-                    server.enqueue(
-                        jsonResponse("""{"message":"Approved share.","refused":false}"""),
+                    server.enqueueJson(
+                        """{"message":"Approved share.","refused":false}""",
+                        """{"payload":{"v":1,"source":"google-drive","toolContext":"google-drive · share · drive · user@example.com","message":"Allow sharing?","requestedSchema":{"type":"object","properties":{}}},"callback":{"message":"Refused share.","refused":true}}""",
                     )
-                    server.enqueue(
-                        jsonResponse(
-                            """{"payload":{"v":1,"source":"google-drive","toolContext":"google-drive · share · drive · user@example.com","message":"Allow sharing?","requestedSchema":{"type":"object","properties":{}}},"callback":{"message":"Refused share.","refused":true}}""",
-                        ),
-                    )
-                    server.enqueue(
-                        jsonResponse(
-                            """{"payload":{"v":1,"confirmation":"member","message":"Invalid","requestedSchema":{"type":"object","properties":{}}},"token":"$MemberConfirmationTestToken","source":"okou"}""",
-                        ),
+                    server.enqueueJson(
+                        """{"payload":{"v":1,"confirmation":"member","message":"Invalid","requestedSchema":{"type":"object","properties":{}}},"token":"$MemberConfirmationTestToken","source":"okou"}""",
                     )
 
                     val pending =
@@ -750,8 +738,7 @@ class MemberConfirmationElicitationModelTest {
                         )
                     assertEquals("Bearer session-token", getRequest.getHeader("Authorization"))
 
-                    val reverifyRequest = server.requireRequest()
-                    assertEquals("/api/org/reverification", reverifyRequest.path)
+                    assertEquals("/api/org/reverification", server.requireRequest().path)
 
                     val postRequest =
                         server.requireRequest("POST", "/api/mcp-connectors/tools/answer")
@@ -768,7 +755,7 @@ class MemberConfirmationElicitationModelTest {
                     repeat(2) { server.requireRequest() }
                     for (response in
                         listOf(ElicitationResponse.Decline, ElicitationResponse.Cancel)) {
-                        server.enqueue(jsonResponse("""{"message":"Refused.","refused":true}"""))
+                        server.enqueueJson("""{"message":"Refused.","refused":true}""")
                         service.answerForm(
                             CHAT_PERSONAL,
                             ElicitationTestId,

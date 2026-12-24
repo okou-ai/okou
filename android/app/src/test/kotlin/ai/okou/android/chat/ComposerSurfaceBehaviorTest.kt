@@ -5,6 +5,7 @@ import ai.okou.android.R
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.runWithManualClock
+import ai.okou.android.setSystemThemedContent
 import android.graphics.Insets
 import android.view.WindowInsets
 import androidx.activity.ComponentActivity
@@ -17,14 +18,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertTextContains
-import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
@@ -76,8 +71,8 @@ class ComposerSurfaceBehaviorTest {
         withDraftComposer(compose.activity, temporary.root) { model ->
             val target = ComposerTarget()
             compose.runOnUiThread { model.open(target) }
-            compose.setContent {
-                OkouTheme { ChatComposerField(model, target, conversationLink = link) }
+            compose.setSystemThemedContent {
+                ChatComposerField(model, target, conversationLink = link)
             }
             test(model, target)
         }
@@ -152,15 +147,13 @@ class ComposerSurfaceBehaviorTest {
         withDraftComposer(compose.activity, temporary.root, draft) { model ->
             val target = ComposerTarget()
             compose.runOnUiThread { model.open(target) }
-            compose.setContent {
-                OkouTheme {
-                    ChatComposerField(
-                        model,
-                        target,
-                        compactForIme = compact.value,
-                        sendProjects = emptyList(),
-                    )
-                }
+            compose.setSystemThemedContent {
+                ChatComposerField(
+                    model,
+                    target,
+                    compactForIme = compact.value,
+                    sendProjects = emptyList(),
+                )
             }
             compose.onNodeWithTag("chat-draft-attachment").assertIsDisplayed()
             compose.runOnIdle { compact.value = true }
