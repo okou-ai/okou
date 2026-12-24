@@ -320,9 +320,10 @@ async def test_rejected_background_poll_is_resent_and_leaves_inference_recoverab
             assert await _upload(resent) == "Bearer new"
     assert await _upload(retry) == "Bearer new"
     retry.response = http.Response.make(200)
-    mitm_addon.response(retry)
-    # A rejected replacement is not redirected again.
+    mitm_addon.responseheaders(retry)
+    # Headers alone do not establish recovery while inference is still in flight.
     _pass_401(resent)
+    mitm_addon.response(retry)
     assert [r.json_body().get("forceRefresh", False) for r in auth_endpoint.requests] == [
         False,
         True,
@@ -341,6 +342,85 @@ async def test_rejected_background_poll_is_resent_and_leaves_inference_recoverab
         (401, None),
     ]
     assert [row["status_code"] for row in usage_records] == [401, 200]
+
+
+@pytest.mark.parametrize(
+    ("path", "elapsed", "force_refresh"),
+    [(_STREAM, 300, True), ("/v1internal:generateContent", 0, False)],
+)
+async def test_completed_inference_allows_another_recovery(
+    auth_endpoint, inference, path, elapsed, force_refresh
+):
+    for token in ("old", "replacement", "latest"):
+        auth_endpoint.queue_json_response(_grant(token))
+    poll, late = inference(_POLL), inference()
+    for flow in (poll, late):
+        assert await _upload(flow) == "Bearer old"
+    _reject(poll)
+    mitm_addon.response(poll)
+
+    recovered = inference(path)
+    assert await _upload(recovered) == "Bearer replacement"
+    recovered.response = http.Response.make(200)
+    mitm_addon.response(recovered)
+
+    # A slow request on the old credential still shares the poll's decision.
+    _reject(late)
+    mitm_addon.response(late)
+    later = inference()
+    assert await _upload(later) == "Bearer replacement"
+    with patch("time.monotonic", return_value=time.monotonic() + elapsed):
+        _reject(later)
+    mitm_addon.response(later)
+    continued = inference()
+    assert await _upload(continued) == "Bearer latest"
+    continued.response = http.Response.make(200)
+    mitm_addon.response(continued)
+    assert [r.json_body().get("forceRefresh", False) for r in auth_endpoint.requests] == [
+        False,
+        True,
+        force_refresh,
+    ]
+
+
+async def test_only_current_completed_inference_restores_retry(auth_endpoint, inference):
+    auth_endpoint.queue_json_response(_grant("old"))
+    auth_endpoint.queue_json_response(_grant("replacement"))
+    first, late = inference(), inference()
+    for flow in (first, late):
+        assert await _upload(flow) == "Bearer old"
+    _reject(first)
+    mitm_addon.response(first)
+    poll, interrupted, retry = inference(_POLL), inference(), inference()
+    for flow in (poll, interrupted, retry):
+        assert await _upload(flow) == "Bearer replacement"
+    for flow in (late, poll):
+        flow.response = http.Response.make(200)
+        mitm_addon.response(flow)
+    interrupted.response = http.Response.make(200)
+    mitm_addon.responseheaders(interrupted)
+    interrupted.error = mitm_flow.Error("upstream disconnected")
+    mitm_addon.error(interrupted)
+    _pass_401(retry)
+
+
+async def test_late_401_preserves_retry_after_successful_expiry_renewal(auth_endpoint, inference):
+    now = time.time()
+    auth_endpoint.queue_json_response({**_grant("old"), "expiresAt": int(now) + 100})
+    auth_endpoint.queue_json_response(_grant("renewed"))
+    old = inference()
+    assert await _upload(old) == "Bearer old"
+    with patch("time.time", return_value=now + 299):
+        renewed = inference()
+        assert await _upload(renewed) == "Bearer renewed"
+        renewed.response = http.Response.make(200)
+        mitm_addon.response(renewed)
+        _reject(old)
+        mitm_addon.response(old)
+        current = inference()
+        assert await _upload(current) == "Bearer renewed"
+        _reject(current)
+        mitm_addon.response(current)
 
 
 @pytest.mark.parametrize("refresh_complete", [False, True])

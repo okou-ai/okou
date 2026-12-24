@@ -66,6 +66,7 @@ from firewall_auth_cache import (
     FirewallAuthCacheKey,
     FirewallAuthFetchSaturatedError,
     InvalidBillableAuthExpiryError,
+    confirm_inference_success,
     get_firewall_headers,
     get_network_admission,
     invalidate_cached_firewall_headers,
@@ -109,6 +110,7 @@ class _FirewallAuthPlanFailure(Enum):
 type CurrentFirewallAuthorizationGuard = Callable[[], bool]
 
 
+_HTTP_STATUS_OK = 200
 _HTTP_STATUS_UNAUTHORIZED = 401
 _HTTP_STATUS_CLIENT_ERROR_MIN = 400
 _HTTP_STATUS_SERVER_ERROR_MIN = 500
@@ -241,36 +243,36 @@ def is_antigravity_inference(flow: http.HTTPFlow) -> bool:
     )
 
 
-def handle_response_auth_failure(flow: http.HTTPFlow, *, at_headers: bool) -> bool:
-    """Invalidate rejected credentials and decide if the 401 must stay hidden from AGY."""
-    # Invalidate firewall header cache on 401 so next request gets fresh headers.
-    # Also request a force-refresh so the next /firewall/auth fetch refreshes
-    # the access token regardless of DB tokenExpiresAt — the provider just told
-    # us the token is no longer valid, overriding whatever the DB believes.
-    # request_force_refresh enforces a cooldown so a persistent non-token 401
-    # can't amplify into a loop of provider refresh calls (#9860).
-    if flow.response and flow.response.status_code in (401, 403):
+def handle_response_auth(flow: http.HTTPFlow, *, at_headers: bool) -> bool:
+    """Track credential recovery and report whether to hide a 401 from AGY."""
+    if not flow.response:
+        return False
+    status = flow.response.status_code
+    if status in (401, 403):
         _invalidate_network_admission(flow)
-    if (
-        flow.response
-        and flow.response.status_code == _HTTP_STATUS_UNAUTHORIZED
-        and flow_metadata.firewall_base(flow.metadata)
+    rejected = status == _HTTP_STATUS_UNAUTHORIZED and flow_metadata.firewall_base(flow.metadata)
+    recovered = not at_headers and status == _HTTP_STATUS_OK and is_antigravity_inference(flow)
+    if not (rejected or recovered):
+        return False
+
+    cache_key = flow.metadata.get(metadata_keys.FIREWALL_AUTH_CACHE_KEY)
+    cache_entry_identity = flow.metadata.get(metadata_keys.FIREWALL_AUTH_CACHE_ENTRY_IDENTITY)
+    if not isinstance(cache_key, FirewallAuthCacheKey) or not isinstance(
+        cache_entry_identity, FirewallAuthCacheEntryIdentity
     ):
-        cache_key = flow.metadata.get(metadata_keys.FIREWALL_AUTH_CACHE_KEY)
-        cache_entry_identity = flow.metadata.get(metadata_keys.FIREWALL_AUTH_CACHE_ENTRY_IDENTITY)
-        if isinstance(cache_key, FirewallAuthCacheKey) and isinstance(
-            cache_entry_identity, FirewallAuthCacheEntryIdentity
-        ):
-            retry = invalidate_cached_firewall_headers(
-                cache_key,
-                cache_entry_identity,
-                allow_client_retry=at_headers and _is_antigravity_request(flow),
-            )
-            if retry:
-                flow.metadata[metadata_keys.FIREWALL_ORIGINAL_STATUS] = flow.response.status_code
-                flow.metadata[metadata_keys.FIREWALL_ERROR] = network_auth.ANTIGRAVITY_RETRY
-                return True
-    return False
+        return False
+    if recovered:
+        confirm_inference_success(cache_key, cache_entry_identity)
+        return False
+    if not invalidate_cached_firewall_headers(
+        cache_key,
+        cache_entry_identity,
+        allow_client_retry=at_headers and _is_antigravity_request(flow),
+    ):
+        return False
+    flow.metadata[metadata_keys.FIREWALL_ORIGINAL_STATUS] = status
+    flow.metadata[metadata_keys.FIREWALL_ERROR] = network_auth.ANTIGRAVITY_RETRY
+    return True
 
 
 def release_network_admission_from_flow(flow: http.HTTPFlow) -> None:
