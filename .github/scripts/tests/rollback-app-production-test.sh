@@ -94,6 +94,7 @@ printf '%s\n' "$slack_reader_sha" > "$work_dir/source/.github/rollback-floors/sl
 printf '%s\n' "$connector_resource_split_sha" > "$work_dir/source/.github/rollback-floors/connector-resource-split"
 printf '%s\n' "$connector_resource_split_sha" > "$work_dir/source/.github/rollback-floors/data-router-stateless-mcp-app"
 printf '%s\n' "$connector_resource_split_sha" > "$work_dir/source/.github/rollback-floors/template-guidance-diagnostic-app"
+printf '%s\n' "$connector_resource_split_sha" > "$work_dir/source/.github/rollback-floors/remote-audit-host-kinds-app"
 printf '{"minimumSupportedVersion":"0.1029.3"}\n' > "$work_dir/source/turbo/apps/api/src/lib/web-client-compatibility.json"
 git -C "$work_dir/source" add .
 git -C "$work_dir/source" commit -qm 'fixture later main policy and unreleased API floor'
@@ -191,12 +192,13 @@ if "/workers/scripts/okou-api-production/" in url:
     if url.endswith("/deployments"):
         counts["api_deployments"] = counts.get("api_deployments",0)+1
         counts_path.write_text(json.dumps(counts))
-        if case in ("policy-changed", "slack-policy-changed", "connector-policy-changed", "data-router-policy-changed") and counts["api_deployments"] == 1:
+        if case in ("policy-changed", "slack-policy-changed", "connector-policy-changed", "data-router-policy-changed", "audit-policy-changed") and counts["api_deployments"] == 1:
             source = root / "source"
             provider = "slack" if case == "slack-policy-changed" else "telegram"
             floor_path = {
                 "connector-policy-changed": "connector-resource-split",
                 "data-router-policy-changed": "data-router-stateless-mcp-app",
+                "audit-policy-changed": "remote-audit-host-kinds-app",
             }.get(case, f"{provider}-settings-app")
             (source / f".github/rollback-floors/{floor_path}").write_text(policy+"\n")
             subprocess.run(["git","-C",str(source),"commit","-qam","fixture policy changes during validation"],check=True,stdout=subprocess.DEVNULL)
@@ -344,6 +346,9 @@ run_case policy-changed fail 0
 git -C "$work_dir/source" reset -q --hard "$policy_sha"
 run_case connector-policy-changed fail 0
 grep -Fq 'App rollback policy changed during validation' "$work_dir/output"
+git -C "$work_dir/source" reset -q --hard "$policy_sha"
+run_case audit-policy-changed fail 0
+grep -Fq 'App rollback policy changed during validation' "$work_dir/output"
 # Missing current-main policy must reject even when the checkout still has it.
 git -C "$work_dir/source" reset -q --hard "$policy_sha"
 git -C "$work_dir/source" rm -q .github/rollback-floors/telegram-settings-app
@@ -373,6 +378,12 @@ printf '%s\n' "$target_sha" > "$work_dir/source/.github/rollback-floors/template
 git -C "$work_dir/source" commit -qam 'fixture anchor-free template diagnostics reader floor'
 TARGET_COMMIT="$connector_resource_split_sha" run_case pre-template-guidance-diagnostic-reader fail 0
 grep -Fq 'App artifact predates anchor-free template diagnostics readers' "$work_dir/output"
+
+git -C "$work_dir/source" reset -q --hard "$policy_sha"
+printf '%s\n' "$target_sha" > "$work_dir/source/.github/rollback-floors/remote-audit-host-kinds-app"
+git -C "$work_dir/source" commit -qam 'fixture later remote audit reader floor'
+TARGET_COMMIT="$connector_resource_split_sha" run_case pre-remote-audit-reader fail 0
+grep -Fq 'App artifact predates the remote audit host kind reader' "$work_dir/output"
 
 # Descendants with valid releases and deployment evidence still cannot retire
 # either Telegram route or the registered authenticated bare Slack reader.
