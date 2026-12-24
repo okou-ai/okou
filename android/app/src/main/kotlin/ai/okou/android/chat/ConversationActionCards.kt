@@ -362,6 +362,16 @@ private constructor(
     internal val activeOverlay: ConversationCardOverlay?
         get() = overlays.active
 
+    // An inline or background authorization can own the slot without covering the composer.
+    internal val hasOpenPanel: Boolean
+        get() {
+            val state = overlayState.value
+            return state.active is ConversationCardOverlay.Review ||
+                state.activeMailReview != null ||
+                connectors?.authorization?.authorizing?.value?.presented == true ||
+                mailDrafts?.reconnect?.value?.presented == true
+        }
+
     private var conversationId: String? = null
 
     internal fun showOverlay(target: ConversationCardOverlay.Review): Boolean {

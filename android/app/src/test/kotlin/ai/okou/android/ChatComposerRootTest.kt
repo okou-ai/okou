@@ -366,6 +366,24 @@ internal class ConversationPanelSendRootTest : ChatComposerRootTestFixture() {
     }
 
     @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun managingTheChatBlocksTheOldSendUntilDismissal() {
+        openPersonalChat()
+        awaitConversation { editor?.uiState?.value?.journal != null }
+        val draft = "Send after managing this chat"
+        input().performTextInput(draft)
+        desc("Chat actions").performClick()
+        clickBeforeNextFrame(text("Manage chat").performScrollTo(), sendButton())
+        text("Rename").performScrollTo().assertIsDisplayed()
+        compose.runOnIdle {
+            val dialog = ShadowDialog.getLatestDialog() as ComponentDialog
+            dialog.onBackPressedDispatcher.onBackPressed()
+        }
+        waitGone(hasText("Rename"))
+        sendPreservedDraft(draft)
+    }
+
+    @Test
     @Config(qualifiers = "en-rUS-w412dp-h780dp")
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun replyPanelsBlockSendUntilDismissed() {

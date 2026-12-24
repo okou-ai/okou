@@ -129,16 +129,18 @@ private val ContinuedRowGap = OkouSpace.sm
 private val ReadingEdgeFadeHeight = 24.dp
 internal val LocalConversationOverlayEpoch = compositionLocalOf { 0 }
 
-/** Reply panels cover the transcript and the input together, even before the next frame. */
+/** Conversation panels cover the transcript and the input together, even before the next frame. */
 internal class ConversationInteraction(
     val threadId: String?,
     private val feedback: ResponseFeedbackModel?,
+    private val cards: ConversationActionCards?,
     private val isCurrentDestination: () -> Boolean,
 ) {
     var usageRunId by mutableStateOf<String?>(null)
 
     fun canAct(): Boolean {
-        if (!isCurrentDestination() || usageRunId != null) return false
+        if (!isCurrentDestination() || usageRunId != null || cards?.hasOpenPanel == true)
+            return false
         val rating = feedback?.state?.value
         return rating?.threadId != threadId || rating?.draft == null
     }
@@ -150,11 +152,13 @@ internal fun rememberConversationInteraction(
     overlayDismissEpoch: Int,
     feedback: ResponseFeedbackModel?,
     isCurrentDestination: () -> Boolean = { true },
-): ConversationInteraction =
-    key(threadId, overlayDismissEpoch, feedback) {
+): ConversationInteraction {
+    val cards = LocalConversationActionCards.current
+    return key(threadId, overlayDismissEpoch, feedback, cards) {
         val current by rememberUpdatedState(isCurrentDestination)
-        remember { ConversationInteraction(threadId, feedback) { current() } }
+        remember { ConversationInteraction(threadId, feedback, cards) { current() } }
     }
+}
 
 internal data class ConversationActivityRow(
     @StringRes val label: Int,

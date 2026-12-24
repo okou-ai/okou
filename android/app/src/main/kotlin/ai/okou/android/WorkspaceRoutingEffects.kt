@@ -157,13 +157,20 @@ private val WorkspaceState.detailPaneVisible: Boolean
             !showingFind &&
             (listWidth != null || !hub.searchActive)
 
-// A route, fork or attachment preview can change before the next frame is composed.
+// Routes and workspace panels can change before the next frame is composed.
 internal fun WorkspaceState.isInputVisible(
     page: WorkspaceTarget,
     fork: ComposerTarget? = null,
 ): Boolean {
     val composer = models.composer
     if (target != page || composer?.replyFork != fork || composer?.draftPreviewVisit != null)
+        return false
+    val names = models.namePresentation
+    if (
+        names?.editor != null ||
+            names?.projectCreation != null ||
+            chrome.confirmingProjectDelete != null
+    )
         return false
     return if (page == WorkspaceTarget.ForYou) forYouVisible
     else detailPaneVisible && models.sharing?.visit?.value == null
