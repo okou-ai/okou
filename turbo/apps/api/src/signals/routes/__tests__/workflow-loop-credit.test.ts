@@ -851,6 +851,27 @@ test(
 );
 
 test(
+  "resaving a completed loop keeps its interval measured from completion",
+  { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    const schedule = { type: "loop", intervalSeconds: 600 } as const;
+    const scene = await recurringSchedule(schedule);
+    await scene.tick();
+    const finish = await scene.nextRun();
+    scene.at(8);
+    await finish();
+    const next = "2019-01-01T12:18:00.000Z";
+    expect((await scene.read()).nextRunAt).toBe(next);
+
+    scene.at(9);
+    expect((await scene.edit(schedule)).nextRunAt).toBe(next);
+    scene.at(10);
+    await scene.tick();
+    expect((await scene.read()).nextRunAt).toBe(next);
+  },
+);
+
+test(
   "only the new queued occurrence can advance a resaved loop with identical settings",
   { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
   async () => {

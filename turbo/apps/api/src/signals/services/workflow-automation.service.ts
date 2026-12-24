@@ -3411,12 +3411,40 @@ function scheduleChanged(): AutomationActionFailure {
   };
 }
 
+// Recomputing a published time can skip a due cron or shorten a loop's
+// post-completion interval. An in-flight occurrence still uses the edit path.
+function shouldPreserveNextRun(
+  row: AutomationRow,
+  schedule: WorkflowSchedule,
+): boolean {
+  if (
+    !row.enabled ||
+    row.nextRunAt === null ||
+    row.pendingScheduleEventId !== null ||
+    row.scheduleType !== schedule.type
+  ) {
+    return false;
+  }
+  if (schedule.type === "loop") {
+    return row.intervalSeconds === schedule.intervalSeconds;
+  }
+  return (
+    schedule.type === "cron" &&
+    row.cronExpression === schedule.cronExpression &&
+    row.timezone === schedule.timezone
+  );
+}
+
+type UpdateAutomationResult =
+  | AutomationResult
+  | { readonly kind: "unchanged"; readonly summary: WorkflowAutomationSummary };
+
 export const updateWorkflowAutomation$ = command(
   async (
     { set },
     args: UpdateAutomationInput,
     signal: AbortSignal,
-  ): Promise<AutomationResult> => {
+  ): Promise<UpdateAutomationResult> => {
     const writeDb = set(writeDb$);
     const owned = await set(loadOwnedAutomation$, args, signal);
     signal.throwIfAborted();
@@ -3432,14 +3460,10 @@ export const updateWorkflowAutomation$ = command(
     }
 
     if (automation.kind === "event") {
+      const { orgId, member, eventConfig } = args;
       return await set(
         updateEventAutomationForWorkflow$,
-        {
-          orgId: args.orgId,
-          member: args.member,
-          automation,
-          eventConfig: args.eventConfig,
-        },
+        { orgId, member, automation, eventConfig },
         signal,
       );
     }
@@ -3448,6 +3472,12 @@ export const updateWorkflowAutomation$ = command(
       return {
         kind: "bad-request",
         message: "schedule is required for schedule automations",
+      };
+    }
+    if (shouldPreserveNextRun(automation, args.schedule)) {
+      return {
+        kind: "unchanged",
+        summary: await set(rowToSummary$, automation, owned, signal),
       };
     }
     const now = nowDate();
