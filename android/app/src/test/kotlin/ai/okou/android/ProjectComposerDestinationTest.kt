@@ -179,10 +179,11 @@ internal class ProjectComposerDestinationTest : ChatComposerRootTestFixture() {
             ),
         )
         val targetBounds = hint.displayedBounds()
-        val cardBounds = card.bounds()
-        assertEquals(cardBounds.left, targetBounds.left)
-        assertEquals(6f, (cardBounds.top - targetBounds.bottom).value, 1f)
-        assertTrue(targetBounds.right <= cardBounds.right)
+        // The chip sits above the entire composer, including any inline attachment row.
+        val composerBounds = tag("chat_composer").displayedBounds()
+        assertEquals(composerBounds.left, targetBounds.left)
+        assertEquals(6f, (composerBounds.top - targetBounds.bottom).value, 1f)
+        assertTrue(targetBounds.right <= composerBounds.right)
     }
 
     @Test
