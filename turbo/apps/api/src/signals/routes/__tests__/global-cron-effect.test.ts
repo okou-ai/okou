@@ -812,7 +812,7 @@ describe("chat event search projection", () => {
         bdd.bootstrapLimitedFreeOnboarding(actor),
       ]);
       const { threadId, runId } = await fixture.sendChatRun(actor, {
-        prompt: "Hold the thread open while testing recall",
+        prompt: "检查 API 更新",
         model: null,
       });
 
@@ -828,6 +828,7 @@ describe("chat event search projection", () => {
 
       const firstKeyword = `recallalpha${randomUUID().replaceAll("-", "").slice(0, 10)}`;
       const secondKeyword = `recallbeta${randomUUID().replaceAll("-", "").slice(0, 10)}`;
+      const survivingPrompt = `🧪 新 API 更新 ${secondKeyword}`;
       const firstEventId = randomUUID();
 
       await fixture.chat.requestSendEvent(
@@ -886,7 +887,7 @@ describe("chat event search projection", () => {
           actor,
           {
             threadId,
-            prompt: `Surviving ${secondKeyword} message`,
+            prompt: survivingPrompt,
           },
           [201],
         ),
@@ -954,6 +955,23 @@ describe("chat event search projection", () => {
           }),
         }),
       );
+
+      const [mixed, missingWord, single] = await Promise.all([
+        search("新 api"),
+        search("新 output"),
+        search("新"),
+      ]);
+      expect(mixed.body.results).toMatchObject([
+        {
+          matchedMessage: { content: survivingPrompt },
+          matchedRanges: [
+            { start: 3, end: 4 },
+            { start: 5, end: 8 },
+          ],
+        },
+      ]);
+      expect(missingWord.body.results).toStrictEqual([]);
+      expect(single.body.results).toStrictEqual([]);
     },
   );
 });
