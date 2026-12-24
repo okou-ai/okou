@@ -146,8 +146,7 @@ final class ComposerFollowupHint: UIView {
     let fitted = suggestion.sizeThatFits(CGSize(width: available, height: unbounded.height))
     let textWidth = min(ceil(fitted.width), available)
     let text = CGRect(x: 0, y: 0, width: textWidth, height: ceil(fitted.height))
-    // Centred on the suggestion's last line, wherever the text wraps or truncates.
-    let useY = (text.maxY - line / 2 - useHeight / 2).rounded()
+    let useY = (text.midY - useHeight / 2).rounded()
     let use = CGRect(x: text.maxX + OkouSpace.sm, y: useY, width: useWidth, height: useHeight)
     return Layout(size: CGSize(width: use.maxX, height: text.height), suggestion: text, use: use)
   }
