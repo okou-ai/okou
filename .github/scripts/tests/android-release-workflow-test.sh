@@ -145,7 +145,6 @@ assert {'source': bridge, 'dependent': 'android', 'minimumBump': 'patch'} in dep
 android_workflow = json.loads(subprocess.check_output(
     ['yq', '-o=json', 'explode(.)', str(root / '.github/workflows/android.yml')], text=True))
 android = android_workflow['jobs']
-assert 'play-bundle' not in android
 smoke_apk, = (step for step in android['release-smoke-apk']['steps'] if step.get('id') == 'release-smoke')
 smoke_aab, = (step for step in android['release-smoke-aab']['steps'] if step.get('id') == 'release-smoke')
 for smoke_step in (smoke_apk, smoke_aab):
@@ -1056,7 +1055,6 @@ target, = (step for step in selection['steps'] if step.get('id') == 'target')
 selection_steps = [step for step in selection['steps'] if 'run' in step and step is not target]
 assert selection['permissions']['pull-requests'] == 'read'
 assert selection['outputs']['skip'] == '${{ steps.' + release_step['id'] + '.outputs.skip }}'
-assert 'play-needed' not in selection['outputs']
 assert selection['outputs']['shallow-discovery'] == '${{ steps.changes.outputs.shallow-discovery }}'
 module_test_steps = android['module-tests']['steps']
 shallow = next(step for step in module_test_steps if step.get('name') == 'Verify dependency discovery with shallow history')

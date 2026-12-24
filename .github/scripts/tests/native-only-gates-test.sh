@@ -345,8 +345,6 @@ validation_jobs = [
     'module-tests', 'lint', 'app-jvm-tests', 'node', 'instrumentation',
     'release-smoke-apk', 'release-smoke-aab',
 ]
-assert 'play-bundle' not in android
-assert 'play-needed' not in android['detect'].get('outputs', {})
 assert {'detect', *validation_jobs} <= set(android_gate['needs'])
 for needed in (True, False):
     selected = dict.fromkeys(validation_jobs, needed)

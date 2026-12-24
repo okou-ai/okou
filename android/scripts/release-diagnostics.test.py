@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import runpy
+import shlex
 import signal
 import subprocess
 import sys
@@ -378,11 +379,20 @@ class ReleaseDiagnosticsTest(unittest.TestCase):
     def test_verify_all_classes_enforces_abort_flag_restores_prop_and_fails_closed(self):
         smoke = runpy.run_path(str(SCRIPTS / "release-smoke.py"))
         verify = smoke["verify_all_classes"]
+        cases = [
+            ("pass-empty-prev", ""),
+            ("pass-multi-prev", "existing-flag --other"),
+            ("rejected", "existing-flag"),
+            ("compile-fail", "existing-flag"),
+            ("missing-flag-proof", "existing-flag"),
+            ("missing-marker", "existing-flag"),
+            ("setprop-ignored", "existing-flag"),
+        ]
 
-        for mode in ("pass", "rejected", "compile-fail", "missing-flag-proof", "setprop-ignored"):
+        for mode, initial_prop in cases:
             with self.subTest(mode=mode), tempfile.TemporaryDirectory() as temporary:
                 artifacts = Path(temporary)
-                prop = "existing-flag"
+                prop = initial_prop
                 setprop_history = []
                 marker_seen = []
 
@@ -391,9 +401,12 @@ class ReleaseDiagnosticsTest(unittest.TestCase):
                     if args == ("shell", "getprop", "dalvik.vm.dex2oat-flags"):
                         return subprocess.CompletedProcess(args, 0, prop + "\n", "")
                     if args[:4] == ("shell", "su", "0", "setprop") and args[4] == "dalvik.vm.dex2oat-flags":
-                        setprop_history.append(args[5])
+                        raw_arg = args[5]
+                        setprop_history.append(raw_arg)
+                        parsed = shlex.split(raw_arg)
+                        self.assertEqual(len(parsed), 1, f"Expected single shell-quoted arg, got {raw_arg!r}")
                         if mode != "setprop-ignored":
-                            prop = args[5]
+                            prop = parsed[0]
                         return subprocess.CompletedProcess(args, 0, "", "")
                     if args[:3] == ("shell", "log", "-t"):
                         marker_seen.append(args[4])
@@ -405,9 +418,11 @@ class ReleaseDiagnosticsTest(unittest.TestCase):
                     if args[:1] == ("logcat",):
                         marker = marker_seen[-1]
                         lines = [
-                            "12-24 10:00:00.000 100 100 I artd: Running dex2oat: --compiler-filter=verify",
-                            f"12-24 10:00:01.000 100 100 I OkouReleaseSmoke: {marker}",
+                            "12-24 10:00:00.000 100 100 I artd: Running dex2oat: "
+                            "--compiler-filter=verify --abort-on-hard-verifier-error",
                         ]
+                        if mode != "missing-marker":
+                            lines.append(f"12-24 10:00:01.000 100 100 I OkouReleaseSmoke: {marker}")
                         if mode == "missing-flag-proof":
                             lines.append("12-24 10:00:02.000 100 100 I artd: Running dex2oat: --compiler-filter=verify")
                         else:
@@ -420,14 +435,17 @@ class ReleaseDiagnosticsTest(unittest.TestCase):
                         return subprocess.CompletedProcess(args, 0, "\n".join(lines) + "\n", "")
                     self.fail(f"Unexpected adb call: {args}")
 
-                if mode == "pass":
+                if mode.startswith("pass-"):
                     verify(device, artifacts)
                     self.assertIn("--abort-on-hard-verifier-error", (artifacts / "art-verify.txt").read_text())
                 else:
                     with self.assertRaises(RuntimeError):
                         verify(device, artifacts)
-                self.assertEqual(setprop_history[0], "existing-flag --abort-on-hard-verifier-error")
-                self.assertEqual(setprop_history[-1], "existing-flag")
+                expected_target = f"{initial_prop} --abort-on-hard-verifier-error".strip()
+                self.assertEqual(setprop_history[0], shlex.quote(expected_target))
+                self.assertEqual(setprop_history[-1], shlex.quote(initial_prop))
+                if mode != "setprop-ignored":
+                    self.assertEqual(prop, initial_prop)
 
     def test_install_package_builds_and_installs_device_matched_play_splits(self):
         smoke = runpy.run_path(str(SCRIPTS / "release-smoke.py"))
@@ -437,6 +455,7 @@ class ReleaseDiagnosticsTest(unittest.TestCase):
             aab = root / "tested-app.aab"
             aab.write_bytes(b"aab")
             installed = []
+            observed_pass_paths = []
 
             def device(*args, **_options):
                 if args == ("shell", "getprop", "ro.product.cpu.abilist"):
@@ -456,6 +475,16 @@ class ReleaseDiagnosticsTest(unittest.TestCase):
                 self.assertEqual(argv[:4], ["java", "-jar", str(root / "bundletool.jar"), "build-apks"])
                 out_arg = next(a for a in argv if a.startswith("--output="))
                 spec_arg = next(a for a in argv if a.startswith("--device-spec="))
+                ks_pass_arg = next(a for a in argv if a.startswith("--ks-pass="))
+                key_pass_arg = next(a for a in argv if a.startswith("--key-pass="))
+                self.assertTrue(ks_pass_arg.startswith("--ks-pass=file:"), ks_pass_arg)
+                self.assertTrue(key_pass_arg.startswith("--key-pass=file:"), key_pass_arg)
+                self.assertNotIn("secret", " ".join(argv))
+                pass_file = Path(ks_pass_arg.removeprefix("--ks-pass=file:"))
+                self.assertEqual(pass_file, Path(key_pass_arg.removeprefix("--key-pass=file:")))
+                self.assertEqual(pass_file.stat().st_mode & 0o777, 0o600)
+                self.assertEqual(pass_file.read_text(encoding="utf-8"), "secret\n")
+                observed_pass_paths.append(pass_file)
                 spec = json.loads(Path(spec_arg.split("=", 1)[1]).read_text())
                 self.assertEqual(spec["supportedAbis"], ["x86_64", "arm64-v8a"])
                 self.assertEqual(spec["screenDensity"], 420)
@@ -474,6 +503,8 @@ class ReleaseDiagnosticsTest(unittest.TestCase):
                     keystore=root / "test.p12",
                     key_alias="release-test",
                 )
+            self.assertEqual(len(observed_pass_paths), 1)
+            self.assertFalse(observed_pass_paths[0].exists())
             self.assertEqual(installed, ["base-master.apk", "base-x86_64.apk", "base-xxhdpi.apk"])
             splits_json = json.loads((root / "installed-splits.json").read_text())
             self.assertEqual([entry["name"] for entry in splits_json], installed)

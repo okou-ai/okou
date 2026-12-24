@@ -176,7 +176,8 @@ def install_package(device, package, artifacts, *, bundletool=None, keystore=Non
         return
     if not bundletool or not keystore or not key_alias:
         raise RuntimeError("Installing an AAB requires --bundletool, --keystore, and --key-alias")
-    if not os.environ.get("OKOU_RELEASE_KEYSTORE_PASSWORD"):
+    password = os.environ.get("OKOU_RELEASE_KEYSTORE_PASSWORD")
+    if not password:
         raise RuntimeError("OKOU_RELEASE_KEYSTORE_PASSWORD is required to build Play split APKs")
 
     spec = read_device_spec(device)
@@ -185,6 +186,10 @@ def install_package(device, package, artifacts, *, bundletool=None, keystore=Non
         work = Path(directory)
         spec_path = work / "device-spec.json"
         spec_path.write_text(json.dumps(spec), encoding="utf-8")
+        pass_path = work / "ks-pass.txt"
+        fd = os.open(pass_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as stream:
+            stream.write(password + "\n")
         apks_path = work / "app.apks"
         result = subprocess.run(
             [
@@ -193,9 +198,9 @@ def install_package(device, package, artifacts, *, bundletool=None, keystore=Non
                 f"--output={apks_path}",
                 f"--device-spec={spec_path}",
                 f"--ks={keystore}",
-                "--ks-pass=env:OKOU_RELEASE_KEYSTORE_PASSWORD",
+                f"--ks-pass=file:{pass_path}",
                 f"--ks-key-alias={key_alias}",
-                "--key-pass=env:OKOU_RELEASE_KEYSTORE_PASSWORD",
+                f"--key-pass=file:{pass_path}",
             ],
             capture_output=True, text=True, timeout=180,
         )
@@ -231,28 +236,30 @@ def verify_all_classes(device, artifacts):
     tokens = previous.split()
     target = previous if ART_VERIFY_FLAG in tokens else f"{previous} {ART_VERIFY_FLAG}".strip()
     marker = f"art-verify-start-{time.time_ns()}"
-    device("shell", "su", "0", "setprop", "dalvik.vm.dex2oat-flags", target)
+    device("shell", "su", "0", "setprop", "dalvik.vm.dex2oat-flags", shlex.quote(target))
     try:
         applied = device("shell", "getprop", "dalvik.vm.dex2oat-flags").stdout.strip()
         if applied != target:
             raise RuntimeError(
                 f"Failed to apply dalvik.vm.dex2oat-flags={target!r} (observed {applied!r})"
             )
-        device("shell", "log", "-t", ART_VERIFY_LOG_TAG, marker, check=False)
+        device("shell", "log", "-t", ART_VERIFY_LOG_TAG, marker)
         result = device(
             "shell", "cmd", "package", "compile", "-m", "verify", "-f", PACKAGE,
             check=False, timeout=180,
         )
     finally:
-        device("shell", "su", "0", "setprop", "dalvik.vm.dex2oat-flags", previous, check=False)
+        device("shell", "su", "0", "setprop", "dalvik.vm.dex2oat-flags", shlex.quote(previous), check=False)
 
     all_lines = device(
         "logcat", "-d", "-v", "threadtime", "-b", "main", "-b", "system", check=False,
     ).stdout.splitlines()
-    start_index = 0
+    start_index = None
     for idx, line in enumerate(all_lines):
         if marker in line:
             start_index = idx + 1
+    if start_index is None:
+        raise RuntimeError(f"Full-package ART verification marker {marker!r} missing from logcat")
     new_lines = all_lines[start_index:]
     dex2oat_lines = [
         line for line in new_lines
