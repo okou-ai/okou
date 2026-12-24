@@ -7,7 +7,14 @@ import type {
 } from "@okouai/api-contracts/contracts/browser";
 
 import { browserSessionChangedPayloadSchema } from "@okouai/api-contracts/validators/realtime";
-import { command, computed, state, type Command, type Computed } from "ccstate";
+import {
+  command,
+  computed,
+  state,
+  type Command,
+  type Computed,
+  type State,
+} from "ccstate";
 
 import { i18n } from "../../i18n/index.ts";
 import { accept } from "../../lib/accept.ts";
