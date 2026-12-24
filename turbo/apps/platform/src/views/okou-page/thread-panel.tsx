@@ -1,3 +1,4 @@
+import { ThreadPanelHeader } from "./workspace-panel-header.tsx";
 import {
   openToolArtifact$,
   type ToolPanel,
@@ -18,10 +19,16 @@ import { ProjectGitPanel } from "../projects/project-git.tsx";
 import { ComputersPanel } from "./computers-panel.tsx";
 import { authenticatedSessionKey$ } from "../../signals/auth.ts";
 import type { UIEvent as ReactUIEvent } from "react";
-import { ArrowLeft, ExternalLink, Maximize, Minimize, X } from "lucide-react";
+import { ArrowLeft, ExternalLink, X } from "lucide-react";
 import { useGet, useLastLoadable, useSet } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
-import { Button, FullscreenPanel, buttonVariants, cn } from "@okouai/ui";
+import {
+  panelHeaderClassName,
+  Button,
+  FullscreenPanel,
+  buttonVariants,
+  panelSurfaceClassName,
+} from "@okouai/ui";
 import { useTranslation } from "react-i18next";
 
 import { numberFormat$ } from "../../signals/locale-formatters.ts";
@@ -63,96 +70,6 @@ function useOpenThreadArtifacts(thread: ToolPanel): () => void {
   return () => {
     open(thread.threadId);
   };
-}
-
-export function ThreadPanelHeader({
-  title,
-  fullscreen,
-  onToggleFullscreen,
-  onBack,
-  onClose,
-  closeLabel,
-  separated = true,
-}: {
-  readonly title: string;
-  readonly fullscreen?: boolean;
-  readonly onToggleFullscreen?: () => void;
-  readonly onBack?: () => void;
-  readonly onClose: () => void;
-  readonly closeLabel?: string;
-  readonly separated?: boolean;
-}) {
-  const { t, i18n } = useTranslation();
-  return (
-    <div
-      className={cn(
-        "flex min-h-14 shrink-0 items-center gap-1 px-4",
-        separated && "border-b border-border/60",
-      )}
-    >
-      {onBack ? (
-        <Button
-          showTooltip
-          type="button"
-          onClick={onBack}
-          aria-label={t(($) => {
-            return $.artifacts.actions.backToArtifacts;
-          })}
-          variant="quiet"
-          size="icon-sm"
-        >
-          <ArrowLeft size={16} />
-        </Button>
-      ) : null}
-      <span className="min-w-0 flex-1 truncate text-sm font-medium">
-        {title}
-      </span>
-      {onToggleFullscreen ? (
-        <Button
-          showTooltip
-          type="button"
-          onClick={onToggleFullscreen}
-          aria-label={
-            fullscreen
-              ? t(($) => {
-                  return $.artifacts.actions.exitFullscreen;
-                })
-              : t(($) => {
-                  return $.artifacts.actions.enterFullscreen;
-                })
-          }
-          data-testid="thread-sidebar-fullscreen-toggle"
-          variant="quiet"
-          size="icon-sm"
-          className="hidden xl:inline-flex"
-        >
-          {fullscreen ? <Minimize size={16} /> : <Maximize size={16} />}
-        </Button>
-      ) : null}
-      <Button
-        showTooltip
-        type="button"
-        onClick={onClose}
-        aria-label={
-          closeLabel ??
-          t(
-            ($) => {
-              return $.artifacts.actions.closeNamed;
-            },
-            {
-              title: title.toLocaleLowerCase(
-                i18n.resolvedLanguage ?? i18n.language,
-              ),
-            },
-          )
-        }
-        variant="quiet"
-        size="icon-sm"
-      >
-        <X size={16} />
-      </Button>
-    </div>
-  );
 }
 
 function ThreadArtifactsPanel({ thread }: { readonly thread: ToolPanel }) {
@@ -229,21 +146,12 @@ function ThreadArtifactsPanel({ thread }: { readonly thread: ToolPanel }) {
         fullscreen={fullscreen}
         onToggleFullscreen={toggleFullscreen}
         onClose={close}
-        separated={false}
+        count={
+          artifacts === null
+            ? undefined
+            : numberFormat.format(artifacts.length) + (hasMore ? "+" : "")
+        }
       />
-      <div className="shrink-0 border-b border-border/60 px-4 pb-4">
-        <h3 className="flex items-center gap-2 text-sm font-medium">
-          {t(($) => {
-            return $.artifacts.sidebar.panelTitle;
-          })}
-          {artifacts !== null && (
-            <span className="text-xs font-normal tabular-nums text-muted-foreground">
-              {numberFormat.format(artifacts.length)}
-              {hasMore ? "+" : ""}
-            </span>
-          )}
-        </h3>
-      </div>
       <div
         onScroll={handleScroll}
         className="min-h-0 flex-1 overflow-y-auto p-4 sm:p-6"
@@ -268,7 +176,7 @@ export function ThreadArtifactUnavailable({
         return $.artifacts.sidebar.singularTitle;
       })}
       data-testid="thread-sidebar-artifact-unavailable"
-      className="flex h-full w-full min-h-0 flex-col border-l border-border/60 bg-background xl:border-l-0"
+      className={panelSurfaceClassName}
     >
       <ThreadPanelHeader
         title={t(($) => {
@@ -299,7 +207,7 @@ function ThreadSharedArtifactDetail({
 }) {
   const { t } = useTranslation();
   return (
-    <aside className="flex h-full w-full min-h-0 flex-col border-l border-border/60 bg-background xl:border-l-0">
+    <aside className={panelSurfaceClassName}>
       <ThreadPanelHeader title={title} onBack={onBack} onClose={onClose} />
       <div className="flex min-h-0 flex-1 items-center justify-center p-6">
         <a
@@ -340,7 +248,7 @@ function ThreadArtifactDetail({ thread }: { readonly thread: ToolPanel }) {
         aria-label={t(($) => {
           return $.artifacts.sidebar.singularTitle;
         })}
-        className="flex h-full w-full min-h-0 flex-col border-l border-border/60 bg-background xl:border-l-0"
+        className={panelSurfaceClassName}
       >
         <ThreadPanelHeader
           title={t(($) => {
@@ -465,8 +373,8 @@ function ThreadMailDraftPanel({
     );
   }
   return (
-    <div className="flex h-full w-full min-h-0 min-w-0 flex-col bg-background">
-      <div className="flex shrink-0 items-center justify-between border-b border-border/60 px-4 py-3">
+    <div className={panelSurfaceClassName}>
+      <header className={panelHeaderClassName}>
         <ThreadMailLink
           ref={backLinkRef}
           thread={target}
@@ -475,7 +383,11 @@ function ThreadMailDraftPanel({
               ? { view: "batch", batchId: fromMailBatchId }
               : { view: "list" }
           }
-          className={buttonVariants({ variant: "quiet", size: "sm" })}
+          className={buttonVariants({
+            variant: "quiet",
+            size: "sm",
+            className: "mr-auto",
+          })}
         >
           <ArrowLeft size={16} />
           {t(($) => {
@@ -494,7 +406,7 @@ function ThreadMailDraftPanel({
         >
           <X size={16} />
         </Button>
-      </div>
+      </header>
       <div className="min-h-0 flex-1">
         <MailDraftPanel
           signals={signals}
@@ -534,7 +446,7 @@ export function GitPanel({
   onClose: () => void;
 }) {
   return (
-    <aside className="flex h-full w-full min-h-0 min-w-0 flex-col bg-card">
+    <aside className={panelSurfaceClassName}>
       <ProjectGitPanel
         projectId={projectId}
         header={(title) => {
@@ -553,10 +465,7 @@ function ThreadComputers({ thread }: { readonly thread: ToolPanel }) {
     return $.remoteDevices.title;
   });
   return (
-    <aside
-      aria-label={title}
-      className="flex h-full w-full min-h-0 min-w-0 flex-col bg-card"
-    >
+    <aside aria-label={title} className={panelSurfaceClassName}>
       <ThreadPanelHeader title={title} onClose={close} />
       <ComputersPanel key={session} thread={thread} />
     </aside>

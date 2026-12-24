@@ -219,7 +219,8 @@ export function SplitPane({
           data-sidebar-layout-owner="panel"
           data-sidebar-layout-resizing={workspaceResizing ? "true" : undefined}
           className={cn(
-            "flex min-h-0 min-w-0 overflow-hidden md:rounded-2xl xl:rounded-l-none",
+            // Stretch every panel across the slot, even when its contents are short.
+            "flex min-h-0 min-w-0 flex-col overflow-hidden md:rounded-2xl xl:rounded-l-none",
             pwaNavigation && !fullscreen && "[--okou-safe-b:0px]",
             transition,
             open

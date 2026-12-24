@@ -2,6 +2,7 @@ import type { ThreadMailSignals } from "../../signals/chat-page/thread-mail.ts";
 import { GmailSendReview } from "./gmail-send-review.tsx";
 import type { ThreadMailSummary } from "@okouai/api-contracts/contracts/mail";
 import {
+  panelSurfaceClassName,
   Button,
   buttonVariants,
   Checkbox,
@@ -36,7 +37,7 @@ import { detach, Reason } from "../../signals/utils.ts";
 import { shouldHandleLinkClick } from "../router/link-click.ts";
 import { MailFilters, MailResultText } from "./mail-list-controls.tsx";
 import { ChatPanelEmptyState } from "./chat-panel-empty-state.tsx";
-import { ChatHeaderPanelHeader } from "./chat-header-panel.tsx";
+import { ThreadPanelHeader } from "./workspace-panel-header.tsx";
 import { ChatHeaderIconButton } from "./chat-header-icon-button.tsx";
 import { emptyMailImg } from "./platform-assets.ts";
 
@@ -120,7 +121,7 @@ export function MailListPanel({ thread }: { thread: MailOwner }) {
       aria-label={t(($) => {
         return $.chat.mail.manager.title;
       })}
-      className="flex h-full min-h-0 flex-col overflow-hidden bg-card"
+      className={panelSurfaceClassName}
       onKeyDown={(event) => {
         if (event.key === "Escape" && !event.defaultPrevented && !pending) {
           close();
@@ -155,43 +156,49 @@ function ThreadMailHeader({ thread }: { readonly thread: MailOwner }) {
   // Search and filters have nothing to act on until the chat has an email.
   const empty = mails.state === "hasData" && mails.data.length === 0;
   return (
-    <ChatHeaderPanelHeader
-      onClose={close}
-      icon={<Mail size={18} />}
-      title={t(($) => {
-        return $.chat.mail.manager.title;
-      })}
-      count={mails.state === "hasData" ? mails.data.length : undefined}
-      closeLabel={t(($) => {
-        return $.chat.mail.manager.close;
-      })}
-    >
-      {loading && <ThreadMailHeaderSkeleton />}
-      {!loading && !empty && (
-        <>
-          <div className="relative">
-            <Search
-              size={15}
-              className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground"
-            />
-            <Input
-              value={query}
-              onChange={(event) => {
-                setQuery(event.target.value);
-              }}
-              className="pl-9"
-              aria-label={t(($) => {
-                return $.chat.mail.manager.search;
-              })}
-              placeholder={t(($) => {
-                return $.chat.mail.manager.search;
-              })}
-            />
-          </div>
-          <ThreadMailFilters thread={thread} />
-        </>
+    <>
+      <ThreadPanelHeader
+        onClose={close}
+        icon={<Mail size={18} className="shrink-0 text-muted-foreground" />}
+        title={t(($) => {
+          return $.chat.mail.manager.title;
+        })}
+        count={mails.state === "hasData" ? mails.data.length : undefined}
+        closeLabel={t(($) => {
+          return $.chat.mail.manager.close;
+        })}
+      />
+      {!empty && (
+        <div className="shrink-0 space-y-3 border-b border-border/60 p-4">
+          {loading ? (
+            <ThreadMailHeaderSkeleton />
+          ) : (
+            <>
+              <div className="relative">
+                <Search
+                  size={15}
+                  className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground"
+                />
+                <Input
+                  value={query}
+                  onChange={(event) => {
+                    setQuery(event.target.value);
+                  }}
+                  className="pl-9"
+                  aria-label={t(($) => {
+                    return $.chat.mail.manager.search;
+                  })}
+                  placeholder={t(($) => {
+                    return $.chat.mail.manager.search;
+                  })}
+                />
+              </div>
+              <ThreadMailFilters thread={thread} />
+            </>
+          )}
+        </div>
       )}
-    </ChatHeaderPanelHeader>
+    </>
   );
 }
 
@@ -303,7 +310,7 @@ function ThreadMailRows({ thread }: { readonly thread: MailOwner }) {
           description={t(($) => {
             return $.chat.mail.manager.emptyDescription;
           })}
-          className="px-4 py-6"
+          className="min-h-full justify-center px-6"
         />
       ) : rows.length === 0 ? (
         <p className="p-8 text-center text-sm text-muted-foreground">

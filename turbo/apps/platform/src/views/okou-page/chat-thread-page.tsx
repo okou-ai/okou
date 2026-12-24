@@ -1,3 +1,4 @@
+import { ThreadPanelHeader } from "./workspace-panel-header.tsx";
 import type { ToolPanel } from "../../signals/chat-page/tool-panel.ts";
 import { useAttachmentLink } from "./attachment-link.ts";
 import { RunActivity } from "./run-activity.tsx";
@@ -115,6 +116,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import {
+  panelSurfaceClassName,
   cn,
   getShortcutLabel,
   getShortcutParts,
@@ -2078,31 +2080,18 @@ function HeaderAutomationSidebar({
       aria-label={t(($) => {
         return $.chat.automations.title;
       })}
-      className="flex h-full w-full min-h-0 flex-col border-l border-border/60 bg-background xl:border-l-0"
+      className={panelSurfaceClassName}
       data-testid="automation-sidebar"
     >
-      <div className="flex min-h-14 shrink-0 items-center gap-3 border-b border-border/60 px-4 py-2">
-        <div className="min-w-0 flex-1">
-          <div className="truncate text-sm font-medium text-foreground">
-            {t(($) => {
-              return $.chat.automations.title;
-            })}
-          </div>
-        </div>
-        <Button
-          showTooltip
-          type="button"
-          onClick={onClose}
-          aria-label={t(($) => {
-            return $.chat.automations.close;
-          })}
-          variant="quiet"
-          size="icon-sm"
-        >
-          <X size={16} />
-        </Button>
-      </div>
-
+      <ThreadPanelHeader
+        title={t(($) => {
+          return $.chat.automations.title;
+        })}
+        closeLabel={t(($) => {
+          return $.chat.automations.close;
+        })}
+        onClose={onClose}
+      />
       <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4">
         {loading ? (
           <div className="grid gap-3">
@@ -2127,7 +2116,7 @@ function HeaderAutomationSidebar({
             description={t(($) => {
               return $.chat.automations.emptyDescription;
             })}
-            className="h-full justify-center px-6"
+            className="min-h-full justify-center px-6"
           />
         ) : (
           <div className="grid gap-3">
@@ -2167,6 +2156,11 @@ function ChatThreadAppSkeletonHandoff({
   return <span ref={hideAppSkeletonOnContentReadyRef} hidden />;
 }
 
+const chatPaneClassName = cn(
+  panelSurfaceClassName,
+  "flex-1 bg-transparent focus:outline-none",
+);
+
 function ChatThread({
   isMain,
   thread,
@@ -2184,7 +2178,7 @@ function ChatThread({
       aria-label={t(($) => {
         return $.chat.thread.ariaLabel;
       })}
-      className="flex min-w-0 basis-0 flex-1 flex-col min-h-0 bg-transparent focus:outline-none"
+      className={chatPaneClassName}
       data-chat-thread-container-id={thread.threadId}
       ref={setContainerRef}
       tabIndex={-1}
@@ -2204,7 +2198,7 @@ function MissingChatThread({ threadId }: { threadId: string }) {
       aria-label={t(($) => {
         return $.chat.thread.ariaLabel;
       })}
-      className="flex min-w-0 basis-0 flex-1 flex-col min-h-0 bg-transparent focus:outline-none"
+      className={chatPaneClassName}
       data-chat-thread-container-id={threadId}
       tabIndex={-1}
     >

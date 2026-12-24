@@ -13,6 +13,7 @@ import {
   hostedSiteUrlChanges$,
 } from "../../signals/hosted-site-url-changes.ts";
 import {
+  panelHeaderClassName,
   Button,
   buttonVariants,
   FullscreenPanel,
@@ -295,7 +296,7 @@ function ArtifactSidebarHeader({
   const { t } = useTranslation();
 
   return (
-    <div className="flex min-h-14 shrink-0 items-center gap-3 border-b border-border/60 px-4 py-2">
+    <header className={panelHeaderClassName}>
       {onBack && (
         <Button
           showTooltip
@@ -339,7 +340,7 @@ function ArtifactSidebarHeader({
         filename={filename}
         url={url}
       />
-    </div>
+    </header>
   );
 }
 

@@ -7,6 +7,8 @@ import type {
 } from "@okouai/api-contracts/contracts/mail";
 import type { MailReviewDraft } from "@okouai/api-contracts/validators/mail";
 import {
+  panelHeaderClassName,
+  panelSurfaceClassName,
   Button,
   buttonVariants,
   Checkbox,
@@ -127,13 +129,11 @@ export function MailDraftBatchPanel({
       data-chat-thread-container-id={signals.threadId}
       data-mail-draft-batch-panel={signals.href}
       tabIndex={-1}
-      className="flex h-full w-full min-h-0 flex-col bg-background outline-none"
+      className={cn(panelSurfaceClassName, "outline-none")}
     >
-      <header className="flex shrink-0 items-center gap-3 border-b border-border/60 px-4 py-3">
+      <header className={panelHeaderClassName}>
         <Mail size={18} className="shrink-0 text-muted-foreground" />
-        <h1 className="min-w-0 flex-1 truncate text-sm font-semibold">
-          {title}
-        </h1>
+        <h1 className="min-w-0 flex-1 truncate text-sm font-medium">{title}</h1>
         {onClose && showCloseButton ? (
           <Button
             type="button"
@@ -853,7 +853,6 @@ function MailDraftBatchEmailDetails({
   if (draft?.detailAvailable && draft.accessStatus !== "reconnect") {
     return (
       <MailDraftDetails
-        close={undefined}
         compactHeader={<BatchMessageHeader draft={draft} />}
         draft={draft}
         signals={row.signals}
