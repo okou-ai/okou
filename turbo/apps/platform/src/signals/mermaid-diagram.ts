@@ -111,10 +111,10 @@ export function createMermaidDiagramRegistry(
  * its resolved signals on the node. Trees without mermaid fences return
  * immediately.
  */
-export async function embedMermaidSignals(
+export function embedMermaidSignals(
   tree: Root,
   resolve: (code: string, index: number) => Promise<MermaidDiagramSignals>,
-): Promise<void> {
+): Promise<void> | undefined {
   const targets: { node: Element; code: string; index: number }[] = [];
   const visitNode = (node: Root | Element): void => {
     for (const child of node.children) {
@@ -135,12 +135,14 @@ export async function embedMermaidSignals(
   };
   visitNode(tree);
   if (targets.length === 0) {
-    return;
+    return undefined;
   }
-  await Promise.all(
-    targets.map(async ({ node, code, index }) => {
-      const signals = await resolve(code, index);
-      node.data = { ...node.data, mermaidSignals: signals };
-    }),
-  );
+  return (async (): Promise<void> => {
+    await Promise.all(
+      targets.map(async ({ node, code, index }) => {
+        const signals = await resolve(code, index);
+        node.data = { ...node.data, mermaidSignals: signals };
+      }),
+    );
+  })();
 }

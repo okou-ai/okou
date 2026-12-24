@@ -1225,6 +1225,36 @@ function allowsGmailAction(
   );
 }
 
+function eventBodyIdentity(
+  event: ChatEvent,
+  content: string,
+  threadId: string,
+  features: Readonly<Record<FeatureSwitchKey, boolean>> | undefined,
+): EventBodyIdentity {
+  const streaming = isTransientOutputMessage(event);
+  return {
+    content,
+    workflowRecap:
+      event.eventType === "output.message" && startsWithWorkflowRecap(content)
+        ? "chat"
+        : undefined,
+    streaming,
+    chatFormsEnabled:
+      features?.[FeatureSwitchKey.ChatForms] === true &&
+      hasChatFormContent(event, content),
+    mediaGalleryEnabled:
+      features?.[FeatureSwitchKey.ChatMediaGallery] === true &&
+      mayContainMedia(event, content),
+    gmailActionsEnabled:
+      !streaming && allowsGmailAction(threadId, event, features, content),
+    htmlPreview:
+      features?.[FeatureSwitchKey.MarkdownHtmlPreview] === true &&
+      event.eventType === "output.message" &&
+      content.includes("html-preview") &&
+      (streaming ? "streaming" : "chat"),
+  };
+}
+
 function planEventTreeUpdates(
   events: readonly ChatEvent[],
   current: ReadonlyMap<string, EventTree>,
@@ -1239,30 +1269,15 @@ function planEventTreeUpdates(
       continue;
     }
     const eventId = event.id;
-    const streaming = isTransientOutputMessage(event);
-    const body: EventBodyIdentity = {
+    const body = eventBodyIdentity(
+      event,
       content,
-      workflowRecap:
-        event.eventType === "output.message" && startsWithWorkflowRecap(content)
-          ? "chat"
-          : undefined,
-      streaming,
-      chatFormsEnabled:
-        features?.[FeatureSwitchKey.ChatForms] === true &&
-        hasChatFormContent(event, content),
-      mediaGalleryEnabled:
-        features?.[FeatureSwitchKey.ChatMediaGallery] === true &&
-        mayContainMedia(event, content),
-      gmailActionsEnabled:
-        !streaming &&
-        allowsGmailAction(chatActionContext.threadId, event, features, content),
-      htmlPreview:
-        features?.[FeatureSwitchKey.MarkdownHtmlPreview] === true &&
-        event.eventType === "output.message" &&
-        content.includes("html-preview") &&
-        (streaming ? "streaming" : "chat"),
-    };
-    if (sameEventBody(current.get(eventId), body)) {
+      chatActionContext.threadId,
+      features,
+    );
+    const existing = current.get(eventId);
+    const matchesExisting = sameEventBody(existing, body);
+    if (matchesExisting && existing?.tree !== undefined) {
       continue;
     }
     const plan = planChatEventBody(
@@ -1272,11 +1287,19 @@ function planEventTreeUpdates(
         ? chatActionContext
         : { threadId: chatActionContext.threadId },
     );
+    if (matchesExisting) {
+      richPlans.push({
+        eventId,
+        body,
+        ...plan,
+      });
+      continue;
+    }
     const plainTree = createPlainMarkdownTree(plan.treeSource, {
       mathEnabled: true,
     });
     next ??= new Map(current);
-    next.set(eventId, pendingEventTree(body, plainTree, current.get(eventId)));
+    next.set(eventId, pendingEventTree(body, plainTree, existing));
     if (plainTree === null) {
       richPlans.push({
         eventId,
@@ -1288,8 +1311,45 @@ function planEventTreeUpdates(
   return { next, richPlans };
 }
 
-function createEventTreeSignals(registries: EventTreeRegistries) {
+function collectPendingRichEmbeds(
+  prepared: readonly {
+    readonly plan: RichEventTreePlan;
+    readonly tree: Root;
+  }[],
+  registries: Pick<
+    EventTreeRegistries,
+    "chatActionContext" | "mermaidDiagrams" | "patchPreviews"
+  >,
+): Promise<void>[] {
   const { chatActionContext, mermaidDiagrams, patchPreviews } = registries;
+  const pendingEmbeds: Promise<void>[] = [];
+  for (const { plan, tree } of prepared) {
+    const mermaidEmbed = embedMermaidSignals(tree, async (code, index) => {
+      const diagram = await mermaidDiagrams.prepare(code);
+      return plan.body.streaming
+        ? diagram
+        : {
+            ...diagram,
+            openPreview$: diagramPreview(
+              chatActionContext.threadId,
+              plan.eventId,
+              index,
+            ),
+          };
+    });
+    if (mermaidEmbed !== undefined) {
+      pendingEmbeds.push(mermaidEmbed);
+    }
+    const patchEmbed = embedPatchPreviews(tree, patchPreviews.prepare);
+    if (patchEmbed !== undefined) {
+      pendingEmbeds.push(patchEmbed);
+    }
+  }
+  return pendingEmbeds;
+}
+
+function createEventTreeSignals(registries: EventTreeRegistries) {
+  const { chatActionContext } = registries;
 
   const internalEventTrees$ = state<ReadonlyMap<string, EventTree>>(new Map());
   const eventTrees$ = computed((get): ReadonlyMap<string, Root> => {
@@ -1332,27 +1392,11 @@ function createEventTreeSignals(registries: EventTreeRegistries) {
       if (prepared.length === 0) {
         return;
       }
-      await Promise.all(
-        prepared.map(async ({ plan, tree }) => {
-          await Promise.all([
-            embedMermaidSignals(tree, async (code, index) => {
-              const diagram = await mermaidDiagrams.prepare(code);
-              return plan.body.streaming
-                ? diagram
-                : {
-                    ...diagram,
-                    openPreview$: diagramPreview(
-                      chatActionContext.threadId,
-                      plan.eventId,
-                      index,
-                    ),
-                  };
-            }),
-            embedPatchPreviews(tree, patchPreviews.prepare),
-          ]);
-        }),
-      );
-      signal.throwIfAborted();
+      const pendingEmbeds = collectPendingRichEmbeds(prepared, registries);
+      if (pendingEmbeds.length > 0) {
+        await Promise.all(pendingEmbeds);
+        signal.throwIfAborted();
+      }
       const latest = get(internalEventTrees$);
       let parsed: Map<string, EventTree> | undefined;
       for (const { plan, tree, previews } of prepared) {
@@ -2345,9 +2389,9 @@ function createPreloadPreviousRenderWindowForEvent({
 }
 
 /**
- * Prepare visible user-message references and rich content, then prewarm its
- * diagram layout before callers restore scroll positions. The view reads the
- * same layout computeds; only mounted image refs own object URLs.
+ * Prepare visible user-message references and rich content (including Mermaid
+ * diagrams and Pierre Diff patches) before callers restore scroll positions.
+ * Only mounted image refs own object URLs.
  */
 function createEnsureVisibleEventTrees({
   threadId,

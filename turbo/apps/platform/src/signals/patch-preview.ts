@@ -42,7 +42,7 @@ function createPatchPreviewSignals(
   const containerRef$ = onRef(
     command(({ get }, host: HTMLDivElement, signal: AbortSignal) => {
       const views: DiffView[] = [];
-      const currentTheme = get(theme$);
+      let activeTheme = get(theme$);
       for (const fileDiff of files) {
         const view = new FileDiff({
           preferredHighlighter: "highlights",
@@ -52,7 +52,7 @@ function createPatchPreviewSignals(
           lineDiffType: "word",
           hunkSeparators: "simple",
           disableFileHeader: panel && files.length === 1,
-          themeType: currentTheme,
+          themeType: activeTheme,
         });
         views.push(view);
         view.render({ fileDiff, containerWrapper: host });
@@ -60,18 +60,29 @@ function createPatchPreviewSignals(
       window.addEventListener(
         "okou-theme-change",
         () => {
-          const nextTheme = get(theme$);
+          const nextTheme =
+            document.documentElement.dataset.theme === "dark"
+              ? "dark"
+              : "light";
+          if (nextTheme === activeTheme) {
+            return;
+          }
+          activeTheme = nextTheme;
           for (const view of views) {
             view.setThemeType(nextTheme);
           }
         },
         { signal },
       );
-      signal.addEventListener("abort", () => {
-        for (const view of views) {
-          view.cleanUp();
-        }
-      });
+      signal.addEventListener(
+        "abort",
+        () => {
+          for (const view of views) {
+            view.cleanUp();
+          }
+        },
+        { once: true },
+      );
     }),
   );
   return { patch, panel, containerRef$ };
@@ -149,10 +160,10 @@ export function createPatchPreviewRegistry(): PatchPreviewRegistry {
  * React. Trees without full file patches return immediately without loading
  * `@pierre/diffs`.
  */
-export async function embedPatchPreviews(
+export function embedPatchPreviews(
   tree: Root,
   resolve: (patch: string) => Promise<PatchPreviewSignals | null>,
-): Promise<void> {
+): Promise<void> | undefined {
   const targets: { node: Element; patch: string }[] = [];
   const visitNode = (node: Root | Element): void => {
     for (const child of node.children) {
@@ -169,14 +180,16 @@ export async function embedPatchPreviews(
   };
   visitNode(tree);
   if (targets.length === 0) {
-    return;
+    return undefined;
   }
-  await Promise.all(
-    targets.map(async ({ node, patch }) => {
-      const signals = await resolve(patch);
-      if (signals !== null) {
-        node.data = { ...node.data, patchSignals: signals };
-      }
-    }),
-  );
+  return (async (): Promise<void> => {
+    await Promise.all(
+      targets.map(async ({ node, patch }) => {
+        const signals = await resolve(patch);
+        if (signals !== null) {
+          node.data = { ...node.data, patchSignals: signals };
+        }
+      }),
+    );
+  })();
 }
