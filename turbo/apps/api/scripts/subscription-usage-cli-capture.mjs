@@ -16,7 +16,7 @@ import { dirname, join, resolve } from "node:path";
 import process from "node:process";
 import { createInterface } from "node:readline";
 import { clearTimeout, setTimeout } from "node:timers";
-import { createSecureContext, TLSSocket } from "node:tls";
+import { checkServerIdentity, createSecureContext, TLSSocket } from "node:tls";
 import { fileURLToPath, URL } from "node:url";
 
 const scriptDir = dirname(fileURLToPath(import.meta.url));
@@ -141,7 +141,7 @@ export const PARITY_STATIC_RESPONSES = new Map([
 // Auxiliary endpoints required by `agy usage --json` during its own eligibility
 // check before printing quota JSON. Kept separate from PARITY_STATIC_RESPONSES
 // so the API MSW harness never registers them.
-const CLI_PREREQUISITE_RESPONSES = new Map([
+export const CLI_PREREQUISITE_RESPONSES = new Map([
   [
     "GET https://www.googleapis.com/oauth2/v2/userinfo",
     { email: "parity@example.com" },
@@ -223,8 +223,7 @@ export async function readCliVersions() {
   };
 }
 
-async function createLoopbackTlsMaterial() {
-  const dir = await mkdtemp(join(tmpdir(), "usage-cli-parity-tls-"));
+async function createLoopbackTlsMaterial(dir) {
   const caKeyPath = join(dir, "ca.key");
   const caCertPath = join(dir, "ca.crt");
   const leafKeyPath = join(dir, "leaf.key");
@@ -315,31 +314,25 @@ async function createLoopbackTlsMaterial() {
   return {
     dir,
     caCertPath,
-    caCertPem,
     secureContext: createSecureContext({
       key: leafKeyPem,
       cert: leafCertPem,
       ca: caCertPem,
     }),
-    async cleanup() {
-      await rm(dir, { recursive: true, force: true });
-    },
   };
 }
 
-function mockCliUpstreamResponse(host, method, pathname) {
+function mockUsageResponse({ host, method, pathname }) {
   const key = `${method} https://${host}${pathname}`;
   if (key === "GET https://chatgpt.com/backend-api/wham/usage") {
     return { status: 200, body: createCodexUsageBody() };
   }
-  const parityBody = PARITY_STATIC_RESPONSES.get(key);
-  if (parityBody !== undefined) {
-    return { status: 200, body: parityBody };
+  const body =
+    PARITY_STATIC_RESPONSES.get(key) ?? CLI_PREREQUISITE_RESPONSES.get(key);
+  if (body !== undefined) {
+    return { status: 200, body };
   }
-  const prerequisiteBody = CLI_PREREQUISITE_RESPONSES.get(key);
-  if (prerequisiteBody !== undefined) {
-    return { status: 200, body: prerequisiteBody };
-  }
+  // Usage probes also see unrelated plugin discovery and telemetry.
   return {
     status: 404,
     body: {
@@ -351,27 +344,50 @@ function mockCliUpstreamResponse(host, method, pathname) {
   };
 }
 
-async function startConnectMitmProxy(tlsMaterial, signal, respond) {
+function rejectPlainHttp(req, res) {
+  req.resume();
+  const payload = JSON.stringify({
+    error: "method_not_allowed",
+    method: req.method ?? "GET",
+    url: req.url ?? "/",
+  });
+  res.writeHead(405, {
+    "content-type": "application/json",
+    "content-length": Buffer.byteLength(payload, "utf8"),
+  });
+  res.end(payload);
+}
+
+async function withCliProxy(options, capture) {
+  const dir = await mkdtemp(join(tmpdir(), "usage-cli-parity-"));
+  try {
+    const tls = await createLoopbackTlsMaterial(dir);
+    return await withConnectMitmProxy(tls, options, capture);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}
+
+async function withConnectMitmProxy(tlsMaterial, options, capture) {
+  const { signal, respond, strict } = options;
   const captured = [];
+  const unhandled = new Set();
   const sockets = new Set();
 
   const innerHttpServer = createHttpServer((req, res) => {
-    const rawHost =
-      req.socket.__targetHost ??
-      (typeof req.headers.host === "string" ? req.headers.host : "");
-    const host = rawHost.replace(/:443$/, "");
-    const urlPath = req.url ?? "/";
+    // CONNECT supplies the host. Even a leading // belongs to the request path.
+    const host = req.socket.__targetHost;
+    const [pathname] = req.url.split("?", 1);
     const chunks = [];
     req.on("data", (chunk) => {
       chunks.push(chunk);
     });
     req.once("end", () => {
       const rawBody = Buffer.concat(chunks).toString("utf8");
-      const parsedUrl = new URL(urlPath, `https://${host}`);
       const request = {
-        method: req.method ?? "GET",
-        url: `${parsedUrl.origin}${parsedUrl.pathname}${parsedUrl.search}`,
-        pathname: parsedUrl.pathname,
+        method: req.method,
+        url: `https://${host}${req.url}`,
+        pathname,
         host,
         headers: Object.fromEntries(
           Object.entries(req.headers).map(([key, value]) => {
@@ -385,9 +401,12 @@ async function startConnectMitmProxy(tlsMaterial, signal, respond) {
       };
       captured.push(request);
 
-      const reply =
-        respond?.(request) ??
-        mockCliUpstreamResponse(host, request.method, request.pathname);
+      const reply = respond(request);
+      if (!reply) {
+        unhandled.add(`${request.method} https://${host}${request.pathname}`);
+        res.writeHead(404).end();
+        return;
+      }
       const payload = reply.rawBody ?? JSON.stringify(reply.body);
       res.writeHead(reply.status, {
         "content-type": reply.contentType ?? "application/json",
@@ -399,17 +418,12 @@ async function startConnectMitmProxy(tlsMaterial, signal, respond) {
   });
 
   const proxyServer = createHttpServer((req, res) => {
-    req.resume();
-    const payload = JSON.stringify({
-      error: "method_not_allowed",
-      method: req.method ?? "GET",
-      url: req.url ?? "/",
-    });
-    res.writeHead(405, {
-      "content-type": "application/json",
-      "content-length": Buffer.byteLength(payload, "utf8"),
-    });
-    res.end(payload);
+    // Plain HTTP redirects reach the proxy directly, outside the CONNECT tunnel.
+    if (strict) {
+      const url = new URL(req.url, `http://${req.headers.host}`);
+      unhandled.add(`${req.method} ${url.origin}${url.pathname}`);
+    }
+    rejectPlainHttp(req, res);
   });
 
   proxyServer.on("connection", (socket) => {
@@ -420,11 +434,7 @@ async function startConnectMitmProxy(tlsMaterial, signal, respond) {
   });
 
   proxyServer.on("connect", (req, clientSocket, head) => {
-    sockets.add(clientSocket);
-    clientSocket.once("close", () => {
-      sockets.delete(clientSocket);
-    });
-    const targetHost = (req.url ?? "").replace(/:443$/, "");
+    const target = new URL(`https://${req.url}`);
     clientSocket.write("HTTP/1.1 200 Connection Established\r\n\r\n");
     if (head.length > 0) {
       clientSocket.unshift(head);
@@ -434,7 +444,14 @@ async function startConnectMitmProxy(tlsMaterial, signal, respond) {
       isServer: true,
       secureContext: tlsMaterial.secureContext,
     });
-    tlsSocket.__targetHost = targetHost;
+    // AGY can ignore a certificate mismatch before sending any HTTP request.
+    if (
+      strict &&
+      checkServerIdentity(target.hostname, tlsSocket.getCertificate())
+    ) {
+      unhandled.add(`CONNECT ${target.hostname}:${target.port || 443}`);
+    }
+    tlsSocket.__targetHost = target.host;
     sockets.add(tlsSocket);
     tlsSocket.once("close", () => {
       sockets.delete(tlsSocket);
@@ -449,26 +466,50 @@ async function startConnectMitmProxy(tlsMaterial, signal, respond) {
     innerHttpServer.emit("connection", tlsSocket);
   });
 
-  proxyServer.listen(0, "127.0.0.1");
-  await once(proxyServer, "listening", { signal });
-  const address = proxyServer.address();
-  assert.ok(address && typeof address !== "string");
+  const errors = [];
+  let result;
+  try {
+    proxyServer.listen(0, "127.0.0.1");
+    await once(proxyServer, "listening");
+    signal.throwIfAborted();
+    const address = proxyServer.address();
+    assert.ok(address && typeof address !== "string");
+    const proxy = {
+      proxyUrl: `http://127.0.0.1:${address.port}`,
+      takeCaptured() {
+        return captured.splice(0, captured.length);
+      },
+    };
+    result = await capture(proxy, tlsMaterial);
+  } catch (error) {
+    errors.push(error);
+  } finally {
+    const closed = once(proxyServer, "close");
+    proxyServer.close();
+    innerHttpServer.close();
+    for (const socket of sockets) {
+      socket.destroy();
+    }
+    await closed;
+  }
 
-  return {
-    proxyUrl: `http://127.0.0.1:${address.port}`,
-    takeCaptured() {
-      return captured.splice(0, captured.length);
-    },
-    async close() {
-      const closed = once(proxyServer, "close");
-      proxyServer.close();
-      innerHttpServer.close();
-      for (const socket of sockets) {
-        socket.destroy();
-      }
-      await closed;
-    },
-  };
+  // Check shutdown traffic without masking a failure from the CLI itself.
+  if (unhandled.size) {
+    errors.push(
+      new Error(`Unhandled CLI requests: ${[...unhandled].join(", ")}`),
+    );
+  }
+  throwCaptureErrors(errors);
+  return result;
+}
+
+function throwCaptureErrors(errors) {
+  if (errors.length === 1) {
+    throw errors[0];
+  }
+  if (errors.length > 1) {
+    throw new AggregateError(errors, errors.map(String).join("\n"));
+  }
 }
 
 export function normalizeWireRequest(record) {
@@ -601,7 +642,7 @@ function createCliRpcClient(child, signal, onNotification) {
 }
 
 async function captureCodexCliRequests(proxy, tlsMaterial, clientInfo, signal) {
-  const home = await mkdtemp(join(tmpdir(), "usage-cli-parity-codex-"));
+  const home = await mkdtemp(join(tlsMaterial.dir, "codex-"));
   const codexHome = join(home, ".codex");
   await mkdir(codexHome, { recursive: true });
   await writeFile(
@@ -662,12 +703,11 @@ async function captureCodexCliRequests(proxy, tlsMaterial, clientInfo, signal) {
   } finally {
     client.close();
     await stopChild(child);
-    await rm(home, { recursive: true, force: true });
   }
 }
 
 async function captureClaudeCliRequests(proxy, tlsMaterial, signal) {
-  const home = await mkdtemp(join(tmpdir(), "usage-cli-parity-claude-"));
+  const home = await mkdtemp(join(tlsMaterial.dir, "claude-"));
   const claudeDir = join(home, ".claude");
   await mkdir(claudeDir, { recursive: true });
   const credentialsPath = join(claudeDir, ".credentials.json");
@@ -728,7 +768,6 @@ async function captureClaudeCliRequests(proxy, tlsMaterial, signal) {
     return records;
   } finally {
     await stopChild(child);
-    await rm(home, { recursive: true, force: true });
   }
 }
 
@@ -769,7 +808,7 @@ async function antigravityEnv(home, proxy, tlsMaterial) {
 }
 
 async function captureAntigravityCliRequests(proxy, tlsMaterial, signal) {
-  const home = await mkdtemp(join(tmpdir(), "usage-cli-parity-agy-"));
+  const home = await mkdtemp(join(tlsMaterial.dir, "agy-"));
   const child = spawn("agy", ["usage", "--json"], {
     env: await antigravityEnv(home, proxy, tlsMaterial),
     stdio: ["ignore", "pipe", "pipe"],
@@ -794,20 +833,13 @@ async function captureAntigravityCliRequests(proxy, tlsMaterial, signal) {
     return proxy.takeCaptured();
   } finally {
     await stopChild(child);
-    await rm(home, { recursive: true, force: true });
   }
 }
 
-export async function captureAntigravityInference(
-  signal,
-  respond,
-  model,
-  text,
-) {
-  const tls = await createLoopbackTlsMaterial();
-  const proxy = await startConnectMitmProxy(tls, signal, respond);
-  const home = await mkdtemp(join(tmpdir(), "inference-cli-parity-agy-"));
-  try {
+export function captureAntigravityInference(signal, respond, model, text) {
+  const options = { signal, respond, strict: true };
+  return withCliProxy(options, async (proxy, tls) => {
+    const home = await mkdtemp(join(tls.dir, "inference-agy-"));
     const env = await antigravityEnv(home, proxy, tls);
     const cwd = join(home, "workspace");
     await mkdir(cwd);
@@ -856,19 +888,13 @@ export async function captureAntigravityInference(
       client.close();
       await stopChild(child);
     }
-  } finally {
-    await proxy.close();
-    await tls.cleanup();
-    await rm(home, { recursive: true, force: true });
-  }
+  });
 }
 
 export async function captureShippedCliUsageRequests(signal) {
   const pinned = await readBuildTemplateCliVersions();
-  const tlsMaterial = await createLoopbackTlsMaterial();
-  const proxy = await startConnectMitmProxy(tlsMaterial, signal);
-
-  try {
+  const options = { signal, respond: mockUsageResponse, strict: false };
+  return withCliProxy(options, async (proxy, tlsMaterial) => {
     const codexCliRaw = await captureCodexCliRequests(
       proxy,
       tlsMaterial,
@@ -894,8 +920,5 @@ export async function captureShippedCliUsageRequests(signal) {
       signal,
     );
     return { pinned, codexCliRaw, codexGuestRaw, claudeCliRaw, agyCliRaw };
-  } finally {
-    await proxy.close();
-    await tlsMaterial.cleanup();
-  }
+  });
 }
