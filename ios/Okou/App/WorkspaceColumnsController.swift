@@ -1,0 +1,99 @@
+import UIKit
+
+/// Only the list moves between the navigation stack and the leading column. The detail
+/// navigation controller stays attached, including its keyboard, edit selection and sheets.
+final class WorkspaceColumnsController: UIViewController {
+  let navigation = WorkspaceNavigationController()
+  var reconcile: ((SidebarInteraction.Layout) -> UIViewController?)?
+  private let separator = UIView()
+  private weak var leading: UIViewController?
+
+  override func viewDidLoad() {
+    super.viewDidLoad()
+    navigation.setNavigationBarHidden(true, animated: false)
+    addChild(navigation)
+    view.addSubview(navigation.view)
+    navigation.didMove(toParent: self)
+    separator.backgroundColor = .separator
+    view.addSubview(separator)
+  }
+
+  override func viewDidLayoutSubviews() {
+    super.viewDidLayoutSubviews()
+    let bounds = view.bounds
+    guard !bounds.isEmpty else { return }
+    let layout = columnLayout
+    let list = reconcile?(layout.mode)
+    if let list, list.parent == nil {
+      addChild(list)
+      list.view.frame = layout.list
+      view.addSubview(list.view)
+      list.didMove(toParent: self)
+    }
+    leading = list
+    list?.view.frame = layout.list
+    navigation.view.frame = list == nil ? bounds : layout.detail
+    separator.isHidden = list == nil || layout.mode == .book
+    separator.frame = layout.separator
+  }
+
+  func detachList() {
+    guard let leading else { return }
+    leading.willMove(toParent: nil)
+    leading.view.removeFromSuperview()
+    leading.removeFromParent()
+    self.leading = nil
+  }
+
+  private var columnLayout: WorkspaceColumns {
+    var division: CGRect?
+    var verticalBar = false
+    if #available(iOS 27.1, *) {
+      division = view.reservedRegions(kind: .division).first?.frame
+      verticalBar = traitCollection.verticalBarEdge != .unspecified
+    }
+    return WorkspaceColumns(
+      bounds: view.bounds, insets: view.safeAreaInsets, division: division,
+      regular: traitCollection.horizontalSizeClass == .regular,
+      accessibility: traitCollection.preferredContentSizeCategory.isAccessibilityCategory,
+      verticalBar: verticalBar, rtl: view.effectiveUserInterfaceLayoutDirection == .rightToLeft,
+      scale: traitCollection.displayScale)
+  }
+}
+
+/// Work in the window's coordinates. Keyboard height is deliberately not a column breakpoint.
+private struct WorkspaceColumns {
+  var mode = SidebarInteraction.Layout.stack
+  var list = CGRect.zero
+  var detail = CGRect.zero
+  var separator = CGRect.zero
+
+  init(
+    bounds: CGRect, insets: UIEdgeInsets, division: CGRect?, regular: Bool,
+    accessibility: Bool, verticalBar: Bool, rtl: Bool, scale: CGFloat
+  ) {
+    if let division {
+      guard division.height > division.width else { return }
+      let left = bounds.divided(atDistance: division.minX - bounds.minX, from: .minXEdge).slice
+      let right = bounds.divided(atDistance: bounds.maxX - division.maxX, from: .maxXEdge).slice
+      guard min(left.width, right.width) >= 280 else { return }
+      mode = .book
+      list = rtl ? right : left
+      detail = rtl ? left : right
+      return
+    }
+    let listWidth: CGFloat = 320
+    let minimumChatWidth: CGFloat = 420
+    let safe = bounds.inset(by: insets)
+    let barWidth = verticalBar ? OkouControl.minimumTarget + 2 * OkouSpace.lg : 0
+    guard regular, !accessibility, safe.width - barWidth >= listWidth + minimumChatWidth else {
+      return
+    }
+    mode = .columns
+    let edge: CGRectEdge = rtl ? .maxXEdge : .minXEdge
+    let width = listWidth + (rtl ? insets.right : insets.left)
+    let split = bounds.divided(atDistance: width, from: edge)
+    list = split.slice
+    (separator, detail) = split.remainder.divided(atDistance: 1 / max(1, scale), from: edge)
+  }
+}

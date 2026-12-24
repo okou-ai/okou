@@ -1,7 +1,7 @@
 import SwiftUI
 import UIKit
 
-/// Workspace pages keep their own chrome and share one UIKit navigation stack.
+/// Keep one host per page across pushes, interactive pops and changes in window geometry.
 struct WorkspaceNavigation<Sidebar: View, ForYou: View, Chat: View>: UIViewControllerRepresentable {
   let sidebar: SidebarInteraction
   let forYouState: ForYouStore.NavigationState
@@ -11,28 +11,30 @@ struct WorkspaceNavigation<Sidebar: View, ForYou: View, Chat: View>: UIViewContr
 
   func makeCoordinator() -> Coordinator { Coordinator(sidebar: sidebar) }
 
-  func makeUIViewController(context: Context) -> WorkspaceNavigationController {
+  func makeUIViewController(context: Context) -> WorkspaceColumnsController {
     let coordinator = context.coordinator
-    let navigation = WorkspaceNavigationController()
-    navigation.setNavigationBarHidden(true, animated: false)
+    let container = WorkspaceColumnsController()
     updatePages(coordinator, environment: context.environment)
-    navigation.setViewControllers(coordinator.controllers, animated: false)
-    coordinator.install(on: navigation)
-    return navigation
+    coordinator.install(on: container)
+    return container
   }
 
-  func updateUIViewController(_ navigation: WorkspaceNavigationController, context: Context) {
+  func updateUIViewController(_ container: WorkspaceColumnsController, context: Context) {
+    let navigation = container.navigation
     let coordinator = context.coordinator
     updatePages(coordinator, environment: context.environment)
     let onDeck = sidebar.path.last == .forYou
     navigation.popPan.requiresLeadingEdge = onDeck && forYouState == .showingCard
-    navigation.popPan.isEnabled = !(onDeck && forYouState == .busy)
+    let atColumnRoot = sidebar.hasListColumn && sidebar.path.count < 2
+    navigation.popPan.isEnabled = !atColumnRoot && !(onDeck && forYouState == .busy)
     // Reconcile in UIKit's layout lifecycle, outside SwiftUI's update transaction.
-    navigation.view.setNeedsLayout()
+    container.view.setNeedsLayout()
   }
 
   private func updatePages(_ coordinator: Coordinator, environment: EnvironmentValues) {
-    coordinator.list.rootView = AnyView(list().environment(\.self, environment))
+    coordinator.list.rootView = AnyView(
+      list().environment(\.chatRowTitleLines, sidebar.hasListColumn ? 2 : 1)
+        .environment(\.self, environment))
     coordinator.forYou.rootView = AnyView(forYou().environment(\.self, environment))
     coordinator.chat.rootView = AnyView(
       chat().environment(\.self, environment)
@@ -40,9 +42,10 @@ struct WorkspaceNavigation<Sidebar: View, ForYou: View, Chat: View>: UIViewContr
   }
 
   static func dismantleUIViewController(
-    _ navigation: WorkspaceNavigationController, coordinator: Coordinator
+    _ container: WorkspaceColumnsController, coordinator: Coordinator
   ) {
-    navigation.applySelection = nil
+    let navigation = container.navigation
+    container.reconcile = nil
     navigation.delegate = nil
     navigation.popPan.isEnabled = false
     coordinator.sidebar.setTransitioning(false)
@@ -56,23 +59,25 @@ struct WorkspaceNavigation<Sidebar: View, ForYou: View, Chat: View>: UIViewContr
     let forYou = UIHostingController(rootView: AnyView(EmptyView()))
     let presentation: WorkspaceChatPresentation
     let chat: WorkspaceChatHostingController
-    private weak var navigation: WorkspaceNavigationController?
+    private weak var container: WorkspaceColumnsController?
     private var pathAtTransitionStart: [WorkspacePage]?
 
     init(sidebar: SidebarInteraction) {
       let presentation = WorkspaceChatPresentation()
       self.sidebar = sidebar
       self.presentation = presentation
+      presentation.sidebar = sidebar
       chat = WorkspaceChatHostingController(presentation: presentation)
       forYou.view.backgroundColor = UIColor(ForYouCover.ground)
       // The chat's keyboard must not move the sidebar's list or footer during navigation.
       list.safeAreaRegions = .container
     }
 
-    func install(on navigation: WorkspaceNavigationController) {
-      self.navigation = navigation
-      navigation.delegate = self
-      navigation.applySelection = { [weak self] in self?.applySelection() }
+    func install(on container: WorkspaceColumnsController) {
+      self.container = container
+      container.navigation.setViewControllers([list] + pages, animated: false)
+      container.navigation.delegate = self
+      container.reconcile = { [weak self] layout in self?.applySelection(layout) }
     }
 
     func navigationController(
@@ -80,7 +85,7 @@ struct WorkspaceNavigation<Sidebar: View, ForYou: View, Chat: View>: UIViewContr
       animationControllerFor operation: UINavigationController.Operation,
       from fromVC: UIViewController, to toVC: UIViewController
     ) -> (any UIViewControllerAnimatedTransitioning)? {
-      operation == .pop ? navigation?.popPan.transition : nil
+      operation == .pop ? container?.navigation.popPan.transition : nil
     }
 
     func navigationController(
@@ -90,22 +95,29 @@ struct WorkspaceNavigation<Sidebar: View, ForYou: View, Chat: View>: UIViewContr
       animationController as? WorkspacePopTransition
     }
 
-    var controllers: [UIViewController] {
-      [list]
-        + sidebar.path.map { page in
-          switch page {
-          case .forYou: forYou
-          case .chat: chat
-          }
+    private var pages: [UIViewController] {
+      sidebar.visiblePages.map { page in
+        switch page {
+        case .forYou: forYou
+        case .chat: chat
         }
+      }
     }
 
-    private func applySelection() {
-      guard let navigation, pathAtTransitionStart == nil, navigation.transitionCoordinator == nil
-      else { return }
-      let pages = controllers
-      guard navigation.viewControllers != pages else { return }
-      navigation.setViewControllers(pages, animated: navigation.topViewController !== pages.last)
+    private func applySelection(_ layout: SidebarInteraction.Layout) -> UIViewController? {
+      guard let container else { return nil }
+      let navigation = container.navigation
+      guard pathAtTransitionStart == nil else { return list.parent === container ? list : nil }
+      sidebar.arrange(layout)
+      let paired = sidebar.hasListColumn
+      let movingList = paired != (list.parent === container)
+      if !paired { container.detachList() }
+      let stack = paired ? pages : [list] + pages
+      if navigation.viewControllers != stack {
+        let animate = !movingList && navigation.topViewController !== stack.last
+        navigation.setViewControllers(stack, animated: animate)
+      }
+      return paired ? list : nil
     }
 
     func navigationController(
@@ -129,20 +141,22 @@ struct WorkspaceNavigation<Sidebar: View, ForYou: View, Chat: View>: UIViewContr
       // Commit a gesture only after UIKit settles. A cancelled swipe keeps the same visit,
       // and a newer notification or deep link still gets its turn in the next layout.
       if sidebar.path == pathAtTransitionStart {
-        sidebar.path = navigationController.viewControllers.dropFirst().map { controller in
-          controller === forYou ? .forYou : .chat
+        let settled: [WorkspacePage] = navigationController.viewControllers.compactMap {
+          controller in
+          if controller === list { return nil }
+          return controller === forYou ? .forYou : .chat
         }
+        if settled != sidebar.visiblePages { sidebar.path = settled }
       }
       pathAtTransitionStart = nil
       presentation.finishTransition(showsChat: viewController === chat)
       sidebar.setTransitioning(false)
-      navigationController.view.setNeedsLayout()
+      container?.view.setNeedsLayout()
     }
   }
 }
 
 final class WorkspaceNavigationController: UINavigationController {
-  var applySelection: (() -> Void)?
   private(set) lazy var popPan = WorkspacePopPanGestureRecognizer(navigation: self)
 
   override func viewDidLoad() {
@@ -150,10 +164,5 @@ final class WorkspaceNavigationController: UINavigationController {
     interactivePopGestureRecognizer?.isEnabled = false
     interactiveContentPopGestureRecognizer?.isEnabled = false
     view.addGestureRecognizer(popPan)
-  }
-
-  override func viewDidLayoutSubviews() {
-    super.viewDidLayoutSubviews()
-    applySelection?()
   }
 }

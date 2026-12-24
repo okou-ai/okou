@@ -225,6 +225,8 @@ private struct WorkspaceRootView: View {
   private var store: WorkspaceStore { lifecycle.store }
   private var sidebar: SidebarInteraction { store.sidebarInteraction }
   @State private var topContentHeight: CGFloat = 0
+  @Environment(\.workspaceBarEdge) private var barEdge
+  @State private var cameraClearance: CGFloat = 0
   @State private var taglineIndex = Int.random(in: 0..<64)
   @Binding private var accountError: String?
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -317,12 +319,13 @@ private struct WorkspaceRootView: View {
   }
 
   private func chatPage(selected: ConversationStore?) -> some View {
-    Group {
+    let edge = selected?.sharing.isSelecting == true ? nil : barEdge
+    return Group {
       if let conversation = selected {
         WorkspaceChatDetail(
           store: store, conversation: conversation,
           workspaceName: authentication.workspacePresentation(workspaceID, in: memberships)?.name,
-          notifications: notifications, topContentInset: topContentHeight
+          notifications: notifications, topContentInset: edge == nil ? topContentHeight : 0
         )
         .id(conversation.thread.id)
       } else {
@@ -338,18 +341,35 @@ private struct WorkspaceRootView: View {
     .frame(maxWidth: .infinity, maxHeight: .infinity)
     .modifier(NewChatSubmissionCover(store: store, conversation: selected))
     .safeAreaBar(edge: .top, spacing: 0) {
-      ChatWorkspaceHeader(store: store, height: headerHeight)
-        .onGeometryChange(for: CGFloat.self) {
-          $0.size.height
-        } action: {
-          topContentHeight = $0
-        }
+      if edge == nil {
+        ChatWorkspaceHeader(store: store, height: headerHeight, vertical: false)
+          .onGeometryChange(for: CGFloat.self) {
+            $0.size.height
+          } action: {
+            topContentHeight = $0
+          }
+      }
+    }
+    .safeAreaInset(edge: edge ?? .trailing, alignment: .top, spacing: 0) {
+      if edge != nil {
+        ChatWorkspaceHeader(store: store, height: headerHeight, vertical: true)
+          .padding(.top, cameraClearance + OkouSpace.md)
+      }
+    }
+    .onGeometryChange(for: CGFloat.self) { proxy in
+      guard #available(iOS 27.1, *), let edge else { return 0 }
+      return proxy.reservedRegions(kind: .occlusion).map(\.frame)
+        .filter { ($0.midX < proxy.size.width / 2) == (edge == .leading) }
+        .map(\.maxY).max() ?? 0
+    } action: {
+      cameraClearance = $0
     }
     .background { OkouColor.background.ignoresSafeArea() }
     .modifier(WorkspaceForkPresentation(store: store))
-    .chatFeedbackOverlay(store: store, isPresented: sidebar.showsChat)
+    .chatFeedbackOverlay(store: store, isPresented: sidebar.showsChat && !sidebar.isOpen)
     .composerSuggestionOverlay(
-      topInset: topContentHeight, isEnabled: sidebar.showsChat && !sidebar.isTransitioning
+      topInset: edge == nil ? topContentHeight : 0,
+      isEnabled: sidebar.showsChat && !sidebar.isTransitioning
     )
   }
 

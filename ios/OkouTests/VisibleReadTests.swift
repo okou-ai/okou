@@ -59,6 +59,31 @@ final class VisibleReadTests: XCTestCase {
     XCTAssertTrue(filtered.threadIDs.contains(SearchUnreadFixture.id(2)), file: file, line: line)
   }
 
+  func testResizingAndHidingTheListKeepTheSameReadVisitUntilDeliveryIsDisplayed() async throws {
+    let fixture = SearchUnreadFixture()
+    let store = fixture.workspace()
+    let gate = HTTPResponseGate()
+    let reader = try await openChat(fixture, in: store, holding: gate)
+    let sidebar = store.sidebarInteraction
+    let visit = sidebar.visit
+    sidebar.arrange(.columns)
+    sidebar.toggleList()
+    sidebar.arrange(.book)
+    sidebar.arrange(.stack)
+    sidebar.arrange(.columns)
+    sidebar.toggleList()
+    XCTAssertEqual(sidebar.visit, visit)
+    XCTAssertTrue(sidebar.showsChat)
+    try assertSidebar(store, unread: true)
+    XCTAssertTrue(fixture.state.value.withLock { $0.writes.isEmpty })
+
+    reader.didDisplayLatest(try XCTUnwrap(reader.currentWindow.readEventID))
+    sidebar.arrange(.stack)
+    await reader.reconcileReadState()
+    try assertSidebar(store, unread: false)
+    XCTAssertEqual(fixture.state.value.withLock { $0.readEvents }, [SearchUnreadFixture.rowID(161)])
+  }
+
   func testQuickReturnClearsOnlyTheDisplayedChatBeforeTheReceiptAndAcrossRefresh() async throws {
     let fixture = SearchUnreadFixture()
     let store = fixture.workspace()

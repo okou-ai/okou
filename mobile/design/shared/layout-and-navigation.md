@@ -34,9 +34,15 @@ with input controls and navigation transitions.
   - Phones, tablets, split-screen, and continuous foldable windows follow these
     same size rules.
 - **iOS:**
-  - Presents the sidebar and the active conversation as **two separate
-    full-screen pages** on one native navigation stack—the chat never renders
-    beside the list because chat titles are long.
+  - Compact windows keep the list and conversation on one navigation stack.
+    Regular windows with room for a 320pt list and at least 420pt of chat
+    after safe areas and controls show them side by side. Titles in the
+    list column wrap to two lines. The menu button hides or restores the
+    column without leaving the chat. Accessibility text sizes prefer a stack.
+  - A vertical fold separates the list and detail at the system division.
+    A horizontal fold keeps the transcript above the fold and editing below.
+    Resizing preserves the current selection. Never select an unread row
+    just to fill an empty detail pane.
   - On wider screens (such as iPad), reading content centers within readable
     width caps (`440pt` for entry screens, For You, Computers, and Share;
     `760pt` for the conversation transcript).
@@ -92,7 +98,9 @@ clear of them at rest.
   - **Conversation bar:** Carries no title—the circular sidebar menu button
     sits at the leading edge and the `•••` chat menu sits at the trailing edge
     (the selected sidebar row names the open chat, and the `•••` menu is titled
-    with the chat).
+    with the chat). When the system requests a vertical bar, stack those same
+    controls at the preferred edge, clear of the camera. Omit the list toggle
+    when the fold fixes the list in place. Keep the sharing count horizontal.
   - **Behind floating bars:** Uses the native `.soft` progressive top
     scroll-edge blur (limited to the status bar band via content insets in the
     chat transcript so text under the header's glass controls stays sharp; the

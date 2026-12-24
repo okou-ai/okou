@@ -224,6 +224,7 @@ struct ChatDetailView: View {
         Task { await conversation.connectorActions.refreshKnown() }
       }
     }
+    .modifier(ChatReadingPane())
     .safeAreaInset(edge: .bottom, spacing: 0) {
       VStack(alignment: .leading, spacing: 0) {
         if let issue = transcript.stopIssue {

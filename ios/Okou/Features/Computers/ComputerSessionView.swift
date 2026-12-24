@@ -21,6 +21,7 @@ struct ComputerSessionView: View {
   @State private var shortcuts: ComputerKeyInput?
   @State private var end: String?
   @State private var orientationFailed = false
+  @State private var hasDisplayFold = false
 
   init(
     resources: RemoteDeviceResources, selection: ComputerSelection,
@@ -46,6 +47,13 @@ struct ComputerSessionView: View {
     viewer
       // Each native surface follows its keyboard layout guide. Keep the outer stack still.
       .ignoresSafeArea(.keyboard, edges: .bottom)
+      // The inner display can rotate independently of the app's requested orientation.
+      .onGeometryChange(for: Bool.self) { proxy in
+        guard #available(iOS 27.1, *) else { return false }
+        return !proxy.reservedRegions(kind: .division, options: .includeInactive).isEmpty
+      } action: {
+        hasDisplayFold = $0
+      }
       .background {
         if showsKeyboard, let desktop = stream.desktop {
           ComputerKeyboard(stream: stream, desktop: desktop, close: hideKeyboard)
@@ -185,7 +193,9 @@ struct ComputerSessionView: View {
         }
         centerButton
         pictureButton
-        icon("maximize-2", computerText("Portrait")) { rotate(false) }
+        if !hasDisplayFold {
+          icon("maximize-2", computerText("Portrait")) { rotate(false) }
+        }
         icon("x", computerText("Close")) { dismiss() }
       }
     }
@@ -323,7 +333,9 @@ struct ComputerSessionView: View {
         input.send("zoom")
       }
       keyboardButton(wide: false)
-      tool("maximize-2", computerText("Landscape")) { rotate(true) }
+      if !hasDisplayFold {
+        tool("maximize-2", computerText("Landscape")) { rotate(true) }
+      }
       tool(controlSymbol, controlTitle, action: toggleControl)
     }
     .disabled(sessionState.phase == "connecting" || !stream.hasVideo)
