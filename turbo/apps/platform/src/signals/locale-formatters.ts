@@ -173,6 +173,11 @@ export const displayCalendarDayFormat$ = displayDateTimeFormat(
   "en-US",
 );
 
+/** Sort embedded numbers by value, as in dev-2 before dev-11. */
+export const naturalCollator$ = computed((get) => {
+  return new Intl.Collator(get(locale$), { numeric: true });
+});
+
 // Numbers.
 
 export const numberFormat$ = appNumberFormat({});

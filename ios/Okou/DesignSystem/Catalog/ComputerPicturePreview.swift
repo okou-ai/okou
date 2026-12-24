@@ -238,10 +238,17 @@
     private func previewDevice(_ index: Int) -> String {
       let names = ["Slow Mac", "Office Mac", "Offline Mac", "Lab server", "Travel Mac"]
       let name = index <= names.count ? names[index - 1] : "Studio \(index)"
+      // Keep the slow host first and place Studio 12 ahead of the undated names.
+      let access: String
+      switch index {
+      case 1: access = #""lastAccessedAt":"2026-07-02T12:00:00.000Z","#
+      case 12: access = #""lastAccessedAt":"2026-07-01T12:00:00.000Z","#
+      default: access = ""
+      }
       let suffix = String(format: "%012d", index)
       return """
         {"id":"19300000-0000-4000-8000-\(suffix)","displayName":"\(name)",
-        "software":{"product":"\(index == 4 ? "node" : "desktop")","version":"preview"},
+        \(access)"software":{"product":"\(index == 4 ? "node" : "desktop")","version":"preview"},
         "supportsTunnelV3":true,"serviceSessions":true,
         "connections":[{"id":"\(connectionID(index))","kind":"desktop",
         "displayName":"\(name)","supportsRemoteDesktop":\(index != 4),"supportsTerminal":true}]}

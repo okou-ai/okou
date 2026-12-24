@@ -276,6 +276,7 @@ data class RemoteDeviceDirectoryDevicesItem(
     val `accessDurations`: List<String>? = null,
     val `sharing`: RemoteDeviceDirectoryDevicesItemSharing? = null,
     val `sharedWithMe`: Boolean? = null,
+    val `lastAccessedAt`: String? = null,
     val `managed`: CanonicalTrue? = null,
     val `ownerAccess`: Boolean? = null,
     val `supportsResources`: Boolean? = null,

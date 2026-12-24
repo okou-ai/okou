@@ -86,6 +86,46 @@ final class ComputerDirectoryTests: XCTestCase {
     XCTAssertEqual(checks.withLock { $0.sorted() }, (1...19).map(host))
   }
 
+  func testSharedComputerOrderTracksGrantsUntilRefresh() async throws {
+    let fixture = ChatHTTPFixture.api { request in
+      switch request.url?.path {
+      case "/api/remote-devices/directory":
+        let rows = [11, 2, 3, 4].map { index in
+          let access =
+            index == 3 || index == 4
+            ? #","lastAccessedAt":"2026-12-2\#(index)T12:00:00.000Z""# : ""
+          return """
+            {"id":"\(host(index))","displayName":"dev-\(index)","sharedWithMe":true,
+            "serviceSessions":true,"supportsTunnelV3":true\(access),
+            "connections":[{"id":"\(host(index))","kind":"standalone",
+            "displayName":"dev-\(index)","supportsTerminal":true}]}
+            """
+        }
+        return ChatHTTPResponse(body: #"{"devices":[\#(rows.joined(separator: ","))]}"#)
+      case "/api/node-tunnel/v3/authorize-stream":
+        return ChatHTTPResponse(body: #"{"ticket":"terminal"}"#)
+      default:
+        throw URLError(.unsupportedURL)
+      }
+    }
+    let graph = CCState.Store()
+    let resources = makeResources(fixture, graph: graph)
+    func names(_ list: ComputerDirectoryRead) throws -> [String] {
+      list.ordered(list.shared, recent: try graph.get(resources.recentAccess))
+        .map(\.computer.device.displayName)
+    }
+    let list = try await graph.get(resources.computers).value
+    XCTAssertEqual(try names(list), ["dev-4", "dev-3", "dev-2", "dev-11"])
+    let target = try XCTUnwrap(list.shared.first { $0.computer.device.displayName == "dev-2" })
+    let session = try XCTUnwrap(target.computer.session(.terminal))
+    _ = try await resources.authorize(session, request: .stream(sessionID: UUID()))
+    XCTAssertEqual(try names(list), ["dev-2", "dev-4", "dev-3", "dev-11"])
+    await resources.reload()
+    XCTAssertEqual(try names(list), ["dev-2", "dev-4", "dev-3", "dev-11"])
+    let refreshed = try await graph.get(resources.computers).value
+    XCTAssertEqual(try names(refreshed), ["dev-4", "dev-3", "dev-2", "dev-11"])
+  }
+
   func testPriorityTakesNextSlotAndReusesTheExistingCheck() async throws {
     let gates = (1...6).map { _ in HTTPResponseGate() }
     defer { for gate in gates { gate.open() } }
