@@ -1,8 +1,6 @@
 use super::*;
 
-use crate::network_log_drain::{
-    NetworkLogDrainContext, NetworkLogDrainCoordinator, NetworkLogDrainProducer,
-};
+use crate::network_log_drain::{NetworkLogDrainCoordinator, NetworkLogDrainProducer};
 use crate::network_log_manager::DnsReadinessCounts;
 use runner_types::ids::RunId;
 use tokio::io::AsyncWriteExt;
@@ -21,6 +19,45 @@ fn assert_result_event(entry: &DnsLogEntry<'_>, expected_kind: &str, expected_re
         DnsEvent::Result { result, .. } => assert_eq!(result.as_ref(), expected_result),
         DnsEvent::Query { .. } => panic!("expected result event"),
     }
+}
+
+#[tokio::test]
+async fn late_dns_reply_cannot_follow_a_reused_ip_into_a_debug_run() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("dns.jsonl");
+    let manager = NetworkLogManager::new();
+    let ip = "10.200.0.2";
+    let ordinary = manager.register_source_ip(ip, Default::default()).await;
+    handle_dns_line(
+        &manager,
+        &format!("41 {ip}/54321 query[A] private.test from {ip}"),
+    )
+    .await;
+    let (producer, mut requests) = NetworkLogDrainProducer::channel("dns");
+    let drain = NetworkLogDrainCoordinator::new(vec![producer]);
+    tokio::join!(ordinary.close_for_upload(RunId::new_v4(), &drain), async {
+        requests.recv().await.unwrap().ack();
+    });
+
+    let debug = manager.register_source_ip(ip, path.clone()).await;
+    for line in [
+        format!("42 {ip}/54321 query[A] debug.test from {ip}"),
+        format!("41 {ip}/54321 reply private.test is 192.0.2.1"),
+        format!("42 {ip}/54321 reply debug.test is 192.0.2.2"),
+    ] {
+        handle_dns_line(&manager, &line).await;
+    }
+    debug
+        .close_for_upload(RunId::new_v4(), &NetworkLogDrainCoordinator::noop())
+        .await;
+    let log = std::fs::read_to_string(path).unwrap();
+    let rows: Vec<serde_json::Value> = log
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    assert_eq!(rows.len(), 2, "{log}");
+    assert_eq!(rows[0]["dns_event"], "query");
+    assert_eq!(rows[1]["dns_result"], "192.0.2.2");
 }
 
 #[tokio::test]
@@ -137,7 +174,7 @@ fn parse_extra_query_with_serial_and_requestor() {
     assert_eq!(entry.source_ip, "10.200.0.2");
     assert_eq!(entry.domain, "api.github.com");
     assert_query_event(&entry, "A");
-    assert_eq!(entry.serial, "42");
+    assert_eq!(entry.serial, 42);
 }
 
 #[test]
@@ -146,7 +183,7 @@ fn parse_extra_query_with_hash_port_requestor() {
     let entry = parse_dns_line(line).unwrap();
     assert_eq!(entry.source_ip, "10.200.0.2");
     assert_eq!(entry.domain, "api.github.com");
-    assert_eq!(entry.serial, "42");
+    assert_eq!(entry.serial, 42);
 }
 
 #[test]
@@ -156,7 +193,7 @@ fn parse_extra_query_with_syslog_prefix() {
     assert_eq!(entry.source_ip, "10.200.0.9");
     assert_eq!(entry.domain, "google.com");
     assert_query_event(&entry, "AAAA");
-    assert_eq!(entry.serial, "314");
+    assert_eq!(entry.serial, 314);
 }
 
 #[test]
@@ -166,7 +203,7 @@ fn parse_dns_line_skips_unrelated_prefix_tokens() {
     assert_eq!(entry.source_ip, "10.200.0.9");
     assert_eq!(entry.domain, "google.com");
     assert_query_event(&entry, "AAAA");
-    assert_eq!(entry.serial, "314");
+    assert_eq!(entry.serial, 314);
 }
 
 #[test]
@@ -176,7 +213,7 @@ fn parse_dns_line_continues_after_failed_lookahead_candidate() {
     assert_eq!(entry.source_ip, "10.200.0.9");
     assert_eq!(entry.domain, "google.com");
     assert_query_event(&entry, "AAAA");
-    assert_eq!(entry.serial, "314");
+    assert_eq!(entry.serial, 314);
 }
 
 #[test]
@@ -186,7 +223,7 @@ fn parse_dns_line_continues_after_failed_query_lookahead_candidate() {
     assert_eq!(entry.source_ip, "10.200.0.9");
     assert_eq!(entry.domain, "api.github.com");
     assert_result_event(&entry, "reply", "140.82.121.4");
-    assert_eq!(entry.serial, "314");
+    assert_eq!(entry.serial, 314);
 }
 
 #[test]
@@ -196,7 +233,7 @@ fn parse_extra_reply_result() {
     assert_eq!(entry.source_ip, "10.200.0.2");
     assert_eq!(entry.domain, "api.github.com");
     assert_result_event(&entry, "reply", "140.82.121.4");
-    assert_eq!(entry.serial, "42");
+    assert_eq!(entry.serial, 42);
 }
 
 #[test]
@@ -289,7 +326,7 @@ fn network_log_row_serializes_provided_timestamp() {
     let entry = DnsLogEntry {
         source_ip: "10.200.0.2",
         domain: "example.com",
-        serial: "42",
+        serial: 42,
         event: DnsEvent::Query { query_type: "A" },
     };
     let ts = DateTime::parse_from_rfc3339("2024-01-15T10:30:45.123Z")
@@ -304,7 +341,7 @@ fn network_log_row_serializes_query_fields() {
     let entry = DnsLogEntry {
         source_ip: "10.200.0.2",
         domain: "example.com",
-        serial: "42",
+        serial: 42,
         event: DnsEvent::Query { query_type: "AAAA" },
     };
 
@@ -320,118 +357,77 @@ fn network_log_row_serializes_query_fields() {
 }
 
 #[tokio::test]
-async fn append_dns_entry_registered_source_writes_file() {
+async fn debug_source_keeps_interleaved_queries_and_multiple_answers() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("dns.jsonl");
     let manager = NetworkLogManager::new();
-    let _session = manager.register_source_ip("10.200.0.2", path.clone()).await;
-    let entry = DnsLogEntry {
-        source_ip: "10.200.0.2",
-        domain: "api.github.com",
-        serial: "42",
-        event: DnsEvent::Result {
-            kind: DnsResultKind::Reply,
-            result: Cow::Borrowed("140.82.121.4"),
-        },
-    };
-    assert!(append_dns_entry(&manager, &entry, Utc::now()).await);
-    manager.flush_path(&path).await;
-    let content = std::fs::read_to_string(&path).unwrap();
-    let parsed: serde_json::Value = serde_json::from_str(content.trim()).unwrap();
-    assert_eq!(parsed["type"], "dns");
-    assert_eq!(parsed["host"], "api.github.com");
-    assert_eq!(parsed["port"], 53);
-    assert_eq!(parsed["dns_event"], "reply");
-    assert_eq!(parsed["dns_result"], "140.82.121.4");
-    assert_eq!(parsed["dns_serial"], "42");
-    assert_eq!(parsed.get("dns_query_type"), None);
-    assert!(parsed["timestamp"].is_string());
-}
-
-#[tokio::test]
-async fn append_dns_entry_appends_multiple_entries() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("dns.jsonl");
-    let manager = NetworkLogManager::new();
-    let _session = manager.register_source_ip("10.0.0.1", path.clone()).await;
-    for domain in ["a.com", "b.com", "c.com"] {
-        assert!(
-            append_dns_entry(
-                &manager,
-                &DnsLogEntry {
-                    source_ip: "10.0.0.1",
-                    domain,
-                    serial: "42",
-                    event: DnsEvent::Result {
-                        kind: DnsResultKind::Reply,
-                        result: Cow::Borrowed("1.2.3.4"),
-                    },
-                },
-                Utc::now(),
-            )
-            .await
-        );
+    let ip = "10.0.0.1";
+    let _session = manager.register_source_ip(ip, path.clone()).await;
+    for line in [
+        format!("42 {ip}/54321 query[A] a.test from {ip}"),
+        format!("43 {ip}/54322 query[A] b.test from {ip}"),
+        format!("43 {ip}/54322 cached b.test is 192.0.2.3"),
+        format!("42 {ip}/54321 reply a.test is <CNAME> alias.test"),
+        format!("42 {ip}/54321 reply alias.test is 192.0.2.1"),
+        format!("42 {ip}/54321 reply alias.test is 192.0.2.2"),
+    ] {
+        handle_dns_line(&manager, &line).await;
     }
     manager.flush_path(&path).await;
-    let content = std::fs::read_to_string(&path).unwrap();
-    let lines: Vec<&str> = content.lines().collect();
-    assert_eq!(lines.len(), 3);
-    let hosts: std::collections::HashSet<String> = lines
-        .iter()
-        .map(|line| {
-            let parsed: serde_json::Value = serde_json::from_str(line).unwrap();
-            parsed["host"].as_str().unwrap().to_string()
-        })
-        .collect();
-    assert_eq!(
-        hosts,
-        ["a.com", "b.com", "c.com"]
-            .into_iter()
-            .map(str::to_string)
-            .collect()
-    );
-}
-
-#[tokio::test]
-async fn append_dns_entry_preserves_multiple_answers_for_same_query() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("dns.jsonl");
-    let manager = NetworkLogManager::new();
-    let _session = manager.register_source_ip("10.0.0.1", path.clone()).await;
-
-    for result in ["140.82.121.3", "140.82.121.4"] {
-        assert!(
-            append_dns_entry(
-                &manager,
-                &DnsLogEntry {
-                    source_ip: "10.0.0.1",
-                    domain: "api.github.com",
-                    serial: "42",
-                    event: DnsEvent::Result {
-                        kind: DnsResultKind::Reply,
-                        result: Cow::Borrowed(result),
-                    },
-                },
-                Utc::now(),
-            )
-            .await
-        );
-    }
-
-    manager.flush_path(&path).await;
-    let content = std::fs::read_to_string(&path).unwrap();
-    let mut results: Vec<String> = content
+    let content = std::fs::read_to_string(path).unwrap();
+    let rows: Vec<serde_json::Value> = content
         .lines()
-        .map(|line| {
-            let parsed: serde_json::Value = serde_json::from_str(line).unwrap();
-            assert_eq!(parsed["host"], "api.github.com");
-            assert_eq!(parsed["dns_event"], "reply");
-            assert_eq!(parsed["dns_serial"], "42");
-            parsed["dns_result"].as_str().unwrap().to_string()
-        })
+        .map(|line| serde_json::from_str(line).unwrap())
         .collect();
-    results.sort();
-    assert_eq!(results, ["140.82.121.3", "140.82.121.4"]);
+    assert_eq!(rows.len(), 6);
+    assert_eq!(rows[0]["host"], "a.test");
+    assert_eq!(rows[1]["host"], "b.test");
+    assert_eq!(rows[2]["dns_event"], "cached");
+    assert_eq!(rows[2]["dns_serial"], "43");
+    assert_eq!(rows[2]["dns_result"], "192.0.2.3");
+    assert_eq!(rows[3]["dns_result"], "<CNAME> alias.test");
+    for (row, result) in rows[4..].iter().zip(["192.0.2.1", "192.0.2.2"]) {
+        assert_eq!(row["type"], "dns");
+        assert_eq!(row["host"], "alias.test");
+        assert_eq!(row["port"], 53);
+        assert_eq!(row["dns_event"], "reply");
+        assert_eq!(row["dns_serial"], "42");
+        assert_eq!(row["dns_result"], result);
+        assert_eq!(row.get("dns_query_type"), None);
+        assert!(row["timestamp"].is_string());
+    }
+}
+
+#[tokio::test]
+async fn debug_dns_results_require_a_query_in_the_recent_window() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("dns.jsonl");
+    let manager = NetworkLogManager::new();
+    let ip = "10.0.0.1";
+    let _session = manager.register_source_ip(ip, path.clone()).await;
+    for serial in 1..=257 {
+        handle_dns_line(
+            &manager,
+            &format!("{serial} {ip}/54321 query[A] a.test from {ip}"),
+        )
+        .await;
+    }
+    for serial in [1, 2, 257] {
+        handle_dns_line(
+            &manager,
+            &format!("{serial} {ip}/54321 reply a.test is 192.0.2.1"),
+        )
+        .await;
+    }
+    manager.flush_path(&path).await;
+    let replies: Vec<_> = std::fs::read_to_string(path)
+        .unwrap()
+        .lines()
+        .map(|line| serde_json::from_str::<serde_json::Value>(line).unwrap())
+        .filter(|row| row["dns_event"] == "reply")
+        .map(|mut row| row["dns_serial"].take())
+        .collect();
+    assert_eq!(replies, ["2", "257"]);
 }
 
 #[tokio::test]
@@ -446,7 +442,7 @@ async fn append_dns_entry_without_mapping_is_ignored() {
             &DnsLogEntry {
                 source_ip: "10.0.0.1",
                 domain: "ignored.test",
-                serial: "42",
+                serial: 42,
                 event: DnsEvent::Query { query_type: "A" },
             },
             Utc::now(),
@@ -458,38 +454,42 @@ async fn append_dns_entry_without_mapping_is_ignored() {
 }
 
 #[tokio::test]
-async fn drain_barrier_processes_queued_dns_line_before_ack() {
+async fn dns_drain_after_cancellation_discards_unattributed_lines_and_restores_capture() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("dns.jsonl");
     let manager = NetworkLogManager::new();
-    let _session = manager.register_source_ip("10.0.0.1", path.clone()).await;
+    let ip = "10.0.0.1";
     let cancel = CancellationToken::new();
-    let (producer, drain_rx) = NetworkLogDrainProducer::channel("dns-test");
+    let (producer, drain_rx) = NetworkLogDrainProducer::channel("dns");
+    let drain = NetworkLogDrainCoordinator::new(vec![producer]);
     let (mut writer, reader) = tokio::io::duplex(1024);
+
+    // Cancellation drops the session while its query is still in the pipe.
+    let ordinary = manager.register_source_ip(ip, Default::default()).await;
+    writer
+        .write_all(b"dnsmasq[1234]: 41 10.0.0.1/54321 query[A] private.test from 10.0.0.1\n")
+        .await
+        .unwrap();
+    drop(ordinary);
+    let debug = manager.register_source_ip(ip, path.clone()).await;
     let mut task = tokio::spawn(tail_reader(
         tokio::io::BufReader::new(reader),
         manager.clone(),
         cancel.clone(),
         drain_rx,
     ));
+    let closed = debug.close_for_upload(RunId::new_v4(), &drain).await;
+    assert_eq!(closed.drain_status("dns"), "acknowledged");
+    assert!(!path.exists());
 
+    let next = manager.register_source_ip(ip, path.clone()).await;
     writer
         .write_all(b"dnsmasq[1234]: 42 10.0.0.1/54321 query[A] example.com from 10.0.0.1\n")
         .await
         .unwrap();
 
-    producer
-        .drain(
-            NetworkLogDrainContext {
-                run_id: RunId::from(uuid::Uuid::nil()),
-                source_ip: "10.0.0.1",
-                path: &path,
-                generation: 1,
-            },
-            std::time::Duration::from_secs(1),
-        )
-        .await;
-    manager.flush_path(&path).await;
+    let closed = next.close_for_upload(RunId::new_v4(), &drain).await;
+    assert_eq!(closed.drain_status("dns"), "acknowledged");
 
     let content = std::fs::read_to_string(&path).unwrap();
     let parsed: serde_json::Value = serde_json::from_str(content.trim()).unwrap();

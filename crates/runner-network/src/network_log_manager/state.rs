@@ -1,9 +1,9 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 
-use super::{DnsReadinessCounts, DnsReadinessEvent, NonTcpTraffic};
+use super::{DnsReadinessCounts, NonTcpTraffic, SourceEvent};
 use tokio::sync::Notify;
 use tracing::warn;
 
@@ -15,17 +15,26 @@ pub(super) struct NetworkLogState {
 #[derive(Default)]
 struct State {
     source_paths: HashMap<String, SourceState>,
+    // An unread dnsmasq query carries an IP but no assignment or timestamp.
+    // Keep only affected pool IPs until their next successful drain.
+    undrained_dns: HashSet<String>,
     pending_paths: HashMap<Arc<Path>, PathState>,
     next_generation: u64,
 }
+
+// At most 1 KiB of serials per active debug source. A late answer whose
+// query has been evicted cannot be attributed and is omitted.
+const RECENT_DNS_QUERIES: usize = 256;
 
 // The session owns the producer drain; a registration accepts rows until removed.
 pub(super) struct SourceState {
     path: Arc<Path>,
     generation: u64,
+    registered_at: runner_host::dmesg::Timestamp,
     pub(super) non_tcp: Arc<NonTcpTraffic>,
     pub(super) writer_backpressure_observed: bool,
     pub(super) readiness: Option<DnsReadinessCounts>,
+    dns_queries: Option<VecDeque<u32>>,
     writer_failed: Arc<AtomicBool>,
 }
 
@@ -143,14 +152,19 @@ impl NetworkLogState {
         let generation = state.next_generation;
         let path: Arc<Path> = path.into();
         let writer_failed = Arc::new(AtomicBool::new(false));
+        let capture_dns = !path.as_os_str().is_empty()
+            && !state.undrained_dns.contains(&source_ip)
+            && !state.source_paths.contains_key(&source_ip);
         if let Some(replaced) = state.source_paths.insert(
             source_ip.clone(),
             SourceState {
                 path: Arc::clone(&path),
                 generation,
+                registered_at: runner_host::dmesg::timestamp_now(),
                 non_tcp,
                 writer_backpressure_observed: false,
                 readiness: None,
+                dns_queries: capture_dns.then(VecDeque::new),
                 writer_failed: Arc::clone(&writer_failed),
             },
         ) {
@@ -195,15 +209,42 @@ impl NetworkLogState {
     pub(super) fn observe_source(
         &self,
         source_ip: &str,
-        packet_size: Option<u16>,
+        event: SourceEvent,
     ) -> Option<SourceSnapshot> {
-        let state = self.lock();
-        let source = state.source_paths.get(source_ip)?;
-        // Freeze packet attribution before a writer can block, fail or lose its IP mapping.
-        if let Some(bytes) = packet_size {
-            source.non_tcp.observe_packet(bytes);
+        let mut state = self.lock();
+        let source = state.source_paths.get_mut(source_ip)?;
+        // Account before any writer wait. Correlate DNS in the same registration
+        // as the writer snapshot: the IP can be reused before a reply arrives.
+        match event {
+            SourceEvent::Packet { bytes, emitted_at } => {
+                // dmesg -w also replays packets emitted before IP assignment.
+                if emitted_at < source.registered_at {
+                    return None;
+                }
+                source.non_tcp.observe_packet(bytes);
+            }
+            SourceEvent::DnsQuery { serial, readiness } => {
+                if readiness && let Some(counts) = &mut source.readiness {
+                    counts.query_count = counts.query_count.saturating_add(1);
+                }
+                let queries = source.dns_queries.as_mut()?;
+                if queries.len() == RECENT_DNS_QUERIES {
+                    queries.pop_front();
+                }
+                queries.push_back(serial);
+            }
+            SourceEvent::DnsResult { serial, readiness } => {
+                if readiness && let Some(counts) = &mut source.readiness {
+                    counts.result_count = counts.result_count.saturating_add(1);
+                }
+                // Multiple answers, including CNAME targets, share the serial.
+                if !source.dns_queries.as_ref()?.contains(&serial) {
+                    return None;
+                }
+            }
+            #[cfg(any(test, feature = "test-support"))]
+            SourceEvent::TestRow => {}
         }
-        // Observation-only registrations never get a writer snapshot.
         if source.path.as_os_str().is_empty() {
             return None;
         }
@@ -268,30 +309,20 @@ impl NetworkLogState {
         }
     }
 
-    pub(super) fn observe_dns_readiness(&self, source_ip: &str, event: DnsReadinessEvent) {
-        let mut state = self.lock();
-        let Some(counts) = state
-            .source_paths
-            .get_mut(source_ip)
-            .and_then(|source| source.readiness.as_mut())
-        else {
-            return;
-        };
-        let counter = match event {
-            DnsReadinessEvent::Query => &mut counts.query_count,
-            DnsReadinessEvent::Result => &mut counts.result_count,
-        };
-        *counter = counter.saturating_add(1);
-    }
-
     pub(super) fn finalize_session(
         &self,
         source_ip: &str,
         path: &Path,
         generation: u64,
+        dns_drained: bool,
     ) -> Option<SourceState> {
         let mut state = self.lock();
         if state.source_paths.get(source_ip)?.matches(path, generation) {
+            if dns_drained {
+                state.undrained_dns.remove(source_ip);
+            } else {
+                state.undrained_dns.insert(source_ip.to_owned());
+            }
             state.source_paths.remove(source_ip)
         } else {
             None

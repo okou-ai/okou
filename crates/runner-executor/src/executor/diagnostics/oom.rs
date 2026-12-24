@@ -1,6 +1,5 @@
 use std::time::Duration;
 
-use rustix::time::{ClockId, clock_gettime};
 use tokio::process::Command;
 use tracing::warn;
 
@@ -8,18 +7,11 @@ use runner_host::bounded_command::{
     BoundedCommandError, BoundedCommandOutcome, CommandOutputPolicy, run_output_bounded,
 };
 
+pub(in crate::executor) use runner_host::dmesg::{
+    Timestamp as HostOomEvidenceSince, timestamp_now as host_oom_evidence_since_now,
+};
+
 const HOST_OOM_CHECK_TIMEOUT: Duration = Duration::from_secs(5);
-const MICROSECONDS_PER_SECOND: i128 = 1_000_000;
-
-/// Boot-relative monotonic timestamp used as the lower bound for host OOM evidence.
-#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
-pub(in crate::executor) struct HostOomEvidenceSince(i128);
-
-impl HostOomEvidenceSince {
-    pub(in crate::executor) const fn from_micros(micros: i128) -> Self {
-        Self(micros)
-    }
-}
 
 /// Checks host `dmesg` output for OOM evidence naming a specific Firecracker process.
 ///
@@ -74,33 +66,6 @@ async fn check_host_oom_command(
     }
 }
 
-/// Capture the host monotonic clock used by raw kernel-log timestamps.
-pub(in crate::executor) fn host_oom_evidence_since_now() -> HostOomEvidenceSince {
-    let timestamp = clock_gettime(ClockId::Monotonic);
-    HostOomEvidenceSince::from_micros(
-        i128::from(timestamp.tv_sec) * MICROSECONDS_PER_SECOND
-            + i128::from(timestamp.tv_nsec) / 1_000,
-    )
-}
-
-fn parse_raw_dmesg_record(line: &str) -> Option<(HostOomEvidenceSince, &str)> {
-    let (timestamp, message) = line.trim_start().strip_prefix('[')?.split_once(']')?;
-    let (seconds, micros) = timestamp.trim().split_once('.')?;
-    if seconds.is_empty()
-        || !seconds.bytes().all(|byte| byte.is_ascii_digit())
-        || micros.len() != 6
-        || !micros.bytes().all(|byte| byte.is_ascii_digit())
-    {
-        return None;
-    }
-    let micros = seconds
-        .parse::<i128>()
-        .ok()?
-        .checked_mul(MICROSECONDS_PER_SECOND)?
-        .checked_add(micros.parse::<i128>().ok()?)?;
-    Some((HostOomEvidenceSince::from_micros(micros), message))
-}
-
 fn record_has_firecracker_pid(record: &str, pid: u32) -> bool {
     let needle = format!("task=firecracker,pid={pid}");
     let mut start = 0;
@@ -130,7 +95,7 @@ pub(in crate::executor) fn host_dmesg_indicates_oom(
     since: HostOomEvidenceSince,
 ) -> bool {
     dmesg.lines().any(|line| {
-        let Some((timestamp, record)) = parse_raw_dmesg_record(line) else {
+        let Some((timestamp, record)) = runner_host::dmesg::parse_raw_record(line) else {
             return false;
         };
         timestamp >= since && record.contains("oom-kill") && record_has_firecracker_pid(record, pid)

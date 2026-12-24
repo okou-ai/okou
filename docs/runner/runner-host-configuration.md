@@ -71,6 +71,17 @@ The field allowlist excludes HTTP headers and bodies. After Axiom confirms a
 raw batch, the Runner emits the corresponding `model_provider_request`
 operations on a best-effort basis. These rows represent the opted-in sample.
 
+Sandbox IPs can be reused while DNS replies and kernel messages are in flight.
+Each Debug Run source registration keeps the last 256 dnsmasq query serials
+in memory. Only replies matching those serials can enter its file, including
+multiple answers to one query. Late answers outside that window are omitted.
+If a registration ends without a confirmed DNS drain, even a queued query
+can belong to the previous Run. DNS detail capture on that IP resumes with
+the first registration after a successful drain. DNS forwarding and readiness
+observations continue throughout.
+Before counting or logging a non-TCP packet, the Runner checks that the raw
+kernel timestamp is present and no earlier than the current IP registration.
+
 At final job flush the Runner emits at most one `sandbox_network_summary`
 for a Run with observed traffic, independently of the network file, batch
 boundaries and receipts. The [private addon snapshot](mitm-addon-contracts.md#per-run-network-observations)
