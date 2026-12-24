@@ -154,7 +154,7 @@ type CatalogPageRequest = (
   options: {
     readonly favoritesEnabled: boolean;
     readonly collection: ArtifactLibraryCollection;
-    readonly activation$: State<CatalogTabActivation | null>;
+    readonly activation$: Computed<CatalogTabActivation | null>;
     readonly prefetch?: boolean;
   },
   signal?: AbortSignal,
@@ -180,7 +180,7 @@ interface CatalogQuerySnapshot {
   readonly collection: ArtifactLibraryCollection;
   readonly library?: {
     readonly request: CatalogPageRequest | null;
-    readonly activation$: State<CatalogTabActivation | null>;
+    readonly activation$: Computed<CatalogTabActivation | null>;
   };
 }
 
@@ -631,13 +631,11 @@ function createArtifactLibraryQuerySignals() {
   };
 }
 
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return()<Promise>.identity.query<Promise>.library.activation$
 function catalogFirstPageReader(
   identity: CatalogIdentity,
   createClient: ApiClientFactory,
   mountedDetails$?: Computed<ReadonlySet<string>>,
 ) {
-  // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return<Promise>.identity.query<Promise>.library.activation$
   return async (
     signal?: AbortSignal,
     prefetch = false,
@@ -672,20 +670,17 @@ function catalogFirstPageReader(
   };
 }
 
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.reloadVersion$
 function createCatalogSource(
   query$: Computed<Promise<CatalogQuerySnapshot>>,
   tab?: {
     readonly collection: ArtifactLibraryCollection;
     readonly mountedDetails$: Computed<ReadonlySet<string>>;
-    // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return<Promise>.identity.query<Promise>.library.activation$
     readonly readFirstPage: (
       read: ReturnType<typeof catalogFirstPageReader>,
     ) => Promise<CatalogList>;
   },
 ) {
-  const reloadVersion$ = state(0);
-  // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.query<Promise>.library.activation$
+  const { reloadVersion$, invalidate$ } = createCatalogReloadSignals();
   const identity$ = computed((get): CatalogIdentity => {
     return {
       revision: get(artifactCatalogRevision$),
@@ -695,7 +690,6 @@ function createCatalogSource(
       query: get(query$),
     };
   });
-  // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return<Promise>.identity.query<Promise>.library.activation$
   const firstPage$ = computed((get): Promise<CatalogList> => {
     const read = catalogFirstPageReader(
       get(identity$),
@@ -706,6 +700,7 @@ function createCatalogSource(
   });
   return {
     reloadVersion$,
+    invalidate$,
     identity$,
     firstPage$,
     mountedDetails$: tab?.mountedDetails$,
@@ -719,13 +714,11 @@ type CatalogSource = ReturnType<typeof createCatalogSource>;
  * artifact, created once; load more appends to it, so the entries already
  * loaded keep their identity.
  */
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.contentIdentity$.result<Promise>.query<Promise>.library.activation$
 function createCatalogListSignals(
   firstPage$: CatalogSource["firstPage$"],
   internalLoaded$: State<CatalogList | null>,
 ) {
   /** The loaded metadata. Favorite controls resolve their own status. */
-  // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return<Promise>.identity.query<Promise>.library.activation$
   const list$ = computed(async (get): Promise<CatalogList> => {
     const firstPage = await get(firstPage$);
     const loaded = get(internalLoaded$);
@@ -766,14 +759,12 @@ function createCatalogListSignals(
         return (await list.identity.query).collection;
       },
     ),
-    // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return<Promise>.query<Promise>.library.activation$
     contentIdentity$: computed(async (get): Promise<CatalogIdentity> => {
       return (await get(list$)).identity;
     }),
   };
 }
 
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.contentIdentity$.result<Promise>.query<Promise>.library.activation$
 function createCatalogPagingSignals({
   identity$,
   firstPage$,
@@ -938,7 +929,7 @@ export function createCatalogSelectionSignals(
     chatThreadId,
     detailRequest$,
   }: {
-    reloadVersion$: State<number>;
+    reloadVersion$: Computed<number> | State<number>;
     chatThreadId?: string;
     detailRequest$?: State<LibraryDetailRequest | null>;
   },
@@ -1017,7 +1008,6 @@ export function createCatalogSelectionSignals(
   };
 }
 
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.queryIdentity$.result.query<Promise>.library.activation$
 function createCatalogPagingView(source: CatalogSource) {
   const {
     catalog$,
@@ -1080,7 +1070,6 @@ function createCatalogPagingView(source: CatalogSource) {
   };
 }
 
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.queryIdentity$.result.query<Promise>.library.activation$
 function createCatalogView(
   selectedId$: Computed<string | null> | State<string | null>,
   source: CatalogSource & {
@@ -1093,19 +1082,18 @@ function createCatalogView(
   };
 }
 
-/** Re-read the first page, discard old cursors, and refresh mutable previews. */
-function createCatalogReload$(
-  { reloadVersion$ }: { reloadVersion$: State<number> },
-  ...invalidations: readonly Command<void, []>[]
-) {
-  return command(({ set }) => {
-    for (const invalidate of invalidations) {
-      set(invalidate);
-    }
-    set(reloadVersion$, (version) => {
-      return version + 1;
-    });
-  });
+function createCatalogReloadSignals() {
+  const version$ = state(0);
+  return {
+    reloadVersion$: computed((get) => {
+      return get(version$);
+    }),
+    invalidate$: command(({ set }) => {
+      set(version$, (version) => {
+        return version + 1;
+      });
+    }),
+  };
 }
 
 function createCatalogContentRef(
@@ -1139,7 +1127,6 @@ function createCatalogContentRef(
   );
 }
 
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.activation$
 function createCatalogTab(
   {
     keyword,
@@ -1154,14 +1141,17 @@ function createCatalogTab(
 ) {
   const resetActive$ = resetSignal();
   const layout = createArtifactLibraryViewport();
-  const activation$ = state<CatalogTabActivation | null>(null);
+  const internalActivation$ = state<CatalogTabActivation | null>(null);
+  // Cached pages follow the current activation without changing query identity.
+  const activation$ = computed((get) => {
+    return get(internalActivation$);
+  });
   let activeSignal: AbortSignal | undefined;
   let prefetchSignal: AbortSignal | undefined;
   let prefetchedAt: number | undefined;
   let firstPageRequest: object | undefined;
   let retryFirstPage = false;
   const { kind, category, collection } = filter;
-  // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return<Promise>.library.activation$
   const query$ = computed(async (get): Promise<CatalogQuerySnapshot> => {
     const favoritesEnabled = get(artifactFavoritesEnabled$);
     const search = await keyword;
@@ -1181,7 +1171,6 @@ function createCatalogTab(
   const source = createCatalogSource(query$, {
     collection,
     mountedDetails$: layout.mountedDetails$,
-    // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return<Promise>.identity.query<Promise>.library.activation$
     readFirstPage: (read) => {
       const request = {};
       firstPageRequest = request;
@@ -1238,11 +1227,9 @@ function createCatalogTab(
       ) {
         // Retry an aborted page or an unused, expired prefetch on entry.
         retryFirstPage = false;
-        set(source.reloadVersion$, (version) => {
-          return version + 1;
-        });
+        set(source.invalidate$);
       }
-      set(activation$, {
+      set(internalActivation$, {
         // A fresh prefetched first page already has viewer-authorized covers.
         startedAt: freshPrefetch ? (prefetchedAt ?? now) : now,
         run: (request, owner) => {
@@ -1258,17 +1245,15 @@ function createCatalogTab(
       }
       activeSignal = undefined;
       set(resetActive$);
-      set(activation$, null);
+      set(internalActivation$, null);
     }),
   };
 }
 
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.result[].tab$.result.activation$
 function createCatalogTabCache(
   library: ReturnType<typeof createArtifactLibraryQuerySignals>,
 ) {
   // The finite set of tabs belongs to one page, search, sort, and account.
-  // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return[].tab$.result.activation$
   return computed((get) => {
     get(authenticatedSessionKey$);
     const snapshot = {
@@ -1289,15 +1274,12 @@ function createCatalogTabCache(
       "all",
       "favorites",
     ];
-    // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return[].tab$.result.activation$
     return collections.flatMap((collection) => {
-      // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.tab$.result.activation$
       return filters.map((filter) => {
         const key = { ...filter, collection };
         // Keep one graph per visited or prefetched tab for this query.
         return {
           filter: key,
-          // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.activation$
           tab$: computed(() => {
             return createCatalogTab(snapshot, key);
           }),
@@ -1307,7 +1289,6 @@ function createCatalogTabCache(
   });
 }
 
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.selectedTab$.result.activation$
 function createCatalogTabs(
   source: {
     kind$: State<ArtifactCatalogKind | null>;
@@ -1324,7 +1305,6 @@ function createCatalogTabs(
     set(resetPrefetch$);
     set(prefetchTarget$, null);
   });
-  // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.activation$
   const selectedTab$ = computed((get) => {
     const kind = get(source.kind$);
     const category = get(source.category$);
@@ -1398,7 +1378,6 @@ function createCatalogTabs(
   };
 }
 
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.queryIdentity$.result.query<Promise>.library.activation$
 function createActiveCatalogView(
   selectedTab$: Computed<ReturnType<typeof createCatalogTab>>,
 ) {
@@ -1412,11 +1391,9 @@ function createActiveCatalogView(
     contentCollection$: computed((get) => {
       return get(get(selectedTab$).view.contentCollection$);
     }),
-    // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return<Promise>.query<Promise>.library.activation$
     contentIdentity$: computed((get) => {
       return get(get(selectedTab$).view.contentIdentity$);
     }),
-    // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.query<Promise>.library.activation$
     queryIdentity$: computed((get) => {
       return get(get(selectedTab$).view.queryIdentity$);
     }),
@@ -1457,24 +1434,23 @@ function createActiveCatalogView(
   };
 }
 
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.queryIdentity$.result.query<Promise>.library.activation$
 export function createArtifactCatalogSignals(): ArtifactCatalogSignals {
   const library = createArtifactLibraryQuerySignals();
   const source = {
     library,
     kind$: state<ArtifactCatalogKind | null>(null),
     category$: state<ArtifactCatalogCategory | null>(null),
-    reloadVersion$: state(0),
+    ...createCatalogReloadSignals(),
   };
   const selection = createCatalogSelectionSignals(libraryArtifactId$, source);
   const { selectedTab$, activateTab$, deactivateTab$, cancelPrefetch$ } =
     createCatalogTabs(source, library);
   const view = createActiveCatalogView(selectedTab$);
   const searchQueryIdentity$ = state<CatalogIdentity | null>(null);
-  const reloadCatalog$ = createCatalogReload$(
-    source,
-    selection.refreshArtifactPreviews$,
-  );
+  const reloadCatalog$ = command(({ set }) => {
+    set(selection.refreshArtifactPreviews$);
+    set(source.invalidate$);
+  });
   const setCategory$ = command(
     ({ get, set }, category: ArtifactCatalogCategory | null) => {
       if (get(source.category$) === category && get(source.kind$) === null) {
@@ -1540,7 +1516,6 @@ export function createArtifactCatalogSignals(): ArtifactCatalogSignals {
       return get(source.kind$);
     }),
     search$: library.search$,
-    // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return<Promise>.identity.query<Promise>.library.activation$
     firstPage$: computed((get) => {
       return get(get(selectedTab$).firstPage$);
     }),
@@ -1582,14 +1557,12 @@ export function createArtifactCatalogSignals(): ArtifactCatalogSignals {
 }
 
 /** Each consumer owns its request cache, cursor and selection. */
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.queryIdentity$.result.query<Promise>.library.activation$
 function threadCatalog(
   chatThreadId: string,
   selectedId$: Computed<string | null> | State<string | null>,
 ) {
   const source = {
     ...createCatalogSource(
-      // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return<Promise>.library.activation$
       computed(() => {
         return Promise.resolve<CatalogQuerySnapshot>({
           query: {
@@ -1604,14 +1577,13 @@ function threadCatalog(
     chatThreadId,
   };
   const { resetPages$, ...view } = createCatalogView(selectedId$, source);
-  const reload$ = createCatalogReload$(
-    source,
-    resetPages$,
-    view.refreshArtifactPreviews$,
-  );
+  const reload$ = command(({ set }) => {
+    set(resetPages$);
+    set(view.refreshArtifactPreviews$);
+    set(source.invalidate$);
+  });
   return { ...view, reload$ };
 }
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.queryIdentity$.result.query<Promise>.library.activation$
 export function createThreadGallery(chatThreadId: string) {
   return threadCatalog(chatThreadId, threadArtifactId(chatThreadId));
 }
