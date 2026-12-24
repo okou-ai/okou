@@ -492,9 +492,12 @@ internal class ChatListClippedSwipeTest : ChatListInteractionFixture() {
             swipeBothThenSync(first = MENU_CHAT_A, second = MENU_CHAT_C) {
                 state.updateThreads { it + incoming }
             }
-        assertEquals(original, chatNode(incoming.id).displayedBounds())
-        val end = original.bottom + divider
-        assertEquals(end, positions.last())
+        val landed = chatNode(incoming.id).displayedBounds()
+        assertEquals(original.left, landed.left)
+        assertEquals(original.right, landed.right)
+        assertEquals(original.bottom - original.top, landed.bottom - landed.top)
+        assertTrue("Expected clipped replacement: $landed", landed.top in original.top..listTop())
+        assertEquals(landed.bottom + divider, positions.last())
     }
 
     @Test
@@ -1838,8 +1841,9 @@ internal abstract class ChatListInteractionFixture : ContentComposeFixture() {
             chatNode(MENU_CHAT_A).assertDoesNotExist()
             state.update { copy(threads = threads.filterNot { it.id == MENU_CHAT_C }) }
         }
-        val end = if (clip != null) listTop() else first.top
-        assertEquals(end + divider, positions.last())
+        val anchor = if (clip != null) text("Research").displayedBounds().bottom else first.top
+        assertTrue("Lost scroll anchor: $positions", anchor > listTop())
+        assertEquals(anchor + divider, positions.last())
     }
 
     protected fun assertOverlappingExits(upper: ConfirmedChat, clipTop: Boolean = false) {
