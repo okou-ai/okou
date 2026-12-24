@@ -1,4 +1,5 @@
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { artifactCatalogContract } from "@okouai/api-contracts/contracts/artifact-catalog";
 import { projectsContract } from "@okouai/api-contracts/contracts/projects";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { expect, test } from "vitest";
@@ -38,6 +39,7 @@ async function openChatWorkspace(
   threads: ReturnType<typeof chatListThread>[],
   path: string,
   keepPanel = false,
+  shortcut = false,
 ) {
   context.mocks.browser.matchMedia((query) => {
     return query.includes("min-width");
@@ -51,9 +53,10 @@ async function openChatWorkspace(
     context,
     ...pageOptions,
     path,
-    featureSwitches: keepPanel
-      ? { [FeatureSwitchKey.KeepPanelOnNavigation]: true }
-      : undefined,
+    featureSwitches: {
+      [FeatureSwitchKey.KeepPanelOnNavigation]: keepPanel,
+      [FeatureSwitchKey.WorkspacePanelShortcut]: shortcut,
+    },
   });
   await waitFor(() => {
     expect(sidebarThreadTitles()).toContain(threads[0]!.title);
@@ -78,6 +81,105 @@ function menuChoice(label: string) {
     return opt!;
   });
 }
+
+function panelKey() {
+  return { key: "B", code: "KeyB", shiftKey: true, ctrlKey: true };
+}
+
+test("Cmd+Shift+B keeps the same side chat and history entry while folding and unfolding", async () => {
+  context.mocks.browser.userAgent("Mozilla/5.0 (Macintosh; Intel Mac OS X)");
+  const path = `/chats/${release.id}?pnl_type=chat&pnl_threadId=${incident.id}`;
+  await openChatWorkspace([release, incident], path, false, true);
+  const pane = await screen.findByTestId("chat-thread-sidebar-pane");
+  const editor = await within(pane).findByRole("textbox", { name: "Message" });
+  const entries = window.history.length;
+  const key = { ...panelKey(), ctrlKey: false, metaKey: true };
+  fireEvent.keyDown(editor, key);
+  await waitFor(() => {
+    expect(pane).toHaveAttribute("hidden");
+  });
+  expect(editor).toBeInTheDocument();
+  expect(location.pathname + location.search).toBe(path + "&pnl_collapsed=1");
+  fireEvent.keyDown(document, { ...key, repeat: true });
+  expect(pane).toHaveAttribute("hidden");
+  fireEvent.keyDown(document, key);
+  await waitFor(() => {
+    expect(within(pane).getByRole("textbox", { name: "Message" })).toBe(editor);
+  });
+  expect(location.pathname + location.search).toBe(path);
+  expect(window.history).toHaveLength(entries);
+});
+
+test("an inherited folded URL stays folded across chats until the same panel is explicitly opened", async () => {
+  const next = chatListThread(34, "Planning");
+  const query = `?pnl_type=chat&pnl_threadId=${incident.id}`;
+  const folded = query + "&pnl_collapsed=1";
+  await openChatWorkspace(
+    [release, incident, next],
+    "/chats/" + release.id + folded,
+    true,
+    true,
+  );
+  const pane = await screen.findByTestId("chat-thread-sidebar-pane");
+  const title = await within(pane).findByText("Incident notes", {
+    selector: '[data-testid="chat-thread-header-title"]',
+  });
+  expect(pane).toHaveAttribute("hidden");
+  click(await findFastControl("link", "Planning"));
+  await waitFor(() => {
+    expect(location.pathname + location.search).toBe(
+      "/chats/" + next.id + folded,
+    );
+  });
+  expect(pane).toHaveAttribute("hidden");
+  fireEvent.click(await findFastControl("link", "Incident notes"), {
+    altKey: true,
+  });
+  await waitFor(() => {
+    expect(title).toBeVisible();
+  });
+  expect(location.search).toBe(query);
+});
+
+test("Ctrl+Shift+B opens this chat's artifacts and a new side chat replaces the folded panel", async () => {
+  context.mocks.api(artifactCatalogContract.list, ({ respond }) => {
+    return respond(200, { artifacts: [], nextCursor: null });
+  });
+  await openChatWorkspace(
+    [release, incident],
+    "/chats/" + release.id,
+    false,
+    true,
+  );
+  fireEvent.keyDown(document, panelKey());
+  const artifacts = await screen.findByTestId("thread-sidebar-artifacts");
+  expect(location.search).toBe(
+    `?pnl_type=artifacts&pnl_threadId=${release.id}`,
+  );
+  fireEvent.keyDown(document, panelKey());
+  await waitFor(() => {
+    expect(artifacts).not.toBeVisible();
+  });
+  fireEvent.click(await findFastControl("link", "Incident notes"), {
+    altKey: true,
+  });
+  const title = await screen.findByText("Incident notes", {
+    selector: '[data-testid="chat-thread-header-title"]',
+  });
+  expect(title).toBeVisible();
+  expect(location.search).toBe(`?pnl_type=chat&pnl_threadId=${incident.id}`);
+});
+
+test("the disabled shortcut leaves the browser key alone and a folded link readable", async () => {
+  const path = `/chats/${release.id}?pnl_type=chat&pnl_threadId=${incident.id}&pnl_collapsed=1`;
+  await openChatWorkspace([release, incident], path);
+  const title = await screen.findByText("Incident notes", {
+    selector: '[data-testid="chat-thread-header-title"]',
+  });
+  expect(fireEvent.keyDown(document, panelKey())).toBeTruthy();
+  expect(title).toBeVisible();
+  expect(location.pathname + location.search).toBe(path);
+});
 
 test.each([
   { result: "closes the side chat by default", keepPanel: false },

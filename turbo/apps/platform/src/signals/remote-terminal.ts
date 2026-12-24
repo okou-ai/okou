@@ -304,7 +304,7 @@ async function runView(
   let control = false;
   let screen: ReturnType<typeof mountScreen> | undefined;
   const active = () => {
-    return !sidebar || sidebar.active();
+    return !sidebar || (sidebar.active() && !element.closest("[hidden]"));
   };
   const sessions = trackSessions(send, update, ready, {
     resume,

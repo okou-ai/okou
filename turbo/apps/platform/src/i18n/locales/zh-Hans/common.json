@@ -102,6 +102,7 @@
         "sendMessage": "发送消息",
         "setIcon": "设置图标（Ctrl+Shift+1-9）",
         "showShortcuts": "显示快捷键",
+        "togglePanel": "展开或折叠右侧面板",
         "togglePin": "置顶 / 取消置顶聊天",
         "toggleSidebar": "显示 / 隐藏侧边栏"
       },

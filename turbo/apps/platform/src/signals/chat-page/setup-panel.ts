@@ -1,4 +1,5 @@
-import { panelOwnerKeys, isPanel } from "./panel-location.ts";
+import { nodePanel$ } from "../remote-node.ts";
+import { panelCollapsed$, panelOwnerKeys, isPanel } from "./panel-location.ts";
 import {
   imageLocation$,
   setupImagePanel$,
@@ -166,6 +167,14 @@ const setupPanel$ = command(({ get, set }, signal: AbortSignal) => {
   }
 });
 
+// A history navigation can also hide a desktop with active input.
+const releaseHiddenDesktop$ = command(({ get, set }) => {
+  const desktop = get(nodePanel$)?.desktop;
+  if (desktop && get(desktop.phase$) === "controlling") {
+    set(desktop.toggle$);
+  }
+});
+
 export const syncPanel$ = command(({ get, set }, parent: AbortSignal) => {
   if (parent.aborted) {
     return;
@@ -179,6 +188,9 @@ export const syncPanel$ = command(({ get, set }, parent: AbortSignal) => {
     return;
   }
   const { key, id } = panel;
+  if (get(panelCollapsed$)) {
+    set(releaseHiddenDesktop$);
+  }
   const selection = JSON.stringify(
     id === "image"
       ? get(imageLocation$)?.imageId

@@ -1,3 +1,4 @@
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import type { IrohNetworkStats } from "@okouai/core/node-tunnel/session";
 import { ByteStreamChannel } from "@okouai/core/node-tunnel/v3/mux";
 import { setPureBrowserIrohDialer$ } from "../../../signals/node-tunnel-transport.ts";
@@ -1241,6 +1242,36 @@ function mockDevice(connectionId: string, shared = false) {
     });
   });
 }
+
+test("folding a desktop releases input and restores the same viewer in view-only mode", async () => {
+  mockDevice(crypto.randomUUID());
+  context.mocks.browser.matchMedia((query) => {
+    return query.includes("min-width");
+  });
+  context.mocks.browser.secureContext();
+  context.mocks.browser.visibilityState("visible");
+  context.mocks.browser.canvasRendering();
+  arrangeDesktop();
+  await setupPage({
+    context,
+    path: "/connectors?scope=remote-control",
+    featureSwitches: { [FeatureSwitchKey.WorkspacePanelShortcut]: true },
+  });
+  click(await findFastControl("link", "Desktop"));
+  const input = await screen.findByLabelText("Remote input");
+  expect(input).toHaveAttribute("aria-pressed", "true");
+  const key = { key: "B", code: "KeyB", shiftKey: true, ctrlKey: true };
+  fireEvent.keyDown(document, key);
+  await waitFor(() => {
+    expect(input).not.toBeVisible();
+    expect(input).toHaveAttribute("aria-pressed", "false");
+  });
+  fireEvent.keyDown(document, key);
+  await waitFor(() => {
+    expect(input).toBeVisible();
+    expect(input).toHaveAttribute("aria-pressed", "false");
+  });
+});
 
 test("switching away from the desktop shortcut releases control without discarding the desktop", async () => {
   const connectionId = crypto.randomUUID();

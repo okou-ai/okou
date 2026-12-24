@@ -73,8 +73,20 @@ export function panelQuery(params: URLSearchParams) {
 const panelQuery$ = computed((get) => {
   return panelQuery(get(locationParams$));
 });
-export const panelSearchParams$ = computed((get) => {
+export const panelRouteParams$ = computed((get) => {
   return new URLSearchParams(get(panelQuery$));
+});
+
+// Navigation carries the whole panel URL. Content subscribers only see
+// changes to the destination, so folding a panel keeps its selection alive.
+const panelContentQuery$ = computed((get) => {
+  const query = get(panelQuery$);
+  const params = new URLSearchParams(query);
+  params.delete("pnl_collapsed");
+  return params.toString();
+});
+export const panelSearchParams$ = computed((get) => {
+  return new URLSearchParams(get(panelContentQuery$));
 });
 
 const pageQuery$ = computed((get) => {
@@ -121,7 +133,7 @@ function writeSearchParams(write: typeof pushState, target: "page" | "panel") {
           ? mergeSearchParams(get(searchParams$), params)
           : mergeSearchParams(
               params,
-              panelQuery(params) ? params : get(panelSearchParams$),
+              panelQuery(params) ? params : get(panelRouteParams$),
             );
       const url = routePath(get(pathname$), next, fragment);
       if (isCurrentLocation(url) && historyState === get(historyState$)) {
@@ -246,7 +258,7 @@ export const pathParams$ = computed((get) => {
 // workspace page. Explicit panel links and browser history own their targets.
 export const routeHref$ = computed((get) => {
   const config = get(internalRouteConfig$);
-  const panel = get(currentRoute$)?.syncPanel$ ? get(panelSearchParams$) : null;
+  const panel = get(currentRoute$)?.syncPanel$ ? get(panelRouteParams$) : null;
   const current = get(pathname$);
   const href = get(panelHref$);
   const keepPanel = get(keepPanelOnNavigation$);
