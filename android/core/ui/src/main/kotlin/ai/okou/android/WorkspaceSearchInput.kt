@@ -382,3 +382,11 @@ fun <T> retainSearchResultsWhileComposing(current: T, composing: Boolean): T {
     SideEffect { displayed.value = current }
     return current
 }
+
+/** Keep the committed order and labels while the IME composes, excluding withdrawn rows. */
+fun <T, K> List<T>.visibleSearchRows(current: List<T>, id: (T) -> K): List<T> {
+    if (this === current || isEmpty()) return this
+    if (current.isEmpty()) return emptyList()
+    val visible = current.mapTo(mutableSetOf(), id)
+    return filter { id(it) in visible }
+}

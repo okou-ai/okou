@@ -68,6 +68,22 @@ heading in muted `labelMedium` (omitting counts while pending, failed, or
 unavailable; paged artifact counts with more pages show `N+` with lower-bound
 TalkBack wording).
 
+For Workflows, Connectors and Computers, count each matching item once, including
+promoted results and those beyond the preview. With the same query and filters,
+`All` and the full directory agree. Only show and announce the total on an
+existing group heading in `All`. Empty groups and groups with every match in
+`Top match` have no heading. When results are partial, keep the available hits
+and omit that domain's total. A confirmed zero contributes to the empty state.
+
+In Connectors, if a required source fails without cached data and no rows
+match, show the load failure. Keep a previously confirmed empty result on
+refresh failure when all required data remains available.
+During IME composition, keep the committed results in place and defer new
+matches. If a refresh withdraws a workflow, computer, connector or matching
+account, update the rows, count and TalkBack description together. A partial
+connector denial keeps the remaining hits visible without a total. If the first
+match arrives while composing, defer it without showing a false empty state.
+
 - **`All` layout:** Lead with up to two `Top match` rows for exact or prefix
   workflow names/commands, connector service names, or computer display names
   (exact first, personal workflows favored on ties, each promoted item shown
@@ -152,6 +168,9 @@ TalkBack wording).
   row titles share one edge, and that the loading row stands on it.
 - Verify `Top match` ranking, heading counts (`N+`), partial-failure
   notices, and artifact catalog denial propagation across `All` and `Artifacts`.
+- Switch from All to each tool directory and back with the same nonempty query.
+  Check the matching rows and, back in `All`, the visible heading totals and
+  TalkBack descriptions.
 - Search for a picker label, a workflow step, a diagram node and an HTML
   preview heading. Check the highlight and jump target when a word appears
   only in hidden content and when it also appears in visible text. Verify

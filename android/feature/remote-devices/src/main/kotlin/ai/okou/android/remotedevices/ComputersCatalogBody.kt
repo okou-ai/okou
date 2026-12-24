@@ -45,6 +45,7 @@ import ai.okou.android.restoreDirectoryFocus
 import ai.okou.android.restoreFocusIfKeyboard
 import ai.okou.android.retainSearchResultsWhileComposing
 import ai.okou.android.state.ComputersDirectoryScope
+import ai.okou.android.visibleSearchRows
 import ai.okou.android.workspaceHubListBottomPadding
 import ai.okou.android.workspaceSearchEmptyBottomPadding
 import androidx.annotation.DrawableRes
@@ -193,6 +194,28 @@ internal fun computersReturnRowPosition(
 }
 
 @Composable
+fun rememberComputersCatalogState(
+    state: RemoteDeviceDirectoryUiState,
+    scope: ComputersDirectoryScope,
+    query: String,
+    hasPendingInput: Boolean,
+): RemoteDeviceDirectoryUiState {
+    if (state.directoryFailure == RemoteDeviceReadFailure.Unavailable) return state
+    val displayed =
+        key(scope, query) {
+            retainSearchResultsWhileComposing(state.devices, hasPendingInput)
+        }
+    if (displayed === state.devices) return state
+    return remember(displayed, state) {
+        val devices =
+            state.devices?.let { current ->
+                displayed?.visibleSearchRows(current) { it.id }
+            }
+        state.copy(devices = devices)
+    }
+}
+
+@Composable
 fun ComputersCatalogBody(
     model: RemoteDeviceDirectoryModel?,
     state: RemoteDeviceDirectoryUiState,
@@ -229,10 +252,7 @@ fun ComputersCatalogBody(
         }
     }
     var browserUnavailable by remember(scope, query) { mutableStateOf<FeedbackReceipt<Int>?>(null) }
-    val directory =
-        key(scope, query, state.directoryFailure == RemoteDeviceReadFailure.Unavailable) {
-            retainSearchResultsWhileComposing(state, hasPendingInput)
-        }
+    val directory = rememberComputersCatalogState(state, scope, query, hasPendingInput)
     val sections =
         remember(directory.devices, scope, query) {
             computersCatalogSections(directory, scope, query)
