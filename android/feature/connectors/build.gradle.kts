@@ -22,6 +22,7 @@ dependencies {
     implementation(libs.activity.compose)
     implementation(libs.coil.compose)
     implementation(libs.coil.svg)
+    implementation(libs.commonmark)
     implementation(libs.core.ktx)
     implementation(libs.coroutines.android)
     implementation(libs.coroutines.play.services)

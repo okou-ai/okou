@@ -177,6 +177,14 @@ built-in methods are one card of choice rows with a trailing check
 method. Custom connectors use the same panel for `Custom OAuth app`,
 `Automatic`, `API authentication`, and `No authentication` modes.
 
+For built-in methods that collect credentials, show the labeled fields first.
+Empty fields show `Required` or `Optional` alongside any provider example.
+Place the numbered guide in a collapsed `Setup instructions` row below the
+fields. Keep edits when toggling it, and start collapsed on a different method.
+Methods without manual fields show their guidance directly. Preserve step
+breaks and inline emphasis. Only absolute HTTP(S) links without credentials
+open via [External links](../shared/layout-and-navigation.md#external-links).
+
 | Method                             | Interaction                                                                                                                                                                                                                                                                                                                                                                                              |
 | ---------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Google Play Services authorization | For built-in Google authorization-code connectors when Play Services is available, launch native Google authorization directly from the panel and confirm via the server attempt receipt. Cancellation returns cleanly to idle; Play Services unavailability falls back automatically to browser authorization.                                                                                          |
@@ -238,6 +246,9 @@ changes are kept.`) without discarding edits, close silently if untouched when
   reconnect, `Setup incomplete` / `Setup unavailable` statuses, account
   rename/disconnect, and all authorization methods (secret clearing, inline
   errors, native Google/Strava fallback to browser).
+- Verify that long instructions leave the first required fields visible.
+  Toggle the guide, follow a provider link, and confirm the draft survives.
+  Check that only nonblank required values enable the action above the keyboard.
 - Verify post-connect naming (in-place substep, six preset chips, exclusions,
   concurrent readbacks) and Firewall Permissions read-only vs. editable modes,
   category batch menus, `Reset to defaults`, and `320dp` / `200%` wrapping.

@@ -71,6 +71,9 @@
     <string name="connector_account_unavailable">此账号已不可用。</string>
     <string name="connector_unavailable">此账号暂时无法授权。</string>
     <string name="connector_no_method">此服务暂未提供账号连接操作。</string>
+    <string name="connector_setup_instructions">配置说明</string>
+    <string name="connector_field_required">必填</string>
+    <string name="connector_field_optional">选填</string>
     <string name="connector_authorize_browser">将在服务方页面选择账号并确认授权范围。</string>
     <string name="connector_authorize_no_auth">此服务无需登录服务方即可启用。</string>
     <string name="connector_continue_provider">前往服务方</string>

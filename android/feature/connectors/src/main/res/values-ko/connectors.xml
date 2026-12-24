@@ -71,6 +71,9 @@
     <string name="connector_account_unavailable">이 계정은 더 이상 사용할 수 없습니다.</string>
     <string name="connector_unavailable">이 계정을 승인할 수 없습니다.</string>
     <string name="connector_no_method">여기에서 이 서비스의 계정을 설정할 수 없습니다.</string>
+    <string name="connector_setup_instructions">설정 방법</string>
+    <string name="connector_field_required">필수</string>
+    <string name="connector_field_optional">선택</string>
     <string name="connector_authorize_browser">서비스 제공업체 페이지에서 계정을 선택하고 액세스 권한을 검토하세요.</string>
     <string name="connector_authorize_no_auth">서비스 제공업체에 로그인하지 않고 이 서비스를 활성화할 수 있습니다.</string>
     <string name="connector_continue_provider">서비스 제공업체로 이동</string>

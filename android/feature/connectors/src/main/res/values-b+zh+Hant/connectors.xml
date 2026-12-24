@@ -71,6 +71,9 @@
     <string name="connector_account_unavailable">此帳號已無法使用。</string>
     <string name="connector_unavailable">此帳號暫時無法授權。</string>
     <string name="connector_no_method">此服務目前沒有提供帳號連接操作。</string>
+    <string name="connector_setup_instructions">設定說明</string>
+    <string name="connector_field_required">必填</string>
+    <string name="connector_field_optional">選填</string>
     <string name="connector_authorize_browser">請在服務提供者的頁面選擇帳號並確認授權範圍。</string>
     <string name="connector_authorize_no_auth">此服務無須登入服務提供者即可啟用。</string>
     <string name="connector_continue_provider">前往服務提供者</string>
