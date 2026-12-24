@@ -7,7 +7,15 @@ import SwiftUI
 @MainActor
 final class RemoteDeviceApprovalStore {
   enum Outcome: Equatable, Sendable {
-    case requested, cancelled, allowed, continued, loading, retry
+    case requested, cancelled, allowed, continued, rejected, revoked, loading, retry
+
+    init(_ receipt: ChatInputReceipt) {
+      switch receipt {
+      case .sent: self = .continued
+      case .rejected: self = .rejected
+      case .revoked: self = .revoked
+      }
+    }
   }
 
   struct Presentation: Equatable {
@@ -36,7 +44,7 @@ final class RemoteDeviceApprovalStore {
   init(
     action: ChatRemoteDeviceApprovalAction, resources: RemoteDeviceResources,
     graph: CCState.Store, thread: ChatThread, commands: ChatCommands,
-    persistedEventIDs: Computed<Set<String>>?,
+    inputReceipts: Computed<[String: ChatInputReceipt]>?,
     didContinue: @escaping @MainActor () async -> Void,
     didFail: @escaping @MainActor (Error) -> Void,
     didInteract: @escaping @MainActor (RemoteDeviceApprovalStore) -> Void
@@ -52,10 +60,10 @@ final class RemoteDeviceApprovalStore {
     let state = state
     presentation = Computed { get in try get(state) }
     localOutcome = Computed { get in
-      if action.batch == nil, action.callbackPrompt != nil, let persistedEventIDs,
-        try get(persistedEventIDs).contains(action.id.uuidString.lowercased())
+      if action.batch == nil, action.callbackPrompt != nil, let inputReceipts,
+        let receipt = try get(inputReceipts)[action.id.uuidString.lowercased()]
       {
-        return .continued
+        return Outcome(receipt)
       }
       return try get(state).outcome
     }
@@ -77,10 +85,10 @@ final class RemoteDeviceApprovalStore {
           device.hasAccess(for: action, at: .now)
         else { return .requested }
         guard action.callbackPrompt != nil else { return .allowed }
-        let submitted = try await service.hasSubmittedContinuation(action)
+        let receipt = try await service.continuationReceipt(action)
         try Task.checkCancellation()
         try signal.checkCancellation()
-        if submitted { return .continued }
+        if let receipt { return Outcome(receipt) }
         return device.hasAccess(for: action, at: .now) ? .allowed : .requested
       }
       readTask = task
@@ -263,10 +271,14 @@ private struct RemoteDeviceApprovalCardContent: View {
             OkouApprovalStatusRow(
               message: status(value), icon: "circle-check", tone: .success)
           }
-        } else if value.outcome == .cancelled {
+        } else if value.outcome == .rejected {
           Section {
             OkouApprovalStatusRow(
-              message: String(localized: "Cancelled"), icon: "circle-x", tone: .muted)
+              message: status(value), icon: "circle-alert", tone: .destructive)
+          }
+        } else if value.outcome == .cancelled || value.outcome == .revoked {
+          Section {
+            OkouApprovalStatusRow(message: status(value), icon: "circle-x", tone: .muted)
           }
         }
         if let batch = store.action.batch {
@@ -329,6 +341,8 @@ private struct RemoteDeviceApprovalCardContent: View {
     case .retry: return String(localized: "Check request status")
     case .cancelled: return String(localized: "Cancelled")
     case .continued: return String(localized: "Chat continued")
+    case .rejected: return String(localized: "Request to continue rejected", table: "Computers")
+    case .revoked: return String(localized: "Request to continue withdrawn", table: "Computers")
     case .allowed: return String(localized: "Device access granted")
     case .requested:
       if value.working { return String(localized: "Updating access…") }
@@ -359,7 +373,7 @@ private struct RemoteDeviceApprovalCardContent: View {
       } else {
         Text("This device is unavailable.").okouSectionNote()
       }
-    case .cancelled:
+    case .cancelled, .rejected, .revoked:
       Button("Done") { showsDetails = false }
         .buttonStyle(OkouButtonStyle(isPrimary: false, isCapsule: true))
     case .allowed, .continued:

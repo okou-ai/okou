@@ -2453,6 +2453,40 @@
         }
       }
     },
+    "Request to continue rejected": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "继续请求被拒绝"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "繼續請求遭拒絕"
+          }
+        }
+      }
+    },
+    "Request to continue withdrawn": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "继续请求已撤回"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "繼續請求已撤回"
+          }
+        }
+      }
+    },
     "Round-trip time": {
       "extractionState": "manual",
       "localizations": {
