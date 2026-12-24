@@ -2,7 +2,7 @@ import { screen, within } from "@testing-library/react";
 import { expect, test, vi } from "vitest";
 import {
   userPreferencesContract,
-  type UserPreferencesResponse,
+  type UserPreferences,
 } from "@okouai/api-contracts/contracts/user-preferences";
 import { setupPage } from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
@@ -16,7 +16,7 @@ function preferences(timezone: string | null) {
     timeZone: "Asia/Shanghai",
   });
   context.mocks.browser.language("en-US");
-  const current: UserPreferencesResponse = {
+  const current: UserPreferences = {
     ...defaultPreferences(),
     timezone,
     locale: "en-US",

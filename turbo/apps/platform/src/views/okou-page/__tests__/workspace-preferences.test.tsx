@@ -12,7 +12,7 @@ import { proactiveSuggestionsContract } from "@okouai/api-contracts/contracts/pr
 import { feedContract } from "@okouai/api-contracts/contracts/feed";
 import {
   userPreferencesContract,
-  type UserPreferencesResponse,
+  type UserPreferences,
 } from "@okouai/api-contracts/contracts/user-preferences";
 import { findFastControl } from "./chat-message-experience-test-helpers.ts";
 
@@ -305,7 +305,7 @@ test("settings-refresh-state-008 Saving Morning brief leaves Suggestions usable 
     reread.resolve();
   }
 });
-function generalPreferences(): UserPreferencesResponse {
+function generalPreferences(): UserPreferences {
   return {
     ...defaultPreferences(),
     timezone: "America/Los_Angeles",
