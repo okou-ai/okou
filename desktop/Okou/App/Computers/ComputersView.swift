@@ -153,6 +153,8 @@ struct ComputersView: View {
       }
     }
     .onChange(of: model.runtime.hostId) { refresh() }
+    .onChange(of: query) { collapsed.removeAll() }
+    .onChange(of: filter) { collapsed.removeAll() }
     .onDisappear { directory.disconnect() }
   }
 

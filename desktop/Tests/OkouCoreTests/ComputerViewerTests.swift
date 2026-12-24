@@ -18,6 +18,10 @@ private actor Wire {
 
   func write(_ data: Data) { output.append(data) }
 
+  func terminalCommands() throws -> [JSONValue] {
+    try output.map { try JSONDecoder().decode(JSONValue.self, from: $0.dropFirst(4)) }
+  }
+
   nonisolated var channel: ComputerChannel {
     ComputerChannel(
       read: { try await self.read($0) }, write: { await self.write($0) },
@@ -383,9 +387,7 @@ extension ComputerViewerTests {
     await term.flush()
     XCTAssertTrue(term.finished)
     XCTAssertNil(term.current)
-    let commands = try await wire.output.map {
-      try JSONDecoder().decode(JSONValue.self, from: $0.dropFirst(4))
-    }
+    let commands = try await wire.terminalCommands()
     XCTAssertEqual(commands.compactMap { $0["type"].string }, ["create", "list"])
   }
 
@@ -409,11 +411,29 @@ extension ComputerViewerTests {
     XCTAssertEqual(term.recent, [session])
     XCTAssertEqual(term.current, session)
     XCTAssertTrue(term.controlling)
-    let commands = try await wire.output.map {
-      try JSONDecoder().decode(JSONValue.self, from: $0.dropFirst(4))
-    }
+    let commands = try await wire.terminalCommands()
     XCTAssertEqual(commands.compactMap { $0["type"].string }, ["attach", "end", "list", "attach"])
     XCTAssertEqual(commands.compactMap { $0["id"].string }, [third, third, session])
+  }
+
+  func testUnavailableAttachmentWaitsForExplicitSelection() async throws {
+    let wire = Wire()
+    let term = RemoteTerminal(channel: wire.channel, disconnected: {})
+    func receive(_ json: String) throws { try term.receive(Data(json.utf8)) }
+    try receive(#"{"type":"list","ids":["\#(host)"]}"#)
+    try receive(#"{"type":"unavailable"}"#)
+    try receive(#"{"type":"detached"}"#)
+    try receive(#"{"type":"list","ids":[]}"#)
+    XCTAssertTrue(term.unavailable)
+    XCTAssertFalse(term.finished)
+    XCTAssertTrue(term.ready)
+    await term.flush()
+    let commands = try await wire.terminalCommands()
+    XCTAssertEqual(commands.compactMap { $0["type"].string }, ["attach", "list"])
+    term.create()
+    XCTAssertFalse(term.unavailable)
+    XCTAssertTrue(term.busy)
+    term.close()
   }
 
   func testRevocationAndReplayedSnapshotsDoNotStealControl() async throws {
@@ -431,9 +451,7 @@ extension ComputerViewerTests {
     term.end(host)
     await term.flush()
     XCTAssertFalse(term.controlling)
-    let commands = try await wire.output.map {
-      try JSONDecoder().decode(JSONValue.self, from: $0.dropFirst(4))
-    }
+    let commands = try await wire.terminalCommands()
     XCTAssertEqual(commands.compactMap { $0["type"].string }, ["attach", "take"])
   }
 
@@ -470,10 +488,7 @@ extension ComputerViewerTests {
     term.input(Data("new".utf8))
     await term.flush()
     term.close()
-    let writes = await wire.output
-    let commands = try writes.map {
-      try JSONDecoder().decode(JSONValue.self, from: $0.dropFirst(4))
-    }
+    let commands = try await wire.terminalCommands()
     XCTAssertEqual(commands.first?["operation"].string, "terminal")
     XCTAssertEqual(
       commands.dropFirst().compactMap { $0["type"].string },

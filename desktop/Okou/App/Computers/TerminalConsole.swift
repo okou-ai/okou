@@ -38,6 +38,11 @@ final class TerminalConsole: NSScrollView, TerminalSurfaceGridResizeDelegate {
   @available(*, unavailable)
   required init?(coder: NSCoder) { fatalError() }
 
+  override func viewDidMoveToWindow() {
+    super.viewDidMoveToWindow()
+    if !(window?.firstResponder is NSTextView) { focus() }
+  }
+
   override func layout() {
     super.layout()
     fit()

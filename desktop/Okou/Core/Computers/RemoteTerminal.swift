@@ -230,12 +230,12 @@ public final class RemoteTerminal {
       grid = size
       if !controlling { display?(.size(size)) }
     case "detached", "ended", "unavailable":
-      unavailable = event.type == "unavailable"
-      if !unavailable {
+      if event.type != "unavailable" {
         guard selection == nil, let current, event.type == "detached" || event.id == current
         else { return }
         nextSelection = .returning
       }
+      unavailable = event.type == "unavailable"
       clear()
       ready = false
       enqueue(Command(type: "list"))
