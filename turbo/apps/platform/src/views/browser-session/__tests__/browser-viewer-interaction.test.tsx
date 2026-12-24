@@ -794,6 +794,31 @@ test("Example accepts input on resume before the cancelled New tab receipt arriv
   });
   selected("Example");
 });
+test("A page navigated elsewhere becomes usable when Example is gone and the old creation settles", async () => {
+  const visibility = context.mocks.browser.visibilityState("visible");
+  const remote = await openWindow();
+  const receipt = await startCreation(remote);
+  const page = created(remote);
+  visibility.changeTo("hidden");
+  await screen.findByText("Viewing paused");
+  await act(() => {
+    page.title = "Report";
+    page.url = other;
+    remote.event("Target.targetInfoChanged", {
+      targetInfo: { ...page, type: "page" },
+    });
+    remote.nativeEvent("tab-updated", page);
+    remote.event("Target.targetDestroyed", { targetId: primary.targetId });
+    remote.nativeEvent("tab-removed", primary);
+  });
+  visibility.changeTo("visible");
+  await screen.findByLabelText("Close Report");
+  expect(input()).toBeDisabled();
+  await receipt.release();
+  await expectStreamingAt(other);
+  selected("Report");
+  await sendTo(remote, page.targetId, "report");
+});
 test("Closing Example elsewhere while its replacement navigates leaves the new tab usable", async () => {
   const errors = context.mocks.sentry();
   const remote = await openWindow(0, [primary]);

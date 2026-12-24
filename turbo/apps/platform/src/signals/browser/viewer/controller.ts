@@ -4080,6 +4080,14 @@ function createTabCreationGraph(
           if (get(creationOwner$) === creation) {
             set(creationOwner$, null);
           }
+          // A page can become eligible without a new browser event when
+          // cleanup leaves it in the window and the old selection is gone.
+          if (
+            !get(model.selectedTabId$) &&
+            get(model.inventory$).status === "complete"
+          ) {
+            set(get(links$).discoveryChanged$, client.signal);
+          }
         },
       };
       let createdId: string | null = null;
