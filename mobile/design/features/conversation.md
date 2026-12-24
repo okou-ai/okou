@@ -74,11 +74,11 @@ owns the viewport. Share selection mode switches to opaque chrome.
     no inline title bar: a leading `44pt` Liquid Glass `menu` button (carrying
     the unread dot when unread chats exist, or `chevron-left` when opened from
     For You) and a trailing `44pt` Liquid Glass `…` overflow menu titled with
-    the chat name (`Pin chat`/`Unpin chat`, `Share chat`, `Move up`/`Move down`
-    when pinned with neighboring pins, `Rename`, `Move to project`, `Status`
-    submenu, `Mute chat`/`Unmute chat`, `Mark as unread`, `Archive chat`/
-    `Unarchive chat`, matching
-    [Inbox row menus](inbox.md#row-gestures-and-menu)).
+    the chat name (`Pin chat`/`Unpin chat`, `Share chat`, `Rename`, `Move to
+    project`, `Status` submenu, `Mute chat`/`Unmute chat`, `Mark as unread` when
+    unmuted, `Archive chat`/`Unarchive chat`; pin reordering via `Move up`/
+    `Move down` lives in [Inbox row menus](inbox.md#row-gestures-and-menu)
+    only).
   - **New Chat greeting motion:** Animates tagline words in over `720ms` with a
     `70ms` per-word stagger (settling immediately under reduced motion).
 
