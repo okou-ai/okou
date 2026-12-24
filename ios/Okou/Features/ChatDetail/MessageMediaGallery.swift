@@ -49,10 +49,12 @@ struct MessageMediaGallery: View {
   var body: some View {
     let images = items.map(\.resource).filter { $0.kind == .image }
     if items.first?.grid == true {
-      LazyVGrid(
-        columns: [GridItem(.adaptive(minimum: 108), spacing: OkouSpace.sm)], spacing: OkouSpace.sm
-      ) {
-        ForEach(items) { item in tile(item, images: images) }
+      let ratio = items.first?.ratio ?? 1
+      let aspect = items.allSatisfy { $0.ratio == ratio } ? min(2, max(0.5, ratio)) : 1
+      let columns = Array(
+        repeating: GridItem(.flexible(), spacing: OkouSpace.sm), count: min(3, items.count))
+      LazyVGrid(columns: columns, spacing: OkouSpace.sm) {
+        ForEach(items) { item in tile(item, images: images, aspect: aspect) }
       }
     } else if items.first?.caption != nil {
       VStack(alignment: .leading, spacing: OkouSpace.lg) {
@@ -77,23 +79,31 @@ struct MessageMediaGallery: View {
     }
   }
 
-  private func tile(_ item: MessageArtifactBody.Media, images: [ChatArtifact]) -> some View {
-    Color.clear.aspectRatio(1, contentMode: .fit)
+  private func tile(_ item: MessageArtifactBody.Media, images: [ChatArtifact], aspect: CGFloat = 1)
+    -> some View
+  {
+    Color.clear.aspectRatio(aspect, contentMode: .fit)
       .overlay {
         if card.loadsContent {
           let frame = reads.card(item.resource, size: .frame(for: nil))
-          GalleryPage(item: item, reads: reads, frame: frame, placeholder: frame) {
-            resolved, data in
-            if images.count > 1 {
-              card.viewer.open(resolved, images: images, group: .imageStack, thumbnail: data)
-            } else {
-              card.viewer.open(resolved, images: card.images, group: card.group, thumbnail: data)
-            }
+          let open = { (resolved: ChatArtifact, data: Data?) in
+            card.openGalleryItem(resolved, images: images, data: data)
           }
+          GalleryPage(item: item, reads: reads, frame: frame, placeholder: frame, open: open)
         } else {
           GalleryPicture(image: nil, item: item, thumbnail: false, loading: true)
         }
       }
+  }
+}
+
+extension MessageArtifactCard {
+  fileprivate func openGalleryItem(_ resolved: ChatArtifact, images: [ChatArtifact], data: Data?) {
+    if resolved.kind == .image, images.count > 1 {
+      viewer.open(resolved, images: images, group: .imageStack, thumbnail: data)
+    } else {
+      viewer.open(resolved, images: self.images, group: group, thumbnail: data)
+    }
   }
 }
 
@@ -172,11 +182,7 @@ private struct GalleryRow: View {
   }
 
   private func open(_ resolved: ChatArtifact, _ data: Data?) {
-    if resolved.kind == .image, images.count > 1 {
-      card.viewer.open(resolved, images: images, group: .imageStack, thumbnail: data)
-    } else {
-      card.viewer.open(resolved, images: card.images, group: card.group, thumbnail: data)
-    }
+    card.openGalleryItem(resolved, images: images, data: data)
   }
 
   private func strip(_ selected: MessageArtifactBody.Media) -> some View {

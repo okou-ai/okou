@@ -117,11 +117,13 @@ function GalleryImage({
   const setDisplay = useSet(selection.setDisplay$);
   const galleryImageClass = cn(
     "block size-full",
-    item.layout
-      ? "object-contain"
-      : crop
-        ? "object-cover object-top"
-        : "object-contain object-left",
+    item.layout === "image_list"
+      ? "object-cover"
+      : item.layout === "image_grid"
+        ? "object-contain"
+        : crop
+          ? "object-cover object-top"
+          : "object-contain object-left",
   );
   return (
     <>
@@ -526,23 +528,32 @@ function GalleryViewport({ gallery }: { gallery: ChatMediaRow }) {
 }
 
 function ImageCollection({ gallery }: { gallery: ChatMediaGallery }) {
-  const list = gallery.items[0]?.layout === "image_list";
+  const first = gallery.items[0];
+  const list = first?.layout === "image_list";
+  const aspectRatio =
+    !list &&
+    first?.ratio &&
+    gallery.items.every((item) => {
+      return item.ratio === first.ratio;
+    })
+      ? Math.min(2, Math.max(0.5, first.ratio))
+      : 1;
   return (
     <div data-markdown-ui className="@container my-3">
       <div
         className={cn(
-          list
-            ? "divide-y divide-border"
-            : "grid grid-cols-2 gap-2 @[26rem]:grid-cols-3 @[40rem]:grid-cols-4",
+          list ? "divide-y divide-border" : "grid grid-cols-2 gap-2",
+          !list && gallery.items.length >= 3 && "@[20rem]:grid-cols-3",
         )}
       >
-        {gallery.items.map((item) => {
+        {gallery.items.map((item, index) => {
           const frame = (
             <div
               className={cn(
-                "relative aspect-square min-w-0 overflow-hidden rounded-[var(--okou-chat-card-radius)] bg-muted/40 [container-type:size]",
+                "relative min-w-0 overflow-hidden rounded-[var(--okou-chat-card-radius)] bg-muted/40 [container-type:size]",
                 list && "w-1/3 max-w-27 shrink-0",
               )}
+              style={{ aspectRatio }}
             >
               <GalleryFrame
                 item={item}
@@ -553,7 +564,7 @@ function ImageCollection({ gallery }: { gallery: ChatMediaGallery }) {
           );
           return list ? (
             <div
-              key={JSON.stringify([item.url, item.label, item.caption])}
+              key={JSON.stringify([item.url, index])}
               className="flex items-start gap-3 py-4 first:pt-0 last:pb-0"
             >
               {frame}

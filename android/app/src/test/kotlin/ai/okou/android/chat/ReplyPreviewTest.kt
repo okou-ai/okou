@@ -25,6 +25,7 @@ import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isNotSelected
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performFirstLinkClick
 import java.util.Locale
@@ -58,6 +59,39 @@ internal class ReplyPreviewTest : ActivityComposeFixture() {
             text("Chart · Replay").performFirstLinkClick()
             val pages = listOf(clip, image)
             assertEquals(ViewerCountMode.Visible, awaitVisit(pages, 1).first.countMode)
+            text("Original").performFirstLinkClick()
+            assertEquals(ViewerCountMode.Visible, awaitVisit(pages, 0).first.countMode)
+        }
+    }
+
+    @Test
+    fun galleryRestoresTheSelectedExplicitPreviewAfterTheViewerCloses() {
+        ChatListApiFixture().use { api ->
+            val fixture = InlineImageFixture(api).apply { install(earlier = false) }
+            val image = "/artifacts/${fixture.readyReference}"
+            val clip = "https://a.okou.io/abc1234567.mp4"
+            showReply(
+                api,
+                "Preparing",
+                "| Earlier |\n| --- |\n| [Original]($clip) |\n\n![Chart]($image)\n\n![Replay]($clip)",
+                mediaGalleryEnabled = true,
+            )
+            val preview =
+                SemanticsMatcher.keyNotDefined(SemanticsProperties.Selected) and hasClickAction()
+            awaitMatch(hasContentDescription("Chart") and preview).performClick()
+            val pages = listOf(clip, image)
+            assertEquals(ViewerCountMode.AccessibilityOnly, awaitVisit(pages, 1).first.countMode)
+
+            node(hasContentDescription("Replay") and isNotSelected()).performClick()
+            awaitMatch(hasContentDescription("Replay") and preview).performClick()
+            val (visit, key) = awaitVisit(pages, 0)
+            assertEquals(ViewerCountMode.AccessibilityOnly, visit.countMode)
+            assertEquals("Replay", visit.entries.first().description)
+            assertTrue(visit.consumeInitialAutoPlay(0))
+            node(hasContentDescription("Chart") and isNotSelected()).performClick()
+            waitDesc("Media thumbnails, 1 of 2")
+            compose.runOnIdle { restoreKey = key }
+            waitDesc("Media thumbnails, 2 of 2")
             text("Original").performFirstLinkClick()
             assertEquals(ViewerCountMode.Visible, awaitVisit(pages, 0).first.countMode)
         }

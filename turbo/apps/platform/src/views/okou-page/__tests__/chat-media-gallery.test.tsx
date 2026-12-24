@@ -42,6 +42,9 @@ test("keeps the list marker, caption and supporting links together", async () =>
 });
 
 test("nine numbered references stay inline, even when the gallery is enabled", async () => {
+  context.mocks.http.get(prefix + ":name", () => {
+    return new HttpResponse(null, { headers: { "Content-Type": "image/png" } });
+  });
   const links = Array.from({ length: 9 }, (_, index) => {
     return `[${index + 1}](${prefix}${index + 1}.png)`;
   });
@@ -52,6 +55,15 @@ test("nine numbered references stay inline, even when the gallery is enabled", a
   );
   expect(getAction("link", "9")).toHaveAttribute("href", prefix + "9.png");
   expect(queryAction("button", "1 / 9 · 1")).toBeNull();
+  click(getAction("link", "8"));
+  const viewer = await screen.findByTestId("artifact-sidebar");
+  click(await findAction("button", "Next image artifact", viewer));
+  await waitFor(() => {
+    expect(viewer.querySelector("img")).toHaveAttribute(
+      "src",
+      expect.stringContaining("9.png"),
+    );
+  });
 });
 
 test("prose, headings and linked images separate standalone preview runs", async () => {

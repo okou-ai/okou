@@ -111,12 +111,12 @@ enum MessageArtifactBody {
   // paragraph made entirely of previews can be lifted out of the text view.
   private struct Caption {
     let text: String
-    let end: AttributedString.Index
+    let range: Range<AttributedString.Index>
   }
 
   private static func keepingInlineReferences(
     _ content: AttributedString, resolve: (String) -> ChatArtifact?,
-    captions: inout [AttributedString.Index: Caption]
+    captions: inout ArraySlice<Caption>
   ) -> AttributedString {
     var result = content
     for (intent, range) in content.runs[\.presentationIntent] {
@@ -144,7 +144,7 @@ enum MessageArtifactBody {
           let text = String(content[first.range.upperBound..<range.upperBound].characters)
             .trimmingCharacters(in: .whitespacesAndNewlines)
           if !text.isEmpty {
-            captions[first.range.lowerBound] = Caption(text: text, end: range.upperBound)
+            captions.append(Caption(text: text, range: range))
             continue
           }
         }
@@ -164,7 +164,7 @@ enum MessageArtifactBody {
   static func blocks(
     _ content: AttributedString, resolve: (String) -> ChatArtifact?, galleryEnabled: Bool = false
   ) -> [Block] {
-    var captions: [AttributedString.Index: Caption] = [:]
+    var captions: ArraySlice<Caption> = []
     let content =
       galleryEnabled
       ? keepingInlineReferences(content, resolve: resolve, captions: &captions) : content
@@ -188,7 +188,8 @@ enum MessageArtifactBody {
       let label = String(content[run.range].characters)
       let target = run.link
       let hint = run[MessageImageHint.self]
-      let caption = captions[run.range.lowerBound]
+      let caption =
+        captions.first?.range.lowerBound == run.range.lowerBound ? captions.popFirst() : nil
       if previousImageEnd == run.range.lowerBound,
         case .artifact(var previous, let destination) = blocks.last,
         previous.resource.source == resource.source, destination == target,
@@ -206,7 +207,7 @@ enum MessageArtifactBody {
       }
       previousIntent = run.presentationIntent
       previousImageEnd = run.range.upperBound
-      cursor = caption?.end ?? run.range.upperBound
+      cursor = caption?.range.upperBound ?? run.range.upperBound
     }
     if cursor < content.endIndex { blocks.append(.markdown(AttributedString(content[cursor...]))) }
     return blocks

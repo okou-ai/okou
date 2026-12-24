@@ -198,13 +198,18 @@ internal fun ConversationMediaGallery(
             }
             MarkdownImageLayout.Grid -> {
                 val columns = items.size.coerceAtMost(3)
+                val ratio = items.first().imageRatio
+                val aspect =
+                    if (ratio != null && items.all { it.imageRatio == ratio })
+                        ratio.toFloat().coerceIn(0.5f, 2f)
+                    else 1f
                 for (row in items.chunked(columns)) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         for (item in row) CollectionTile(
                             item,
                             artifacts,
                             links,
-                            Modifier.weight(1f),
+                            Modifier.weight(1f).aspectRatio(aspect),
                         )
                         repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
                     }
@@ -230,7 +235,7 @@ private fun CollectionTile(
     key(artifacts.threadId, item.focusKey) {
         var visible by remember { mutableStateOf(false) }
         Box(
-            modifier.aspectRatio(1f).onVisibilityChanged(minFractionVisible = 0.01f) {
+            modifier.onVisibilityChanged(minFractionVisible = 0.01f) {
                 visible = it
             },
         ) {
