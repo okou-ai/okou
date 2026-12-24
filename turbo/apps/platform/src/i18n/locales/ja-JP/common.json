@@ -658,7 +658,7 @@
       "allEvents": "すべてのイベント",
       "allResources": "すべてのリソース",
       "clearRunFilter": "実行フィルターをクリア",
-      "deletedResourceOption": "{{name}}（削除済み）",
+      "deletedResourceOption": "削除済み · {{name}}",
       "eventLabel": "イベント",
       "resourceLabel": "コネクターまたはデバイス",
       "runChip": "実行 {{id}}",

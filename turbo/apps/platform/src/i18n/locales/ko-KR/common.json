@@ -658,7 +658,7 @@
       "allEvents": "모든 이벤트",
       "allResources": "모든 리소스",
       "clearRunFilter": "실행 필터 지우기",
-      "deletedResourceOption": "{{name}} (삭제됨)",
+      "deletedResourceOption": "삭제됨 · {{name}}",
       "eventLabel": "이벤트",
       "resourceLabel": "커넥터 또는 기기",
       "runChip": "실행 {{id}}",

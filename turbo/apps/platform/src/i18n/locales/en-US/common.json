@@ -658,7 +658,7 @@
       "allEvents": "All events",
       "allResources": "All resources",
       "clearRunFilter": "Clear run filter",
-      "deletedResourceOption": "{{name}} (Deleted)",
+      "deletedResourceOption": "Deleted · {{name}}",
       "eventLabel": "Event",
       "resourceLabel": "Connector or device",
       "runChip": "Run {{id}}",

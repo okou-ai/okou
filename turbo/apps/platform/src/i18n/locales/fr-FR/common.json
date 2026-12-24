@@ -661,7 +661,7 @@
       "allEvents": "Tous les événements",
       "allResources": "Toutes les ressources",
       "clearRunFilter": "Effacer le filtre d’exécution",
-      "deletedResourceOption": "{{name}} (Supprimé)",
+      "deletedResourceOption": "Supprimé · {{name}}",
       "eventLabel": "Événement",
       "resourceLabel": "Connecteur ou appareil",
       "runChip": "Exécution {{id}}",

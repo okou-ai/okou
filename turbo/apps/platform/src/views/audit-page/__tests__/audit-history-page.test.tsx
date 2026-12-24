@@ -417,6 +417,7 @@ test("shows saved device names and kinds in rows and marks deleted devices in th
   mockDevices();
   const phoneId = crypto.randomUUID();
   const deletedMacId = crypto.randomUUID();
+  const macName = "Yuma MacBook Pro 16-inch";
   const events: AuditEvent[] = [
     {
       ...SAMPLE_EVENTS[2],
@@ -440,6 +441,7 @@ test("shows saved device names and kinds in rows and marks deleted devices in th
       outcome: "failure",
       connectionId: DEVICE_MAC,
       connectionKind: "desktop",
+      deviceName: macName,
       threadId: null,
       threadTitle: null,
       details: { operation: "remote_desktop", status: 409 },
@@ -452,6 +454,7 @@ test("shows saved device names and kinds in rows and marks deleted devices in th
         deviceName: null,
         connectionId: connectionKind ? crypto.randomUUID() : null,
         connectionKind,
+        details: { allowed: true, displayName: macName },
       };
     }),
   ];
@@ -491,11 +494,13 @@ test("shows saved device names and kinds in rows and marks deleted devices in th
   });
   await user.click(filter);
   const options = within(await screen.findByRole("listbox"));
-  for (const name of ["Renamed phone", "Build server (Deleted)", "Yuma Mac"]) {
+  for (const name of ["Renamed phone", "Deleted · Build server", macName]) {
     expect(options.getByRole("option", { name })).toBeInTheDocument();
   }
-  await user.click(options.getByRole("option", { name: "Yuma Mac (Deleted)" }));
-  expect(filter).toHaveTextContent("Yuma Mac (Deleted)");
+  // The trigger truncates long names, so the status must come first.
+  const deletedLabel = `Deleted · ${macName}`;
+  await user.click(options.getByRole("option", { name: deletedLabel }));
+  expect(filter).toHaveTextContent(deletedLabel);
 });
 
 test("names account and computer events by what they changed", async () => {

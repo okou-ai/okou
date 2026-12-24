@@ -658,7 +658,7 @@
       "allEvents": "सभी ईवेंट",
       "allResources": "सभी संसाधन",
       "clearRunFilter": "रन फ़िल्टर हटाएँ",
-      "deletedResourceOption": "{{name}} (हटाया गया)",
+      "deletedResourceOption": "हटाया गया · {{name}}",
       "eventLabel": "इवेंट",
       "resourceLabel": "कनेक्टर या डिवाइस",
       "runChip": "रन {{id}}",

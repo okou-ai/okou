@@ -658,7 +658,7 @@
       "allEvents": "全部事件",
       "allResources": "全部资源",
       "clearRunFilter": "清除 Run 筛选",
-      "deletedResourceOption": "{{name}}（已删除）",
+      "deletedResourceOption": "已删除 · {{name}}",
       "eventLabel": "事件",
       "resourceLabel": "连接器或设备",
       "runChip": "Run {{id}}",

@@ -658,7 +658,7 @@
       "allEvents": "Alle Ereignisse",
       "allResources": "Alle Ressourcen",
       "clearRunFilter": "Ausführungsfilter entfernen",
-      "deletedResourceOption": "{{name}} (Gelöscht)",
+      "deletedResourceOption": "Gelöscht · {{name}}",
       "eventLabel": "Ereignis",
       "resourceLabel": "Konnektor oder Gerät",
       "runChip": "Ausführung {{id}}",
