@@ -50,8 +50,9 @@ custom connectors such as Feishu are excluded from catalog, search, and detail):
 Currently implemented on Android. Full-pane adaptive editor (`720dp` cap,
 `TopAppBar`, scrollable form body + pinned bottom `Cancel` / `Create` or `Save`
 action bar) opened from catalog `+ New` (full screen on phone, right detail pane
-on wide two-pane) or detail `More → Edit` (`250ms` push/pop inside the detail
-host). Clean Back returns directly (with predictive Back); dirty edits confirm
+on wide two-pane) or detail `More → Edit`
+([360ms slide-over](../shared/motion.md#page-transitions-and-predictive-back)
+push/pop inside the detail host). Clean Back returns directly (with predictive Back); dirty edits confirm
 discard on Back and hub navigation; saving locks exit.
 
 - **Type & identity:** Choose `HTTP API` or `MCP · Streamable HTTP` on create

@@ -70,7 +70,7 @@ Place the privacy warning first in the `Run debug logs` group.
 > Every run you start in this workspace before the cutoff is logged in full
 > across devices. Turning off Developer options won’t stop logging.
 
-Show `Each tap resets the cutoff.` and wrapping outlined buttons for `1min`,
+Show `Each tap resets the cutoff.` and wrapping tonal buttons for `1min`,
 `5min`, `1h`, `24h`, and `7d`. Tapping even the same duration starts a new
 window from that tap. Refresh only the cutoff on entry and foreground return so
 other settings and device-local appearance choices stay undisturbed. Show the

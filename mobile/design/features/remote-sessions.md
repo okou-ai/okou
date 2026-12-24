@@ -252,13 +252,13 @@ cycles.
 ### Platform differences (Remote terminal)
 
 - **Android:**
-  - Uses the shared adaptive `Terminal sessions` panel: `New terminal` is
-    outlined, `End terminal` is a red text action, and
+  - Uses the shared adaptive `Terminal sessions` panel: `New terminal` is a
+    tonal button, `End terminal` is a red text action, and
     `This terminal is unavailable.` is a muted status line. Back only closes the
     viewer.
   - Until the host confirms control, a row above the terminal (`16dp` side
-    padding) shows `View only` in `bodyMedium` with an outlined `Take control`
-    at its trailing edge.
+    padding) shows `View only` in `bodyMedium` with a tonal `Take control`
+    button at its trailing edge.
   - Offers native IME, hardware keys, and a scrollable strip of the same
     shortcut keys as the desktop (honoring the shell's cursor key mode and
     consuming `Ctrl` like physical keys; a latched `Ctrl` takes the pressed fill

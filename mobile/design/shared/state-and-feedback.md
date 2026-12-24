@@ -98,7 +98,11 @@ are explicitly limited to:
 5. [Sent image attachment reads](../features/conversation.md#sent-attachments),
 6. [Inbox list load and refresh recovery](../features/inbox.md#reads-and-local-state),
 7. [For You first-read failure](../features/for-you.md#loading-empty-and-access),
-8. [Gmail workflow trigger read failures](../features/conversation-cards.md#gmail-workflow-triggers).
+8. [Gmail workflow trigger read failures](../features/conversation-cards.md#gmail-workflow-triggers),
+9. [Conversation cold-load and sync-failure recovery](../features/conversation.md#reading-and-live-history),
+10. [Artifact, media, and result-card cover previews](../features/artifacts.md#preview-framing-and-containers)
+    (see also [Result cards](../features/conversation-cards.md#result-cards)),
+11. [Workflow import result-read retries](../features/workflows.md#catalog-and-detail).
 
 This restriction does not apply to **interactive external sessions and explicit
 user-initiated restarts** that intentionally do not reconnect or poll in the

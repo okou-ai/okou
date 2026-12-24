@@ -166,7 +166,8 @@ pickers) use the shared inline action card.
 - **Approval sheet:** Group facts in inset sections: the status row with the
   glyph and color of its tone, then key-value detail rows, then the full reason
   or form controls. Pin actions below scrolling content—the confirming action
-  primary/filled and last, secondary actions tonal—sharing one row when labels
+  primary/filled and last, secondary actions tonal on Android and outline on
+  iOS—sharing one row when labels
   fit and stacking full width otherwise. Closing via header button, Back, or
   swipe never answers the request (blocking close only while an account
   selection is saving).

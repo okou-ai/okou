@@ -267,6 +267,9 @@ approval card independent.
   chats) and replaces the view with the access-lost state.
 - **Following vs. reading:** Follow arriving messages when already at the end;
   hold the viewport steady while scrolled up, selecting text, or using a menu.
+- **Cold failure state:** When an uncached chat fails its initial read, show an
+  empty error state (`Unable to load chat` — `Check your connection and try
+  again. Your draft is still here.`) with `Try again`.
 
 ### Platform differences (Reading and live history)
 
@@ -281,16 +284,13 @@ approval card independent.
     focus without shifting scroll).
   - **Refresh failures:** Uses the two-turn skeleton on cold uncached opens and
     retries quietly while a transcript is on screen; only when retries keep
-    failing does a Snackbar report the failure and offer `Try again`, once per
-    run of failures.
+    failing does a Snackbar report the failure and offer `Retry`, once per run
+    of failures.
 - **iOS:**
   - **Session reading position:** Retains scroll position in memory per resident
     chat during the session (not persisted across cold restarts across a 200-chat
     table) and opens cold chats at the latest turn unless navigated to a direct
     message target.
-  - **Cold failure state:** When an uncached chat fails to load, shows an empty
-    error state (`Unable to load chat` — `Check your connection and try again.
-    Your draft is still here.`) with `Try again`.
 
 ### Live transcript motion
 
@@ -473,8 +473,9 @@ completion footer as soon as the next send, queued trigger, or turn starts.
 
 ## Failed replies and recovery
 
-Place one outlined failure card at the end of a failed turn (`8` below turn
-content), leading with `clock` when the run hit a time, length, or autonomy
+Place one `CardFill` failure card (`16`-unit corners) at the end of a failed
+turn (`8` below turn content), leading with `clock` when the run hit a time,
+length, or autonomy
 limit and can continue, or `circle-alert` otherwise. Expose recovery actions
 only on the latest unretired failure turn while keeping historical reasons
 readable. Format account, usage, and balance facts using the
@@ -490,14 +491,14 @@ superseded the turn.
 ### Platform differences (Failed replies and recovery)
 
 - **Android:**
-  - **Card geometry & action order:** Outlined `Surface` (`1dp` `OutlineVariant`,
-    `12dp` corners, `16dp` horizontal / `12dp` vertical padding), `16dp`
+  - **Card geometry & action order:** Borderless `CardFill` card (`16dp`
+    corners, `16dp` horizontal / `12dp` vertical padding), `16dp`
     `OnSurfaceVariant` glyph on the title's first line (`10dp` gap, no tile),
-    `bodyLarge` Medium title and `bodyMedium` `OnSurfaceVariant` description
-    `2dp` below. Uses a `250ms` skeleton (`Loading recovery options…`) on
-    cold server-backed recovery reads, refreshing in place on return. Every
-    action is a neutral `OutlinedButton` (`8dp` wrapping gaps) in order:
-    `Switch model`, `Retry` or `Continue`, then the usage reset.
+    `Callout` (`16sp`) Medium title and `bodyMedium` `OnSurfaceVariant`
+    description `2dp` below. Uses a `250ms` skeleton (`Loading recovery
+    options…`) on cold server-backed recovery reads, refreshing in place on
+    return. Every action is a secondary tonal button (`12dp` row / `8dp` stacked
+    gaps) in order: `Switch model`, `Retry` or `Continue`, then the usage reset.
   - **Google Play billing suppression:** On Google Play installs, an
     insufficient-credit failure shows the reason and keeps read-only balance
     access while omitting purchase instructions and checkout addresses from

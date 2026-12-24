@@ -224,7 +224,8 @@ Medium over its description in `Subheadline`), then the optional recovery note
 (`An automatic recovery attempt was scheduled.`) and `Paused on …`
 (`Subheadline` `OnSurfaceVariant`). Compact side-by-side actions: filled
 `Enable` (its one commitment; confirms with `Automation enabled` via Snackbar on
-Android or top floating toast on iOS) and tonal `Dismiss`.
+Android or top floating toast on iOS) and secondary `Dismiss` (tonal on Android,
+outline on iOS).
 
 ## Purchased credit expiration
 
@@ -232,7 +233,8 @@ Android or top floating toast on iOS) and tonal `Dismiss`.
 `Purchased credits expire within 24 hours` (`Title 2`, `22` SemiBold) format the
 balance and deadline in the device locale and time zone
 (`"Your expiring balance is <balance>. Use it by <deadline>."` in `Body`
-`OnSurfaceVariant`), with a compact tonal button (`circle-check` + `Got it`).
+`OnSurfaceVariant`), with a compact secondary button (`circle-check` + `Got it`,
+tonal on Android and outline on iOS).
 Success removes the card; failure restores `Got it` and reports the error
 (`Couldn’t acknowledge the credit expiry reminder.` in a Snackbar on Android;
 top problem banner on iOS).
@@ -244,12 +246,13 @@ the first cards load (after the shared `250ms` delay on Android), a skeleton
 stands in the card's exact place and height, drawn as the card it stands for:
 two title lines, four reason lines, and two direction boxes at the foot,
 shimmering as one (TalkBack `Loading suggestions`). A failed first read keeps
-title and Back and shows an error card with `Retry` (`Couldn’t load For you` on
-Android). The confirmed empty feed is the caught-up rest on the bare ground: the
-rest picture (`104` tall), `All caught up`,
+title and Back and shows an error card with `Try again` (`Couldn’t load For you`
+on Android). The confirmed empty feed is the caught-up rest on the bare ground:
+the rest picture (`104` tall), `All caught up`,
 `Okou will bring the next thing here when there is something worth your time.`,
-and a compact tonal `Back to chats` (on phones on Android, matching system Back;
-always shown on iOS). Panels rest at `40%` of the room rather than its middle
+and a compact secondary `Back to chats` (tonal on Android phones, matching
+system Back; outline and always shown on iOS). Panels rest at `40%` of the room
+rather than its middle
 (and support pull-to-refresh on iOS). Isolate cards, read state, and unread
 counts per workspace.
 

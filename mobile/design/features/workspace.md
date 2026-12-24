@@ -17,9 +17,10 @@ sign-in SDK's prebuilt view only for flows the native steps do not cover:
   edge. Below it, center the `64`-unit amber Okou logomark over
   `Welcome to Okou` (`Title` SemiBold) and `Log in or create your account.`
   (`Subheadline` muted).
-- **Methods:** Stack full-width neutral tonal provider buttons
-  (`Continue with Apple`, `Continue with Google`, `Continue with Microsoft`,
-  `Continue with Slack`, showing only providers enabled by the auth environment
+- **Methods:** Stack full-width neutral provider buttons (tonal on Android,
+  hairline card outline on iOS: `Continue with Apple`, `Continue with Google`,
+  `Continue with Microsoft`, `Continue with Slack`, showing only providers
+  enabled by the auth environment
   with centered titles and provider marks), an `or` hairline separator when
   providers are present, a single `Email address` field, and the amber primary
   `Continue` button (`Please wait…` with spinner while working). Email
@@ -90,10 +91,10 @@ another device creates it concurrently).
 | Confirmed loss of workspace access | Clear affected content and caches on confirmation. On Android, show `Workspace access lost` with `Check access` and `Sign in again`, keeping other authorized workspaces accessible when selected.                                                                                                                                                                                                                                  |
 
 In the full-screen workspace picker, each invitation and workspace is its own
-neutral tonal button in the sign-in provider style (`TonalFill`, `14`-unit
-corners, `>= 52` high, `16 × 12` padding, `12` apart), with the workspace logo
-(`40dp` circular avatar on Android, rounded square workspace logo on iOS), `12`
-gap, wrapping `Body` medium name, and a `16` `chevron-right` in
+neutral button in the sign-in provider style (`TonalFill` on Android, hairline
+card outline on iOS; `14`-unit corners, `>= 52` high, `16 × 12` padding, `12`
+apart), with the `32`-unit rounded-square workspace logo, `12` gap, wrapping
+`Body` medium name, and a `16` `chevron-right` in
 `OnSurfaceVariant` (an invitation reads `Join <name>` and ends in no label;
 amber marks only a primary commit). Under the title, `Continue with one of your
 workspaces.` says what the list is for. Invitations and workspaces are one stack
