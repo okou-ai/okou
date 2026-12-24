@@ -47,6 +47,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
   private var requiredCheckPending = false
   private var terminating = false
   private var menuRefreshPending = false
+  private var installedStatusMenu: StatusMenuState?
   private var lockDescriptor: Int32 = -1
   private lazy var checkForUpdatesItem = item(
     "Check for Updates...", action: #selector(checkForUpdates), enabled: false)
@@ -156,7 +157,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
         defaultTrayImage = NSImage(
           systemSymbolName: "circle.dotted", accessibilityDescription: "Okou")
       }
-      updateStatusButton()
+      updateStatusItem()
       model.didChange = { [weak self] in
         self?.scheduleMenus()
       }
@@ -619,10 +620,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
     image.isTemplate = false
     return image
   }
-  private func updateStatusButton() {
+  private func updateStatusButton(phase: RemoteDeviceAccessPhase, accessTitle: String?) {
     guard let button = statusItem?.button else { return }
-    let phase = model?.accessPhase ?? .off
-    button.toolTip = model?.accessState.map { "Okou · \($0.menuItemTitle(at: model.accessNow))" } ?? "Okou"
+    button.toolTip = accessTitle.map { "Okou · \($0)" } ?? "Okou"
     switch phase {
     case .off:
       button.image = defaultTrayImage
@@ -642,20 +642,58 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
   }
   private func installMenus() {
     guard model != nil else { return }
-    updateStatusButton()
+    updateStatusItem()
+    syncToolbarModeSwitch()
+    updateMainMenu()
+  }
+  private struct StatusMenuState: Equatable {
+    let status: String
+    let accessTitle: String?
+    let options: [ServiceAccessOption]
+    let accessOpen: Bool
+    let canChangeAccess: Bool
+    let ready: Bool
+    let signInEnabled: Bool?
+    let online: Bool
+    let canToggleOnline: Bool
+  }
+  private func updateStatusItem() {
+    guard let statusItem else { return }
+    let access = model.accessState
+    let presentation = access?.presentation(at: Date())
+    let phase = presentation?.phase ?? .off
+    let accessTitle = presentation?.menuItemTitle
+    updateStatusButton(phase: phase, accessTitle: accessTitle)
+
+    let online = model.online
+    let ready = model.ready
+    let available = access.flatMap { $0.services.isEmpty ? nil : $0 }
+    let status = online ? model.statusLabel : ready ? "Offline" : "Needs setup"
+    let state = StatusMenuState(
+      status: model.compatibility.required ? "Update required" : status,
+      accessTitle: available == nil ? nil : accessTitle,
+      options: available?.serviceOptions ?? [],
+      accessOpen: phase.isOpen,
+      canChangeAccess: available != nil && !model.accessUpdating,
+      ready: ready,
+      signInEnabled: !model.preparing && !model.signedIn ? !model.busy : nil,
+      online: online,
+      canToggleOnline: !model.busy && ready)
+    guard state != installedStatusMenu else { return }
+    installedStatusMenu = state
+    statusItem.menu = makeStatusMenu(state)
+  }
+  private func makeStatusMenu(_ state: StatusMenuState) -> NSMenu {
     let menu = NSMenu()
     menu.autoenablesItems = false
-    menu.addItem(
-      item(
-        "Okou · \(model.compatibility.required ? "Update required" : model.online ? model.statusLabel : model.ready ? "Offline" : "Needs setup")",
-        enabled: false))
-    if let access = model.accessState, !access.services.isEmpty {
-      let entry = item(access.menuItemTitle(at: model.accessNow))
+    menu.addItem(item("Okou · \(state.status)", enabled: false))
+    if let accessTitle = state.accessTitle {
+      let entry = item(accessTitle)
       let choices = NSMenu()
       choices.autoenablesItems = false
-      for option in access.serviceOptions {
-        let title = option.title(currentlyOpen: model.accessPhase.isOpen)
-        let choice = item(title, action: #selector(changePermission(_:)), enabled: !model.accessUpdating)
+      for option in state.options {
+        let title = option.title(currentlyOpen: state.accessOpen)
+        let choice = item(title, action: #selector(changePermission(_:)), enabled: state.canChangeAccess)
         choice.representedObject = option
         choices.addItem(choice)
       }
@@ -664,23 +702,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
     }
     menu.addItem(.separator())
     menu.addItem(item("Open Okou", action: #selector(showWindow)))
-    if model.ready {
+    if state.ready {
       menu.addItem(item("Logs", action: #selector(showLogs)))
       menu.addItem(item("Settings...", action: #selector(showSettings)))
     }
-    if !model.preparing && !model.signedIn {
-      menu.addItem(item("Sign in to Okou", action: #selector(signIn), enabled: !model.busy))
+    if let enabled = state.signInEnabled {
+      menu.addItem(item("Sign in to Okou", action: #selector(signIn), enabled: enabled))
     }
     menu.addItem(.separator())
     menu.addItem(
       item(
-        model.online ? "Go offline" : "Go online", action: #selector(toggleOnline),
-        enabled: !model.busy && model.ready))
+        state.online ? "Go offline" : "Go online", action: #selector(toggleOnline),
+        enabled: state.canToggleOnline))
     menu.addItem(item("Quit Okou", action: #selector(quit)))
-    statusItem?.menu = menu
-
-    syncToolbarModeSwitch()
-    updateMainMenu()
+    return menu
   }
   private func updateMainMenu() {
     let main = mainMenu
