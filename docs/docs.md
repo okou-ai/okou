@@ -77,12 +77,40 @@ not precedent for adding another one.
 - `docs/runner/`: host/guest infrastructure, MITM addon contracts, and native
   Rust/addon testing.
 - `docs/cli/`: CLI command testing and deployed CLI/product E2E guidance.
+- `docs/reviews/`: [keyword review prompts](#keyword-review-prompts), one per file.
 
 Classify by the guidance's actual owner, not its implementation language or
 current filename. The CLI E2E guide also covers journeys spanning App, API, and
 Runner; its CLI location does not make those tests Runner-only. Shared testing
 rules live in `docs/testing.md`; surface-specific test guides live with their
 owning surface.
+
+## Keyword Review Prompts
+
+Each file in `docs/reviews/` asks a reviewer to look closely at one pattern.
+[Review guidance](../REVIEW.md#answer-the-keyword-prompts) runs
+`scripts/review-prompts.mjs`, which greps the lines a PR adds and returns the
+prompts that match. Frontmatter declares when a prompt applies:
+
+```markdown
+---
+title: onRef
+paths:
+  - turbo/apps/platform/src
+keywords:
+  - \bonRef\(
+---
+
+What to check, what to accept, and a link to the owning guide.
+```
+
+- `paths` are Git pathspecs from the repository root. `keywords` are JavaScript
+  regular expressions tested against each added line; any one of them is enough.
+- Prefer a lint rule when a fast, syntax-only check can decide the case. Add a
+  prompt when the pattern is easy to find but needs judgment.
+- State the rule in its owning guide and keep the prompt to the questions a
+  reviewer must answer. Every match costs review time, so try a new keyword
+  against recent commits first: `node scripts/review-prompts.mjs <base> <head>`.
 
 ## Shared Standards and Testing
 
