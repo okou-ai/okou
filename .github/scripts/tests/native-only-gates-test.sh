@@ -40,6 +40,11 @@ def context(ios=True, ts=False, event='pull_request', release=False, codeql=None
         'github.ref': 'refs/heads/main',
         'github.repository': 'test/repo',
         'github.event.pull_request.head.repo.full_name': 'test/repo',
+        'needs.preflight.outputs.skip': str(release).lower(),
+        'needs.preflight.outputs.lookup-failed': '',
+        'needs.preflight.outputs.ios-only': str(ios).lower(),
+        'needs.preflight.outputs.turbo-ts-checks-needed': str(ts).lower(),
+        'needs.preflight.outputs.browser-contract': '',
         'needs.detect-release.outputs.skip': str(release).lower(),
         'needs.detect-release.outputs.lookup-failed': '',
         'needs.validate-release-presence.outputs.release-entry': 'true' if event == 'merge_group' and release else '',
@@ -58,7 +63,7 @@ def context(ios=True, ts=False, event='pull_request', release=False, codeql=None
         'needs.prepare.outputs.cli-e2e-consumer-needed': str(not ios and not release).lower(),
         'needs.prepare.outputs.job-ref': 'pr-42',
     }
-    for job in set(turbo) | set(security):
+    for job in set(turbo) | set(security) | set(benchmark):
         values[f'needs.{job}.result'] = 'success'
     return values
 
@@ -92,7 +97,7 @@ def gate(jobs, name, values, expected):
 
 native = context()
 fallback = context(ios=False, ts=True, event='merge_group') | {
-    'needs.detect-release.outputs.lookup-failed': 'true',
+    'needs.preflight.outputs.lookup-failed': 'true',
 }
 assert condition(turbo['validate-release-presence'], fallback)
 assert condition(turbo['test-api'], fallback)
@@ -117,13 +122,25 @@ for name in ['prepare-cli', 'cli-e2e-01-serial']:
     assert not condition(turbo[name], native), name
     gate(turbo, 'ci-gate-turbo', native | {f'needs.{name}.result': 'skipped'}, True)
 
+preflight_steps = turbo['preflight']['steps']
+admission_step = next(s for s in preflight_steps if s.get('name') == 'Check PR CI limits')
+release_step = next(s for s in preflight_steps if s.get('id') == 'release')
+ts_checks_step = next(s for s in preflight_steps if s.get('id') == 'ts-checks')
+assert preflight_steps.index(admission_step) < preflight_steps.index(release_step) < preflight_steps.index(ts_checks_step)
+assert condition(admission_step, {'github.event_name': 'pull_request'})
+assert not condition(admission_step, {'github.event_name': 'merge_group'})
+assert not condition(admission_step, {'github.event_name': 'push'})
+assert condition(ts_checks_step, {'steps.release.outputs.skip': 'false'})
+assert not condition(ts_checks_step, {'steps.release.outputs.skip': 'true'})
+
 for result in ['failure', 'cancelled', 'skipped']:
-    blocked = context(ios=False, ts=True) | {'needs.ci-admission.result': result}
-    assert not condition(turbo['detect-release'], blocked)
+    blocked = context(ios=False, ts=True) | {'needs.preflight.result': result}
+    for downstream in ['validate-release-presence', 'prepare', 'file-size-check', 'test-api', 'deploy-app']:
+        assert not condition(turbo[downstream], blocked), (downstream, result)
     assert condition(turbo['ci-gate-turbo'], blocked)
     gate(turbo, 'ci-gate-turbo', blocked, False)
-    # Release classification cannot turn a rejected admission into a pass.
-    gate(turbo, 'ci-gate-turbo', blocked | {'needs.detect-release.outputs.skip': 'true'}, False)
+    # Release classification cannot turn a rejected preflight into a pass.
+    gate(turbo, 'ci-gate-turbo', blocked | {'needs.preflight.outputs.skip': 'true'}, False)
 
 for job in ts_jobs + artifacts:
     assert not condition(turbo[job], native), job
@@ -145,7 +162,7 @@ for job in ts_jobs:
 # fail the gate if this one browser job is cancelled, failed or skipped.
 for event in ['pull_request', 'merge_group']:
     runner = context(ios=False, ts=False, crates=True, event=event) | {
-        'needs.detect-turbo-ts-checks.outputs.browser-contract': 'true',
+        'needs.preflight.outputs.browser-contract': 'true',
     }
     assert condition(turbo['test-browser-extension'], runner)
     assert not condition(turbo['test-cli'], runner)
@@ -157,19 +174,20 @@ for job in ['lint-eslint-api', 'lint-eslint-app', 'lint-db-dependencies',
     for result in ['failure', 'cancelled', 'skipped']:
         gate(turbo, 'ci-gate-turbo', context(ios=False, ts=True) | {f'needs.{job}.result': result}, False)
 for job in artifacts:
-    assert 'detect-turbo-ts-checks' in turbo[job]['needs']
+    assert 'preflight' in turbo[job]['needs']
     assert condition(turbo[job], context(ios=False, ts=True)), job
     assert condition(turbo[job], context(ios=False, ts=False)), job  # crates-only is unchanged.
     assert condition(turbo[job], context(ios=False, ts=True, event='push')), job
     released = context(ios=False, ts=True, event='merge_group', release=True)
-    released['needs.detect-turbo-ts-checks.result'] = 'skipped'
-    released['needs.detect-turbo-ts-checks.outputs.ios-only'] = ''
+    released['needs.preflight.outputs.ios-only'] = ''
+    released['needs.preflight.outputs.turbo-ts-checks-needed'] = ''
     assert condition(turbo[job], released), job
     assert not condition(turbo[job], released, cancelled=True), job
     for result in ['failure', 'cancelled', 'skipped']:
         broken = context(ios=False, ts=True)
-        broken['needs.detect-turbo-ts-checks.result'] = result
+        broken['needs.preflight.result'] = result
         assert not condition(turbo[job], broken), (job, result)
+        assert not condition(turbo[job], broken | {'needs.preflight.outputs.skip': 'true'}), (job, result)
 
 for job in ts_jobs + artifacts:
     native[f'needs.{job}.result'] = 'skipped'
@@ -190,7 +208,7 @@ for event in ['pull_request', 'merge_group']:
     ]:
         assert condition(turbo['test-subscription-usage-cli-parity'], selected)
         for job in ts_jobs:
-            if selected['needs.detect-turbo-ts-checks.outputs.turbo-ts-checks-needed'] == 'false':
+            if selected['needs.preflight.outputs.turbo-ts-checks-needed'] == 'false':
                 selected[f'needs.{job}.result'] = 'skipped'
         gate(turbo, 'ci-gate-turbo', selected, True)
         for result in ['failure', 'cancelled', 'skipped']:
@@ -207,11 +225,11 @@ for event in ['pull_request', 'merge_group']:
         for result in ['failure', 'cancelled', 'skipped']:
             gate(turbo, 'ci-gate-turbo', selected | {'needs.lint-runtime-api-compat.result': result}, False)
 for failure in ['failure', 'cancelled', 'skipped']:
-    gate(turbo, 'ci-gate-turbo', native | {'needs.detect-turbo-ts-checks.result': failure}, False)
+    gate(turbo, 'ci-gate-turbo', native | {'needs.preflight.result': failure}, False)
 for ios in ['false', '']:
-    gate(turbo, 'ci-gate-turbo', native | {'needs.detect-turbo-ts-checks.outputs.ios-only': ios}, False)
+    gate(turbo, 'ci-gate-turbo', native | {'needs.preflight.outputs.ios-only': ios}, False)
 for needed in ['true', '']:
-    gate(turbo, 'ci-gate-turbo', native | {'needs.detect-turbo-ts-checks.outputs.turbo-ts-checks-needed': needed}, False)
+    gate(turbo, 'ci-gate-turbo', native | {'needs.preflight.outputs.turbo-ts-checks-needed': needed}, False)
 released = context(ios=False, ts=True, event='merge_group', release=True)
 for value in ['', 'false', '1']:
     gate(turbo, 'ci-gate-turbo', released | {'vars.PRODUCTION_RELEASE_FREEZE': value}, True)

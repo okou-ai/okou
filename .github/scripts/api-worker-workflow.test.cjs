@@ -811,7 +811,7 @@ test("actual gate shell propagates API job failure and cancellation, retaining a
     ]) {
       const data = context(event);
       data.needs["deploy-api"].result = result;
-      data.needs["detect-release"].outputs.skip = "false";
+      data.needs["preflight"].outputs.skip = "false";
       const env = Object.fromEntries(
         envKeys.map((key) => [key, render(field(gate, key, 10), data)]),
       );
