@@ -20,6 +20,8 @@ import { now, withMockNowForTest } from "../../../lib/time";
 import { server } from "../../../mocks/server";
 import { webhooksAgentStorageRoutes } from "../webhooks-agent-storage";
 import { webhooksRunMemoryArchiveRoutes } from "../webhooks-run-memory-archive";
+import { captureAblyPublications } from "./helpers/ably-publications";
+import { createChatFilesBddApi } from "./helpers/api-bdd-chat-files";
 import {
   createPublicRunnerMemory,
   memoryArchive,
@@ -127,7 +129,6 @@ test(
         generation: string | null;
         archive: CommittedMemoryArchive;
       }[] = [];
-      const messageTopic = `chatThreadMessageCreated:${run.run.threadId}`;
       const peerRequest = createDeferredPromise<AbortSignal>(context.signal);
       const releasePeer = createDeferredPromise<void>(context.signal);
       server.use(
@@ -156,26 +157,49 @@ test(
       const pending = await readPublished(run);
       expect(pending.body).toStrictEqual({});
       expect(requests).toStrictEqual([]);
-      // Only count notifications sent during this completion.
-      context.mocks.ably.publish.mockClear();
+      const { threadId, runId } = run.run;
+      const messageTopic = `chatThreadMessageCreated:${threadId}`;
+      const threadNotice = createDeferredPromise<unknown>(context.signal);
+      captureAblyPublications(context, {
+        onPublish(message) {
+          if (message.name === messageTopic && !threadNotice.settled()) {
+            threadNotice.resolve(message);
+          }
+        },
+      });
       const controller = new AbortController();
-      // The thread must be notified before the request waits for peer warming.
       const completion = owner.completePublication(
         run,
         prepared.versionId,
         undefined,
         controller.signal,
       );
-      const peerSignal = await peerRequest.promise;
-      expect(context.mocks.ably.publish).toHaveBeenCalledWith(messageTopic, {
-        syncThroughSeqId: expect.any(Number),
-      });
+      // Either request can arrive first. Keep the peer blocked until both arrive.
+      const [peerSignal, notice] = await Promise.race([
+        Promise.all([peerRequest.promise, threadNotice.promise]),
+        completion.then(() => {
+          throw new Error("Completion preceded peer warm or thread sync");
+        }),
+      ]);
       expect(peerSignal.aborted).toBeFalsy();
       controller.abort();
       expect(peerSignal.aborted).toBeTruthy();
       releasePeer.resolve();
       const completed = await completion;
       expect(completed.body).toMatchObject({ status: "completed" });
+      const rows = await createChatFilesBddApi(context).listThreadEventRows(
+        owner.actor,
+        threadId,
+      );
+      const terminal = rows.find((row) => {
+        return row.runId === runId && row.eventType === "run.completed";
+      });
+      expect(terminal).toBeDefined();
+      expect(notice).toStrictEqual({
+        channel: `user-org:${owner.actor.userId}:${owner.actor.orgId}`,
+        name: messageTopic,
+        data: { syncThroughSeqId: terminal?.seqId },
+      });
       await owner.completePublication(run, prepared.versionId);
       await accept(archive.read({ headers: run.headers }), [401]);
       const published = await readPublished(run);
