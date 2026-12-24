@@ -556,7 +556,13 @@ const submitNewThread$ = withFirstSubmission(
         signal.throwIfAborted();
       }
       set(appendOptimisticChatEvent$, {
-        awaitingCreation: !creationRequest && !!realtime,
+        creation: creationRequest
+          ? undefined
+          : {
+              body: creation,
+              confirm$: draft.confirmThreadIdentity$,
+              realtime,
+            },
         ...createOptimisticChatEventEntry(
           createNewThreadOptimisticEventEntry({
             threadId,
@@ -577,9 +583,6 @@ const submitNewThread$ = withFirstSubmission(
               firstInput: true,
               body,
               direction,
-              creation: creationRequest
-                ? undefined
-                : { body: creation, confirm$: draft.confirmThreadIdentity$ },
             },
             signal,
           );

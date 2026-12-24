@@ -1,4 +1,5 @@
 import { syncVisibleGitFolders$ } from "../projects/project-git.ts";
+import { confirmThreadCreation$ } from "./chat-thread-creation.ts";
 import { sameMetadataEvents } from "../chat-database/same-metadata-events.ts";
 import { metadataEventCursor } from "../external/idb-metadata-event-store.ts";
 import { createOptimisticEdits } from "../chat-database/optimistic-edits.ts";
@@ -260,7 +261,15 @@ const applyPersistedChatThreadEventResult$ = command(
     ) {
       return;
     }
+    const creating = get(optimisticChatThreadCreateIds$);
     set(reconcileThreadEdits$);
+    // A receipt can precede a failed POST or arrive after the retry appears.
+    // A compacted creation and deletion settle the request without opening a draft.
+    for (const id of creating) {
+      if (!get(optimisticChatThreadCreateIds$).has(id)) {
+        set(confirmThreadCreation$, id, set(hasNewThreadTarget$, id));
+      }
+    }
     set(syncVisibleGitFolders$);
     set(syncCurrentChatThreadDocumentTitle$, signal);
   },

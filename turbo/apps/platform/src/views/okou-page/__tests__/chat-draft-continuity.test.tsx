@@ -1039,6 +1039,106 @@ test.each([
   },
 );
 
+test.each(["before", "after"] as const)(
+  "A list receipt %s a create error resumes drafts and leaves only the first input to retry",
+  async (when) => {
+    const sync = {
+      epoch: 0,
+      revision: 1,
+      ydoc: "initial",
+      signature: "1".repeat(64),
+    };
+    const creating = context.mocks.deferred<{ id: string; eventId: string }>();
+    const finish = context.mocks.deferred<void>();
+    const creations: string[] = [];
+    const sent: string[] = [];
+    const saves: string[] = [];
+    createChatRunFixtures(context).installRunChat();
+    installChatListRunModels(context);
+    const stream = installChatListStream(context, {
+      caseId: 771,
+      snapshot: [],
+    });
+    context.mocks.api(composerDraftContract.get, ({ respond }) => {
+      return respond(200, { ...textContinuityDraft("First message"), sync });
+    });
+    context.mocks.api(chatThreadsContract.create, async ({ body, respond }) => {
+      const id = body.clientThreadId;
+      if (!id || !body.eventId) {
+        throw new Error("Missing client identity on create");
+      }
+      creations.push(id);
+      if (creations.length === 1) {
+        creating.resolve({ id, eventId: body.eventId });
+        await finish.promise;
+      }
+      return respond(503, {
+        error: { code: "SERVICE_UNAVAILABLE", message: "Creation unavailable" },
+      });
+    });
+    context.mocks.api(chatEventsContract.send, ({ body, respond }) => {
+      sent.push(body.threadId!);
+      return respond(201, { threadId: body.threadId! });
+    });
+    context.mocks.api(chatThreadDraftContract.get, ({ respond }) => {
+      return respond(200, { ...textContinuityDraft(""), sync });
+    });
+    context.mocks.api(chatThreadDraftContract.sync, ({ body, respond }) => {
+      saves.push(draftPlainText(body.draftUserMessage));
+      return respond(200, {
+        sync: { ...sync, revision: 2, ydoc: "web" },
+        refresh: false,
+      });
+    });
+    await setupPage({
+      context,
+      path: "/",
+      featureSwitches: { [FeatureSwitchKey.RealtimeDrafts]: true },
+    });
+    const editor = await findComposerEditor();
+    await waitFor(() => {
+      expect(editor).toHaveTextContent("First message");
+    });
+    click(await findEnabledButton("Send"));
+    const { id, eventId } = await creating.promise;
+    async function confirmViaList() {
+      stream.setEvents([
+        chatListEvent(771, 2, "created", id, {
+          id: eventId,
+          title: "Server confirmed",
+        }),
+      ]);
+      context.mocks.ably.trigger("threadListChanged");
+      await screen.findByText("Server confirmed", {
+        selector: '[data-testid="chat-thread-header-title"]',
+      });
+    }
+    try {
+      await screen.findByText("First message");
+      if (when === "before") {
+        await confirmViaList();
+      }
+    } finally {
+      finish.resolve();
+    }
+    const retry = await findEnabledButton("Retry sending message");
+    await fill(await findComposerEditor(), "Next draft");
+    if (when === "after") {
+      await confirmViaList();
+    }
+    await waitFor(() => {
+      expect(saves).toContain("Next draft");
+    });
+    expect(sent).toStrictEqual([]);
+    click(retry);
+    await waitFor(() => {
+      expect(sent).toStrictEqual([id]);
+    });
+    expect(creations).toStrictEqual([id]);
+    await expect(findComposerEditor()).resolves.toHaveTextContent("Next draft");
+  },
+);
+
 test("a draft notification before the save receipt still applies a concurrent deletion at the same revision", async () => {
   const initial = {
     epoch: 0,

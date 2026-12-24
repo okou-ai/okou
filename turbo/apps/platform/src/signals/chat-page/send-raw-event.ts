@@ -7,10 +7,14 @@ import type { SuggestionDirection } from "../../lib/posthog.ts";
 import { apiClient$, type ApiClientFactory } from "../api-client.ts";
 import { confirmThreadCreation$ } from "./chat-thread-creation.ts";
 import { hasNewThreadTarget$ } from "./chat-thread-event-sourcing.ts";
-import { withFirstSubmission } from "./chat-thread-submission.ts";
+import {
+  inFlightChatThreadIds$,
+  withFirstSubmission,
+} from "./chat-thread-submission.ts";
 import { sendChatEvent } from "./chat-event-api.ts";
 import {
   markUserMessageFailed$,
+  pendingThreadCreation$,
   takeFailedUserMessage$,
 } from "./optimistic-chat-events.ts";
 
@@ -26,10 +30,12 @@ export interface UserMessageRequest {
   };
   readonly direction?: SuggestionDirection;
   readonly firstInput?: true;
-  readonly creation?: {
-    readonly body: ThreadBody;
-    readonly confirm$: Command<void, [string]>;
-  };
+}
+
+export interface ThreadCreation {
+  readonly body: ThreadBody;
+  readonly confirm$: Command<void, [string]>;
+  readonly realtime: boolean;
 }
 
 export async function createNewThreadRecord(
@@ -70,8 +76,10 @@ export const sendRawEvent$ = command(
     signal: AbortSignal,
   ) => {
     signal.throwIfAborted();
-    const { creation, ...message } = request;
-    const { body, direction } = message;
+    const { body, direction } = request;
+    const creation = request.firstInput
+      ? set(pendingThreadCreation$, body.threadId)
+      : undefined;
     const client = get(apiClient$);
     if (creation || clearDraft) {
       // Draft clearing belongs to the initial submission only. A retry must
@@ -85,16 +93,13 @@ export const sendRawEvent$ = command(
         set(markUserMessageFailed$, request);
         throw created.reason;
       }
-      if (creation) {
-        set(creation.confirm$, body.threadId);
-      }
       // A delayed 201 must not start draft sync or send after removal.
-      set(requireFirstInputTarget$, message);
+      set(requireFirstInputTarget$, request);
       if (creation) {
-        set(confirmThreadCreation$, body.threadId);
+        set(confirmThreadCreation$, body.threadId, true);
       }
       if (cleared.status === "rejected") {
-        set(markUserMessageFailed$, message);
+        set(markUserMessageFailed$, request);
         throw cleared.reason;
       }
     }
@@ -103,7 +108,7 @@ export const sendRawEvent$ = command(
     ]);
     signal.throwIfAborted();
     if (sent.status === "rejected") {
-      set(markUserMessageFailed$, message);
+      set(markUserMessageFailed$, request);
       throw sent.reason;
     }
   },
@@ -112,11 +117,14 @@ export const sendRawEvent$ = command(
 const retryFirstInput$ = withFirstSubmission(sendRawEvent$);
 
 export const retryUserMessage$ = command(
-  async ({ set }, eventId: string, signal: AbortSignal) => {
+  async ({ get, set }, eventId: string, signal: AbortSignal) => {
     signal.throwIfAborted();
-    const request = set(takeFailedUserMessage$, eventId);
+    const request = set(
+      takeFailedUserMessage$,
+      eventId,
+      get(inFlightChatThreadIds$),
+    );
     if (request) {
-      // A lost creation response can leave the create request in the retry.
       set(requireFirstInputTarget$, request);
       if (request.firstInput) {
         await set(retryFirstInput$, request, signal);

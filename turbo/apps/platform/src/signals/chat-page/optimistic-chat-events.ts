@@ -1,6 +1,5 @@
 import { command, computed, state } from "ccstate";
-import type { UserMessageRequest } from "./send-raw-event.ts";
-import { inFlightChatThreadIds$ } from "./chat-thread-submission.ts";
+import type { ThreadCreation, UserMessageRequest } from "./send-raw-event.ts";
 import type { SessionOutputDelta } from "@okouai/api-contracts/contracts/realtime";
 import type {
   OptimisticChatEvent,
@@ -16,7 +15,7 @@ export interface OptimisticChatEventInput {
 // One ordered local buffer keeps a bubble in place as it moves between
 // sending and retryable. A persistent match retires either state by id.
 export interface OptimisticChatEventEntry extends OptimisticChatEventInput {
-  readonly awaitingCreation?: boolean;
+  readonly creation?: ThreadCreation;
   readonly failedRequest?: UserMessageRequest;
 }
 
@@ -89,17 +88,23 @@ export const userMessageDelivery$ = computed((get) => {
   return delivery;
 });
 
-export const isAwaitingThreadCreation$ = command(({ get }, id: string) => {
-  return get(localChatEvents$).some((entry) => {
-    return entry.threadId === id && entry.awaitingCreation;
-  });
+// Both draft sync and first-input retries depend on the same outstanding
+// creation. Either the list or the HTTP response can settle it first.
+export const pendingThreadCreation$ = command(({ get }, id: string) => {
+  return get(localChatEvents$).find((entry) => {
+    return entry.threadId === id && entry.creation;
+  })?.creation;
+});
+
+export const isAwaitingThreadCreation$ = command(({ set }, id: string) => {
+  return set(pendingThreadCreation$, id)?.realtime === true;
 });
 
 export const finishThreadCreation$ = command(({ set }, id: string) => {
   set(localChatEvents$, (entries) => {
     return entries.map((entry) => {
-      return entry.threadId === id && entry.awaitingCreation
-        ? { ...entry, awaitingCreation: false }
+      return entry.threadId === id && entry.creation
+        ? { ...entry, creation: undefined }
         : entry;
     });
   });
@@ -120,15 +125,12 @@ export const markUserMessageFailed$ = command(
 );
 
 export const takeFailedUserMessage$ = command(
-  ({ get, set }, eventId: string) => {
+  ({ get, set }, eventId: string, inFlight: ReadonlySet<string>) => {
     const entries = get(localChatEvents$);
     const failed = entries.find((entry) => {
       return entry.event.id === eventId;
     });
-    if (
-      !failed?.failedRequest ||
-      get(inFlightChatThreadIds$).has(failed.threadId)
-    ) {
+    if (!failed?.failedRequest || inFlight.has(failed.threadId)) {
       return;
     }
     const { failedRequest, ...sending } = failed;
