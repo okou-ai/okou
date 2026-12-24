@@ -51,7 +51,6 @@ import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.layout.layoutBounds
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.text
@@ -479,7 +478,7 @@ internal fun ConversationGreeting(text: String, modifier: Modifier = Modifier) {
     val words = remember(text) { text.split(' ').filter { it.isNotEmpty() } }
     val playback = if (reduced) null else rememberReplyAvatarPlayback()
     Column(
-        if (playback == null) modifier else modifier.layoutBounds(playback.viewport),
+        modifier,
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(OkouSpace.md),
     ) {

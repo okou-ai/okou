@@ -298,13 +298,16 @@ avatar shares its line with the turn's work summary when there is one, and with
 the activity row while a run
 is queued or working (unless visible reply actions sit between them). The line
 stays `28dp`: the summary's `48dp` touch target overflows it by up to `10dp`
-above and below, so the avatar never shifts between phases. Play the 8s daydream
-animated avatar while queued, processing, or replying (static at reduced
-motion), keeping animation continuous across waiting-to-first-reply handoff. Use
-static normal expression on completion, crossed eyes on failure, and surprised
-expression when stopped (retaining the identity row and terminal avatar with the
-failure card or the paused card `8dp` below even if a run ends before its first
-reply). The paused card reads `Run paused — resume anytime.`
+above and below, so the avatar never shifts between phases. Play the gentle 8s
+idle animated avatar on the latest assistant reply group (queued, working,
+replying, and after normal completion) while visible and at rest, pausing while
+the transcript is actively scrolling, off-screen, or backgrounded, and holding
+static under reduced motion. Keep playback continuous across waiting-to-reply
+and completion handoffs while earlier reply groups stay static (including during
+share selection). Use static crossed eyes on failure and a surprised expression
+when stopped (retaining the identity row and terminal avatar with the failure
+card or the paused card `8dp` below even if a run ends before its first reply).
+The paused card reads `Run paused — resume anytime.`
 
 ### Activity and Stop
 
