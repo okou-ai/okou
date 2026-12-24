@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="play_update_store">Google Play 열기</string>
+    <string name="play_update_restart">설치 후 다시 시작</string>
+    <string name="play_update_waiting">Google Play 대기 중…</string>
+    <string name="play_update_manage_storage">공간 확보</string>
+    <string name="play_update_storage">업데이트에 필요한 저장 공간이 부족합니다.</string>
+    <string name="play_update_install_failed">Google Play에서 업데이트를 설치하지 못했습니다.</string>
+    <string name="play_update_storage_unavailable">저장 공간 설정을 열 수 없습니다.</string>
+    <string name="play_update_available">Google Play에 업데이트가 있습니다</string>
+    <string name="play_update_store_required">Google Play에서 Okou 업데이트를 확인하세요.</string>
+</resources>

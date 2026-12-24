@@ -18,7 +18,6 @@ import ai.okou.android.chat.ProjectListUiState
 import ai.okou.android.chat.ProvisionalChat
 import ai.okou.android.chat.chatStatusChoices
 import ai.okou.android.chat.openChatCache
-import ai.okou.android.updates.UpdateToolbarAction
 import android.view.KeyEvent as AndroidKeyEvent
 import android.view.MotionEvent
 import androidx.compose.foundation.layout.Row
@@ -1209,10 +1208,10 @@ internal class ChatListMenuStabilityTest : ChatListInteractionFixture() {
     }
 
     @Test
-    fun workspaceToolbarMenusStayOpenAcrossBackgroundUpdateChangesAndCloseWhenInvalid() {
+    fun workspaceToolbarMenuClosesWhenItsActionsBecomeUnavailable() {
         val showFilter = mutableStateOf(true)
         val filterEnabled = mutableStateOf(true)
-        val update = mutableStateOf<UpdateToolbarAction?>(null)
+
         val list =
             ChatListUiState(
                 indicators = Indicators(emptyMap(), emptyMap()),
@@ -1225,7 +1224,6 @@ internal class ChatListMenuStabilityTest : ChatListInteractionFixture() {
                     listState = remember(list) { mutableStateOf(list) },
                     selectFilter = if (filterEnabled.value) ({}) else null,
                     markAllRead = {},
-                    update = update.value?.toolbarContent(),
                     filterFocus = filterFocus,
                     openProjectCreation = if (filterEnabled.value) ({}) else null,
                 )
@@ -1234,19 +1232,13 @@ internal class ChatListMenuStabilityTest : ChatListInteractionFixture() {
         // Settings lives on the account avatar now; the header keeps one round list menu.
         val filter = tag("chat_list_filter")
         val markAllRead = text("Mark all as read")
-        fun availableUpdate() = UpdateToolbarAction("Update available", activate = {})
+
         fun openFilter() {
             filter.performClick()
             markAllRead.assertIsDisplayed()
         }
         assertMissing(desc("Settings"), desc("More actions"))
-        // The list menu stays open while an update appears beside it and clears again.
         openFilter()
-        update.setOnIdle(availableUpdate())
-        desc("Update available").assertIsDisplayed()
-        markAllRead.assertIsDisplayed()
-        update.setOnIdle(null)
-        markAllRead.assertIsDisplayed()
         // Losing every choice closes the menu without reopening when they return.
         assertClosesWithoutReopening(markAllRead, { filterEnabled.setOnIdle(false) }) {
             filterEnabled.setOnIdle(true)

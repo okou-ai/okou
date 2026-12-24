@@ -23,9 +23,6 @@ padding, the shared app-bar side padding) and holds one control at each edge:
   filtered list never
   reads as missing chats. It opens the
   [list menu](#filters-and-bulk-read).
-- **Update:** With a known update, [Update](app-updates.md#entry-and-presentation)
-  keeps its own neutral floating control before the list menu (`8dp` apart),
-  with the unread dot on its glyph. Amber waits for `Install` in the sheet.
 - The header has no Settings, search, or More control, and no divider.
 - Place [For You](for-you.md#inbox-entry) at the top of the scrolling list in
   every filter, loaded or not, above Projects and chats. Do not add separate
@@ -46,7 +43,9 @@ ground.
   photo, or the coloured one the account came with (or, when neither loads, the
   initial in Medium `BrandText` at `36%` of the circle on `BrandSubtle`),
   filling its own `48dp` target, with no floating circle behind it, as on iOS.
-  It opens Settings (accessible name `Settings`).
+  It opens Settings (accessible name `Settings`). Show the unread dot and
+  announce `New version` on this control for a known
+  [app update](app-updates.md#entry-and-presentation).
 - **New Message (middle):** A prompt capsule filling the remaining width: the
   `square-pen` glyph and `New Message` in `bodyLarge`, both in `Placeholder`. It
   opens the workspace's new-chat draft; disabled it draws at `38%`.
@@ -360,8 +359,8 @@ with one pane Snackbar.
 - Verify the header: the workspace switcher (logo in a `48dp` floating circle
   and the name) opens the switcher and reads `Switch workspace, <name>`; the
   list menu is a circle on `Chats` and names `Unread`, `Archived`, or `Muted`
-  otherwise; Update is a neutral control with a dot beside the menu; no Settings
-  or search control remains in the header.
+  otherwise. Check that update availability leaves the menu in place and
+  the avatar announces the new version.
 - Verify menu order (four filters with a check on the active one, divider, `Mark
 all as read`, divider, `New project`), For You first and `Show all chats` last
   in each filter, and bulk read.

@@ -8,6 +8,7 @@ import ai.okou.android.connectors.ConnectorPermissionSave
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.components.actions.OkouFloatingControlDefaults
 import ai.okou.android.designsystem.components.actions.OkouFloatingIconButton
+import ai.okou.android.designsystem.components.statusandfeedback.OkouUnreadBadge
 import ai.okou.android.designsystem.foundations.LocalOkouColors
 import ai.okou.android.designsystem.foundations.OkouControl
 import ai.okou.android.designsystem.foundations.OkouSpace
@@ -37,6 +38,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 
 @Composable
@@ -44,14 +46,12 @@ internal fun WorkspaceToolbarActionsHost(state: WorkspaceState, frame: Workspace
     val models = frame.models
     val chrome = state.chrome
     val namePresentation = models.namePresentation
-    val updateToolbarAction = frame.updateToolbarAction
     key(chrome.shareEpoch) {
         WorkspaceToolbarActions(
             showFilter = true,
             listState = models.listState,
             selectFilter = models.listOwner?.let { it::selectFilter },
             markAllRead = models.chats?.let { it::markAllRead },
-            update = updateToolbarAction,
             filterFocus = chrome.chatFilterFocus,
             openProjectCreation =
                 namePresentation?.let { names ->
@@ -73,22 +73,28 @@ internal fun WorkspaceToolbarActionsHost(state: WorkspaceState, frame: Workspace
  * transparent Material surface gives it the ripple.
  */
 @Composable
-internal fun WorkspaceProfileButtonHost(state: WorkspaceState) {
+internal fun WorkspaceProfileButtonHost(state: WorkspaceState, updateAvailable: Boolean) {
     val chrome = state.chrome
     var focused by remember { mutableStateOf(false) }
     val label = stringResource(R.string.settings)
-    Surface(
-        onClick = { state.actions.openSettings(focused) },
-        modifier =
-            Modifier.size(OkouControl.minimumTarget)
-                .focusRequester(chrome.settingsFocus)
-                .onFocusChanged { focused = it.isFocused }
-                .testTag("workspace_settings")
-                .semantics { contentDescription = label },
-        shape = OkouFloatingControlDefaults.shape,
-        color = Color.Transparent,
-    ) {
-        AccountAvatar(LocalWorkspaceAccount.current, OkouControl.minimumTarget)
+    val version = stringResource(UiR.string.updates_needed)
+    OkouUnreadBadge(visible = updateAvailable) {
+        Surface(
+            onClick = { state.actions.openSettings(focused) },
+            modifier =
+                Modifier.size(OkouControl.minimumTarget)
+                    .focusRequester(chrome.settingsFocus)
+                    .onFocusChanged { focused = it.isFocused }
+                    .testTag("workspace_settings")
+                    .semantics {
+                        contentDescription = label
+                        if (updateAvailable) stateDescription = version
+                    },
+            shape = OkouFloatingControlDefaults.shape,
+            color = Color.Transparent,
+        ) {
+            AccountAvatar(LocalWorkspaceAccount.current, OkouControl.minimumTarget)
+        }
     }
     LaunchedWhenInteractive(chrome.restoreSettingsFocus) {
         if (chrome.restoreSettingsFocus) {
@@ -377,7 +383,7 @@ internal fun WorkspaceListPaneHost(
                 onConfirmProjectDelete = { id -> chrome.confirmingProjectDelete = id },
                 onNewChat = { actions.startNewChat(it) },
                 onOpenForYou = actions::openForYou,
-                barLeading = { WorkspaceProfileButtonHost(state) },
+                barLeading = { WorkspaceProfileButtonHost(state, frame.updateAvailable) },
                 barTrailing = { WorkspaceSearchButtonHost(state, frame) },
             )
         }

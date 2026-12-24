@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="play_update_store">Ouvrir Google Play</string>
+    <string name="play_update_restart">Installer et redémarrer</string>
+    <string name="play_update_waiting">En attente de Google Play…</string>
+    <string name="play_update_manage_storage">Libérer de l’espace</string>
+    <string name="play_update_storage">Espace insuffisant pour cette mise à jour.</string>
+    <string name="play_update_install_failed">Google Play n’a pas pu installer la mise à jour.</string>
+    <string name="play_update_storage_unavailable">Impossible d’ouvrir les paramètres de stockage.</string>
+    <string name="play_update_available">Mise à jour disponible sur Google Play</string>
+    <string name="play_update_store_required">Consultez Google Play pour mettre à jour Okou.</string>
+</resources>
