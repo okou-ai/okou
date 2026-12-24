@@ -442,15 +442,18 @@ internal class WorkspaceChromeAndSkeletonTest : ActivityFileFixture() {
                 )
             var remountGeneration by mutableIntStateOf(0)
             compose.setOkouContent {
-                InterceptPlatformTextInput(ime.interceptor) {
-                    val pickerState = rememberComposerSuggestionPickerState()
-                    key(remountGeneration) {
-                        ComposerWorkflowPickerContent(
-                            catalog = catalog,
-                            pickerState = pickerState,
-                            skills = SkillSuggestions(project, skills),
-                            select = {},
-                        )
+                // The sheet supplies the viewport for both the workflow and the skill row.
+                SettingsSheet("Workflows and skills", onDismiss = {}, alwaysFullScreen = true) {
+                    InterceptPlatformTextInput(ime.interceptor) {
+                        val pickerState = rememberComposerSuggestionPickerState()
+                        key(remountGeneration) {
+                            ComposerWorkflowPickerContent(
+                                catalog = catalog,
+                                pickerState = pickerState,
+                                skills = SkillSuggestions(project, skills),
+                                select = {},
+                            )
+                        }
                     }
                 }
             }
