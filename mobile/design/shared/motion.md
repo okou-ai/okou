@@ -38,8 +38,8 @@ parallel animations with the same duration still drift apart.
   band of the page's ground (`40%` width, `60%` lift), slanted `12°`, in window
   coordinates so separate blocks shimmer as one every `1.6s`.
 - **Utility intervals:** Dictation waveform samples every `50ms`; animated
-  Okou avatar steps at `30 fps` on a shared clock; "Copied" confirmations hold
-  for `1.5s`.
+  Okou avatar steps at `30 fps` on a shared clock; routine sync banners wait
+  `2.5s` before appearing; "Copied" confirmations hold for `1.5s`.
 
 ### Continuity and reduced motion
 
@@ -54,14 +54,14 @@ parallel animations with the same duration still drift apart.
   circular progress renders as a static three-quarter `Primary` arc; the
   working spinner holds still as a `70%` arc from the top; the running dot
   holds static; skeletons stop travelling and breathe between `100%` and `70%`
-  opacity over `2s`; elapsed-time loading thresholds still run normally.
+  opacity over `2s`; elapsed-time loading thresholds (`250ms`) still run
+  normally.
 
 ### Platform differences (Timing and chrome)
 
 - **iOS:** Navigation pushes/pops, interactive edge-swipe back, and sheet
   detents are system-owned. Send-transition composer motion synchronizes with
-  the system keyboard animation curve when the keyboard is changing. Routine
-  sync banners wait `2.5s` before appearing.
+  the system keyboard animation curve when the keyboard is changing.
 - **Android:** Adds platform-specific motion tokens for Android navigation and
   overlays:
   - `page`: `360ms`, `(0.35, 0, 0.1, 1)` for full-width page slide-over.

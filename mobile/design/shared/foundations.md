@@ -142,10 +142,10 @@ marks.
 - **Corner radii (shared):** Inline code `4`; thumbnails `6`; code cards and
   Markdown tables `8`; action cards `12` (Android); controls (text fields,
   menus, buttons) `14`; chat bubbles and transcript/resource cards `16`;
-  general cards and Snackbar cards `20`; inset grouped cards `26` (Android);
-  open composer, sheets, adaptive panels, and confirmation dialogs `28`. Search
-  fields, filter chips, floating controls, and the one-line composer are full
-  capsules/circles.
+  general cards and Snackbar cards `20`; inset grouped cards `26` (native
+  inset-grouped on iOS, `26dp` on Android); open composer, sheets, adaptive
+  panels, and confirmation dialogs `28`. Search fields, filter chips, floating
+  controls, and the one-line composer are full capsules/circles.
 - **Shared control dimensions:** Large form control `52`, sidebar/chat row
   `48`, status column `22`, grouped-row leading slot `28`, filter chip `36`,
   segment track `48`, catalog logo tiles `44` / `64` (`32` add control), unread
@@ -211,7 +211,8 @@ commitments.
     checked track of a switch under a white thumb. Never draw white text on
     amber or amber text on the page.
   - **Running & unread:** `Running` (`sky-600`, `#0084D1` in both appearances)
-    for working spinners, unread dots, and Project badges.
+    for working spinners, unread dots, and Project badges. Conversation
+    activity uses the hollow four-petal Okou mark.
   - **Quiet, placeholder & trailing values:** `QuietMark` (`gray-500`) for
     auxiliary Inbox status glyphs, trailing marks, and Project fold chevrons
     (intentionally under `3:1`, so visible text or accessibility semantics
@@ -262,7 +263,8 @@ commitments.
     Utilities Tonal Spot schemes (standard contrast) generated from seeds;
     Okou's own semantic roles (`Running`, `QuietMark`, `Placeholder`,
     `TrailingValue`, `GroupedBackground`, `FloatingControl`, tonal fills, swipe
-    fills) remain constant across palettes.
+    fills) remain constant across palettes. Apply the active workspace's
+    resolved display mode to both the app and system bars.
   - Snackbars use a flat `FloatingControl` card with `OnSurface` text and an
     `OnSurface` action (no inverse Material roles).
 
