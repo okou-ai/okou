@@ -59,14 +59,14 @@ import kotlinx.coroutines.launch
 
 private val previewSize = Regex("""([1-9]\d{0,6})x([1-9]\d{0,6})""")
 
-private fun imageRatio(title: String?): Float? {
+private fun imageRatio(title: String?): Double? {
     val size = title?.let { previewSize.matchEntire(it) } ?: return null
     val (width, height) = size.destructured
-    return width.toFloat() / height.toFloat()
+    return width.toDouble() / height.toDouble()
 }
 
-private val MarkdownMediaItem.frameRatio: Float?
-    get() = imageRatio?.coerceIn(9f / 16, 8f)
+private val MarkdownMediaItem.frameRatio: Double?
+    get() = imageRatio?.coerceIn(9.0 / 16, 8.0)
 
 private fun MarkdownInsert.mediaItem(prefix: String, path: String): MarkdownMediaItem? {
     val focus = viewerFocusKey(prefix, path)
@@ -147,14 +147,16 @@ internal fun List<MarkdownBlock>.replyMediaSpans(
 // Use only dimensions in the reply. A late bitmap must never split a mounted
 // pager or displace the reader. Unsized replies keep their original pager.
 private fun mediaRows(items: List<MarkdownMediaItem>): List<List<MarkdownMediaItem>> {
+    // Allow for rounding both aspect ratios at the inclusive 10% boundary.
+    val maximumHeightRatio = 1.1 + 2 * Math.ulp(1.0)
     val rows = mutableListOf<MutableList<MarkdownMediaItem>>()
-    var narrowest = 0f
-    var widest = 0f
+    var narrowest = 0.0
+    var widest = 0.0
     for (item in items) {
-        val ratio = item.frameRatio ?: 0f
+        val ratio = item.frameRatio ?: 0.0
         narrowest = minOf(narrowest, ratio)
         widest = maxOf(widest, ratio)
-        if (rows.isEmpty() || widest * 10 > narrowest * 11) {
+        if (rows.isEmpty() || widest > narrowest * maximumHeightRatio) {
             rows.add(mutableListOf())
             narrowest = ratio
             widest = ratio
@@ -193,7 +195,7 @@ private fun GalleryPager(
     }
     val current = pager.settledPage.coerceIn(items.indices)
     val interactive = LocalDestinationInteractive.current
-    val ratio = items.maxOf { it.frameRatio ?: 1f }
+    val ratio = items.maxOf { it.frameRatio ?: 1.0 }.toFloat()
     val width =
         when {
             ratio >= 2f -> Modifier
@@ -219,7 +221,7 @@ private fun GalleryPager(
                     links,
                     null,
                     gallery = true,
-                    imageRatio = entry.imageRatio,
+                    imageRatio = entry.imageRatio?.toFloat(),
                     placeholder = small?.bitmap,
                 )
             } else {

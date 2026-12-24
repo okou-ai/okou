@@ -13,6 +13,8 @@ extension MessageArtifactBody {
   /// Compare the whole range so a series of small differences cannot stretch a row.
   /// Unmeasured previews stay in order until their existing thumbnail read completes.
   static func mediaRows(_ items: [Media], ratios: [ChatArtifact.Source: CGFloat]) -> [MediaRow] {
+    // Allow for rounding both aspect ratios at the inclusive 10% boundary.
+    let maximumHeightRatio = 1.1 + 2 * CGFloat.ulpOfOne
     var rows: [MediaRow] = []
     var narrowest = CGFloat.infinity
     var widest: CGFloat = 0
@@ -22,7 +24,7 @@ extension MessageArtifactBody {
         narrowest = min(narrowest, ratio)
         widest = max(widest, ratio)
       }
-      if rows.isEmpty || widest * 10 > narrowest * 11
+      if rows.isEmpty || widest > narrowest * maximumHeightRatio
         || (rows.last?.items.first?.ratio == nil) != (item.ratio == nil)
       {
         rows.append(MediaRow(id: item.id, items: [item], ratio: ratio))

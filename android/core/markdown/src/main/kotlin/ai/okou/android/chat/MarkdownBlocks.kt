@@ -127,7 +127,7 @@ data class MarkdownMediaItem(
     val source: String,
     val label: String,
     val focusKey: String,
-    val imageRatio: Float? = null,
+    val imageRatio: Double? = null,
 )
 
 class MarkdownEmbedSlots(

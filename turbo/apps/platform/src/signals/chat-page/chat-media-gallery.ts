@@ -27,6 +27,9 @@ export function galleryFrameRatio(ratio: number) {
   return Math.min(8, Math.max(9 / 16, ratio));
 }
 
+// Allow for rounding both aspect ratios at the inclusive 10% boundary.
+const maximumHeightRatio = 1.1 + 2 * Number.EPSILON;
+
 function createSelection() {
   const selectedUrl$ = state<string | undefined>(undefined);
   const display$ = state<Display | undefined>(undefined);
@@ -377,7 +380,7 @@ export function createChatMediaGalleries(threadId: string) {
           const ratio = item.ratio ? galleryFrameRatio(item.ratio) : 0;
           narrowest = Math.min(narrowest, ratio);
           widest = Math.max(widest, ratio);
-          if (!active || widest * 10 > narrowest * 11) {
+          if (!active || widest > narrowest * maximumHeightRatio) {
             items = [];
             narrowest = ratio;
             widest = ratio;

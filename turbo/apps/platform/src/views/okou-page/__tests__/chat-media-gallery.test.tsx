@@ -359,12 +359,12 @@ test("sized previews separate consecutive heights before load and keep viewer or
   });
 });
 
-test("compares the full range at a common width and keeps long previews together", async () => {
+test("includes exactly 10% across the entire row and keeps long previews together", async () => {
   await reply(
     [
-      `<img alt="A" src="${prefix}a.png" width="1000" height="1000">`,
-      `![B](${prefix}b.png "500x550")`,
-      `![C](${prefix}c.png "1000x1150")`,
+      `<img alt="A" src="${prefix}a.png" width="480" height="700">`,
+      `![B](${prefix}b.png "480x770")`,
+      `![C](${prefix}c.png "480x771")`,
       `![D](${prefix}d.png "1080x15040")`,
       `![E](${prefix}e.png "600x1800")`,
     ].join(" · "),

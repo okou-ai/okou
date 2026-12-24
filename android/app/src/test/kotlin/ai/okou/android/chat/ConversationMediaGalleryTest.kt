@@ -68,6 +68,27 @@ internal class ConversationMediaGalleryTest : ActivityComposeFixture() {
     }
 
     @Test
+    fun aTenPercentHeightDifferenceStaysTogetherButOneMorePixelSplitsTheRow() {
+        ChatListApiFixture().use { api ->
+            api.interceptCommand { MockResponse().setResponseCode(404) }
+            val source =
+                """
+                ![First](/artifacts/aaaaaaaaaa.png "480x700")
+                ![Second](/artifacts/bbbbbbbbbb.png "480x770")
+                ![Third](/artifacts/cccccccccc.png "480x771")
+                """
+                    .trimIndent()
+            withGallery(api, { source }, width = { 144.dp }) {
+                waitDesc("Media thumbnails, 1 of 2")
+                node(hasContentDescription("First") and isSelected()).assertIsDisplayed()
+                node(hasContentDescription("Second") and isNotSelected()).performClick()
+                waitDesc("Media thumbnails, 2 of 2")
+                desc("Third").assertIsDisplayed()
+            }
+        }
+    }
+
+    @Test
     fun proseAfterAGalleryContinuationKeepsOneParagraphGap() {
         ChatListApiFixture().use { api ->
             api.interceptCommand { MockResponse().setResponseCode(404) }
