@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="composer_templates">Vorlagen</string>
+    <string name="composer_template_search">Vorlagen suchen</string>
+    <string name="composer_template_empty">Keine Vorlagen verfügbar</string>
+    <string name="composer_template_no_match">Keine passenden Vorlagen</string>
+    <string name="composer_template_builtin">Integriert</string>
+    <string name="composer_template_workspace">Arbeitsbereich</string>
+    <string name="composer_template_document">Dokument</string>
+    <string name="composer_template_illustration">Illustration</string>
+    <string name="composer_template_theme">Farbschema</string>
+    <string name="composer_template_insert">Vorlage einfügen</string>
+    <string name="composer_template_builtin_failed">Integrierte Vorlagen konnten nicht geladen werden</string>
+    <string name="composer_template_workspace_failed">Vorlagen des Arbeitsbereichs konnten nicht geladen werden</string>
+    <string name="composer_template_unavailable">Vorlage nicht verfügbar</string>
+    <string name="composer_template_insert_failed">Hier konnte nichts eingefügt werden. Wähle eine neue Stelle im Entwurf.</string>
+</resources>

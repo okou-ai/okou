@@ -1,5 +1,70 @@
 # Changelog
 
+## [11.62.13](https://github.com/okou-ai/okou/compare/cli-v11.62.12...cli-v11.62.13) (2026-12-24)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 3.109.2
+    * @okouai/core bumped to 8.1032.3
+    * @okouai/pi-agent-runtime bumped to 1.59.53
+
+## [11.62.12](https://github.com/okou-ai/okou/compare/cli-v11.62.11...cli-v11.62.12) (2026-12-24)
+
+
+### Bug Fixes
+
+* **app:** show the active harness version in technical run stats ([#59231](https://github.com/okou-ai/okou/issues/59231)) ([580bdae](https://github.com/okou-ai/okou/commit/580bdaed248a90f10587552b13af731cbb42f057))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 3.109.1
+    * @okouai/core bumped to 8.1032.2
+    * @okouai/pi-agent-runtime bumped to 1.59.52
+
+## [11.62.11](https://github.com/okou-ai/okou/compare/cli-v11.62.10...cli-v11.62.11) (2026-12-24)
+
+
+### Bug Fixes
+
+* **chat:** fit gallery previews to images and group similar heights ([#59157](https://github.com/okou-ai/okou/issues/59157)) ([4fb3e38](https://github.com/okou-ai/okou/commit/4fb3e38c1bdf2cd4bbde781689a8fb27ca857e2c))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 3.109.0
+    * @okouai/core bumped to 8.1032.1
+    * @okouai/pi-agent-runtime bumped to 1.59.51
+
+## [11.62.10](https://github.com/okou-ai/okou/compare/cli-v11.62.9...cli-v11.62.10) (2026-12-24)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 3.108.1
+    * @okouai/core bumped to 8.1032.0
+    * @okouai/pi-agent-runtime bumped to 1.59.50
+
+## [11.62.9](https://github.com/okou-ai/okou/compare/cli-v11.62.8...cli-v11.62.9) (2026-12-24)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 3.108.0
+    * @okouai/core bumped to 8.1031.0
+    * @okouai/pi-agent-runtime bumped to 1.59.49
+
 ## [11.62.8](https://github.com/okou-ai/okou/compare/cli-v11.62.7...cli-v11.62.8) (2026-12-24)
 
 

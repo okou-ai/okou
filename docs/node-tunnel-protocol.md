@@ -847,32 +847,37 @@ A separate publisher can offer a custom `svc:agent` on a loopback port.
 Only the built-in target accepts a browser ticket. Web checks the Thread ID
 and displayed Run ID on each connection before opening the stream.
 
-Each newline-delimited JSON frame carries the runtime name, token usage
-(`input`), window size (`window`) and visible UTF-8 byte counts by category
-(`bytes`). Unknown token values are null. The browser validates these frames
-as untrusted Sandbox data. The publisher
-sends no messages, tool payloads or session files and stops with the turn.
+The publisher sends newline-delimited JSON snapshots. When available,
+`context` carries the runtime name, token usage (`input`), window size
+(`window`) and visible UTF-8 byte counts by category (`bytes`). Unknown
+token values are null. The browser validates these frames as untrusted
+Sandbox data. The publisher sends no messages, tool payloads or session
+files and stops with the turn.
 
-- On a context stream the viewer can send one byte (`0x53`) to request live
-  subagent and plan progress. Without it the publisher preserves the
-  original frame shape. Each frame replaces the previous snapshot. `subagents`
+- A viewer can send `0x56` alone or immediately after `0x54` to request
+  a live `harness` object with `framework` and `version`. Codex, Claude Code
+  and Antigravity report the binary version pinned in the guest image. Pi
+  reports its bundled SDK version including the patch identifier. This can
+  arrive before token samples. Publishers omit unknown versions. Older
+  nodes still forward the leading activity selector, and older publishers
+  omit the field. Viewers that omit `0x56` retain their existing frame shape.
+  Neither completion diagnostics nor saved activity include this field.
+- Sending `0x53` requests live subagent progress. Each diagnostics frame
+  replaces the previous snapshot. `subagents`
   includes up to 32 entries with a local index, name, task label, status,
-  activity category and elapsed seconds. The progress feed excludes prompts, raw tool payloads and plan
-  explanations. Completion diagnostics exclude both fields.
+  activity category and elapsed seconds. The progress feed excludes prompts
+  and raw tool payloads. Completion diagnostics exclude subagents.
 - Sending `0x54` requests the progress feed and independent `panel` frames.
-  Each panel replaces the previous panel for this Run. It carries tasks and
-  cumulative lists of up to 32 connector targets and 16 computer connection
+  Each panel replaces the previous panel for this Run. The browser reads
+  tasks from the thread activity summary. Live panels contain cumulative
+  lists of up to 32 connector targets and 16 computer connection
   IDs. Guest records a computer after the
   device tunnel handshake and keeps its ID after disconnect. The browser
   resolves device names through the viewer's directory. Panel data never
   grants access to a device or connector.
 - Codex reports last input tokens and model window from the thread rollout.
   Replacement history resets the text counts after compaction. Subagent names
-  are Codex nicknames. The optional `plan` follows the active main turn.
-  It is absent before the first update. An empty `steps` list clears it.
-  Each step has `step` text and a `pending`, `inProgress` or `completed` status.
-  The publisher sets `truncated` when clipping after 64 steps or 256 Unicode
-  characters per step.
+  are Codex nicknames.
 - Pi supplies an SDK estimate and window alongside its active messages.
   Usage can be unknown after compaction. When a viewer sends the progress
   opt-in byte (`0x53`), the publisher also streams up to 32 active or
@@ -885,16 +890,13 @@ sends no messages, tool payloads or session files and stops with the turn.
   assistant usage. The live transcript lacks a window size, so the panel
   omits the percentage. Subagents come from `local_agent` task frames on the
   stream-json output: the spawn description is the name and the subagent type
-  is the task label. When the Run carries the `agentLiveProgress` flag, the
-  guest loads TodoWrite, and `plan` carries the main-thread todo text and
-  status under the Codex plan limits.
+  is the task label.
 - Antigravity reports ACP `usage_update.used` and `size`. Text counts cover
   only visible events in this Run, excluding any restored session history.
   When a viewer sends the progress opt-in byte (`0x53`), the publisher also
   streams up to 32 active or finished subagents (using each subagent's role as
-  the name and type name as the task label) and the main thread's `plan` from
-  accepted `update_steps` calls under the Codex plan limits. The feed excludes prompts, raw messages,
-  reasoning text and tool payloads. Completion diagnostics exclude both fields.
+  the name and type name as the task label). The feed excludes prompts,
+  raw messages, reasoning text and tool payloads.
 
 Category percentages measure shares of visible text bytes, independently
 of the runtime's token usage. They exclude hidden reasoning and images.
@@ -966,5 +968,6 @@ The CLI schedules renewal for both devices and Threads. A TCP open near
 expiry shares any in-flight renewal. A different Run or endpoint requires
 a new pipe. With `--thread-id`, `--service svc:agent` addresses only a
 custom agent port. `--service svc:agent:context` selects the built-in
-Unix socket and permits only the single optional diagnostics selector
-in the viewer-to-publisher direction.
+Unix socket and permits only the optional diagnostics selectors described
+in [Read-only agent context](#read-only-agent-context) in the viewer-to-publisher
+direction.

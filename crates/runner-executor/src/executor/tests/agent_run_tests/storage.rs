@@ -842,7 +842,24 @@ async fn run_in_sandbox_drops_deferred_cache_fill_when_guest_storage_apply_fails
 #[tokio::test]
 async fn run_in_sandbox_records_storage_manifest_no_work_timing_without_guest_storage_apply() {
     let dir = tempfile::tempdir().unwrap();
-    let config = test_executor_config(dir.path()).await;
+    let mut config = test_executor_config(dir.path()).await;
+    let axiom = httpmock::MockServer::start_async().await;
+    let ingest = axiom
+        .mock_async(|when, then| {
+            when.method(httpmock::Method::POST);
+            then.status(200)
+                .body(r#"{"ingested":1,"failed":0,"failures":[]}"#);
+        })
+        .await;
+    let (sink, guard) = crate::run_context_mounts::Sink::start(
+        format!(
+            "{}/v1/datasets/vm0-run-context-test/ingest",
+            axiom.base_url()
+        ),
+        "test-token".into(),
+    )
+    .unwrap();
+    config.run_context_mounts = Some(sink);
     let sandbox = sandbox_mock::MockSandbox::new("test");
     let mut ctx = minimal_context();
     ctx.storage_manifest = Some(StorageManifest {
@@ -880,6 +897,8 @@ async fn run_in_sandbox_records_storage_manifest_no_work_timing_without_guest_st
     .await
     .unwrap();
 
+    guard.shutdown().await;
+    ingest.assert_calls_async(0).await;
     assert!(sandbox.storage_manifest_calls().is_empty());
     let ops = telemetry.pending_ops_snapshot();
     assert_successful_action_once(&ops, "runner_storage_manifest_fingerprint_reuse");
@@ -1165,6 +1184,7 @@ async fn run_in_sandbox_emits_actual_storage_mounts_and_cleanup_paths() {
     let overrides = Arc::new(sandbox_mock::MockSandboxOverrides::new());
     let sandbox = create_overridden_sandbox(Arc::clone(&overrides)).await;
     let mut ctx = minimal_context();
+    ctx.debug_run = true;
     ctx.cli_agent_type = "antigravity".into();
     ctx.instruction_file = Some(runner_types::storage_manifest::InstructionFile {
         storage_mount: "/home/user/.vm0/agent-instructions/antigravity".into(),
@@ -1269,6 +1289,7 @@ async fn run_in_sandbox_emits_failed_storage_mounts_on_manifest_error() {
 
     let sandbox = sandbox_mock::MockSandbox::new("test");
     let mut ctx = minimal_context();
+    ctx.debug_run = true;
     ctx.cli_agent_type = "antigravity".into();
     let mut artifact = api_artifact(
         "memory",

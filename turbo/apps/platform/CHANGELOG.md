@@ -14,6 +14,127 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1357.2](https://github.com/okou-ai/okou/compare/app-v0.1357.1...app-v0.1357.2) (2026-12-24)
+
+
+### Bug Fixes
+
+* **app:** attribute artifact referrals in plausible ([#59248](https://github.com/okou-ai/okou/issues/59248)) ([bb38702](https://github.com/okou-ai/okou/commit/bb387024c640d614c73b843487b56b06abc7c431))
+
+
+### Refactoring
+
+* **app:** keep composer draft and voice state private ([#59271](https://github.com/okou-ai/okou/issues/59271)) ([b5495f5](https://github.com/okou-ai/okou/commit/b5495f5be92ff693d5ce568a5bceb34cb6ef68a4)) [#59208](https://github.com/okou-ai/okou/issues/59208)
+* **app:** keep permission batch and device approval state private ([#59251](https://github.com/okou-ai/okou/issues/59251)) ([b886387](https://github.com/okou-ai/okou/commit/b8863873fd293df7bdf325e82176c4419dd74d98)) [#59208](https://github.com/okou-ai/okou/issues/59208)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.109.2
+    * @okouai/core bumped to 8.1032.3
+    * @okouai/ui bumped to 1.34.9
+
+## [0.1357.1](https://github.com/okou-ai/okou/compare/app-v0.1357.0...app-v0.1357.1) (2026-12-24)
+
+
+### Bug Fixes
+
+* **app:** show the active harness version in technical run stats ([#59231](https://github.com/okou-ai/okou/issues/59231)) ([580bdae](https://github.com/okou-ai/okou/commit/580bdaed248a90f10587552b13af731cbb42f057))
+
+
+### Refactoring
+
+* **app:** keep browser display state private to its owners ([#59247](https://github.com/okou-ai/okou/issues/59247)) ([a017b9e](https://github.com/okou-ai/okou/commit/a017b9e8ef5d9304af36345c07cebb12c14c1e3d)) [#59208](https://github.com/okou-ai/okou/issues/59208)
+* **app:** keep voice playback state private ([#59244](https://github.com/okou-ai/okou/issues/59244)) ([7cec940](https://github.com/okou-ai/okou/commit/7cec940ffe59711d75b71f59afbc5149ce41b1dc)) [#59208](https://github.com/okou-ai/okou/issues/59208)
+* **app:** keep workspace approval scope private to each request ([#59241](https://github.com/okou-ai/okou/issues/59241)) ([e8f8b30](https://github.com/okou-ai/okou/commit/e8f8b30bb6011d1f3e9fab9365abb6f5b6b99134)) [#59208](https://github.com/okou-ai/okou/issues/59208)
+* **platform:** keep artifact catalog activation and reload state private ([#59245](https://github.com/okou-ai/okou/issues/59245)) ([bc47f7f](https://github.com/okou-ai/okou/commit/bc47f7f1304afc5a1e07def123a92af8a45bb294))
+* **platform:** keep for you card and session state private ([#59249](https://github.com/okou-ai/okou/issues/59249)) ([c68bb10](https://github.com/okou-ai/okou/commit/c68bb109f712760d3c63be30c378596bc1114ed6)) [#59208](https://github.com/okou-ai/okou/issues/59208)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.109.1
+    * @okouai/core bumped to 8.1032.2
+    * @okouai/ui bumped to 1.34.8
+
+## [0.1357.0](https://github.com/okou-ai/okou/compare/app-v0.1356.0...app-v0.1357.0) (2026-12-24)
+
+
+### Features
+
+* **app:** move christmas studio entry to centered top pill ([#59182](https://github.com/okou-ai/okou/issues/59182)) ([e2015b5](https://github.com/okou-ai/okou/commit/e2015b5f7c7bb639c773d2d796d563614e22db85))
+* **app:** show model logos beside reply timers and keep the Okou portrait ([#59222](https://github.com/okou-ai/okou/issues/59222)) ([59c8ad3](https://github.com/okou-ai/okou/commit/59c8ad378f60fecdecb542bb7b01e3a664d62e14))
+
+
+### Bug Fixes
+
+* **app:** keep the right panel width stable when switching tools ([#59221](https://github.com/okou-ai/okou/issues/59221)) ([5e8d3c0](https://github.com/okou-ai/okou/commit/5e8d3c04f765dab9a5f6f50951a8b91f26d53fb3))
+* **app:** wrap git and markdown patches with pierre diffs ([#59092](https://github.com/okou-ai/okou/issues/59092)) ([8fce3c6](https://github.com/okou-ai/okou/commit/8fce3c68e9a25b9ebcb6ff74954dc6d867f2a1fa))
+* **chat:** fit gallery previews to images and group similar heights ([#59157](https://github.com/okou-ai/okou/issues/59157)) ([4fb3e38](https://github.com/okou-ai/okou/commit/4fb3e38c1bdf2cd4bbde781689a8fb27ca857e2c))
+
+
+### Refactoring
+
+* **platform:** keep image model upgrade state private to each picker ([#59239](https://github.com/okou-ai/okou/issues/59239)) ([ec1d71f](https://github.com/okou-ai/okou/commit/ec1d71f8efbfafff8a876b59dbafec43beadb02b)) [#59208](https://github.com/okou-ai/okou/issues/59208)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.109.0
+    * @okouai/core bumped to 8.1032.1
+    * @okouai/ui bumped to 1.34.7
+
+## [0.1356.0](https://github.com/okou-ai/okou/compare/app-v0.1355.0...app-v0.1356.0) (2026-12-24)
+
+
+### Features
+
+* **app:** toggle the workspace panel with a keyboard shortcut ([#59197](https://github.com/okou-ai/okou/issues/59197)) ([fdf4144](https://github.com/okou-ai/okou/commit/fdf41446eb8258e3d2d92f0dcac3507f8f3e19d4))
+* **lint:** prevent writable ccstate from escaping through return values ([#59202](https://github.com/okou-ai/okou/issues/59202)) ([bc37507](https://github.com/okou-ai/okou/commit/bc37507e0de42ce890f8d4b9adb38c8f4933cb74))
+
+
+### Bug Fixes
+
+* **app:** keep pinned previews running and remove page version invalidation ([#59184](https://github.com/okou-ai/okou/issues/59184)) ([3811391](https://github.com/okou-ai/okou/commit/381139112477e1f0c69c17c848c61069fe03a86a))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.108.1
+    * @okouai/core bumped to 8.1032.0
+    * @okouai/ui bumped to 1.34.6
+
+## [0.1355.0](https://github.com/okou-ai/okou/compare/app-v0.1354.3...app-v0.1355.0) (2026-12-24)
+
+
+### Features
+
+* **app:** shorten onboarding for developer landing page visitors ([#58962](https://github.com/okou-ai/okou/issues/58962)) ([26c5ed0](https://github.com/okou-ai/okou/commit/26c5ed026e621d97d10e69d384db63d7c4125e62))
+* **mail:** offer optional gmail bounce checks after sending ([#58823](https://github.com/okou-ai/okou/issues/58823)) ([304a1b6](https://github.com/okou-ai/okou/commit/304a1b6395448cf3d3ad041cf643946676bfe3fa))
+
+
+### Bug Fixes
+
+* **app:** derive device task continuation from access and chat receipts ([#59162](https://github.com/okou-ai/okou/issues/59162)) ([bc79463](https://github.com/okou-ai/okou/commit/bc7946326a8fb22c9e791740493d6831d7dca5c6))
+* **app:** keep the reply avatar blank while model details load ([#59177](https://github.com/okou-ai/okou/issues/59177)) ([8b24938](https://github.com/okou-ai/okou/commit/8b24938f9b01ab1b2ca5e6fba4d36f2b0c7bc1e1))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.108.0
+    * @okouai/core bumped to 8.1031.0
+    * @okouai/ui bumped to 1.34.5
+
 ## [0.1354.3](https://github.com/okou-ai/okou/compare/app-v0.1354.2...app-v0.1354.3) (2026-12-24)
 
 

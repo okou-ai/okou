@@ -3,6 +3,7 @@ import { onboardingCompleteContract } from "@okouai/api-contracts/client/onboard
 import { orgContract } from "@okouai/api-contracts/client/org-routes";
 import { platformRealtimeTokenContract } from "@okouai/api-contracts/client/realtime";
 import { command, computed, state } from "ccstate";
+import { queueDeveloperGuide$ } from "./onboarding-computer.ts";
 import { i18n } from "../../i18n/index.ts";
 import { accept } from "../../lib/accept.ts";
 import { resolvePlatformEnvironment } from "../../lib/platform-host.ts";
@@ -19,6 +20,7 @@ import {
   promptModelSelectionFromParam,
   resolvePromptGenerationTemplate$,
 } from "../prompt-page/prompt-page-setup.ts";
+import { createDraftSignals } from "../okou-page/chat-draft.ts";
 import { ensureDraft$ } from "../okou-page/workspace-draft.ts";
 import { buildDraftPersistencePayload } from "../okou-page/draft-persistence.ts";
 import {
@@ -41,6 +43,7 @@ import {
 } from "./onboarding-sources-first-state.ts";
 import type { OnboardingIndustry } from "@okouai/core/onboarding-industry";
 import {
+  captureSourceOnboardingCompleted$,
   captureSourceOnboardingExperienceAnswered$,
   captureSourceOnboardingIndustrySelected$,
   captureSourceOnboardingPromptEdited$,
@@ -51,7 +54,6 @@ import {
   onboardingDraft$,
   onboardingPromptOutputs$,
   onboardingPromptTooLong$,
-  onboardingRequestDraft$,
   type OnboardingFile,
 } from "./onboarding-state.ts";
 import {
@@ -101,6 +103,12 @@ export const completeOnboarding$ = command(
       [200],
     );
     signal.throwIfAborted();
+    if (
+      get(pathname$) === ROUTES.onboardingReady &&
+      get(sourcesFirstDraft$).flow !== "developer"
+    ) {
+      set(captureSourceOnboardingCompleted$);
+    }
     // Completion provisions organization state these routes read. Snapshots
     // prefetched into the onboarding page's HTML predate them.
     for (const route of [
@@ -142,6 +150,15 @@ const completeAutomaticOnboarding$ = command(
     const params = get(searchParams$);
     if (status.needsOnboarding) {
       await set(completeOnboarding$, signal);
+      const draft = get(sourcesFirstDraft$);
+      if (
+        params.get("flow") === "developer" &&
+        draft.flow === "developer" &&
+        draft.provider !== null
+      ) {
+        set(captureSourceOnboardingCompleted$);
+        set(queueDeveloperGuide$);
+      }
       set(clearSourcesFirstDraft$);
     }
     set(continueToPromptOrHome$, params);
@@ -204,8 +221,7 @@ const restoreOnboardingRequestDraft$ = command(
         return "id" in file;
       }),
     );
-    const draft = get(onboardingRequestDraft$);
-    set(draft.clear$);
+    const draft = createDraftSignals();
     await set(draft.restoreAttachments$, attachments, signal);
     checkOwner();
     if (get(draft.attachments$).length !== files.length) {

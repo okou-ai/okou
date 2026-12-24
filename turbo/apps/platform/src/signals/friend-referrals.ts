@@ -3,7 +3,6 @@ import { friendReferralCodeSchema } from "@okouai/api-contracts/validators/frien
 import { friendReferralsContract } from "@okouai/api-contracts/client/friend-referrals";
 import { apiClient$ } from "./api-client.ts";
 import { clerkUser$ } from "./auth.ts";
-import { pageVersion$ } from "./page-signal.ts";
 import { cookieSignals } from "./external/cookie.ts";
 import { accept } from "../lib/accept.ts";
 import { writeToClipboard } from "./okou-page/clipboard.ts";
@@ -13,12 +12,12 @@ const pendingReferral = cookieSignals("friend-referral-visit", {
   scope: "host",
   maxAgeSeconds: 60 * 60 * 24 * 30,
 });
-const internalOpenPageVersion$ = state<number | null>(null);
+const internalOpen$ = state(false);
 export const friendReferralOpen$ = computed((get) => {
-  return get(internalOpenPageVersion$) === get(pageVersion$);
+  return get(internalOpen$);
 });
-export const setFriendReferralOpen$ = command(({ get, set }, open: boolean) => {
-  set(internalOpenPageVersion$, open ? get(pageVersion$) : null);
+export const setFriendReferralOpen$ = command(({ set }, open: boolean) => {
+  set(internalOpen$, open);
 });
 
 /** Capture before Clerk renders, so the server can verify account newness. */

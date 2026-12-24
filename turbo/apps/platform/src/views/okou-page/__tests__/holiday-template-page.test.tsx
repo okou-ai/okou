@@ -34,9 +34,9 @@ async function start(enabled: boolean, templatePages = false, newYear = false) {
 
 test("Create still opens the regular Website shelf with holiday templates off", async () => {
   const card = await start(false);
-  expect(queryAction("button", "Christmas Studio", card)).toBeNull();
-  expect(queryAction("button", "New Year Studio", card)).toBeNull();
-  expect(queryAction("button", "Holiday Studio", card)).toBeNull();
+  expect(queryAction("button", "Christmas Studio")).toBeNull();
+  expect(queryAction("button", "New Year Studio")).toBeNull();
+  expect(queryAction("button", "Holiday Studio")).toBeNull();
   click(await findAction("button", "Website", card));
   await findAction("button", "Use template Blueprint Grid");
 });
@@ -49,7 +49,12 @@ test("the studio shows its featured sites and opens a single card editor without
   const card = await start(true);
   const editor = await screen.findByLabelText("Message");
   await fill(editor, "Include the office hours.");
-  click(await findAction("button", "Christmas Studio", card));
+  expect(queryAction("button", "Christmas Studio", card)).toBeNull();
+  const entry = await findAction("button", "Christmas Studio");
+  expect(
+    entry.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+  click(entry);
   const page = await screen.findByRole("region", { name: "Christmas Studio" });
   expect(within(page).queryByRole("radiogroup")).toBeNull();
   expect(
@@ -99,10 +104,10 @@ test("the studio shows its featured sites and opens a single card editor without
 });
 
 test("Customize with Okou uses only the active card's cover and preserves the existing draft", async () => {
-  const home = await start(true);
+  await start(true);
   const editor = await screen.findByLabelText("Message");
   await fill(editor, "Use green paper.");
-  click(await findAction("button", "Christmas Studio", home));
+  click(await findAction("button", "Christmas Studio"));
   click(await findAction("button", "Make a card · Sweater weather"));
   const dialog = await screen.findByRole("dialog");
   const frame = within(dialog).getByTitle("Sweater weather");
@@ -150,8 +155,8 @@ test("Studio plays only visible covers and pauses them behind dialogs", async ()
     );
   };
   const media = context.mocks.browser.matchMedia(reduced);
-  const home = await start(true);
-  click(await findAction("button", "Christmas Studio", home));
+  await start(true);
+  click(await findAction("button", "Christmas Studio"));
   const page = await screen.findByRole("region", { name: "Christmas Studio" });
   const tree = await findAction("button", "Starlit tree", page);
   const snow = await findAction("button", "Snow together", page);
@@ -206,8 +211,8 @@ test("Studio plays only visible covers and pauses them behind dialogs", async ()
 });
 
 test("a gesture-enabled site keeps its own preview and request after filtering", async () => {
-  const home = await start(true);
-  click(await findAction("button", "Christmas Studio", home));
+  await start(true);
+  click(await findAction("button", "Christmas Studio"));
   const page = await screen.findByRole("region", { name: "Christmas Studio" });
   await fill(
     await within(page).findByLabelText("Search templates"),
@@ -252,9 +257,9 @@ function serveHolidayWebsite() {
 
 test("holiday websites can be searched, previewed and applied without changing the ordinary shelf", async () => {
   const site = serveHolidayWebsite();
-  const card = await start(true);
+  await start(true);
   const editor = await screen.findByLabelText("Message");
-  click(await findAction("button", "Christmas Studio", card));
+  click(await findAction("button", "Christmas Studio"));
   const page = await screen.findByRole("region", { name: "Christmas Studio" });
   const search = await within(page).findByLabelText("Search templates");
   expect(queryAction("button", site.title, page)).toBeNull();
@@ -280,8 +285,8 @@ test("holiday websites can be searched, previewed and applied without changing t
 
 test("the holiday page stays separate from the full Website examples page", async () => {
   serveHolidayWebsite();
-  const card = await start(true, true);
-  click(await findAction("button", "Christmas Studio", card));
+  await start(true, true);
+  click(await findAction("button", "Christmas Studio"));
   const page = await screen.findByRole("region", { name: "Christmas Studio" });
   await fill(await within(page).findByLabelText("Search templates"), "dinner");
   click(await findAction("button", "Use template Dinner invitation", page));
@@ -301,10 +306,10 @@ test("the holiday page stays separate from the full Website examples page", asyn
 });
 
 test("each website keeps its own request and adds the selected reference to the existing draft", async () => {
-  const home = await start(true);
+  await start(true);
   const editor = await screen.findByLabelText("Message");
   await fill(editor, "For the team.");
-  click(await findAction("button", "Christmas Studio", home));
+  click(await findAction("button", "Christmas Studio"));
   click(await findAction("button", "Christmas photo booth"));
   const dialog = await screen.findByRole("dialog");
   const preview = within(dialog).getByTitle("Christmas photo booth");
@@ -345,13 +350,19 @@ test("each website keeps its own request and adds the selected reference to the 
 
 test("New Year alone opens its sites and cards with no season selector or Christmas catalog", async () => {
   serveHolidayWebsite();
-  const home = await start(false, false, true);
-  expect(queryAction("button", "Christmas Studio", home)).toBeNull();
-  click(await findAction("button", "New Year Studio", home));
+  await start(false, false, true);
+  expect(queryAction("button", "Christmas Studio")).toBeNull();
+  click(await findAction("button", "New Year Studio"));
   const page = await screen.findByRole("region", { name: "New Year Studio" });
   expect(within(page).queryByRole("radiogroup")).toBeNull();
-  await findAction("button", "Midnight Relay", page);
+  await findAction("button", "Golden Fortune 2027", page);
+  await findAction("button", "Midnight Pinball 2027", page);
+  await findAction("button", "Maison Verre 2027", page);
+  await findAction("button", "Wish fireworks", page);
+  await findAction("button", "The last train of 2026", page);
+  await findAction("button", "Snow together", page);
   expect(queryAction("button", "Starlit tree", page)).toBeNull();
+  expect(queryAction("button", "Christmas photo booth", page)).toBeNull();
   expect(queryAction("button", "Dinner invitation", page)).toBeNull();
   const gallery = within(page).getByRole("region", { name: "Make a card" });
   expect(queryAllByRoleFast("button", gallery)).toHaveLength(42);
@@ -373,10 +384,10 @@ test("New Year alone opens its sites and cards with no season selector or Christ
 });
 
 test("one Holiday Studio defaults to New Year and switches sites, cards and search together", async () => {
-  const home = await start(true, false, true);
-  expect(queryAction("button", "Christmas Studio", home)).toBeNull();
-  expect(queryAction("button", "New Year Studio", home)).toBeNull();
-  click(await findAction("button", "Holiday Studio", home));
+  await start(true, false, true);
+  expect(queryAction("button", "Christmas Studio")).toBeNull();
+  expect(queryAction("button", "New Year Studio")).toBeNull();
+  click(await findAction("button", "Holiday Studio"));
   const page = await screen.findByRole("region", { name: "Holiday Studio" });
   const group = within(page).getByRole("radiogroup", {
     name: "Holiday Studio",
@@ -384,11 +395,11 @@ test("one Holiday Studio defaults to New Year and switches sites, cards and sear
   const ny = within(group).getByRole("radio", { name: "New Year" });
   const xmas = within(group).getByRole("radio", { name: "Christmas" });
   expect(ny).toBeChecked();
-  await findAction("button", "Postmarked 2027", page);
+  await findAction("button", "Golden Fortune 2027", page);
   const search = await within(page).findByLabelText("Search templates");
   await fill(search, "bouquet");
   await findAction("button", "Make a card · A Team Bouquet", page);
-  expect(queryAction("button", "Postmarked 2027", page)).toBeNull();
+  expect(queryAction("button", "Golden Fortune 2027", page)).toBeNull();
   expect(queryAction("button", "Make a card · The Sequel", page)).toBeNull();
   click(xmas);
   await findAction("button", "Christmas photo booth", page);
@@ -401,17 +412,17 @@ test("one Holiday Studio defaults to New Year and switches sites, cards and sear
   click(ny);
   await findAction("button", "Make a card · Midnight Club", page);
   expect(queryAction("button", "Christmas photo booth", page)).toBeNull();
-  click(await findAction("button", "Postmarked 2027", page));
+  click(await findAction("button", "Golden Fortune 2027", page));
   const dialog = await screen.findByRole("dialog");
-  expect(within(dialog).getByTitle("Postmarked 2027")).toHaveAttribute(
+  expect(within(dialog).getByTitle("Golden Fortune 2027")).toHaveAttribute(
     "src",
-    expect.stringContaining("/W06/index.html"),
+    expect.stringContaining("/fortune/index.html"),
   );
 });
 
 test("the New Year gallery lists each design once and opens its matching editor", async () => {
-  const home = await start(false, false, true);
-  click(await findAction("button", "New Year Studio", home));
+  await start(false, false, true);
+  click(await findAction("button", "New Year Studio"));
   const page = await screen.findByRole("region", { name: "New Year Studio" });
   const gallery = within(page).getByRole("region", { name: "Make a card" });
   const cards = queryAllByRoleFast("button", gallery);

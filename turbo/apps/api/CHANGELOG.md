@@ -11,6 +11,102 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.114.3](https://github.com/okou-ai/okou/compare/api-v3.114.2...api-v3.114.3) (2026-12-24)
+
+
+### Bug Fixes
+
+* **api:** match standalone cjk characters in mixed chat searches ([#59261](https://github.com/okou-ai/okou/issues/59261)) ([9454faa](https://github.com/okou-ai/okou/commit/9454faac50480079508aca8f77936a05b8ad1c05))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.109.2
+    * @okouai/core bumped to 8.1032.3
+    * @okouai/db bumped to 3.52.18
+    * @okouai/pi-agent-runtime bumped to 1.59.53
+
+## [3.114.2](https://github.com/okou-ai/okou/compare/api-v3.114.1...api-v3.114.2) (2026-12-24)
+
+
+### Bug Fixes
+
+* restrict run context snapshots to debug runs ([#59233](https://github.com/okou-ai/okou/issues/59233)) ([0333362](https://github.com/okou-ai/okou/commit/033336277faeafcdde31ab44cfe0b24472aa30f5))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.109.1
+    * @okouai/core bumped to 8.1032.2
+    * @okouai/db bumped to 3.52.17
+    * @okouai/pi-agent-runtime bumped to 1.59.52
+
+## [3.114.1](https://github.com/okou-ai/okou/compare/api-v3.114.0...api-v3.114.1) (2026-12-24)
+
+
+### Bug Fixes
+
+* **mcp:** stream initial chat thread snapshots and encode replies in batches ([#59180](https://github.com/okou-ai/okou/issues/59180)) ([fc5f0de](https://github.com/okou-ai/okou/commit/fc5f0ded8258036cd863a9b84ee7db4025492362))
+
+
+### Refactoring
+
+* **db:** prepare subscription usage for codex account emails ([#59226](https://github.com/okou-ai/okou/issues/59226)) ([5d6481c](https://github.com/okou-ai/okou/commit/5d6481cbdbd42a1205871ac03c00243e30f56f97))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.109.0
+    * @okouai/core bumped to 8.1032.1
+    * @okouai/db bumped to 3.52.16
+    * @okouai/pi-agent-runtime bumped to 1.59.51
+
+## [3.114.0](https://github.com/okou-ai/okou/compare/api-v3.113.0...api-v3.114.0) (2026-12-24)
+
+
+### Features
+
+* **lint:** prevent writable ccstate from escaping through return values ([#59202](https://github.com/okou-ai/okou/issues/59202)) ([bc37507](https://github.com/okou-ai/okou/commit/bc37507e0de42ce890f8d4b9adb38c8f4933cb74))
+
+
+### Bug Fixes
+
+* **api:** keep valid onboarding tasks when display text is invalid ([#59187](https://github.com/okou-ai/okou/issues/59187)) ([c43b7f8](https://github.com/okou-ai/okou/commit/c43b7f8a3f66a7bc8bad40ab94755b873e8af888))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.108.1
+    * @okouai/core bumped to 8.1032.0
+    * @okouai/db bumped to 3.52.15
+    * @okouai/pi-agent-runtime bumped to 1.59.50
+
+## [3.113.0](https://github.com/okou-ai/okou/compare/api-v3.112.5...api-v3.113.0) (2026-12-24)
+
+
+### Features
+
+* **app:** shorten onboarding for developer landing page visitors ([#58962](https://github.com/okou-ai/okou/issues/58962)) ([26c5ed0](https://github.com/okou-ai/okou/commit/26c5ed026e621d97d10e69d384db63d7c4125e62))
+* **mail:** offer optional gmail bounce checks after sending ([#58823](https://github.com/okou-ai/okou/issues/58823)) ([304a1b6](https://github.com/okou-ai/okou/commit/304a1b6395448cf3d3ad041cf643946676bfe3fa))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.108.0
+    * @okouai/core bumped to 8.1031.0
+    * @okouai/db bumped to 3.52.14
+    * @okouai/pi-agent-runtime bumped to 1.59.49
+
 ## [3.112.5](https://github.com/okou-ai/okou/compare/api-v3.112.4...api-v3.112.5) (2026-12-24)
 
 

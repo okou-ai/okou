@@ -16,6 +16,9 @@ data class InputObservation(
 )
 
 interface ChatComposerService {
+    val templateService: ComposerTemplateService?
+        get() = null
+
     val voiceService: VoiceService?
         get() = null
 

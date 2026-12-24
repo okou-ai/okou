@@ -318,12 +318,33 @@ function sanitizeAllowedProperty(
   return { keep: true, value };
 }
 
+declare module "hast" {
+  interface Data {
+    /** Numeric layout hint only. The original Markdown title is still stripped. */
+    imageAspectRatio?: number;
+  }
+}
+
 function sanitizeElementProperties(
   node: Element,
   options: MarkdownSanitizeOptions,
 ): Properties {
   const allowedForTag = TAG_ALLOWED_PROPERTIES[node.tagName];
   const clean: Properties = {};
+
+  if (node.tagName === "img" || node.tagName === "a") {
+    const { title } = node.properties;
+    const size =
+      typeof title === "string"
+        ? /^([1-9]\d{0,6})x([1-9]\d{0,6})$/u.exec(title)
+        : null;
+    if (size) {
+      node.data = {
+        ...node.data,
+        imageAspectRatio: Number(size[1]) / Number(size[2]),
+      };
+    }
+  }
 
   for (const [property, value] of Object.entries(node.properties)) {
     if (

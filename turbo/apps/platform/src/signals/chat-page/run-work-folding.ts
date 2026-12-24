@@ -154,6 +154,7 @@ function remainingArtifactCards(
   return remaining;
 }
 
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return[].question.grant.duration$
 function groupEventsForRunWorkDisplay(
   events: readonly EnrichedChatEvent[],
   sections: ReadonlyMap<string, RunWorkSection>,
@@ -367,6 +368,7 @@ interface StatusTail {
   readonly question?: ChatEventGroup["question"];
 }
 
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.currentTail.question.grant.duration$
 function phaseContent(phase: readonly EnrichedChatEvent[]) {
   let latestQuestion: EnrichedChatEvent | undefined;
   const events = phase.filter((event) => {
@@ -392,6 +394,7 @@ function phaseContent(phase: readonly EnrichedChatEvent[]) {
   return { events, messages, anchor, anchorIndex, errors, currentTail };
 }
 
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.question.grant.duration$
 function attachStatusTail(groups: ChatEventGroup[], tail: StatusTail) {
   const group = groups.at(-1);
   if (group && tail.question) {
@@ -422,6 +425,7 @@ function statusRowOwner(
   return last?.role === "assistant" ? last.beginEventId : null;
 }
 
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.visibleGroups[].question.grant.duration$
 export function buildRunWorkFolding(
   groups: readonly ChatEventGroup[],
   pageByEvent: ReadonlyMap<string, number> | undefined,

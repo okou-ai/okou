@@ -246,6 +246,7 @@ function createHomeSwapCommand(
 }
 
 /** Discovery and its injected prompts are local to each composer. */
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.templateQuery$
 export function createComposerHomeSignals(
   selectedTask$: Computed<ComposerTask | null>,
   openTask$: Command<void, [ComposerTask]>,

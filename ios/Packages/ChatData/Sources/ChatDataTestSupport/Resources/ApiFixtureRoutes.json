@@ -1180,6 +1180,7 @@
     {"method":"POST","path":"/api/projects","body":4},
     {"method":"DELETE","path":"/api/projects/:id","pathParams":5,"body":6},
     {"method":"PATCH","path":"/api/projects/:id","pathParams":5,"body":8},
+    {"method":"GET","path":"/api/projects/:id/skills","pathParams":5},
     {"method":"GET","path":"/api/projects/events","query":10},
     {"method":"GET","path":"/api/projects/snapshot"}
   ],
@@ -1348,14 +1349,6 @@
     {"literals":["gpt-image-1","gpt-image-2","gpt-image-2.5-flare","gpt-image-2.5-sunburst","fal-ai/flux-pro/v1.1","fal-ai/flux-pro/v1.1-ultra","fal-ai/flux-2-pro","alibaba/qwen-image-3/text-to-image","ideogram/v4","fal-ai/bytedance/seedream/v4/text-to-image","fal-ai/nano-banana-2","google/nano-banana-2-lite","recraft/recraft-v4.1-vector","bytedance-seed/seedream-5-5","krea/krea-2-large","google/gemini-nano-banana-2.1","google/gemini-nano-banana-3","black-forest-labs/flux-3-1-image","openai/gpt-image-2.6-sunburst"],"types":["string"]},
     {"anyOf":[10,1]},
     {"properties":{"selectedModel":2,"serviceTier":4,"modelSettingsPatch":9,"selectedImageModel":11},"required":["selectedModel","serviceTier"],"types":["object"]}
-  ]
-},
-{
-  "operations": [
-    {"method":"GET","path":"/api/user-preferences"}
-  ],
-  "rules": [
-
   ]
 },
 {

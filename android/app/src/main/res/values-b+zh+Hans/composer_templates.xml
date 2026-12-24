@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="composer_templates">模板</string>
+    <string name="composer_template_search">搜索模板</string>
+    <string name="composer_template_empty">暂无可用模板</string>
+    <string name="composer_template_no_match">没有匹配的模板</string>
+    <string name="composer_template_builtin">内置</string>
+    <string name="composer_template_workspace">工作区</string>
+    <string name="composer_template_document">文档</string>
+    <string name="composer_template_illustration">插画</string>
+    <string name="composer_template_theme">配色主题</string>
+    <string name="composer_template_insert">插入模板</string>
+    <string name="composer_template_builtin_failed">无法加载内置模板</string>
+    <string name="composer_template_workspace_failed">无法加载工作区模板</string>
+    <string name="composer_template_unavailable">模板不可用</string>
+    <string name="composer_template_insert_failed">无法在此插入。请回到草稿重新选择插入位置。</string>
+</resources>

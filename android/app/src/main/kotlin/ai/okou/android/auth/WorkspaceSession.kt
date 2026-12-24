@@ -50,6 +50,7 @@ import ai.okou.android.chat.ChatAttachmentService
 import ai.okou.android.chat.ChatComposerService
 import ai.okou.android.chat.ChatHistoryWarmingService
 import ai.okou.android.chat.ChatListService
+import ai.okou.android.chat.ComposerTemplateService
 import ai.okou.android.chat.ConversationFollowup
 import ai.okou.android.chat.ConversationFollowupKind
 import ai.okou.android.chat.ConversationRunUsageService
@@ -157,9 +158,6 @@ interface WorkspaceSession :
         get() = null
 
     val browserSessions: ai.okou.android.chat.BrowserSessionService?
-        get() = null
-
-    val bankingActions: ai.okou.android.chat.BankingActionService?
         get() = null
 
     val browserUserActions: ai.okou.android.chat.BrowserUserActionService?
@@ -308,6 +306,12 @@ private constructor(
     override val attachmentService: ChatAttachmentService
         get() = this
 
+    override val templateService =
+        ComposerTemplateService(
+            builtins = { api.read { builtinTemplates(it) } },
+            workspace = { api.read { userTemplates(it) } },
+        )
+
     override val conversationSharing: ConversationShareService
         get() = this
 
@@ -332,8 +336,6 @@ private constructor(
             readSubscription = settingsService::personalSubscription,
             resetSubscription = settingsService::resetSubscription,
         )
-    override val bankingActions: ai.okou.android.chat.BankingActionService =
-        ai.okou.android.chat.CanonicalBankingActionService(transport, api::reverify)
     override val memberConfirmations =
         ai.okou.android.chat.MemberConfirmationService(connectors.memberConfirmations)
     override val gmailAttachments = ai.okou.android.chat.GmailAttachmentService(transport)

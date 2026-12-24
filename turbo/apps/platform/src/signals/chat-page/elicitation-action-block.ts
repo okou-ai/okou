@@ -85,6 +85,7 @@ export const idleGrantStatus$ = computed((): GrantStatus | null => {
   return null;
 });
 
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.duration$
 function createGrant(
   target: ToolGrant,
   receipt$: Computed<ToolReceipt | undefined>,
@@ -423,6 +424,7 @@ function memberNotification({
   return { callbackPrompt: message, userMessage };
 }
 
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.answerUnconfirmed$
 function createElicitationCallbackSignals(
   descriptor: ElicitationForm,
   chatQuestion: boolean,
@@ -546,6 +548,7 @@ function createToolReceipt(
   });
 }
 
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.grant.duration$
 export function createElicitationActionSignals(
   descriptor: ElicitationActionDescriptor,
   receipts$?: CardInputReceipts,
@@ -675,6 +678,7 @@ export function createElicitationActionSignals(
   };
 }
 
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.showValidationState$
 function createQuestionSignals(
   payload: McpElicitationPayload,
   draft: ReturnType<typeof createElicitationDraftSignals>,
@@ -929,6 +933,7 @@ function createElicitationFormSignals(
   };
 }
 
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.register$.result.grant.duration$
 export function createElicitationActionCardSignalsRegistry(
   receipts$: CardInputReceipts,
   chatEvents$: Computed<readonly ChatEvent[]>,
@@ -967,6 +972,7 @@ export function createElicitationActionCardSignalsRegistry(
   });
   return createCardSignalsRegistry(
     elicitationActionResourceKey,
+    // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.grant.duration$
     (descriptor) => {
       return createElicitationActionSignals(descriptor, receipts$, callbacks$);
     },

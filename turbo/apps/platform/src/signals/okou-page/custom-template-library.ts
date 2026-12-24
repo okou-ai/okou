@@ -27,6 +27,7 @@ type ConfirmedTemplateChange = Pick<
  * be undone by an older catalog response. A new identity or app root releases
  * these records; they do not retain catalogs, images or detail resources.
  */
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return
 const confirmedTemplateChangesState$ = computed((get) => {
   get(authenticatedSessionKey$);
   get(rootVersion$);

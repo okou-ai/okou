@@ -1,4 +1,11 @@
-import { command, computed, state, type Command, type Computed } from "ccstate";
+import {
+  command,
+  computed,
+  state,
+  type Command,
+  type Computed,
+  type State,
+} from "ccstate";
 import {
   createDeferredPromise,
   detach,
@@ -129,31 +136,18 @@ function modeRequestCurrent(
   );
 }
 
-function createSyncState() {
-  const policy$ = state(createDisplayPolicy());
-  const selection$ = state<Selection | null>(null);
-  const execution$ = state<Execution | null>(null);
-  const manual$ = state<ManualRequest | null>(null);
-  const modeRequest$ = state<ModeRequest | null>(null);
-  const receipt$ = state<DisplayReceipt | null>(null);
-  const resetManual$ = resetSignal();
-  const resetWork$ = resetSignal();
-  return {
-    policy$,
-    selection$,
-    execution$,
-    manual$,
-    modeRequest$,
-    receipt$,
-    resetManual$,
-    resetWork$,
-  };
-}
-
-type SyncContext = ReturnType<typeof createSyncState> & {
+interface SyncContext {
   readonly client: CdpClient;
   readonly host: DisplaySyncHost;
-};
+  readonly policy$: State<DisplayPolicy>;
+  readonly selection$: State<Selection | null>;
+  readonly execution$: State<Execution | null>;
+  readonly manual$: State<ManualRequest | null>;
+  readonly modeRequest$: State<ModeRequest | null>;
+  readonly receipt$: State<DisplayReceipt | null>;
+  readonly resetManual$: ReturnType<typeof resetSignal>;
+  readonly resetWork$: ReturnType<typeof resetSignal>;
+}
 
 function createSyncSelectors(context: SyncContext) {
   const { selection$, client, host, policy$, receipt$ } = context;
@@ -826,7 +820,18 @@ export function createDisplaySync(
   client: CdpClient,
   host: DisplaySyncHost,
 ): DisplaySync {
-  const context = { client, host, ...createSyncState() };
+  const context: SyncContext = {
+    client,
+    host,
+    policy$: state(createDisplayPolicy()),
+    selection$: state(null),
+    execution$: state(null),
+    manual$: state(null),
+    modeRequest$: state(null),
+    receipt$: state(null),
+    resetManual$: resetSignal(),
+    resetWork$: resetSignal(),
+  };
   const selectors = createSyncSelectors(context);
   const commands = { ...context, ...createSyncNotifications(context) };
   const proof = createPresentationProof(commands);

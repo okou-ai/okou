@@ -1,9 +1,13 @@
 #!/usr/bin/env python3
-"""Verify Android design specification links, index coverage, and authoring boundaries."""
+"""Verify mobile design specification links, index coverage, and authoring boundaries."""
 
 import re
 import sys
 from pathlib import Path
+
+
+MOBILE_DESIGN_REL = Path("mobile/design")
+ANDROID_DESIGN_REL = Path("android/design")
 
 
 LINK_RE = re.compile(r"(?<!!)\[([^\]]+)\]\(([^)]+)\)")
@@ -26,6 +30,26 @@ PLUMBING_PATTERNS = (
             r"|java\.util\.[A-Za-z0-9_]+|androidx\.[A-Za-z0-9_.]+"
             r"|com\.strava"
             r")\b|okou-auth-web"
+        ),
+    ),
+    (
+        "app-private design/platform symbol",
+        re.compile(
+            r"\b(?:"
+            r"Okou[A-Z][A-Za-z0-9_]+|okou[A-Z][A-Za-z0-9_]+"
+            r"|LocalOkouColors|FloatingControlEdge"
+            r"|ComposerConnector[A-Za-z0-9_]*|ComposerAddSheet|ComposerSlot"
+            r"|ChatThreadMenu|ChatCardHeader|ChatCardSummary|ChatAttachmentChips|ChatForms"
+            r"|UserMessageView|UserMessageAnnotation|NewChatTagline|MessageActionBar"
+            r"|ConversationWorkHeader|ConversationDivider|ConversationApproval[A-Za-z0-9_]*"
+            r"|ConversationActionCard|ConversationModelChangeLabel|ConversationSendTransition"
+            r"|ConnectorAccountPolicyMenu|ForYouView|ForYouCover"
+            r"|SignInPage|SignInWordmark|EntryPage|WorkspaceSignInView|WorkspaceFilterRow"
+            r"|SettingsDivider|topScrollEdge|VoiceClip"
+            r"|ComputerActions|ComputerTrackpad|ComputerStatus|ComputerImage"
+            r"|ComputerDetails|ComputerAccessSheet"
+            r"|nestedFill|swipeActions|systemGroupedBackground|providerMark|writesDirection"
+            r")\b|core/ui/designsystem"
         ),
     ),
     (
@@ -106,7 +130,10 @@ def _check_links_in_file(
     design_only: bool,
 ) -> list[str]:
     errors: list[str] = []
-    design_root = (repo_root / "android/design").resolve()
+    design_roots = (
+        (repo_root / MOBILE_DESIGN_REL).resolve(),
+        (repo_root / ANDROID_DESIGN_REL).resolve(),
+    )
     rel = source_file.relative_to(repo_root)
     text = source_file.read_text(encoding="utf-8")
     for lineno, line in iter_unmasked_lines(text):
@@ -119,7 +146,9 @@ def _check_links_in_file(
                 if path_part
                 else source_file.resolve()
             )
-            if design_only and design_root not in resolved.parents and resolved != design_root:
+            if design_only and not any(
+                resolved == root or root in resolved.parents for root in design_roots
+            ):
                 continue
             if not resolved.exists():
                 errors.append(f"{rel}:{lineno}: broken link target `{target}`")
@@ -135,51 +164,85 @@ def _check_links_in_file(
 
 
 def violations(repo_root: Path) -> list[str]:
-    """Return sorted diagnostics for Android design specification integrity."""
-    design_root = repo_root / "android/design"
-    if not design_root.is_dir():
+    """Return sorted diagnostics for mobile design specification integrity."""
+    mobile_root = repo_root / MOBILE_DESIGN_REL
+    android_root = repo_root / ANDROID_DESIGN_REL
+    active_roots = [root for root in (mobile_root, android_root) if root.is_dir()]
+    if not active_roots:
         return []
 
-    design_files = sorted(design_root.rglob("*.md"))
+    design_files = sorted(doc for root in active_roots for doc in root.rglob("*.md"))
     anchor_cache: dict[Path, set[str]] = {}
     errors: list[str] = []
 
-    # 1. Validate relative file and anchor links inside android/design/
+    # 1. Validate relative file and anchor links inside mobile/design/ and android/design/
     for doc in design_files:
         errors.extend(_check_links_in_file(doc, repo_root, anchor_cache, design_only=False))
 
-    # 2. Validate links targeting android/design/ from android/README.md and docs/android/
+    # 2. Validate external links targeting mobile/design/ or android/design/
     external_docs: list[Path] = []
-    android_readme = repo_root / "android/README.md"
-    if android_readme.is_file():
-        external_docs.append(android_readme)
-    android_docs_dir = repo_root / "docs/android"
-    if android_docs_dir.is_dir():
-        external_docs.extend(sorted(android_docs_dir.rglob("*.md")))
+    for candidate in (
+        repo_root / "android/README.md",
+        repo_root / "ios/README.md",
+        repo_root / "docs/docs.md",
+        repo_root / "REVIEW.md",
+    ):
+        if candidate.is_file():
+            external_docs.append(candidate)
+    for docs_dir in (repo_root / "docs/android", repo_root / "docs/ios"):
+        if docs_dir.is_dir():
+            external_docs.extend(sorted(docs_dir.rglob("*.md")))
     for doc in external_docs:
         errors.extend(_check_links_in_file(doc, repo_root, anchor_cache, design_only=True))
 
-    # 3. Ensure every design chapter is indexed in android/design/README.md
-    readme = design_root / "README.md"
-    if readme.is_file():
+    # 3. Ensure every design chapter is indexed in the master index
+    root_readmes = {(root / "README.md").resolve() for root in active_roots}
+    master_readme = mobile_root / "README.md" if mobile_root.is_dir() else android_root / "README.md"
+    if mobile_root.is_dir() and not master_readme.is_file():
+        errors.append(f"{MOBILE_DESIGN_REL}/README.md:1: missing master design index")
+    elif master_readme.is_file():
         indexed: set[Path] = set()
-        for _, line in iter_unmasked_lines(readme.read_text(encoding="utf-8")):
+        for _, line in iter_unmasked_lines(master_readme.read_text(encoding="utf-8")):
             for target in _extract_links(line):
                 if target.startswith(("http://", "https://", "mailto:")):
                     continue
                 path_part, _, _ = target.partition("#")
                 if path_part:
-                    indexed.add((readme.parent / path_part).resolve())
+                    indexed.add((master_readme.parent / path_part).resolve())
+        master_rel = master_readme.relative_to(repo_root)
         for doc in design_files:
-            if doc.resolve() == readme.resolve():
+            if doc.resolve() in root_readmes:
                 continue
             if doc.resolve() not in indexed:
                 rel = doc.relative_to(repo_root)
+                errors.append(f"{master_rel}:1: unindexed design chapter `{rel}`")
+
+    # 4. Reject duplicate chapter filenames between mobile/design/ and android/design/
+    if mobile_root.is_dir() and android_root.is_dir():
+        mobile_readme = (mobile_root / "README.md").resolve()
+        android_readme = (android_root / "README.md").resolve()
+        mobile_chapters: dict[str, list[Path]] = {}
+        for doc in sorted(mobile_root.rglob("*.md")):
+            if doc.resolve() == mobile_readme:
+                continue
+            mobile_chapters.setdefault(doc.name, []).append(doc)
+        android_chapters: dict[str, list[Path]] = {}
+        for doc in sorted(android_root.rglob("*.md")):
+            if doc.resolve() == android_readme:
+                continue
+            android_chapters.setdefault(doc.name, []).append(doc)
+        for name in sorted(set(mobile_chapters) & set(android_chapters)):
+            mobile_paths = ", ".join(
+                str(path.relative_to(repo_root)) for path in mobile_chapters[name]
+            )
+            for android_doc in android_chapters[name]:
+                android_rel = android_doc.relative_to(repo_root)
                 errors.append(
-                    f"android/design/README.md:1: unindexed design chapter `{rel}`"
+                    f"{android_rel}:1: duplicate design chapter `{name}` "
+                    f"also exists in `{mobile_paths}`"
                 )
 
-    # 4. Reject explicit Android/SDK plumbing, raw routes, and internal feature-switch keys
+    # 5. Reject explicit Android/SDK plumbing, raw routes, and internal feature-switch keys
     switch_keys = load_internal_switch_keys(repo_root)
     switch_re = (
         re.compile(r"\b(" + "|".join(sorted(map(re.escape, switch_keys))) + r")\b")
@@ -191,6 +254,14 @@ def violations(repo_root: Path) -> list[str]:
         rel = doc.relative_to(repo_root)
         text = doc.read_text(encoding="utf-8")
         for lineno, line in iter_unmasked_lines(text):
+            heading_match = HEADING_RE.match(line)
+            if heading_match:
+                heading_text = heading_match.group(2).strip()
+                if re.match(r"^verification\s*[-:—–.(]", heading_text, re.IGNORECASE):
+                    errors.append(
+                        f"{rel}:{lineno}: malformed Verification heading `{heading_text}` "
+                        "(keep verification prose in bullets below `## Verification`)"
+                    )
             # Ignore Markdown link destination paths when scanning prose for routes/symbols.
             prose = LINK_RE.sub(lambda m: f"[{m.group(1)}]()", line)
             for kind, pattern in PLUMBING_PATTERNS:
@@ -212,13 +283,13 @@ def main(argv: list[str]) -> int:
     errors = violations(root)
     if errors:
         print(
-            "Android design specification check failed (see android/design/README.md):",
+            "Mobile design specification check failed (see mobile/design/README.md):",
             file=sys.stderr,
         )
         for error in errors:
             print(f"  {error}", file=sys.stderr)
         return 1
-    print("Android design specification audited")
+    print("Mobile design specification audited")
     return 0
 
 

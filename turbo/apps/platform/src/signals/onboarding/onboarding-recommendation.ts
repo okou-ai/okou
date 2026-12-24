@@ -10,7 +10,7 @@ import { apiClient$ } from "../api-client.ts";
 import { setAblyLoop$ } from "../realtime.ts";
 import {
   sourcesFirstDraft$,
-  nextSourcesFirstStep,
+  sourcesFirstSteps$,
   SOURCES_FIRST_STEP_ROUTES,
   updateSourcesFirstDraft$,
 } from "./onboarding-sources-first-state.ts";
@@ -108,11 +108,13 @@ const startOnboardingRecommendation$ = command(
 export const advanceWithRecommendations$ = command(
   ({ get, set }, locale: string, signal: AbortSignal) => {
     signal.throwIfAborted();
-    const { industry, provider } = get(sourcesFirstDraft$);
-    const next = nextSourcesFirstStep("sources", provider);
-    if (!next) {
+    const steps = get(sourcesFirstSteps$);
+    const index = steps.indexOf("sources");
+    const next = steps[index + 1];
+    if (index === -1 || !next) {
       return;
     }
+    const { industry } = get(sourcesFirstDraft$);
     if (industry) {
       // The next step can render before the recommendation job completes.
       detach(

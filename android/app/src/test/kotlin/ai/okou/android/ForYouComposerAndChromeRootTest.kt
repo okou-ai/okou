@@ -1,9 +1,11 @@
 package ai.okou.android
 
+import ai.okou.android.api.generated.ForYouFeedbackRequestKind
 import ai.okou.android.chat.OkouComposerSurfaceDefaults
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.foundations.OkouControl
 import ai.okou.android.foryou.ForYouAction
+import ai.okou.android.foryou.ForYouCard
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -49,6 +51,157 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+
+@Config(qualifiers = "en-rUS-w400dp-h800dp")
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+internal class ForYouRetainedActionRootTest : ForYouRootFixture() {
+    @Test
+    fun aSecondPresetTapCannotMoveProgressFromSendToDraft() {
+        val request = LatchGate()
+        feed.composer.beforeSendReturn = { request.hold() }
+        openFeed()
+        val start = text("Start a new chat and send")
+        val draft = text("Continue in the original chat")
+        val progress = unmergedTag("for_you_option_progress")
+        releaseLatches(request.release) {
+            clickBeforeNextFrame(start.performScrollTo(), draft)
+            waitUntilMainIdle { request.started.count == 0L }
+            start.assertIsNotEnabled()
+            draft.assertIsNotEnabled()
+            val line = progress.assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+            assertTrue(start.fetchSemanticsNode().boundsInRoot.contains(line.center))
+        }
+        awaitText(NEXT_SUGGESTION_TITLE)
+        progress.assertDoesNotExist()
+        assertEquals(1, feed.consumes.size)
+        val accepted = feed.composer.inputs.values.single()
+        assertEquals(feed.composer.created.single()["clientThreadId"], accepted["threadId"])
+        assertEquals("Organize the interview notes.", accepted.string("prompt"))
+    }
+
+    @Test
+    fun aLateEnableTapCannotTakeOverDismissProgressOrItsFailure() {
+        openFeed()
+        handleLater()
+        awaitText(NEXT_SUGGESTION_TITLE)
+        handleLater()
+        awaitText(str(R.string.for_you_automation_paused))
+        val request = LatchGate()
+        feed.failDismiss = true
+        feed.beforeDismiss = { request.hold() }
+        val dismiss = text(str(R.string.for_you_dismiss))
+        val enable = text(str(R.string.for_you_enable))
+        releaseLatches(request.release) {
+            clickBeforeNextFrame(dismiss.performScrollTo(), enable)
+            waitUntilMainIdle { request.started.count == 0L }
+            dismiss.assertIsNotEnabled().assert(politeLiveRegion)
+            enable.assertIsNotEnabled().assert(politeLiveRegion.not())
+        }
+        awaitText(str(R.string.for_you_action_failed))
+        dismiss.assertIsEnabled().assert(politeLiveRegion.not())
+        enable.assertIsEnabled()
+        assertEquals(listOf(PAUSED_AUTOMATION), feed.dismissals)
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w1200dp-h800dp")
+    fun leavingForYouIgnoresTheOldPresetButAllowsANewTapOnReturn() {
+        openFeed()
+        val preset = text("Start a new chat and send")
+        val oldSend = preset.performScrollTo().clickAction()
+        val openChat = tag("chat_$CHAT_PERSONAL").clickAction()
+        compose.runOnIdle {
+            assertTrue(openChat())
+            assertTrue(oldSend())
+        }
+        waitDesc(str(R.string.composer_message))
+        assertTrue(feed.composer.inputs.isEmpty())
+        assertTrue(feed.consumes.isEmpty())
+
+        tag("for_you_entry").performClick()
+        awaitText(FIRST_SUGGESTION_TITLE)
+        preset.performScrollTo().performClick()
+        awaitText(NEXT_SUGGESTION_TITLE)
+        assertEquals(1, feed.consumes.size)
+        assertEquals(1, feed.composer.created.size)
+        assertEquals(
+            "Organize the interview notes.",
+            feed.composer.inputs.values.single().string("prompt"),
+        )
+    }
+
+    @Test
+    fun hiddenCardActionsCannotReplaceOrDiscardTheDirectionDraft() {
+        openFeed()
+        val card = compose.runOnIdle { forYouModel().state.value.current as ForYouCard.Suggestion }
+        val preset =
+            ForYouAction.Choose(card.content.options.single { it.threadId == CHAT_PERSONAL })
+        val later = ForYouAction.Respond(ForYouFeedbackRequestKind.LATER)
+        openDirectionEditor()
+        input.performTextInput("Write a different note")
+        // Deliver the actions after the editor has removed the original buttons.
+        compose.runOnIdle {
+            val model = forYouModel()
+            model.act(card.id, preset)
+            model.act(card.id, later)
+        }
+        send.assertIsEnabled().performClick()
+        awaitText(NEXT_SUGGESTION_TITLE)
+        assertTrue(feed.consumes.isEmpty())
+        assertTrue(feed.feedback.isEmpty())
+        val accepted = feed.composer.inputs.values.single()
+        assertEquals(CHAT_PERSONAL, accepted.string("threadId"))
+        assertEquals("Write a different note", accepted.string("prompt"))
+    }
+
+    @Test
+    fun cancellingFeedbackKeepsTheDraftWhenAReasonArrivesLate() {
+        openFeed()
+        openDirectionEditor()
+        input.performTextInput("Keep my note")
+        closeDirection()
+        dockDismiss.performClick()
+        val done = text(str(R.string.for_you_feedback_done)).performScrollTo().clickAction()
+        compose.runOnIdle {
+            forYouModel().showFeedback(FIRST_SUGGESTION, false)
+            assertTrue(done())
+        }
+        openDirectionEditor()
+        input.assertTextContains("Keep my note")
+        assertTrue(feed.feedback.isEmpty())
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w1200dp-h800dp")
+    fun switchingBetweenChatAndItsDirectionKeepsBothDraftsAndIgnoresTheDepartingSend() {
+        openFeed()
+        openDirectionEditor()
+        input.performTextInput("Card note")
+        val chat = tag("chat_$CHAT_PERSONAL")
+        chat.performClick()
+        waitDesc(str(R.string.composer_message))
+        input.performTextInput("Chat draft")
+
+        val openCard = tag("for_you_entry").clickAction()
+        val oldSend = send.clickAction()
+        // The list can switch the target before the old editor has recomposed.
+        compose.runOnIdle {
+            assertTrue(openCard())
+            assertTrue(oldSend())
+        }
+        awaitDestination("Personal chat")
+        input.assertTextContains("Card note")
+        send.assertIsEnabled().performClick()
+        awaitText(NEXT_SUGGESTION_TITLE)
+
+        chat.performClick()
+        waitDesc(str(R.string.composer_message))
+        input.assertTextContains("Chat draft")
+        val accepted = feed.composer.inputs.values.single()
+        assertEquals(CHAT_PERSONAL, accepted.string("threadId"))
+        assertEquals("Card note", accepted.string("prompt"))
+    }
+}
 
 @Config(qualifiers = "en-rUS-w400dp-h800dp")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -335,7 +488,15 @@ internal class ForYouComposerAndChromeRootTest : ForYouRootFixture() {
             tag("chat-options-files").assertIsDisplayed()
             compose.runOnIdle {
                 val model = forYouModel()
-                model.act(FIRST_SUGGESTION, ForYouAction.SendDirection(null))
+                val session = compose.activity.sessionModel()
+                val composer = checkNotNull(session.uiState.value.ready).composer
+                model.act(
+                    FIRST_SUGGESTION,
+                    ForYouAction.SendDirection(
+                        checkNotNull(model.state.value.direction),
+                        composer.directionSubmission(null),
+                    ),
+                )
                 assertTrue(model.state.value.busy)
             }
             waitUntilMainIdle { submissionGate.started.count == 0L }
@@ -359,7 +520,7 @@ internal class ForYouComposerAndChromeRootTest : ForYouRootFixture() {
         val input = tag("message_input")
         input.performClick().assertIsFocused().performTextInput("Direction draft")
         input.performTextInputSelection(TextRange(9))
-        tag("chat-options-button").performClick()
+        clickBeforeNextFrame(tag("chat-options-button"), send)
         tag("chat-options-files").assertIsDisplayed().assertIsEnabled()
         tag("chat-options-clear").assertIsDisplayed()
         node(SemanticsMatcher.keyIsDefined(SemanticsActions.Dismiss))
@@ -367,6 +528,7 @@ internal class ForYouComposerAndChromeRootTest : ForYouRootFixture() {
         compose.waitUntil(8_000) {
             compose.onAllNodesWithTag("connector-sheet").fetchSemanticsNodes().isEmpty()
         }
+        assertTrue(feed.composer.inputs.isEmpty())
         input.assertTextContains("Direction draft").assertIsFocused()
         assertEquals(
             TextRange(9),

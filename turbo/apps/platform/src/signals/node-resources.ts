@@ -34,6 +34,7 @@ export type ResourceSample = Infer<typeof snapshot> & {
   readonly network: IrohSessionStats | undefined;
   readonly traffic: readonly Traffic[];
 };
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return
 function createViewer() {
   return state<
     { id: string; sample: ResourceSample | null | undefined } | undefined

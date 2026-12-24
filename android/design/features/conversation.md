@@ -13,7 +13,7 @@ Use a small Material 3 `TopAppBar` on the page colour with no divider: Back as a
 round [floating control](../shared/components.md#floating-controls) at the
 start, the title and an optional subtitle, and end actions (Queue when
 non-empty, then the round floating `⋮` overflow, `ellipsis-vertical`, in the
-order of iOS `ChatThreadMenu`: pin, `Share chat` when the chat has something to
+shared chat-menu order: pin, `Share chat` when the chat has something to
 share, read state, the shared [`Manage chat` panel](inbox.md#manage-chat), then
 the open chat's own tools—`Find messages`, `Chat resources`, `Automations` and
 `Open browser`, opening the chat’s Cloud Browser session via the
@@ -22,15 +22,14 @@ WebView](../shared/layout-and-navigation.md#authenticated-first-party-in-app-web
 or Custom Tabs fallback—then `Archive`). Back
 and `⋮` stand on the page's `20dp` side margin, and the title starts `12dp`
 after Back. Transcript text passing under the bar fades into the page over
-`16dp`, where iOS draws its soft scroll edge; there is no blur.
+`16dp` with no blur.
 
-- **Title typography:** Use `titleMedium` (iOS Headline, `17/22sp` SemiBold,
+- **Title typography:** Use `titleMedium` (`17/22sp` SemiBold,
   `0sp` tracking) for the single-line chat title and `bodySmall`
-  `OnSurfaceVariant` for the subtitle, as iOS draws a value picker under a
-  title. Untitled chats and New Chat both show `New chat` so promoting a new chat
+  `OnSurfaceVariant` for the subtitle. Untitled chats and New Chat both show `New chat` so promoting a new chat
   never flashes placeholder copy; keep the top bar, transcript, and composer
   mounted across promotion. Live in-place title changes use the
-  [200ms vertical crossfade](../shared/motion.md#in-place-transitions).
+  [200ms vertical crossfade](../../../mobile/design/shared/motion.md#in-place-transitions).
 - **Project subtitle:** A chat in a Project names it below the title in
   `bodySmall` `OnSurfaceVariant`, on one line that ends in an ellipsis before the
   end actions. The model stands in the [composer](composer.md#per-chat-settings),
@@ -40,7 +39,7 @@ after Back. Transcript text passing under the bar fades into the page over
   between turns and `8dp` between messages of the same speaker, top-aligned when
   short. Reply text, its actions and the finish line stand `6dp` inside the
   avatar's edge; the avatar and cards keep the page margin. Render user bubbles
-  end-aligned in gray-200 as iOS `UserMessageView` does (`16dp` chat corners, up
+  end-aligned in gray-200 (`16dp` chat corners, up
   to `85%` column width, `14dp` inset on every side); attachments stand above
   the bubble without a fill, `8dp` apart. A send that takes longer than a moment
   shows a `16dp` spinner `8dp` before the bubble, centered on its first line. A
@@ -50,8 +49,8 @@ after Back. Transcript text passing under the bar fades into the page over
 - **Day labels:** Name a new calendar day on a centered `serif` italic
   `bodyMedium` label between two rules above its first message. Name today only
   after a visible yesterday; a chat that begins today shows no date.
-- **New Chat welcome:** The `56dp` Okou avatar over one of the iOS
-  `NewChatTagline` greetings, drawn anew for each new chat and by first name
+- **New Chat welcome:** The `56dp` Okou avatar over one of the shared mobile
+  new-chat greeting taglines, drawn anew for each new chat and by first name
   when the account has one. There is no supporting text. Hide the greeting as
   one unit when the composer and keyboard leave too little room to show it
   whole. Show the [composer](composer.md#input-layout) independently of
@@ -59,9 +58,9 @@ after Back. Transcript text passing under the bar fades into the page over
 
 ### Trigger sources
 
-End-align the source caption above the user bubble as iOS
-`UserMessageAnnotation` does (up to `85%` column width, `16dp` icon, `6dp` gap,
-`labelMedium` `OnSurfaceVariant`). Keep source title and generated trigger
+End-align the source caption above the user bubble (up to `85%` column width,
+`16dp` icon, `6dp` gap, `labelMedium` `OnSurfaceVariant`). Keep source title and
+generated trigger
 summary on separate single lines with full TalkBack labels; navigable sources
 end in a `16dp` `chevron-right`. A message from another app leads with that
 app's mark in its own colors (Discord, WeChat, Feishu, Lark, Teams, Telegram,
@@ -83,10 +82,10 @@ or references; show the source row alone when all are absent.
 
 ### Model changes
 
-Show a model change between consecutive distinct confirmed Runs as iOS
-`ConversationModelChangeLabel` does: a one-line, end-aligned `labelMedium`
-`OnSurfaceVariant` caption with a `16dp` `sliders-horizontal` glyph (`6dp` gap)
-over the message that starts the changed Run, above any trigger source. Omit the
+Show a model change between consecutive distinct confirmed Runs as a one-line,
+end-aligned `labelMedium` `OnSurfaceVariant` caption with a `16dp`
+`sliders-horizontal` glyph (`6dp` gap) over the message that starts the changed
+Run, above any trigger source. Omit the
 first Run, same-Run follow-ups, rejected/unconfirmed inputs, and transitions
 across unannotated legacy Runs. Treat built-in default aliases as one `Okou`
 selection; display catalog names (falling back to identifier if unavailable).
@@ -103,6 +102,11 @@ no transcript notice.
 
 ## Structured feedback and inline references
 
+- **[Templates](composer.md#templates):** Keep the submitted title visible
+  in the message or quote note through delivery, retry and reopening, even
+  after a catalog entry disappears. Keep settings and preview addresses out
+  of the paragraph. Reading a template never opens its preview or starts a task.
+
 - **Visualization choices:** Below the message, wrap the selected output and
   chart names in a compact `bodySmall` line in `OnSurfaceVariant`. Use the
   [composer labels](composer.md#visualization) in selection order. Keep the
@@ -110,7 +114,7 @@ no transcript notice.
   Changes in the local draft leave the message unchanged. Show only recognized
   choices, never private instructions or an older automatic report default.
   Omit the entire row when there are no explicit choices.
-- **[Inline references](../shared/foundations.md#inline-references):** Keep
+- **[Inline references](../../../mobile/design/shared/foundations.md#inline-references):** Keep
   adjacent prose and references in a single selectable paragraph. Match the
   editor’s `16sp` text and `24sp` line height in ordinary user bubbles and
   quote notes. Scale the `18dp` symbol with the actual text size. Show the
@@ -250,12 +254,12 @@ bottom transcript fade when content extends below):
 
 Icon-only `Back to latest` is a `48dp` circle (`20dp` `arrow-down`);
 labelled pills are `>= 48dp` tall (`labelMedium`, `16dp` icon). Both use the
-flat [floating surface](../shared/components.md#floating-controls) that stands
-in for iOS glass (a light fill inside a `1dp` edge, no shadow), like the chat's
+flat, borderless [floating surface](../shared/components.md#floating-controls)
+(`FloatingControl` fill, no edge or shadow), like the chat's
 floating Back and `⋮` controls. Fade in/out over `150ms`,
 dropping action/semantics immediately on exit. The jump
 glides to its place, and sending from an older position brings the transcript
-to its end with the message ([Motion](../shared/motion.md#sending-a-message)).
+to its end with the message ([Motion](../../../mobile/design/shared/motion.md#sending-a-message)).
 
 ## Automatic read
 
@@ -283,12 +287,12 @@ is active or if it fails or stops.
 
 ### Reply identity
 
-As on iOS, the `28 × 28dp` Okou avatar (corners at `0.3×` its size, the iOS
-brand texture, and the character drawn to the same crop as iOS so its head and
-green collar fill the tile) stands alone on the line above the reply, `8dp` over
-its text. No name label sits beside it; the avatar keeps the accessible name
-`Okou` for TalkBack. Like iOS `ChatDetailView`, the avatar shares its line with
-the turn's work summary when there is one, and with the activity row while a run
+The `28 × 28dp` Okou avatar (corners at `0.3×` its size, the shared brand
+texture, and the character cropped so its head and green collar fill the tile)
+stands alone on the line above the reply, `8dp` over its text. No name label
+sits beside it; the avatar keeps the accessible name `Okou` for TalkBack. The
+avatar shares its line with the turn's work summary when there is one, and with
+the activity row while a run
 is queued or working (unless visible reply actions sit between them). The line
 stays `28dp`: the summary's `48dp` touch target overflows it by up to `10dp`
 above and below, so the avatar never shifts between phases. Play the 8s daydream
@@ -308,9 +312,9 @@ During a steer while a run is active, move activity below the latest steer while
 keeping the prior turn's summary above it.
 
 - **Activity row geometry:** `>= 24dp` height (the avatar's `28dp` line when
-  they share it), `16dp` status slot (`clock` clock for queued; when active,
-  the iOS `OkouThinkingMark`: the Okou logomark in a slowly cycling brand
-  palette— amber/coral, coral/pink, blue/light blue, teal/lime, `1.44s` hold and
+  they share it), `16dp` status slot (`clock` for queued; when active,
+  the animated thinking logomark in a slowly cycling brand
+  palette—amber/coral, coral/pink, blue/light blue, teal/lime, `1.44s` hold and
   `0.56s` blend—with a `1.4s` breathing brush-stroke ink and a sheen sweep every
   `5.6s`; held still in amber at reduced motion and paused
   offscreen/background), `8dp` gaps, and single-line `bodyMedium`
@@ -336,9 +340,9 @@ Count saved workflow cards and their confirmation as one reply.
 Format execution duration excluding pre-start queue wait
 (`Working for 1 min · 1 step`, `Worked for 1 min 24 sec · 2 steps`; omit step
 count for single replies; round to seconds under 1 hour, minutes above, up to
-two units). As on iOS, one `16dp` `hourglass` in `OnSurfaceVariant` leads the
+two units). One `16dp` `hourglass` in `OnSurfaceVariant` leads the
 summary in every phase; the phase stays in the label and the state description.
-The label is `bodyMedium` `OnSurfaceVariant` like iOS `ConversationWorkHeader`;
+The label is `bodyMedium` `OnSurfaceVariant`;
 an expandable summary ends in one `16dp` chevron that turns `90°` to point down
 while open (`disclosure` motion, snapped at reduced motion). Expanded earlier
 replies render chronologically in `bodyMedium` `OnSurfaceVariant` (`16dp` gaps)
@@ -350,10 +354,10 @@ text visible.
 ### Completion and follow-ups
 
 On normal completion, show a `>= 24dp` finish row (`24dp` optical gap after
-final content or reply actions) in the shape of iOS `ConversationDivider`: one
-of the iOS finish phrases with the localized completion time (serif italic
-`bodyMedium` in `OnSurfaceVariant` at `80%`) on the reply's text edge, then a
-`1dp` rule in `divider` at `40%` to the end (`8dp` gaps).
+final content or reply actions): one of the shared mobile finish phrases with
+the localized completion time (serif italic `bodyMedium` in `OnSurfaceVariant`
+at `80%`) on the reply's text edge, then a `1dp` rule in `divider` at `40%` to
+the end (`8dp` gaps).
 
 The suggested next message stands in the empty [composer](composer.md), never in
 the transcript. Fetch it once per eligible reply and retain it in the workspace
@@ -373,7 +377,7 @@ not suppress suggestions. The next eligible turn can offer one again.
 
 Place one outlined failure card (`Surface`, `1dp` `OutlineVariant`, `12dp`
 corners, `16dp` horizontal / `12dp` vertical padding, `8dp` below turn content)
-at the end of a failed turn. Its heading follows iOS `ChatCardHeader`: a `16dp`
+at the end of a failed turn. Its heading leads with a `16dp`
 `circle-alert` glyph in `OnSurfaceVariant` on the title's first line (`10dp` gap, no
 tile), a clock (`clock`) when the run only ran out of time, budget or length
 and can go on, the title in `bodyLarge` Medium and the description in `bodyMedium`
@@ -386,6 +390,10 @@ stacking rule (`< 312dp` or `> 1.3×` font scale). Use a `250ms` static skeleton
 details in place when returning to the chat. Every action is a neutral
 `OutlinedButton` (`8dp` wrapping gaps), in the order `Switch model`, `Retry` or
 `Continue`, then the usage reset.
+
+On Google Play, an insufficient-credit failure shows the reason and keeps
+read-only balance access. Omit purchase instructions and checkout addresses
+from system errors, including past failures. Keep agent replies intact.
 
 | Confirmed failure                                      | Guidance and available actions                                                                                                                                                              |
 | ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -433,13 +441,13 @@ Only conversation-wide Share selection hides the whole row for sharing.
 - **Compact pitch exception:** Extra-small `IconButton` controls
   (`copy`, `share-2`, `thumbs-up`, `thumbs-down`, `ellipsis-vertical`—`32 ×
 32dp` visual circles with `16dp` glyphs) and Extra-small pill `TextButton`
-  (`16dp` `paid` + tabular `labelMedium` count for Credit usage), all in the one
-  `placeholder` gray of iOS `MessageActionBar`, sit at a **`32dp` horizontal
+  (`16dp` `paid` + tabular `labelMedium` count for Credit usage), all in
+  `Placeholder` gray, sit at a **`32dp` horizontal
   pitch** (`0dp` horizontal gap, `4dp` vertical wrap gap, `8dp` start outset
   aligning the first glyph to reply text) while preserving `48dp` vertical touch
   targets ([spacing
-  exception](../shared/foundations.md#spacing-shape-and-accessibility) and
-  [color exceptions](../shared/foundations.md#color-exceptions)). Leave `8dp`
+  exception](../../../mobile/design/shared/foundations.md#spacing-shape-and-accessibility) and
+  [color exceptions](../../../mobile/design/shared/foundations.md#color-exceptions)). Leave `8dp`
   above after content (`0dp` directly under a synthesized Okou header) and
   `24dp` optical clearance below to activity, completion, or composer.
 - **View run logs:** Opens the run debugger URL via
@@ -452,7 +460,7 @@ Only conversation-wide Share selection hides the whole row for sharing.
   request supersedes any pending reply, table or code copy. Show `Reply copied`
   on Android 12L and earlier (system feedback on Android 13+), or `Couldn’t copy
 reply.` on clipboard failure. After a successful copy the glyph shows a check
-  for `1.5s`, as on iOS.
+  for `1.5s`.
 - **Share reply:** Opens the fixed-selection
   [Share preview](sharing.md#conversation-sharing) with the persisted reply and
   its preceding shareable prompt.
@@ -494,7 +502,7 @@ them. Keep feedback private and outside shared conversations.
 
 Read ratings together once per visit when the conversation has a saved reply.
 Keep the controls in place and preserve the [toolbar
-colors](../shared/foundations.md#color-exceptions) and any confirmed selections
+colors](../../../mobile/design/shared/foundations.md#color-exceptions) and any confirmed selections
 while waiting. Disable both toggles on every reply, including new arrivals, and
 disable form submission until this visit's read succeeds. Reading ratings never
 blocks the conversation. If the read fails, dim the icons and show
@@ -540,7 +548,7 @@ grouped breakdowns (grouping default/preset model keys under `Okou`, using
 ## Find messages
 
 Opens via the standard [250ms
-slide-over](../shared/motion.md#page-transitions-and-predictive-back) (clipped
+slide-over](../../../mobile/design/shared/motion.md#page-transitions-and-predictive-back) (clipped
 to the detail pane on wide windows; predictive Back returns to the chat while
 keeping Workspace Search priority on wide windows when both are open). Uses the
 `56dp`-minimum integrated [Find search
@@ -564,7 +572,7 @@ rows](../shared/components.md#list-rows-and-segmented-lists).
 ## Conversation resources
 
 Opens from the `⋮` overflow via [250ms
-slide-over](../shared/motion.md#page-transitions-and-predictive-back) (`768dp`
+slide-over](../../../mobile/design/shared/motion.md#page-transitions-and-predictive-back) (`768dp`
 cap) using [segmented list
 groups](../shared/components.md#list-rows-and-segmented-lists) (`40dp` leading
 tile, `24dp` trailing icon) in section order: `Artifacts` (newest-first with
@@ -586,7 +594,7 @@ earlier references.
 ## Chat automations
 
 In an existing chat, `⋮` → `Automations` opens a
-[detail page](../shared/motion.md#page-transitions-and-predictive-back)
+[detail page](../../../mobile/design/shared/motion.md#page-transitions-and-predictive-back)
 with Back and the title `Automations`. Keep the list pane on wide screens.
 Show only the signed-in member's rules that deliver to this chat, including
 paused rules and those that have never run. A chat watched by a trigger may
@@ -626,6 +634,9 @@ the full-page empty state when no rules deliver here.
   before and after retry. Check the same names and types after a draft
   edit on another device, including when the computer is disconnected.
 
+- Compare the selected template with the pending, rejected and delivered
+  bubbles, both on its own and beside another reference with the same name.
+
 - Verify explicit Report and chart-only messages after reload, including
   mixed languages, wrapped labels, light/dark themes and large text.
 
@@ -653,7 +664,7 @@ the full-page empty state when no rules deliver here.
   visible without a suggestion, then check a plain reply can offer one.
 - Verify `New chat` → confirmed chat promotion without flicker, Project subtitle
   truncation, model-change captions, and day labels across yesterday and today.
-- Compare the transcript with iOS side by side: user bubble inset and fill,
+- Verify transcript visual details in light and dark: user bubble inset and fill,
   attachments above the bubble, the avatar-only reply header, the thinking mark
   (and its still amber state at reduced motion), work summary chevron and rail,
   and the finish divider.

@@ -4,14 +4,14 @@ import {
   captureSourceOnboardingSkipped$,
 } from "../../signals/bootstrap/source-onboarding-telemetry.ts";
 import {
-  nextSourcesFirstStep,
-  previousSourcesFirstStep,
   SOURCES_FIRST_STEP_ROUTES,
   sourcesFirstDraft$,
-  sourcesFirstProgress,
+  sourcesFirstFlow$,
+  sourcesFirstSteps$,
   type SourcesFirstDraft,
   type SourcesFirstStep,
 } from "../../signals/onboarding/onboarding-sources-first-state.ts";
+import { ROUTES } from "../../signals/route-paths.ts";
 import { detachedNavigateTo$, searchParams$ } from "../../signals/route.ts";
 
 interface SourcesFirstFlowState {
@@ -19,12 +19,12 @@ interface SourcesFirstFlowState {
   /** 1-based index for the progress bar. */
   readonly currentStep: number;
   readonly totalSteps: number;
+  readonly developer: boolean;
   readonly goBack: (() => void) | undefined;
   /** Moves to the next step; the last step's action is its own. */
   readonly goNext: () => void;
   /** The same move, from a step's own Skip or Not now. */
   readonly goSkip: () => void;
-  readonly goTo: (step: SourcesFirstStep) => void;
 }
 
 /**
@@ -39,8 +39,10 @@ export function useSourcesFirstFlow(
   const searchParams = useGet(searchParams$);
   const captureBack = useSet(captureSourceOnboardingBack$);
   const captureSkipped = useSet(captureSourceOnboardingSkipped$);
-  const previous = previousSourcesFirstStep(step, draft.provider);
-  const progress = sourcesFirstProgress(step, draft.provider);
+  const { developer } = useGet(sourcesFirstFlow$);
+  const steps = useGet(sourcesFirstSteps$);
+  const index = steps.indexOf(step);
+  const previous = steps[index - 1];
 
   const goTo = (target: SourcesFirstStep): void => {
     // Keep the prefilled task through the final step.
@@ -50,16 +52,26 @@ export function useSourcesFirstFlow(
   };
 
   const goNext = (): void => {
-    const next = nextSourcesFirstStep(step, draft.provider);
+    const next = steps[index + 1];
     if (next) {
       goTo(next);
+    } else if (developer && step === "ready") {
+      // Finish through the existing completion and retry page, without a task.
+      navigate(ROUTES.onboarding, {
+        searchParams: new URLSearchParams({
+          flow: "developer",
+          skipOnboarding: "true",
+        }),
+        replace: true,
+      });
     }
   };
 
   return {
     draft,
-    currentStep: progress.current,
-    totalSteps: progress.total,
+    currentStep: index + 1,
+    totalSteps: steps.length,
+    developer,
     goBack: previous
       ? () => {
           captureBack(step);
@@ -71,6 +83,5 @@ export function useSourcesFirstFlow(
       captureSkipped(step);
       goNext();
     },
-    goTo,
   };
 }

@@ -1,12 +1,18 @@
 import { remoteDevicesContract } from "@okouai/api-contracts/client/remote-devices";
-import { command, computed } from "ccstate";
+import { command, computed, state } from "ccstate";
 import { accept } from "../lib/accept.ts";
-import { pageVersion$ } from "./page-signal.ts";
 import { apiClient$ } from "./api-client.ts";
 import { invalidateRemoteDeviceDirectory$ } from "./remote-devices.ts";
 
+const releasesReload$ = state(0);
+export const reloadComputerReleases$ = command(({ set }) => {
+  set(releasesReload$, (value) => {
+    return value + 1;
+  });
+});
+
 export const computerReleases$ = computed(async (get) => {
-  get(pageVersion$);
+  get(releasesReload$);
   const result = await accept(
     get(apiClient$)(remoteDevicesContract).releases(),
     [200],

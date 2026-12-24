@@ -45,8 +45,7 @@
     "peak": "Puncak {{rate}}",
     "plan": {
       "inProgress": "Sedang berlangsung",
-      "pending": "Menunggu",
-      "title": "Rencana"
+      "pending": "Menunggu"
     },
     "rate": "{{rate}} t/s",
     "secondsAgo": "30 dtk lalu",
@@ -62,7 +61,6 @@
       "running": "Berjalan",
       "search": "Mencari",
       "thinking": "Berpikir",
-      "title": "Subagen",
       "tool": "Menggunakan alat",
       "writing": "Menulis"
     },
@@ -102,6 +100,7 @@
         "sendMessage": "Kirim pesan",
         "setIcon": "Atur ikon (Ctrl+Shift+1-9)",
         "showShortcuts": "Tampilkan pintasan",
+        "togglePanel": "Tampilkan atau sembunyikan panel kanan",
         "togglePin": "Sematkan / lepas sematan chat",
         "toggleSidebar": "Alihkan sidebar"
       },
@@ -1986,61 +1985,27 @@
       "newYear": "Tahun Baru",
       "newYearCardPrompt": "Bantu saya menyesuaikan desain Tahun Baru ini. Tanyakan dulu apa yang ingin saya ubah. {{url}}",
       "newYearSites": {
-        "W01": {
-          "description": "Tangkap dua belas anggur untuk keberuntungan setahun.",
-          "sample": "Tampilkan kenangan dari album keluarga saya di setiap anggur.",
-          "title": "Dua belas anggur keberuntungan"
+        "fortune": {
+          "title": "Golden Fortune 2027",
+          "description": "Putar tuas emas untuk kapsul keberuntungan 2027 atau segel satu untuk teman.",
+          "sample": "Sesuaikan mesin keberuntungan ini untuk pesta tim kami dengan lelucon khas dan kartu emas 2027."
         },
-        "W02": {
-          "description": "Buat musik dansa bersama teman.",
-          "sample": "Beri setiap teman satu alat musik agar kami bisa membuat lagu sendiri.",
-          "title": "Remiks tengah malam"
+        "pinball": {
+          "title": "Midnight Pinball 2027",
+          "description": "Pinball Tahun Baru bergaya Art Deco dengan Multiball 2-0-2-7 dan Jackpot pukul 12:00.",
+          "sample": "Buat permainan pinball Tahun Baru untuk teman-temanku dengan nama kami di bumper dan tiket skor tertinggi."
         },
-        "W03": {
-          "description": "Tulis harapan dengan kembang api di atas New York.",
-          "sample": "Terangi pelabuhan Sydney dan tulis nama teman-teman saya dengan warna emas.",
-          "title": "Langit penuh harapan"
-        },
-        "W04": {
-          "description": "Tebak siapa yang mengalami setiap kisah pada 2026.",
-          "sample": "Gunakan cerita dari acara wisata tim kami sebagai petunjuk.",
-          "title": "Siapa pelakunya?"
-        },
-        "W05": {
-          "description": "Nyalakan lampu di empat jendela untuk bersulang.",
-          "sample": "Tampilkan tetangga di apartemen saya yang sedang menghitung mundur bersama.",
-          "title": "Tengah malam di nomor 27"
-        },
-        "W06": {
-          "description": "Kirim tiga ajakan bertemu kepada teman lewat kartu pos.",
-          "sample": "Buat kartu pos untuk adik saya berisi tiga tempat yang bisa dikunjungi di Osaka.",
-          "title": "Cap pos 2027"
-        },
-        "W07": {
-          "description": "Tekan angka tahun untuk mendengar sebuah cerita.",
-          "sample": "Saya ingin merekam pesan untuk diri saya di masa depan.",
-          "title": "Telepon tengah malam"
-        },
-        "W08": {
-          "description": "Awali tahun dengan berenang di musim dingin.",
-          "sample": "Ganti pantai dengan danau favorit kami dan tulis nama kami di handuk.",
-          "title": "Renang pertama"
-        },
-        "W09": {
-          "description": "Ubah tiga foto menjadi setrip film.",
-          "sample": "Tambahkan tekstur film dan tanggal tulisan tangan di bawah bingkai terakhir.",
-          "title": "Tiga bingkai terakhir"
-        },
-        "W10": {
-          "description": "Ikuti pergantian tahun dari kota ke kota.",
-          "sample": "Mulai dari Tokyo dan kunjungi kota tempat tinggal teman-teman saya.",
-          "title": "Estafet tengah malam"
+        "maison": {
+          "title": "Maison Verre 2027",
+          "description": "Usap kaca kristal beralur untuk kembang api Paris dan segel kartu 2027 dengan lilin.",
+          "sample": "Ubah etalase kristal Paris ini menjadi toko hadiah Tahun Baru untuk studioku dengan kartu segel lilin."
         }
       },
       "newYearTitle": "Studio Tahun Baru",
       "open": "Buka situs",
       "reference": "Buat situs berdasarkan {{title}} ({{url}}).",
       "request": "Permintaan Anda",
+      "summary": "Kartu & situs liburan",
       "title": "Studio Natal",
       "together": {
         "description": "Tulis di salju dan nyalakan pohon bersama teman.",
@@ -4557,6 +4522,14 @@
         "continue": "Lanjutkan",
         "notNow": "Nanti saja"
       },
+      "computer": {
+        "copy": "Instal Okou di Mac atau komputer Linux dan masuk dengan akun ini untuk mengerjakan file lokal. Anda bisa melakukannya nanti.",
+        "hint": "Setelah terhubung, buat proyek dari folder lokal atau ketik @ untuk memilih komputer Anda.",
+        "mention": "Sebut komputer Anda",
+        "project": "Buat proyek lokal",
+        "registered": "{{name}} tertaut ke akun Anda",
+        "title": "Hubungkan komputer Anda"
+      },
       "documentTitles": {
         "experience": "Pilih cara memulai",
         "industry": "Pilih bidang Anda",
@@ -4566,6 +4539,8 @@
       },
       "experience": {
         "copy": "Langsung mulai dengan Okou, atau hubungkan paket Codex atau Claude Code yang sudah Anda miliki.",
+        "developerCopy": "Hubungkan langganan Anda untuk menjalankan tugas dengan paket yang ada. Anda juga bisa melakukannya nanti.",
+        "developerTitle": "Agen pemrograman apa yang Anda gunakan?",
         "no": "Mulai dengan Okou",
         "noCopy": "Dapatkan bantuan untuk tugas pertama Anda.",
         "title": "Bagaimana Anda ingin memulai dengan Okou?",
@@ -5796,7 +5771,8 @@
           "reconnectAction": "Sambungkan ulang ChatGPT",
           "reconnectTitle": "Sambungkan ulang Codex",
           "signIn": "Masuk dengan ChatGPT"
-        }
+        },
+        "planUsageNotice": "Tugas yang dijalankan dengan paket ini menggunakan kuota paket dan tidak menghabiskan kredit Okou."
       },
       "personal": {
         "accountFallback": "Akun {{number}}",

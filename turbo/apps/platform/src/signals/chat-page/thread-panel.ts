@@ -396,6 +396,7 @@ function createThreadPanelPreviewSignals(
   };
 }
 
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.previewSession$
 function createThreadTool(threadId: string) {
   const previewSession$ = state<ThreadPanelArtifactSource | null>(null);
   const tool$ = computed((get): ThreadPanelTarget | null => {

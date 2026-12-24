@@ -189,6 +189,7 @@ describe("AUTH-02: platform realtime token", () => {
   });
 
   it("pf-382 issues signed local Ably JWTs for org and user scopes and rejects unauthenticated or malformed keys", async () => {
+    mockEnv("ENV", "production");
     const unauthenticated = await api.requestPlatformRealtimeJwt(null, [401]);
     expect(unauthenticated.headers.get("cache-control")).toBe(
       "private, no-store",
@@ -222,6 +223,7 @@ describe("AUTH-02: platform realtime token", () => {
     expect(
       JSON.parse(String(verifiedOrg.payload["x-ably-capability"])),
     ).toStrictEqual({
+      "service-status": ["subscribe"],
       [`user:${orgUser.userId}`]: ["subscribe"],
       [`user-org:${orgUser.userId}:${orgUser.orgId}`]: ["subscribe"],
       [`user-org:${orgUser.userId}:${orgUser.orgId}:member`]: ["subscribe"],
@@ -787,7 +789,7 @@ describe("MODEL-PROVIDER: device auth boundaries", () => {
       {
         anthropicBeta: null,
         cacheControl: "no-cache",
-        userAgent: "claude-code/2.1.357",
+        userAgent: "claude-code/2.1.358",
       },
     ]);
     const listed = await support.listPersonalModelProviders(user, [200]);

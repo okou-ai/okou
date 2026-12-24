@@ -1,4 +1,11 @@
-import { command, computed, state, type Command, type Computed } from "ccstate";
+import {
+  command,
+  computed,
+  state,
+  type Command,
+  type Computed,
+  type State,
+} from "ccstate";
 import type { Protocol } from "devtools-protocol";
 import { createDeferredPromise, type DeferredPromise } from "../../utils.ts";
 import type { CdpClient } from "../cdp/client.ts";
@@ -103,44 +110,19 @@ interface AppliedReceipt {
   readonly presentation: PresentationReceipt;
 }
 
-interface TransactionHost {
+interface TransactionContext {
   readonly client: CdpClient;
   readonly target: DisplayTarget;
   readonly host: DisplayEffects;
   readonly ownsTarget$: Computed<boolean>;
+  readonly applied$: State<AppliedReceipt | null>;
+  readonly completion$: State<DisplayCompletion | null>;
+  readonly mutation$: State<Mutation>;
+  readonly executing$: State<boolean>;
+  readonly captureHandoff$: State<CaptureHandoff | null>;
+  readonly nativeCapture$: State<NativeCapture | null>;
+  readonly current$: Command<boolean, [AbortSignal]>;
 }
-
-function createTransactionState(context: TransactionHost) {
-  const { ownsTarget$, target } = context;
-  const applied$ = state<AppliedReceipt | null>(null);
-  const completion$ = state<DisplayCompletion | null>(null);
-  const mutation$ = state<Mutation>({ kind: "none" });
-  const executing$ = state(false);
-  const captureHandoff$ = state<CaptureHandoff | null>(null);
-  const nativeCapture$ = state<NativeCapture | null>(null);
-
-  const completed$ = computed((get) => {
-    return get(completion$);
-  });
-  const current$ = command(({ get }, signal: AbortSignal) => {
-    return (
-      !signal.aborted && get(executing$) && get(ownsTarget$) && target.current()
-    );
-  });
-  return {
-    applied$,
-    completion$,
-    mutation$,
-    executing$,
-    captureHandoff$,
-    nativeCapture$,
-    completed$,
-    current$,
-  };
-}
-
-type TransactionContext = TransactionHost &
-  ReturnType<typeof createTransactionState>;
 
 function createCapturePreparation(context: TransactionContext) {
   const { current$, client, target, nativeCapture$, captureHandoff$ } = context;
@@ -800,8 +782,29 @@ export function createDisplayTransaction(
   host: DisplayEffects,
   ownsTarget$: Computed<boolean>,
 ): DisplayTransaction {
-  const native = { client, target, host, ownsTarget$ };
-  const context = { ...native, ...createTransactionState(native) };
+  const completion$ = state<DisplayCompletion | null>(null);
+  const executing$ = state(false);
+  const completed$ = computed((get) => {
+    return get(completion$);
+  });
+  const current$ = command(({ get }, signal: AbortSignal) => {
+    return (
+      !signal.aborted && get(executing$) && get(ownsTarget$) && target.current()
+    );
+  });
+  const context: TransactionContext = {
+    client,
+    target,
+    host,
+    ownsTarget$,
+    applied$: state(null),
+    completion$,
+    mutation$: state({ kind: "none" }),
+    executing$,
+    captureHandoff$: state(null),
+    nativeCapture$: state(null),
+    current$,
+  };
   const capture = createCaptureRefresh({
     ...context,
     ...createCapturePreparation(context),
@@ -833,5 +836,5 @@ export function createDisplayTransaction(
     ...perform,
     ...recovery,
   });
-  return { execute$: execution.execute$, completed$: context.completed$ };
+  return { execute$: execution.execute$, completed$ };
 }

@@ -48,7 +48,6 @@ import {
   type RealtimeInvalidationCommands,
 } from "../realtime.ts";
 import { logger } from "../log.ts";
-import { pageVersion$ } from "../page-signal.ts";
 import {
   chatThreadMetaMap$,
   optimisticChatThreadCreateUnsettled,
@@ -270,18 +269,24 @@ function alreadyApplied(previous: DraftSnapshot | null, next: DraftSnapshot) {
   );
 }
 
-function createDraftReader(draft: DraftSignals, threadId: string | null) {
-  const subscription$ = resetSignal();
-  const snapshot$ = state<DraftSnapshot | null>(null);
-  const pendingWrite$ = state<{
-    signal: AbortSignal;
-    promise: Promise<void>;
-  } | null>(null);
-  const dirty$ = state(false);
-  const changes$ = state(0);
-  const queuedRemote$ = state<ChatThreadDraft | null>(null);
-  const creating$ =
-    threadId === null ? null : optimisticChatThreadCreateUnsettled(threadId);
+interface PendingDraftWrite {
+  readonly signal: AbortSignal;
+  readonly promise: Promise<void>;
+}
+
+interface DraftSyncState {
+  readonly snapshot$: State<DraftSnapshot | null>;
+  readonly pendingWrite$: State<PendingDraftWrite | null>;
+  readonly dirty$: State<boolean>;
+  readonly changes$: State<number>;
+  readonly queuedRemote$: State<ChatThreadDraft | null>;
+}
+
+function createDraftReader(
+  draft: DraftSignals,
+  threadId: string | null,
+  { snapshot$, dirty$, queuedRemote$ }: DraftSyncState,
+) {
   const read$ = command(async ({ get }, signal: AbortSignal) => {
     const api = get(apiClient$);
 
@@ -350,17 +355,7 @@ function createDraftReader(draft: DraftSignals, threadId: string | null) {
     },
   );
 
-  return {
-    read$,
-    receive$,
-    snapshot$,
-    pendingWrite$,
-    queuedRemote$,
-    dirty$,
-    changes$,
-    subscription$,
-    creating$,
-  };
+  return { read$, receive$ };
 }
 
 const draftChangedSchema = draftSnapshotSchema.pick({
@@ -371,12 +366,8 @@ const draftChangedSchema = draftSnapshotSchema.pick({
 
 function createDraftOpen(
   threadId: string | null,
-  {
-    read$,
-    receive$,
-    snapshot$,
-    pendingWrite$,
-  }: ReturnType<typeof createDraftReader>,
+  { read$, receive$ }: ReturnType<typeof createDraftReader>,
+  { snapshot$, pendingWrite$ }: DraftSyncState,
 ) {
   const refresh$ = command(
     async ({ get, set }, payload: unknown, signal: AbortSignal) => {
@@ -464,25 +455,21 @@ function startDraftWhenCreated(
   });
 }
 
-function createLiveDraft(draft: DraftSignals, threadId: string | null) {
-  const reader = createDraftReader(draft, threadId);
-  const {
-    read$,
-    receive$,
-    snapshot$,
-    pendingWrite$,
-    queuedRemote$,
-    dirty$,
-    changes$,
-    subscription$,
-    creating$,
-  } = reader;
+function createLiveDraft(
+  draft: DraftSignals,
+  threadId: string | null,
+  syncState: DraftSyncState,
+) {
+  const reader = createDraftReader(draft, threadId, syncState);
+  const { read$, receive$ } = reader;
+  const { snapshot$, queuedRemote$, dirty$, changes$ } = syncState;
+  const subscription$ = resetSignal();
   const opening$ = state<{
     parent: AbortSignal;
     signal: AbortSignal;
     promise: Promise<ChatThreadDraft>;
   } | null>(null);
-  const open$ = createDraftOpen(threadId, reader);
+  const open$ = createDraftOpen(threadId, reader, syncState);
   function withRealtime(
     save$: Command<Promise<void>, [AbortSignal]>,
     load$: Command<Promise<void>, [ChatThreadDraft | undefined, AbortSignal]>,
@@ -592,13 +579,24 @@ function createLiveDraft(draft: DraftSignals, threadId: string | null) {
       }
     },
   );
-  return { withRealtime, publish$, pendingWrite$, changes$, dirty$, creating$ };
+  return { withRealtime, publish$ };
 }
+
 /** Each workspace or thread draft owns its own debounce and cancellation state. */
 export function createDraftSync(draft: DraftSignals, threadId: string | null) {
   const sending$ = state(false);
-  const { withRealtime, publish$, pendingWrite$, changes$, dirty$, creating$ } =
-    createLiveDraft(draft, threadId);
+  const pendingWrite$ = state<PendingDraftWrite | null>(null);
+  const dirty$ = state(false);
+  const changes$ = state(0);
+  const creating$ =
+    threadId === null ? null : optimisticChatThreadCreateUnsettled(threadId);
+  const { withRealtime, publish$ } = createLiveDraft(draft, threadId, {
+    snapshot$: state<DraftSnapshot | null>(null),
+    queuedRemote$: state<ChatThreadDraft | null>(null),
+    pendingWrite$,
+    dirty$,
+    changes$,
+  });
   const write$ = command(
     async ({ get, set }, action: "save" | "clear", signal: AbortSignal) => {
       if (action === "save" && get(sending$)) {
@@ -713,10 +711,26 @@ function scheduleDraftWrites({
 }) {
   const reset$ = resetSignal();
   const debouncedWrite$ = debounceCommand(write$, 500);
-  // Workspace drafts survive navigation. A queued save belongs to one page.
-  const liveWrite$ = computed((get) => {
-    get(pageVersion$);
-    return throttleCommand(write$, 150);
+  // The draft can survive its editor. Give each owner its own trailing save
+  // so a pending authentication request cannot block a later editor.
+  const editorKeys = new WeakMap<AbortSignal, symbol>();
+  const writeLive$ = throttleCommand(
+    command(({ set }, _editor: symbol, signal: AbortSignal) => {
+      return set(write$, "save", signal);
+    }),
+    150,
+    (editor) => {
+      return editor;
+    },
+  );
+  const saveLiveDraft$ = command(({ set }, signal: AbortSignal) => {
+    signal.throwIfAborted();
+    let editor = editorKeys.get(signal);
+    if (!editor) {
+      editor = Symbol();
+      editorKeys.set(signal, editor);
+    }
+    return set(writeLive$, editor, signal);
   });
   return {
     queueDraftSync$: command(async ({ get, set }, signal: AbortSignal) => {
@@ -729,7 +743,7 @@ function scheduleDraftWrites({
       signal.throwIfAborted();
       if (features[FeatureSwitchKey.RealtimeDrafts]) {
         if (!get(sending$)) {
-          await set(get(liveWrite$), "save", signal);
+          await set(saveLiveDraft$, signal);
         }
         return;
       }
@@ -781,7 +795,7 @@ function scheduleDraftWrites({
         signal.throwIfAborted();
         if (get(changes$) !== boundary) {
           set(dirty$, true);
-          await set(get(liveWrite$), "save", signal);
+          await set(saveLiveDraft$, signal);
         }
         if (result.status === "rejected") {
           throw result.reason;

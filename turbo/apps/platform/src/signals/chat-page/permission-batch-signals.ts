@@ -89,8 +89,12 @@ function createBatchState(descriptor: PermissionBatchActionDescriptor) {
     set(dismissed$, true);
   });
   return {
-    expiresIn$,
-    dismissed$,
+    expiresIn$: computed((get) => {
+      return get(expiresIn$);
+    }),
+    dismissed$: computed((get) => {
+      return get(dismissed$);
+    }),
     setExpiresIn$,
     dismiss$,
   };

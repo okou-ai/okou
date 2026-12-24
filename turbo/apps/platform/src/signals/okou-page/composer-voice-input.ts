@@ -123,12 +123,38 @@ function createVoiceDraftData(draftTarget: string) {
   });
   return {
     storageKey$,
-    ownedRecording$,
     currentRecording$,
     recording$,
     capture,
-    providerUnavailable$,
     state$,
+    adoptRecording$: command(
+      ({ set }, key: string, recording: VoiceDraftRecordingRecord) => {
+        set(ownedRecording$, { key, recording });
+      },
+    ),
+    releaseRecording$: command(({ set }, key: string) => {
+      set(ownedRecording$, { key, recording: null });
+    }),
+    samplesAppended$: command(
+      (
+        { set },
+        key: string,
+        id: string,
+        recording: VoiceDraftRecordingRecord,
+      ) => {
+        set(ownedRecording$, (owned) => {
+          return owned?.recording?.id === id ? { key, recording } : owned;
+        });
+      },
+    ),
+    beginDelivery$: command(({ set }) => {
+      set(providerUnavailable$, null);
+    }),
+    reportUnavailable$: command(
+      ({ set }, recordingId: string, message: string) => {
+        set(providerUnavailable$, { recordingId, message });
+      },
+    ),
   };
 }
 
@@ -145,8 +171,7 @@ function createVoiceDraftDelivery(
   deliverClip$: DeliverVoiceInputCommand,
   readEditorContext$: Command<VoiceIoEditorContext, []>,
 ) {
-  const { recording$, storageKey$, ownedRecording$, providerUnavailable$ } =
-    data;
+  const { recording$, storageKey$ } = data;
   const transcription = createVoiceDraftTranscriptionSignals({
     storageKey$,
     readContext$: command(({ set }) => {
@@ -159,7 +184,7 @@ function createVoiceDraftDelivery(
       mode: ComposerVoiceDeliveryMode,
       signal: AbortSignal,
     ) => {
-      set(providerUnavailable$, null);
+      set(data.beginDelivery$);
       const recording = await get(recording$);
       signal.throwIfAborted();
       if (!recording) {
@@ -199,10 +224,7 @@ function createVoiceDraftDelivery(
           return;
         }
         if (result.kind === "unavailable") {
-          set(providerUnavailable$, {
-            recordingId: recording.id,
-            message: result.message,
-          });
+          set(data.reportUnavailable$, recording.id, result.message);
           return;
         }
         const text = result.text;
@@ -222,7 +244,7 @@ function createVoiceDraftDelivery(
 
       signal.throwIfAborted();
       // Once the editor accepts this recording, a failed cleanup must not duplicate it.
-      set(ownedRecording$, { key, recording: null });
+      set(data.releaseRecording$, key);
       // eslint-disable-next-line ccstate/no-settle -- Legacy 20261029: existing settle only; do not add new usages.
       const removed = await settle(
         deleteVoiceDraftRecording(key, recording.id),
@@ -250,7 +272,7 @@ function createVoiceDraftMutations(
   deliver$: DeliverVoiceDraftCommand,
   cancelTranscription$: VoiceDraftCommand,
 ) {
-  const { currentRecording$, storageKey$, ownedRecording$, capture } = data;
+  const { currentRecording$, storageKey$, capture } = data;
   const discard$ = command(async ({ get, set }, signal: AbortSignal) => {
     // Discarding mid-recording stops the microphone first, so no later chunk
     // is appended to the recording being removed. That recording may not
@@ -273,7 +295,7 @@ function createVoiceDraftMutations(
       signal,
     );
     signal.throwIfAborted();
-    set(ownedRecording$, { key, recording: null });
+    set(data.releaseRecording$, key);
   });
   const start$ = command(async ({ get, set }, signal: AbortSignal) => {
     const key = await get(storageKey$);
@@ -287,7 +309,7 @@ function createVoiceDraftMutations(
       signal,
     );
     signal.throwIfAborted();
-    set(ownedRecording$, { key, recording });
+    set(data.adoptRecording$, key, recording);
     if (recording.id !== id) {
       return;
     }
@@ -302,11 +324,7 @@ function createVoiceDraftMutations(
               sequence,
               samples,
             );
-            set(ownedRecording$, (owned) => {
-              return owned?.recording?.id === id
-                ? { key, recording: appended }
-                : owned;
-            });
+            set(data.samplesAppended$, key, id, appended);
             signal.throwIfAborted();
             if (appended.sampleCount >= MAX_VOICE_MESSAGE_SAMPLES) {
               set(capture.cancel$);
@@ -428,7 +446,16 @@ function createVoiceActionBindings(
       ?.element.querySelector<HTMLButtonElement>("[data-composer-voice-toggle]")
       ?.click();
   });
-  return { owner$, pendingAction$, setup$, run$, setRootRef$, toggle$ };
+  return {
+    owner$,
+    pendingAction$: computed((get) => {
+      return get(pendingAction$);
+    }),
+    setup$,
+    run$,
+    setRootRef$,
+    toggle$,
+  };
 }
 
 export function createComposerVoiceInputSignals(

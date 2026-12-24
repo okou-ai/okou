@@ -4,8 +4,11 @@
  * Defines all available feature switch identifiers.
  */
 export enum FeatureSwitchKey {
+  DeveloperOnboarding = "developerOnboarding",
   SessionRestore = "sessionRestore",
+  WorkspacePanelShortcut = "workspacePanelShortcut",
   KeepPanelOnNavigation = "keepPanelOnNavigation",
+  SmoothMailDraftExpansion = "smoothMailDraftExpansion",
   RealtimeDrafts = "realtimeDrafts",
   ForYouReflection = "forYouReflection",
   ArtifactThreePointTiming = "_artifactThreePointTimingV2",

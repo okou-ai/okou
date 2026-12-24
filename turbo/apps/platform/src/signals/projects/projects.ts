@@ -79,6 +79,7 @@ function sameProjectIds(
   return true;
 }
 
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.events$
 const projectState$ = computed((get) => {
   get(authenticatedSessionKey$);
   get(rootVersion$);

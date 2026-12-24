@@ -3,6 +3,7 @@
  *
  * This plugin enforces architectural patterns for the ccstate-based app:
  * - signal-dollar-suffix: Signal variables must end with $
+ * - no-state-return: Keep writable State out of function results
  * - no-export-state: Don't export state() directly
  * - signal-check-await: Check AbortSignal after await in commands
  * - tsx-in-views: TSX files only allowed in views/
@@ -42,6 +43,7 @@
  */
 
 import signalDollarSuffix from "./rules/signal-dollar-suffix.ts";
+import noStateReturn from "./rules/no-state-return.ts";
 import noExportState from "./rules/no-export-state.ts";
 import signalCheckAwait from "./rules/signal-check-await.ts";
 import tsxInViews from "./rules/tsx-in-views.ts";
@@ -96,6 +98,7 @@ const plugin = {
   },
   rules: {
     "signal-dollar-suffix": signalDollarSuffix,
+    "no-state-return": noStateReturn,
     "no-export-state": noExportState,
     "signal-check-await": signalCheckAwait,
     "tsx-in-views": tsxInViews,

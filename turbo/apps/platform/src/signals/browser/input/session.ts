@@ -86,6 +86,7 @@ interface SessionConnection {
   readonly sessionId: string;
 }
 
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.lifetime$
 function createSessionState(
   connection: SessionConnection,
   admitted$: Computed<boolean>,

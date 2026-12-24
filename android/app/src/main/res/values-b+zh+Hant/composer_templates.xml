@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="composer_templates">範本</string>
+    <string name="composer_template_search">搜尋範本</string>
+    <string name="composer_template_empty">目前沒有可用的範本</string>
+    <string name="composer_template_no_match">沒有相符的範本</string>
+    <string name="composer_template_builtin">內建</string>
+    <string name="composer_template_workspace">工作區</string>
+    <string name="composer_template_document">文件</string>
+    <string name="composer_template_illustration">插畫</string>
+    <string name="composer_template_theme">配色主題</string>
+    <string name="composer_template_insert">插入範本</string>
+    <string name="composer_template_builtin_failed">無法載入內建範本</string>
+    <string name="composer_template_workspace_failed">無法載入工作區範本</string>
+    <string name="composer_template_unavailable">範本無法使用</string>
+    <string name="composer_template_insert_failed">無法在此插入。請回到草稿重新選擇插入位置。</string>
+</resources>

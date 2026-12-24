@@ -35,7 +35,7 @@ panes).
 - **Titles:** Default `titleLarge` for Settings, For You, tool details, and
   Full Code; centered `labelLarge` browsing scope on media/preview toolbars
   ([continuous browsing](../features/artifacts.md#continuous-browsing));
-  compact `18/24sp` Medium exception on
+  `titleMedium` (`17sp` SemiBold) on
   [conversation titles](../features/conversation.md#transcript-and-app-bar).
 - **Actions:** Standalone `IconButton` controls use a `48 × 48dp` minimum touch
   target with a centered `40dp` visual state layer and `4dp` gaps between
@@ -57,16 +57,16 @@ panes).
 
 Restoring a session, sign-in, verification, workspace preparation and selection,
 empty workspace access, access recovery, signing out, and required updates share
-one layout, iOS `SignInPage` (`EntryPage`): everything is leading-aligned, and the
-brand never moves from one page to the next. Switch to the compact layout when
-pre-IME window height is below `480dp`.
+one leading-aligned full-screen entry layout so the brand never moves from one
+page to the next. Switch to the compact layout when pre-IME window height is
+below `480dp`.
 
 | Element         | Specification                                                                                                                                                                                                                                                                                 |
 | --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Page            | `Background` edge to edge, `24dp` insets (`12dp` vertical compact), content capped at the readable width. Content stands in the middle of the room under the brand, at least `116dp` from it (`16dp` compact). A page with a pinned action starts its content `48dp` under the brand instead. |
-| Brand           | The OKOU wordmark (`OkouWordmark`, iOS `SignInWordmark`), `96dp` wide in `OnBackground`, at the top leading edge in a `48dp` row. TalkBack reads it once as the app's name.                                                                                                                   |
+| Brand           | The OKOU wordmark, `96dp` wide in `OnBackground`, at the top leading edge in a `48dp` row. TalkBack reads it once as the app's name.                                                                                                                                                          |
 | Titles and body | Title 2 SemiBold (`titleLarge`) over `bodyMedium` `OnSurfaceVariant`, `20dp` apart. The page scrolls when text is scaled.                                                                                                                                                                     |
-| Rows            | Each invitation and workspace is its own neutral tonal button (`OkouProviderButton`: `TonalFill`, `14dp` corners, `>= 52dp` tall, `12dp` apart): `32dp` logo, then `Join <name>` for an invitation, or the name and a `16dp` chevron for a workspace.                        |
+| Rows            | Each invitation and workspace is its own neutral tonal provider-style button (`TonalFill`, `14dp` corners, `>= 52dp` tall, `12dp` apart): `32dp` logo, then `Join <name>` for an invitation, or the name and a `16dp` chevron for a workspace.                                                 |
 | Actions         | Full-width, `52dp` tall. Only `Create workspace` without a workspace and the update's commit are amber; the rest are tonal. Feedback has a line kept for it under the actions.                                                                                                             |
 | Waiting         | A `20dp` indeterminate indicator after `250ms` (static arc at reduced motion), following the title. Restoring shows the brand alone, then `Restoring your session…` after the same delay.                                                                                                     |
 | Load failure    | The shared `52dp` round mark (`user-round-x`) over `Couldn’t load your session or workspace`; while the read is retried, `Trying again automatically. Check your connection.`                                                                                                                 |
@@ -182,7 +182,7 @@ a source thread becomes unavailable.
   and list menu over live Home, and cancels back to the intact query and
   selection if released early.
 
-See [Motion](motion.md) for the exact page slide-over, parallax, and
+See [Motion](../../../mobile/design/shared/motion.md) for the exact page slide-over, parallax, and
 reduced-motion rules.
 
 ## Stable layout and gestures

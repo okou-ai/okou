@@ -67,6 +67,11 @@ import {
 import { requestValidationError } from "@okouai/api-contracts/contracts/errors";
 import { singleton } from "../../lib/singleton";
 import { onRejection, settleIncludingAbort } from "../utils";
+import {
+  snapshotSequenceHeader,
+  streamThreadReplies,
+  type ThreadReplies,
+} from "./mcp-thread-snapshot";
 
 interface McpChatAccess {
   readonly scopes: readonly string[];
@@ -477,11 +482,11 @@ function registerWebTool<InputSchema extends ZodType<Record<string, unknown>>>(
 async function getThreadSnapshot(
   access: McpChatAccess,
   input: output<typeof mcpGetChatThreadInputSchema>,
+  replies: ThreadReplies,
   signal: AbortSignal,
 ): Promise<CallToolResult> {
-  let snapshot: output<
-    (typeof mcpThreadSnapshotContract.get.responses)[200]
-  > | null = null;
+  let sinceSeqId = input.sinceSeqId;
+  const chunks: Uint8Array[] = [];
   if (input.sinceSeqId === undefined) {
     const snapshotResponse = await requestWebApi(
       access,
@@ -492,18 +497,25 @@ async function getThreadSnapshot(
     if (!snapshotResponse.ok) {
       return await toolResponse(snapshotResponse);
     }
-    snapshot = mcpThreadSnapshotContract.get.responses[200].parse(
-      await snapshotResponse.json(),
-    );
+    const sequence = snapshotResponse.headers.get(snapshotSequenceHeader);
+    if (sequence !== null) {
+      sinceSeqId =
+        mcpThreadSnapshotContract.get.responses[200].shape.latestSeqId
+          .unwrap()
+          .parse(Number(sequence));
+    }
+    if (!snapshotResponse.body) {
+      throw new Error("Missing thread snapshot");
+    }
+    for await (const bytes of snapshotResponse.body) {
+      signal.throwIfAborted();
+      chunks.push(bytes);
+    }
   }
   const eventsResponse = await requestWebApi(
     access,
     chatThreadsContract.events,
-    {
-      query: {
-        sinceSeqId: input.sinceSeqId ?? snapshot?.latestSeqId ?? undefined,
-      },
-    },
+    { query: { sinceSeqId } },
     signal,
   );
   if (!eventsResponse.ok) {
@@ -512,13 +524,22 @@ async function getThreadSnapshot(
   const page = chatThreadsContract.events.responses[200].parse(
     await eventsResponse.json(),
   );
-  return toolBody({
-    snapshot,
+  signal.throwIfAborted();
+  const structuredContent = {
+    snapshot: null,
     ...page,
     events: page.events.map(({ id, chatThreadId, ...event }) => {
       return { ...event, eventId: id, threadId: chatThreadId };
     }),
-  });
+  };
+  if (input.sinceSeqId !== undefined) {
+    return toolBody(structuredContent);
+  }
+  // The private route already validated the snapshot. The SDK validates the
+  // remaining page and supplies the protocol-specific envelope.
+  const reference = crypto.randomUUID();
+  replies.set(reference, chunks);
+  return { structuredContent, content: [{ type: "text", text: reference }] };
 }
 
 async function getMessageSnapshot(
@@ -717,6 +738,7 @@ function registerSubscriptionTools(
 function registerReadTools(
   server: McpServer,
   access: McpChatAccess,
+  replies: ThreadReplies,
   requestSignal: AbortSignal,
 ): void {
   registerInputStatusTool(server, access, requestSignal);
@@ -750,7 +772,7 @@ function registerReadTools(
       outputSchema: mcpGetChatThreadOutputSchema,
       annotations: readAnnotations,
       operation: (input, signal) => {
-        return getThreadSnapshot(access, input, signal);
+        return getThreadSnapshot(access, input, replies, signal);
       },
     },
     requestSignal,
@@ -1163,6 +1185,7 @@ function registerDeviceVoiceTools(
 
 function createChatServer(
   access: McpChatAccess,
+  replies: ThreadReplies,
   requestSignal: AbortSignal,
 ): McpServer {
   const server = new McpServer(
@@ -1170,7 +1193,7 @@ function createChatServer(
     { capabilities: { tools: { listChanged: false } } },
   );
   registerDeviceChatTools(server, access, requestSignal);
-  registerReadTools(server, access, requestSignal);
+  registerReadTools(server, access, replies, requestSignal);
   registerMetadataTools(server, access, requestSignal);
   registerMutationTools(server, access, requestSignal);
   return server;
@@ -1182,9 +1205,10 @@ export async function serveMcpRequest(
   access: McpChatAccess,
   requestSignal: AbortSignal,
 ): Promise<Response> {
+  const replies: ThreadReplies = new Map();
   const handler = createMcpHandler(
     () => {
-      return createChatServer(access, requestSignal);
+      return createChatServer(access, replies, requestSignal);
     },
     {
       legacy: "stateless",
@@ -1206,22 +1230,34 @@ export async function serveMcpRequest(
     });
   }
   const reader = response.body.getReader();
+  const output = streamThreadReplies(
+    reader,
+    replies,
+    headers.get("Content-Type")?.startsWith("text/event-stream") === true,
+  );
+  async function close() {
+    replies.clear();
+    await output.return();
+    await handler.close();
+  }
   let cancelled = false;
   const body = new ReadableStream<Uint8Array>({
     async pull(controller) {
-      const next = await settleIncludingAbort(reader.read());
+      const next = await settleIncludingAbort(output.next());
       if (cancelled) {
         return;
       }
-      if (!next.ok) {
-        await handler.close();
+      if (!next.ok || requestSignal.aborted) {
+        const error: unknown = next.ok ? requestSignal.reason : next.error;
+        await settleIncludingAbort(reader.cancel(error));
+        await close();
         if (!cancelled) {
-          controller.error(next.error);
+          controller.error(error);
         }
         return;
       }
       if (next.value.done) {
-        await handler.close();
+        await close();
         if (!cancelled) {
           controller.close();
         }
@@ -1232,7 +1268,7 @@ export async function serveMcpRequest(
     async cancel(reason) {
       cancelled = true;
       const result = await settleIncludingAbort(reader.cancel(reason));
-      await handler.close();
+      await close();
       if (!result.ok) {
         throw result.error;
       }

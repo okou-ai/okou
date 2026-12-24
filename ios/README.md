@@ -3,7 +3,8 @@
 Start with [iOS development](../docs/ios/ios-development.md) for architecture,
 state ownership, and verification, and [iOS ccstate](../docs/ios/ios-ccstate.md)
 for native graphs and SwiftUI bindings.
-For native UI work, follow the [Mobile Design System](../docs/ios/mobile-design-system.md).
+For native UI work, follow the [Mobile design specification](../mobile/design/README.md)
+and the [Mobile Design System](../docs/ios/mobile-design-system.md).
 Shared tokens and reusable UI live in `Okou/DesignSystem/`.
 
 Native SwiftUI MVP for iPhone in portrait orientation, targeting iOS 26 or later.
@@ -29,9 +30,9 @@ uploader, and purged copies require reselection. Restored uploads are checked
 against the file authority before sending. Its home screen follows the mobile
 web home screen with Okou’s avatar, greeting, and composer. Focusing
 the compact composer animates it into a multiline field. The full-screen
-sidebar (Grok-style: the chat slides away and blurs) contains recent chats,
-filtered like the web (Inbox, Unread, Archived, Muted). Workspace switching and "back to chat" sit at the top; the
-bottom bar has the account photo for Settings, search, and new chat. Native list actions support pinning,
+chat list is the root of the navigation stack. The workspace switcher and the
+chat list menu (Chats, Unread, Archived, Muted) sit at the top. The bottom bar has
+the account photo for Settings, search, and new chat. Native list actions support pinning,
 archiving, and renaming chats. The chat header has no title; its native More menu
 also supports muting. Opening a new chat is local and immediate;
 the thread is created when the first message is sent. New chats use the saved
@@ -368,11 +369,10 @@ Add account and reconnect on a signed device when changing this integration.
 and manual dispatch. Lightweight Linux jobs detect changes and test CI contracts
 on every run. Native jobs start after change detection while script checks run
 in parallel. Release test evidence and the required gate depend on those checks.
-Linux runs SwiftLint for selected iOS changes on PRs, main pushes, manual
-dispatch and merge groups without a full native worker. On the native path, `ci-gate-ios`
-and `publish-tests` require successful lint, including when simulator evidence
-is reused. Only a queued `chore: release` entry changing `ios/version.txt` must
-persist verified release test evidence. The queue never waits for a Release archive.
+Linux runs SwiftLint for selected iOS changes unless the full native worker
+covers it or a metadata-only release has verified prior results. Only a queued
+`chore: release` entry changing `ios/version.txt` transfers a release check
+selection. The queue never waits for a Release archive.
 On pull requests, merge groups, and manual dispatch, changes selected by
 `ios/scripts/ci-changed.sh` trigger Swift formatting, property-list validation,
 an app build, standalone ChatDomain/ChatData tests, and simulator tests with
@@ -426,7 +426,8 @@ root files. Keep this selection in sync with native inputs. Merge groups retain
 the full checkout for historical evidence lookup.
 
 Manual runs compile on the simulator runner before booting, with package
-tests on their own runner. Queued iOS releases use hosted runners.
+tests on their own runner. Queued iOS releases use hosted runners when
+fresh checks are required.
 After merge, the archive builds alongside the production deployment queue.
 The hosted `build-test` job has a 30-minute limit. The
 [simulator worker](../.github/workflows/ios-simulator.yml) has a 25-minute
@@ -442,10 +443,11 @@ the first required job through `ci-gate-ios`.
 Compilation and simulator startup may overlap, and a build-cache hit still runs
 the tests.
 Ordinary first-attempt queue checks save a small test receipt in GitHub Actions.
-A metadata-only iOS release runs Swift package tests independently and can reuse
-App tests from a merged queue commit with identical normalized inputs and toolchain.
-Missing proof runs the full App suite on the simulator runner. Mixed groups
-always run both suites.
+A metadata-only iOS release can reuse SwiftLint, Swift package tests and App
+tests together from a merged queue commit with identical normalized inputs
+and toolchain. Mixed groups and missing proof run all checks. After merge,
+the archive publisher verifies the selected checks against the actual build
+and binds them to the exact release commit before publishing the archive.
 See [archive promotion](ARCHIVE_PROMOTION.md).
 
 ### PR staging device builds

@@ -34,6 +34,7 @@ const panelWrites$ = computed((get) => {
 // The panel can open before the transcript exists. Its registry subscribes to
 // credential and connector notices for this panel lifetime only.
 const owner$ = state<string | null>(null);
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.drafts.register$.result.gmailAttachments.files$
 const resources$ = computed((get) => {
   const writes = get(panelWrites$);
   const id = get(owner$);
@@ -49,6 +50,7 @@ const resources$ = computed((get) => {
 
 // Preserve an in-flight bulk send across Back / Forward. Only the URL opens it.
 const listOwner$ = state<string | null>(null);
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.mail.activeDraft$.result.gmailAttachments.files$
 const list$ = computed((get) => {
   const writes = get(panelWrites$);
   const threadId = get(listOwner$);
@@ -62,12 +64,14 @@ const list$ = computed((get) => {
       }
     : null;
 });
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.mail.activeDraft$.result.gmailAttachments.files$
 export const mailListPanel$ = computed((get) => {
   const location = get(threadMailLocation$);
   return location?.view === "list" && location.threadId === get(listOwner$)
     ? get(list$)
     : null;
 });
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.signals.gmailAttachments.files$
 export const mailPanelTarget$ = computed((get): MailPanelTarget | null => {
   const location = get(threadMailLocation$);
   const resources = get(resources$);

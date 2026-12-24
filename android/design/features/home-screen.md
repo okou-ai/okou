@@ -71,7 +71,7 @@ Author widgets with native Android widgets and Material 3 color tokens
 (supporting light, dark, and Android 12+ Dynamic Color) with `>= 48 × 48dp`
 touch targets on interactive controls (except the registered compact Status and
 Chats widget overrides in
-[Foundations](../shared/foundations.md#spacing-shape-and-accessibility)).
+[Foundations](../../../mobile/design/shared/foundations.md#spacing-shape-and-accessibility)).
 
 ### Quick Capture Bar widget
 
@@ -79,7 +79,7 @@ A stateless, resizable launcher bar for fast capture. Because it shows no
 account or private conversation data, it is allowed on both the home screen and
 lock screen.
 
-The Okou mark is always the brand's amber (`#FFA500`), as on iOS: it does not
+The Okou mark is always the brand's amber (`#FFA500`): it does not
 follow Dynamic Color. The other glyphs take the widget's color roles.
 
 | Size                      | Layout and controls                                                                       |
@@ -109,7 +109,7 @@ active workspace's confirmed snapshot. Restrict it to the home screen only
     single-line header (`36dp` minimum height: `22dp` Okou avatar, single-line
     `14sp` bold busy summary `N unread · M working` with inline `12sp` muted
     clock time `HH:mm` per
-    [typography exceptions](../shared/foundations.md#registered-typography-exceptions),
+    [typography exceptions](../../../mobile/design/shared/foundations.md#registered-typography-exceptions),
     or quiet `What can I help with?` with time hidden, plus a pill-shaped
     `New chat` button — `44 × 30dp` pill inside a `48 × 36dp` frame) over a
     scrollable list with `1dp` `OutlineVariant` inter-item dividers (no outer
@@ -121,7 +121,7 @@ active workspace's confirmed snapshot. Restrict it to the home screen only
   minimum height (growing with font scale at `200%` without clipping) and the
   compact header `New chat` pill uses a `48 × 36dp` frame so 3–4 rows remain
   immediately scannable in default `4×2` ([registered touch-target
-  exceptions](../shared/foundations.md#spacing-shape-and-accessibility)). Quick
+  exceptions](../../../mobile/design/shared/foundations.md#spacing-shape-and-accessibility)). Quick
   Capture widgets and signed-out CTAs keep `>= 48 × 48dp`.
 - **Row alignment with Inbox:** Omit redundant chat/pin icons; show leading
   `pencil` only for draft rows. Unread rows use SemiBold (`600`) with an

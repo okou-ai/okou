@@ -1,4 +1,10 @@
-import { command, state, type Command, type Computed } from "ccstate";
+import {
+  command,
+  state,
+  type Command,
+  type Computed,
+  type State,
+} from "ccstate";
 import type { Protocol } from "devtools-protocol";
 import type { CdpClient } from "../cdp/client.ts";
 import { CdpFault, isRecord } from "../cdp/errors.ts";
@@ -129,40 +135,17 @@ async function readMetrics(client: CdpClient, sessionId: string) {
   return remote;
 }
 
-interface PreparationHost {
+interface PreparationContext {
   readonly client: CdpClient;
   readonly target: DisplayTarget;
   readonly windowId: number;
-  readonly current: () => boolean;
   readonly refreshNative$: Command<
     Promise<NativeCapture | null>,
     [AbortSignal]
   >;
-  readonly ownsTarget$: Computed<boolean>;
+  readonly calibration$: State<Calibration>;
+  readonly current$: Command<boolean, []>;
 }
-
-function createPreparationState(context: PreparationHost) {
-  const { current, ownsTarget$, target } = context;
-  const calibration$ = state<Calibration>({ kind: "unbound" });
-
-  // The native lifetime is deliberately not a computed: it may change outside
-  // ccstate. Reactive selection ownership is always read inside a command.
-  const current$ = command(({ get }) => {
-    return current() && get(ownsTarget$);
-  });
-
-  const currentSnapshot$ = command(({ set }, snapshot: DisplaySnapshot) => {
-    return (
-      set(current$) &&
-      set(target.geometry.nativeCurrent$, snapshot.nativeSnapshot)
-    );
-  });
-
-  return { calibration$, current$, currentSnapshot$ };
-}
-
-type PreparationContext = PreparationHost &
-  ReturnType<typeof createPreparationState>;
 
 function createCalibrationConfirmation(context: PreparationContext) {
   const { calibration$, current$, target, windowId, client } = context;
@@ -489,15 +472,25 @@ export function createDisplayPreparation(
     ownsTarget$: Computed<boolean>,
   ]
 ): DisplayPreparation {
-  const host = {
+  // The native lifetime may change outside ccstate. Check it alongside
+  // reactive selection ownership on every command invocation.
+  const current$ = command(({ get }) => {
+    return current() && get(ownsTarget$);
+  });
+  const currentSnapshot$ = command(({ set }, snapshot: DisplaySnapshot) => {
+    return (
+      set(current$) &&
+      set(target.geometry.nativeCurrent$, snapshot.nativeSnapshot)
+    );
+  });
+  const context: PreparationContext = {
     client,
     target,
     windowId,
-    current,
     refreshNative$,
-    ownsTarget$,
+    calibration$: state({ kind: "unbound" }),
+    current$,
   };
-  const context = { ...host, ...createPreparationState(host) };
   const confirmation = createCalibrationConfirmation(context);
   const acquisition = createSnapshotAcquisition({
     ...context,
@@ -505,5 +498,5 @@ export function createDisplayPreparation(
   });
   const recovery = createSnapshotRecovery({ ...context, ...acquisition });
   const commands = createPreparationCommands({ ...context, ...recovery });
-  return { ...commands, currentSnapshot$: context.currentSnapshot$ };
+  return { ...commands, currentSnapshot$ };
 }

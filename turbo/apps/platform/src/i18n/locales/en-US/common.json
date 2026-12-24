@@ -45,8 +45,7 @@
     "peak": "Peak {{rate}}",
     "plan": {
       "inProgress": "In progress",
-      "pending": "Pending",
-      "title": "Plan"
+      "pending": "Pending"
     },
     "rate": "{{rate}} t/s",
     "secondsAgo": "30s ago",
@@ -62,7 +61,6 @@
       "running": "Running",
       "search": "Searching",
       "thinking": "Thinking",
-      "title": "Subagents",
       "tool": "Using a tool",
       "writing": "Writing"
     },
@@ -102,6 +100,7 @@
         "sendMessage": "Send message",
         "setIcon": "Set icon (Ctrl+Shift+1-9)",
         "showShortcuts": "Show shortcuts",
+        "togglePanel": "Toggle right panel",
         "togglePin": "Pin / unpin chat",
         "toggleSidebar": "Toggle sidebar"
       },
@@ -1991,61 +1990,27 @@
       "newYear": "New Year",
       "newYearCardPrompt": "Help me customize this New Year design: {{url}}\nAsk what I would like to change before creating it.",
       "newYearSites": {
-        "W01": {
-          "description": "Catch twelve grapes for a year of good luck.",
-          "sample": "Make each grape reveal a memory from my family album.",
-          "title": "Twelve Lucky Grapes"
+        "fortune": {
+          "title": "Golden Fortune 2027",
+          "description": "Turn the gilded crank for your 2027 fortune capsule, or seal one for a friend.",
+          "sample": "Customize this fortune machine for our team party with inside jokes and a custom 2027 gold card."
         },
-        "W02": {
-          "description": "Make a dance track with friends.",
-          "sample": "Give each of my friends an instrument so we can build our own song.",
-          "title": "Midnight Mixer"
+        "pinball": {
+          "title": "Midnight Pinball 2027",
+          "description": "Art Deco New Year pinball with 2-0-2-7 Multiball and a 12:00 Jackpot.",
+          "sample": "Make a New Year pinball game for my friends with our names on the bumpers and a high-score ticket."
         },
-        "W03": {
-          "description": "Write a wish in fireworks over New York.",
-          "sample": "Light up the harbor in Sydney and write the names of my friends in gold.",
-          "title": "Sky Full of Wishes"
-        },
-        "W04": {
-          "description": "Guess who lived each story in 2026.",
-          "sample": "Turn the clues into stories from our team retreats.",
-          "title": "Who Did That?"
-        },
-        "W05": {
-          "description": "Light four windows for a midnight toast.",
-          "sample": "Show the people in my apartment building counting down together.",
-          "title": "Midnight at No. 27"
-        },
-        "W06": {
-          "description": "Send a friend three dates on a postcard.",
-          "sample": "Turn this into a postcard for my sister with three places to visit in Osaka.",
-          "title": "Postmarked 2027"
-        },
-        "W07": {
-          "description": "Dial a year and get a story back.",
-          "sample": "Let me record a message for my future self.",
-          "title": "Midnight Hotline"
-        },
-        "W08": {
-          "description": "Start the year with a winter swim.",
-          "sample": "Change the beach to our favorite lake and add our names to the towels.",
-          "title": "The First Dip"
-        },
-        "W09": {
-          "description": "Turn three photos into a film strip.",
-          "sample": "Add film grain and a handwritten date below the last frame.",
-          "title": "The Last Three"
-        },
-        "W10": {
-          "description": "Follow midnight from city to city.",
-          "sample": "Follow the cities where my friends live, starting in Tokyo.",
-          "title": "Midnight Relay"
+        "maison": {
+          "title": "Maison Verre 2027",
+          "description": "Clear the fluted crystal glass for Paris fireworks and seal a wax-stamped 2027 note.",
+          "sample": "Turn this Parisian crystal storefront into a New Year gift shop for my studio with custom objects and a wax-sealed note."
         }
       },
       "newYearTitle": "New Year Studio",
       "open": "Open website",
       "reference": "Create a website based on {{title}} ({{url}}).",
       "request": "Your request",
+      "summary": "Holiday cards & sites",
       "title": "Christmas Studio",
       "together": {
         "description": "Write in the snow and light the tree with a friend.",
@@ -4581,6 +4546,14 @@
         "continue": "Continue",
         "notNow": "Not now"
       },
+      "computer": {
+        "copy": "Install Okou on your Mac or Linux computer and sign in with this account to work with local files. You can finish setup later.",
+        "hint": "Once connected, create a project from a local folder or type @ to choose your computer.",
+        "mention": "Mention your computer",
+        "project": "Create a local project",
+        "registered": "{{name}} is linked to your account",
+        "title": "Connect your computer"
+      },
       "documentTitles": {
         "experience": "Choose how to start",
         "industry": "Choose your field",
@@ -4590,6 +4563,8 @@
       },
       "experience": {
         "copy": "Start with Okou right away, or connect a Codex or Claude Code plan you already have.",
+        "developerCopy": "Connect your existing subscription to run tasks with your plan. You can also connect it later.",
+        "developerTitle": "Which coding agent do you use?",
         "no": "Start with Okou",
         "noCopy": "Get help with your first task.",
         "title": "How would you like to start with Okou?",
@@ -5824,7 +5799,8 @@
           "reconnectAction": "Reconnect ChatGPT",
           "reconnectTitle": "Re-connect Codex",
           "signIn": "Sign in with ChatGPT"
-        }
+        },
+        "planUsageNotice": "Tasks run on this plan count toward its usage limits and don’t use Okou credits."
       },
       "personal": {
         "accountFallback": "Account {{number}}",

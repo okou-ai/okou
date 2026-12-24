@@ -2,7 +2,6 @@ import { auditEventsContract } from "@okouai/api-contracts/contracts/audit-event
 import {
   chatSearchContract,
   chatThreadDraftContract,
-  chatThreadSnapshotArchiveSchema,
   chatThreadMetadataContract,
   chatThreadUsageContract,
   chatThreadsContract,
@@ -61,7 +60,6 @@ import { strFromU8, unzipSync } from "fflate";
 import { DomUtils, parseDocument } from "htmlparser2";
 import { HttpResponse, http } from "msw";
 import { createHash, randomUUID } from "node:crypto";
-import { gunzipSync } from "node:zlib";
 import {
   beforeEach,
   describe,
@@ -188,6 +186,7 @@ import { createRouteMocks } from "./helpers/route-test";
 import { createRunCompletionFixture } from "./helpers/run-completion-fixture";
 import { createRunEstimatesFixture } from "./helpers/run-estimates-fixture";
 import { installSharedThreadStorage } from "./helpers/shared-thread-storage";
+import { createMcpWebApi } from "./helpers/mcp-web-api";
 import {
   decodeSandboxClaims,
   sandboxBillingClaimsSchema,
@@ -590,16 +589,80 @@ describe("usage compaction", () => {
 
 describe("chat event snapshots", () => {
   const context = testContext();
+  const mcp = createMcpWebApi(context);
   const { bdd, chat, headers, events, sendAuto, coldStartRows } =
     createChatEventSnapshotFixture(context);
   const { shares, signIn, threadWithMessage, setupVisibilityStorage } =
     createThreadSharingFixture(context);
-  it("shares a selected archived message and snapshots the replaying thread only after a new event", async () => {
+
+  async function expectThreadReplay(
+    owner: ApiTestUser,
+    threadId: string,
+    compact: () => Promise<{ scopes: number }>,
+  ) {
+    const title = '\uFEFF项目 "Updated" \\ 🌏';
+    await chat.renameThread(owner, threadId, title);
+    await expect(
+      withMockNowForTest(now() + 8 * 24 * 60 * 60 * 1000, compact),
+    ).resolves.toMatchObject({ scopes: 1 });
+    const head = await chat.getThreadSnapshot(owner);
+    if (head.latestSeqId === null) {
+      throw new Error("Expected a compacted sidebar");
+    }
+    expect(head.chatThreads).toContainEqual(
+      expect.objectContaining({ id: threadId, title }),
+    );
+    const stale = { sinceSeqId: 1 };
+    const expired = await chat.requestThreadEvents(owner, stale, [410]);
+    await chat.renameThread(owner, threadId, "After compaction");
+    // A fresh change must stay in the tail across the next compaction tick.
+    await expect(compact()).resolves.toMatchObject({ scopes: 0 });
+    const cursor = { sinceSeqId: head.latestSeqId };
+    const delta = await chat.requestThreadEvents(owner, cursor, [200]);
+    if (delta.status !== 200) {
+      throw new Error("Expected a valid cursor");
+    }
+    expect(delta.body.events).toMatchObject([
+      { kind: "renamed", chatThreadId: threadId, title: "After compaction" },
+    ]);
+    const tail = delta.body.events.map(({ id, chatThreadId, ...event }) => {
+      return { ...event, eventId: id, threadId: chatThreadId };
+    });
+    const token = mcp.authorize(owner)();
+    const name = "get_chat_thread_list";
+    const initial = await mcp.call(token, name);
+    expect(initial.structuredContent).toStrictEqual({
+      snapshot: {
+        ...head,
+        chatThreads: head.chatThreads.map(({ id, ...row }) => {
+          return { ...row, threadId: id };
+        }),
+      },
+      events: tail,
+      hasMore: false,
+    });
+    expect(initial.content).toStrictEqual([
+      { type: "text", text: JSON.stringify(initial.structuredContent) },
+    ]);
+    await expect(
+      mcp.rpc(token, "tools/call", { name, arguments: {} }, false),
+    ).resolves.toMatchObject({ result: initial });
+    await expect(mcp.call(token, name, cursor)).resolves.toMatchObject({
+      structuredContent: { snapshot: null, events: tail, hasMore: false },
+    });
+    await expect(mcp.call(token, name, stale)).resolves.toMatchObject({
+      isError: true,
+      structuredContent: expired.body,
+    });
+  }
+
+  it("replays message and MCP sidebar snapshots with their own cursors and shares an archived message", async () => {
     const operator = await setupApp({
       context,
       routes: [
         ...cronProjectChatEventSearchRoutes,
         ...cronSnapshotChatEventsRoutes,
+        ...cronCompactChatThreadSnapshotsRoutes,
       ],
       isolatePg: true,
     });
@@ -675,6 +738,16 @@ describe("chat event snapshots", () => {
     );
     expect(tail[0]).toMatchObject({ id: nextId, eventType: "input.prompt" });
 
+    await expectThreadReplay(owner, threadId, async () => {
+      const result = await accept(
+        operator(cronCompactChatThreadSnapshotsContract).compact({
+          headers: cronHeaders,
+        }),
+        [200],
+      );
+      return result.body;
+    });
+
     // A missing ID forces an archive read. UUID casing must work as it does in SQL.
     const created = await accept(
       shares.create({
@@ -739,7 +812,7 @@ describe("chat event search projection", () => {
         bdd.bootstrapLimitedFreeOnboarding(actor),
       ]);
       const { threadId, runId } = await fixture.sendChatRun(actor, {
-        prompt: "Hold the thread open while testing recall",
+        prompt: "检查 API 更新",
         model: null,
       });
 
@@ -755,6 +828,7 @@ describe("chat event search projection", () => {
 
       const firstKeyword = `recallalpha${randomUUID().replaceAll("-", "").slice(0, 10)}`;
       const secondKeyword = `recallbeta${randomUUID().replaceAll("-", "").slice(0, 10)}`;
+      const survivingPrompt = `🧪 新 API 更新 ${secondKeyword}`;
       const firstEventId = randomUUID();
 
       await fixture.chat.requestSendEvent(
@@ -813,7 +887,7 @@ describe("chat event search projection", () => {
           actor,
           {
             threadId,
-            prompt: `Surviving ${secondKeyword} message`,
+            prompt: survivingPrompt,
           },
           [201],
         ),
@@ -881,6 +955,23 @@ describe("chat event search projection", () => {
           }),
         }),
       );
+
+      const [mixed, missingWord, single] = await Promise.all([
+        search("新 api"),
+        search("新 output"),
+        search("新"),
+      ]);
+      expect(mixed.body.results).toMatchObject([
+        {
+          matchedMessage: { content: survivingPrompt },
+          matchedRanges: [
+            { start: 3, end: 4 },
+            { start: 5, end: 8 },
+          ],
+        },
+      ]);
+      expect(missingWord.body.results).toStrictEqual([]);
+      expect(single.body.results).toStrictEqual([]);
     },
   );
 });
@@ -4499,6 +4590,7 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
     CLAUDE_MODEL,
     webhooksAgentCompleteApi,
     captureRunContextIngest,
+    enableDebugRun,
     sandboxHeaders,
     setupNativeRunMember,
   } = createRunCompletionFixture(context);
@@ -4516,6 +4608,7 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
         })
       )(cronCleanupSandboxesContract);
       const setup = await setupNativeRunMember();
+      await enableDebugRun(setup.actor);
       const ingest = captureRunContextIngest();
       const launched = await setup.launchChatRun({
         prompt: "A Run whose Runner stops sending heartbeats",
@@ -5266,20 +5359,15 @@ describe("Morning Brief dispatch", () => {
       );
       await chats.renameThread(actor, added.id, "Updated");
       await chats.requestSetThreadArchived(actor, added.id, true, [204]);
-      await expect(compact()).resolves.toMatchObject({ scopes: 0 });
       clearMockNow();
       mockNow(now() + 8 * 24 * 60 * 60 * 1000);
       const result = await compact();
       expect(result.scopes).toBe(1);
       expect(result.eventsPruned).toBeGreaterThan(0);
-      const { body } = await accept(threadsApi.snapshot({ headers }), [200]);
-      if (!("url" in body) || body.latestSeqId === null) {
+      const archive = await chats.getThreadSnapshot(actor);
+      if (archive.latestSeqId === null) {
         throw new Error("Expected a compacted sidebar");
       }
-      const response = await fetch(body.url);
-      const archive = chatThreadSnapshotArchiveSchema.parse(
-        JSON.parse(gunzipSync(await response.arrayBuffer()).toString("utf8")),
-      );
       expect(
         archive.chatThreads
           .map(({ id }) => {
@@ -5313,7 +5401,7 @@ describe("Morning Brief dispatch", () => {
       );
       await chats.requestThreadEvents(
         actor,
-        { sinceSeqId: body.latestSeqId },
+        { sinceSeqId: archive.latestSeqId },
         [200],
       );
     },

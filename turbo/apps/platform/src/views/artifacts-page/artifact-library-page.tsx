@@ -88,7 +88,7 @@ import type {
   CatalogArtifactSignal,
 } from "../../signals/artifacts-page/create-artifact-catalog-signals.ts";
 import { artifactFavoritesEnabled$ } from "../../signals/artifact-favorites.ts";
-import { workspacePanelWidths$ } from "../../signals/chat-page/workspace-panel-layout.ts";
+import { workspacePanelWidth$ } from "../../signals/chat-page/workspace-panel-layout.ts";
 import { ArtifactDeleteMoreMenu } from "../okou-page/artifact-deletion.tsx";
 import { ArtifactFavoriteMenuItem } from "../okou-page/artifact-favorite-menu-item.tsx";
 import {
@@ -1198,7 +1198,7 @@ function ArtifactLibraryArtifacts({
   const calendarDayFormat = useLastResolved(displayCalendarDayFormat$);
   const dateLabelFormat = useLastResolved(displayLongDateFormat$);
   const open = useGet(artifactCatalogSidebar.open$);
-  const previewWidth = useGet(workspacePanelWidths$).artifacts;
+  const previewWidth = useGet(workspacePanelWidth$);
   const detail = useLastLoadable(artifactCatalogSidebar.detail$);
   if (!results || !calendarDayFormat || !dateLabelFormat) {
     return null;

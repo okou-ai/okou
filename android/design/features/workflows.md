@@ -54,13 +54,12 @@ visible and manageable with its existing permissions.
   visibility, and trigger per row (single-trigger icons: schedule/calendar
   `event`, chat `message-square`, Gmail `mail`, other events `bolt`, loop `update`;
   generic `workflow` for manual or mixed triggers, listing mixed types in the
-  supporting line). A row's status follows iOS `ComputerStatus`: a `6dp` dot `6dp`
+  supporting line). A row's status uses a `6dp` dot `6dp`
   before a `bodySmall` `OnSurfaceVariant` label that names the state, the dot in
-  status green (`LocalOkouColors.success`) for enabled automations and `quietMark`
-  while paused. `Needs connection` is the shared attention label
-  (`OkouAttentionLabel`: a `warning` glyph before words in the text colour), as
-  iOS marks "Reconnect required". Amber is never a status colour; it stays for a
-  primary commit.
+  status green (`Success`) for enabled automations and `QuietMark`
+  while paused. `Needs connection` uses the shared attention label
+  (an orange `warning` glyph before words in the text colour). Amber is never a
+  status colour; it stays for a primary commit.
 - **Fixed catalog actions:** Place a `>= 48dp` header row at the top of the
   `Workflows` body (`Only me`, `Workspace shared`, or `Workflows` while
   loading) with trailing `Import skills` and `+ New` text buttons. The last
@@ -84,21 +83,20 @@ visible and manageable with its existing permissions.
   and credential. Reopening starts fresh.
 - **Detail layout:** Tapping any workflow row opens workflow detail directly
   (full screen on phone, detail pane on wide screens; [250ms
-  slide-over](../shared/motion.md#page-transitions-and-predictive-back) for
-  direct entries, `Use in chat`, and editor transitions). Show name in iOS Title
-  3 (`okouTitle3`, semibold, the page's subject as iOS titles a computer's
-  detail), purpose in `bodyLarge` `OnSurfaceVariant`, read-only command badge
-  (`OnSurface` on the neutral `SurfaceContainerHigh` fill, small `8dp` shape,
-  `bodySmall`, `4 × 8dp` padding per [color
-  exceptions](../shared/foundations.md#color-exceptions)), and sharing scope
+  slide-over](../../../mobile/design/shared/motion.md#page-transitions-and-predictive-back) for
+  direct entries, `Use in chat`, and editor transitions). Show name in Title
+  3 (`20sp` SemiBold), purpose in `bodyLarge` `OnSurfaceVariant`, read-only
+  command badge (`OnSurface` on the neutral `SurfaceContainerHigh` fill, small
+  `8dp` shape, `bodySmall`, `4 × 8dp` padding per [color
+  exceptions](../../../mobile/design/shared/foundations.md#color-exceptions)), and sharing scope
   above pinned equal `PrimaryTabRow` tabs (`Instructions` rendered as text, and
   `Automations`, each preserving scroll position with [150ms tab body
-  fade](../shared/motion.md#in-place-transitions)). The tab row keeps Material's
+  fade](../../../mobile/design/shared/motion.md#in-place-transitions)). The tab row keeps Material's
   tabs, drawn in ink: selected label and indicator `OnSurface`, unselected
   labels `OnSurfaceVariant` (never amber, which is kept for a commit). Section
-  headings inside a tab (`Instructions`, `Automations`) use the iOS section
-  header: `titleSmall` (14sp medium) `OnSurface`, with their tonal action at the
-  trailing edge.
+  headings inside a tab (`Instructions`, `Automations`) use the shared section
+  header (`titleSmall`, `15sp` Medium `OnSurface`), with their tonal action at
+  the trailing edge.
 - **`Use in chat`:** Pinned filled bottom `Button` inserting an editable
   command into the new-chat draft (never auto-sending; surviving rotation while
   in flight, cancelling if leaving the workflow, restoring the prior tab on
@@ -258,7 +256,7 @@ On the Add/Edit Automation page, choosing `Schedule` presents frequency
 (`Weekdays`, `Daily`, `Weekly`, `Monthly`, `Custom cron`,
 `Interval`, `Once`), optional weekday or day-of-month
 picker (`16dp` field gaps, animated height change), a Material 3 time picker
-(`OkouTimePickerDialog`: the dial, or typed fields in a narrow or short window and
+(dial, or typed fields in a narrow or short window and
 at large text; ink selection, 12/24-hour from the system), and
 shared [time zone picker](settings.md#time-zone) (preserving numeric clock time
 when changing zones; server scheduling owns DST and next run).

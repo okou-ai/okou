@@ -4,7 +4,7 @@ Native Kotlin/Jetpack Compose client shell inside the Okou monorepo. Open this
 directory in Android Studio, or use the checked-in Gradle Wrapper. No pnpm,
 database, API service, account credentials, or local Web server is needed.
 
-The [Android design specification](design/README.md) defines intended product
+The [Mobile design specification](../mobile/design/README.md) defines intended product
 behavior, native components, and acceptance scenarios. This README describes
 the current implementation and how to build, test, and release it.
 
@@ -1069,26 +1069,52 @@ an ancestor of `main` or the head of a non-Dependabot repository branch
 device).
 `start-gradle-proxy` runs a localhost-only (`127.0.0.1`) HTTP/1.1 SigV4 proxy
 in a dedicated step that holds the R2 credentials and exports
-`OKOU_GRADLE_REMOTE_CACHE_URL` and `OKOU_GRADLE_REMOTE_CACHE_PUSH=true` to
+`OKOU_GRADLE_REMOTE_CACHE_URL`, `OKOU_GRADLE_REMOTE_CACHE_PUSH=true`, and
+(except on `main` `instrumentation` shard 0, which publishes `dependencies-v2`
+with canonical `mavenCentral()` metadata) `OKOU_MAVEN_CENTRAL_MIRROR_URL` to
 subsequent steps so Gradle and test subprocesses never receive R2 credentials.
 `android/settings.gradle.kts` enables Gradle's native `HttpBuildCache` when
-`OKOU_GRADLE_REMOTE_CACHE_URL` is set, and `stop-gradle-proxy` logs hit, miss,
-put, short-circuit, and error counters at job end.
+`OKOU_GRADLE_REMOTE_CACHE_URL` is set, and replaces `mavenCentral()` in
+`dependencyResolutionManagement` with the localhost mirror when
+`OKOU_MAVEN_CENTRAL_MIRROR_URL` is set (`pluginManagement` stays on
+`mavenCentral()` to preserve `dependencies-v2` initialization reuse).
+`android/build.gradle.kts` also passes `robolectric.dependency.repo.url` to
+`Test` tasks when `OKOU_MAVEN_CENTRAL_MIRROR_URL` is set so Robolectric's
+preinstrumented SDK JAR downloads use the same mirror.
+
+For `/maven-central/` requests (`GET` and `HEAD` only; client `PUT`s are
+rejected with `405`), `r2-ci-cache.py` resolves in three tiers:
+
+1. Local `$GRADLE_USER_HOME/caches/modules-2/files-2.1/` (serving restored
+   `dependencies-v2` artifacts and computed checksums locally with zero R2 or
+   upstream traffic).
+2. Immutable per-artifact R2 objects under
+   `android-gradle-dependencies/maven-central-v1/<path>` (14-day lifecycle,
+   streamed up to 512 MiB, written with `If-None-Match: *`).
+3. Upstream `https://repo.maven.apache.org/maven2/`, following safe HTTPS
+   redirects and falling back to
+   `https://maven-central.storage-download.googleapis.com/maven2/` on HTTP 429,
+   5xx, broken redirects, or transport errors (never on 404), with
+   single-flight deduplication per artifact. Mutable `maven-metadata.xml` and
+   `-SNAPSHOT` version paths bypass R2 caching, and an open R2 circuit breaker
+   falls through directly to local and upstream resolution. `stop-gradle-proxy`
+   logs both Gradle build cache and Maven Central mirror counters at job end.
 
 With `OKOU_ANDROID_CI_BUILD_CACHE`, Gradle caches Kotlin and Java compilation,
 KSP, per-module `lintAnalyze*` tasks, R8 minification (`minify*WithR8`), and
-cacheable artifact transforms. Only `release-smoke` and `play-bundle` set
-`OKOU_ANDROID_CI_VERSION_CODE=1` and replace `version.txt` with `0.0.1` in
+cacheable artifact transforms. Only `lint`, `release-smoke`, and `play-bundle`
+set `OKOU_ANDROID_CI_VERSION_CODE=1` and replace `version.txt` with `0.0.1` in
 their temporary checkouts after validating the source version. This keeps
-commit counts and release bumps from invalidating R8 cache entries when
-the other inputs are unchanged. Identify the CI APK and mapping by the
-revision in the artifact name. Other Android checks, local builds, Release
-Please and manual APK builds use the original `version.txt`.
+commit counts and release bumps from invalidating `:app:lintAnalyzeDebug*` and
+R8 cache entries when the other inputs are unchanged. Identify the CI APK and
+mapping by the revision in the artifact name. Other Android checks, local
+builds, Release Please and manual APK builds use the original `version.txt`.
 
 `lintReport*`, tests, capture scenarios, formatting checks, and packaging still
 run on each runner. Signing and local builds do not set
-`OKOU_GRADLE_REMOTE_CACHE_URL` or `OKOU_ANDROID_CI_VERSION_CODE` and never read
-or write the shared task cache.
+`OKOU_GRADLE_REMOTE_CACHE_URL`, `OKOU_MAVEN_CENTRAL_MIRROR_URL`, or
+`OKOU_ANDROID_CI_VERSION_CODE` and never read or write the shared R2 proxy
+caches.
 
 Run `python3 -I android/scripts/r2-ci-cache.test.py` from the repository root
 for offline proxy and SigV4 tests.
@@ -1127,8 +1153,16 @@ enabled. Running `:app:bundlePlay` also runs `:app:checkPlayBundleSplits`
 against the finished bundle's `BundleConfig.pb`.
 
 Android CI runs `play-bundle` in parallel with `release-smoke` after the native
-libraries are ready on build configuration changes, update-related changes
-and manual runs.
+libraries are ready on build configuration changes, update and financial
+action changes, and manual runs. This job also runs `:app:testPlayUnitTest`.
+The Play tests use `app/src/testPlay` independently of the APK application fixture.
+
+Debug and release add `app/src/apk` for Kotlin sources and resources. They
+include native plan and wallet cards and depend on `:feature:banking`. Play
+keeps these agent URLs as ordinary links and leaves the banking modules out
+of its runtime graph. Both channels use the same URL safety checks, balance
+and usage views. The Play build omits system purchase advice and the cloud
+limit management action.
 
 Play uses `:feature:play-updates` with Google's in-app update API for flexible
 downloads and immediate required updates. The store listing remains available
@@ -1147,8 +1181,9 @@ Release Please manages the independent `android` component through
 from its source (`git rev-list --count HEAD`), generated by
 `scripts/version-code.sh`. Tasks that generate the application manifest or package
 the APK require complete Git history (`git fetch --unshallow` for a shallow clone)
-unless CI explicitly sets `OKOU_ANDROID_CI_VERSION_CODE` for R8 validation jobs
-(`release-smoke` and `play-bundle`; never set in publishing or local builds).
+unless CI explicitly sets `OKOU_ANDROID_CI_VERSION_CODE` for Debug lint and R8
+validation jobs (`lint`, `release-smoke`, and `play-bundle`; never set in
+publishing or local builds).
 The APK also includes the build commit SHA as an asset for Developer options.
 Generated `BuildConfig` contains variant configuration independent of the Git
 revision and release version. The application reads the installed version name

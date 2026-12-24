@@ -1,6 +1,6 @@
 import { screen, fireEvent, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { test, expect } from "vitest";
+import { test, expect, vi } from "vitest";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import { setupPage, fill, click } from "../../../__tests__/page-helper.ts";
 import { mockChatLifecycle } from "./chat-test-helpers.ts";
@@ -61,6 +61,43 @@ test("chat-selection-actions-001 quoting after a rename preserves the unfinished
   await screen.findByRole("textbox", { name: "Ask or comment on this quote" });
   expect(editor).toHaveTextContent("Keep this outline");
   expect(feedbackItems()).toHaveLength(1);
+  expect(feedbackItems()[0]).toHaveTextContent(passage);
+});
+
+test("scrolling the selected passage back into chat restores Quote without reselecting", async () => {
+  await conversation();
+  const viewport = screen
+    .getByText(passage)
+    .closest<HTMLElement>("[data-scroll-container]")!;
+  vi.spyOn(viewport, "getBoundingClientRect").mockReturnValue(
+    new DOMRect(0, 16, 400, 240),
+  );
+  Object.defineProperty(viewport, "scrollHeight", {
+    configurable: true,
+    value: 800,
+  });
+  await selectPassage(passage);
+  const range = window.getSelection()!.getRangeAt(0);
+  Object.defineProperty(range, "getClientRects", {
+    configurable: true,
+    value: () => {
+      return [new DOMRect(24, 24 - viewport.scrollTop, 200, 24)];
+    },
+  });
+
+  fireEvent.wheel(viewport, { deltaY: 36 });
+  viewport.scrollTop = 36;
+  fireEvent.scroll(viewport);
+  await waitFor(() => {
+    expect(document.querySelector("[aria-keyshortcuts=q]")).toBeNull();
+  });
+
+  fireEvent.wheel(viewport, { deltaY: -16 });
+  viewport.scrollTop = 20;
+  fireEvent.scroll(viewport);
+  await findButton("Quote");
+  await userEvent.keyboard("q");
+  await screen.findByRole("textbox", { name: "Ask or comment on this quote" });
   expect(feedbackItems()[0]).toHaveTextContent(passage);
 });
 

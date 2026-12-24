@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="composer_templates">Plantillas</string>
+    <string name="composer_template_search">Buscar plantillas</string>
+    <string name="composer_template_empty">No hay plantillas disponibles</string>
+    <string name="composer_template_no_match">No hay plantillas que coincidan</string>
+    <string name="composer_template_builtin">Integrada</string>
+    <string name="composer_template_workspace">Espacio de trabajo</string>
+    <string name="composer_template_document">Documento</string>
+    <string name="composer_template_illustration">Ilustración</string>
+    <string name="composer_template_theme">Tema de color</string>
+    <string name="composer_template_insert">Insertar plantilla</string>
+    <string name="composer_template_builtin_failed">No se pudieron cargar las plantillas integradas</string>
+    <string name="composer_template_workspace_failed">No se pudieron cargar las plantillas del espacio de trabajo</string>
+    <string name="composer_template_unavailable">Plantilla no disponible</string>
+    <string name="composer_template_insert_failed">No se pudo insertar aquí. Elige otra posición en el borrador.</string>
+</resources>

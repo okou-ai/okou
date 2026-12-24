@@ -7,7 +7,6 @@ import { automationEventDestination } from "../../lib/automation-event-location.
 import { apiClient$ } from "../api-client.ts";
 import { clerk$, currentOrgInfo$ } from "../auth.ts";
 import { pathname$, searchParams$ } from "../route.ts";
-import { pageVersion$ } from "../page-signal.ts";
 import { onRef } from "../utils.ts";
 import { workflowReloadVersion$ } from "./workflow-reload.ts";
 import { currentWorkflowDetail$ } from "./workflows-signals.ts";
@@ -30,7 +29,6 @@ export const automationEventTarget$ = computed((get) => {
 
 export const workflowAutomationEventAccess$ = computed(async (get) => {
   get(workflowReloadVersion$);
-  get(pageVersion$);
   const target = get(automationEventTarget$);
   if (!target) {
     return { status: "unavailable" } as const;

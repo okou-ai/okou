@@ -6866,43 +6866,6 @@
         }
       }
     },
-    "Close sidebar": {
-      "localizations": {
-        "de": {
-          "stringUnit": { "state": "translated", "value": "Seitenleiste schließen" }
-        },
-        "es": {
-          "stringUnit": { "state": "translated", "value": "Cerrar barra lateral" }
-        },
-        "fr": {
-          "stringUnit": { "state": "translated", "value": "Fermer la barre latérale" }
-        },
-        "hi": {
-          "stringUnit": { "state": "translated", "value": "साइडबार बंद करें" }
-        },
-        "id": {
-          "stringUnit": { "state": "translated", "value": "Tutup sidebar" }
-        },
-        "it": {
-          "stringUnit": { "state": "translated", "value": "Chiudi barra laterale" }
-        },
-        "ja": {
-          "stringUnit": { "state": "translated", "value": "サイドバーを閉じる" }
-        },
-        "ko": {
-          "stringUnit": { "state": "translated", "value": "사이드바 닫기" }
-        },
-        "pt-BR": {
-          "stringUnit": { "state": "translated", "value": "Fechar barra lateral" }
-        },
-        "zh-Hans": {
-          "stringUnit": { "state": "translated", "value": "关闭边栏" }
-        },
-        "zh-Hant": {
-          "stringUnit": { "state": "translated", "value": "關閉側邊欄" }
-        }
-      }
-    },
     "Cloud Browser": {
       "localizations": {
         "de": {

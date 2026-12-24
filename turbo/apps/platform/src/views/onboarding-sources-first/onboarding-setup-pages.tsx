@@ -16,10 +16,7 @@ import {
   answerSourcesFirstExperience$,
   selectSourcesFirstIndustry$,
 } from "../../signals/onboarding/onboarding-actions.ts";
-import {
-  nextSourcesFirstStep,
-  type SubscriptionProvider,
-} from "../../signals/onboarding/onboarding-sources-first-state.ts";
+import type { SubscriptionProvider } from "../../signals/onboarding/onboarding-sources-first-state.ts";
 import {
   onboardingSourceConnectors$,
   continueSourcesFirstIndustry$,
@@ -324,46 +321,62 @@ export function OnboardingExperiencePage() {
   const flow = useSourcesFirstFlow("experience");
   const { experienced, provider } = flow.draft;
 
-  // The answer decides the branch, so the next step is resolved from the
-  // answer itself instead of the one this render was built from.
-  const goNext = (): void => {
-    const next = nextSourcesFirstStep("experience", provider);
-    if (next) {
-      flow.goTo(next);
-    }
-  };
-
   return (
     <>
       <OnboardingStepLayout
         currentStep={flow.currentStep}
         totalSteps={flow.totalSteps}
-        title={t(($) => {
-          return $.onboarding.sourcesFirst.experience.title;
-        })}
+        showProgress={!flow.developer}
+        title={
+          flow.developer ? (
+            <span className="block text-balance">
+              {t(($) => {
+                return $.onboarding.sourcesFirst.experience.developerTitle;
+              })}
+            </span>
+          ) : (
+            t(($) => {
+              return $.onboarding.sourcesFirst.experience.title;
+            })
+          )
+        }
         description={t(($) => {
-          return $.onboarding.sourcesFirst.experience.copy;
+          return flow.developer
+            ? $.onboarding.sourcesFirst.experience.developerCopy
+            : $.onboarding.sourcesFirst.experience.copy;
         })}
-        mobileTitle={t(($) => {
-          return $.onboarding.sourcesFirst.mobile.experienceTitle;
-        })}
-        trustPoints={[
-          t(($) => {
-            return $.onboarding.sourcesFirst.experience.trust;
-          }),
-        ]}
+        mobileTitle={
+          flow.developer
+            ? undefined
+            : t(($) => {
+                return $.onboarding.sourcesFirst.mobile.experienceTitle;
+              })
+        }
+        trustPoints={
+          flow.developer
+            ? undefined
+            : [
+                t(($) => {
+                  return $.onboarding.sourcesFirst.experience.trust;
+                }),
+              ]
+        }
         primaryLabel={t(($) => {
           return $.onboarding.sourcesFirst.common.continue;
         })}
         // The connect is its own action: answering the question is what this
         // step asks for, so the way on never waits on the plan.
-        onPrimary={goNext}
-        primaryDisabled={experienced === null}
+        onPrimary={flow.goNext}
+        primaryDisabled={
+          flow.developer ? provider === null : experienced === null
+        }
         onBack={flow.goBack}
       >
         <div className="flex flex-col gap-6 max-sm:gap-3">
           <RadioGroup
-            value={experienced === false ? "no" : (provider ?? "")}
+            value={
+              !flow.developer && experienced === false ? "no" : (provider ?? "")
+            }
             onValueChange={(value) => {
               answerExperience(
                 value === "no"
@@ -374,25 +387,30 @@ export function OnboardingExperiencePage() {
                     },
               );
             }}
-            className="grid gap-3 sm:grid-cols-3 sm:gap-4"
+            className={cn(
+              "grid gap-3 sm:gap-4",
+              flow.developer ? "sm:grid-cols-2" : "sm:grid-cols-3",
+            )}
           >
-            <OnboardingPosterCard
-              value="no"
-              selected={experienced === false}
-              mark={<OnboardingIllustration />}
-              title={t(($) => {
-                return $.onboarding.sourcesFirst.experience.no;
-              })}
-              description={t(($) => {
-                return $.onboarding.sourcesFirst.experience.noCopy;
-              })}
-              mobileTitle={t(($) => {
-                return $.onboarding.sourcesFirst.mobile.newTitle;
-              })}
-              mobileDescription={t(($) => {
-                return $.onboarding.sourcesFirst.mobile.newCopy;
-              })}
-            />
+            {flow.developer ? null : (
+              <OnboardingPosterCard
+                value="no"
+                selected={experienced === false}
+                mark={<OnboardingIllustration />}
+                title={t(($) => {
+                  return $.onboarding.sourcesFirst.experience.no;
+                })}
+                description={t(($) => {
+                  return $.onboarding.sourcesFirst.experience.noCopy;
+                })}
+                mobileTitle={t(($) => {
+                  return $.onboarding.sourcesFirst.mobile.newTitle;
+                })}
+                mobileDescription={t(($) => {
+                  return $.onboarding.sourcesFirst.mobile.newCopy;
+                })}
+              />
+            )}
             <SubscriptionPlanCard
               provider="codex"
               selected={experienced === true && provider === "codex"}

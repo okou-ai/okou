@@ -632,6 +632,13 @@ class MessageArtifactResolutionTest {
                     short.toHttpUrl().inlineThumbnail(128, "image/*", 128).toString(),
                 )
                 assertEquals(
+                    "$short?thumbnail=1&width=588&fit=scale-down&quality=85",
+                    short
+                        .toHttpUrl()
+                        .inlineThumbnail(588, "image/png", InlineImageRequest.PAGE_HEIGHT)
+                        .toString(),
+                )
+                assertEquals(
                     "$cdn/cdn-cgi/image/width=720,height=1440,fit=scale-down,format=auto,quality=85,metadata=none/photo.png",
                     "$cdn/photo.png".toHttpUrl().inlineThumbnail(720, "image/png", 1440).toString(),
                 )

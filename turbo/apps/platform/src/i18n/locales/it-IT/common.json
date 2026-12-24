@@ -46,8 +46,7 @@
     "peak": "Picco {{rate}}",
     "plan": {
       "inProgress": "In corso",
-      "pending": "In attesa",
-      "title": "Piano"
+      "pending": "In attesa"
     },
     "rate": "{{rate}} t/s",
     "secondsAgo": "30 s fa",
@@ -63,7 +62,6 @@
       "running": "In corso",
       "search": "Ricerca",
       "thinking": "Riflessione",
-      "title": "Sottoagenti",
       "tool": "Uso strumento",
       "writing": "Scrittura"
     },
@@ -103,6 +101,7 @@
         "sendMessage": "Invia messaggio",
         "setIcon": "Imposta icona (Ctrl+Maiusc+1-9)",
         "showShortcuts": "Mostra scorciatoie",
+        "togglePanel": "Mostra o nascondi il pannello destro",
         "togglePin": "Fissa / rimuovi dai fissati la chat",
         "toggleSidebar": "Attiva/disattiva la barra laterale"
       },
@@ -2008,61 +2007,27 @@
       "newYear": "Capodanno",
       "newYearCardPrompt": "Aiutami a personalizzare questo modello di Capodanno. Prima chiedimi cosa voglio cambiare. {{url}}",
       "newYearSites": {
-        "W01": {
-          "description": "Prendi dodici chicchi d’uva per un anno fortunato.",
-          "sample": "Fai apparire un ricordo del mio album di famiglia a ogni chicco.",
-          "title": "Dodici chicchi portafortuna"
+        "fortune": {
+          "title": "Golden Fortune 2027",
+          "description": "Gira la manovella dorata per la tua capsula 2027 o sigillane una per un amico.",
+          "sample": "Personalizza questa macchina della fortuna per la festa del team con battute e una card dorata 2027."
         },
-        "W02": {
-          "description": "Crea un brano dance con gli amici.",
-          "sample": "Assegna a ogni amico uno strumento per comporre una canzone insieme.",
-          "title": "Mix di mezzanotte"
+        "pinball": {
+          "title": "Midnight Pinball 2027",
+          "description": "Flipper Art Déco di Capodanno con multiball 2-0-2-7 e jackpot di mezzanotte.",
+          "sample": "Crea un flipper di Capodanno per i miei amici con i nostri nomi sui bumper e un biglietto del punteggio."
         },
-        "W03": {
-          "description": "Scrivi un desiderio con i fuochi d’artificio sopra New York.",
-          "sample": "Illumina il porto di Sydney e scrivi in oro i nomi dei miei amici.",
-          "title": "Un cielo di desideri"
-        },
-        "W04": {
-          "description": "Indovina chi ha vissuto ogni storia del 2026.",
-          "sample": "Usa gli aneddoti delle nostre gite di squadra come indizi.",
-          "title": "Chi è stato?"
-        },
-        "W05": {
-          "description": "Accendi quattro finestre per un brindisi di mezzanotte.",
-          "sample": "Mostra i vicini del mio palazzo mentre fanno il conto alla rovescia insieme.",
-          "title": "Mezzanotte al civico 27"
-        },
-        "W06": {
-          "description": "Invia tre proposte di appuntamento su una cartolina.",
-          "sample": "Crea una cartolina per mia sorella con tre luoghi da visitare a Osaka.",
-          "title": "Timbro postale 2027"
-        },
-        "W07": {
-          "description": "Componi un anno e ascolta una storia.",
-          "sample": "Vorrei registrare un messaggio per il mio io del futuro.",
-          "title": "Linea di mezzanotte"
-        },
-        "W08": {
-          "description": "Inizia l’anno con una nuotata invernale.",
-          "sample": "Sostituisci la spiaggia con il nostro lago preferito e scrivi i nostri nomi sugli asciugamani.",
-          "title": "Il primo tuffo"
-        },
-        "W09": {
-          "description": "Trasforma tre foto in una striscia di pellicola.",
-          "sample": "Aggiungi la grana della pellicola e una data scritta a mano sotto l’ultimo fotogramma.",
-          "title": "Le ultime tre"
-        },
-        "W10": {
-          "description": "Segui la mezzanotte di città in città.",
-          "sample": "Parti da Tokyo e passa per le città in cui vivono i miei amici.",
-          "title": "Staffetta di mezzanotte"
+        "maison": {
+          "title": "Maison Verre 2027",
+          "description": "Schiarisci il cristallo scanalato per i fuochi di Parigi e sigilla un biglietto in ceralacca.",
+          "sample": "Trasforma questa vetrina parigina in cristallo in un negozio di Capodanno per il mio studio."
         }
       },
       "newYearTitle": "Laboratorio di Capodanno",
       "open": "Apri il sito",
       "reference": "Crea un sito ispirato a {{title}} ({{url}}).",
       "request": "La tua richiesta",
+      "summary": "Biglietti e siti di Natale",
       "title": "Laboratorio di Natale",
       "together": {
         "description": "Scrivete sulla neve e illuminate l’albero insieme.",
@@ -4630,6 +4595,14 @@
         "continue": "Continua",
         "notNow": "Non ora"
       },
+      "computer": {
+        "copy": "Installa Okou sul Mac o sul computer Linux e accedi con questo account per lavorare sui file locali. Puoi farlo anche più tardi.",
+        "hint": "Dopo la connessione, crea un progetto da una cartella locale o digita @ per scegliere il computer.",
+        "mention": "Menziona il tuo computer",
+        "project": "Crea un progetto locale",
+        "registered": "{{name}} è collegato al tuo account",
+        "title": "Collega il tuo computer"
+      },
       "documentTitles": {
         "experience": "Scegli come iniziare",
         "industry": "Scegli il tuo ambito",
@@ -4639,6 +4612,8 @@
       },
       "experience": {
         "copy": "Inizia subito con Okou o collega un piano Codex o Claude Code che hai già.",
+        "developerCopy": "Collega il tuo abbonamento per eseguire le attività con il tuo piano. Puoi farlo anche più tardi.",
+        "developerTitle": "Quale agente di programmazione usi?",
         "no": "Inizia con Okou",
         "noCopy": "Ricevi aiuto con la tua prima attività.",
         "title": "Come vuoi iniziare con Okou?",
@@ -5878,7 +5853,8 @@
           "reconnectAction": "Riconnetti ChatGPT",
           "reconnectTitle": "Riconnetti Codex",
           "signIn": "Accedi con ChatGPT"
-        }
+        },
+        "planUsageNotice": "Le attività eseguite con questo piano rientrano nei suoi limiti di utilizzo e non consumano crediti Okou."
       },
       "personal": {
         "accountFallback": "Account {{number}}",

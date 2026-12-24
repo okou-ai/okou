@@ -28,6 +28,8 @@ import ai.okou.android.retainSearchResultsWhileComposing
 import ai.okou.android.settings.DefaultModelSettings
 import ai.okou.android.showFeedbackFailure
 import ai.okou.android.state.ComposerDestinationPanel
+import ai.okou.android.state.ComposerOptionsPage
+import ai.okou.android.state.ComposerOptionsPresentation
 import ai.okou.android.state.JournalEditor
 import ai.okou.android.state.UploadedAttachmentReturn
 import ai.okou.android.state.rememberComposerDestinationPanel
@@ -84,6 +86,7 @@ import androidx.compose.runtime.referentialEqualityPolicy
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.retain.retain
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.structuralEqualityPolicy
@@ -305,7 +308,20 @@ internal class ComposerTextController(
     }
 }
 
-private data class AttachmentSendConfirmation(
+// A project choice can change without replacing the New Chat editor or its shared draft.
+// Both the Send action and permission to skip files belong to the displayed destination.
+private data class ComposerSendContext(
+    val target: ComposerTarget,
+    val draftKey: String,
+    val destination: DraftSendDestination,
+    val contextVersion: String?,
+) {
+    fun matchesDraft(state: ComposerState): Boolean =
+        state.draftKey(target) == draftKey &&
+            state.entry(target).destinationFor(target) == destination
+}
+
+private class AttachmentSendConfirmation(
     val skip: AttachmentSkip,
     val restoreKeyboard: Boolean,
 )
@@ -319,6 +335,7 @@ internal fun ChatComposerField(
     followup: String? = null,
     onFollowupInserted: () -> Unit = {},
     beforeSend: () -> Unit = {},
+    isCurrentDestination: () -> Boolean = { model.draftPreviewVisit == null },
     sendAvailable: Boolean = true,
     workspacePreparing: Boolean = false,
     defaultModel: DefaultModelSettings? = null,
@@ -333,6 +350,7 @@ internal fun ChatComposerField(
     inputLabel: Int = R.string.composer_message,
     focusOnOpen: Boolean = false,
     editAvailable: Boolean = true,
+    sendContextVersion: String? = null,
     submitInPlace: ((AttachmentSkip?) -> Unit)? = null,
     sendProjects: List<ConfirmedProject>? = null,
     sendDestination: ComposerDestination? = null,
@@ -341,8 +359,6 @@ internal fun ChatComposerField(
     dismissChatOptions: Boolean = false,
     onChatOptionsDismissed: () -> Unit = {},
     editorKey: Any = target.key,
-    openModelDirectly: Boolean = false,
-    onDirectModelOpened: () -> Unit = {},
     hostDraftPreviewInRoute: Boolean = false,
     pendingEntry: PendingComposerEntry? = null,
     onPendingEntryHandled: (String) -> Unit = {},
@@ -412,7 +428,7 @@ internal fun ChatComposerField(
         !imeVisible || window.height.dp - imeHeight >= OpenSurfaceMinimumVisibleHeight
     val interactive = LocalDestinationInteractive.current
     val resumed = rememberDestinationResumed()
-    val selectedDestination = entry.sendDestination ?: DraftSendDestination(target.projectId)
+    val selectedDestination = entry.destinationFor(target)
     var destinationPanel by
         if (sendProjects != null) rememberComposerDestinationPanel(target.key)
         else remember { mutableStateOf<ComposerDestinationPanel?>(null) }
@@ -421,6 +437,8 @@ internal fun ChatComposerField(
     val controller = remember(input, model, target) { ComposerTextController(input, model, target) }
     DisposableEffect(controller) { onDispose { controller.synchronize() } }
     val options = rememberComposerOptions(target.key)
+    // The picker snapshots even an unfocused draft. Only a pending focus return keeps it open.
+    val keepEditorOpen = options.value.restoreEditor
     // The menu takes focus, but a just-emptied gap still owns the pending edit.
     val retainedBlockId = options.value.blockId ?: focusedBlockId
     val activeBlock =
@@ -553,10 +571,14 @@ internal fun ChatComposerField(
     val restoreFocusOnResize = remember(shortWindow) { anyEditorFocused }
     val sendFocus = remember(editorKey) { FocusRequester() }
     val attachmentOptionsFocus = remember(editorKey) { FocusRequester() }
-    var openVisualization by remember(editorKey) { mutableStateOf(false) }
-    var inputBeforeOptions by
-        remember(activeController) { mutableStateOf<ComposerDraftPosition?>(null) }
+    // Clearing focus collapses the native selection. Keep its original range and bindings
+    // across rotation without putting the draft into the Activity's saved state.
+    var inputBeforeOptions by retain(model, target.key) { mutableStateOf<ComposerTextEdit?>(null) }
     val hasDraft = state.hasDraft
+    val editingEnabled by
+        rememberUpdatedState(
+            editAvailable && (target.suggestionId == null || (hasDraft && entry.pending == null)),
+        )
     var uploadedAttachmentReturn by rememberUploadedAttachmentReturn(target.key)
     val openUploaded = openUploadedAttachment?.let { open ->
         { attachment: ChatAttachmentReference ->
@@ -581,15 +603,13 @@ internal fun ChatComposerField(
             uploadedAttachmentReturn?.takeIf { hasDraft && activeEditorReady }
                 ?: return@LaunchedWhenInteractive
         withFrameNanos {}
-        if (restore.focused && editAvailable) {
+        if (restore.focused && editingEnabled) {
             latestActiveFocus.requestFocus()
             if (restore.keyboard) keyboard?.show()
         }
         latestActiveInput.select(restore.selection)
         uploadedAttachmentReturn = null
     }
-    val editingEnabled by
-        rememberUpdatedState(editAvailable && (target.suggestionId == null || hasDraft))
     controller.editingEnabled = editingEnabled && !state.hasFeedback
     controller.currentShortWindow = shortWindow
     val context = LocalContext.current
@@ -738,18 +758,47 @@ internal fun ChatComposerField(
     fun dismissSuggestions() {
         dismissedSuggestionInput = latestActiveInput.draftPosition()
     }
+    // Claim the panel on tap, before a second action can send with the old options.
+    fun openOptions(page: ComposerOptionsPage) {
+        synchronizeAll()
+        inputBeforeOptions = latestActiveController.snapshot()
+        dismissSuggestions()
+        val direct = page != ComposerOptionsPage.Options
+        options.value =
+            ComposerOptionsPresentation(
+                page,
+                anyEditorFocused,
+                imeVisible,
+                direct = direct,
+                blockId = activeBlock?.id,
+            )
+        // The modal has its own window. Keep keyboard focus on the direct opener underneath.
+        if (!direct || anyEditorFocused) focus.clearFocus()
+        keyboard?.hide()
+    }
     if (resumed && suggestionOpen && workflowOverlay != null) {
         DisposableEffect(workflowOverlay, workflowOwner) {
             workflowOverlay.register(workflowOwner, composerBounds, ::dismissSuggestions)
             onDispose { workflowOverlay.unregister(workflowOwner) }
         }
     }
-    fun editFromPicker(change: (ComposerTextEdit) -> ComposerTextEdit?) {
-        if (!editingEnabled || activeController !== latestActiveController) return
-        if (visit != null && visit.draft != activeInput.draftPosition()) return
-        val current = activeController.snapshot() ?: return
-        activeController.applyEdit(change(current) ?: return)
+    fun editFromPicker(change: (ComposerTextEdit) -> ComposerTextEdit?): Boolean {
+        if (!editingEnabled || activeController !== latestActiveController) return false
+        if (visit != null && visit.draft != activeInput.draftPosition()) return false
+        val current = activeController.snapshot() ?: return false
+        activeController.applyEdit(change(current) ?: return false)
         dismissedSuggestionInput = activeInput.draftPosition()
+        return true
+    }
+    fun insertTemplate(template: ComposerMentionTarget.Template): Boolean {
+        val before = inputBeforeOptions ?: return false
+        if (!model.uiState.value.canInsertTemplate(target)) return false
+        val inserted = editFromPicker { current ->
+            if (before.content == current.content) before.insertTemplate(template) else null
+        }
+        // A same-title replacement must keep the new caret, too.
+        if (inserted) inputBeforeOptions = null
+        return inserted
     }
     fun chooseWorkflow(item: ComposerWorkflow, token: WorkflowToken?) = editFromPicker { current ->
         if (token != null && current.workflowToken() != token) return@editFromPicker null
@@ -814,8 +863,20 @@ internal fun ChatComposerField(
     LaunchedEffect(mentionOpen, mentionQuery) {
         mentionPosition?.requestScrollToItem(0)
     }
-    var voiceActive by remember(target.key) { mutableStateOf(false) }
+    // Read the live input in callbacks. A recording or conversion can start between frames.
+    var voiceInput by remember(model, target.key) { mutableStateOf<VoiceInput?>(null) }
     val windowInfo = LocalWindowInfo.current
+    // Opening the sheet can dismiss the IME and switch to the inline layout.
+    val attachmentsOpen =
+        if (state.attachments.isNotEmpty()) rememberDraftAttachmentsOpen() else null
+    fun editorCovered() =
+        destinationPanel != null ||
+            options.value.page != ComposerOptionsPage.Closed ||
+            attachmentsOpen?.value == true ||
+            voiceInput?.capture?.holding == true ||
+            compactWorkflow != null ||
+            compactMention != null
+
     var keyboardWasVisible by remember(target.key) { mutableStateOf(false) }
     // Putting the keyboard away ends editing an empty draft, so the surface folds (iOS resigns the
     // field with its keyboard). A sheet, a picker or a recording also hides the keyboard, and hands
@@ -828,15 +889,13 @@ internal fun ChatComposerField(
             inputMode.inputMode == InputMode.Touch &&
             latestActiveInput.text.isEmpty() &&
             !state.hasFeedback &&
-            inputBeforeOptions == null &&
-            destinationPanel == null &&
+            !keepEditorOpen &&
+            !editorCovered() &&
             destinationReturn == null &&
-            compactWorkflow == null &&
-            compactMention == null &&
             uploadedAttachmentReturn == null &&
             restoreSuggestionKeyboard == null &&
             attachmentPicker?.active != true &&
-            !voiceActive
+            voiceInput?.busy != true
     }
     LaunchedEffect(imeVisible) {
         if (keyboardWasVisible && !imeVisible) {
@@ -850,10 +909,38 @@ internal fun ChatComposerField(
         onBack = ::dismissSuggestions,
     )
     var returnImage by remember(target, draftKey) { mutableStateOf<String?>(null) }
+    val sendContext = ComposerSendContext(target, draftKey, selectedDestination, sendContextVersion)
     var attachmentConfirmation by
-        remember(model, target, draftKey) {
-            mutableStateOf<AttachmentSendConfirmation?>(null)
+        remember(model, sendContext) { mutableStateOf<AttachmentSendConfirmation?>(null) }
+    // A retained editor can outlive its page or acquire a different draft on first send.
+    val sendVisit =
+        remember(model, sendContext, resumed, sendAvailable) {
+            mutableStateOf(resumed && sendAvailable)
         }
+    DisposableEffect(sendVisit) { onDispose { sendVisit.value = false } }
+
+    // Check visibility when starting a send. An accepted send keeps its original owner.
+    fun activeEditor() = model.takeIf {
+        sendVisit.value &&
+            isCurrentDestination() &&
+            !editorCovered() &&
+            attachmentConfirmation == null
+    }
+
+    if (conversationLink != null) {
+        SideEffect {
+            conversationLink.bindEditor(
+                activeEditor = ::activeEditor,
+                changeModel = {
+                    if (editingEnabled && modelPicker != null)
+                        openOptions(ComposerOptionsPage.Model)
+                },
+            )
+        }
+        DisposableEffect(conversationLink) {
+            onDispose { conversationLink.bindEditor(null, null) }
+        }
+    }
     var restoreSendFocus by remember(model, target, draftKey) { mutableStateOf(false) }
     LaunchedEffect(dismissOverlaysToken) {
         if (dismissOverlaysToken > 0) {
@@ -875,13 +962,22 @@ internal fun ChatComposerField(
             latestActiveInput.select(resetSelection)
         }
     }
-    fun canRequestSend(current: ComposerState): Boolean = sendAvailable && current.canSend(target)
     val haptics = rememberOkouHaptics()
     val sendMotion = LocalSendMotion.current.takeIf { submitInPlace == null }
-    fun send(skip: AttachmentSkip?): Boolean {
+
+    fun send(skip: AttachmentSkip?, askToSkip: Boolean = false): Boolean {
+        val editor = activeEditor() ?: return false
+        if (voiceInput?.busy == true) return false
         synchronizeAll()
-        val current = model.uiState.value
-        if (!canRequestSend(current) || current.attachmentSkip(target) != skip) return false
+        val current = editor.uiState.value
+        if (!sendContext.matchesDraft(current) || !current.canSend(target)) return false
+        val failed = current.attachmentSkip(target)
+        if (failed != skip) {
+            if (askToSkip && failed != null) {
+                attachmentConfirmation = AttachmentSendConfirmation(failed, imeVisible)
+            }
+            return false
+        }
         sendMotion?.takeOff(
             plainText = state.attachments.isEmpty() && mentions.isEmpty() && !state.hasFeedback,
             opensConversation = target.threadId == null,
@@ -889,7 +985,7 @@ internal fun ChatComposerField(
         haptics(OkouHaptic.Send)
         focus.clearFocus()
         beforeSend()
-        if (submitInPlace == null) model.send(target, defaultModel?.state?.value?.options, skip)
+        if (submitInPlace == null) editor.send(target, defaultModel?.state?.value?.options, skip)
         else submitInPlace(skip)
         return true
     }
@@ -912,7 +1008,7 @@ internal fun ChatComposerField(
     val voiceBusy = voice?.input?.busy == true
     val latestVoiceBusy by rememberUpdatedState(onVoiceBusy)
     LaunchedEffect(voiceBusy) { latestVoiceBusy(voiceBusy) }
-    SideEffect { voiceActive = voiceBusy }
+    SideEffect { voiceInput = voice?.input }
     val recordingInPlace = voice?.input?.capture?.holding == false
     LaunchedEffect(recordingInPlace) { if (recordingInPlace) haptics(OkouHaptic.RecordStart) }
     val problem = (voice?.input?.error ?: 0) != 0 || state.attachments.any { it.failure != null }
@@ -946,9 +1042,10 @@ internal fun ChatComposerField(
             delay(AcceptSendLockMillis)
             sendLocked = false
         }
-    fun dismissAttachmentConfirmation() {
-        val request = attachmentConfirmation ?: return
+    fun finishAttachmentConfirmation(request: AttachmentSendConfirmation, confirmed: Boolean) {
+        if (attachmentConfirmation !== request) return
         attachmentConfirmation = null
+        if (confirmed && send(request.skip)) return
         if (request.restoreKeyboard) input.keyboardRequested = true else restoreSendFocus = true
     }
     val currentSkip =
@@ -963,7 +1060,9 @@ internal fun ChatComposerField(
         } else null
     LaunchedEffect(attachmentConfirmation, currentSkip, sendEnabled) {
         val request = attachmentConfirmation ?: return@LaunchedEffect
-        if (!sendEnabled || request.skip != currentSkip) dismissAttachmentConfirmation()
+        if (!sendEnabled || request.skip != currentSkip) {
+            finishAttachmentConfirmation(request, confirmed = false)
+        }
     }
     LaunchedWhenInteractive(restoreSendFocus, activeEditorReady) {
         if (restoreSendFocus && (sendEnabled || activeEditorReady)) {
@@ -1036,7 +1135,7 @@ internal fun ChatComposerField(
     ) {
         val request = pendingBlockFocus ?: return@LaunchedWhenInteractive
         if (!hasDraft) return@LaunchedWhenInteractive
-        if (!editAvailable) {
+        if (!editingEnabled) {
             model.consumeBlockFocus(request.token)
             return@LaunchedWhenInteractive
         }
@@ -1069,7 +1168,9 @@ internal fun ChatComposerField(
     }
     var initialFocusHandled by remember(target.key, focusOnOpen) { mutableStateOf(false) }
     LaunchedWhenInteractive(target.key, focusOnOpen, hasDraft, activeEditorReady) {
-        if (!initialFocusHandled && focusOnOpen && hasDraft && editAvailable && activeEditorReady) {
+        if (
+            !initialFocusHandled && focusOnOpen && hasDraft && editingEnabled && activeEditorReady
+        ) {
             initialFocusHandled = true
             if (
                 pendingBlockFocus == null &&
@@ -1089,7 +1190,7 @@ internal fun ChatComposerField(
         pendingEntry?.id,
         hasDraft,
         activeEditorReady,
-        editAvailable,
+        editingEnabled,
         workspacePreparing,
         dismissOverlaysToken,
         dismissChatOptions,
@@ -1114,7 +1215,7 @@ internal fun ChatComposerField(
         withFrameNanos {}
         when (request.kind) {
             PendingComposerEntryKind.FocusInput -> {
-                if (editAvailable) {
+                if (editingEnabled) {
                     latestActiveFocus.requestFocus()
                     keyboard?.show()
                 }
@@ -1126,7 +1227,7 @@ internal fun ChatComposerField(
                     val controls = voice?.takeIf { voiceAvailable }
                     if (controls != null) {
                         controls.request(false)
-                    } else if (editAvailable) {
+                    } else if (editingEnabled) {
                         latestActiveFocus.requestFocus()
                         keyboard?.show()
                     }
@@ -1147,7 +1248,7 @@ internal fun ChatComposerField(
                         conversationSnackbar?.let { snackbar ->
                             feedbackScope.launch { snackbar.showFeedbackFailure(cameraUnavailable) }
                         }
-                    editAvailable -> {
+                    editingEnabled -> {
                         latestActiveFocus.requestFocus()
                         keyboard?.show()
                     }
@@ -1156,7 +1257,7 @@ internal fun ChatComposerField(
             PendingComposerEntryKind.PickPhotos -> {
                 if (editingEnabled && attachmentPicker != null) {
                     attachmentPicker.pick(true, draftKey, target.key, null)
-                } else if (editAvailable) {
+                } else if (editingEnabled) {
                     latestActiveFocus.requestFocus()
                     keyboard?.show()
                 }
@@ -1164,7 +1265,7 @@ internal fun ChatComposerField(
             PendingComposerEntryKind.PickFiles -> {
                 if (editingEnabled && attachmentPicker != null) {
                     attachmentPicker.pick(false, draftKey, target.key, null)
-                } else if (editAvailable) {
+                } else if (editingEnabled) {
                     latestActiveFocus.requestFocus()
                     keyboard?.show()
                 }
@@ -1191,8 +1292,7 @@ internal fun ChatComposerField(
         canOpen &&
             (hasText ||
                 state.hasFeedback ||
-                tray == null &&
-                    (anyEditorFocused || inputBeforeOptions != null || target.suggestionId != null))
+                tray == null && (anyEditorFocused || keepEditorOpen || target.suggestionId != null))
     val ownExpansion =
         OkouComposerSurfaceDefaults.expansion(
             surfaceOpen,
@@ -1343,9 +1443,6 @@ internal fun ChatComposerField(
                         )
                     }
                 }
-                // Opening the sheet can dismiss the IME and switch to the inline layout.
-                val attachmentsOpen =
-                    if (state.attachments.isNotEmpty()) rememberDraftAttachmentsOpen() else null
                 LaunchedEffect(dismissOverlaysToken) {
                     if (dismissOverlaysToken > 0) attachmentsOpen?.value = false
                 }
@@ -1362,7 +1459,7 @@ internal fun ChatComposerField(
                     VisualizationSummary(
                         selection = shown,
                         enabled = visualizationEnabled,
-                        edit = { openVisualization = true },
+                        edit = { openOptions(ComposerOptionsPage.Visualization) },
                         clear = { model.editVisualization(target) { VisualizationSelection() } },
                     )
                 }
@@ -1436,7 +1533,6 @@ internal fun ChatComposerField(
                 // Without an open toolbar the model joins the capsule, where a wide window has
                 // room.
                 val modelInCapsule = !canOpen && window.width >= ModelInCapsuleMinimumWidth
-                var modelRequested by remember(target.key) { mutableStateOf(false) }
                 val connectorOptionsButton: @Composable () -> Unit = {
                     ChatConnectorOptionsButton(
                         model,
@@ -1444,12 +1540,9 @@ internal fun ChatComposerField(
                         target,
                         options,
                         activeBlock?.id,
-                        anyEditorFocused,
                         activeFocus,
                         visualization = visualization,
                         visualizationEnabled = visualizationEnabled,
-                        openVisualizationDirectly = openVisualization,
-                        onDirectVisualizationOpened = { openVisualization = false },
                         defaultModel = defaultModel,
                         modelPicker = modelPicker,
                         conversationSnackbar = conversationSnackbar,
@@ -1457,11 +1550,6 @@ internal fun ChatComposerField(
                         buttonFocus = attachmentOptionsFocus,
                         workspacePreparing = workspacePreparing,
                         editingEnabled = editingEnabled,
-                        openModelDirectly = openModelDirectly || modelRequested,
-                        onDirectModelOpened = {
-                            modelRequested = false
-                            onDirectModelOpened()
-                        },
                         dismissOptionsToken = dismissOverlaysToken,
                         dismissChatOptions = dismissChatOptions,
                         onChatOptionsDismissed = {
@@ -1470,23 +1558,23 @@ internal fun ChatComposerField(
                             inputBeforeOptions = null
                             onChatOptionsDismissed()
                         },
-                        onOpen = {
-                            synchronizeAll()
-                            inputBeforeOptions =
-                                latestActiveInput.draftPosition().takeIf { anyEditorFocused }
-                            dismissSuggestions()
-                        },
+                        onOpen = { openOptions(ComposerOptionsPage.Options) },
                         onRestoreEditor = {
                             val previous = inputBeforeOptions
-                            val editor = latestActiveInput
-                            if (previous != null && previous.text == editor.text) {
-                                editor.select(previous.selection)
+                            if (
+                                previous != null &&
+                                    previous.content == latestActiveController.snapshot()?.content
+                            ) {
+                                latestActiveInput.select(previous.selection)
                             }
                             inputBeforeOptions = null
                         },
                         attachmentPickerActive = attachmentPicker?.active == true,
                         clearDraft = if (!draftEmpty && editingEnabled) ::clearDraft else null,
                         showModelRow = !canOpen && !modelInCapsule,
+                        templateEnabled =
+                            activeEditorReady && !workspacePreparing && state.canInsertTemplate,
+                        selectTemplate = ::insertTemplate,
                         pickAttachment =
                             attachmentPicker?.let { picker ->
                                 { photos ->
@@ -1523,7 +1611,7 @@ internal fun ChatComposerField(
                             ComposerModelButton(
                                 composerModelMark(modelPicker),
                                 label = modelPicker?.label().orEmpty(),
-                                onClick = { modelRequested = true },
+                                onClick = { openOptions(ComposerOptionsPage.Model) },
                                 enabled =
                                     modelPicker?.opens == true &&
                                         editingEnabled &&
@@ -1574,15 +1662,7 @@ internal fun ChatComposerField(
                                         }
                                     }
                                     ComposerPrimaryRole.Send -> {
-                                        synchronizeAll()
-                                        val current = model.uiState.value
-                                        if (canRequestSend(current)) {
-                                            val skip = current.attachmentSkip(target)
-                                            if (skip == null) send(null)
-                                            else
-                                                attachmentConfirmation =
-                                                    AttachmentSendConfirmation(skip, imeVisible)
-                                        }
+                                        send(null, askToSkip = true)
                                     }
                                 }
                             },
@@ -1931,11 +2011,8 @@ internal fun ChatComposerField(
             title = stringResource(R.string.composer_skip_attachments_title),
             confirm = stringResource(R.string.composer_skip_attachments_send),
             dismissLabel = stringResource(R.string.composer_skip_attachments_edit),
-            onDismiss = ::dismissAttachmentConfirmation,
-            onConfirm = {
-                if (send(request.skip)) attachmentConfirmation = null
-                else dismissAttachmentConfirmation()
-            },
+            onDismiss = { finishAttachmentConfirmation(request, confirmed = false) },
+            onConfirm = { finishAttachmentConfirmation(request, confirmed = true) },
             confirmEnabled = sendEnabled && request.skip == currentSkip,
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1997,6 +2074,7 @@ internal data class ComposerTargetSlice(
     val editorBlocks: List<ComposerEditorBlock> = emptyList(),
     val visualization: VisualizationSelection? = null,
     val canEditVisualization: Boolean = false,
+    val canInsertTemplate: Boolean = false,
 ) {
     val hasFeedback: Boolean
         get() = feedbackCount > 0
@@ -2027,6 +2105,7 @@ internal fun rememberComposerTargetSlice(
                 editorBlocks = draft?.editorBlocks().orEmpty(),
                 visualization = state.visualization(target),
                 canEditVisualization = state.canEditVisualization(target),
+                canInsertTemplate = state.canInsertTemplate(target),
             )
         }
     }

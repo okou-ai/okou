@@ -43,7 +43,7 @@ Keep the chat in the same pane at its current reading anchor, crossfading the
 app bar (`Close`, `N selected`, `Select all` / `Deselect all` `TextButton`) and
 the composer's place (a note that only selected messages are included, the
 audience menu, and a filled `Share` button, disabled at zero) over
-[150ms](../shared/motion.md#in-place-transitions). Preserve the composer draft
+[150ms](../../../mobile/design/shared/motion.md#in-place-transitions). Preserve the composer draft
 and reading anchor on exit.
 
 - Start with nothing selected. Eligible items are persisted delivered prompts,
@@ -55,7 +55,7 @@ and reading anchor on exit.
   without a safe display target, including the preceding prompt when
   sharing a reply. A snapshot includes whole messages.
 - Messages stay as they stand in the chat. Each becomes one `>= 48dp` toggle row
-  named by its speaker and text, with the round `22dp` iOS selection mark in the
+  named by its speaker and text, with a round `22dp` selection mark in the
   avatar's place: filled with a check when selected, an outline when not. A
   selected message lies on the selected state layer (`16dp` chat radius,
   reaching `8dp` past the text). Inner links and reply actions are off, so a tap
@@ -79,10 +79,11 @@ future messages.
   run provenance, and source identifiers hidden; show full wrapping trigger
   subjects (and workflow brief/name above attachment-only workflow triggers);
   show the same rendered image filename as the conversation.
-- **Inline Options:** With ChatForms enabled, show the visible choice as
-  read-only text. Keep link labels and image descriptions without adding
-  hidden destinations. The selection affects the local preview only. Sharing
-  includes the original message with all choices and internal card fields.
+- **Inline Options:** When interactive chat forms are enabled for the
+  workspace, show the visible choice as read-only text. Keep link labels and
+  image descriptions without adding hidden destinations. The selection affects
+  the local preview only. Sharing includes the original message with all choices
+  and internal card fields.
 - **Static HTML previews:** In both sharing flows, show completed assistant
   `html-preview` blocks in place using the
   [conversation's static HTML rules](conversation-content.md#code-and-diagrams).
@@ -96,7 +97,7 @@ future messages.
   for `Who can view` with the confirmed scope, `Copy link`, and `Share link`
   (when others can view). A new link is copied once as it opens. `Who can view`
   opens `Manage access` (a child panel level with [compact horizontal
-  transition](../shared/motion.md#adaptive-panel-transitions)). Completed links
+  transition](../../../mobile/design/shared/motion.md#adaptive-panel-transitions)). Completed links
   also appear in Conversation Resources. Closing the panel returns to the chat.
 
 ## Artifact sharing, export, and access

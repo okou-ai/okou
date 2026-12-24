@@ -7,11 +7,17 @@ import { canonicalUserMessageFileUrl } from "./user-message-files.ts";
 export function createVoicePlayer(clips: readonly { fileId: string }[]) {
   const tracks = clips.map(({ fileId }, index) => {
     const url = canonicalUserMessageFileUrl(fileId);
+    const duration$ = state<number | null>(null);
     return {
       key: `${fileId}-${index}`,
       url,
       resourceUrl$: createAttachmentResourceUrl$(url),
-      duration$: state<number | null>(null),
+      duration$: computed((get) => {
+        return get(duration$);
+      }),
+      recordDuration$: command(({ set }, seconds: number) => {
+        set(duration$, Number.isFinite(seconds) ? seconds : null);
+      }),
     };
   });
   const total$ = computed((get) => {
@@ -73,7 +79,7 @@ export function createVoicePlayer(clips: readonly { fileId: string }[]) {
         const duration = Number.isFinite(audio.duration)
           ? audio.duration
           : audio.currentTime;
-        set(tracks[index]!.duration$, duration);
+        set(tracks[index]!.recordDuration$, duration);
         index += 1;
         offset += duration;
         if (index === tracks.length) {
@@ -105,6 +111,24 @@ export function createVoicePlayer(clips: readonly { fileId: string }[]) {
       await audio.play();
     },
   );
-  return { tracks, total$, elapsed$, playback$, mount$, control$, updateTime$ };
+  return {
+    tracks,
+    total$,
+    elapsed$: computed((get) => {
+      return get(elapsed$);
+    }),
+    playback$: computed((get) => {
+      return get(playback$);
+    }),
+    mount$,
+    control$,
+    updateTime$,
+    mediaPaused$: command(({ set }) => {
+      set(playback$, "paused");
+    }),
+    mediaFailed$: command(({ set }) => {
+      set(playback$, "error");
+    }),
+  };
 }
 export type VoicePlayer = ReturnType<typeof createVoicePlayer>;

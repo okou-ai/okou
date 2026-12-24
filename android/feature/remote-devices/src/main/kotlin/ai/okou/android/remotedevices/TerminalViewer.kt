@@ -334,10 +334,9 @@ internal fun ViewerKeyStrip(content: @Composable RowScope.() -> Unit) {
 }
 
 /**
- * A shortcut key, as iOS draws it: a subheadline-medium label on a nested-fill key at the small
- * radius, 48 dp square at least, as a themed Material button. The fill alone barely shows on the
- * session's dark ground, so every key carries a 1 dp edge. A latching key such as Ctrl takes the
- * pressed fill and a stronger edge while it is [latched], never the amber of a commit.
+ * A shortcut key: a subheadline-medium label on a borderless `tonalFill` Material button at the
+ * small radius, at least 48 dp square. A latching key such as Ctrl switches to `fillPressed` with a
+ * 1 dp `outline` border while [latched], never the amber of a commit.
  */
 @Composable
 internal fun Shortcut(label: String, latched: Boolean = false, onClick: () -> Unit) {

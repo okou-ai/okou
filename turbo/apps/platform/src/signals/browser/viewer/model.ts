@@ -45,6 +45,7 @@ function initialLifecycle(): ViewerLifecycle {
     error: null,
   };
 }
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.lifecycleState$
 function createModelAtoms() {
   const lifecycleState$ = state<ViewerLifecycle>(initialLifecycle());
   const intentState$ = state(initialIntent());

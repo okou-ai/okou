@@ -4,10 +4,17 @@ import OkouCore
 import Sparkle
 import SwiftUI
 
-// Handle Escape before a focused terminal can forward it to the host shell.
+// A focused desktop with remote shortcuts owns Escape even in full screen.
 private final class DesktopWindow: NSWindow {
   override func sendEvent(_ event: NSEvent) {
+    let surface = firstResponder as? RemoteSurface
+    if let surface, [.leftMouseDown, .rightMouseDown, .otherMouseDown].contains(event.type),
+      !surface.bounds.contains(surface.convert(event.locationInWindow, from: nil))
+    {
+      surface.suspend()
+    }
     if styleMask.contains(.fullScreen), attachedSheet == nil, event.type == .keyDown,
+      surface?.forwardsShortcuts != true,
       event.keyCode == 53,
       event.modifierFlags.intersection([.command, .control, .option, .shift]).isEmpty
     {
@@ -433,7 +440,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
     guard let viewer = model?.computers.viewer, !(window.firstResponder is NSTextView) else {
       return
     }
-    viewer.surface?.focus()
     viewer.console?.focus()
   }
 
@@ -446,7 +452,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
   }
 
   func windowDidEnterFullScreen(_ notification: Notification) {
-    if model.computers.viewer == nil { window.toggleFullScreen(nil) }
+    guard let viewer = model.computers.viewer else {
+      window.toggleFullScreen(nil)
+      return
+    }
+    if viewer.input?.controlling == true { viewer.surface?.focus() }
   }
 
   func window(

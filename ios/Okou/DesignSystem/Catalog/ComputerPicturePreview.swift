@@ -186,7 +186,7 @@
           : """
           {"devices":[{"id":"19300000-0000-4000-8000-000000000001","displayName":"Preview Mac",
           "software":{"product":"desktop","version":"preview"},
-          "sharedWithMe":true,"supportsTunnelV3":true,"serviceSessions":true,
+          "sharedWithMe":true,"supportsTunnelV3":true,"serviceSessions":true,"supportsResources":true,
           "connections":[{"id":"19300000-0000-4000-8000-000000000002","kind":"desktop",
           "displayName":"Preview Mac","supportsRemoteDesktop":true,"supportsTerminal":true}],
           "services":[{"service":"exec","action":"ask"},{"service":"forward","action":"allow"}]}]}

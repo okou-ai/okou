@@ -154,7 +154,7 @@ type CatalogPageRequest = (
   options: {
     readonly favoritesEnabled: boolean;
     readonly collection: ArtifactLibraryCollection;
-    readonly activation$: State<CatalogTabActivation | null>;
+    readonly activation$: Computed<CatalogTabActivation | null>;
     readonly prefetch?: boolean;
   },
   signal?: AbortSignal,
@@ -180,7 +180,7 @@ interface CatalogQuerySnapshot {
   readonly collection: ArtifactLibraryCollection;
   readonly library?: {
     readonly request: CatalogPageRequest | null;
-    readonly activation$: State<CatalogTabActivation | null>;
+    readonly activation$: Computed<CatalogTabActivation | null>;
   };
 }
 
@@ -680,7 +680,7 @@ function createCatalogSource(
     ) => Promise<CatalogList>;
   },
 ) {
-  const reloadVersion$ = state(0);
+  const { reloadVersion$, invalidate$ } = createCatalogReloadSignals();
   const identity$ = computed((get): CatalogIdentity => {
     return {
       revision: get(artifactCatalogRevision$),
@@ -700,6 +700,7 @@ function createCatalogSource(
   });
   return {
     reloadVersion$,
+    invalidate$,
     identity$,
     firstPage$,
     mountedDetails$: tab?.mountedDetails$,
@@ -928,7 +929,7 @@ export function createCatalogSelectionSignals(
     chatThreadId,
     detailRequest$,
   }: {
-    reloadVersion$: State<number>;
+    reloadVersion$: Computed<number> | State<number>;
     chatThreadId?: string;
     detailRequest$?: State<LibraryDetailRequest | null>;
   },
@@ -1081,19 +1082,18 @@ function createCatalogView(
   };
 }
 
-/** Re-read the first page, discard old cursors, and refresh mutable previews. */
-function createCatalogReload$(
-  { reloadVersion$ }: { reloadVersion$: State<number> },
-  ...invalidations: readonly Command<void, []>[]
-) {
-  return command(({ set }) => {
-    for (const invalidate of invalidations) {
-      set(invalidate);
-    }
-    set(reloadVersion$, (version) => {
-      return version + 1;
-    });
-  });
+function createCatalogReloadSignals() {
+  const version$ = state(0);
+  return {
+    reloadVersion$: computed((get) => {
+      return get(version$);
+    }),
+    invalidate$: command(({ set }) => {
+      set(version$, (version) => {
+        return version + 1;
+      });
+    }),
+  };
 }
 
 function createCatalogContentRef(
@@ -1141,7 +1141,11 @@ function createCatalogTab(
 ) {
   const resetActive$ = resetSignal();
   const layout = createArtifactLibraryViewport();
-  const activation$ = state<CatalogTabActivation | null>(null);
+  const internalActivation$ = state<CatalogTabActivation | null>(null);
+  // Cached pages follow the current activation without changing query identity.
+  const activation$ = computed((get) => {
+    return get(internalActivation$);
+  });
   let activeSignal: AbortSignal | undefined;
   let prefetchSignal: AbortSignal | undefined;
   let prefetchedAt: number | undefined;
@@ -1223,11 +1227,9 @@ function createCatalogTab(
       ) {
         // Retry an aborted page or an unused, expired prefetch on entry.
         retryFirstPage = false;
-        set(source.reloadVersion$, (version) => {
-          return version + 1;
-        });
+        set(source.invalidate$);
       }
-      set(activation$, {
+      set(internalActivation$, {
         // A fresh prefetched first page already has viewer-authorized covers.
         startedAt: freshPrefetch ? (prefetchedAt ?? now) : now,
         run: (request, owner) => {
@@ -1243,7 +1245,7 @@ function createCatalogTab(
       }
       activeSignal = undefined;
       set(resetActive$);
-      set(activation$, null);
+      set(internalActivation$, null);
     }),
   };
 }
@@ -1438,17 +1440,17 @@ export function createArtifactCatalogSignals(): ArtifactCatalogSignals {
     library,
     kind$: state<ArtifactCatalogKind | null>(null),
     category$: state<ArtifactCatalogCategory | null>(null),
-    reloadVersion$: state(0),
+    ...createCatalogReloadSignals(),
   };
   const selection = createCatalogSelectionSignals(libraryArtifactId$, source);
   const { selectedTab$, activateTab$, deactivateTab$, cancelPrefetch$ } =
     createCatalogTabs(source, library);
   const view = createActiveCatalogView(selectedTab$);
   const searchQueryIdentity$ = state<CatalogIdentity | null>(null);
-  const reloadCatalog$ = createCatalogReload$(
-    source,
-    selection.refreshArtifactPreviews$,
-  );
+  const reloadCatalog$ = command(({ set }) => {
+    set(selection.refreshArtifactPreviews$);
+    set(source.invalidate$);
+  });
   const setCategory$ = command(
     ({ get, set }, category: ArtifactCatalogCategory | null) => {
       if (get(source.category$) === category && get(source.kind$) === null) {
@@ -1575,16 +1577,17 @@ function threadCatalog(
     chatThreadId,
   };
   const { resetPages$, ...view } = createCatalogView(selectedId$, source);
-  const reload$ = createCatalogReload$(
-    source,
-    resetPages$,
-    view.refreshArtifactPreviews$,
-  );
+  const reload$ = command(({ set }) => {
+    set(resetPages$);
+    set(view.refreshArtifactPreviews$);
+    set(source.invalidate$);
+  });
   return { ...view, reload$ };
 }
 export function createThreadGallery(chatThreadId: string) {
   return threadCatalog(chatThreadId, threadArtifactId(chatThreadId));
 }
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.copyId$
 export function createThreadResourceCatalog(chatThreadId: string) {
   const copyId$ = state<string | null>(null);
   return { ...threadCatalog(chatThreadId, copyId$), copyId$ };

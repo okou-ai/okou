@@ -17,11 +17,15 @@ Do not add suppression comments (`eslint-disable`, `oxlint-disable`,
 make a change pass. Assess existing configuration overrides in their actual
 scope and with their documented replacement enforcement.
 
-The narrow exception is a next-line waiver disabling only
+The database exception is a next-line waiver disabling only
 `api/no-db-transaction`: a registered legacy ID or a reviewed necessary
 billing invariant and single-statement justification. The independent CI scan
 must validate it under [database transaction lint](api/database.md#transaction-lint).
 This does not permit unrelated suppressions or inventory expansion.
+
+The [writable State inventory](app/platform-ccstate.md#writable-state-in-function-results)
+records existing Platform returns as of 2026-12-24. Remove these markers
+with the corresponding violations. New markers are forbidden.
 
 ## 3. Error Handling
 

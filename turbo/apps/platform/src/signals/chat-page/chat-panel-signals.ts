@@ -1,3 +1,4 @@
+import type { CardInputReceipts } from "./action-callback.ts";
 import type { createAgentActivity } from "./run-activity.ts";
 import type { TranscriptPages } from "./chat-transcript-pages.ts";
 import type { ChatRunUsageSignals } from "./chat-run-usage.ts";
@@ -46,6 +47,7 @@ type AgentActivitySignals = ReturnType<typeof createAgentActivity>;
  * source consumed by other features such as the composer.
  */
 export interface MessageListSignals {
+  readonly cardInputReceipts$: CardInputReceipts;
   readonly syncVisibleRows$: Command<void, []>;
   readonly refreshArtifactPreviews$: Command<void, []>;
   readonly setup$: Command<Promise<void>, [AbortSignal]>;
@@ -85,6 +87,7 @@ export interface MessageListSignals {
 }
 
 export interface ChatPanelSignals {
+  readonly cardInputReceipts$: CardInputReceipts;
   readonly threadId: string;
   // -- Data signals ----------------------------------------------------------
   readonly threadMeta$: Computed<ThreadMeta | null>;
@@ -171,6 +174,7 @@ export interface ChatPanelSignals {
     Promise<boolean>,
     [AbortSignal]
   >;
+  readonly markThreadReadIfNeeded$: Command<Promise<void>, [AbortSignal]>;
   readonly subscribeChatThread$: Command<Promise<void>, [AbortSignal]>;
   // -- Thinking indicator ---------------------------------------------------
   readonly thinkingPhrase$: Computed<string>;

@@ -46,8 +46,7 @@
     "peak": "Pico {{rate}}",
     "plan": {
       "inProgress": "Em andamento",
-      "pending": "Pendente",
-      "title": "Plano"
+      "pending": "Pendente"
     },
     "rate": "{{rate}} t/s",
     "secondsAgo": "Há 30 s",
@@ -63,7 +62,6 @@
       "running": "Em execução",
       "search": "Pesquisando",
       "thinking": "Pensando",
-      "title": "Subagentes",
       "tool": "Usando ferramenta",
       "writing": "Escrevendo"
     },
@@ -103,6 +101,7 @@
         "sendMessage": "Enviar mensagem",
         "setIcon": "Definir ícone (Ctrl+Shift+1-9)",
         "showShortcuts": "Mostrar atalhos",
+        "togglePanel": "Mostrar ou ocultar o painel direito",
         "togglePin": "Fixar / desafixar conversa",
         "toggleSidebar": "Alternar barra lateral"
       },
@@ -2008,61 +2007,27 @@
       "newYear": "Ano Novo",
       "newYearCardPrompt": "Ajude a personalizar este modelo de Ano Novo. Antes de começar, pergunte o que quero mudar. {{url}}",
       "newYearSites": {
-        "W01": {
-          "description": "Pegue doze uvas para um ano de sorte.",
-          "sample": "Mostre uma lembrança do meu álbum de família a cada uva.",
-          "title": "Doze uvas da sorte"
+        "fortune": {
+          "title": "Golden Fortune 2027",
+          "description": "Gire a manivela dourada pela sua cápsula de 2027 ou sele uma para um amigo.",
+          "sample": "Personalize esta máquina da sorte para a festa da nossa equipe com piadas internas e um cartão dourado 2027."
         },
-        "W02": {
-          "description": "Crie uma faixa dançante com os amigos.",
-          "sample": "Dê um instrumento a cada amigo para criarmos nossa música.",
-          "title": "Mix da meia-noite"
+        "pinball": {
+          "title": "Midnight Pinball 2027",
+          "description": "Pinball Art Déco de Ano Novo com multibola 2-0-2-7 e jackpot da meia-noite.",
+          "sample": "Crie um pinball de Ano Novo para meus amigos com nossos nomes nos bumpers e um bilhete de pontuação."
         },
-        "W03": {
-          "description": "Escreva um desejo com fogos sobre Nova York.",
-          "sample": "Ilumine o porto de Sydney e escreva o nome dos meus amigos em dourado.",
-          "title": "Céu de desejos"
-        },
-        "W04": {
-          "description": "Adivinhe quem viveu cada história de 2026.",
-          "sample": "Use histórias dos encontros da nossa equipe como pistas.",
-          "title": "Quem fez isso?"
-        },
-        "W05": {
-          "description": "Acenda quatro janelas para brindar à meia-noite.",
-          "sample": "Mostre meus vizinhos fazendo a contagem regressiva juntos.",
-          "title": "Meia-noite no número 27"
-        },
-        "W06": {
-          "description": "Envie três convites a um amigo em um cartão-postal.",
-          "sample": "Crie um cartão-postal para minha irmã com três lugares para visitar em Osaka.",
-          "title": "Carimbo de 2027"
-        },
-        "W07": {
-          "description": "Disque um ano e ouça uma história.",
-          "sample": "Quero gravar uma mensagem para o meu eu do futuro.",
-          "title": "Linha da meia-noite"
-        },
-        "W08": {
-          "description": "Comece o ano com um mergulho de inverno.",
-          "sample": "Troque a praia pelo nosso lago favorito e coloque nossos nomes nas toalhas.",
-          "title": "O primeiro mergulho"
-        },
-        "W09": {
-          "description": "Transforme três fotos em uma tira de filme.",
-          "sample": "Adicione granulação de filme e uma data escrita à mão abaixo da última foto.",
-          "title": "As três últimas"
-        },
-        "W10": {
-          "description": "Acompanhe a virada de cidade em cidade.",
-          "sample": "Comece por Tóquio e siga pelas cidades onde meus amigos moram.",
-          "title": "Revezamento da virada"
+        "maison": {
+          "title": "Maison Verre 2027",
+          "description": "Desembace o cristal canelado para ver fogos em Paris e sele um bilhete com lacre de cera.",
+          "sample": "Transforme esta vitrine parisiense de cristal em uma loja de Ano Novo para meu estúdio."
         }
       },
       "newYearTitle": "Oficina de Ano Novo",
       "open": "Abrir site",
       "reference": "Crie um site inspirado em {{title}} ({{url}}).",
       "request": "Seu pedido",
+      "summary": "Cartões e sites de Natal",
       "title": "Oficina de Natal",
       "together": {
         "description": "Escrevam na neve e iluminem a árvore juntos.",
@@ -4630,6 +4595,14 @@
         "continue": "Continuar",
         "notNow": "Agora não"
       },
+      "computer": {
+        "copy": "Instale o Okou no Mac ou no computador com Linux e entre com esta conta para trabalhar com arquivos locais. Você pode fazer isso depois.",
+        "hint": "Depois de conectar, crie um projeto a partir de uma pasta local ou digite @ para escolher seu computador.",
+        "mention": "Mencionar seu computador",
+        "project": "Criar projeto local",
+        "registered": "{{name}} está vinculado à sua conta",
+        "title": "Conecte seu computador"
+      },
       "documentTitles": {
         "experience": "Escolha como começar",
         "industry": "Escolha sua área",
@@ -4639,6 +4612,8 @@
       },
       "experience": {
         "copy": "Comece agora com o Okou ou conecte um plano do Codex ou Claude Code que você já tenha.",
+        "developerCopy": "Conecte sua assinatura atual para executar tarefas com seu plano. Você também pode fazer isso depois.",
+        "developerTitle": "Qual agente de programação você usa?",
         "no": "Começar com o Okou",
         "noCopy": "Receba ajuda com sua primeira tarefa.",
         "title": "Como você quer começar com o Okou?",
@@ -5878,7 +5853,8 @@
           "reconnectAction": "Reconectar o ChatGPT",
           "reconnectTitle": "Reconectar o Codex",
           "signIn": "Entrar com o ChatGPT"
-        }
+        },
+        "planUsageNotice": "As tarefas executadas com esse plano contam para o limite de uso dele e não consomem créditos do Okou."
       },
       "personal": {
         "accountFallback": "Conta {{number}}",

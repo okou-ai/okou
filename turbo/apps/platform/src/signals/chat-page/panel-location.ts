@@ -1,5 +1,7 @@
 import { computed } from "ccstate";
-import { panelSearchParams$ } from "../route.ts";
+import { workspacePanelShortcut$ } from "../external/feature-switch.ts";
+import { mobileChatViewport$ } from "../okou-page/pwa-navigation.ts";
+import { panelRouteParams$, panelSearchParams$ } from "../route.ts";
 
 // Register only parameters that replace an owner. A new file, mail selection
 // or device tab must leave its enclosing panel alive.
@@ -24,6 +26,19 @@ export const panelOwnerKeys = {
 export function isPanel(id: string | null): id is keyof typeof panelOwnerKeys {
   return id !== null && Object.hasOwn(panelOwnerKeys, id);
 }
+
+export const panelShortcutEnabled$ = computed((get) => {
+  return get(workspacePanelShortcut$) && !get(mobileChatViewport$);
+});
+
+export const panelCollapsed$ = computed((get) => {
+  const params = get(panelRouteParams$);
+  return (
+    get(panelShortcutEnabled$) &&
+    isPanel(params.get("pnl_type")) &&
+    params.get("pnl_collapsed") === "1"
+  );
+});
 
 export function panelParams(
   fields: { type: keyof typeof panelOwnerKeys } & Record<

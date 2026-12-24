@@ -374,6 +374,8 @@ internal enum class ComposerOptionsPage {
     Options,
     Model,
     ModelList,
+    Templates,
+    TemplateSettings,
     Visualization,
 }
 
@@ -383,6 +385,9 @@ internal data class ComposerOptionsPresentation(
     val restoreKeyboard: Boolean = false,
     val direct: Boolean = false,
     val blockId: String? = null,
+    val presentationId: String? = null,
+    val pptx: Boolean = false,
+    val theme: String? = null,
 )
 
 @Composable
@@ -398,6 +403,9 @@ internal fun rememberComposerOptions(targetKey: String): MutableState<ComposerOp
                         value.restoreKeyboard,
                         value.direct,
                         value.blockId.orEmpty(),
+                        value.presentationId.orEmpty(),
+                        value.pptx,
+                        value.theme.orEmpty(),
                     )
                 },
                 restore = { values ->
@@ -408,6 +416,9 @@ internal fun rememberComposerOptions(targetKey: String): MutableState<ComposerOp
                         values[2] as Boolean,
                         values.getOrNull(3) == true,
                         (values.getOrNull(4) as? String)?.ifEmpty { null },
+                        (values.getOrNull(5) as? String)?.ifEmpty { null },
+                        values.getOrNull(6) == true,
+                        (values.getOrNull(7) as? String)?.ifEmpty { null },
                     )
                 },
             ),

@@ -1,3 +1,4 @@
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import type { IrohNetworkStats } from "@okouai/core/node-tunnel/session";
 import { ByteStreamChannel } from "@okouai/core/node-tunnel/v3/mux";
 import { setPureBrowserIrohDialer$ } from "../../../signals/node-tunnel-transport.ts";
@@ -1242,6 +1243,36 @@ function mockDevice(connectionId: string, shared = false) {
   });
 }
 
+test("folding a desktop releases input and restores the same viewer in view-only mode", async () => {
+  mockDevice(crypto.randomUUID());
+  context.mocks.browser.matchMedia((query) => {
+    return query.includes("min-width");
+  });
+  context.mocks.browser.secureContext();
+  context.mocks.browser.visibilityState("visible");
+  context.mocks.browser.canvasRendering();
+  arrangeDesktop();
+  await setupPage({
+    context,
+    path: "/connectors?scope=remote-control",
+    featureSwitches: { [FeatureSwitchKey.WorkspacePanelShortcut]: true },
+  });
+  click(await findFastControl("link", "Desktop"));
+  const input = await screen.findByLabelText("Remote input");
+  expect(input).toHaveAttribute("aria-pressed", "true");
+  const key = { key: "B", code: "KeyB", shiftKey: true, ctrlKey: true };
+  fireEvent.keyDown(document, key);
+  await waitFor(() => {
+    expect(input).not.toBeVisible();
+    expect(input).toHaveAttribute("aria-pressed", "false");
+  });
+  fireEvent.keyDown(document, key);
+  await waitFor(() => {
+    expect(input).toBeVisible();
+    expect(input).toHaveAttribute("aria-pressed", "false");
+  });
+});
+
 test("switching away from the desktop shortcut releases control without discarding the desktop", async () => {
   const connectionId = crypto.randomUUID();
   mockDevice(connectionId);
@@ -1318,6 +1349,41 @@ test.each(["project", "chat"])(
     });
   },
 );
+
+test("a folded terminal starts only on first reveal and keeps its shell across folds", async () => {
+  const connectionId = crypto.randomUUID();
+  mockDevice(connectionId);
+  context.mocks.browser.matchMedia((query) => {
+    return query.includes("min-width");
+  });
+  context.mocks.browser.secureContext();
+  context.mocks.browser.visibilityState("visible");
+  const requests: unknown[] = [];
+  arrangeDesktop({ ids: [], requests });
+  await setupPage({
+    context,
+    path: `/computers?scope=remote-control&pnl_type=terminal&pnl_connectionId=${connectionId}&pnl_collapsed=1`,
+    featureSwitches: { [FeatureSwitchKey.WorkspacePanelShortcut]: true },
+  });
+  const pane = await screen.findByTestId("chat-thread-sidebar-pane");
+  await within(pane).findByText("Build Mac");
+  expect(pane).not.toBeVisible();
+  expect(pane.querySelector("[data-embedded]")).toBeNull();
+  expect(requests).toStrictEqual([]);
+  const key = { key: "B", code: "KeyB", shiftKey: true, ctrlKey: true };
+  fireEvent.keyDown(document, key);
+  const selected = await findFastControl("tab", "Build");
+  expect(requests).toStrictEqual([{ type: "create" }]);
+  fireEvent.keyDown(document, key);
+  await waitFor(() => {
+    expect(pane).not.toBeVisible();
+  });
+  fireEvent.keyDown(document, key);
+  await waitFor(() => {
+    expect(selected).toBeVisible();
+  });
+  expect(requests).toStrictEqual([{ type: "create" }]);
+});
 
 test.each([true, false])(
   "the terminal tab opens a shell on demand and keeps the selected session across tabs (existing shells: %s)",

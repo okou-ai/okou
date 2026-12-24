@@ -20,7 +20,13 @@ import {
   PopoverTrigger,
   Skeleton,
 } from "@okouai/ui";
-import { useGet, useLastResolved, useLoadable, useSet } from "ccstate-react";
+import {
+  type Loadable,
+  useGet,
+  useLastResolved,
+  useLoadable,
+  useSet,
+} from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import { Check, Laptop } from "lucide-react";
 import type { ReactNode } from "react";
@@ -30,6 +36,7 @@ import {
   mountRemoteDeviceApprovalLink$,
   remoteDeviceApprovalLink$,
   remoteDeviceApprovalLinkSignals$,
+  type ApprovalStep,
   type RemoteDeviceApprovalSignals,
 } from "../../signals/chat-page/remote-device-approval-block.ts";
 import { mountRemoteHostStatus$ } from "../../signals/remote-devices.ts";
@@ -69,14 +76,14 @@ function RemoteDeviceApprovalStatus({
 
 function RemoteDeviceApprovalActions({
   signals,
-  confirmAccess,
+  step,
   pending,
   presentation,
   onCancel,
   onConfirm,
 }: {
   readonly signals: RemoteDeviceApprovalSignals;
-  readonly confirmAccess: boolean;
+  readonly step: ApprovalStep;
   readonly pending: boolean;
   readonly presentation: "inline" | "dialog";
   readonly onCancel: () => void;
@@ -84,17 +91,19 @@ function RemoteDeviceApprovalActions({
 }) {
   const { t } = useTranslation();
   const duration = useGet(signals.duration$);
-  const select = useSet(signals.duration$);
+  const select = useSet(signals.selectDuration$);
   const status = useLastResolved(signals.status$);
   const choices = accessDurations(status?.device?.accessDurations);
   const actionClassName =
     presentation === "inline" ? "flex-1 @[640px]:flex-none" : undefined;
   const buttonSize = presentation === "inline" ? "sm" : "default";
-  if (!confirmAccess) {
+  if (step !== "save") {
     return (
       <Button size={buttonSize} className={actionClassName} onClick={onConfirm}>
         {t(($) => {
-          return $.remoteDevices.continueTask;
+          return step === "retry"
+            ? $.remoteDevices.retry
+            : $.remoteDevices.continueTask;
         })}
       </Button>
     );
@@ -336,6 +345,22 @@ function useApprovalCopy(
   };
 }
 
+function approvalStep(
+  hasDevice: boolean,
+  allowed: boolean,
+  continuation: Loadable<boolean>,
+) {
+  if (!allowed) {
+    return hasDevice ? "save" : null;
+  }
+  if (continuation.state === "hasError") {
+    return "retry";
+  }
+  return continuation.state === "hasData" && continuation.data
+    ? "continuation"
+    : null;
+}
+
 export function RemoteDeviceApprovalCard({
   signals,
   presentation = "inline",
@@ -355,7 +380,11 @@ export function RemoteDeviceApprovalCard({
   const cancel = useSet(signals.cancel$);
   const [operation, confirm] = useLoadableSet(signals.confirm$);
   const pending = operation.state === "loading";
-  const next = statusData?.next;
+  const continuation = useLoadable(signals.needsContinuation$);
+  const refreshing = loading || continuation.state === "loading";
+  const errorTarget = useGet(signals.errorTarget$);
+  const next = approvalStep(Boolean(device), allowed, continuation);
+  const target = next === "retry" ? "continuation" : next;
   const { title, summaryTitle, description } = useApprovalCopy(
     device?.displayName,
     statusData?.scope,
@@ -367,7 +396,7 @@ export function RemoteDeviceApprovalCard({
   const actions = next && (next === "save" || !pending) && (
     <RemoteDeviceApprovalActions
       signals={signals}
-      confirmAccess={next === "save"}
+      step={next}
       pending={pending}
       presentation={presentation}
       onCancel={cancel}
@@ -380,9 +409,7 @@ export function RemoteDeviceApprovalCard({
     <RemoteDeviceApprovalStatus
       unavailable={!allowed && !device && !loading}
       failure={
-        operation.state === "hasError"
-          ? (statusData?.errorTarget ?? null)
-          : null
+        operation.state === "hasError" && target === errorTarget ? target : null
       }
     />
   );
@@ -396,9 +423,9 @@ export function RemoteDeviceApprovalCard({
         granted={allowed}
         reason={signals.action.reason}
         scope={description}
-        refreshing={loading}
+        refreshing={refreshing}
         showSkeleton={loading && !device}
-        busy={loading || pending}
+        busy={refreshing || pending}
         status={status}
         actions={actions}
       />

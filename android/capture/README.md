@@ -8,6 +8,13 @@ Run [Android Capture](https://github.com/okou-ai/okou/actions/workflows/android-
 `script_path`, for example `android/capture/pr-123-feature/run.sh`. Both the app and
 recipe come from that commit. The workflow must first be registered on the default branch;
 it is also callable by another workflow with the same two inputs.
+
+When capturing a PR, keep the recipe commit at the branch tip until the
+`capture` job finishes **Verify trusted capture target for shared R2 caches**.
+You can then push the cleanup commit. The running attempt uses that decision
+for both the Gradle proxy and the emulator snapshot. Pushing earlier can force
+a cold boot. Each rerun checks eligibility again.
+
 Reusable callers can pass the repository secrets `R2_ACCESS_KEY_ID` and
 `R2_SECRET_ACCESS_KEY` to read the development caches: pre-target
 read-only native JNI libraries (`node-jni-v1` via `android-node.yml`) and Gradle
@@ -114,6 +121,11 @@ clip, including pauses, gestures and timers. Use the original to inspect interac
 timing. Frame intervals can still vary, and playback FPS does not measure app performance.
 
 ### Driving the UI
+
+Use `runNativeCase` for each recipe. At capture startup it selects **Wait** once
+if the managed emulator shows the Android “System UI isn't responding” dialog.
+It waits for dismissal before running the scenario. Other dialogs remain
+untouched. Always check that the expected app controls are ready.
 
 Use `CaptureNavigation.reveal` with the owning scroll container selector to find a
 visible target. Pass `requireFullAction = true` for a clickable row. Use

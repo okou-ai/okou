@@ -27,6 +27,7 @@ import {
 } from "./node-tunnel-transport.ts";
 import { initializeProjectEventSource$ } from "./projects/projects.ts";
 import { subscribeProjectArtifactCandidates$ } from "./projects/project-artifact-realtime.ts";
+import { setupServiceStatus$ } from "./instatus-status.ts";
 import { setupRealtime$ } from "./realtime.ts";
 import { detach, Reason } from "./utils.ts";
 
@@ -106,6 +107,7 @@ export const setupAuthenticatedRealtime$ = command(
         await Promise.all([
           chatDatabaseRealtime,
           templates,
+          set(setupServiceStatus$, initialization, ownerSignal),
           set(runAppRealtimeDaemons$, initialization, ownerSignal),
         ]);
       })(signal),

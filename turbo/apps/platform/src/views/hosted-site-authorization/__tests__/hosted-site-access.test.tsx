@@ -11,6 +11,10 @@ import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 const context = testContext();
 
 const site = "https://field-notes.okou.app";
+const logo =
+  "/?utm_source=artifact&utm_medium=referral&utm_campaign=hosted_logo";
+const back =
+  "/?utm_source=artifact&utm_medium=referral&utm_campaign=hosted_back";
 
 async function openNotice(
   reason: string,
@@ -54,7 +58,7 @@ test("hosted-site-access-001 offers a signed-out reader the original journal or 
   );
   expect(screen.getByText("Back to Okou", { selector: "a" })).toHaveAttribute(
     "href",
-    "/",
+    back,
   );
   expect(document.title).toBe(verify + " | Okou");
 });
@@ -146,18 +150,12 @@ test.each([
     );
     const signIn = card.queryByText("Sign in", { selector: "a[href]" });
     expect(signIn?.getAttribute("href") ?? null).toBe(expected);
-    expect(screen.getByText("Back to Okou", { selector: "a" })).toHaveAttribute(
-      "href",
-      "/",
-    );
     const destinations = queryAllByRoleFast("link").map((link) => {
       return link.getAttribute("href");
     });
-    expect(
-      destinations.filter((href) => {
-        return href !== "/";
-      }),
-    ).toStrictEqual(expected ? [expected] : []);
+    expect(destinations).toStrictEqual(
+      expected ? [logo, back, expected] : [logo, back],
+    );
   },
 );
 
@@ -174,6 +172,22 @@ function verificationPath(origin: string, returnTo?: string) {
   }
   return "/hosted-site-authorize?" + query;
 }
+
+test("a signed-out website reader gets a tagged sign-in link with the original authorization return", async () => {
+  const path = verificationPath(site, "/issue?edition=7");
+  await startPage({ context, path, host: "app.okou.ai", auth: null });
+  await waitFor(() => {
+    expect(location.pathname).toBe("/sign-in");
+  });
+  expect(Object.fromEntries(new URL(location.href).searchParams)).toStrictEqual(
+    {
+      redirect_url: "https://app.okou.ai" + path,
+      utm_source: "artifact",
+      utm_medium: "referral",
+      utm_campaign: "hosted_access",
+    },
+  );
+});
 
 test.each([
   {

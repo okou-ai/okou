@@ -48,6 +48,11 @@ import {
 
 const MAIL_DRAFT_BATCH_PAGE_SIZE = 20;
 
+// A completed read can return null for a missing draft. Only undefined is idle.
+export const idleBatchDetail$ = computed(() => {
+  return undefined;
+});
+
 // Shared previews outlive their route. The panel registry can bind a shorter
 // selection lifetime. Neither owner should capture a particular session's client.
 function createBatchReader(signal: AbortSignal) {
@@ -71,6 +76,7 @@ export const setupMailBatchReader$ = command(({ set }, signal: AbortSignal) => {
 // Bounded session-scoped presentation cache so switching back to a chat keeps
 // showing the previous batch card while `getBatch` revalidates in the background.
 const MAX_RECENT_BATCH_PREVIEWS = 32;
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return
 const recentBatchPreviews$ = computed((get) => {
   get(authenticatedSessionKey$);
   get(rootVersion$);
@@ -246,6 +252,7 @@ function resolveBatchRowStatus(
   return draft?.status ?? null;
 }
 
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.signals.gmailAttachments.files$
 function buildBatchRow(
   signals: MailDraftSignals,
   outcome: MailDraftOutcome | null,
@@ -274,11 +281,13 @@ function buildBatchRow(
   };
 }
 
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.result<Promise>.signals.gmailAttachments.files$
 function createMailDraftBatchRow(
   signals: MailDraftSignals,
   reviewReader$: Computed<MailReviewReader | null>,
   snapshot$: State<MailReviewDraft | null>,
 ) {
+  // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return<Promise>.signals.gmailAttachments.files$
   return computed(async (get): Promise<MailDraftBatchRow | null> => {
     // A confirmed send updates draft versions and replaces the review reader
     // in the same turn. Read both together to avoid fetching each draft body.
@@ -376,11 +385,13 @@ function createBatchPreviewRef(
   );
 }
 
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.members$.result
 function createBatchSummarySignals(
   batchId: string,
   registry: MailDraftCardSignalsRegistry,
 ) {
   const batchReloadVersion$ = state(0);
+  // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return
   const members$ = computed((get) => {
     get(authenticatedSessionKey$);
     get(rootVersion$);
@@ -463,6 +474,7 @@ function createBatchSummarySignals(
   };
 }
 
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.memberDrafts$
 function createReviewRows(
   registry: MailDraftCardSignalsRegistry,
   reviewReader$: Computed<MailReviewReader | null>,
@@ -473,6 +485,7 @@ function createReviewRows(
       if (get(memberDrafts$).length > 0) {
         return;
       }
+      // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.gmailAttachments.files$
       const drafts = batch.drafts.map(({ mailDraftId }) => {
         const draftHref = `/mail/drafts/${mailDraftId}`;
         return set(registry.register$, {
@@ -487,6 +500,7 @@ function createReviewRows(
 
   // One slot per row, so a streamed chunk never copies or invalidates
   // every draft that arrived earlier.
+  // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.snapshots<Map>
   const entries$ = computed((get) => {
     const snapshots = new Map<string, State<MailReviewDraft | null>>();
     const rows = new Map<string, Computed<Promise<MailDraftBatchRow | null>>>();
@@ -514,15 +528,18 @@ function createReviewRows(
       }
     },
   );
+  // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return<Map>.result<Promise>.signals.gmailAttachments.files$
   const rowById$ = computed((get) => {
     return get(entries$).rows;
   });
+  // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return<Promise>[].signals.gmailAttachments.files$
   const rows$ = computed(async (get): Promise<readonly MailDraftBatchRow[]> => {
     const map = get(rowById$);
     if (map.size === 0) {
       return [];
     }
     const rows = await Promise.all(
+      // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return<Promise>.signals.gmailAttachments.files$
       Array.from(map.values(), (row$) => {
         return get(row$);
       }),
@@ -535,6 +552,7 @@ function createReviewRows(
   return { memberDrafts$, registerMembers$, rowById$, rows$, rememberRows$ };
 }
 
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.memberDrafts$.result[].gmailAttachments.files$
 function createBatchReviewSignals(
   batchId: string,
   registry: MailDraftCardSignalsRegistry,
@@ -651,6 +669,7 @@ function createBatchReviewSignals(
   });
 
   return {
+    // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return[].gmailAttachments.files$
     memberDrafts$: computed((get) => {
       return get(memberDrafts$);
     }),
@@ -665,6 +684,7 @@ function createBatchReviewSignals(
   };
 }
 
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.selectedDrafts$.result<Promise>[].signals.gmailAttachments.files$
 function createBatchSelectionSignals(
   batchId: string,
   rows$: Computed<Promise<readonly MailDraftBatchRow[]>>,
@@ -697,6 +717,7 @@ function createBatchSelectionSignals(
   );
 
   const selectedDrafts$ = computed(
+    // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return<Promise>[].signals.gmailAttachments.files$
     async (get): Promise<readonly MailDraftBatchRow[]> => {
       const policy = get(policy$);
       const rows = await get(rows$);
@@ -801,6 +822,7 @@ function createBatchSelectionSignals(
   };
 }
 
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.memberDrafts$.result[].gmailAttachments.files$
 export function createMailDraftBatchSignals(
   batchId: string,
   threadId: string | undefined,
@@ -920,6 +942,7 @@ export function createMailDraftBatchSignals(
   };
 }
 
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.register$.result.memberDrafts$.result[].gmailAttachments.files$
 export function createMailDraftBatchCardSignalsRegistry(
   threadId: string | undefined,
   registry: MailDraftCardSignalsRegistry,
@@ -971,6 +994,7 @@ export function createMailDraftBatchCardSignalsRegistry(
     (batchId: string) => {
       return batchId.toLowerCase();
     },
+    // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.memberDrafts$.result[].gmailAttachments.files$
     (batchId) => {
       return createMailDraftBatchSignals(
         batchId.toLowerCase(),

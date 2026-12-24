@@ -369,6 +369,26 @@ test("chat-navigation-browser-026 Opening a stopped Browser from chat exposes St
     findFastControl("button", "Start browser"),
   ).resolves.toBeEnabled();
 });
+test("collapsing and restoring a live browser preserves the viewer connection", async () => {
+  context.mocks.browser.matchMedia((query) => {
+    return query.includes("min-width");
+  });
+  const { requests } = await openBrowserChat(context, "live", false, {
+    direct: true,
+    panelShortcut: true,
+  });
+  const input = await remoteBrowserInput();
+  const key = { key: "B", code: "KeyB", shiftKey: true, ctrlKey: true };
+  fireEvent.keyDown(document, key);
+  await waitFor(() => {
+    expect(input).toBeInTheDocument();
+    expect(input.closest("[hidden]")).not.toBeNull();
+  });
+  fireEvent.keyDown(document, key);
+  await expect(remoteBrowserInput()).resolves.toBe(input);
+  expect(requests).toStrictEqual({ viewer: 1, open: 0 });
+});
+
 test("a direct Browser stays connected when the main page changes and history only restores the selected window", async () => {
   const { requests, cdp } = await openBrowserChat(context, "live", false, {
     direct: true,

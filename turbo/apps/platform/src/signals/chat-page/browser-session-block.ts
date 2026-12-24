@@ -494,6 +494,7 @@ function createBrowserSessionKeepAliveSignals(
   return { keepAliveRef$ };
 }
 
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.reloadRequest$
 function createBrowserSessionAcquisitionSignals(
   descriptor: BrowserSessionDescriptor,
   viewerRequested$: Computed<boolean>,
@@ -516,6 +517,7 @@ function createBrowserSessionAcquisitionSignals(
       mode: get(mode$),
     };
   });
+  // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.openOperationId$
   const lifetime$ = computed((get) => {
     const request = get(reloadRequest$);
     const scope = get(acquisitionScope$);
@@ -561,6 +563,7 @@ function createBrowserSessionAcquisitionSignals(
   };
 }
 
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.reloadRequest$
 function createBrowserSessionReadSignals(
   descriptor: BrowserSessionDescriptor,
   viewerRequested$: Computed<boolean>,

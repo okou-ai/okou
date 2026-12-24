@@ -15,6 +15,7 @@ import { setAblyLoop$ } from "./realtime.ts";
 
 type Settings = zInfer<typeof hostedDomainSettingsSchema>;
 type SiteSignal = Computed<Promise<zInfer<typeof hostedSiteUrlSchema> | null>>;
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.request$
 function createDomainState(site$: SiteSignal) {
   const request$ = state<
     | ((
@@ -110,6 +111,7 @@ function createDomainState(site$: SiteSignal) {
   };
 }
 type DomainState = ReturnType<typeof createDomainState>;
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.expiredThrough$
 function createDomainUpdates(scope: DomainState, site$: SiteSignal) {
   const { request$, saved$ } = scope;
   const expiredThrough$ = state(0);
@@ -494,6 +496,7 @@ function createDomainSelection(scope: DomainState, site$: SiteSignal) {
   );
   return { persist$ };
 }
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.request$
 export function createHostedSiteDomainSignals(site$: SiteSignal) {
   const scope = createDomainState(site$);
   const mutations = createDomainMutations(scope);

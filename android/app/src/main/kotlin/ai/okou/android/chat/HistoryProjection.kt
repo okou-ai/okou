@@ -334,7 +334,12 @@ fun projectHistory(checkpoint: HistoryCheckpoint): HistoryTranscript {
                 "run.failed" -> HistoryRole.System
                 "output.error" -> {
                     occurredAtMillis = row.timeMillis()
-                    if (legacyReason != KnownRunFailureReason.SAFETY_POLICY_REFUSAL) {
+                    // System credit errors may contain a server-supplied upgrade or checkout URL.
+                    val creditAdvice = legacyReason == KnownRunFailureReason.INSUFFICIENT_CREDITS
+                    if (
+                        legacyReason != KnownRunFailureReason.SAFETY_POLICY_REFUSAL &&
+                            (!creditAdvice || financialActions != null)
+                    ) {
                         row.content
                             ?.takeIf { it.isNotBlank() }
                             ?.let {

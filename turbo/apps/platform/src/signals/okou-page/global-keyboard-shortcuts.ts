@@ -2,6 +2,10 @@ import { command } from "ccstate";
 import { detachedNavigateTo$ } from "../route.ts";
 import { setupGlobalShortcut } from "../../lib/setup-global-shortcut.ts";
 import { GLOBAL_KEYBOARD_SHORTCUTS } from "../../lib/global-keyboard-shortcuts.ts";
+import {
+  canToggleWorkspacePanel$,
+  toggleWorkspacePanel$,
+} from "../chat-page/workspace-panel-shortcut.ts";
 import { setChatShortcutHelpOpen$ } from "../chat-page/chat-shortcut-help.ts";
 import { openThreeColumnSearchDialog$ } from "./sidebar-state.ts";
 import { writeToClipboard } from "./clipboard.ts";
@@ -27,6 +31,17 @@ export const setupGlobalKeyboardShortcuts$ = command(
           },
           run: () => {
             set(toggleSidebarOff$);
+          },
+        },
+        [GLOBAL_KEYBOARD_SHORTCUTS.toggleWorkspacePanel.binding]: {
+          allowInEditableTarget: true,
+          shouldHandle: (event) => {
+            return (
+              shouldHandleShortcutPress(event) && get(canToggleWorkspacePanel$)
+            );
+          },
+          run: () => {
+            return set(toggleWorkspacePanel$, signal);
           },
         },
         "mod+l": {

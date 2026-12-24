@@ -45,8 +45,7 @@
     "peak": "Spitze {{rate}}",
     "plan": {
       "inProgress": "In Arbeit",
-      "pending": "Ausstehend",
-      "title": "Plan"
+      "pending": "Ausstehend"
     },
     "rate": "{{rate}} t/s",
     "secondsAgo": "Vor 30 s",
@@ -62,7 +61,6 @@
       "running": "Aktiv",
       "search": "Suchen",
       "thinking": "Nachdenken",
-      "title": "Unteragenten",
       "tool": "Werkzeug verwenden",
       "writing": "Schreiben"
     },
@@ -102,6 +100,7 @@
         "sendMessage": "Nachricht senden",
         "setIcon": "Symbol festlegen (Strg+Umschalt+1-9)",
         "showShortcuts": "Tastaturkürzel anzeigen",
+        "togglePanel": "Rechten Bereich ein- oder ausblenden",
         "togglePin": "Chat anheften / lösen",
         "toggleSidebar": "Seitenleiste umschalten"
       },
@@ -1991,61 +1990,27 @@
       "newYear": "Neujahr",
       "newYearCardPrompt": "Hilf mir, dieses Neujahrsmotiv anzupassen. Frag mich zuerst, was ich ändern möchte. {{url}}",
       "newYearSites": {
-        "W01": {
-          "description": "Fang zwölf Trauben für ein Jahr voller Glück.",
-          "sample": "Zeige bei jeder Traube eine Erinnerung aus meinem Familienalbum.",
-          "title": "Zwölf Glückstrauben"
+        "fortune": {
+          "title": "Golden Fortune 2027",
+          "description": "Drehe die goldene Kurbel für deine 2027-Glückskapsel oder versiegle eine für Freunde.",
+          "sample": "Passe diese Glücksmaschine für unsere Teamfeier mit Insider-Witzen und eigener 2027-Goldkarte an."
         },
-        "W02": {
-          "description": "Produziere einen Dance-Track mit Freunden.",
-          "sample": "Gib allen ein Instrument, damit wir zusammen einen Song schreiben können.",
-          "title": "Mitternachtsmix"
+        "pinball": {
+          "title": "Midnight Pinball 2027",
+          "description": "Art-Déco-Silvester-Flipper mit 2-0-2-7-Multiball und 12:00-Jackpot.",
+          "sample": "Erstelle einen Neujahrs-Flipper für meine Freunde mit unseren Namen auf den Bumpern und Highscore-Ticket."
         },
-        "W03": {
-          "description": "Schreib einen Wunsch mit Feuerwerk über New York.",
-          "sample": "Lass den Hafen von Sydney erstrahlen und schreibe die Namen meiner Freunde in Gold.",
-          "title": "Ein Himmel voller Wünsche"
-        },
-        "W04": {
-          "description": "Errate, wer welche Geschichte 2026 erlebt hat.",
-          "sample": "Verwende Geschichten von unseren Teamausflügen als Hinweise.",
-          "title": "Wer war das?"
-        },
-        "W05": {
-          "description": "Beleuchte vier Fenster und stoße um Mitternacht an.",
-          "sample": "Zeige, wie alle im Haus gemeinsam die Sekunden bis Mitternacht zählen.",
-          "title": "Mitternacht in Haus Nr. 27"
-        },
-        "W06": {
-          "description": "Verschicke drei Verabredungen auf einer Postkarte.",
-          "sample": "Gestalte eine Postkarte für meine Schwester mit drei Ausflugszielen in Osaka.",
-          "title": "Poststempel 2027"
-        },
-        "W07": {
-          "description": "Wähle eine Jahreszahl und höre eine Geschichte.",
-          "sample": "Ich möchte eine Nachricht für mein zukünftiges Ich aufnehmen.",
-          "title": "Mitternachtstelefon"
-        },
-        "W08": {
-          "description": "Starte mit Winterschwimmen ins neue Jahr.",
-          "sample": "Ersetze den Strand durch unseren Lieblingssee und schreibe unsere Namen auf die Handtücher.",
-          "title": "Das erste Bad"
-        },
-        "W09": {
-          "description": "Verwandle drei Fotos in einen Filmstreifen.",
-          "sample": "Füge Filmkörnung und unter dem letzten Bild ein handgeschriebenes Datum hinzu.",
-          "title": "Die letzten drei"
-        },
-        "W10": {
-          "description": "Folge dem Jahreswechsel von Stadt zu Stadt.",
-          "sample": "Starte in Tokio und besuche die Städte, in denen meine Freunde wohnen.",
-          "title": "Mitternachtsstaffel"
+        "maison": {
+          "title": "Maison Verre 2027",
+          "description": "Wische das geriffelte Kristallglas für Pariser Feuerwerk frei und versiegle eine 2027-Notiz.",
+          "sample": "Verwandle dieses Pariser Kristallschaufenster in einen Neujahrs-Geschenkshop für mein Studio."
         }
       },
       "newYearTitle": "Neujahrswerkstatt",
       "open": "Website öffnen",
       "reference": "Erstelle eine Website nach dem Vorbild von {{title}} ({{url}}).",
       "request": "Deine Wünsche",
+      "summary": "Festtagskarten & Websites",
       "title": "Weihnachtswerkstatt",
       "together": {
         "description": "Schreibt in den Schnee und lasst den Baum leuchten.",
@@ -4581,6 +4546,14 @@
         "continue": "Weiter",
         "notNow": "Jetzt nicht"
       },
+      "computer": {
+        "copy": "Installiere Okou auf deinem Mac oder Linux-Rechner und melde dich mit diesem Konto an, um lokale Dateien zu bearbeiten. Das geht auch später.",
+        "hint": "Nach dem Verbinden kannst du aus einem lokalen Ordner ein Projekt erstellen oder mit @ deinen Computer auswählen.",
+        "mention": "Computer erwähnen",
+        "project": "Lokales Projekt erstellen",
+        "registered": "{{name}} ist mit deinem Konto verknüpft",
+        "title": "Verbinde deinen Computer"
+      },
       "documentTitles": {
         "experience": "Wähle, wie du starten möchtest",
         "industry": "Bereich wählen",
@@ -4590,6 +4563,8 @@
       },
       "experience": {
         "copy": "Starte direkt mit Okou oder verbinde dein bestehendes Codex- oder Claude-Code-Abo.",
+        "developerCopy": "Verknüpfe dein bestehendes Abo, um Aufgaben über deinen Tarif auszuführen. Das geht auch später.",
+        "developerTitle": "Welchen Coding-Agenten nutzt du?",
         "no": "Mit Okou starten",
         "noCopy": "Hol dir Hilfe bei deiner ersten Aufgabe.",
         "title": "Wie möchtest du mit Okou starten?",
@@ -5824,7 +5799,8 @@
           "reconnectAction": "Verbinden Sie ChatGPT erneut",
           "reconnectTitle": "Codex erneut verbinden",
           "signIn": "Melden Sie sich mit ChatGPT an"
-        }
+        },
+        "planUsageNotice": "Aufgaben, die über dieses Abo laufen, zählen zu dessen Nutzungslimit und verbrauchen keine Okou-Credits."
       },
       "personal": {
         "accountFallback": "Konto {{number}}",

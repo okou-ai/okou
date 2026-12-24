@@ -7,6 +7,11 @@ import {
 const registeredLocalStorageKeys$ = state<Set<string> | null>(null);
 const LOCAL_STORAGE_KEY_PREFIX = "okou_";
 
+// Plausible's opt-out key is not an Okou-prefixed preference.
+export function ignoresPlausible(): boolean {
+  return localStorage.getItem("plausible_ignore") === "true";
+}
+
 type UnprefixedLocalStorageKey<Key extends string> =
   Key extends `${typeof LOCAL_STORAGE_KEY_PREFIX}${string}` ? never : Key;
 

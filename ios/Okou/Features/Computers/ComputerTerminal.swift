@@ -165,7 +165,10 @@ final class ComputerTerminal: UIView, TerminalSurfaceGridResizeDelegate {
   }
 
   func send(_ action: String, _ value: String) {
-    if action == "keyboard" {
+    if action == "interrupt" {
+      guard let terminal, terminal.canType else { return }
+      terminal.sendKey(TerminalKeyPress(.c, modifiers: .ctrl))
+    } else if action == "keyboard" {
       guard let terminal, terminal.canType else { return }
       if terminal.isFirstResponder {
         terminal.resignFirstResponder()

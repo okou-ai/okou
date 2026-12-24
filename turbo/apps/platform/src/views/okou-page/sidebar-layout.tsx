@@ -149,6 +149,7 @@ function InviteButtonLeaf() {
   );
 }
 
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.responseFeedback.draft$
 function useCurrentThread() {
   const leftThread = useGet(currentLeftThread$);
   const rightThread = useGet(currentRightThread$);
@@ -376,7 +377,6 @@ function useWorkspacePanel(): WorkspacePanel {
   if (unavailable) {
     return {
       open: true,
-      widthKey: "artifact",
       content: <ThreadArtifactUnavailable thread={unavailable} />,
     };
   }
@@ -384,7 +384,6 @@ function useWorkspacePanel(): WorkspacePanel {
     return {
       open: true,
       content: <ArtifactCatalogSidebar />,
-      widthKey: "artifacts",
       animateEntry: false,
     };
   }
@@ -392,14 +391,12 @@ function useWorkspacePanel(): WorkspacePanel {
     return {
       open: true,
       content: <MailListPanel key={list.threadId} thread={list} />,
-      widthKey: "email-list",
     };
   }
   if (tools && target) {
     return {
       open: true,
       fullscreen,
-      widthKey: target.type,
       content:
         target.type === "automations" ? (
           <ThreadAutomationsSidebarSlot key={tools.threadId} thread={tools} />
@@ -415,27 +412,24 @@ function useWorkspacePanel(): WorkspacePanel {
   if (mail) {
     return {
       open: true,
-      widthKey: mail.type,
       content: <MailPanel target={mail} />,
     };
   }
   if (queue) {
-    return { open: true, widthKey: "queue", content: <QueuePanel /> };
+    return { open: true, content: <QueuePanel /> };
   }
   if (chat) {
-    return { open: true, widthKey: "chat", content: <SideChatPanel /> };
+    return { open: true, content: <SideChatPanel /> };
   }
   if (git) {
     return {
       open: true,
-      widthKey: "git",
       content: <GitPanel projectId={git} onClose={close} />,
     };
   }
   if (node) {
     return {
       open: true,
-      widthKey: node.type,
       content: (
         <RemoteNodeSidebar
           key={node.connectionId}
@@ -493,7 +487,6 @@ function PageLayout({
         image
           ? {
               open: true,
-              widthKey: "artifact",
               fullscreen: image.fullscreen,
               content: <ImagePanel panel={image} />,
             }

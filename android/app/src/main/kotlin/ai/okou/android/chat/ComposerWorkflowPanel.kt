@@ -59,6 +59,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.retain.retain
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -405,9 +406,8 @@ internal fun rememberComposerSuggestionPickerState(
     initialQuery: String = "",
 ): ComposerSuggestionPickerState {
     val position = rememberLazyListState()
-    return remember(position, initialQuery) {
-        ComposerSuggestionPickerState(position, CommittedSearchInput(initialQuery))
-    }
+    val input = retain(initialQuery) { CommittedSearchInput(initialQuery) }
+    return remember(position, input) { ComposerSuggestionPickerState(position, input) }
 }
 
 @Composable

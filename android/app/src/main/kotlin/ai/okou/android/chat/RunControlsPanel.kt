@@ -62,7 +62,8 @@ internal fun conversationRunControls(
     model: RunControlsModel,
     history: ConversationHistoryModel,
     threadId: String,
-    composer: ChatComposerModel?,
+    previews: List<ComposerMessagePreview>,
+    recoveryInProgress: Boolean,
 ): ConversationRunControls {
     val state by model.uiState.collectAsStateWithLifecycle()
     val historyState by
@@ -70,17 +71,6 @@ internal fun conversationRunControls(
             remember { history.observe(threadId) }.collectAsStateWithLifecycle()
         }
     val output by history.output.state.collectAsStateWithLifecycle()
-    val input = composer?.uiState?.collectAsStateWithLifecycle()
-    val previews by
-        remember(input, threadId) {
-            derivedStateOf { input?.value?.messagesFor(threadId).orEmpty() }
-        }
-    val recoveryInProgress by
-        remember(input, threadId) {
-            derivedStateOf {
-                input?.value?.recovering?.keys?.any { it.threadId == threadId } == true
-            }
-        }
     val confirmed = historyState.takeIf { it.thread?.id == threadId }
     val pending =
         remember(state.pending, threadId) { state.pending.filter { it.threadId == threadId } }

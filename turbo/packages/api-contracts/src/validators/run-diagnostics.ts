@@ -112,6 +112,14 @@ export type RunActivity = Infer<typeof runActivitySchema>;
 
 // Live data is never accepted by the completion webhook.
 export const liveRunDiagnosticsSchema = runDiagnosticsSchema.extend({
+  harness: object({
+    framework: contextSnapshotSchema.shape.runtime,
+    version: string()
+      .max(64)
+      .regex(/^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.+-]+)?$/u),
+  })
+    .strict()
+    .optional(),
   ...liveProgressSchema.partial().shape,
   panel: activityPanelSchema.omit({ tasks: true }).optional(),
   liveRates: object({

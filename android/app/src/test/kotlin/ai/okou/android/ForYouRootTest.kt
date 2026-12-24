@@ -199,9 +199,14 @@ internal abstract class ForYouRootFixture : MainActivityFixture() {
         dockWrite.assertIsDisplayed()
     }
 
-    protected fun openDirectionEditor(destination: String = "Personal chat") {
-        text(str(R.string.for_you_write)).performScrollTo().performClick()
-        awaitDestination(destination)
+    /** A direction for an existing chat names it; one that starts a new chat says nothing. */
+    protected fun openDirectionEditor(destination: String? = "Personal chat") {
+        dockWrite.performClick()
+        if (destination != null) awaitDestination(destination)
+        else {
+            compose.waitUntil(10_000) { input.fetchSemanticsNodeOrNull() != null }
+            tag("composer_destination").assertDoesNotExist()
+        }
     }
 
     protected fun awaitDestination(name: String) {
@@ -243,6 +248,8 @@ internal abstract class ForYouRootFixture : MainActivityFixture() {
         compose.activity.sessionModel().uiState.value.ready?.forYou
 
     protected fun forYouModel(): ForYouModel = checkNotNull(forYouModelOrNull())
+
+    protected fun reloadFeed() = compose.runOnIdle { forYouModel().also { it.load() } }
 
     protected fun awaitUnavailableSource(threadId: String) = waitIdle {
         threadId in forYouModelOrNull()?.state?.value?.unavailableSources.orEmpty()
@@ -459,6 +466,7 @@ internal class ForYouChromeAndNavigationRootTest : ForYouRootFixture() {
         startDirectionDraft(destination = null, withAttachment = true)
         sendAndFail()
         awaitText(revisedTitle)
+        awaitDestination("Personal chat")
         notesAttachment.assertIsDisplayed()
         assertTrue(fixture.composer.inputs.isEmpty())
         fixture.composer.rejectSend = false
@@ -496,7 +504,7 @@ internal class ForYouChromeAndNavigationRootTest : ForYouRootFixture() {
         releaseLatches(*releases.toTypedArray()) {
             startDirectionDraft(withAttachment = true)
             closeDirection()
-            openDirection("Personal chat")
+            openDirectionEditor()
             input.assertTextContains(SUGGESTION_NOTE)
             val options = optionsButton.assertIsEnabled()
             val optionsBounds = options.getUnclippedBoundsInRoot()
@@ -631,6 +639,34 @@ internal class ForYouChromeAndNavigationRootTest : ForYouRootFixture() {
         }
     }
 
+    @Test
+    fun openingADraftPreviewBlocksSendBeforeTheDirectionEditorRecomposes() {
+        startDirectionDraft(withAttachment = true)
+        val selection = input.selectionRange()
+        notesAttachment.performClick()
+        awaitText("Interview notes")
+        val preview = withComposer { checkNotNull(it.draftPreviewVisit) }
+        returnAndAssertDraft(selection)
+
+        val sendClick = send.clickAction()
+        withComposer { composer ->
+            composer.showDraftPreview(preview)
+            assertTrue(sendClick())
+        }
+        awaitText("Interview notes")
+        returnAndAssertDraft(selection)
+
+        send.assertIsEnabled().performClick()
+        awaitText(NEXT_SUGGESTION_TITLE)
+        val accepted = feed.composer.inputs.values.single()
+        assertEquals(CHAT_PERSONAL, accepted.string("threadId"))
+        assertEquals(SUGGESTION_NOTE, accepted.note())
+        assertEquals(
+            CHAT_EVENT,
+            accepted.parts().single { it.string("type") == "file" }.string("fileId"),
+        )
+    }
+
     private fun awaitForYouEntry(): DpRect {
         return awaitTagNode("for_you_entry").displayedBounds()
     }
@@ -651,7 +687,7 @@ internal class ForYouChromeAndNavigationRootTest : ForYouRootFixture() {
         checkFocus: Boolean = false,
     ) {
         openFeed()
-        openDirection(destination)
+        openDirectionEditor(destination)
         if (checkFocus) input.assertIsFocused()
         input.performTextInput(SUGGESTION_NOTE)
         if (withAttachment) addUploadedAttachment()
@@ -687,7 +723,7 @@ internal class ForYouChromeAndNavigationRootTest : ForYouRootFixture() {
         return { chat.commandResponse = previous }
     }
 
-    private fun withComposer(block: (ChatComposerModel) -> Unit) = compose.runOnIdle {
+    private fun <T> withComposer(block: (ChatComposerModel) -> T) = compose.runOnIdle {
         val session = compose.activity.sessionModel()
         block(checkNotNull(session.uiState.value.ready?.composer))
     }
@@ -757,16 +793,6 @@ internal class ForYouChromeAndNavigationRootTest : ForYouRootFixture() {
                 ?.getOrNull(SemanticsProperties.StateDescription) == size
         }
         notesAttachment.assertIsDisplayed()
-    }
-
-    /** A direction for an existing chat names it; one that starts a new chat says nothing. */
-    private fun openDirection(destination: String?) {
-        dockWrite.performClick()
-        if (destination != null) awaitDestination(destination)
-        else {
-            compose.waitUntil(10_000) { input.fetchSemanticsNodeOrNull() != null }
-            tag("composer_destination").assertDoesNotExist()
-        }
     }
 }
 
@@ -1137,6 +1163,12 @@ internal class ForYouRootTest : ForYouRootFixture() {
         assertNotNull(fixture.feedback[0]["snapshot"])
     }
 
+    private fun SemanticsNodeInteraction.pressEnter() =
+        focus(assertSuccess = false).assertIsFocused().press(Key.Enter)
+}
+
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+internal class ForYouDirectionRootTest : ForYouRootFixture() {
     @Test
     @Config(qualifiers = "en-rUS-w412dp-h470dp")
     fun theDirectionEditorStaysVisibleWhenTheImeFillsAShortWindow() =
@@ -1234,6 +1266,38 @@ internal class ForYouRootTest : ForYouRootFixture() {
             )
             assertEquals(6f, (visibleCardTop - visibleDestination.bottom).value, 1f)
         }
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w400dp-h800dp")
+    fun returningToEditRejectsALateSkipConfirmation() {
+        openFeed()
+        openDirectionEditor()
+        input.performTextInput(SUGGESTION_NOTE)
+        val attachment = addUnreadableDirectionAttachment().assertIsEnabled()
+        send.performClick()
+        val title = str(R.string.composer_skip_attachments_title)
+        awaitText(title)
+        val edit = text(str(R.string.composer_skip_attachments_edit)).clickAction()
+        val proceed = text(str(R.string.composer_skip_attachments_send)).clickAction()
+        compose.runOnIdle {
+            assertTrue(edit())
+            assertTrue(proceed())
+        }
+
+        text(title).assertDoesNotExist()
+        input.assertTextContains(SUGGESTION_NOTE)
+        attachment.assertIsDisplayed()
+        assertTrue(feed.composer.requests.none { it.path == "/api/chat/events" })
+
+        send.assertIsEnabled().performClick()
+        awaitText(title)
+        text(str(R.string.composer_skip_attachments_send)).performClick()
+        awaitText(NEXT_SUGGESTION_TITLE)
+        val accepted = feed.composer.inputs.values.single()
+        assertEquals(CHAT_PERSONAL, accepted.string("threadId"))
+        assertEquals(SUGGESTION_NOTE, accepted.string("prompt"))
+        assertTrue(accepted.parts().none { it.string("type") == "file" })
     }
 
     @Test
@@ -1373,6 +1437,130 @@ internal class ForYouRootTest : ForYouRootFixture() {
 
     @Test
     @Config(qualifiers = "en-rUS-w400dp-h800dp")
+    fun changingOnlyTheBackgroundRejectsTheOldSendAndKeepsTheNote() {
+        openFeed()
+        openDirectionEditor()
+        input.performTextInput(SUGGESTION_NOTE)
+        val previousSend = send.clickAction()
+        val quote = "The latest interviews highlighted notification settings."
+        compose.runWithManualClock {
+            val model = refreshDirectionQuote(quote)
+            compose.runOnIdle {
+                assertTrue(previousSend())
+                assertFalse(model.state.value.busy)
+            }
+        }
+
+        input.assertTextContains(SUGGESTION_NOTE)
+        assertTrue(feed.composer.inputs.isEmpty())
+        send.assertIsEnabled().performClick()
+        awaitText(NEXT_SUGGESTION_TITLE)
+        val accepted = feed.composer.inputs.values.single()
+        assertEquals(CHAT_PERSONAL, accepted.string("threadId"))
+        assertEquals(SUGGESTION_NOTE, accepted.string("prompt"))
+        assertEquals(quote, accepted.parts()[1].string("quote"))
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w400dp-h800dp")
+    fun aNewBackgroundRequiresANewAttachmentConfirmation() {
+        openFeed()
+        openDirectionEditor()
+        input.performTextInput(SUGGESTION_NOTE)
+        val attachment = addUnreadableDirectionAttachment()
+        val title = str(R.string.composer_skip_attachments_title)
+        val confirm = text(str(R.string.composer_skip_attachments_send))
+        send.performClick()
+        awaitText(title)
+        confirm.assertIsEnabled()
+
+        val quote = "Use the revised setup notes."
+        refreshDirectionQuote(quote)
+        waitGone(hasText(title), 8_000)
+        confirm.assertDoesNotExist()
+        input.assertTextContains(SUGGESTION_NOTE)
+        attachment.assertIsDisplayed()
+        assertTrue(feed.composer.requests.none { it.path == "/api/chat/events" })
+
+        send.performClick()
+        awaitText(title)
+        confirm.performClick()
+        awaitText(NEXT_SUGGESTION_TITLE)
+        val accepted = feed.composer.inputs.values.single()
+        assertEquals(quote, accepted.parts()[1].string("quote"))
+        assertEquals(SUGGESTION_NOTE, accepted.string("prompt"))
+        assertTrue(accepted.parts().none { it.string("type") == "file" })
+    }
+
+    private fun refreshDirectionQuote(quote: String): ForYouModel {
+        val previous = compose.runOnIdle { forYouModel().state.value.current }
+        feed.revisedDirectionQuote = quote
+        val model = reloadFeed()
+        waitUntilMainIdle { model.state.value.current != previous }
+        return model
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w400dp-h800dp")
+    fun refreshingTheDirectionTargetKeepsTheNoteAndIgnoresThePreviousSend() {
+        openFeed()
+        openDirectionEditor()
+        input.performTextInput(SUGGESTION_NOTE)
+        val previousSend = send.clickAction()
+
+        feed.firstDirectionThread = null
+        feed.firstSuggestionTitle = "Plan a separate follow-up"
+        compose.runWithManualClock {
+            val model = reloadFeed()
+            waitUntilMainIdle {
+                val card = model.state.value.current as? ForYouCard.Suggestion
+                card?.content?.title == feed.firstSuggestionTitle
+            }
+            text(FIRST_SUGGESTION_TITLE).assertExists()
+            compose.runOnIdle { assertTrue(previousSend()) }
+        }
+
+        tag("composer_destination").assertDoesNotExist()
+        input.assertTextContains(SUGGESTION_NOTE)
+        assertTrue(feed.composer.created.isEmpty())
+        assertTrue(feed.composer.inputs.isEmpty())
+        send.assertIsEnabled().performClick()
+        awaitText(NEXT_SUGGESTION_TITLE)
+        val accepted = feed.composer.inputs.values.single()
+        assertEquals(feed.composer.created.single()["clientThreadId"], accepted["threadId"])
+        assertEquals(SUGGESTION_NOTE, accepted.string("prompt"))
+    }
+
+    @Test
+    fun closingTheEditorDuringADestinationRefreshKeepsItClosedAndPreservesTheNote() {
+        feed.firstDirectionThread = null
+        feed.firstPresetThread = null
+        openFeed()
+        openDirectionEditor(null)
+        input.performTextInput(SUGGESTION_NOTE)
+
+        val lookup = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        application.afterSourceResponse = {
+            if (lookup.complete(Unit)) release.await()
+        }
+        completeOnExit(release) {
+            feed.firstDirectionThread = CHAT_PERSONAL
+            feed.firstSuggestionTitle = "Continue the interview follow-up"
+            reloadFeed()
+            waitUntilMainIdle { lookup.isCompleted }
+            closeDirection()
+        }
+
+        awaitText(feed.firstSuggestionTitle)
+        input.assertDoesNotExist()
+        openDirectionEditor()
+        input.assertTextContains(SUGGESTION_NOTE)
+        assertTrue(feed.composer.inputs.isEmpty())
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w400dp-h800dp")
     fun aRetainedPresetClickCannotSendAnOutdatedOption() {
         val fixture = feed
         fixture.firstPresetThread = null
@@ -1478,11 +1666,6 @@ internal class ForYouRootTest : ForYouRootFixture() {
         val sent = fixture.composer.inputs.values.single()
         assertReferencedText(sent.getValue("userMessage").jsonObject.getValue("parts").jsonArray)
     }
-
-    private fun reloadFeed() = compose.runOnIdle { forYouModel().also { it.load() } }
-
-    private fun SemanticsNodeInteraction.pressEnter() =
-        focus(assertSuccess = false).assertIsFocused().press(Key.Enter)
 
     private fun addUnreadableDirectionAttachment(): SemanticsNodeInteraction {
         val selection = Uri.parse("content://unavailable-test-document/unavailable.txt")

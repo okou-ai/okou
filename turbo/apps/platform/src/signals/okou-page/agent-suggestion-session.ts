@@ -18,7 +18,6 @@ import { accept } from "../../lib/accept.ts";
 
 import { apiClient$, type ApiClientFactory } from "../api-client.ts";
 import { authenticatedSessionKey$ } from "../auth.ts";
-import { pageVersion$ } from "../page-signal.ts";
 import { rootSignal$ } from "../root-signal.ts";
 import { searchParams$ } from "../route.ts";
 import { onDomEventFn, onRef, resetSignal } from "../utils.ts";
@@ -26,6 +25,7 @@ import { createDraftSignals } from "./chat-draft.ts";
 import { createPlatformEventEntry } from "./platform-feed-events.ts";
 import {
   activeSuggestionImpression$,
+  setActiveSuggestionImpression$,
   createForYouReadRef,
   forYouPageSummary$,
   forYouFeedVersion$,
@@ -43,8 +43,7 @@ type SuggestionMutation =
 function createSuggestionImpression(item: Suggestion) {
   // The mounted card and its actions share one impression.
   const show$ = command(({ get, set }) => {
-    const activeImpression$ = get(activeSuggestionImpression$);
-    const previous = get(activeImpression$);
+    const previous = get(activeSuggestionImpression$);
     if (previous?.suggestion_id === item.id) {
       return previous;
     }
@@ -55,7 +54,7 @@ function createSuggestionImpression(item: Suggestion) {
     const ids = item.content.options.map((option) => {
       return option.id;
     });
-    set(activeImpression$, impression);
+    set(setActiveSuggestionImpression$, impression);
     captureSuggestionCard({
       eventName: "suggestion_card_shown",
       properties: { ...impression, option_ids: ids, option_count: ids.length },
@@ -187,12 +186,21 @@ function createSuggestionEntry(
     ...createSuggestionImpression(item),
     hidden$,
     hide$,
-    unavailable$,
-    result$,
+    unavailable$: computed((get) => {
+      return get(unavailable$);
+    }),
+    result$: computed((get) => {
+      return get(result$);
+    }),
     enqueue$,
     retry$,
     optionDraft,
-    sending$,
+    sending$: computed((get) => {
+      return get(sending$);
+    }),
+    trackSend$: command(({ set }, sending: Promise<void>) => {
+      set(sending$, sending);
+    }),
   };
 }
 export type AgentSuggestionEntry = ReturnType<typeof createSuggestionEntry>;
@@ -250,10 +258,7 @@ function createFeedPage(
   }
   const readImmediately$ = state(Boolean(target));
   const list$ = computed(async (get) => {
-    if (
-      !get(readImmediately$) &&
-      !(await get(get(forYouPageSummary$)))?.firstItem
-    ) {
+    if (!get(readImmediately$) && !(await get(forYouPageSummary$))?.firstItem) {
       return undefined;
     }
     return read();
@@ -273,15 +278,95 @@ function createFeedPage(
     set(request$, load);
     return load;
   });
-  return { list$, refreshed$, request$, reload$, readImmediately$ };
+  return {
+    list$,
+    refreshed$: computed((get) => {
+      return get(refreshed$);
+    }),
+    request$: computed((get) => {
+      return get(request$);
+    }),
+    reload$,
+    skipSummaryWait$: command(({ set }) => {
+      set(readImmediately$, true);
+    }),
+  };
+}
+
+function createSuggestionHistory(processedItemIds$: State<readonly string[]>) {
+  const settled$ = state<readonly SettledSuggestion[]>([]);
+  const restored$ = state<readonly AgentSuggestionEntry[]>([]);
+  const settle$ = command(
+    ({ get, set }, entry: AgentSuggestionEntry, outcome: SuggestionOutcome) => {
+      set(entry.hide$);
+      set(restored$, (entries) => {
+        return entries.filter((candidate) => {
+          return candidate !== entry;
+        });
+      });
+      set(settled$, [
+        ...get(settled$).filter((candidate) => {
+          return candidate.entry !== entry;
+        }),
+        { entry, outcome },
+      ]);
+    },
+  );
+  const linkThread$ = command(
+    ({ get, set }, entry: AgentSuggestionEntry, threadId: string) => {
+      const outcome: SuggestionOutcome = { type: "sent", threadId };
+      set(
+        settled$,
+        get(settled$).map((candidate) => {
+          return candidate.entry === entry ? { entry, outcome } : candidate;
+        }),
+      );
+    },
+  );
+  const closeSettled$ = command(({ get, set }, entry: AgentSuggestionEntry) => {
+    set(
+      settled$,
+      get(settled$).filter((candidate) => {
+        return candidate.entry !== entry;
+      }),
+    );
+  });
+  const restore$ = command(({ get, set }, entry: AgentSuggestionEntry) => {
+    if (
+      !get(settled$).some((candidate) => {
+        return candidate.entry === entry;
+      })
+    ) {
+      return;
+    }
+    set(processedItemIds$, (ids) => {
+      return ids.filter((id) => {
+        return id !== entry.item.id;
+      });
+    });
+    set(restored$, (entries) => {
+      return [...entries, entry];
+    });
+    set(closeSettled$, entry);
+  });
+  return {
+    settled$: computed((get) => {
+      return get(settled$);
+    }),
+    restored$: computed((get) => {
+      return get(restored$);
+    }),
+    settle$,
+    linkThread$,
+    closeSettled$,
+    restore$,
+  };
 }
 
 function createSuggestionSession() {
   const initialPreview$ = state<ForYouEntry | null | undefined>(undefined);
   const direction$ = state<SuggestionDirectionSession | null>(null);
   const processedItemIds$ = state<readonly string[]>([]);
-  const settled$ = state<readonly SettledSuggestion[]>([]);
-  const restored$ = state<readonly AgentSuggestionEntry[]>([]);
 
   // Like sidebar thread signals, the preview and the page share item signals.
   // Never replace a draft or a signed action with a newer server revision.
@@ -327,24 +412,62 @@ function createSuggestionSession() {
     return createFeedPage(get(apiClient$), entryFor, target);
   });
   return {
-    initialPreview$,
-    direction$,
-    processedItemIds$,
-    settled$,
-    restored$,
+    initialPreview$: computed((get) => {
+      return get(initialPreview$);
+    }),
+    capturePreview$: command(
+      (
+        { set },
+        firstItem: ActiveFeedItem | null | undefined,
+        target: string | null,
+      ) => {
+        set(initialPreview$, previewFor(firstItem, target));
+      },
+    ),
+    direction$: computed((get) => {
+      return get(direction$);
+    }),
+    setDirection$: command(
+      ({ set }, direction: SuggestionDirectionSession | null) => {
+        set(direction$, direction);
+      },
+    ),
+    processedItemIds$: computed((get) => {
+      return get(processedItemIds$);
+    }),
+    ...createSuggestionHistory(processedItemIds$),
     previewFor,
     page$,
   };
 }
 
+const visit$ = state<{
+  owner: string | null;
+  session: ReturnType<typeof createSuggestionSession>;
+} | null>(null);
+export const startSuggestionSession$ = command(
+  ({ get, set }, signal: AbortSignal) => {
+    const session = createSuggestionSession();
+    set(visit$, { owner: get(authenticatedSessionKey$), session });
+    signal.addEventListener(
+      "abort",
+      () => {
+        set(visit$, null);
+      },
+      { once: true },
+    );
+  },
+);
+
 export const suggestionSession$ = computed((get) => {
-  get(authenticatedSessionKey$);
-  get(pageVersion$);
-  return createSuggestionSession();
+  const visit = get(visit$);
+  return visit?.owner === get(authenticatedSessionKey$) ? visit.session : null;
 });
 export const forYouReflection$ = computed(async (get) => {
-  get(suggestionSession$);
-  if (!(await get(featureSwitches$))[FeatureSwitchKey.ForYouReflection]) {
+  if (
+    !get(suggestionSession$) ||
+    !(await get(featureSwitches$))[FeatureSwitchKey.ForYouReflection]
+  ) {
     return null;
   }
   const client = get(apiClient$)(feedContract);
@@ -355,10 +478,28 @@ export const forYouReflection$ = computed(async (get) => {
 });
 
 export const suggestionDirectionSession$ = computed((get) => {
-  return get(suggestionSession$).direction$;
+  const session = get(suggestionSession$);
+  const current = session && get(session.direction$);
+  if (!current) {
+    return null;
+  }
+  return {
+    itemId: current.entry.item.id,
+    isCurrent(candidate: SuggestionDirectionSession) {
+      return current === candidate;
+    },
+  };
 });
+export const setSuggestionDirectionSession$ = command(
+  ({ get, set }, direction: SuggestionDirectionSession | null) => {
+    const session = get(suggestionSession$);
+    if (session) {
+      set(session.setDirection$, direction);
+    }
+  },
+);
 export const suggestionDirectionItemId$ = computed((get) => {
-  return get(get(suggestionDirectionSession$))?.entry.item.id ?? null;
+  return get(suggestionDirectionSession$)?.itemId ?? null;
 });
 
 export const focusSuggestionTitleOnRef$ = onRef<HTMLHeadingElement>(
@@ -369,7 +510,10 @@ export const focusSuggestionTitleOnRef$ = onRef<HTMLHeadingElement>(
 
 export const reloadSuggestionSession$ = command(
   ({ get, set }, signal: AbortSignal) => {
-    return set(get(get(suggestionSession$).page$).reload$, signal);
+    const session = get(suggestionSession$);
+    return session
+      ? set(get(session.page$).reload$, signal)
+      : Promise.resolve();
   },
 );
 
@@ -423,22 +567,13 @@ export const settleAgentSuggestion$ = command(
       return;
     }
     const session = get(suggestionSession$);
-    const impression$ = get(activeSuggestionImpression$);
-    if (get(impression$)?.suggestion_id === entry.item.id) {
-      set(impression$, null);
+    if (!session) {
+      return;
     }
-    set(entry.hide$);
-    set(session.restored$, (entries) => {
-      return entries.filter((candidate) => {
-        return candidate !== entry;
-      });
-    });
-    set(session.settled$, [
-      ...get(session.settled$).filter((candidate) => {
-        return candidate.entry !== entry;
-      }),
-      { entry, outcome },
-    ]);
+    if (get(activeSuggestionImpression$)?.suggestion_id === entry.item.id) {
+      set(setActiveSuggestionImpression$, null);
+    }
+    set(session.settle$, entry, outcome);
   },
 );
 
@@ -446,13 +581,9 @@ export const settleAgentSuggestion$ = command(
 export const linkAgentSuggestionThread$ = command(
   ({ get, set }, entry: AgentSuggestionEntry, threadId: string) => {
     const session = get(suggestionSession$);
-    const outcome: SuggestionOutcome = { type: "sent", threadId };
-    set(
-      session.settled$,
-      get(session.settled$).map((candidate) => {
-        return candidate.entry === entry ? { entry, outcome } : candidate;
-      }),
-    );
+    if (session) {
+      set(session.linkThread$, entry, threadId);
+    }
   },
 );
 
@@ -460,27 +591,9 @@ export const linkAgentSuggestionThread$ = command(
 export const restoreAgentSuggestion$ = command(
   ({ get, set }, entry: AgentSuggestionEntry) => {
     const session = get(suggestionSession$);
-    if (
-      !get(session.settled$).some((candidate) => {
-        return candidate.entry === entry;
-      })
-    ) {
-      return;
+    if (session) {
+      set(session.restore$, entry);
     }
-    set(session.processedItemIds$, (ids) => {
-      return ids.filter((id) => {
-        return id !== entry.item.id;
-      });
-    });
-    set(session.restored$, (entries) => {
-      return [...entries, entry];
-    });
-    set(
-      session.settled$,
-      get(session.settled$).filter((candidate) => {
-        return candidate.entry !== entry;
-      }),
-    );
   },
 );
 
@@ -498,12 +611,9 @@ function settledFeedback(
 export const closeSettledSuggestion$ = command(
   ({ get, set }, entry: AgentSuggestionEntry) => {
     const session = get(suggestionSession$);
-    set(
-      session.settled$,
-      get(session.settled$).filter((candidate) => {
-        return candidate.entry !== entry;
-      }),
-    );
+    if (session) {
+      set(session.closeSettled$, entry);
+    }
   },
 );
 const submitAgentSuggestionFeedback$ = command(
@@ -557,10 +667,8 @@ const undoSuggestionFeedback$ = command(
     pageSignal: AbortSignal,
   ) => {
     pageSignal.throwIfAborted();
-    const feedback = settledFeedback(
-      get(get(suggestionSession$).settled$),
-      entry,
-    );
+    const session = get(suggestionSession$);
+    const feedback = session && settledFeedback(get(session.settled$), entry);
     if (!feedback) {
       return;
     }
@@ -592,6 +700,9 @@ export const submitSuggestionFeedbackWithUndo$ = command(
     signal: AbortSignal,
   ) => {
     const session = get(suggestionSession$);
+    if (!session) {
+      return;
+    }
     await set(submitAgentSuggestionFeedback$, entry, kind, signal);
     signal.throwIfAborted();
     if (

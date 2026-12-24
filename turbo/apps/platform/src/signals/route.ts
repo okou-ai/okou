@@ -1,5 +1,11 @@
 import { command, computed, state, type Command } from "ccstate";
 import { match } from "path-to-regexp";
+import { tagArtifactSignIn } from "@okouai/core/artifact-referral";
+import {
+  artifactLanding,
+  scheduleArtifactLanding$,
+  transferHomeReferral$,
+} from "../lib/artifact-referral.ts";
 import { ROUTES, type RoutePath } from "./route-paths";
 import {
   authenticatedSessionKey$,
@@ -73,8 +79,20 @@ export function panelQuery(params: URLSearchParams) {
 const panelQuery$ = computed((get) => {
   return panelQuery(get(locationParams$));
 });
-export const panelSearchParams$ = computed((get) => {
+export const panelRouteParams$ = computed((get) => {
   return new URLSearchParams(get(panelQuery$));
+});
+
+// Navigation carries the whole panel URL. Content subscribers only see
+// changes to the destination, so folding a panel keeps its selection alive.
+const panelContentQuery$ = computed((get) => {
+  const query = get(panelQuery$);
+  const params = new URLSearchParams(query);
+  params.delete("pnl_collapsed");
+  return params.toString();
+});
+export const panelSearchParams$ = computed((get) => {
+  return new URLSearchParams(get(panelContentQuery$));
 });
 
 const pageQuery$ = computed((get) => {
@@ -121,7 +139,7 @@ function writeSearchParams(write: typeof pushState, target: "page" | "panel") {
           ? mergeSearchParams(get(searchParams$), params)
           : mergeSearchParams(
               params,
-              panelQuery(params) ? params : get(panelSearchParams$),
+              panelQuery(params) ? params : get(panelRouteParams$),
             );
       const url = routePath(get(pathname$), next, fragment);
       if (isCurrentLocation(url) && historyState === get(historyState$)) {
@@ -138,6 +156,23 @@ export const updateSearchParams$ = writeSearchParams(pushState, "page");
 export const replaceSearchParams$ = writeSearchParams(replaceState, "page");
 export const updatePanelParams$ = writeSearchParams(pushState, "panel");
 export const replacePanelParams$ = writeSearchParams(replaceState, "panel");
+
+export const captureArtifactReferral$ = command(
+  ({ get, set }, signal: AbortSignal) => {
+    const params = get(searchParams$);
+    const landing = artifactLanding(get(pathname$), params);
+    if (!landing) {
+      return;
+    }
+    // Consume only our markers before Clerk builds the return URL.
+    const remaining = new URLSearchParams(params);
+    for (const key of landing.tags.keys()) {
+      remaining.delete(key);
+    }
+    set(replaceSearchParams$, remaining);
+    set(scheduleArtifactLanding$, landing, signal);
+  },
+);
 
 export const replacePathSilently$ = command(
   (
@@ -246,7 +281,7 @@ export const pathParams$ = computed((get) => {
 // workspace page. Explicit panel links and browser history own their targets.
 export const routeHref$ = computed((get) => {
   const config = get(internalRouteConfig$);
-  const panel = get(currentRoute$)?.syncPanel$ ? get(panelSearchParams$) : null;
+  const panel = get(currentRoute$)?.syncPanel$ ? get(panelRouteParams$) : null;
   const current = get(pathname$);
   const href = get(panelHref$);
   const keepPanel = get(keepPanelOnNavigation$);
@@ -724,6 +759,11 @@ export const setupAuthPageWrapper = (
       const authUrl = new URL(
         resolveAppAuthUrl("/sign-in", { redirectUrl: location.href }),
       );
+      if (pathname() === ROUTES.hostedSiteAuthorize) {
+        tagArtifactSignIn(authUrl, "hosted_access");
+      } else if (pathname() === ROUTES.home) {
+        set(transferHomeReferral$, authUrl);
+      }
       const redirectUrl = authUrl.searchParams.get("redirect_url");
       L.info("redirect unauthenticated user to app authentication", {
         currentUrl: redactProofUrl(location.href),

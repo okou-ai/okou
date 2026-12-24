@@ -1,5 +1,6 @@
 import { reloadThreadGit$ } from "../projects/project-git.ts";
 import { authenticatedSessionKey$ } from "../auth.ts";
+import { panelCollapsed$ } from "./panel-location.ts";
 import {
   currentLeftThread$,
   currentRightThread$,
@@ -98,6 +99,11 @@ import {
   embedMermaidSignals,
   type MermaidDiagramRegistry,
 } from "../mermaid-diagram.ts";
+import {
+  createPatchPreviewRegistry,
+  embedPatchPreviews,
+  type PatchPreviewRegistry,
+} from "../patch-preview.ts";
 import { diagramPreview } from "./diagram-attachment.ts";
 import { openDiagramLightbox$ } from "../okou-page/attachment-chips.ts";
 import {
@@ -515,6 +521,7 @@ function firstRunIdForGroup(group: ChatEventGroup): string | undefined {
 // While a run is active or a prompt is being sent, a conversation that ends
 // with the user turn gets an empty assistant turn whose status row shows the
 // thinking indicator. Queued automation groups trail the active groups.
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return[].question.grant.duration$
 function withPendingAssistantGroup(
   groups: ChatEventGroup[],
   activeCount: number,
@@ -545,10 +552,12 @@ interface ChatEventRenderResources {
   readonly userMessageDocuments: ReadonlyMap<string, UserMessageRenderDocument>;
 }
 
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return[].question.grant.duration$
 function renderChatGroups(
   groups: readonly ChatEventGroup[],
   resources: ChatEventRenderResources,
 ): ChatEventGroup[] {
+  // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.question.grant.duration$
   return groups.map((group) => {
     return {
       ...group,
@@ -567,11 +576,13 @@ function renderChatGroups(
   });
 }
 
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.allSemanticChatGroups$.result[].question.grant.duration$
 function createRenderedChatGroups(
   semanticGroups$: ChatEventSignals["semanticGroups$"],
   runActive$: Computed<boolean>,
   eventRenderResources$: Computed<ChatEventRenderResources>,
 ) {
+  // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return[].question.grant.duration$
   const allSemanticChatGroups$ = computed((get): ChatEventGroup[] => {
     // Storage has already reconciled optimistic and persisted rows by ID.
     // Keep the same turns as the status and follow-up projections.
@@ -594,6 +605,7 @@ function createRenderedChatGroups(
 
   // Full-transcript consumers keep access to resources already prepared by
   // the window without creating resources for the rest of the transcript.
+  // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return[].question.grant.duration$
   const allChatGroups$ = computed((get): ChatEventGroup[] => {
     return renderChatGroups(
       get(allSemanticChatGroups$),
@@ -905,13 +917,16 @@ interface EventTreeRegistries {
     typeof createBrowserSessionSignals
   >;
   readonly mermaidDiagrams: MermaidDiagramRegistry;
+  readonly patchPreviews: PatchPreviewRegistry;
   readonly imageLoads: ImageLoadRegistry;
 }
 
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.result.signals.busy$
 function createCardRefRegistrar(
   cards: EventTreeRegistries,
 ): Command<MarkdownCardRef, [CardDescriptorBlock]> {
   return command(
+    // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.signals.busy$
     (
       { set },
       { type: kind, descriptor }: CardDescriptorBlock,
@@ -1044,8 +1059,6 @@ interface EventTree extends EventBodyIdentity {
   readonly tree: Root | undefined;
   readonly previews?: readonly MarkdownHtmlPreviewSignals[];
   readonly previousTree?: Root;
-  /** Diagram sources this event shows, prepared when it becomes visible. */
-  readonly diagramCodes?: readonly string[];
 }
 
 interface RichEventTreePlan {
@@ -1070,7 +1083,6 @@ function sameEventBody(entry: EventTree | undefined, body: EventBodyIdentity) {
 function createEventTreeParser(registries: EventTreeRegistries) {
   const {
     chatActionContext,
-    mermaidDiagrams,
     artifactCardSignals,
     mailDraftCardSignals,
     mailDraftBatch,
@@ -1132,21 +1144,6 @@ function createEventTreeParser(registries: EventTreeRegistries) {
               : undefined;
           })
         : undefined;
-      const diagramCodes: string[] = [];
-      embedMermaidSignals(tree, (code) => {
-        diagramCodes.push(code);
-        const diagram = mermaidDiagrams.register(code);
-        return plan.body.streaming
-          ? diagram
-          : {
-              ...diagram,
-              openPreview$: diagramPreview(
-                chatActionContext.threadId,
-                plan.eventId,
-                diagramCodes.length - 1,
-              ),
-            };
-      });
       set(
         embedMarkdownArtifacts$,
         tree,
@@ -1167,7 +1164,7 @@ function createEventTreeParser(registries: EventTreeRegistries) {
       if (plan.body.mediaGalleryEnabled) {
         set(embedGalleries$, tree, plan.eventId);
       }
-      return { tree, diagramCodes, previews };
+      return { tree, previews };
     },
   );
 }
@@ -1237,6 +1234,36 @@ function allowsGmailAction(
   );
 }
 
+function eventBodyIdentity(
+  event: ChatEvent,
+  content: string,
+  threadId: string,
+  features: Readonly<Record<FeatureSwitchKey, boolean>> | undefined,
+): EventBodyIdentity {
+  const streaming = isTransientOutputMessage(event);
+  return {
+    content,
+    workflowRecap:
+      event.eventType === "output.message" && startsWithWorkflowRecap(content)
+        ? "chat"
+        : undefined,
+    streaming,
+    chatFormsEnabled:
+      features?.[FeatureSwitchKey.ChatForms] === true &&
+      hasChatFormContent(event, content),
+    mediaGalleryEnabled:
+      features?.[FeatureSwitchKey.ChatMediaGallery] === true &&
+      mayContainMedia(event, content),
+    gmailActionsEnabled:
+      !streaming && allowsGmailAction(threadId, event, features, content),
+    htmlPreview:
+      features?.[FeatureSwitchKey.MarkdownHtmlPreview] === true &&
+      event.eventType === "output.message" &&
+      content.includes("html-preview") &&
+      (streaming ? "streaming" : "chat"),
+  };
+}
+
 function planEventTreeUpdates(
   events: readonly ChatEvent[],
   current: ReadonlyMap<string, EventTree>,
@@ -1251,30 +1278,15 @@ function planEventTreeUpdates(
       continue;
     }
     const eventId = event.id;
-    const streaming = isTransientOutputMessage(event);
-    const body: EventBodyIdentity = {
+    const body = eventBodyIdentity(
+      event,
       content,
-      workflowRecap:
-        event.eventType === "output.message" && startsWithWorkflowRecap(content)
-          ? "chat"
-          : undefined,
-      streaming,
-      chatFormsEnabled:
-        features?.[FeatureSwitchKey.ChatForms] === true &&
-        hasChatFormContent(event, content),
-      mediaGalleryEnabled:
-        features?.[FeatureSwitchKey.ChatMediaGallery] === true &&
-        mayContainMedia(event, content),
-      gmailActionsEnabled:
-        !streaming &&
-        allowsGmailAction(chatActionContext.threadId, event, features, content),
-      htmlPreview:
-        features?.[FeatureSwitchKey.MarkdownHtmlPreview] === true &&
-        event.eventType === "output.message" &&
-        content.includes("html-preview") &&
-        (streaming ? "streaming" : "chat"),
-    };
-    if (sameEventBody(current.get(eventId), body)) {
+      chatActionContext.threadId,
+      features,
+    );
+    const existing = current.get(eventId);
+    const matchesExisting = sameEventBody(existing, body);
+    if (matchesExisting && existing?.tree !== undefined) {
       continue;
     }
     const plan = planChatEventBody(
@@ -1284,11 +1296,19 @@ function planEventTreeUpdates(
         ? chatActionContext
         : { threadId: chatActionContext.threadId },
     );
+    if (matchesExisting) {
+      richPlans.push({
+        eventId,
+        body,
+        ...plan,
+      });
+      continue;
+    }
     const plainTree = createPlainMarkdownTree(plan.treeSource, {
       mathEnabled: true,
     });
     next ??= new Map(current);
-    next.set(eventId, pendingEventTree(body, plainTree, current.get(eventId)));
+    next.set(eventId, pendingEventTree(body, plainTree, existing));
     if (plainTree === null) {
       richPlans.push({
         eventId,
@@ -1300,25 +1320,42 @@ function planEventTreeUpdates(
   return { next, richPlans };
 }
 
-// Chat prewarms the same layout computeds that visible diagrams read, so
-// pagination and scroll restoration can wait for layout. It allocates no URLs.
-const prewarmMermaidDiagrams$ = command(
-  async (
-    { get },
-    registry: MermaidDiagramRegistry,
-    codes: readonly string[],
-    signal: AbortSignal,
-  ): Promise<void> => {
-    signal.throwIfAborted();
-    for (const code of new Set(codes)) {
-      // The view owns each diagram's error fallback. A failed layout must
-      // not stop prewarming other diagrams or fail chat synchronization.
-      // eslint-disable-next-line ccstate/no-settle -- Legacy 20261029: existing settle only; do not add new usages.
-      await settle(get(registry.register(code).diagram$));
-      signal.throwIfAborted();
+function collectPendingRichEmbeds(
+  prepared: readonly {
+    readonly plan: RichEventTreePlan;
+    readonly tree: Root;
+  }[],
+  registries: Pick<
+    EventTreeRegistries,
+    "chatActionContext" | "mermaidDiagrams" | "patchPreviews"
+  >,
+): Promise<void>[] {
+  const { chatActionContext, mermaidDiagrams, patchPreviews } = registries;
+  const pendingEmbeds: Promise<void>[] = [];
+  for (const { plan, tree } of prepared) {
+    const mermaidEmbed = embedMermaidSignals(tree, async (code, index) => {
+      const diagram = await mermaidDiagrams.prepare(code);
+      return plan.body.streaming
+        ? diagram
+        : {
+            ...diagram,
+            openPreview$: diagramPreview(
+              chatActionContext.threadId,
+              plan.eventId,
+              index,
+            ),
+          };
+    });
+    if (mermaidEmbed !== undefined) {
+      pendingEmbeds.push(mermaidEmbed);
     }
-  },
-);
+    const patchEmbed = embedPatchPreviews(tree, patchPreviews.prepare);
+    if (patchEmbed !== undefined) {
+      pendingEmbeds.push(patchEmbed);
+    }
+  }
+  return pendingEmbeds;
+}
 
 function createEventTreeSignals(registries: EventTreeRegistries) {
   const { chatActionContext } = registries;
@@ -1344,7 +1381,11 @@ function createEventTreeSignals(registries: EventTreeRegistries) {
       await Promise.resolve();
       signal.throwIfAborted();
       const pending = get(internalEventTrees$);
-      let parsed: Map<string, EventTree> | undefined;
+      const prepared: {
+        readonly plan: RichEventTreePlan;
+        readonly tree: Root;
+        readonly previews: readonly MarkdownHtmlPreviewSignals[] | undefined;
+      }[] = [];
       for (const plan of richPlans) {
         const pendingEntry = pending.get(plan.eventId);
         if (
@@ -1355,13 +1396,34 @@ function createEventTreeSignals(registries: EventTreeRegistries) {
           continue;
         }
         const parsedBody = set(parseEventTree$, plan, pendingEntry.previews);
-        parsed ??= new Map(pending);
+        prepared.push({ plan, ...parsedBody });
+      }
+      if (prepared.length === 0) {
+        return;
+      }
+      const pendingEmbeds = collectPendingRichEmbeds(prepared, registries);
+      if (pendingEmbeds.length > 0) {
+        await Promise.all(pendingEmbeds);
+        signal.throwIfAborted();
+      }
+      const latest = get(internalEventTrees$);
+      let parsed: Map<string, EventTree> | undefined;
+      for (const { plan, tree, previews } of prepared) {
+        const currentEntry = latest.get(plan.eventId);
+        if (
+          !currentEntry ||
+          !sameEventBody(currentEntry, plan.body) ||
+          currentEntry.tree !== undefined
+        ) {
+          continue;
+        }
+        parsed ??= new Map(latest);
         parsed.set(plan.eventId, {
           ...plan.body,
-          ...parsedBody,
+          tree,
+          previews,
         });
       }
-      signal.throwIfAborted();
       if (parsed) {
         set(internalEventTrees$, parsed);
       }
@@ -1413,22 +1475,13 @@ function createEventTreeSignals(registries: EventTreeRegistries) {
     },
   );
 
-  const diagramCodesForEvents$ = command(
-    ({ get }, events: readonly ChatEvent[]): readonly string[] => {
-      const trees = get(internalEventTrees$);
-      return events.flatMap((event) => {
-        return trees.get(event.id)?.diagramCodes ?? [];
-      });
-    },
-  );
-
   return {
     eventTrees$,
     ensureEventTrees$,
-    diagramCodesForEvents$,
   };
 }
 
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.internalUserMessageDocuments$
 function createUserMessageRenderDocumentSignals(
   artifactCardSignals: ArtifactCardSignalsRegistry,
   eventTrees$: Computed<ReadonlyMap<string, Root>>,
@@ -1596,38 +1649,38 @@ function createPagedEventResources({
     createBrowserAuthorizationCardSignalsRegistry(chatActionContext);
   const planUpgradeCardSignals = createPlanUpgradeCardSignalsRegistry();
   const mermaidDiagrams = createMermaidDiagramRegistry(openDiagramLightbox$);
+  const patchPreviews = createPatchPreviewRegistry();
   const imageLoads = createImageLoadRegistry();
 
-  const { eventTrees$, ensureEventTrees$, diagramCodesForEvents$ } =
-    createEventTreeSignals({
-      chatActionContext,
-      gmailTriggers: createGmailTriggerRegistry(receipts$),
-      gmailAttachments: createGmailAttachmentRegistry(
-        receipts$,
-        threadConnectors,
-      ),
-      subscriptionResetCardSignals,
-      artifactCardSignals,
+  const { eventTrees$, ensureEventTrees$ } = createEventTreeSignals({
+    chatActionContext,
+    gmailTriggers: createGmailTriggerRegistry(receipts$),
+    gmailAttachments: createGmailAttachmentRegistry(
+      receipts$,
       threadConnectors,
-      connectorCardSignals,
-      connectorAccountActionCardSignals,
-      remoteDeviceApprovalSignals:
-        createRemoteDeviceApprovalRegistry(receipts$),
-      permissionCardSignals,
-      permissionBatchCardSignals,
-      bankingCardSignals,
-      walletCardSignals,
-      browserUserActionCardSignals,
-      elicitationActionCardSignals,
-      optionsActionCardSignals,
-      browserAuthorizationCardSignals,
-      planUpgradeCardSignals,
-      mailDraftCardSignals,
-      mailDraftBatch,
-      browserSessionSignals,
-      mermaidDiagrams,
-      imageLoads,
-    });
+    ),
+    subscriptionResetCardSignals,
+    artifactCardSignals,
+    threadConnectors,
+    connectorCardSignals,
+    connectorAccountActionCardSignals,
+    remoteDeviceApprovalSignals: createRemoteDeviceApprovalRegistry(receipts$),
+    permissionCardSignals,
+    permissionBatchCardSignals,
+    bankingCardSignals,
+    walletCardSignals,
+    browserUserActionCardSignals,
+    elicitationActionCardSignals,
+    optionsActionCardSignals,
+    browserAuthorizationCardSignals,
+    planUpgradeCardSignals,
+    mailDraftCardSignals,
+    mailDraftBatch,
+    browserSessionSignals,
+    mermaidDiagrams,
+    patchPreviews,
+    imageLoads,
+  });
 
   const { internalUserMessageDocuments$, ensureUserMessageDocuments$ } =
     createUserMessageRenderDocumentSignals(artifactCardSignals, eventTrees$);
@@ -1643,9 +1696,8 @@ function createPagedEventResources({
     eventRenderResources$,
     ensureUserMessageDocuments$,
     ensureEventTrees$,
-    diagramCodesForEvents$,
-    mermaidDiagrams,
     publicSignals: {
+      cardInputReceipts$: receipts$,
       cardArtifactDetails: artifactDetails,
       subscribeBrowserSessions$: browserSessionSignals.subscribe$,
     },
@@ -1658,6 +1710,7 @@ interface ThinkingIndicatorSources {
   readonly thinkingSummaries$: Computed<Promise<ThinkingSummaries | null>>;
 }
 
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.allSemanticChatGroups$.result[].question.grant.duration$
 function createPagedEventProjections({
   chatEvents,
   thinkingSources,
@@ -1735,7 +1788,12 @@ function createMarkThreadReadIfNeeded({
   return command(async ({ get, set }, sig: AbortSignal) => {
     const latestRunFinishCreatedAt = await get(unreadThroughAt$);
     sig.throwIfAborted();
-    if (!latestRunFinishCreatedAt) {
+    if (
+      !latestRunFinishCreatedAt ||
+      (get(panelCollapsed$) &&
+        get(currentRightThread$)?.threadId === threadId &&
+        get(currentLeftThread$)?.threadId !== threadId)
+    ) {
       return;
     }
     if (get(optimisticCreateUnsettled$)) {
@@ -1773,6 +1831,7 @@ function createMarkThreadReadIfNeeded({
   });
 }
 
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.resourceCatalog.copyId$
 function createEventChangeEffects({
   threadId,
   chatEvents,
@@ -1840,7 +1899,7 @@ function createEventChangeEffects({
   const eventChangeHandler: ChatEventChangeHandler = Object.freeze({
     command$: afterEventsChange$,
   });
-  return { resourceCatalog, eventChangeHandler };
+  return { resourceCatalog, eventChangeHandler, markThreadReadIfNeeded$ };
 }
 
 function createChatEventPresentationLifecycle({
@@ -1934,6 +1993,7 @@ interface ChatThreadMessagePipelineOptions {
   prefillComposer$: Command<void, [string]>;
 }
 
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.resourceCatalog.copyId$
 function createChatThreadMessagePipeline({
   chatActionContext,
   chatEvents,
@@ -1977,8 +2037,6 @@ function createChatThreadMessagePipeline({
     eventRenderResources$: resources.eventRenderResources$,
     ensureUserMessageDocuments$: resources.ensureUserMessageDocuments$,
     ensureEventTrees$: resources.ensureEventTrees$,
-    diagramCodesForEvents$: resources.diagramCodesForEvents$,
-    mermaidDiagrams: resources.mermaidDiagrams,
     syncVisibleRunUsage$: usage.syncVisibleRuns$,
     initialEventsReady$,
   });
@@ -2018,6 +2076,7 @@ function createChatThreadMessagePipeline({
   const assistantErrorRecovery = createAssistantErrorRecoverySignals({
     threadId,
     chatEvents,
+    // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return<Promise>[].question.grant.duration$
     visibleRenderedChatGroups$: computed((get) => {
       return Promise.resolve(get(projections.allSemanticChatGroups$));
     }),
@@ -2026,6 +2085,7 @@ function createChatThreadMessagePipeline({
     scroll,
     refreshArtifactPreviews$: resources.artifactCardSignals.refresh$,
     resourceCatalog: effects.resourceCatalog,
+    markThreadReadIfNeeded$: effects.markThreadReadIfNeeded$,
     imageNavigation: createThreadImageNavigationSignals(
       threadId,
       projections.allChatGroups$,
@@ -2087,6 +2147,7 @@ function createThreadDraftOwner(threadId: string): ThreadDraftOwner {
 // Keep the working set of recent drafts. Live panes, unfinished transfers
 // and edits still waiting for persistence are never evicted.
 const MAX_RECENT_DRAFTS = 24;
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return
 const draftCache$ = computed((get) => {
   get(authenticatedSessionKey$);
   return state(new Map<string, ThreadDraftOwner>());
@@ -2289,11 +2350,6 @@ interface ChatRenderWindowOptions {
     Promise<void>,
     [readonly ChatEvent[], AbortSignal]
   >;
-  readonly diagramCodesForEvents$: Command<
-    readonly string[],
-    [readonly ChatEvent[]]
-  >;
-  readonly mermaidDiagrams: MermaidDiagramRegistry;
   readonly syncVisibleRunUsage$: ReturnType<
     typeof createChatRunUsageSignals
   >["syncVisibleRuns$"];
@@ -2355,17 +2411,15 @@ function createPreloadPreviousRenderWindowForEvent({
 }
 
 /**
- * Prepare visible user-message references and rich content, then prewarm its
- * diagram layout before callers restore scroll positions. The view reads the
- * same layout computeds; only mounted image refs own object URLs.
+ * Prepare visible user-message references and rich content (including Mermaid
+ * diagrams and Pierre Diff patches) before callers restore scroll positions.
+ * Only mounted image refs own object URLs.
  */
 function createEnsureVisibleEventTrees({
   threadId,
   visibleChatGroups$,
   ensureUserMessageDocuments$,
   ensureEventTrees$,
-  diagramCodesForEvents$,
-  mermaidDiagrams,
   syncVisibleRunUsage$,
   publishRows$,
   initialEventsReady$,
@@ -2374,8 +2428,6 @@ function createEnsureVisibleEventTrees({
   readonly visibleChatGroups$: Computed<ChatEventGroup[]>;
   readonly ensureUserMessageDocuments$: ChatRenderWindowOptions["ensureUserMessageDocuments$"];
   readonly ensureEventTrees$: ChatRenderWindowOptions["ensureEventTrees$"];
-  readonly diagramCodesForEvents$: ChatRenderWindowOptions["diagramCodesForEvents$"];
-  readonly mermaidDiagrams: MermaidDiagramRegistry;
   readonly syncVisibleRunUsage$: ChatRenderWindowOptions["syncVisibleRunUsage$"];
   readonly publishRows$: Command<Promise<void>, [AbortSignal]>;
   readonly initialEventsReady$: State<boolean>;
@@ -2400,25 +2452,16 @@ function createEnsureVisibleEventTrees({
       await set(ensureEventTrees$, visibleEvents, signal);
       signal.throwIfAborted();
       set(ensureUserMessageDocuments$, visibleEvents);
-      // Rows reflect the window once its bodies are parsed; diagram layout
-      // below does not change them.
       const aligned = set(publishRows$, signal);
       if (revealPreparedEvents) {
         set(initialEventsReady$, true);
       }
-      await Promise.all([
-        aligned,
-        set(
-          prewarmMermaidDiagrams$,
-          mermaidDiagrams,
-          set(diagramCodesForEvents$, visibleEvents),
-          signal,
-        ),
-      ]);
+      await aligned;
     },
   );
 }
 
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.groupForEvent$.result.question.grant.duration$
 function createChatRenderWindow({
   threadId,
   syncRun$,
@@ -2427,8 +2470,6 @@ function createChatRenderWindow({
   eventRenderResources$,
   ensureUserMessageDocuments$,
   ensureEventTrees$,
-  diagramCodesForEvents$,
-  mermaidDiagrams,
   syncVisibleRunUsage$,
   initialEventsReady$,
 }: ChatRenderWindowOptions) {
@@ -2456,6 +2497,7 @@ function createChatRenderWindow({
     const target = scrollTargetStartIndex(groups, get(threadScrollPosition$));
     return target === null ? start : Math.min(start, target);
   });
+  // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return[].question.grant.duration$
   const visibleChatGroups$ = computed((get): ChatEventGroup[] => {
     const groups = get(allSemanticChatGroups$);
     const range = get(transcriptWindow.range$);
@@ -2465,6 +2507,7 @@ function createChatRenderWindow({
     const start = get(windowStart$);
     return start === 0 ? groups : groups.slice(start);
   });
+  // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return[].question.grant.duration$
   const renderedVisibleChatGroups$ = computed((get) => {
     return renderChatGroups(
       // Semantic grouping separates the queue before the window is sliced.
@@ -2501,8 +2544,6 @@ function createChatRenderWindow({
     visibleChatGroups$,
     ensureUserMessageDocuments$,
     ensureEventTrees$,
-    diagramCodesForEvents$,
-    mermaidDiagrams,
     syncVisibleRunUsage$,
     publishRows$: transcriptPages.publishRows$,
     initialEventsReady$,
@@ -2847,6 +2888,7 @@ function createThinkingIndicatorSignals() {
 // Factory: createChatPanelSignals
 // ---------------------------------------------------------------------------
 
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.visibleRows$.result[].model$.result.group.question.grant.duration$
 function publicChatThreadEventSignals(events: MessageListSignals) {
   return {
     agentActivity: events.agentActivity,
@@ -2860,6 +2902,7 @@ function publicChatThreadEventSignals(events: MessageListSignals) {
     retryAssistantError$: events.retryAssistantError$,
     resetCodexSubscriptionAndRetry$: events.resetCodexSubscriptionAndRetry$,
     imageNavigation: events.imageNavigation,
+    cardInputReceipts$: events.cardInputReceipts$,
     cardArtifactDetails: events.cardArtifactDetails,
     hasEvents$: events.hasEvents$,
     thinkingIndicatorsShown$: events.thinkingIndicatorsShown$,
@@ -2888,6 +2931,7 @@ interface ChatThreadComposerContext {
   readonly onOptimisticSend?: (submission: ComposerSubmission) => void;
 }
 
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.create.imageSize$
 function createChatThreadComposerSignals(
   options: CreateChatThreadComposerSignalsOptions,
 ): ComposerSignals {
@@ -2945,6 +2989,7 @@ export const resumeThreadDraftHandoff$ = command(
   },
 );
 
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.create.imageSize$
 function createThreadComposerSignalsWithContext(
   threadId: string,
   chatEvents: ChatEventSignals,
@@ -3003,6 +3048,7 @@ function createThreadComposerSignalsWithContext(
 /**
  * Forks a passage into a new Chat with the default executor.
  */
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.prepare$.result.composer.create.imageSize$
 const createChatForwardComposerSignals: ChatForwardComposerFactory = (
   target: ChatForwardTarget,
   forward: ChatForwardContext,
@@ -3015,6 +3061,7 @@ const createChatForwardComposerSignals: ChatForwardComposerFactory = (
     projectId,
   );
   const prepare$ = command(
+    // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.composer.create.imageSize$
     ({ set }, signal: AbortSignal): ChatForwardComposerState => {
       signal.throwIfAborted();
       set(composer.setup$, signal);
@@ -3032,6 +3079,7 @@ const createChatForwardComposerSignals: ChatForwardComposerFactory = (
  * catches up the thread's events so the member can join running work there,
  * and it leaves that thread's saved draft untouched.
  */
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.composer.create.imageSize$
 export function createInPlaceThreadComposerSignals(
   threadId: string,
   onOptimisticSend: (submission: ComposerSubmission) => void,
@@ -3078,6 +3126,7 @@ function publicChatThreadScrollSignals(scroll: ChatThreadScrollSignals) {
   };
 }
 
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.responseFeedback.draft$
 export function createChatPanelSignals(
   threadId: string,
   draft: DraftSignals,
@@ -3166,6 +3215,7 @@ export function createChatPanelSignals(
     copyEvent$,
     ...publicChatThreadEventSignals(messages),
     subscribeChatThread$: runTracking.subscribeChatThread$,
+    markThreadReadIfNeeded$: messages.markThreadReadIfNeeded$,
     ...createThinkingIndicatorSignals(),
   };
 }

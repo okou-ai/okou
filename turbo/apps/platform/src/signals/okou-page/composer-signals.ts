@@ -512,6 +512,7 @@ function composerSuggestionSignals(
   };
 }
 
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.imagePreview$
 function composerTemplateSignals(
   composer: WorkflowComposerSignals,
   taskChips: ComposerTaskChipsSignals,
@@ -652,6 +653,7 @@ function createComposerMentionSources(
   return { artifacts, workspaceFiles, onMentionQueryChange$ };
 }
 
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.create.imageSize$
 export function createComposerSignals(
   options: CreateComposerSignalsOptions,
 ): ComposerSignals {

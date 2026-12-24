@@ -2,8 +2,8 @@
 
 ## Home toolbar
 
-The chat list is workspace home on phones and wide windows, capped at `720dp`,
-and follows the iOS sidebar: a header at the top, the list, and a thumb-reach
+The chat list is workspace home on phones and wide windows, capped at `720dp`:
+a header at the top, the list, and a thumb-reach
 bottom bar. The header row keeps app-bar height (`>= 64dp`, `8dp` vertical
 padding, the shared app-bar side padding) and holds one control at each edge:
 
@@ -15,12 +15,11 @@ padding, the shared app-bar side padding) and holds one control at each edge:
   as one control: a full-pill ripple and focus outline, accessible name
   `Switch workspace, <name>`, opening the workspace switcher
   menu. Until the name is known, a `112 × 16dp` skeleton block holds its place;
-  until there is a workspace to list, the control is disabled, as on iOS.
+  until there is a workspace to list, the control is disabled.
 - **List menu (end):** One `48dp` floating control with the `list-filter`
   glyph (accessible name `Filter`, state the current filter). On `Chats` it is
   a circle; on any other filter it becomes a capsule that also names the filter
-  (`16sp` Medium, iOS Callout medium; `16dp` side padding, `6dp` gap), so a
-  filtered list never
+  (`16sp` Medium; `16dp` side padding, `6dp` gap), so a filtered list never
   reads as missing chats. It opens the
   [list menu](#filters-and-bulk-read).
 - The header has no Settings, search, or More control, and no divider.
@@ -35,14 +34,12 @@ padding, the shared app-bar side padding) and holds one control at each edge:
 A row of three controls `12dp` apart, inset at least `16dp` from the list
 column's edges: the account avatar, then two
 [floating controls](../shared/components.md#floating-controls). The bar is
-flat: no shadow, divider, or background behind it. All three stand inside the
-same `1dp` `FloatingControlEdge`, so they read as one set on the `sidebar`
-ground.
+flat and borderless: no shadow, divider, edge, or background behind it.
 
 - **Account (start):** The account's picture, as Web shows it: the uploaded
   photo, or the coloured one the account came with (or, when neither loads, the
   initial in Medium `BrandText` at `36%` of the circle on `BrandSubtle`),
-  filling its own `48dp` target, with no floating circle behind it, as on iOS.
+  filling its own `48dp` target, with no floating circle behind it.
   It opens Settings (accessible name `Settings`). Show the unread dot and
   announce `New version` on this control for a known
   [app update](app-updates.md#entry-and-presentation).
@@ -78,7 +75,7 @@ Placement:
 Filters affect the list pane only, preserving each filter's scroll position.
 No filter draws a heading: the list menu names it. Every filter but `Chats` ends
 its list with `Show all chats`, a quiet `bodyMedium` `MutedForeground` row on the
-titles' edge that returns to `Chats`, as in the iOS sidebar. Returning restores
+titles' edge that returns to `Chats`. Returning restores
 the scroll position and, for keyboard navigation, list focus.
 
 Open the shared anchored menu from the list menu: the four filters (`inbox`,
@@ -117,13 +114,14 @@ chats outside Projects.
 Use Material 3 `ListItem` with a **full-pill shape** for selected, pressed, and
 focused states (`2dp` focus outline inset `3dp`). Row content starts on the
 header's edge (`12dp` list inset on large phones, `4dp` otherwise, plus the
-row's own padding). Every row lays out as the iOS sidebar draws it: a `22dp`
+row's own padding). Every row uses the shared inbox row layout: a `22dp`
 status column, one single-line `bodyLarge` title (`New chat` when untitled or
 provisional), and one trailing mark in a `20dp` column, `10dp` apart. Every
-leading glyph is centered in its column and grows with the text. Titles are
-weight `400`, rising to Medium (`500`) while unread. Live same-chat title
+leading glyph is centered in its column and grows with the text. Chat and For
+You titles are weight `400`, rising to Medium (`500`) while unread; Project
+titles stay regular (`400`). Live same-chat title
 updates use the [200ms vertical title
-crossfade](../shared/motion.md#in-place-transitions). Current two-pane chats use
+crossfade](../../../mobile/design/shared/motion.md#in-place-transitions). Current two-pane chats use
 `SecondaryContainer` / `OnSecondaryContainer`.
 
 | Slot or state     | Specification                                                                                                                                                                                                                                                                                                                                        |
@@ -132,7 +130,7 @@ crossfade](../shared/motion.md#in-place-transitions). Current two-pane chats use
 | Project children  | Indented so their status column starts on the Project title’s edge, with no guide line, sharing the same end edge as top-level chats.                                                                                                                                                                                                                |
 | Trailing          | One mark, the first that applies in Web order: **working** (`14dp` spinner, below), **muted** (`bell-off`), **unread** (`8dp` solid `Running` dot), **draft** (`pencil`), **pinned** (`pin`). Glyphs are `20dp` in `QuietMark`; selected or disabled rows tint them with the row's content color. Projects end with a `20dp` `chevron-down` instead. |
 | Muting            | Excludes the chat from `Unread` and bulk read and omits its swipe read toggle. Unmuting acknowledges the latest message at that time.                                                                                                                                                                                                                |
-| Collapsed Project | Badges its folder at the top end, cut out by a surface ring: the `8dp` `Running` dot when a child is unread, else a `10dp` spinner when one is working (unread wins). Announces nonzero unmuted unread/running child counts within the active filter. The name turns Medium while a child is unread.                                                 |
+| Collapsed Project | Badges its folder at the top end in LTR and RTL, with a transparent `2dp` cutout centered on the badge (leaving the opposite corner intact): the `6dp` `Running` glyph dot (distinct from a chat row's trailing `8dp` dot) when a child is unread, else a `10dp` spinner when one is working (unread wins). Announces nonzero unmuted unread/running child counts within the active filter. The Project title stays regular (`400`), unlike unread chat titles. |
 | Expanded Project  | Regular Project title with individual child indicators. Keep focus on the header as children appear or disappear.                                                                                                                                                                                                                                    |
 
 The row's state description names its status (`Active`, `Unread`, or
@@ -140,7 +138,7 @@ The row's state description names its status (`Active`, `Unread`, or
 decorative.
 
 Use the [shared Project expansion
-timing](../shared/motion.md#timing-curves-and-reduced-motion) for the child list
+timing](../../../mobile/design/shared/motion.md#timing-curves-and-reduced-motion) for the child list
 height and both header icons. The Lucide `folder` opens into `folder-open`.
 With the back tab and baseline fixed, the front cover pivots out from the
 bottom. Its top edge levels about 40% into the fold, then the lower-left tip
@@ -174,7 +172,7 @@ visible.
     before archive.
   - _Project actions:_ `New chat` (active Projects only), move up/down,
     archive/restore, `Rename` | `Delete project`.
-- **Horizontal row swipes (mirrored in RTL), as iOS `swipeActions`:**
+- **Horizontal row swipes (mirrored in RTL):**
   - _Chat:_ Swipe right for read/unread (when unmuted); swipe left for
     archive/restore, then `Delete chat` inward of it.
   - _Active Project header:_ Swipe right for `New chat` (`square-pen`,
@@ -212,7 +210,7 @@ visible.
     empty Project's own,
     reversing smoothly if interrupted or undone, and updating directly at
     reduced motion).
-- **List changes:** As iOS animates its rows' membership, every later change
+- **List changes:** Every later membership or order change
   (archive or restore from the menu, pin, pin order, delete, a new chat, a
   sync reorder, a filter switch) moves rows and fades them in and out over
   `250ms` ease-in-out. The first list shown and reduced motion update at once;
@@ -231,7 +229,7 @@ the heading. Start at the top even when the originating menu was scrolled.
   archive/restore actions first. Pair each icon with its own visible label
   underneath, with one touch and focus target per action. Use equal-width
   columns when all `labelMedium` labels fit on one line, otherwise use regular
-  panel rows. Apply the [management colors](../shared/foundations.md#color-exceptions).
+  panel rows. Apply the [management colors](../../../mobile/design/shared/foundations.md#color-exceptions).
   Separate these actions from editing with a divider. The list already
   exposes these commands directly, so omit this group there.
 - **Both origins:** Show eligible `Rename chat`, [`Chat status`](#chat-status),
@@ -241,7 +239,7 @@ the heading. Start at the top even when the originating menu was scrolled.
 - When sync adds or removes actions, keep keyboard focus on the same
   available action even if its label changes or the group switches layouts.
 - Rename, status and move use [nested
-  pages](../shared/motion.md#adaptive-panel-transitions) in this panel. Back
+  pages](../../../mobile/design/shared/motion.md#adaptive-panel-transitions) in this panel. Back
   steps out to management. Back at the root, outside dismissal or a downward
   dismissal gesture closes the panel without reopening the menu. Restore
   keyboard focus to the origin on dismissal. A completed action closes the
@@ -385,9 +383,11 @@ all as read`, divider, `New project`), For You first and `Show all chats` last
   in short windows with large text.
 - Verify For You's `hand-heart`, Medium title, and sky dot while unread, and
   that row content starts on the header's edge in LTR and RTL.
-- Verify Project rows: the folder in the status column with the unread dot or
-  working badge while folded (unread wins), and the chevron pointing toward the
-  reading direction while folded and down while open.
+- Verify Project rows: the folder in the status column with a regular title and
+  the top-end unread dot or working badge while folded (unread wins, with its
+  transparent cutout centered on the badge and the opposite corner intact in
+  LTR and RTL), and the chevron pointing toward the reading direction while
+  folded and down while open.
 - Verify the working spinner turns once per second and holds a still `70%` arc
   with reduced motion.
 - Verify LTR/RTL swipes: sky fill for read/unread, brand dark gray for archive,

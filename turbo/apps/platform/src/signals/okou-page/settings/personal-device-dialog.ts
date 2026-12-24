@@ -8,9 +8,10 @@ import { reloadThirdPartySubscriptions$ } from "../../external/third-party-subsc
 import { resetSignal } from "../../utils.ts";
 
 export type PersonalDeviceAuthArgs =
-  | { readonly mode: "connect" }
+  | { readonly mode: "connect"; readonly showPlanUsageNotice?: boolean }
   | { readonly mode: "reconnect"; readonly modelProviderId: string };
 
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.dialog$
 export function createPersonalDeviceDialog<
   Result,
   Pending extends { readonly status: "pending"; readonly sessionToken: string },
@@ -79,7 +80,12 @@ export function createPersonalDeviceDialog<
     close$,
     dialogState$: computed((get) => {
       const dialog = get(dialog$);
-      return { open: dialog !== null, mode: dialog?.mode ?? "connect" };
+      return {
+        open: dialog !== null,
+        mode: dialog?.mode ?? "connect",
+        showPlanUsageNotice:
+          dialog?.mode === "connect" && dialog.showPlanUsageNotice === true,
+      };
     }),
     flowState$: computed((get) => {
       return get(flow$);

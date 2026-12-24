@@ -55,11 +55,13 @@ interface ChatThreadPaneSignals {
  * runs inside the computed, so the graph is a memoized projection of pane
  * state rather than something a setup command constructs while it runs.
  */
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.loadThread$.result.responseFeedback.draft$
 function createChatThreadPaneSignals(
   setPane$: Command<void, [ChatThreadPaneState]>,
   onNotFoundReady$?: Command<void, [AbortSignal]>,
 ): ChatThreadPaneSignals {
   const internalThread$ = state<ChatThreadTarget | null>(null);
+  // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.responseFeedback.draft$
   const panel$ = computed((get): ChatPanelSignals | null => {
     const target = get(internalThread$);
     return target
@@ -71,6 +73,7 @@ function createChatThreadPaneSignals(
       : null;
   });
   const loadThread$ = command(
+    // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.responseFeedback.draft$
     ({ get, set }, target: ChatThreadTarget): ChatPanelSignals => {
       // Route setup runs again for every navigation that keeps this thread on
       // screen (a side pane, a mail or sidebar parameter, an event link). The

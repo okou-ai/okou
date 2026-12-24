@@ -61,18 +61,7 @@ export const newYearCards = cards.map(([id, title, editor = "index.html"]) => {
   };
 });
 
-const sites = [
-  "W06",
-  "W03",
-  "W09",
-  "W07",
-  "W04",
-  "W01",
-  "W08",
-  "W02",
-  "W05",
-  "W10",
-] as const;
+const sites = ["fortune", "pinball", "maison"] as const;
 
 export const newYearSites = sites.map((id) => {
   return {
@@ -80,9 +69,11 @@ export const newYearSites = sites.map((id) => {
     slug: `new-year-${id}`,
     previewUrl: newYearAsset(`${id}/index.html`),
     previewImageUrl: newYearAsset(`${id}.webp`),
-    ...(id === "W01" || id === "W09" || id === "W10"
+    ...(id === "fortune" || id === "maison"
       ? { iframeAllow: "clipboard-write 'src'" }
       : {}),
     item: undefined,
   };
 });
+
+export const newYearReusedSlugs = ["fireworks", "train", "together"] as const;

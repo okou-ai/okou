@@ -209,6 +209,34 @@ test("Keep recording data after a transcription segment fails", async () => {
   expect(queryControl("Attach audio")).toBeEnabled();
 });
 
+test("Discarding a failed transcription lets the next recording start a fresh session", async () => {
+  const unavailable =
+    "Speech recognition is temporarily unavailable. Your recording is kept.";
+  let recovered = false;
+  context.mocks.browser.voiceInput({ rms: 0.25 });
+  context.mocks.api(voiceIoTranscribeContract.segment, ({ respond }) => {
+    if (!recovered) {
+      return respond(503, {
+        error: { code: "PROVIDER_UNAVAILABLE", message: unavailable },
+      });
+    }
+    return respond(200, { transcript: "New recording.", language: "en" });
+  });
+  context.mocks.api(voiceIoPolishSegmentsContract.post, ({ body, respond }) => {
+    return respond(200, { text: body.segments.join(" ") });
+  });
+  const editor = await openConversation();
+  await record();
+  await screen.findByText(unavailable);
+  click(await findEnabledControl("Remove voice draft"));
+  recovered = true;
+  await record();
+  await waitFor(() => {
+    expect(editor.textContent).toBe("New recording.");
+  });
+  expect(screen.queryByText(unavailable)).toBeNull();
+});
+
 test("Keep genuine transcription failures actionable", async () => {
   const sentry = context.mocks.sentry();
   setupSentryLogger();

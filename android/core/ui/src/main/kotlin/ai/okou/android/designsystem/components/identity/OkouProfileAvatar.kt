@@ -21,11 +21,11 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.sp
 
 /**
- * iOS `OkouProfileAvatar`: the signed-in person's photo in a circle with a hairline edge, so a
- * white photo still reads on a white surface. Without a photo ([image] null) it shows the web's
- * `UserAvatar` fallback: the name's initial in medium supporting text, about a third of the circle
- * (36 %), on the `muted` fill. Until the account has a name the circle stays empty, so no stand-in
- * letter shows and changes. Decorative: the button around it names the action.
+ * Signed-in person avatar: renders the account photo in a circle with a hairline edge so a white
+ * photo still reads on a white surface. Without a photo ([image] null) it shows the account initial
+ * at 36 % of the circle in medium `brandText` on `brandSubtle` with no border. Until the account
+ * has a name the circle stays empty, so no stand-in letter shows and changes. Decorative: the
+ * button around it names the action.
  */
 @Composable
 fun OkouProfileAvatar(

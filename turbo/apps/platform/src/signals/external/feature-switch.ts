@@ -42,6 +42,12 @@ export const featureSwitches$ = computed(async (get) => {
 // Links need a synchronous href before a click, including for open-in-new-tab.
 // Bootstrap and Lab updates both wait for the server's evaluated switches.
 const loadedFeatureSwitches$ = state(EMPTY_FEATURE_SWITCHES);
+export const workspacePanelShortcut$ = computed((get) => {
+  return get(loadedFeatureSwitches$)[FeatureSwitchKey.WorkspacePanelShortcut];
+});
+export const smoothMailDraftExpansion$ = computed((get) => {
+  return get(loadedFeatureSwitches$)[FeatureSwitchKey.SmoothMailDraftExpansion];
+});
 export const keepPanelOnNavigation$ = computed((get) => {
   return get(loadedFeatureSwitches$)[FeatureSwitchKey.KeepPanelOnNavigation];
 });

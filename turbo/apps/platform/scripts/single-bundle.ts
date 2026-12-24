@@ -13,7 +13,7 @@ const ROLLDOWN_RUNTIME_FILE_PATTERN = /^assets\/rolldown-runtime-[^/]+\.js$/u;
 const MERMAID_LITE_MODULE_PATH =
   "/packages/mermaid-lite/dist/mermaid.esm.min.mjs";
 
-const LAZY_PACKAGES = ["katex", "ghostty-web"] as const;
+const LAZY_PACKAGES = ["katex", "ghostty-web", "@pierre/diffs"] as const;
 
 function belongsToPackage(normalizedId: string, name: string): boolean {
   return normalizedId.includes(`/node_modules/${name}/`);

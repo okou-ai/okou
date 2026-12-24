@@ -25,8 +25,8 @@ Keep explicit draft and conversation overrides independent of the member default
 
 | Area            | Specification                                                                                                                                                                                                                                                                                   |
 | --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Model form      | One grouped card, as on iOS: a `Model` row that opens the model list, then a `Thinking effort` picker and a `Speed` picker when the chosen model supports them, with dividers on the text inset. Built-in `Okou` shows the `Model` row alone.                                                   |
-| Model list      | A second page of the panel. One grouped card per company under a header with its monochrome mark, `Okou` first and without a header; `OkouCheckRow`s with a trailing check and no selected fill. Built-in `Okou` shows `Okou chooses an available model`. Choosing a model returns to the form. |
+| Model form      | One grouped card: a `Model` row that opens the model list, then a `Thinking effort` picker and a `Speed` picker when the chosen model supports them, with dividers on the text inset. Built-in `Okou` shows the `Model` row alone.                                                              |
+| Model list      | A second page of the panel. One grouped card per company under a header with its monochrome mark, `Okou` first and without a header; single-choice rows with a trailing check and no selected fill. Built-in `Okou` shows `Okou chooses an available model`. Choosing a model returns to the form. |
 | Thinking effort | A value picker over the server-supported effort values.                                                                                                                                                                                                                                         |
 | Speed           | `Standard` or `Fast`, shown only for eligible subscription-backed models with a positive server multiplier. The note under the card gives the cost (`Fast mode uses X× your ChatGPT subscription allowance.`).                                                                                  |
 
@@ -46,24 +46,23 @@ enabled for the workspace or an account is already linked (observing workspace
 eligibility when opened from Settings without delaying direct recovery; keeping
 existing Google AI accounts manageable even when adding is disabled and limiting
 cold skeletons to ChatGPT and Claude). Lead each provider heading with a `20dp`
-monochrome provider mark (iOS `providerMark`: `OpenAI`, `Anthropic`, `Google`)
+monochrome provider mark (`OpenAI`, `Anthropic`, `Google`)
 in `OnSurfaceVariant` (`8dp` gap, merged accessibility heading).
 
 - **Account cards:** One borderless grouped card per provider on the grouped
   ground, with dividers between accounts. Headers and details share the card in
   every selection state ([color
-  exceptions](../shared/foundations.md#color-exceptions)). Show email or
-  workspace name in `bodyLarge` Medium `OnSurface` (iOS: the account's email in
-  body medium; when both are absent, omit the visible name line rather than
-  showing `Account N` or a UUID, keeping a numbered TalkBack description so
-  hidden accounts stay distinct). Under it, the plan is a quiet capsule
-  (`labelMedium` on `nested-fill`, `6dp` × `1dp` padding) and
-  `Reconnect required` is `bodyMedium` `Error`, the iOS "Sign-in expired" (with
-  a disabled row and independent `Reconnect` action when repair is needed). A
-  trailing check on the active account sits in a `24dp` slot (swapping to a
-  `20dp` `OnSurfaceVariant` spinner announcing `Switching…` while switching;
-  `Couldn’t switch accounts.` on failure). Android keeps the row itself as the
-  way to choose the active account, where iOS uses a menu item.
+  exceptions](../../../mobile/design/shared/foundations.md#color-exceptions)). Show email or
+  workspace name in `bodyLarge` Medium `OnSurface` (when both are absent, omit
+  the visible name line rather than showing `Account N` or a UUID, keeping a
+  numbered TalkBack description so hidden accounts stay distinct). Under it,
+  the plan is a quiet capsule (`labelMedium` on `nested-fill`, `6dp` × `1dp`
+  padding) and `Reconnect required` is `bodyMedium` `Error` (with a disabled
+  row and independent `Reconnect` action when repair is needed). A trailing
+  check on the active account sits in a `24dp` slot (swapping to a `20dp`
+  `OnSurfaceVariant` spinner announcing `Switching…` while switching;
+  `Couldn’t switch accounts.` on failure). Tapping an account row directly
+  selects it as the active account.
 - **Account actions:** Keep the choice row separate from a trailing `48dp`
   `⋮` overflow button (a `20dp` `ellipsis-vertical` in `OnSurfaceVariant`)
   with an account-specific accessible name. Offer
@@ -102,10 +101,9 @@ in `OnSurfaceVariant` (`8dp` gap, merged accessibility heading).
     also offering `Restart sign-in` in the browser action slot). Use the panel
     Snackbar for browser launch failures and allow restarting expired
     authorization for each provider.
-- **Limits:** One full-width `OkouUsageMeter` per window, shortest first, as on
-  iOS: the name in `bodyLarge` (`5-hour limit`, `Weekly limit`, `Fable weekly
-limit`), what is left in tabular `bodyMedium` (`64% remaining`, `Limit
-reached` at zero), a `6dp` round-capped bar on a `nested-fill` track, and the
+- **Limits:** One full-width usage meter per window, shortest first: the name
+  in `bodyLarge` (`5-hour limit`, `Weekly limit`, `Fable weekly limit`), what
+  is left in tabular `bodyMedium` (`64% remaining`, `Limit reached` at zero), a `6dp` round-capped bar on a `nested-fill` track, and the
   reset time in `bodySmall`. The bar is `OnSurface`, the status orange at
   `<= 25%` and `Error` at zero, and the words take the bar's color. Each meter
   reads as one element with its progress.
@@ -125,7 +123,7 @@ reached` at zero), a `6dp` round-capped bar on a `nested-fill` track, and the
   credit, separate the action area with an inset divider and show
   `Resets available`, aligned count, tabular expiration time
   (`Error` Medium when `<= 24h` remain, `OnSurfaceVariant` beyond `24h` per
-  [color exceptions](../shared/foundations.md#color-exceptions)), and a
+  [color exceptions](../../../mobile/design/shared/foundations.md#color-exceptions)), and a
   `TextButton` `Reset usage` inside the details region (both active and standby
   accounts can reset without switching). Tapping opens the shared confirmation
   dialog naming the account (provider fallback when hidden, never a UUID),
@@ -159,13 +157,13 @@ loaded usage.` on refresh failure; clear refresh failure Snackbars on pause
   place or `—` at zero input, stacking vertically via
   [read-only detail cards](../shared/components.md#read-only-detail-cards))
   above a native stacked bar chart using the registered
-  [12-color categorical palette](../shared/foundations.md#color-exceptions)
+  [12-color categorical palette](../../../mobile/design/shared/foundations.md#color-exceptions)
   (`3dp` top-segment radius, `2dp` minimum bar height for tiny non-zero values,
   dynamically measured Y-axis ticks and thinned X-axis labels preventing clip
   at `320dp` / `200%`, RTL-mirrored bar order).
   - Support tap, horizontal drag scrubbing (without blocking vertical scroll),
     and keyboard Left/Right/Enter/Space/Escape bucket selection, revealing an
-    animated inline `nested-fill` detail strip (`14dp` corners, iOS `nestedFill`) with
+    animated inline `nested-fill` detail strip (`14dp` corners) with
     interval label, totals, cache rate, `x` button, and up to 4 models +
     overflow (or `No usage in this interval.`).
 - **`By model` breakdown:** Ordered by descending total tokens; each row shows a
@@ -185,7 +183,7 @@ model` card in both cases.
   synchronization across account changes and cold start.
 - Verify Subscriptions switching spinner, hidden-identity TalkBack labels,
   10-account limit state, authorization flows (`Try again` / `Restart sign-in`
-  on expiry/rejection), limit meters at `80%`, `20%` and `0%` against iOS in
+  on expiry/rejection), limit meters at `80%`, `20%`, and `0%` in
   both themes, the observation time without credit details, weekly limit
   propagation, reset expiry `Error` highlight at `<= 24h`, and idempotent reset
   confirmation.

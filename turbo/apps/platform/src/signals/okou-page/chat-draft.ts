@@ -1173,8 +1173,9 @@ function createDraftThreadIdentitySignals() {
   return { reserveThreadIdentity$, confirmThreadIdentity$ };
 }
 
-function createDraftVoiceClipSignals() {
-  const internalVoiceClipIds$ = state<readonly string[]>([]);
+function createDraftVoiceClipSignals(
+  internalVoiceClipIds$: State<readonly string[]>,
+) {
   const voiceClipIds$ = computed((get) => {
     return get(internalVoiceClipIds$);
   });
@@ -1195,18 +1196,16 @@ function createDraftVoiceClipSignals() {
     }
   });
   return {
-    internalVoiceClipIds$,
-    signals: {
-      voiceClipIds$,
-      appendVoiceClip$,
-      appendVoiceClips$,
-      clearVoiceClips$,
-    },
+    voiceClipIds$,
+    appendVoiceClip$,
+    appendVoiceClips$,
+    clearVoiceClips$,
   };
 }
 
-function createDraftAttachmentSignals() {
-  const internalAttachments$ = state<ChatAttachment[]>([]);
+function createDraftAttachmentSignals(
+  internalAttachments$: State<ChatAttachment[]>,
+) {
   const attachments$ = computed((get) => {
     return get(internalAttachments$);
   });
@@ -1273,7 +1272,6 @@ function createDraftAttachmentSignals() {
     },
   );
   return {
-    internalAttachments$,
     reconcileRestoredAttachments$,
     signals: {
       attachments$,
@@ -1289,8 +1287,10 @@ export function createDraftSignals(): DraftSignals {
   const threadIdentity = createDraftThreadIdentitySignals();
   const draftDocument = createDraftDocumentSignals();
   const draftInput = createDraftInputSignals(draftDocument);
-  const draftAttachments = createDraftAttachmentSignals();
-  const voiceClips = createDraftVoiceClipSignals();
+  const internalAttachments$ = state<ChatAttachment[]>([]);
+  const internalVoiceClipIds$ = state<readonly string[]>([]);
+  const draftAttachments = createDraftAttachmentSignals(internalAttachments$);
+  const voiceClips = createDraftVoiceClipSignals(internalVoiceClipIds$);
   const internalDragOver$ = state(false);
 
   const dragOver$ = computed((get) => {
@@ -1303,8 +1303,8 @@ export function createDraftSignals(): DraftSignals {
   const { clear$, seed$ } = createDraftLifecycleSignals({
     draftInput,
     draftDocument,
-    internalAttachments$: draftAttachments.internalAttachments$,
-    internalVoiceClipIds$: voiceClips.internalVoiceClipIds$,
+    internalAttachments$,
+    internalVoiceClipIds$,
     internalDragOver$,
     reconcileRestoredAttachments$:
       draftAttachments.reconcileRestoredAttachments$,
@@ -1319,8 +1319,8 @@ export function createDraftSignals(): DraftSignals {
   } = createComposerDraftHandoffSignals({
     draftInput,
     draftDocument,
-    internalAttachments$: draftAttachments.internalAttachments$,
-    internalVoiceClipIds$: voiceClips.internalVoiceClipIds$,
+    internalAttachments$,
+    internalVoiceClipIds$,
     clear$,
     seed$,
     reconcileRestoredAttachments$:
@@ -1339,7 +1339,7 @@ export function createDraftSignals(): DraftSignals {
     readEditorDocument$: draftDocument.readEditorDocument$,
     setEditorDocument$: draftDocument.setEditorDocument$,
     ...draftAttachments.signals,
-    ...voiceClips.signals,
+    ...voiceClips,
     dragOver$,
     setDragOver$,
     clear$: clearWithComposerDraftHandoff$,

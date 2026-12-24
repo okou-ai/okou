@@ -3,12 +3,14 @@ import { searchParams$ } from "../route.ts";
 import { onRef } from "../utils.ts";
 import { getSuggestionExpiresAt } from "@okouai/api-contracts/validators/suggestions";
 import {
-  forYouSummary$,
+  captureForYouSummary$,
+  clearForYouVisit$,
   forYouFeedVersion$,
   forYouPageSummary$,
 } from "./for-you-sources.ts";
 import { now } from "../../lib/time.ts";
 import {
+  startSuggestionSession$,
   suggestionSession$,
   type ForYouEntry,
 } from "./agent-suggestion-session.ts";
@@ -16,6 +18,14 @@ import {
 function createDeck(entries: readonly ForYouEntry[], complete: boolean) {
   return computed((get) => {
     const session = get(suggestionSession$);
+    if (!session) {
+      return {
+        cards: [],
+        settled: [],
+        remainingIds: undefined,
+        suggestions: [],
+      };
+    }
     const editing = get(session.direction$)?.entry;
     const processed = get(session.processedItemIds$);
     const settled = get(session.settled$).filter(({ entry }) => {
@@ -118,10 +128,11 @@ function previewDeck(entry: ForYouEntry | null | undefined) {
 export const snapshotForYouSummary$ = command(
   async ({ get, set }, signal: AbortSignal) => {
     const session = get(suggestionSession$);
+    if (!session) {
+      return;
+    }
     const page = get(session.page$);
-    const summary = get(forYouSummary$);
-    const snapshot$ = get(forYouPageSummary$);
-    set(snapshot$, summary);
+    const { summary } = set(captureForYouSummary$);
     const [cached] = await Promise.allSettled([
       Promise.race([summary, undefined]),
     ]);
@@ -129,38 +140,39 @@ export const snapshotForYouSummary$ = command(
     if (
       cached.status === "fulfilled" &&
       cached.value &&
-      get(snapshot$) === summary
+      get(forYouPageSummary$) === summary
     ) {
       const target = get(searchParams$).get("suggestion");
-      set(
-        session.initialPreview$,
-        session.previewFor(cached.value.firstItem, target),
-      );
+      set(session.capturePreview$, cached.value.firstItem, target);
       return;
     }
     // A delivery can interrupt navigation. Do not queue a direct list read
     // behind an in-flight refresh or a failed summary.
     if (get(forYouFeedVersion$) > 0 || cached.status === "rejected") {
-      set(page.readImmediately$, true);
+      set(page.skipSummaryWait$);
     }
   },
 );
 
 export const initialForYouDeck$ = computed((get) => {
-  return previewDeck(get(get(suggestionSession$).initialPreview$));
+  const session = get(suggestionSession$);
+  return previewDeck(session ? get(session.initialPreview$) : undefined);
 });
 
 export const forYouPreview$ = computed(async (get) => {
   const session = get(suggestionSession$);
   const target = get(searchParams$).get("suggestion");
-  const summary = await get(get(forYouPageSummary$));
+  const summary = await get(forYouPageSummary$);
   return {
     session,
-    deck$: previewDeck(session.previewFor(summary?.firstItem, target)),
+    deck$: previewDeck(session?.previewFor(summary?.firstItem, target)),
   };
 });
 export const forYouList$ = computed(async (get) => {
   const session = get(suggestionSession$);
+  if (!session) {
+    return { session, deck$: undefined };
+  }
   const page = get(session.page$);
   // Retain a successful retry just like the first list when a new delivery
   // replaces this page and its request state.
@@ -182,7 +194,11 @@ const lastCardClick$ = state<CardClick | null>(null);
 /** Only a repeated pointer click at the departed card's action is unsafe. */
 const guardForYouCardClicks$ = command(
   ({ get, set }, card: HTMLElement, signal: AbortSignal) => {
-    const processed = get(get(suggestionSession$).processedItemIds$);
+    const session = get(suggestionSession$);
+    if (!session) {
+      return;
+    }
+    const processed = get(session.processedItemIds$);
     const id = card.dataset.itemId;
     if (!id) {
       return;
@@ -293,11 +309,13 @@ export const settleForYouCardOnRef$ = onRef<HTMLElement>(
 );
 
 export const setupForYouCards$ = command(({ set }, signal: AbortSignal) => {
+  set(startSuggestionSession$, signal);
   set(lastCardClick$, null);
   signal.addEventListener(
     "abort",
     () => {
       set(lastCardClick$, null);
+      set(clearForYouVisit$);
     },
     { once: true },
   );

@@ -1,4 +1,5 @@
 import { Command, InvalidArgumentError, Option } from "commander";
+import { imageSizeFromFile } from "image-size/fromFile";
 import { MAX_SINGLE_PUT_UPLOAD_LABEL } from "@okouai/core/upload-limits";
 import { replaceArtifactFile } from "../../lib/api/domains/artifact-edits";
 import { uploadWebFile } from "../../lib/api/domains/web";
@@ -17,6 +18,21 @@ interface UploadFileOptions {
   readonly contentType?: string;
   readonly json?: boolean;
   readonly visibility?: ArtifactVisibility;
+}
+
+async function previewSize(path: string, contentType: string) {
+  if (!contentType.startsWith("image/")) {
+    return;
+  }
+  try {
+    const { width, height, orientation } = await imageSizeFromFile(path);
+    return orientation && orientation >= 5 && orientation <= 8
+      ? `${height}x${width}`
+      : `${width}x${height}`;
+  } catch {
+    // The upload already succeeded. Unsupported image headers still have a usable link.
+    return;
+  }
 }
 
 async function uploadNewFile(options: UploadFileOptions) {
@@ -103,6 +119,8 @@ Notes:
       const presentation = createArtifactPresentation(
         result.filename,
         result.url,
+        undefined,
+        await previewSize(options.file, result.contentType),
       );
       if (options.json) {
         console.log(JSON.stringify({ ...result, ...presentation.json }));

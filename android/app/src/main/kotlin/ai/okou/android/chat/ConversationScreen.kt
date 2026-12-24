@@ -129,6 +129,37 @@ private val ContinuedRowGap = OkouSpace.sm
 private val ReadingEdgeFadeHeight = 24.dp
 internal val LocalConversationOverlayEpoch = compositionLocalOf { 0 }
 
+/** Conversation panels cover the transcript and the input together, even before the next frame. */
+internal class ConversationInteraction(
+    val threadId: String?,
+    private val feedback: ResponseFeedbackModel?,
+    private val cards: ConversationActionCards?,
+    private val isCurrentDestination: () -> Boolean,
+) {
+    var usageRunId by mutableStateOf<String?>(null)
+
+    fun canAct(): Boolean {
+        if (!isCurrentDestination() || usageRunId != null || cards?.hasOpenPanel == true)
+            return false
+        val rating = feedback?.state?.value
+        return rating?.threadId != threadId || rating?.draft == null
+    }
+}
+
+@Composable
+internal fun rememberConversationInteraction(
+    threadId: String?,
+    overlayDismissEpoch: Int,
+    feedback: ResponseFeedbackModel?,
+    isCurrentDestination: () -> Boolean = { true },
+): ConversationInteraction {
+    val cards = LocalConversationActionCards.current
+    return key(threadId, overlayDismissEpoch, feedback, cards) {
+        val current by rememberUpdatedState(isCurrentDestination)
+        remember { ConversationInteraction(threadId, feedback, cards) { current() } }
+    }
+}
+
 internal data class ConversationActivityRow(
     @StringRes val label: Int,
     val showHeader: Boolean,
@@ -146,10 +177,11 @@ internal fun ConversationRoute(
     listState: State<ChatListUiState>,
     modifier: Modifier = Modifier,
     visible: Boolean = true,
-    composer: ChatComposerModel? = null,
+    localMessages: List<ComposerMessagePreview> = emptyList(),
+    onRetryRejectedSend: ((String) -> Unit)? = null,
     historyAvailable: Boolean = true,
     controls: ConversationRunControls? = null,
-    workflowOverlay: ComposerWorkflowOverlay? = null,
+    workflowOpen: Boolean = false,
     feedback: SnackbarHostState? = null,
     feedbackBottomPadding: Dp = 8.dp,
     restorePaneFocus: (() -> Unit)? = null,
@@ -179,7 +211,6 @@ internal fun ConversationRoute(
     actionOrgId: String? = null,
     actionUserId: String? = null,
     shareVisit: ConversationShareVisit? = null,
-    isSharing: () -> Boolean = { false },
     onShareReply: ((String) -> Boolean)? = null,
     onForkReply: ((HistoryMessage, ComposerFeedbackSelection?) -> Boolean)? = null,
     onQuoteSelection: ((ComposerFeedbackSelection) -> Boolean)? = null,
@@ -190,6 +221,8 @@ internal fun ConversationRoute(
     htmlPreviewEnabled: Boolean = false,
     chatFormsEnabled: Boolean = false,
     overlayDismissEpoch: Int = 0,
+    interaction: ConversationInteraction =
+        rememberConversationInteraction(threadId, overlayDismissEpoch, model.responseFeedback),
     recovery: @Composable (HistoryMessage) -> Unit = { ConversationFailureCard(it) },
 ) {
     // Deferred work must acknowledge this composition's confirmation, never a newer State.value.
@@ -229,12 +262,6 @@ internal fun ConversationRoute(
                     }
                 }
             val output = controls?.output ?: model.output.state.collectAsStateWithLifecycle().value
-            val input =
-                if (controls == null) composer?.uiState?.collectAsStateWithLifecycle() else null
-            val localMessages by
-                remember(input, threadId) {
-                    derivedStateOf { input?.value?.messagesFor(threadId).orEmpty() }
-                }
             val thread = state.thread?.takeIf { historyAvailable && it.id == threadId }
             val missing = historyAvailable && state.phase == HistoryPhase.Missing
             val transcript = state.transcript.takeIf { thread != null && !missing }
@@ -691,23 +718,14 @@ internal fun ConversationRoute(
                         ?.takeIf { it.threadId == threadId && remoteAccessVerified && !missing }
                         ?.results
                         .orEmpty()
-                var usageSelection by
-                    remember(threadId, overlayDismissEpoch) { mutableStateOf<String?>(null) }
                 val selectedUsage =
-                    usageSelection
+                    interaction.usageRunId
                         ?.takeIf { interactive && it in terminatedRuns && shareVisit == null }
                         ?.let { usageResults[it]?.usage }
-                LaunchedEffect(usageSelection, selectedUsage) {
-                    if (selectedUsage == null) usageSelection = null
+                LaunchedEffect(interaction, interaction.usageRunId, selectedUsage) {
+                    if (selectedUsage == null) interaction.usageRunId = null
                 }
-                // A second tap can arrive before recomposition or while Share prepares its preview.
-                val canInvokeReplyAction = {
-                    interactive &&
-                        usageSelection == null &&
-                        composer?.replyFork == null &&
-                        ratingModel?.state?.value?.draft == null &&
-                        !isSharing()
-                }
+                val canInvokeReplyAction = { interactive && interaction.canAct() }
                 val onForkSelection: ((HistoryMessage, ComposerFeedbackSelection) -> Boolean)? =
                     if (onForkReply != null && shareVisit == null && shareReplyId == null) {
                         { message, selection ->
@@ -1025,7 +1043,6 @@ internal fun ConversationRoute(
                 val revealHiddenReply = atEnd && completingReply != null && !latestAtReadingEdge
                 val newReplyUnseen =
                     replyBadge.newReply || (!replyBadge.hasSeenLatest && conversationRow.unread)
-                val workflowOpen = workflowOverlay?.open == true
                 val jump =
                     when {
                         workflowOpen || sendMotion?.movesList == true -> null
@@ -1162,9 +1179,10 @@ internal fun ConversationRoute(
                             onFork = { output -> onForkReply?.invoke(output, null) == true },
                             forkOpened =
                                 forkReplyId != null && forkReplyId == actions.forkMessage?.id,
-                            onUsage = { usageSelection = it },
+                            onUsage = { interaction.usageRunId = it },
                             usageOpened =
-                                actions.usageRunId != null && actions.usageRunId == usageSelection,
+                                actions.usageRunId != null &&
+                                    actions.usageRunId == interaction.usageRunId,
                             active = interactive,
                             topGap = topGap,
                         )
@@ -1543,19 +1561,17 @@ internal fun ConversationRoute(
                                                             entry,
                                                             artifactActions = visibleArtifacts,
                                                             retryRejectedSend =
-                                                                composer
-                                                                    ?.takeIf {
-                                                                        entry.preview
-                                                                            ?.rejectedSend != null
+                                                                if (
+                                                                    entry.preview?.rejectedSend !=
+                                                                        null &&
+                                                                        onRetryRejectedSend != null
+                                                                ) {
+                                                                    {
+                                                                        onRetryRejectedSend(
+                                                                            entry.message.id,
+                                                                        )
                                                                     }
-                                                                    ?.let {
-                                                                        {
-                                                                            it.retryRejectedSend(
-                                                                                threadId,
-                                                                                entry.message.id,
-                                                                            )
-                                                                        }
-                                                                    },
+                                                                } else null,
                                                             findHighlight = highlight,
                                                             links = links,
                                                             userActions = userActions,
@@ -1713,7 +1729,10 @@ internal fun ConversationRoute(
                         dismissQueue,
                     )
                 if (selectedUsage != null) {
-                    ConversationUsagePanel(selectedUsage, onDismiss = { usageSelection = null })
+                    ConversationUsagePanel(
+                        selectedUsage,
+                        onDismiss = { interaction.usageRunId = null },
+                    )
                 }
                 if (interactive && shareVisit == null && ratingModel != null && ratings != null) {
                     ResponseFeedbackSheet(ratings, ratingModel)

@@ -16,6 +16,7 @@ import android.content.res.Configuration
 import android.graphics.Point
 import android.graphics.Rect
 import android.os.Build
+import android.util.Log
 import android.view.KeyEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.activity.ComponentActivity
@@ -673,20 +674,29 @@ internal class NativeCaseScope(
         desc(R.string.chat_search_short).click()
         chooseSearchType(R.string.chat_search_artifacts)
         desc(ArtifactsR.string.artifact_type_filter).click()
+        val filesFilter = app.pkgText(ArtifactsR.string.artifact_filter_files)
         text(ArtifactsR.string.artifact_filter_files).click()
+        check(device.waitGone(filesFilter)) { "Artifact filter menu did not close" }
         clickArtifactRow(title)
     }
 
+    fun returnToArtifactList() {
+        val returnButton = app.pkgDesc(ArtifactsR.string.artifact_return_list)
+        desc(ArtifactsR.string.artifact_return_list).click()
+        check(device.waitGone(returnButton)) { "Back did not return to the Artifacts list" }
+    }
+
     fun clickArtifactRow(title: String) {
-        val target = app.pkgText(title)
+        val target =
+            app.pkgSelector().clickable(true).enabled(true).hasDescendant(app.pkgText(title))
         check(
             device.waitCondition {
                 try {
-                    val row = findObject(target) ?: return@waitCondition false
+                    val row = findCurrent(target) ?: return@waitCondition false
                     row.click()
                     true
                 } catch (_: StaleObjectException) {
-                    // Closing the preview can replace the row before the click reads its bounds.
+                    // Re-query the row if a filter update or return scroll replaces its node.
                     false
                 }
             },
@@ -814,6 +824,9 @@ internal fun runNativeCase(
     val failures = mutableListOf<Throwable>()
     val scope = NativeCaseScope(instrumentation, resolvedDevice, failures)
     try {
+        if (InstrumentationRegistry.getArguments().containsKey("okouCaptureRunId")) {
+            resolvedDevice.dismissSystemUiAnrForCapture()
+        }
         scope.block()
     } catch (error: Throwable) {
         failures += error
@@ -822,6 +835,22 @@ internal fun runNativeCase(
         scope.runCleanups()
     }
     MultipleFailureException.assertEmpty(failures)
+}
+
+private fun UiDevice.dismissSystemUiAnrForCapture() {
+    // Android also owns app ANR dialogs. Match the title and action in one focused window.
+    val window = findWindow(By.Window.pkg("android").focused(true)) ?: return
+    val title = By.res("android", "alertTitle").text("System UI isn't responding")
+    if (!window.hasObject(title)) return
+
+    val wait = By.res("android", "aerr_wait").enabled(true).clickable(true)
+    val button =
+        checkNotNull(window.findObjects(wait).singleOrNull()) {
+            "Expected one enabled Wait button in the System UI ANR dialog"
+        }
+    button.click()
+    check(waitGone(title)) { "System UI ANR dialog remained after tapping Wait" }
+    Log.i("OkouCapture", "Dismissed the System UI ANR dialog with Wait")
 }
 
 internal fun Context.pkgSelector(): BySelector = By.pkg(packageName)

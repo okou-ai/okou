@@ -79,6 +79,7 @@ export const idleRunFinished$ = computed((): Promise<boolean> => {
   return Promise.resolve(false);
 });
 
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return[].model.group.question.grant.duration$
 function buildChatThreadRowDrafts(
   activeGroups: readonly ChatEventGroup[],
   pageByEvent: ReadonlyMap<string, number> | undefined,
@@ -128,6 +129,7 @@ function buildChatThreadRowDrafts(
     dateDividerFormats,
   );
   const keys = chatEventGroupKeys(groups, runWorkFolding);
+  // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.model.group.question.grant.duration$
   return groups.map((group, index) => {
     return {
       key: keys[index]!,
@@ -224,6 +226,7 @@ function reuseEvent(
     : event;
 }
 
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.question.grant.duration$
 function reconcileGroup(
   previous: ChatEventGroup | undefined,
   next: ChatEventGroup,
@@ -275,6 +278,7 @@ function reconcileRunWorkSection(
   return previous && sameFields(previous, candidate) ? previous : candidate;
 }
 
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.group.question.grant.duration$
 function reconcileRowModel(
   previous: ChatThreadRowModel | undefined,
   next: ChatThreadRowModel,
@@ -294,11 +298,13 @@ function reconcileRowModel(
     : candidate;
 }
 
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.internalModel$
 function createChatThreadRow(
   model: ChatThreadRowModel,
   scrollTargetEventId$: Computed<string | null>,
 ): ChatThreadRow {
   const internalModel$ = state(model);
+  // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.group.question.grant.duration$
   const model$ = computed((get) => {
     return get(internalModel$);
   });
@@ -335,6 +341,7 @@ function createChatThreadRow(
  * The render window syncs after every write that changes it or its prepared
  * resources. Retained rows keep their identity when the window slides.
  */
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.visibleRows$.result[].model$.result.group.question.grant.duration$
 export function createChatThreadRows({
   syncRun$,
   includesTail$,
@@ -350,6 +357,7 @@ export function createChatThreadRows({
   readonly renderedGroups$: Computed<readonly ChatEventGroup[]>;
   readonly threadScrollPosition$: Computed<ThreadScrollPosition | null>;
 }) {
+  // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return[].model.group.question.grant.duration$
   const rowDrafts$ = computed((get): ChatThreadRowDraft[] => {
     return buildChatThreadRowDrafts(
       get(renderedGroups$),
@@ -370,6 +378,7 @@ export function createChatThreadRows({
     new Map(),
   );
   const internalVisibleRows$ = state<readonly ChatThreadRow[]>([]);
+  // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return[].model$.result.group.question.grant.duration$
   const visibleRows$ = computed((get): readonly ChatThreadRowSignals[] => {
     return get(internalVisibleRows$);
   });
@@ -377,6 +386,7 @@ export function createChatThreadRows({
   const syncVisibleRows$ = command(({ get, set }): void => {
     const drafts = get(rowDrafts$);
     const previousRows = get(internalVisibleRows$);
+    // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.group.question.grant.duration$
     const previousModels = previousRows.map((row) => {
       return get(row.internalModel$);
     });
@@ -401,6 +411,7 @@ export function createChatThreadRows({
           );
     const rowsByKey = get(internalRowsByKey$);
 
+    // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.internalModel$
     const rows = drafts.map(({ key, model }) => {
       const existing = rowsByKey.get(key);
       const previous = existing ? get(existing.internalModel$) : undefined;
@@ -425,6 +436,7 @@ export function createChatThreadRows({
       set(
         internalRowsByKey$,
         new Map(
+          // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return[].internalModel$
           drafts.map(({ key }, i) => {
             return [key, rows[i]!] as const;
           }),

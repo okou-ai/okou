@@ -1,5 +1,44 @@
 # Changelog
 
+## [0.130.1](https://github.com/okou-ai/okou/compare/ios-v0.130.0...ios-v0.130.1) (2026-12-24)
+
+
+### Bug Fixes
+
+* **ios:** preserve project skills in chat drafts and slash suggestions ([#59240](https://github.com/okou-ai/okou/issues/59240)) ([a207385](https://github.com/okou-ai/okou/commit/a2073854bd0bf7f3bd3d6f8372f4b3f3cb2cbd73))
+
+## [0.130.0](https://github.com/okou-ai/okou/compare/ios-v0.129.7...ios-v0.130.0) (2026-12-24)
+
+
+### Features
+
+* **ios:** bring desktop controls and device monitoring to the remote viewer ([#59242](https://github.com/okou-ai/okou/issues/59242)) ([3ef3f7f](https://github.com/okou-ai/okou/commit/3ef3f7fab424b89f5bb42a2d2aedaa854c877df2))
+
+## [0.129.7](https://github.com/okou-ai/okou/compare/ios-v0.129.6...ios-v0.129.7) (2026-12-24)
+
+
+### Bug Fixes
+
+* **chat:** fit gallery previews to images and group similar heights ([#59157](https://github.com/okou-ai/okou/issues/59157)) ([4fb3e38](https://github.com/okou-ai/okou/commit/4fb3e38c1bdf2cd4bbde781689a8fb27ca857e2c))
+* **ios:** remove the return arrow from the chat list header ([#59227](https://github.com/okou-ai/okou/issues/59227)) ([59a0aa4](https://github.com/okou-ai/okou/commit/59a0aa4fea843f40b617bd5e83dacafd16969427))
+
+
+### Documentation
+
+* **mobile:** establish mobile/design with unified principles, linter, and ci routing ([#59228](https://github.com/okou-ai/okou/issues/59228)) ([2f84a22](https://github.com/okou-ai/okou/commit/2f84a22e3d8a056a0a54f9842bb7ffcd5f52e6e6))
+
+
+### Refactoring
+
+* **ios:** retire the unused user preferences contract registration ([#59154](https://github.com/okou-ai/okou/issues/59154)) ([d9f9d8e](https://github.com/okou-ai/okou/commit/d9f9d8e86b0a081fc817f6573692ba13cd90b13d)) [#59151](https://github.com/okou-ai/okou/issues/59151)
+
+## [0.129.6](https://github.com/okou-ai/okou/compare/ios-v0.129.5...ios-v0.129.6) (2026-12-24)
+
+
+### Performance Improvements
+
+* **ios:** clear unread indicators when the latest reply is displayed ([#59159](https://github.com/okou-ai/okou/issues/59159)) ([771617b](https://github.com/okou-ai/okou/commit/771617b7d11e6fe52dba927da88519bc9227826d)) [#59156](https://github.com/okou-ai/okou/issues/59156)
+
 ## [0.129.5](https://github.com/okou-ai/okou/compare/ios-v0.129.4...ios-v0.129.5) (2026-12-24)
 
 

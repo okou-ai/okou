@@ -1,9 +1,13 @@
 import { setupAttachmentNavigation$ } from "./attachment-navigation.ts";
 import { setupEmailConnectPage$ } from "./okou-page/email-connect-page.ts";
 import {
+  setFriendReferralOpen$,
   captureFriendReferral$,
   registerFriendReferral$,
 } from "./friend-referrals.ts";
+import { closeComputerCapacityDialog$ } from "./queue-page/queue-panel-state.ts";
+import { resetGetStartedMenu$ } from "./okou-page/get-started.ts";
+import { closeSidebarSubscriptionUsage$ } from "./okou-page/sidebar-subscription-entry.ts";
 import { activeRoute$ } from "./active-route.ts";
 import { resetProjectUi$ } from "./projects/project-ui.ts";
 import { command, type Command } from "ccstate";
@@ -22,6 +26,7 @@ import { setupMailBatchReader$ } from "./chat-page/mail-draft-batch.ts";
 import { setRootSignal$ } from "./root-signal.ts";
 import { setupChatDatabase$ } from "./chat-database/signals.ts";
 import {
+  captureArtifactReferral$,
   initRoutes$,
   detachedNavigateTo$,
   setupPageWrapper,
@@ -612,6 +617,18 @@ function prepareRouteSetup(
   return command(async ({ set }, signal: AbortSignal) => {
     if (!workspace) {
       set(stopPanel$);
+    } else {
+      // The shell survives navigation. Only dismiss its transient controls.
+      signal.addEventListener(
+        "abort",
+        () => {
+          set(setFriendReferralOpen$, false);
+          set(closeComputerCapacityDialog$);
+          set(closeSidebarSubscriptionUsage$);
+          set(resetGetStartedMenu$);
+        },
+        { once: true },
+      );
     }
     if (clearPanes) {
       set(clearPageThread$);
@@ -744,6 +761,7 @@ export const bootstrap$ = command(
     set(captureDiscordApprovalFragment$, signal);
     set(initBootstrapPhaseTiming$);
     set(captureInvitationRedirect$);
+    set(captureArtifactReferral$, signal);
     set(markBootstrapLocaleInitStarted$);
     set(setRootSignal$, signal);
     // Claims `clerkUser$` in this synchronous pass. The daemons and route

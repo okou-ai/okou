@@ -1,4 +1,5 @@
 import com.android.build.api.artifact.SingleArtifact
+import com.android.build.api.variant.HostTestBuilder
 import com.android.bundle.Config.BundleConfig
 import com.android.bundle.Config.SplitDimension.Value as Split
 import groovy.json.JsonOutput
@@ -165,8 +166,12 @@ android {
             ndk { abiFilters += allAbis }
         }
     }
-    sourceSets["debug"].kotlin.directories.add("src/apk/kotlin")
-    sourceSets["release"].kotlin.directories.add("src/apk/kotlin")
+    for (name in listOf("debug", "release")) {
+        sourceSets[name].apply {
+            kotlin.directories.add("src/apk/kotlin")
+            res.directories.add("src/apk/res")
+        }
+    }
     testBuildType = "debug"
     // The app's Robolectric suite uses the APK-specific TestOkouApplication.
     sourceSets["test"].kotlin.directories.remove("src/test/kotlin")
@@ -544,6 +549,13 @@ abstract class CheckPlayBundleSplits : DefaultTask() {
     }
 }
 
+androidComponents.beforeVariants(androidComponents.selector().withBuildType("play")) { variant ->
+    variant.hostTests.getValue(HostTestBuilder.UNIT_TEST_TYPE).apply {
+        enable = true
+        includeAndroidResources = false
+    }
+}
+
 androidComponents.onVariants { variant ->
     variant.outputs.forEach { it.versionCode.set(appVersionCode) }
     if (variant.buildType == "play") {
@@ -640,10 +652,18 @@ androidComponents.onVariants { variant ->
     val applicationId = variant.applicationId
     val buildType = checkNotNull(variant.buildType)
     runtime.afterResolve {
-        val updateModules =
-            resolutionResult.allComponents
-                .mapNotNull { (it.id as? ProjectComponentIdentifier)?.projectPath }
-                .filter { it == ":feature:updates" || it == ":feature:play-updates" }
+        val modules =
+            resolutionResult.allComponents.mapNotNull {
+                (it.id as? ProjectComponentIdentifier)?.projectPath
+            }
+        if (buildType == "play") {
+            check(":feature:banking" !in modules && ":core:api-banking" !in modules) {
+                "Play must not include native banking dependencies"
+            }
+        }
+        val updateModules = modules.filter {
+            it == ":feature:updates" || it == ":feature:play-updates"
+        }
         val expected = if (buildType == "play") ":feature:play-updates" else ":feature:updates"
         check(updateModules == listOf(expected)) {
             "Expected only $expected on the $buildType runtime classpath, found $updateModules"
@@ -709,7 +729,8 @@ dependencies {
     implementation(project(":core:realtime"))
     implementation(project(":core:ui"))
     implementation(project(":feature:artifacts"))
-    implementation(project(":feature:banking"))
+    debugImplementation(project(":feature:banking"))
+    releaseImplementation(project(":feature:banking"))
     implementation(project(":feature:browser"))
     implementation(project(":feature:connectors"))
     implementation(project(":feature:mail"))

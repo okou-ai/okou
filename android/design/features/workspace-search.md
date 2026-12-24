@@ -4,7 +4,7 @@ Workspace search is the unified omnibox hub for workspace search and tool
 browsing across `All`, `Chats`, `Messages`, `Workflows`, `Artifacts`,
 `Connectors`, and `Computers`. It opens from the search circle in the Inbox
 [bottom bar](inbox.md#bottom-bar) in place over the `720dp`-capped Inbox
-header, as Material's search bar expands, instead of the iOS search sheet: Back
+header, expanding as a Material search bar: Back
 takes the header's leading `48dp` slot, the
 [search field](../shared/components.md#search-bars-and-filters) grows across
 the header, and Clear sits inside the input when text is present.
@@ -13,7 +13,7 @@ the header, and Clear sits inside the input when text is present.
 
 The Inbox header and Workspace Search share one header row at the top of the
 list pane. Search grows in place over `250ms` using
-[shared motion curves](../shared/motion.md):
+[shared motion curves](../../../mobile/design/shared/motion.md):
 
 | Region                 | Motion at `1×`                                                                                                                                                                                                                   |
 | ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -31,12 +31,12 @@ search destination, restore Search directly without replaying the Home morph.
 ## Omnibox categories and filters
 
 Opening from Home starts on `All` with input focus and the keyboard open.
-The placeholder is `Search` in every category, as on iOS. Clearing text keeps
+The placeholder is `Search` in every category. Clearing text keeps
 the active category, secondary filter, and input focus.
 
-- Place the seven fixed `FilterChip` categories in the iOS order (`All`,
-  `Chats`, `Messages`, `Workflows`, `Artifacts`), then `Connectors` and
-  `Computers`, immediately below the search pill. Never add, remove, or resize
+- Place the seven fixed `FilterChip` categories in order (`All`,
+  `Chats`, `Messages`, `Workflows`, `Artifacts`, `Connectors`, `Computers`)
+  immediately below the search pill. Never add, remove, or resize
   a chip while typing; result counts belong to the section headings.
 - On `Artifacts`, `Workflows`, `Connectors`, and `Computers`, include the shared trailing
   `list-filter` [secondary-filter button](../shared/components.md#search-bars-and-filters)
@@ -47,9 +47,9 @@ the active category, secondary filter, and input focus.
   other category, opening a filter menu, or scrolling results clears input focus
   and dismisses the IME.
 - Switching categories runs the
-  [150ms in-place category fade](../shared/motion.md#in-place-transitions) on
+  [150ms in-place category fade](../../../mobile/design/shared/motion.md#in-place-transitions) on
   the results viewport while keeping input and chips steady.
-- Results use the iOS plain search list
+- Results use the plain uncarded search list
   ([search results](../shared/components.md#list-rows-and-segmented-lists)):
   rows on the page with a hairline between them, no cards.
 
@@ -59,7 +59,7 @@ Before a query is entered, `All` and `Chats` stay strictly local (no remote
 requests) and show, under `Recent chats`, up to eight recently opened
 authorized unarchived chats (falling back to recent chats). Nothing stands
 above them: the category chips are the way into `Workflows`, `Artifacts`,
-`Connectors`, and `Computers`, as on iOS.
+`Connectors`, and `Computers`.
 
 ## Search results and domain sync
 

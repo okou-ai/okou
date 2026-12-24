@@ -62,7 +62,9 @@ import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.LineHeightStyle
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.LayoutDirection
@@ -112,14 +114,22 @@ private val HistoryInlineReference.kind: ReferenceKind
             is HistoryInlineReference.Skill -> ReferenceKind.Skill
         }
 
-// A break belongs before the whole reference. Figure spaces (GL) stay with the type.
+// Allow a break after preceding prose. At the start of a line it can create an empty first line.
+internal const val ReferenceBreak = '\u200b'
+
+// Figure spaces (GL) stay with the type.
 // The direction mark anchors the icon on the LTR side of a mixed-direction boundary.
-private const val ReferenceStart = "\u200b\u2066\u200e"
+private const val ReferenceStart = "\u2066\u200e"
 // A breakable thin space lets following prose wrap with its punctuation.
 private const val ReferenceEnd = "\u2009\u2069"
 private const val Decoration = "reference-decoration"
 
-internal class ReferenceMark(val type: String, val painter: Painter, largeText: Boolean) {
+internal class ReferenceMark(
+    val type: String,
+    val painter: Painter,
+    largeText: Boolean,
+    private val fitsLine: ((String) -> Boolean)?,
+) {
     // At 16sp, three nonbreaking spaces measure about 12dp in Geist. Reserve
     // twice that for the icon. Use tighter slots when the text is enlarged.
     val dividerSlot = "\u00a0".repeat(if (largeText) 2 else 3)
@@ -129,11 +139,12 @@ internal class ReferenceMark(val type: String, val painter: Painter, largeText: 
     val prefix = iconSlot + type.keepTogether() + dividerSlot
 
     fun display(name: String): String {
-        // Keep the initial name or path component with the type. Let the native line
-        // breaker use spaces and slashes further along instead of splitting later words.
+        // A multiword template can move to the next line as a unit. For a longer
+        // title, keep only the initial component with the type and wrap naturally.
         val split = name.indexOfAny(charArrayOf(' ', '/'), startIndex = 1)
         val label =
-            if (split < 0) name.keepTogether()
+            if (split < 0 || fitsLine?.invoke(prefix + name + ReferenceEnd) == true)
+                name.keepTogether()
             else name.substring(0, split).keepTogether() + name.substring(split)
         return prefix + label + ReferenceEnd
     }
@@ -156,13 +167,37 @@ private fun String.keepTogether(): String {
 }
 
 @Composable
-internal fun referenceMarks(kinds: List<ReferenceKind>): Map<ReferenceKind, ReferenceMark> =
+internal fun referenceMarks(
+    kinds: List<ReferenceKind>,
+    style: TextStyle,
+    lineWidth: () -> Int,
+): Map<ReferenceKind, ReferenceMark> =
     kinds.distinct().associateWith { kind ->
         val type = stringResource(kind.label)
         val icon = painterResource(kind.icon)
         val largeText = LocalDensity.current.fontScale > 1.3f
-        remember(type, icon, largeText) { ReferenceMark(type, icon, largeText) }
+        val fits = if (kind == ReferenceKind.Template) templateLineFit(style, lineWidth()) else null
+        remember(type, icon, largeText, fits) { ReferenceMark(type, icon, largeText, fits) }
     }
+
+@Composable
+private fun templateLineFit(style: TextStyle, width: Int): (String) -> Boolean {
+    val measurer = rememberTextMeasurer()
+    val labelStyle = style.merge(MaterialTheme.colorScheme.referenceStyle)
+    return remember(measurer, labelStyle, width) {
+        { label ->
+            width > 0 &&
+                !measurer
+                    .measure(
+                        label,
+                        style = labelStyle,
+                        maxLines = 1,
+                        constraints = Constraints(maxWidth = width),
+                    )
+                    .hasVisualOverflow
+        }
+    }
+}
 
 internal val ColorScheme.referenceStyle: SpanStyle
     // The icon and divider already reserve their own spacing. Extra tracking on every
@@ -312,7 +347,11 @@ internal fun InlineUserText(
     runStart: Int,
 ) {
     val colors = MaterialTheme.colorScheme
-    val marks = referenceMarks(run.mapNotNull { it.inlineReference?.kind })
+    var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
+    val marks =
+        referenceMarks(run.mapNotNull { it.inlineReference?.kind }, style) {
+            layout?.layoutInput?.constraints?.maxWidth ?: 0
+        }
     val interactive = LocalDestinationInteractive.current
     val targets = run.indices.map { navigation?.get(runStart + it).orEmpty() }
     val hasUrls = targets.any { group -> group.any { it is UserMessageLink.Url } }
@@ -327,6 +366,9 @@ internal fun InlineUserText(
             val visual = buildAnnotatedString {
                 for ((index, part) in run.withIndex()) {
                     val kind = part.inlineReference?.kind
+                    val decorationStart = length
+                    if (kind != null && length > 0 && !run[index - 1].text.endsWith('\n'))
+                        append(ReferenceBreak)
                     val start = length
                     val spokenStart = readable.length
                     val links = targets[index]
@@ -342,7 +384,12 @@ internal fun InlineUserText(
                         val display = mark.display(name)
                         append(display)
                         addStyle(colors.referenceStyle, start, length)
-                        addStringAnnotation(Decoration, "", start, start + mark.prefix.length)
+                        addStringAnnotation(
+                            Decoration,
+                            "",
+                            decorationStart,
+                            start + mark.prefix.length,
+                        )
                         var original = 0
                         for (i in mark.prefix.length until display.length) {
                             if (original < name.length && display[i] == name[original]) original++
@@ -392,7 +439,6 @@ internal fun InlineUserText(
             }
             visual to readable.toAnnotatedString()
         }
-    var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
     val modifier =
         Modifier.semantics { text = readable }.referenceDecoration(marks.values, colors) { layout }
     WithReferenceSelectionColors(marks.isNotEmpty() || hasUrls) {

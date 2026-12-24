@@ -76,9 +76,8 @@ the full reply width. The open action has a ripple and a `2dp` focus outline.
 
 ### Result cards
 
-Draw every result a reply names with the shared `OkouResultCard`,
-`OkouResultTile` and `OkouImageStack`, for a file the user attached and for one
-Okou made.
+Draw every result a reply names with the shared result card, media tile, and
+image stack layouts, for a file the user attached and for one Okou made.
 
 - **Covered results:** A website, slides, a PDF or a document leads with a
   `16:9` cover over its title and one supporting line that names the kind, the
@@ -126,8 +125,8 @@ workflows, unidentified recaps and earlier runs intact.
 - Number steps in `bodyMedium` with `OnSurfaceVariant` text. Use `OnSurface`
   for the workflow symbol and step titles, and `OnSurfaceVariant` for
   optional `bodyMedium` descriptions. Follow the
-  [recap typography](../shared/foundations.md#registered-typography-exceptions)
-  and [read-only label colors](../shared/foundations.md#color-exceptions).
+  [recap typography](../../../mobile/design/shared/foundations.md#registered-typography-exceptions)
+  and [read-only label colors](../../../mobile/design/shared/foundations.md#color-exceptions).
   Separate distinct outputs with a divider and show each with a check mark.
   Wrap long labels and descriptions at narrow widths and large font sizes.
 - Find and Copy use readable saved text, including steps and outputs. Keep
@@ -141,14 +140,13 @@ workflows, unidentified recaps and earlier runs intact.
 
 ## Conversation action cards
 
-A request in a reply is a summary card, as iOS draws it: a `16dp` glyph, the
+A request in a reply is a summary card: a `16dp` glyph, the
 title, and one supporting line of `status · subject` that ends with an ellipsis,
 so the transcript keeps its height while a status changes. The whole card is
-one target with a disclosure chevron. It decides nothing itself. Use
-`ConversationApprovalCard` with `ConversationApprovalSheet`; the few cards that
-stay inline (a confirmation without fields, a single required choice, an Options
-preview, the Gmail attachment picker and failure recovery) use
-`ConversationActionCard`.
+one target with a disclosure chevron and opens the shared approval sheet; it
+decides nothing itself. The few cards that stay inline (a confirmation without
+fields, a single required choice, an Options preview, the Gmail attachment
+picker, and failure recovery) use the shared inline action card.
 
 - **Approval sheet:** Group the facts in inset sections: the status with the
   glyph and color of its tone, then key-value rows, then the reason in full. Pin
@@ -328,6 +326,11 @@ outcome, since it explains the disabled action.
 
 ## Personal banking access
 
+In Google Play installs, keep valid bank access links inline. Preserve the
+label and destination and open the link normally, without an account sheet.
+Invalid or cross-chat requests remain unavailable. The following card and
+sheet apply to the website APK and debug builds.
+
 Show `Personal banking access` as a
 [summary card](#conversation-action-cards) with the current state and the
 requested purpose (unavailable if disabled, malformed, or cross-chat). The sheet
@@ -419,10 +422,11 @@ Ordinary and provider forms use these controls.
   (`Decline to answer` / `Submit`, with `Cancel request` below) supporting
   strings, numbers, choices, checkboxes, and native date/date-time pickers
   (applying device time-zone offsets).
-- **Write-in answers.** With ChatForms enabled, ordinary chat questions
-  include a labeled, single-line text field below the radios, dropdown or
-  checkboxes. Keep member and tool confirmations, Google Workspace approvals
-  and other provider forms limited to their supplied options.
+- **Write-in answers.** When interactive chat forms are enabled for the
+  workspace, ordinary chat questions include a labeled, single-line text field
+  below the radios, dropdown or checkboxes. Keep member and tool confirmations,
+  Google Workspace approvals and other provider forms limited to their supplied
+  options.
   - For single choice, typing a nonblank answer clears the selection. Deleting
     the answer leaves the question unanswered. Choosing a preset clears the text.
   - For multiple choice, keep checked options and append one typed answer.
@@ -458,10 +462,11 @@ Ordinary and provider forms use these controls.
 
 ## Options preview and confirmation
 
-With ChatForms enabled, a valid top-level `okou-options` fenced block in an
-assistant reply uses the same Options card. Keep an unfinished block hidden
-while streaming, including in Copy reply and conversation Find. Disabled,
-malformed and nested examples retain ordinary code behavior.
+When interactive chat forms are enabled for the workspace, a valid top-level
+`okou-options` fenced block in an assistant reply uses the same Options card.
+Keep an unfinished block hidden while streaming, including in Copy reply and
+conversation Find. Disabled, malformed and nested examples retain ordinary code
+behavior.
 
 For these inline cards, Copy reply, conversation Find and the local Share
 preview use the title, visible choice label, active preview text and optional
@@ -491,7 +496,7 @@ table links inline):
   and nested action/artifact/HTML-preview cards disabled. Highlight non-blank
   `{{template variable}}` spans outside code with `TertiaryContainer` /
   `OnTertiaryContainer` (`Medium` weight; see
-  [color exceptions](../shared/foundations.md#color-exceptions)), followed by
+  [color exceptions](../../../mobile/design/shared/foundations.md#color-exceptions)), followed by
   any optional note in `bodySmall` `OnSurfaceVariant`.
 - **Actions, prefill, and reconciliation:** While checking uncached input status
   for the request, keep the preview visible with the `250ms` footer skeleton.
@@ -502,7 +507,7 @@ table links inline):
   and inserts/focuses the composer without auto-sending. Confirming submits a
   deterministic selection message keyed to the request. Settled cards lock
   controls and pair the submitted label (or `Selection submitted`) with a
-  [decorative check](../shared/foundations.md#color-exceptions) in a single
+  [decorative check](../../../mobile/design/shared/foundations.md#color-exceptions) in a single
   polite live region. Rejected and revoked receipts use shared follow-up notes.
   Failed writes show an `Error` live-region note and keep the chosen option
   ready for retry.
@@ -594,6 +599,13 @@ and a primary filled `Choose file` button:
   uncertain outcomes (distinguishing already-redeemed requests).
 
 ## Billing and Link Wallet handoffs
+
+In Google Play installs, show plan, presentation upgrade, checkout and wallet
+links from the agent as ordinary links. Keep their text and full destinations
+in live and reopened chats, including relative plan links with query
+parameters in any order. Do not add payment cards, status checks or
+continuation controls. The following cards apply to the website APK and debug
+builds.
 
 - **Workspace plan card:** Displays current plan name, refreshes on billing
   changes or resync (`Couldn’t check the workspace plan.` on read failure), and

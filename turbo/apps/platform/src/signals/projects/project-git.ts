@@ -58,6 +58,7 @@ export function folderKey(project: Pick<Project, "connectionId" | "path">) {
   return JSON.stringify([project.connectionId, project.path]);
 }
 
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.revision$
 function createRevision() {
   const revision$ = state(0);
   const reload$ = command(({ set }) => {

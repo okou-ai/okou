@@ -23,7 +23,6 @@ import {
 import { updateDocumentTitle$ } from "../document-title.ts";
 import { onboardingStatus$ } from "../okou-page/onboarding.ts";
 import { requestWithDeadline } from "../utils.ts";
-import { pageVersion$ } from "../page-signal.ts";
 import { detachedNavigateTo$, searchParams$ } from "../route.ts";
 import { ROUTES } from "../route-paths.ts";
 
@@ -96,13 +95,35 @@ type CreatePasskey = (
 
 // The offer belongs to this visit, never to the saved onboarding draft.
 // A new page or Clerk session must not inherit an open prompt or a success.
+const step$ = state<{
+  owner: string | null;
+  step: ReturnType<typeof createPasskeyStep>;
+} | null>(null);
+const inactive = createPasskeyStep();
 export const onboardingPasskey$ = computed((get) => {
-  get(pageVersion$);
-  get(authenticatedSessionKey$);
-  return createPasskeyStep();
+  const current = get(step$);
+  return current?.owner === get(authenticatedSessionKey$)
+    ? current.step
+    : inactive;
 });
 
+export const startPasskeyCheck$ = command(
+  ({ get, set }, signal: AbortSignal) => {
+    const step = createPasskeyStep();
+    set(step$, { owner: get(authenticatedSessionKey$), step });
+    signal.addEventListener(
+      "abort",
+      () => {
+        set(step$, null);
+      },
+      { once: true },
+    );
+    set(step.startCheck$, signal);
+  },
+);
+
 function createPasskeyStep() {
+  const stage$ = state<"capabilities" | "offer" | "added">("capabilities");
   const eligibility$ = state<Promise<boolean>>(Promise.resolve(false));
   const startCheck$ = command(({ set }, signal: AbortSignal) => {
     // Include the non-cancellable WebAuthn probe in the optional check budget.
@@ -115,7 +136,6 @@ function createPasskeyStep() {
     );
     set(eligibility$, check);
   });
-  const stage$ = state<"capabilities" | "offer" | "added">("capabilities");
   return {
     startCheck$,
     eligible$: computed((get) => {

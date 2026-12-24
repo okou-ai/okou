@@ -4,7 +4,9 @@ import { test } from "node:test";
 
 import {
   captureAntigravityInference,
+  CLI_PREREQUISITE_RESPONSES,
   DUMMY_AGY_ACCESS_TOKEN,
+  PARITY_STATIC_RESPONSES,
 } from "./subscription-usage-cli-capture.mjs";
 
 const model = "gemini-4-neon";
@@ -30,43 +32,58 @@ const availableModels = {
 };
 
 const inferencePath = "/v1internal:streamGenerateContent";
+const cloudCodePost = `POST https://${cloudCode}/v1internal:`;
+const quotaPath = "/v1internal:retrieveUserQuotaSummary";
+const quota = `POST https://${cloudCode}${quotaPath}`;
+const startupResponses = new Map([
+  ...CLI_PREREQUISITE_RESPONSES,
+  ...Array.from(PARITY_STATIC_RESPONSES).filter(([key]) => {
+    return key.startsWith(cloudCodePost);
+  }),
+  [`${cloudCodePost}fetchAvailableModels`, availableModels],
+  [`${cloudCodePost}listExperiments`, { experiments: [] }],
+  [`${cloudCodePost}fetchAdminControls`, {}],
+]);
 const emptyUnavailable = {
   status: 503,
   contentType: "text/plain",
   rawBody: "",
 };
 
-async function prompt(signal, firstResponse, redirectFirst = false) {
+const reconnect = {
+  status: 424,
+  body: {
+    error: "TOKEN_REFRESH_FAILED",
+    connectors: ["antigravity"],
+    failureReason: "reconnect_required",
+  },
+};
+
+async function prompt(
+  signal,
+  firstResponse,
+  { redirect, startup = startupResponses } = {},
+) {
   const attempts = [];
   const redirected = new Set();
-  function respond({ host, pathname, rawBody }) {
-    if (
-      redirectFirst &&
-      pathname !== inferencePath &&
-      !redirected.has(host + pathname)
-    ) {
-      redirected.add(host + pathname);
-      return {
-        status: 307,
-        headers: { location: pathname },
-        contentType: "text/plain",
-        rawBody: "",
-      };
-    }
-    if (host !== cloudCode) {
-      return;
-    }
-    if (pathname === "/v1internal:fetchAvailableModels") {
-      return { status: 200, body: availableModels };
-    }
-    if (pathname === "/v1internal:listExperiments") {
-      return { status: 200, body: { experiments: [] } };
-    }
-    if (pathname === "/v1internal:fetchAdminControls") {
-      return { status: 200, body: {} };
-    }
-    if (pathname !== inferencePath) {
-      return;
+  function respond({ method, host, pathname, rawBody }) {
+    const key = `${method} https://${host}${pathname}`;
+    if (key !== `POST https://${cloudCode}${inferencePath}`) {
+      const body = startup.get(key);
+      if (body === undefined) {
+        return;
+      }
+      const location = redirect?.(pathname);
+      if (location && !redirected.has(key)) {
+        redirected.add(key);
+        return {
+          status: 307,
+          headers: { location },
+          contentType: "text/plain",
+          rawBody: "",
+        };
+      }
+      return { status: 200, body };
     }
     const request = JSON.parse(rawBody);
     // AGY can also run a checkpoint in the background on this endpoint.
@@ -112,7 +129,11 @@ test(
   "AGY resends redirected requests and retries inference on an empty 503",
   { timeout: 30_000 },
   async ({ signal }) => {
-    const result = await prompt(signal, emptyUnavailable, true);
+    const result = await prompt(signal, emptyUnavailable, {
+      redirect(pathname) {
+        return pathname;
+      },
+    });
     // AGY needs both answers at startup: it has no model without the first and
     // ignores the tool policy without the second.
     for (const path of [
@@ -146,15 +167,61 @@ test(
   "AGY stops on a confirmed reconnect instead of retrying inference",
   { timeout: 30_000 },
   async ({ signal }) => {
-    const result = await prompt(signal, {
-      status: 424,
-      body: {
-        error: "TOKEN_REFRESH_FAILED",
-        connectors: ["antigravity"],
-        failureReason: "reconnect_required",
-      },
-    });
+    const result = await prompt(signal, reconnect);
     assert.equal(result.attempts.length, 1);
     assert.match(result.answer, /request failed \(code 424\)/i);
+  },
+);
+
+test(
+  "AGY capture fails when the CLI ignores an unhandled background request",
+  { timeout: 30_000 },
+  async ({ signal }) => {
+    const startup = new Map(startupResponses);
+    startup.delete(quota);
+    await assert.rejects(prompt(signal, reconnect, { startup }), {
+      message: `Unhandled CLI requests: ${quota}`,
+    });
+  },
+);
+
+const doubleSlashQuota = `https://${cloudCode}//extra${quotaPath}`;
+for (const [target, expected] of [
+  [doubleSlashQuota, `POST ${doubleSlashQuota}`],
+  ["http://quota.invalid/summary", "POST http://quota.invalid/summary"],
+  ["https://quota.invalid/summary", "CONNECT quota.invalid:443"],
+]) {
+  test(
+    `AGY capture fails on an unhandled background redirect to ${target}`,
+    { timeout: 30_000 },
+    async ({ signal }) => {
+      await assert.rejects(
+        prompt(signal, reconnect, {
+          redirect(pathname) {
+            if (pathname === quotaPath) {
+              return `${target}?ignored=1`;
+            }
+          },
+        }),
+        { message: `Unhandled CLI requests: ${expected}` },
+      );
+    },
+  );
+}
+
+test(
+  "AGY capture reports a model selection failure alongside a missing fixture",
+  { timeout: 30_000 },
+  async ({ signal }) => {
+    const startup = new Map(startupResponses);
+    startup.delete(quota);
+    startup.set(`${cloudCodePost}fetchAvailableModels`, { models: {} });
+    await assert.rejects(prompt(signal, reconnect, { startup }), (error) => {
+      assert.ok(error instanceof AggregateError);
+      const [rpc, missing] = error.errors;
+      assert.match(rpc.message, /session\/set_config_option/);
+      assert.equal(missing.message, `Unhandled CLI requests: ${quota}`);
+      return true;
+    });
   },
 );

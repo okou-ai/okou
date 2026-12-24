@@ -6,8 +6,8 @@ and (where noted) [Personal Instructions](settings.md#personal-instructions).
 
 ## Markdown formatting
 
-Replies use `bodyLarge` (`12dp` paragraph gap) and follow iOS
-`OkouMarkdownStyle`: SemiBold (`600`) headings in `headlineMedium` (H1),
+Replies use `bodyLarge` (`12dp` paragraph gap) with the shared mobile Markdown
+scale: SemiBold (`600`) headings in `headlineMedium` (H1),
 `titleLarge` (H2) and `titleMedium` (H3–H6, H6 in `OnSurfaceVariant`), `24dp`
 above a heading and `16dp` below it; SemiBold strong text; links in the `link`
 blue (`Tertiary`) without an underline. Inline code is `Monospace` at `85%` on a
@@ -18,7 +18,7 @@ gray-200 chip with `4dp` corners. Render user and Okou content faithfully
   and table cells (including standalone leading `<br>`), and paired
   `<b>`/`<strong>`, `<i>`/`<em>`, `<s>`/`<del>`, `<sup>`/`<sub>` (`75%` text
   size per [typography
-  exceptions](../shared/foundations.md#registered-typography-exceptions)), and
+  exceptions](../../../mobile/design/shared/foundations.md#registered-typography-exceptions)), and
   `<kbd>` (medium monospace). Keep unknown, unsafe, escaped, or malformed markup
   and code spans literal.
 - **Timestamps:** Format valid paired `<time datetime="…">` tags in the app
@@ -98,8 +98,8 @@ subsequent mentions. Keep unmatched markers, escaped syntax and code literal.
 
 ## Tables
 
-Render Markdown tables inside a horizontally scrollable rounded card as iOS
-`OkouMarkdownTableStyle` does (`8dp` corners, hairline gray-400 border, no cell
+Render Markdown tables inside a horizontally scrollable rounded card (`8dp`
+corners, hairline gray-400 border, no cell
 dividers, `bodyLarge` cells, `13 × 6dp` padding, SemiBold header row on the
 selected state layer, every second body row on the hover state layer, Find
 `SecondaryContainer` highlight above alternating fills). Give columns their
@@ -128,13 +128,21 @@ Personal Instructions, and workflow editors.
   breaks and `·`, `•`, `|`, `、` can separate items. Prose and other actions end
   the group. Show each source once per group. Images wrapped in links keep
   their own tile and destination. Use individual tiles outside galleries.
-- **Gallery layout.** Give each group one square frame up to `480dp` wide,
-  starting with the first item. Fit the entire image or video poster in the
-  center, allowing space around it. Use a small preview when available while
-  the selected image loads. A single item has no thumbnail row or extra space.
-  When a second distinct item joins the group, add one `56dp` row `8dp` below
-  the frame. Later appends, loads, failures and page changes keep the frame,
-  row and surrounding text in place.
+- **Gallery grouping.** Compare consecutive previews at the same width. Start
+  a new group when the tallest preview would exceed the shortest by more than
+  10%. Images without dimensions and video posters share a separate square
+  frame up to `480dp` wide. Preserve the original viewer order across groups.
+- **Gallery layout.** Start on the first item and use the shortest preview's
+  height throughout each group. Limit portraits and squares to `400dp` wide
+  and landscapes to `480dp`. Panoramas at least twice as wide as tall can use
+  the available width, with a minimum frame height of one eighth of its width.
+  Fit the picture inside its rounded corners without a surrounding border.
+  For pages taller than a `9:16` preview, show the top and open the full page
+  on tap. Apply these height limits before comparing previews.
+  Use a small preview while the selected image loads. A single item has no
+  thumbnail row or extra space. When a second distinct item joins the group,
+  add one `56dp` row `8dp` below the frame. Loading, failure and page changes
+  keep the frame, row and surrounding text in place.
 - **Gallery interaction.** For multiple items, swipe the main preview or tap
   a thumbnail. Keep the horizontal thumbnail row visible across the full frame
   width. Use a `2dp` Primary border to mark the selected item. Keep the entire
@@ -160,7 +168,7 @@ Personal Instructions, and workflow editors.
   and update cleanly when a new revision replaces the file. Cancel pending taps
   if another destination takes over before the viewer opens.
 - **Video playback tiles:** Render a centered circular Play badge
-  ([color exceptions](../shared/foundations.md#color-exceptions)) over video
+  ([color exceptions](../../../mobile/design/shared/foundations.md#color-exceptions)) over video
   posters (or a playable fallback tile with `videocam` / `Play` when no poster
   exists). Tapping opens the
   [video viewer](media-viewers.md#video-and-audio-playback) and starts
@@ -170,7 +178,7 @@ Personal Instructions, and workflow editors.
 | Status                      | Frame body and action                                                                                                                                                      |
 | --------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Waiting                     | Static icon, description, and `Loading image…` / `Loading video…`; offer original action only when authorized.                                                             |
-| Thumbnail or poster ready   | Fit full media aspect ratio (with Play badge for video or `GIF` badge for OS-supported animated images); clear loading semantics; actionable when authorized, else static. |
+| Thumbnail or poster ready   | Fit the media or show the long-page crop described above. Keep the Play or `GIF` badge where applicable. Clear loading semantics and enable authorized actions.            |
 | Missing or failed thumbnail | Images: keep frame, description, `No thumbnail`, and `View original` or `Open link`. Videos: playable fallback tile with description and `Play`.                           |
 | Restricted or invalid       | Keep public description with `Image unavailable` or `Video unavailable`; hide restricted paths and metadata.                                                               |
 
@@ -184,7 +192,7 @@ Personal Instructions, and workflow editors.
   top-end (`24dp` `FloatingControl` circle, `16dp` glyph). Multi-frame animated
   image thumbnails (GIF, Animated WebP, Animated HEIF, and any other
   OS-supported animated format) stay static inline and place the compact `GIF`
-  badge (per [color exceptions](../shared/foundations.md#color-exceptions))
+  badge (per [color exceptions](../../../mobile/design/shared/foundations.md#color-exceptions))
   `8dp` from bottom-start, fading in with the thumbnail and merging localized
   `Animated image` into the tile's TalkBack state description without
   duplicating the badge text (omitted on static single-frame images). Fade newly
@@ -266,10 +274,10 @@ contrast).
 
 | Element         | Specification                                                                                                                                                                                                                                                       |
 | --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Code card       | Full reply width, `12dp` block gap, hover state layer fill with no line, `8dp` corners, `0dp` elevation (iOS `OkouCodeBlockStyle`).                                                                                                                   |
+| Code card       | Full reply width, `12dp` block gap, hover state layer fill with no line, `8dp` corners, `0dp` elevation.                                                                                                                                             |
 | Header          | `>= 32dp` height, `12dp` start padding, `labelMedium` Medium label in `OnSurfaceVariant`, `16dp` gray-600 `Copy code` glyph in a `48 × 32dp` slot (touch area extended to `48dp`) that shows a check for `1.5s` after copying, outside horizontal scroll.           |
 | Source & footer | `Monospace` at `85%` of `bodyLarge` with `1.45em` line height (`4`-space tabs, `12dp` side/bottom padding); footer separated by `1dp` divider (`>= 48dp`, `bodySmall` count, `TextButton` wrapping on narrow widths).                                               |
-| Syntax roles    | iOS code colours (Textual's default theme), light and dark: semibold magenta keyword, red string, blue or sand number, slate comment, green added and red deleted diff lines, `OnSurface` plain. A colour moves toward `OnSurface` only as far as `>= 4.5:1` needs. |
+| Syntax roles    | Shared mobile syntax palette (Textual's default theme), light and dark: semibold magenta keyword, red string, blue or sand number, slate comment, green added and red deleted diff lines, `OnSurface` plain. A colour moves toward `OnSurface` only as far as `>= 4.5:1` needs. |
 | Diagram frame   | Full reply width at `4:3`, control radius, hairline border, aspect-fit drawing with an expand glyph; caption and disclosure rows are `>= 48dp` targets (`Surface` nodes, `SecondaryContainer` emphasis).                                                            |
 | Full Code       | `Surface`, `16dp` inset, small `TopAppBar` (`titleLarge`), Back + expand/collapse + `Copy code`; `250ms` static skeleton (`Loading code…`) while loading.                                                                                                           |
 
@@ -283,10 +291,12 @@ contrast).
   LaTeX across light/dark, RTL, Find highlights, Copy, and `200%` font scale.
 - Verify table column sizing, horizontal scroll, Copy table, inline image/video
   loading/unavailable states, and instant Play launch into the video viewer.
-- Compare headings, quotes, rules, tables, inline code chips and code block
-  headers with iOS side by side in light and dark.
+- Verify headings, quotes, rules, tables, inline code chips, and code block
+  headers in light and dark themes.
 - Verify mixed media stay grouped and nearby text stays in place as previews
-  arrive out of order, items stream in and pages change. Check both strip
+  arrive out of order for items without dimensions. For sized images, verify
+  that a 10% height difference stays together and a larger difference starts
+  a new group before loading. Check long-page crops, stable paging, both strip
   fades, rapid toggles, reduced motion, selection, viewer order and return
   focus. Verify that page positions are accessible without visible counters
   in the gallery and its viewer. Check individual tiles with galleries disabled.

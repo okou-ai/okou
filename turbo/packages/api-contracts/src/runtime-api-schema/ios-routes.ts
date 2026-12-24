@@ -99,7 +99,6 @@ import { runConnectorAccountsContract } from "../contracts/run-connector-account
 import { thirdPartySubscriptionsMainContract } from "../contracts/third-party-subscriptions";
 import { uploadsContract } from "../contracts/uploads";
 import { userModelPreferenceContract } from "../contracts/user-model-preference";
-import { userPreferencesContract } from "../contracts/user-preferences";
 import { vncAuthorizationContract } from "../contracts/vnc-authorization";
 import { vncConnectionsContract } from "../contracts/vnc-connections";
 import { walletUserContract } from "../contracts/wallet";
@@ -612,6 +611,7 @@ export const iosClientContracts: readonly {
     route: platformRealtimeTokenContract.get,
   },
   { id: "ios.projectsContract.list", route: projectsContract.list },
+  { id: "ios.projectsContract.skills", route: projectsContract.skills },
   { id: "ios.projectsContract.snapshot", route: projectsContract.snapshot },
   { id: "ios.projectsContract.events", route: projectsContract.events },
   { id: "ios.projectsContract.create", route: projectsContract.create },
@@ -682,7 +682,6 @@ export const iosClientContracts: readonly {
     id: "ios.userModelPreferenceContract.update",
     route: userModelPreferenceContract.update,
   },
-  { id: "ios.userPreferencesContract.get", route: userPreferencesContract.get },
   { id: "ios.vncConnectionsContract.list", route: vncConnectionsContract.list },
   {
     id: "ios.webFilesContract.gmailAttachmentAccess",

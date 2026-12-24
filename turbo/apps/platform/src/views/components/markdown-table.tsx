@@ -390,6 +390,7 @@ function ExpandableTableDialog({
   readonly children: ReactNode;
 }) {
   const { t } = useTranslation();
+  const signal = useViewSignal();
   const expanded = useGet(expandedMarkdownTable$) === node;
   const setExpanded = useSet(setMarkdownTableExpanded$);
   const listViewAvailable = dimensions.columns > 1 && dimensions.rows > 0;
@@ -397,7 +398,7 @@ function ExpandableTableDialog({
     <Dialog
       open={expanded && !suspended}
       onOpenChange={(open) => {
-        setExpanded(node, open);
+        setExpanded(node, open, signal);
       }}
     >
       {children}

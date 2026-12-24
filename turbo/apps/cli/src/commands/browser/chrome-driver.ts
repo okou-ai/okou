@@ -134,6 +134,11 @@ function driverError(reason?: string) {
 
 const localSession = "okou-page";
 const targetId = "okou-target";
+const maxPending = 64;
+
+// agent-browser 0.45.1 sends only backendNodeId for optional snapshot hints
+// and URLs. Ref operations also specify an object group or execution context.
+const snapshotLookup = strictObject({ backendNodeId: number().int() });
 
 // One driver sees one virtual target. Chrome never listens on a debugging
 // port. The extension independently validates every operation on its tab.
@@ -157,22 +162,27 @@ export function connectChromeDriver(
   function emit(method: string, params: unknown, sessionId?: string) {
     ws.send(JSON.stringify({ method, params, sessionId }));
   }
-  async function dispatch(raw: string) {
-    const { id, method, params, sessionId } = command.parse(JSON.parse(raw));
+  function reject(
+    { id, sessionId }: Infer<typeof command>,
+    message = driverError(),
+  ) {
+    const payload = JSON.stringify({
+      id,
+      sessionId,
+      error: { code: -32000, message },
+    });
+    // A client that stops reading must not turn immediate errors into an
+    // unbounded outbound queue. Resume intake once this reply has flushed.
+    if (!ws.bufferedAmount || ws.isPaused) return ws.send(payload);
+    ws.pause();
+    ws.send(payload, () => {
+      ws.resume();
+    });
+  }
+  async function dispatch(request: Infer<typeof command>) {
+    const { id, method, params, sessionId } = request;
     const reply = (result: unknown) => {
       return ws.send(JSON.stringify({ id, sessionId, result }));
-    };
-    const reject = (reason?: string) => {
-      return ws.send(
-        JSON.stringify({
-          id,
-          sessionId,
-          error: {
-            code: -32000,
-            message: driverError(reason),
-          },
-        }),
-      );
     };
     if (method === "Browser.getVersion")
       return reply({
@@ -206,7 +216,7 @@ export function connectChromeDriver(
       ws.close();
       return;
     }
-    if (!attached || sessionId !== localSession) return reject();
+    if (!attached || sessionId !== localSession) return reject(request);
     if (
       [
         "Target.setAutoAttach",
@@ -216,10 +226,10 @@ export function connectChromeDriver(
     )
       return reply({});
     if (["WebMCP.enable", "Okou.readSnapshotChunk"].includes(method))
-      return reject();
+      return reject(request);
     const result = await exchangeCommand(exchange, method, params);
     if (result.error || result.closed) {
-      reject(result.error);
+      reject(request, driverError(result.error));
       if (result.closed) ws.close();
       return;
     }
@@ -259,13 +269,33 @@ export function connectChromeDriver(
   let queue = Promise.resolve();
   let queued = 0;
   ws.on("message", (data) => {
-    if (++queued > 64) {
+    if (ws.readyState !== WebSocket.OPEN) return;
+    let request: Infer<typeof command>;
+    try {
+      request = command.parse(JSON.parse(data.toString()));
+    } catch {
       ws.terminate();
       return;
     }
+    if (queued >= maxPending) {
+      // CDP correlates replies by ID. Fail before dispatch, without queuing
+      // more work or dropping the one-use connection and its accepted input.
+      return reject(
+        request,
+        `Chrome command queue full (${maxPending} pending). Command not dispatched.`,
+      );
+    }
+    // Avoid a round trip and a remote object for metadata the extension
+    // deliberately withholds. The client still renders the filtered AX tree.
+    if (
+      request.method === "DOM.resolveNode" &&
+      snapshotLookup.safeParse(request.params).success
+    )
+      return reject(request);
+    queued++;
     queue = queue
       .then(async () => {
-        if (ws.readyState === WebSocket.OPEN) await dispatch(data.toString());
+        if (ws.readyState === WebSocket.OPEN) await dispatch(request);
       })
       .catch(() => {
         ws.terminate();

@@ -6,6 +6,7 @@ import { updateDocumentTitle$ } from "../document-title.ts";
 import { updatePage$ } from "../react-router.ts";
 import { pathParams$ } from "../route.ts";
 import { hideAppSkeleton$ } from "../app-skeleton.ts";
+import { clearDirectedConnectorCallback$ } from "./directed-connector-callback.ts";
 import { initializeDirectedConnectAccounts$ } from "./directed-connect-slug.ts";
 import { subscribeBuiltinConnectorChanges$ } from "../external/connectors.ts";
 
@@ -15,6 +16,13 @@ export const setupDirectedConnectPage$ = command(
     const connectorSlug =
       typeof params?.connectorSlug === "string" ? params.connectorSlug : "";
 
+    signal.addEventListener(
+      "abort",
+      () => {
+        set(clearDirectedConnectorCallback$);
+      },
+      { once: true },
+    );
     set(subscribeBuiltinConnectorChanges$, signal);
     await set(initializeDirectedConnectAccounts$, signal);
     signal.throwIfAborted();

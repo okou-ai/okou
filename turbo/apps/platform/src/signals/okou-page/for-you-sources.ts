@@ -1,4 +1,3 @@
-import { pageVersion$ } from "../page-signal.ts";
 import type { SuggestionImpression } from "../../lib/posthog.ts";
 import { command, computed, state, type Command } from "ccstate";
 import { feedContract } from "@okouai/api-contracts/client/feed";
@@ -12,7 +11,28 @@ import { createDeferredPromise, onRef } from "../utils.ts";
 
 const sourceState$ = computed((get) => {
   get(authenticatedSessionKey$);
-  return { version$: state(0), summaryVersion$: state(0) };
+  const version$ = state(0);
+  const summaryVersion$ = state(0);
+  const invalidateSummary$ = command(({ set }) => {
+    set(summaryVersion$, (version) => {
+      return version + 1;
+    });
+  });
+  return {
+    version$: computed((get) => {
+      return get(version$);
+    }),
+    summaryVersion$: computed((get) => {
+      return get(summaryVersion$);
+    }),
+    invalidateSummary$,
+    invalidateFeed$: command(({ set }) => {
+      set(version$, (version) => {
+        return version + 1;
+      });
+      set(invalidateSummary$);
+    }),
+  };
 });
 
 export const forYouSources$ = computed(async (get) => {
@@ -42,10 +62,20 @@ export const forYouSummary$ = computed(async (get) => {
 
 // Capture one summary request per visit or delivery. Reading a card can
 // change the sidebar badge without changing this snapshot.
+type Summary = ReturnType<typeof forYouSummary$.read>;
+const snapshot$ = state<{ owner: string | null; summary: Summary } | null>(
+  null,
+);
 export const forYouPageSummary$ = computed((get) => {
-  get(pageVersion$);
-  get(authenticatedSessionKey$);
-  return state<ReturnType<typeof forYouSummary$.read> | undefined>(undefined);
+  const snapshot = get(snapshot$);
+  return snapshot?.owner === get(authenticatedSessionKey$)
+    ? snapshot.summary
+    : undefined;
+});
+export const captureForYouSummary$ = command(({ get, set }) => {
+  const summary = get(forYouSummary$);
+  set(snapshot$, { owner: get(authenticatedSessionKey$), summary });
+  return { summary };
 });
 
 // Marking a card read only changes the badge. Deliveries change the deck.
@@ -59,16 +89,9 @@ export const reloadForYouSources$ = command(({ get, set }) => {
     feedContract.summary.method,
     `${feedContract.summary.path}?creditExpiry=1`,
   );
-  const state = get(sourceState$);
-  set(state.version$, (version) => {
-    return version + 1;
-  });
-  set(state.summaryVersion$, (version) => {
-    return version + 1;
-  });
-  const snapshot$ = get(forYouPageSummary$);
-  if (get(snapshot$)) {
-    set(snapshot$, get(forYouSummary$));
+  set(get(sourceState$).invalidateFeed$);
+  if (get(forYouPageSummary$)) {
+    set(captureForYouSummary$);
   }
 });
 
@@ -110,9 +133,18 @@ export const updateForYouSource$ = command(
 );
 
 // The page can replace its feed entry while the same logical card stays active.
+const impression$ = state<SuggestionImpression | null>(null);
 export const activeSuggestionImpression$ = computed((get) => {
-  get(pageVersion$);
-  return state<SuggestionImpression | null>(null);
+  return get(impression$);
+});
+export const setActiveSuggestionImpression$ = command(
+  ({ set }, impression: SuggestionImpression | null) => {
+    set(impression$, impression);
+  },
+);
+export const clearForYouVisit$ = command(({ set }) => {
+  set(snapshot$, null);
+  set(impression$, null);
 });
 
 export function createForYouReadRef(
@@ -126,7 +158,7 @@ export function createForYouReadRef(
         if (show$) {
           set(show$);
         } else {
-          set(get(activeSuggestionImpression$), null);
+          set(impression$, null);
         }
         if (document.hidden) {
           const visible = createDeferredPromise<void>(signal);
@@ -157,9 +189,7 @@ export function createForYouReadRef(
           { showErrorToast: false },
         );
         signal.throwIfAborted();
-        set(get(sourceState$).summaryVersion$, (version) => {
-          return version + 1;
-        });
+        set(get(sourceState$).invalidateSummary$);
       },
     ),
   );

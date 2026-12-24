@@ -258,17 +258,18 @@ class ArtifactImageFiles(
         version: String?,
         edge: Int,
         fallbackCacheKey: String? = null,
+        height: Int? = null,
         onCached: (MemoryCache.Key) -> Unit = {},
     ): Bitmap? {
         currentCoroutineContext().ensureActive()
         val targetKey = version ?: imageVersion("url", url)
-        val key = thumbnailKey(targetKey, edge)
+        val key = thumbnailKey(targetKey, edge, height)
         cachedBitmap(key)?.let {
             onCached(key)
             return it
         }
         if (fallbackCacheKey != null && fallbackCacheKey != targetKey) {
-            aliasCachedThumbnail(fallbackCacheKey, key, edge)?.let {
+            aliasCachedThumbnail(fallbackCacheKey, key, edge, height)?.let {
                 onCached(key)
                 return it
             }
@@ -280,7 +281,7 @@ class ArtifactImageFiles(
                 ImageRequest.Builder(app)
                     .data(source.file)
                     .memoryCacheKey(key)
-                    .size(edge, edge)
+                    .size(edge, height ?: edge)
                     .scale(Scale.FIT)
                     .allowHardware(false)
                     .build()
@@ -308,16 +309,19 @@ class ArtifactImageFiles(
         sourceKey: String,
         targetKey: MemoryCache.Key,
         edge: Int,
+        height: Int? = null,
     ): Bitmap? {
         val cache = context().imageLoader.memoryCache ?: return null
-        val cached = cache[thumbnailKey(sourceKey, edge)] ?: return null
+        val cached = cache[thumbnailKey(sourceKey, edge, height)] ?: return null
         val bitmap = (cached.image as? BitmapImage)?.bitmap ?: return null
         cache[targetKey] = cached.copy(image = bitmap.asImage())
         return bitmap
     }
 
-    private fun thumbnailKey(sourceKey: String, edge: Int) =
-        MemoryCache.Key(sourceKey, mapOf("thumbnail-edge" to edge.toString()))
+    private fun thumbnailKey(sourceKey: String, edge: Int, height: Int? = null): MemoryCache.Key {
+        val size = if (height == null || height == edge) edge.toString() else "${edge}x$height"
+        return MemoryCache.Key(sourceKey, mapOf("thumbnail-edge" to size))
+    }
 
     fun cachedImage(key: MemoryCache.Key): CachedImageBitmap? {
         val value = context().imageLoader.memoryCache?.get(key) ?: return null

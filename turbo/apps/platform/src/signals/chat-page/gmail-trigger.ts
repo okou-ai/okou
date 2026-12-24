@@ -51,6 +51,7 @@ interface RegisteredTrigger extends GmailTriggerDescriptor {
   readonly initiallyComplete: boolean;
 }
 
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.busy$
 function createGmailTriggerSignals(
   card: RegisteredTrigger,
   receipts$: CardInputReceipts,
@@ -184,6 +185,7 @@ function createGmailTriggerSignals(
 }
 
 export type GmailTriggerSignals = ReturnType<typeof createGmailTriggerSignals>;
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.register$.result.busy$
 export function createGmailTriggerRegistry(receipts$: CardInputReceipts) {
   const cards = createCardSignalsRegistry<
     RegisteredTrigger,
@@ -192,10 +194,12 @@ export function createGmailTriggerRegistry(receipts$: CardInputReceipts) {
     (card) => {
       return card.sourceEventId + "/" + card.originalUrl;
     },
+    // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.busy$
     (card) => {
       return createGmailTriggerSignals(card, receipts$);
     },
   );
+  // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.busy$
   const register$ = command(({ get, set }, card: GmailTriggerDescriptor) => {
     const id = gmailTriggerId(card.threadId, card.sourceEventId);
     return set(cards.register$, {

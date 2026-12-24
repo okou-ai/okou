@@ -57,6 +57,8 @@ EOF
     run runner_wait_for_run "$RUN_ID" 120
     echo "$output"
     assert_success
+    run runner_e2e_run_completion_summary "$RUN_ID" 30
+    assert_success
     run jq -e '
         .status == "completed" and
         .modelProvider == "claude-code-oauth-token" and

@@ -130,6 +130,14 @@ function isEditableHostedSiteUrl(source: URL): boolean {
   return /^[a-z0-9][a-z0-9-]*$/u.test(label) && !/^(?:pv|ps|sh)-/u.test(label);
 }
 
+// A new preview promise replaces the running iframe. Subscribe to the
+// effective URL so unrelated renames and page changes leave it running.
+function createCurrentUrl$(url: string) {
+  return computed((get) => {
+    return currentHostedSiteUrl(url, get(hostedSiteUrlChanges$));
+  });
+}
+
 function createAttachmentPresignedToken$(
   url: string,
   refreshVersion$: State<number>,
@@ -154,9 +162,7 @@ function createAttachmentPresignedToken$(
   if (URL.canParse(url)) {
     const source = new URL(url);
     if (isEditableHostedSiteUrl(source)) {
-      const currentSource$ = computed((get) => {
-        return currentHostedSiteUrl(url, get(hostedSiteUrlChanges$));
-      });
+      const currentSource$ = createCurrentUrl$(url);
       return computed(async (get) => {
         get(refreshVersion$);
         const currentSourceUrl = get(currentSource$);
@@ -312,10 +318,8 @@ export function createAttachmentPreviewSignals(
   );
   const resourceUrl$ = computed(async (get) => {
     get(refreshVersion$);
-    return currentHostedSiteUrl(
-      (await get(presignedToken$))?.token ?? url,
-      get(hostedSiteUrlChanges$),
-    );
+    const resource = (await get(presignedToken$))?.token ?? url;
+    return get(createCurrentUrl$(resource));
   });
   const shareUrl$ = computed(async (get) => {
     // A canonical share address does not depend on a temporary preview grant.
@@ -324,14 +328,11 @@ export function createAttachmentPreviewSignals(
       URL.canParse(url) &&
       isEditableHostedSiteUrl(new URL(url))
     ) {
-      return currentHostedSiteUrl(url, get(hostedSiteUrlChanges$));
+      return get(createCurrentUrl$(url));
     }
     const token = await get(presignedToken$);
-    return token === null
-      ? currentHostedSiteUrl(url, get(hostedSiteUrlChanges$))
-      : token.publicUrl === null
-        ? null
-        : currentHostedSiteUrl(token.publicUrl, get(hostedSiteUrlChanges$));
+    const shareUrl = token === null ? url : token.publicUrl;
+    return shareUrl === null ? null : get(createCurrentUrl$(shareUrl));
   });
   const artifactShareIdentity$ = computed(async (get) => {
     return (await get(presignedToken$))?.artifactShareIdentity ?? null;

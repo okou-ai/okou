@@ -2,7 +2,6 @@ package ai.okou.android
 
 import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
-import ai.okou.android.feature.artifacts.R as ArtifactsR
 import androidx.annotation.OptIn
 import androidx.media3.common.util.UnstableApi
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -117,7 +116,7 @@ class NativeMediaPlaybackTest {
             }
             val readsAfterFirstPlay = videoByteReads.get()
 
-            desc(ArtifactsR.string.artifact_return_list).click()
+            returnToArtifactList()
             clickArtifactRow(artifacts.video.title)
             desc(MediaR.string.artifact_play).click()
             await("Reopened video with rotated presigned URL plays from SimpleCache") {
@@ -125,7 +124,7 @@ class NativeMediaPlaybackTest {
             }
             assertEquals(readsAfterFirstPlay, videoByteReads.get())
 
-            desc(ArtifactsR.string.artifact_return_list).click()
+            returnToArtifactList()
             desc(UiR.string.okou_back).click()
             text(artifacts.sourceTitle).click()
             text(audioFilename).click()
