@@ -58,7 +58,8 @@ public enum ChatEventProjection {
       activeRunIDs: activeRuns.subtracting(interrupted).sorted(),
       activityRunID: state == .running ? orderedRuns.last(where: activeRuns.contains) : nil,
       latestRunID: orderedRuns.last, queuedEventIDs: queuedInputs,
-      persistedEventIDs: Set(rows.map(\.id)), workSections: work.sections,
+      persistedEventIDs: Set(rows.map(\.id)), inputReceipts: inputReceipts(rows),
+      workSections: work.sections,
       readBoundary: ChatHistory.ReadBoundary(terminals: terminals),
       latestFailureID: latestFailure(
         rows: rows, messages: messages, revoked: revoked,
@@ -69,6 +70,23 @@ public enum ChatEventProjection {
         ordered: turns),
       terminatedRunIDs: terminated, runUsageAnchors: work.usageAnchors,
       sharePromptIDsByAnswer: ChatShareGroup.promptIDsByAnswer(ordered: turns))
+  }
+
+  /// Replacements refer to the original input even when it is outside the loaded history.
+  private static func inputReceipts(_ rows: [ChatEvent]) -> [String: ChatInputReceipt] {
+    var receipts: [String: ChatInputReceipt] = [:]
+    for row in rows {
+      switch row.eventType {
+      case .inputPrompt:
+        receipts[row.id.lowercased()] = .sent
+        if let original = row.revokesEventId { receipts[original.lowercased()] = .sent }
+      case .inputRejected, .controlRevoke:
+        guard let original = row.revokesEventId else { continue }
+        receipts[original.lowercased()] = row.eventType == .inputRejected ? .rejected : .revoked
+      default: continue
+      }
+    }
+    return receipts
   }
 
   private struct UserModelTracker {
