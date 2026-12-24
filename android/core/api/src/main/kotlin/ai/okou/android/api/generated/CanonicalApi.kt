@@ -416,6 +416,12 @@ interface CanonicalApi {
         @Path("id") `pathId`: String,
     ): Response<ProjectRecord>
 
+    @GET("/api/projects/{id}/skills")
+    suspend fun `projectSkills`(
+        @Header("Authorization") token: String,
+        @Path("id") `pathId`: String,
+    ): Response<ProjectSkills>
+
     @PATCH("/api/projects/{id}")
     suspend fun `renameProject`(
         @Header("Authorization") token: String,

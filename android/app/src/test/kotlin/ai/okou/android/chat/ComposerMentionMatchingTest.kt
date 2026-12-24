@@ -338,16 +338,16 @@ internal class ComposerMentionMatchingTest {
         )
         assertEquals(
             listOf("r-e-l-e-a-s-e", "release", "release-check", "v123"),
-            unfiltered.all.map { it.workflow.id },
+            unfiltered.all.map { it.id },
         )
         assertEquals(
             listOf("release", "release-check", "pre-release", "other", "r-e-l-e-a-s-e"),
-            snapshot.candidates("RELEASE").rows.map { it.workflow.id },
+            snapshot.candidates("RELEASE").rows.map { it.id },
         )
-        assertEquals(listOf("v123"), snapshot.candidates("123").rows.map { it.workflow.id })
+        assertEquals(listOf("v123"), snapshot.candidates("123").rows.map { it.id })
         assertEquals(
             listOf(0..0, 2..2, 4..4),
-            snapshot.candidates("rel").rows.first { it.workflow.name == "r-e-l-e-a-s-e" }.ranges,
+            snapshot.candidates("rel").rows.first { it.name == "r-e-l-e-a-s-e" }.ranges,
         )
     }
 

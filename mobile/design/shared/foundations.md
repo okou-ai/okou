@@ -105,7 +105,10 @@ about `3` units on each side of the symbol and `6` units on each side of the
 short `1`-unit vertical rule between type and name, centered in their
 respective gaps. Above `1.3×` font scale, use the natural width of the enlarged
 spaces without extra padding so short labels still fit with punctuation. Keep a
-thin space after the name. All spacing is visual only.
+thin space after the name. On Android, omit this space when the reference
+ends a paragraph in a sent message so it cannot wrap onto an empty colored
+line. Keep it in the editor and before following content. All spacing is
+visual only.
 
 Draw a rounded accent wash behind the occupied text on each line (on Android,
 the workspace's Material 3 `PrimaryContainer` with `OnPrimaryContainer` for the

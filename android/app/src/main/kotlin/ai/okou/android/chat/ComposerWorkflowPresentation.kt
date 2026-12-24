@@ -1,27 +1,79 @@
 package ai.okou.android.chat
 
+import ai.okou.android.visibleSearchRows
 import ai.okou.android.workflows.WorkflowDirectoryState
 
-/** Owned by one catalog/query; only a visible candidate surface commits its presentation. */
-internal class WorkflowSuggestionPresentation {
-    private var retained: WorkflowDirectoryState? = null
+internal data class SlashSuggestions(
+    val directory: WorkflowDirectoryState,
+    val candidates: WorkflowCandidates,
+)
+
+/** Keep only choices actually presented for this editor, project and committed query. */
+internal class WorkflowSuggestionPresentation(private val query: String) {
+    private var retained: SlashSuggestions? = null
 
     fun display(
         current: WorkflowDirectoryState,
+        skills: ComposerSkills?,
         hasPendingInput: Boolean = false,
-    ): WorkflowDirectoryState {
-        val latest = current.snapshot ?: return current
-        val previous =
-            retained?.takeIf { it.accessGeneration == current.accessGeneration }?.snapshot
-        return when {
-            previous != null -> current.copy(snapshot = previous.refreshTargets(latest))
-            hasPendingInput -> current.copy(snapshot = null)
-            else -> current
-        }
+    ): SlashSuggestions {
+        val commands =
+            retained
+                ?.directory
+                ?.takeIf { it.accessGeneration == current.accessGeneration }
+                ?.snapshot
+        val snapshot =
+            current.snapshot?.let {
+                when {
+                    commands != null -> commands.refreshTargets(it)
+                    hasPendingInput -> null
+                    else -> it
+                }
+            }
+        val prior = retained?.candidates
+        val shown = prior?.skills as? ComposerSkills.Loaded
+        val visibleSkills =
+            when {
+                // A 404 confirms a workflow-only picker for this query.
+                prior != null && prior.skills == null -> null
+                skills !is ComposerSkills.Loaded -> skills
+                shown != null -> shown.retainAuthorized(skills)
+                hasPendingInput -> ComposerSkills.Loading
+                else -> skills
+            }
+        val order = prior?.order ?: SlashOrder.Ranked
+        val candidates = snapshot.slashCandidates(query, visibleSkills, order)
+        // After access loss the surviving rows go first, even if they arrived last.
+        val visibleOrder =
+            when {
+                candidates.rows.isEmpty() -> order
+                snapshot == null -> SlashOrder.SkillsFirst
+                visibleSkills != null && visibleSkills !is ComposerSkills.Loaded ->
+                    SlashOrder.WorkflowsFirst
+                else -> order
+            }
+        // Retain the viewport and workflow type lines even if a 404 removes the skill source.
+        val mixedLayout =
+            prior?.takeIf { it.rows.isNotEmpty() }?.mixedLayout ?: (visibleSkills != null)
+        return SlashSuggestions(
+            current.copy(snapshot = snapshot),
+            candidates.copy(order = visibleOrder, mixedLayout = mixedLayout),
+        )
     }
 
     // The native consumer calls this after composition with its actual surface visibility.
-    fun commit(displayed: WorkflowDirectoryState, visible: Boolean) {
-        retained = displayed.takeIf { visible && it.snapshot != null }
+    fun commit(displayed: SlashSuggestions, visible: Boolean) {
+        retained = displayed.takeIf { visible }
     }
+}
+
+// Names can be reassigned to another path or scope. Never retarget an existing row.
+private fun ComposerSkills.Loaded.retainAuthorized(
+    latest: ComposerSkills.Loaded,
+): ComposerSkills.Loaded {
+    if (this === latest) return this
+    return ComposerSkills.Loaded(
+        skills.visibleSearchRows(latest.skills) { it.target },
+        latest.refreshFailed,
+    )
 }
