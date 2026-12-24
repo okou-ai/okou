@@ -9,16 +9,16 @@ extension ThreadListStore {
   }
 
   var hasUnreadThreads: Bool {
-    threads.contains { !$0.isMuted && !$0.isArchived && $0.indicator == .unread }
+    displayedThreads.contains { !$0.isMuted && !$0.isArchived && $0.indicator == .unread }
   }
 
   var error: String? { actionError ?? syncError }
 
   func threads(archived: Bool, onlyUnread: Bool = false) -> [ChatThread] {
-    Self.threads(threads, archived: archived, onlyUnread: onlyUnread)
+    Self.threads(displayedThreads, archived: archived, onlyUnread: onlyUnread)
   }
 
-  /// The list a filter shows, from chats a view resolved from `threadsValue`.
+  /// The list a filter shows, from chats a view resolved from `displayedThreadsValue`.
   static func threads(
     _ threads: [ChatThread], archived: Bool, onlyUnread: Bool = false
   ) -> [ChatThread] {

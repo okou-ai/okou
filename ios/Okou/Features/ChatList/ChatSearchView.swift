@@ -108,7 +108,7 @@ private struct ChatSearchContent: View {
   @LoadableValue private var artifactResults: Loadable<[ChatSearchArtifact]>
   /// The field's text, its keyword and the opening error, kept in the workspace session's Store.
   @ResolvedValue private var resolvedField: ChatSearchStore.Field?
-  /// The confirmed chats, kept in the workspace session's Store.
+  /// The chats displayed in the sidebar, including pending reads.
   @ResolvedValue private var resolvedThreads: [ChatThread]?
 
   init(
@@ -123,7 +123,7 @@ private struct ChatSearchContent: View {
     _workflowResults = LoadableValue(task: workspace.search.workflowsValue)
     _artifactResults = LoadableValue(task: workspace.search.artifactsValue)
     _resolvedField = ResolvedValue(workspace.search.field)
-    _resolvedThreads = ResolvedValue(workspace.list.threadsValue)
+    _resolvedThreads = ResolvedValue(workspace.list.displayedThreadsValue)
   }
 
   @Environment(\.openURL) private var openURL
@@ -132,7 +132,7 @@ private struct ChatSearchContent: View {
   private var search: ChatSearchStore { workspace.search }
   /// This render's search input, with the synchronous value for a first render.
   private var field: ChatSearchStore.Field { resolvedField ?? search.currentField }
-  private var threads: [ChatThread] { resolvedThreads ?? workspace.list.threads }
+  private var threads: [ChatThread] { resolvedThreads ?? workspace.list.displayedThreads }
 
   private var messages: [ChatSearchResult] { messageResults.data ?? [] }
   private var workflows: [ChatSearchWorkflow] { workflowResults.data ?? [] }

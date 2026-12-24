@@ -28,6 +28,10 @@ final class ThreadListStore {
   /// The confirmed chats, kept in the workspace session's Store. Views read it through
   /// CCStateSwiftUI; `threads` serves owner logic, actions and tests.
   let threadsValue: Computed<[ChatThread]>
+  // Only the in-app list projects pending reads. Notification and widget snapshots stay confirmed.
+  private let pendingReads = CCState.State<[String: Date]>([:])
+  let displayedThreadsValue: Computed<[ChatThread]>
+  var displayedThreads: [ChatThread] { confirmed(displayedThreadsValue) }
   private let confirmedUnread = CCState.State<Set<String>>([])
   private let replaceUnread: Command<Void, Set<String>>
   /// Mark all read includes archived chats and read state received before list metadata.
@@ -115,6 +119,10 @@ final class ThreadListStore {
     activeThreadIDsValue = Computed { try $0(runningState) }
     let confirmedThreads = confirmedThreads
     threadsValue = Computed { try $0(confirmedThreads) }
+    let pendingReads = pendingReads
+    displayedThreadsValue = Computed { get in
+      try ThreadListReadProjection.markingRead(get(confirmedThreads), through: get(pendingReads))
+    }
     replaceThreads = Command { context, value in try context.set(confirmedThreads, value) }
     let confirmedUnread = confirmedUnread
     hasUnreadForMarkAll = Computed { get in
@@ -279,15 +287,25 @@ final class ThreadListStore {
     if !threads.contains(where: { $0.id == thread.id }) { threads.insert(thread, at: 0) }
   }
 
+  func applyAutomaticRead(_ change: AutomaticRead, to id: String) {
+    guard !closed else { return }
+    var pending = confirmed(pendingReads)
+    switch change {
+    case .pending(let through):
+      pending[id] = through
+    case .settled(let watermark):
+      markRead(id, through: watermark)
+      pending[id] = nil
+    }
+    do { try stateStore.set(pendingReads, pending) } catch {
+      preconditionFailure("Cannot update the displayed read boundary: \(error)")
+    }
+  }
+
   func markRead(_ id: String, through watermark: Date?) {
     guard !closed, let watermark else { return }
     readRevision += 1
-    if let index = threads.firstIndex(where: { $0.id == id }),
-      let unreadAt = threads[index].unreadAt, unreadAt <= watermark
-    {
-      threads[index].unreadAt = nil
-      if threads[index].indicator == .unread { threads[index].indicator = nil }
-    }
+    threads = ThreadListReadProjection.markingRead(threads, through: [id: watermark])
     didRefresh(threads)
     didChangeReadState()
   }
