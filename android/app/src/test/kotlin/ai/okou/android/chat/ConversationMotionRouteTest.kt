@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.*
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -186,7 +187,7 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
             )
             assertAvatarAnimates()
 
-            compose.runOnIdle { scale.floatValue = 0f }
+            compose.runOnIdle { Snapshot.withMutableSnapshot { scale.floatValue = 0f } }
             nextFrameAndSettle()
             assertEquals(bounds, avatar().displayedBounds())
             assertEquals(0, avatarImageViewCount())
@@ -328,9 +329,20 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
                             playback.playWhileVisible()
                         }
                     }
-                    if (showPrimary.value) OkouAvatar(ReplyAvatarSize, playback = playback)
+                    if (showPrimary.value) {
+                        OkouAvatar(
+                            ReplyAvatarSize,
+                            Modifier.testTag("avatar_primary"),
+                            playback = playback,
+                        )
+                    }
                     if (showReplacement.value) OkouAvatar(ReplyAvatarSize, playback = playback)
                 }
+            }
+
+            fun updateState(block: () -> Unit) {
+                compose.runOnIdle { Snapshot.withMutableSnapshot(block) }
+                nextFrameAndSettle()
             }
 
             compose.mainClock.advanceTimeUntil(500) { playback.elapsedNanos > 0L }
@@ -347,49 +359,49 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
                 "Expected tick delta >= 33ms, got ${afterTick - baseline}",
                 afterTick - baseline >= AvatarFrameIntervalNanos,
             )
+            assertAvatarAnimates(tag("avatar_primary"))
 
             // Overlapping host handoff preserves elapsed time without restarting.
-            compose.runOnIdle { showReplacement.value = true }
-            nextFrameAndSettle()
-            compose.runOnIdle { showPrimary.value = false }
+            val beforeHandoff = playback.elapsedNanos
+            updateState { showReplacement.value = true }
+            updateState { showPrimary.value = false }
             advanceAndSettle(100)
             val afterHandoff = playback.elapsedNanos
-            assertTrue(afterHandoff > afterTick)
+            assertTrue(afterHandoff > beforeHandoff)
 
             // Active scroll pauses ticks and resumes where it left off.
-            compose.runOnIdle { scrolling.value = true }
-            nextFrameAndSettle()
+            updateState { scrolling.value = true }
             val pausedScroll = playback.elapsedNanos
             advanceAndSettle(1_000)
             assertEquals(pausedScroll, playback.elapsedNanos)
-            compose.runOnIdle { scrolling.value = false }
+            updateState { scrolling.value = false }
             advanceAndSettle(100)
-            assertTrue(playback.elapsedNanos > pausedScroll)
+            assertTrue(
+                "Expected scroll resume: $pausedScroll -> ${playback.elapsedNanos}",
+                playback.elapsedNanos > pausedScroll,
+            )
             assertTrue(playback.elapsedNanos < pausedScroll + 500_000_000L)
 
             // Activity stop (CREATED) pauses ticks and resumes on STARTED.
-            compose.runOnIdle { lifecycle.currentState = Lifecycle.State.CREATED }
-            nextFrameAndSettle()
+            updateState { lifecycle.currentState = Lifecycle.State.CREATED }
             val pausedStop = playback.elapsedNanos
             advanceAndSettle(1_000)
             assertEquals(pausedStop, playback.elapsedNanos)
-            compose.runOnIdle { lifecycle.currentState = Lifecycle.State.STARTED }
+            updateState { lifecycle.currentState = Lifecycle.State.STARTED }
             advanceAndSettle(100)
             assertTrue(playback.elapsedNanos > pausedStop)
 
             // Removing all visible hosts pauses ticks and resumes when visible again.
-            compose.runOnIdle { showReplacement.value = false }
-            nextFrameAndSettle()
+            updateState { showReplacement.value = false }
             val pausedOffscreen = playback.elapsedNanos
             advanceAndSettle(1_000)
             assertEquals(pausedOffscreen, playback.elapsedNanos)
-            compose.runOnIdle { showPrimary.value = true }
+            updateState { showPrimary.value = true }
             advanceAndSettle(100)
             assertTrue(playback.elapsedNanos > pausedOffscreen)
 
             // Reduced motion resets playback to the rest pose and stops ticking.
-            compose.runOnIdle { reduced.value = true }
-            nextFrameAndSettle()
+            updateState { reduced.value = true }
             assertEquals(0L, playback.elapsedNanos)
             advanceAndSettle(500)
             assertEquals(0L, playback.elapsedNanos)
@@ -926,7 +938,9 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
         advanceAndSettle(stepMillis)
         val after = avatarPixels(node)
         assertFalse(
-            "Expected avatar pixels to change after ${stepMillis}ms",
+            "Expected avatar pixels to change after ${stepMillis}ms " +
+                "(pixels=${before.size}, uniqueBefore=${before.toSet().size}, " +
+                "uniqueAfter=${after.toSet().size})",
             before.contentEquals(after),
         )
         return after

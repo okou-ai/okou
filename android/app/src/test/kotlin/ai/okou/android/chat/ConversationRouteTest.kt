@@ -771,9 +771,12 @@ internal class ConversationRouteTest : ConversationRouteTestFixture() {
             nextFrameAndSettle()
             val settledStart = replyAvatar.captureToImage().toPixelMap().buffer.copyOf()
             advanceAndSettle(2_000)
+            val settledAfter = replyAvatar.captureToImage().toPixelMap().buffer
             assertFalse(
-                "Expected the newest answer's avatar to keep moving after its run ends",
-                settledStart.contentEquals(replyAvatar.captureToImage().toPixelMap().buffer),
+                "Expected the newest answer's avatar to keep moving after its run ends " +
+                    "(pixels=${settledStart.size}, uniqueBefore=${settledStart.toSet().size}, " +
+                    "uniqueAfter=${settledAfter.toSet().size})",
+                settledStart.contentEquals(settledAfter),
             )
         }
     }

@@ -29,12 +29,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.layout.ContentScale
@@ -189,18 +191,18 @@ internal fun OkouAvatar(
     Box(
         modifier
             .size(size)
+            .then(
+                if (playback == null) Modifier
+                else
+                    Modifier.onVisibilityChanged(minFractionVisible = 0.01f) { visible ->
+                        host.visible = visible
+                        playback.visibility(host, visible)
+                    },
+            )
             .clip(RoundedCornerShape(size * AvatarCornerRatio))
             .then(
                 if (contentDescription == null) Modifier
                 else Modifier.semantics { this.contentDescription = contentDescription },
-            )
-            .then(
-                if (playback == null) Modifier
-                else
-                    Modifier.onVisibilityChanged(minFractionVisible = 0f) { visible ->
-                        host.visible = visible
-                        playback.visibility(host, visible)
-                    },
             ),
     ) {
         Image(
@@ -209,14 +211,23 @@ internal fun OkouAvatar(
             Modifier.matchParentSize(),
             contentScale = ContentScale.FillBounds,
         )
-        val artwork =
-            Modifier.wrapContentSize(Alignment.TopStart, unbounded = true)
-                .offset(size * AvatarArtworkLeft, size * AvatarArtworkTop)
-                .size(size * AvatarArtworkScale)
         if (playback != null) {
             val pose = remember { AvatarIdlePose() }
-            Canvas(artwork) { drawOkouIdleAvatar(playback.progress, pose) }
+            Canvas(Modifier.matchParentSize()) {
+                val width = this.size.width * AvatarArtworkScale
+                val height = this.size.height * AvatarArtworkScale
+                translate(
+                    left = this.size.width * AvatarArtworkLeft,
+                    top = this.size.height * AvatarArtworkTop,
+                ) {
+                    drawOkouIdleAvatar(playback.progress, pose, Size(width, height))
+                }
+            }
         } else {
+            val artwork =
+                Modifier.wrapContentSize(Alignment.TopStart, unbounded = true)
+                    .offset(size * AvatarArtworkLeft, size * AvatarArtworkTop)
+                    .size(size * AvatarArtworkScale)
             Image(painterResource(still), null, artwork)
         }
     }
@@ -243,30 +254,30 @@ internal data class AvatarIdlePose(
 internal fun evaluateOkouIdlePose(
     progress: Float,
     out: AvatarIdlePose = AvatarIdlePose(),
-): AvatarIdlePose =
-    out.apply {
-        breathingScaleX = BreathingScaleXTrack.evaluate(progress)
-        breathingScaleY = BreathingScaleYTrack.evaluate(progress)
-        headFloatY = HeadFloatYTrack.evaluate(progress)
-        headTurnDeg = HeadTurnTrack.evaluate(progress)
-        backHairDeg = BackHairRotationTrack.evaluate(progress)
-        bunBounceDeg = BunBounceRotationTrack.evaluate(progress)
-        bunScaleX = BunStretchScaleXTrack.evaluate(progress)
-        bunScaleY = BunStretchScaleYTrack.evaluate(progress)
-        faceIdleX = FaceIdleXTrack.evaluate(progress)
-        faceIdleY = FaceIdleYTrack.evaluate(progress)
-        eyeBlinkScaleY = EyeBlinkScaleYTrack.evaluate(progress)
-        smileDeg = SmileRotationTrack.evaluate(progress)
-        fringeDeg = FringeRotationTrack.evaluate(progress)
-    }
+): AvatarIdlePose = out.apply {
+    breathingScaleX = BreathingScaleXTrack.evaluate(progress)
+    breathingScaleY = BreathingScaleYTrack.evaluate(progress)
+    headFloatY = HeadFloatYTrack.evaluate(progress)
+    headTurnDeg = HeadTurnTrack.evaluate(progress)
+    backHairDeg = BackHairRotationTrack.evaluate(progress)
+    bunBounceDeg = BunBounceRotationTrack.evaluate(progress)
+    bunScaleX = BunStretchScaleXTrack.evaluate(progress)
+    bunScaleY = BunStretchScaleYTrack.evaluate(progress)
+    faceIdleX = FaceIdleXTrack.evaluate(progress)
+    faceIdleY = FaceIdleYTrack.evaluate(progress)
+    eyeBlinkScaleY = EyeBlinkScaleYTrack.evaluate(progress)
+    smileDeg = SmileRotationTrack.evaluate(progress)
+    fringeDeg = FringeRotationTrack.evaluate(progress)
+}
 
 internal fun DrawScope.drawOkouIdleAvatar(
     progress: Float,
     pose: AvatarIdlePose = AvatarIdlePose(),
+    artworkSize: Size = size,
 ) {
     val artwork = OkouIdleAvatarArtwork
-    val scaleX = size.width / AvatarViewportSize
-    val scaleY = size.height / AvatarViewportSize
+    val scaleX = artworkSize.width / AvatarViewportSize
+    val scaleY = artworkSize.height / AvatarViewportSize
     evaluateOkouIdlePose(progress, pose)
 
     withTransform({
@@ -413,8 +424,7 @@ private object OkouIdleAvatarArtwork {
                 "C316.614 281.26 311.34 286.474 311.34 292.905" +
                 "C311.34 299.336 316.614 304.55 323.121 304.55Z",
         )
-    val smile: Path =
-        parsePath("M269.553 378.47C285.432 376.276 299.638 364.767 304.931 349.78")
+    val smile: Path = parsePath("M269.553 378.47C285.432 376.276 299.638 364.767 304.931 349.78")
     val fringeRight: Path =
         parsePath(
             "M258.985 167.749C258.985 195.764 258.985 267.59 392.232 267.59" +
