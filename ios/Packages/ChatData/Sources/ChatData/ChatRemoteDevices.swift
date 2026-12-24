@@ -36,6 +36,7 @@ public struct ChatRemoteDevice: Decodable, Sendable, Identifiable, Equatable {
   public let sharedWithMe: Bool?
   public let sharing: Sharing?
   public let supportsTunnelV3: Bool?
+  public let supportsResources: Bool?
   public let serviceSessions: Bool?
 
   public var availablePolicies: [ChatRemoteDevices.Policy] {
