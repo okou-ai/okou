@@ -4198,12 +4198,12 @@ function createTabClosingGraph(
       if (get(get(links$).canRetryDiscovery$)) {
         await set(get(links$).retryDiscovery$, signal);
       }
-      const snapshot = await set(
+      const { inventory: initial } = await set(
         get(get(links$).discovery$)!.readComplete$,
         signal,
       );
       set(assertTabCurrent$, admission, signal);
-      const index = snapshot.inventory.targets.findIndex((target) => {
+      const index = initial.targets.findIndex((target) => {
         return target.id === targetId;
       });
       if (index === -1) {
@@ -4216,7 +4216,7 @@ function createTabClosingGraph(
       const directory = get(directory$)!;
       const discovery = get(get(links$).discovery$)!;
       const preceding = new Set(
-        snapshot.inventory.targets.slice(0, index).map((target) => {
+        initial.targets.slice(0, index).map((target) => {
           return target.id;
         }),
       );
@@ -4232,36 +4232,37 @@ function createTabClosingGraph(
       };
       // Reserve the replacement before awaiting: other pending closes cannot
       // keep the assigned native window alive once their requests complete.
-      const preserveWindow = !set(
-        hasSurvivor$,
-        snapshot.inventory.targets,
-        reserved,
-      );
-      await set(directory.assertMember$, targetId, signal);
+      const preserveWindow = !set(hasSurvivor$, initial.targets, reserved);
+      // A concurrent close can invalidate a positive membership read.
+      const membership = { targetId, onChange: "recheck" } as const;
+      await set(directory.assertMember$, membership, signal);
       if (preserveWindow) {
         const unverified = get(unverifiedReplacement$);
         if (unverified) {
           await set(checkReplacement$, unverified, admission, signal);
         }
-        if (
-          !set(
-            hasSurvivor$,
-            get(model.snapshot$).inventory.targets,
-            get(closingTargets$),
-          )
-        ) {
+        const { targets } = get(model.snapshot$).inventory;
+        if (!set(hasSurvivor$, targets, get(closingTargets$))) {
           set(assertTabCurrent$, admission, signal);
           const replacement = await set(tabOpening.open$, signal);
           await set(discovery.refresh$, signal);
           await set(checkReplacement$, replacement, admission, signal);
         }
-        await set(directory.assertMember$, targetId, signal);
       }
-      // CDP can remove an existing survivor before native invalidation arrives.
+      // During a native refresh the previous inventory can still list a moved tab.
+      const refreshing = get(model.snapshot$).inventory.status !== "complete";
+      if (refreshing) {
+        await set(discovery.readComplete$, signal);
+      }
+      if (preserveWindow || refreshing) {
+        await set(directory.assertMember$, membership, signal);
+      }
       // A later close of that survivor is responsible for its own replacement.
       const excluded = preserveWindow ? get(closingTargets$) : reserved;
+      const { inventory } = get(model.snapshot$);
       if (
-        !set(hasSurvivor$, get(model.snapshot$).inventory.targets, excluded)
+        inventory.status !== "complete" ||
+        !set(hasSurvivor$, inventory.targets, excluded)
       ) {
         throw cancelled();
       }

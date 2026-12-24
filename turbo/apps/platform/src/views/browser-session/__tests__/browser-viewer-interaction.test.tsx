@@ -1,8 +1,9 @@
 import { browserRecoveryClock } from "../../../__tests__/browser-recovery-clock.ts";
-import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { test, expect, vi } from "vitest";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
+import { initSentry } from "../../../lib/sentry.ts";
 import {
   arrangeNativePage,
   expectStreamingAt,
@@ -681,6 +682,53 @@ test("browser-viewer-interaction-019 Concurrent closes leave one usable blank in
     expect.objectContaining({ windowId: 0, url: "about:blank" }),
   ]);
 });
+test("Closing Example while Other is being verified leaves one usable blank", async () => {
+  const errors = context.mocks.sentry();
+  const remote = await openWindow(0, [primary, { ...sibling, windowId: 0 }]);
+  initSentry();
+  const first = remote.holdClose("main");
+  await userEvent.click(screen.getByLabelText("Close Example"));
+  await first.received;
+  const notes = remote.holdNextMembership("notes");
+  await userEvent.click(screen.getByLabelText("Close Other"));
+  await notes.received;
+  await first.release();
+  await waitFor(() => {
+    expect(screen.queryByLabelText("Close Example")).toBeNull();
+  });
+  await notes.release();
+  await expectStreamingAt("");
+  selected("New tab");
+  expect(remote.targets).toStrictEqual([
+    expect.objectContaining({ windowId: 0, url: "about:blank" }),
+  ]);
+  expect(errors.reports).toStrictEqual([]);
+});
+test.each(["Example", "Other"])(
+  "Moving Other while verifying Close %s keeps both pages in their own windows",
+  async (label) => {
+    const remote = await openWindow(0, [primary, { ...sibling, windowId: 0 }]);
+    const proof = remote.holdNextMembership(
+      label === "Example" ? "main" : "notes",
+    );
+    await userEvent.click(screen.getByLabelText("Close " + label));
+    await proof.received;
+    const refresh = remote.holdNextNative("getWindow");
+    remote.move("notes", 1);
+    await refresh.received;
+    await act(async () => {
+      await proof.release();
+    });
+    await refresh.release();
+    await waitFor(() => {
+      expect(screen.getByLabelText("Close Example")).toBeEnabled();
+      expect(screen.queryByLabelText("Close Other")).toBeNull();
+    });
+    await expectStreamingAt(home);
+    selected("Example");
+    expect(remote.targets).toStrictEqual([primary, sibling]);
+  },
+);
 test("browser-viewer-interaction-042 A late Other attachment cannot enable the disconnected viewer", async () => {
   const trace = context.mocks.sentry();
   const reopened = context.mocks.deferred<void>();
