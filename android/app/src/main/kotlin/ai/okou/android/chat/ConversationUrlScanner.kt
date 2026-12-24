@@ -8,6 +8,7 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
+import okhttp3.HttpUrl
 
 internal data class ConversationActionContext(
     val threadId: String,
@@ -139,6 +140,11 @@ internal fun classifyStandaloneConversationAction(
 ): ConversationActionBlock.External? =
     mailReviewLink(value)?.let { ConversationActionBlock.Mail(value, it) }
 
+internal fun HttpUrl.isWorkspacePlanLink(): Boolean =
+    encodedPath == "/" &&
+        queryParameterValues("settings") == listOf("billing") &&
+        queryParameterValues("billingView") == listOf("plans")
+
 /**
  * Classifies native conversation actions and keeps malformed, retired, or mismatched claims inert.
  * Valid actions handled by the browser can remain ordinary links.
@@ -192,11 +198,7 @@ internal fun classifyConversationActionUrl(
             } else null
         }
     }
-    if (
-        path == "/" &&
-            searchUrl.queryParameterValues("settings") == listOf("billing") &&
-            searchUrl.queryParameterValues("billingView") == listOf("plans")
-    ) {
+    if (searchUrl.isWorkspacePlanLink()) {
         return financialActions?.plan(
             value,
             url.toString(),

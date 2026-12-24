@@ -101,6 +101,8 @@ class ChangeSelectionTest(unittest.TestCase):
                 "android/app/src/testPlay/kotlin/PlayConversationTest.kt",
                 "android/app/src/main/kotlin/ai/okou/android/chat/ConversationUrlScanner.kt",
                 "android/app/src/main/kotlin/ai/okou/android/chat/HistoryProjection.kt",
+                "android/core/markdown/src/main/kotlin/ai/okou/android/chat/MarkdownDocument.kt",
+                "android/core/network/src/main/kotlin/ai/okou/android/chat/TrustedPlatformUrls.kt",
                 "android/feature/remote-devices/src/main/kotlin/ComputersCatalogBody.kt",
                 "android/app/src/main/AndroidManifest.xml",
                 "android/app/src/main/kotlin/ai/okou/android/MainActivity.kt",

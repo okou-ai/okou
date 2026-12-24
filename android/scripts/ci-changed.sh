@@ -52,6 +52,8 @@ while IFS= read -r -d '' path; do
       android/app/src/main/*/chat/WorkspaceConversation*.kt | android/app/src/main/*/chat/HistoryProjection.kt | \
       android/app/src/main/*/chat/AssistantRunFailureCopy.kt | android/app/src/main/*/auth/WorkspaceSession.kt | \
       android/app/src/main/*/WorkspaceListPaneHost.kt | android/app/src/main/*/WorkspaceHub.kt | \
+      android/core/markdown/src/main/*/MarkdownDocument.kt | android/core/markdown/src/main/*/ConversationLinks.kt | \
+      android/core/markdown/src/main/*/ConversationMarkdownLinks.kt | android/core/network/src/main/*/TrustedPlatformUrls.kt | \
       android/feature/remote-devices/*/ComputersCatalogBody.kt | android/feature/banking/* | \
       android/feature/updates/* | android/feature/play-updates/* | \
       android/core/ui/src/main/kotlin/ai/okou/android/RequiredUpdateLayout.kt | \

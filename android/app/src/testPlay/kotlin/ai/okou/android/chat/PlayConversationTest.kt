@@ -64,6 +64,30 @@ class PlayConversationTest {
     }
 
     @Test
+    fun relativePlanLinksKeepTheirQueryRegardlessOfParameterOrder() {
+        for (url in
+            listOf(
+                "/?billingView=plans&settings=billing",
+                "/?source=chat&settings=billing&ref=a%2Bb&billingView=plans#compare",
+            )) {
+            val block = HistoryBlock(HistoryBlockKind.Text, "[Plans]($url) and $url")
+            val destination = TrustedPlatformUrls.defaultWebOrigin + url
+            val streaming = paragraph(listOf(block), streaming = true)
+            assertEquals(listOf(destination), streaming.destinations())
+            val content = paragraph(listOf(block))
+            assertEquals("Plans and $url", content.text.text)
+            assertEquals(listOf(destination, destination), content.destinations())
+            assertTrue(content.actions.isEmpty())
+            val image =
+                HistoryBlock(HistoryBlockKind.Text, "[![Plans](https://example.org/a.png)]($url)")
+            assertEquals(destination, paragraph(listOf(image)).images.single().outerLink)
+        }
+        val unrelated = "/?source=chat&billingView=plans&settings=other"
+        val block = HistoryBlock(HistoryBlockKind.Text, "[Other]($unrelated) and $unrelated")
+        assertTrue(paragraph(listOf(block)).destinations().isEmpty())
+    }
+
+    @Test
     fun streamingWaitsForTheWholeBareUrl() {
         fun parse(text: String) =
             paragraph(listOf(HistoryBlock(HistoryBlockKind.Text, text)), streaming = true)

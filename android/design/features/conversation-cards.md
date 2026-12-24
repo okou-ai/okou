@@ -602,7 +602,8 @@ and a primary filled `Choose file` button:
 
 In Google Play installs, show plan, presentation upgrade, checkout and wallet
 links from the agent as ordinary links. Keep their text and full destinations
-in live and reopened chats. Do not add payment cards, status checks or
+in live and reopened chats, including relative plan links with query
+parameters in any order. Do not add payment cards, status checks or
 continuation controls. The following cards apply to the website APK and debug
 builds.
 

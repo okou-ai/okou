@@ -15,6 +15,7 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 internal val financialActions: FinancialActions? = ApkFinancialActions
+internal val resolvePlanQuery: ((String) -> String?)? = null
 
 private object ApkFinancialActions : FinancialActions {
     override fun wallet(value: String, threadId: String) =
