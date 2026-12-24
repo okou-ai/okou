@@ -619,7 +619,8 @@ describe("okou chat list command", () => {
     );
     expect(mockExit).toHaveBeenCalledWith(1);
   });
-  it("enumerates every Project page across Agents, including archived history", async () => {
+
+  function mockProjectPages() {
     const projectId = "00000000-0000-4000-8000-000000000071";
     const all = Array.from({ length: 101 }, (_, index) => {
       return {
@@ -662,6 +663,11 @@ describe("okou chat list command", () => {
         },
       ),
     );
+    return { projectId, all };
+  }
+
+  it("enumerates every Project page across Agents, including archived history", async () => {
+    const { projectId } = mockProjectPages();
     await chatCommand.parseAsync([
       "node",
       "cli",
@@ -679,4 +685,59 @@ describe("okou chat list command", () => {
       JSON.parse(String(mockConsoleLog.mock.calls[0]?.[0])).threads,
     ).toHaveLength(101);
   });
+
+  it.each([
+    { count: 1, unreadComplete: true },
+    { count: 50, unreadComplete: true },
+    { count: 50, unreadComplete: false },
+    { count: 1, unreadComplete: undefined },
+  ])(
+    "uses the Project unread window across pages ($count rows, complete=$unreadComplete)",
+    async ({ count, unreadComplete }) => {
+      const { projectId, all } = mockProjectPages();
+      const unread = all.slice(-count);
+      server.use(
+        http.get(INDICATORS_URL, ({ request }) => {
+          if (
+            new URL(request.url).searchParams.get("projectId") !== projectId
+          ) {
+            return HttpResponse.json({ threads: {}, unreadAt: {} });
+          }
+          return HttpResponse.json({
+            threads: Object.fromEntries(
+              unread.map((t) => {
+                return [t.id, "unread"];
+              }),
+            ),
+            unreadAt: Object.fromEntries(
+              unread.map((t) => {
+                return [t.id, t.sortAt];
+              }),
+            ),
+            unreadComplete,
+          });
+        }),
+      );
+      await chatCommand.parseAsync([
+        "node",
+        "cli",
+        "list",
+        "--project-id",
+        projectId,
+        "--unread",
+        "--limit",
+        "all",
+        "--json",
+      ]);
+      expect(
+        JSON.parse(String(mockConsoleLog.mock.calls[0]?.[0])),
+      ).toMatchObject({
+        total: count,
+        complete: unreadComplete === true,
+        threads: [...unread].reverse().map((thread) => {
+          return { id: thread.id, unreadAt: thread.sortAt };
+        }),
+      });
+    },
+  );
 });
