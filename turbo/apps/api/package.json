@@ -52,6 +52,7 @@
     "@sentry/node": "^11.18.0",
     "@slack/web-api": "^7.13.0",
     "@smithy/fetch-http-handler": "^5.8.1",
+    "@streamparser/json": "0.0.26",
     "@stripe/link-sdk": "^0.13.2",
     "@t3-oss/env-core": "^0.13.11",
     "ably": "^2.28.0",

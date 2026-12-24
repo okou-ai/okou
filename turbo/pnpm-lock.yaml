@@ -180,6 +180,9 @@ importers:
       '@smithy/fetch-http-handler':
         specifier: ^5.8.1
         version: 5.8.1
+      '@streamparser/json':
+        specifier: 0.0.26
+        version: 0.0.26
       '@stripe/link-sdk':
         specifier: ^0.13.2
         version: 0.13.2
@@ -4593,6 +4596,9 @@ packages:
 
   '@stablelib/base64@1.0.1':
     resolution: {integrity: sha512-1bnPQqSxSuc3Ii6MhBysoWCg58j97aUjuCSZrGSmDxNqtytIi0k8utUenAwTZN4V5mXXYGsVUI9zeBqy+jBOSQ==}
+
+  '@streamparser/json@0.0.26':
+    resolution: {integrity: sha512-46597LNFI+MFdUnzX2QJWwmdTRdq0XVD+vVNJTtGVzIrnCuhG9pFo1OAzbNBqci8UJgk/X5KJZ6LcV+y7PTuDQ==}
 
   '@stripe/link-sdk@0.13.2':
     resolution: {integrity: sha512-ohDX5gKn2SCsOPTZjGp6MAwawvMDluDeJ9pKkv/wmMhAMtfX0N7OCjXaDhcRrtli5TNc7nvMWZJf6SctXhKZVg==}
@@ -12146,6 +12152,8 @@ snapshots:
   '@speed-highlight/core@1.2.24': {}
 
   '@stablelib/base64@1.0.1': {}
+
+  '@streamparser/json@0.0.26': {}
 
   '@stripe/link-sdk@0.13.2':
     dependencies:

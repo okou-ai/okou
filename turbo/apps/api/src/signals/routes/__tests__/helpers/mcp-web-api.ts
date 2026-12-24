@@ -32,6 +32,8 @@ export const MCP_WEB_SCOPES =
 const version = "2026-07-28";
 
 export function createMcpWebApi(context: TestContext) {
+  const keys = generateKeyPairSync("rsa", { modulusLength: 2048 });
+
   function authorize(actor: ApiTestUser) {
     if (!actor.orgId) {
       throw new Error("MCP requires an organization");
@@ -40,7 +42,6 @@ export function createMcpWebApi(context: TestContext) {
     const resource = "https://api.mcp.example.test/mcp";
     mockEnv("MCP_RESOURCE_URL", resource);
     mockEnv("MCP_OAUTH_ISSUER", issuer);
-    const keys = generateKeyPairSync("rsa", { modulusLength: 2048 });
     const kid = randomUUID();
     server.use(
       http.get("https://api.clerk.com/v1/jwks", () => {
