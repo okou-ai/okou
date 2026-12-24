@@ -54,6 +54,8 @@ class MockR2Server(ThreadingHTTPServer):
         self.path_status_overrides: dict[tuple[str, str], int] = {}
         self.entered: dict[str, threading.Event] = {}
         self.release: dict[str, threading.Event] = {}
+        self.put_entered: dict[str, threading.Event] = {}
+        self.put_release: dict[str, threading.Event] = {}
         self.requests: list[tuple[str, str, dict[str, str]]] = []
         self.fail_next_get = 0
         self.fail_next_put = 0
@@ -159,6 +161,12 @@ class MockR2Handler(BaseHTTPRequestHandler):
         length = int(hdrs.get("content-length", "0"))
         body = self.rfile.read(length)
         self.server.requests.append(("PUT", self.path, hdrs))
+        put_entered = self.server.put_entered.get(self.path)
+        if put_entered is not None:
+            put_entered.set()
+        put_release = self.server.put_release.get(self.path)
+        if put_release is not None:
+            put_release.wait(timeout=5)
         override = self.server.path_status_overrides.get(("PUT", self.path))
         if override is not None:
             self._send(override)
@@ -190,6 +198,8 @@ class MockMavenServer(ThreadingHTTPServer):
         self.truncate_next_get = 0
         self.entered: dict[str, threading.Event] = {}
         self.release: dict[str, threading.Event] = {}
+        self.put_entered: dict[str, threading.Event] = {}
+        self.put_release: dict[str, threading.Event] = {}
         super().__init__(("127.0.0.1", 0), MockMavenHandler)
 
 
@@ -2001,12 +2011,14 @@ class R2CiCacheTest(unittest.TestCase):
                     cg.close()
                     self.mock_r2.path_status_overrides.clear()
 
-        # In-flight background load at shutdown aborts cleanly without blocking or overwriting.
+        # In-flight background load at shutdown aborts cleanly without blocking or overwriting,
+        # and a subsequent load error after shutdown must not mutate finalized seed_state.
         entered = threading.Event()
         release = threading.Event()
         self.mock_r2.objects[seed_path] = self._build_seed_zip([(k1, b"a" * 20)])
         self.mock_r2.entered[seed_path] = entered
         self.mock_r2.release[seed_path] = release
+        self.mock_r2.path_status_overrides[("GET", seed_path)] = 503
         c_inflight = MOD.R2Client(BUCKET, ACCOUNT, ACCESS_KEY, SECRET_KEY, endpoint_url=self.endpoint)
         try:
             with self.proxy(c_inflight, token, seed_family="build", seed_writer=True) as (proxy, port, _):
@@ -2017,11 +2029,71 @@ class R2CiCacheTest(unittest.TestCase):
                 self.assertEqual(stats["seed_state"], "loading")
                 self.assertEqual(stats["seed_refresh"], "skipped_unavailable")
                 release.set()
+                self._wait_seed_loader(proxy)
+                self.assertEqual(proxy.snapshot_stats()["seed_state"], "loading")
         finally:
             release.set()
             self.mock_r2.entered.pop(seed_path, None)
             self.mock_r2.release.pop(seed_path, None)
+            self.mock_r2.path_status_overrides.clear()
             c_inflight.close()
+
+        # Concurrent POST /shutdown requests serialize behind the single seed publish attempt.
+        self.mock_r2.objects.pop(seed_path, None)
+        put_entered = threading.Event()
+        put_release = threading.Event()
+        self.mock_r2.put_entered[seed_path] = put_entered
+        self.mock_r2.put_release[seed_path] = put_release
+        c_conc = MOD.R2Client(BUCKET, ACCOUNT, ACCESS_KEY, SECRET_KEY, endpoint_url=self.endpoint)
+        try:
+            with self.proxy(c_conc, token, seed_family="build", seed_writer=True) as (proxy, port, _):
+                self._wait_seed_loader(proxy)
+                with closing(http.client.HTTPConnection("127.0.0.1", port, timeout=5)) as conn:
+                    self.assert_request(conn, 200, "GET", f"/{token}/{k1}", expected=b"a" * 20)
+                put_count_before = sum(1 for m, p, _ in self.mock_r2.requests if m == "PUT" and p == seed_path)
+                results: list[dict[str, int | str]] = []
+                errors: list[Exception] = []
+
+                def call_shutdown() -> None:
+                    try:
+                        results.append(shutdown_proxy(port, publish_seed=True))
+                    except Exception as exc:  # pragma: no cover - surfaced by assertion
+                        errors.append(exc)
+
+                t1 = threading.Thread(target=call_shutdown)
+                second_entered = threading.Event()
+                finalize_calls = 0
+                finalize_guard = threading.Lock()
+                orig_finalize = proxy.finalize_seed
+
+                def observed_finalize(*, publish_seed: bool) -> None:
+                    nonlocal finalize_calls
+                    with finalize_guard:
+                        finalize_calls += 1
+                        if finalize_calls >= 2:
+                            second_entered.set()
+                    orig_finalize(publish_seed=publish_seed)
+
+                proxy.finalize_seed = observed_finalize  # type: ignore[method-assign]
+                t1.start()
+                self.assertTrue(put_entered.wait(timeout=5))
+                t2 = threading.Thread(target=call_shutdown)
+                t2.start()
+                self.assertTrue(second_entered.wait(timeout=5))
+                put_release.set()
+                t1.join(timeout=5)
+                t2.join(timeout=5)
+                self.assertEqual(errors, [])
+                self.assertEqual(len(results), 2)
+                for res in results:
+                    self.assertEqual(res["seed_refresh"], "published")
+                put_count_after = sum(1 for m, p, _ in self.mock_r2.requests if m == "PUT" and p == seed_path)
+                self.assertEqual(put_count_after - put_count_before, 1)
+        finally:
+            put_release.set()
+            self.mock_r2.put_entered.pop(seed_path, None)
+            self.mock_r2.put_release.pop(seed_path, None)
+            c_conc.close()
 
         # Open L2 circuit breaker skips seed refresh.
         self.mock_r2.objects.pop(seed_path, None)

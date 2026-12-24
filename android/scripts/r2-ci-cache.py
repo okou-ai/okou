@@ -1083,6 +1083,7 @@ class GradleSeedStore:
         self.max_age = max_age
         self._now_fn = now_fn or (lambda: datetime.now(timezone.utc))
         self._lock = threading.Lock()
+        self._finalize_lock = threading.Lock()
         self._shutdown_event = threading.Event()
         self._loader_thread: threading.Thread | None = None
         self._archive: _SeedArchive | None = None
@@ -1113,7 +1114,12 @@ class GradleSeedStore:
 
     def _set_load_state(self, state: str) -> None:
         with self._lock:
-            if not self._closed and self._archive is None:
+            if (
+                not self._closed
+                and not self._finalized
+                and not self._shutdown_event.is_set()
+                and self._archive is None
+            ):
                 self._state = state
 
     def _load_seed_background(self) -> None:
@@ -1227,6 +1233,10 @@ class GradleSeedStore:
                 return
 
     def finalize(self, *, publish_seed: bool, circuit_open: bool) -> None:
+        with self._finalize_lock:
+            self._finalize_once(publish_seed=publish_seed, circuit_open=circuit_open)
+
+    def _finalize_once(self, *, publish_seed: bool, circuit_open: bool) -> None:
         with self._lock:
             if self._finalized:
                 return
