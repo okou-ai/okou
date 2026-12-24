@@ -8,6 +8,7 @@ type Artifact = Extract<MarkdownCardRef, { kind: "artifact" }>;
 
 interface MediaSource {
   readonly kind: "image" | "video";
+  readonly ratio?: number;
   readonly url: string;
   readonly label: string;
   readonly card?: Artifact;
@@ -17,6 +18,13 @@ interface MediaSource {
 interface Display {
   readonly url: string;
   readonly status: "ready" | "failed";
+  readonly ratio?: number;
+}
+
+// Bound long screenshots and panoramas before comparing their heights at a
+// common width. The uncapped ratio still determines how to draw the image.
+export function galleryFrameRatio(ratio: number) {
+  return Math.min(8, Math.max(9 / 16, ratio));
 }
 
 function createSelection() {
@@ -165,6 +173,19 @@ function labelOf(node: ElementContent): string {
     : node.children.map(labelOf).join("");
 }
 
+function imageRatio(node: Element) {
+  const { width, height } = node.properties;
+  if (
+    Number.isSafeInteger(width) &&
+    Number.isSafeInteger(height) &&
+    Number(width) > 0 &&
+    Number(height) > 0
+  ) {
+    return Number(width) / Number(height);
+  }
+  return node.data?.imageAspectRatio;
+}
+
 function mediaItem(node: Element): MediaSource | undefined {
   const child = node.children[0];
   if (
@@ -185,6 +206,7 @@ function mediaItem(node: Element): MediaSource | undefined {
       const label = labelOf(node).trim();
       return {
         kind,
+        ratio: kind === "image" ? imageRatio(node) : undefined,
         url,
         card,
         label: label && label !== url ? label : filename,
@@ -202,7 +224,12 @@ function explicitMedia(node: Element): MediaSource | undefined {
     return;
   }
   if (node.tagName === "img" && node.data?.imageLoadSignals) {
-    return { kind: "image", url: src, label: labelOf(node) };
+    return {
+      kind: "image",
+      url: src,
+      label: labelOf(node),
+      ratio: imageRatio(node),
+    };
   }
   if (
     node.tagName === "video" &&
@@ -316,6 +343,8 @@ export function createChatMediaGalleries(threadId: string) {
       const result: (T | Element)[] = [];
       let active: Element | undefined;
       let items: ChatMedia[] = [];
+      let narrowest = 0;
+      let widest = 0;
       const seen = new Set<string>();
       for (const node of children) {
         if (
@@ -335,12 +364,23 @@ export function createChatMediaGalleries(threadId: string) {
               continue;
             }
             active = undefined;
+            seen.clear();
             result.push(part);
             continue;
           }
-          if (!active) {
+          if (seen.has(item.url)) {
+            active?.children.push(part);
+            continue;
+          }
+          // Compare the whole run, not just the previous pair. Untitled
+          // legacy media share a stable frame even as thumbnails arrive.
+          const ratio = item.ratio ? galleryFrameRatio(item.ratio) : 0;
+          narrowest = Math.min(narrowest, ratio);
+          widest = Math.max(widest, ratio);
+          if (!active || widest * 10 > narrowest * 11) {
             items = [];
-            seen.clear();
+            narrowest = ratio;
+            widest = ratio;
             ordinal++;
             const selection = set(
               registry.register$,
@@ -357,10 +397,8 @@ export function createChatMediaGalleries(threadId: string) {
           }
           // Keep original nodes discoverable by folded-work and artifact navigation.
           active.children.push(part);
-          if (!seen.has(item.url)) {
-            items.push({ ...item, threadId, eventId });
-            seen.add(item.url);
-          }
+          items.push({ ...item, threadId, eventId });
+          seen.add(item.url);
         }
       }
       return result;

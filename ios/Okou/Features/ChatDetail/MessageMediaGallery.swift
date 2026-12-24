@@ -17,19 +17,21 @@ extension MessageArtifactBody {
     var narrowest = CGFloat.infinity
     var widest: CGFloat = 0
     for item in items {
-      let ratio = ratios[item.id]
+      let ratio = (item.ratio ?? ratios[item.id]).map { min(8, max(9.0 / 16, $0)) }
       if let ratio {
         narrowest = min(narrowest, ratio)
         widest = max(widest, ratio)
       }
-      if rows.isEmpty || widest * 10 > narrowest * 11 {
+      if rows.isEmpty || widest * 10 > narrowest * 11
+        || (rows.last?.items.first?.ratio == nil) != (item.ratio == nil)
+      {
         rows.append(MediaRow(id: item.id, items: [item], ratio: ratio))
         narrowest = ratio ?? .infinity
         widest = ratio ?? 0
       } else {
         let last = rows.count - 1
         rows[last].items.append(item)
-        if rows[last].ratio == nil { rows[last].ratio = ratio }
+        if widest > 0 { rows[last].ratio = widest }
       }
     }
     return rows
@@ -76,7 +78,7 @@ private struct GalleryRow: View {
     if let selected = items.first(where: { $0.id == selection }) ?? items.first {
       VStack(alignment: .leading, spacing: OkouSpace.sm) {
         if card.loadsContent {
-          let frame = reads.card(selected.resource, size: .galleryFrame)
+          let frame = reads.card(selected.resource, size: .frame(for: selected.ratio))
           GalleryPages(
             items: items, selected: selected, ratio: ratio, reads: reads, frame: frame,
             placeholder: items.count > 1
@@ -97,11 +99,13 @@ private struct GalleryRow: View {
           }
         } else {
           GalleryPicture(image: nil, resource: selected.resource, thumbnail: false, loading: true)
-            .aspectRatio(16.0 / 9, contentMode: .fit)
+            .aspectRatio(ratio ?? 16.0 / 9, contentMode: .fit)
         }
         if items.count > 1 { strip(selected) }
       }
-      .frame(maxWidth: OkouControl.readableWidth, alignment: .leading)
+      .frame(
+        maxWidth: (ratio ?? 1) < 1.01 ? 400 : (ratio ?? 1) < 2 ? 480 : .infinity,
+        alignment: .leading)
     }
   }
 
@@ -116,7 +120,9 @@ private struct GalleryRow: View {
             } label: {
               Group {
                 if card.loadsContent {
-                  GalleryThumbnail(item: item, reads: reads, thumbnail: true, measured: measured)
+                  GalleryThumbnail(
+                    item: item, reads: reads, thumbnail: true,
+                    measured: item.ratio == nil ? measured : nil)
                 } else {
                   GalleryPicture(
                     image: nil, resource: item.resource, thumbnail: true, loading: true)
@@ -194,8 +200,10 @@ private struct GalleryPages: View {
       value.data?.thumbnail ?? (value.state == .loading ? placeholder.data?.thumbnail : nil)
     let image = data.flatMap(UIImage.init(data:))
     let standalone = items.count == 1 ? image?.size : nil
-    let ratio = max(
-      9.0 / 16, rowRatio ?? standalone.map { $0.width / max(1, $0.height) } ?? 16.0 / 9)
+    let ratio = min(
+      8,
+      max(
+        9.0 / 16, rowRatio ?? standalone.map { $0.width / max(1, $0.height) } ?? 16.0 / 9))
     Color.clear.aspectRatio(displayedRatio ?? ratio, contentMode: .fit)
       .overlay {
         if items.count == 1 {
@@ -299,12 +307,13 @@ private struct GalleryPicture: View {
       if thumbnail {
         OkouColor.stateHover.frame(width: OkouControl.largeHeight, height: OkouControl.largeHeight)
       } else {
-        OkouColor.stateHover
+        if image == nil { OkouColor.stateHover } else { Color.clear }
       }
     }
     .overlay(alignment: crop ? .top : .center) {
       if let image {
         Image(uiImage: image).resizable().aspectRatio(contentMode: crop ? .fill : .fit)
+          .clipShape(outline)
       } else if loading {
         OkouPictureLoading(icon: resource.symbol)
       } else {
@@ -314,7 +323,9 @@ private struct GalleryPicture: View {
       }
     }
     .clipShape(outline)
-    .overlay { outline.strokeBorder(OkouColor.border, lineWidth: OkouSpace.hairline) }
+    .overlay {
+      if thumbnail { outline.strokeBorder(OkouColor.border, lineWidth: OkouSpace.hairline) }
+    }
     .overlay {
       if resource.kind == .video, image != nil {
         OkouIcon("circle-play", size: thumbnail ? OkouIconSize.large : OkouIconSize.mediaOverlay)

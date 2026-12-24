@@ -27,7 +27,34 @@ final class MessageArtifactResourceTests: XCTestCase {
     ratios[items[3].id] = 1.16
     let mixed = MessageArtifactBody.mediaRows(items, ratios: ratios)
     XCTAssertEqual(mixed.map { $0.items.count }, [1, 2, 1, 5])
-    XCTAssertEqual(mixed[1].ratio, 1)
+    XCTAssertEqual(mixed[1].ratio, 1.1)
+  }
+
+  func testLongPagePreviewRetainsWidthForTheTopCrop() {
+    let page = ChatArtifacts.ThumbnailSize.frame(for: 1080.0 / 15040)
+    XCTAssertEqual(page.maximumWidth, 588)
+    XCTAssertEqual(page.maximumPixelSize, 8192)
+    XCTAssertEqual(ChatArtifacts.ThumbnailSize.frame(for: 9.0 / 16), .galleryFrame)
+  }
+
+  func testGalleryUsesPreviewDimensionsBeforeLoadingAnyImage() async throws {
+    let fixture = try await ArtifactReadFixture.make(owner: self)
+    let viewer = fixture.viewer
+    let cache = MessageMarkdownCache(baseURL: viewer.webURL)
+    let content = await cache.content(
+      for: """
+        ![Train](</artifacts/image00001.png> "1600x900") · ![Lake](</artifacts/image00002.png> "800x450")
+
+        ![Letter](</artifacts/image00003.png> "900x1200") · ![Long](</artifacts/image00004.png> "1080x15040")
+        """)
+    var items: [MessageArtifactBody.Media] = []
+    MessageArtifactBody.forEachReplyPart(
+      in: content,
+      resolve: { ChatArtifactReference.parse($0, webURL: viewer.webURL, apiURL: viewer.apiURL) },
+      inlineMedia: true, markdown: { _ in }, card: { items.append(contentsOf: $0.gallery ?? []) })
+    let rows = MessageArtifactBody.mediaRows(items, ratios: [:])
+    XCTAssertEqual(rows.map { $0.items.count }, [2, 1, 1])
+    XCTAssertEqual(rows.compactMap(\.ratio), [16.0 / 9, 0.75, 9.0 / 16])
   }
 
   func testInlineGalleryPreservesProseAndSeparatesMediaOnlyAtTextBoundaries() async throws {

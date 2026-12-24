@@ -2,11 +2,16 @@ import ChatDomain
 import Foundation
 import Textual
 
+enum MessageImageRatio: AttributedStringKey {
+  typealias Value = CGFloat
+  static let name = "ai.okou.image-ratio"
+}
+
 /// Markdown links keep their label and location. Image nodes reserve native preview/card slots.
 enum MessageArtifactBody {
   enum Block: Equatable {
     case markdown(AttributedString)
-    case artifact(ChatArtifact, label: String, destination: URL?)
+    case artifact(ChatArtifact, label: String, destination: URL?, ratio: CGFloat?)
   }
 
   static func resources(_ content: AttributedString, resolve: (String) -> ChatArtifact?)
@@ -72,14 +77,16 @@ enum MessageArtifactBody {
       let label = String(content[run.range].characters)
       let target = run.imageURL == nil ? nil : run.link
       if previousImageEnd == run.range.lowerBound,
-        case .artifact(let previous, let previousLabel, let destination) = blocks.last,
+        case .artifact(let previous, let previousLabel, let destination, let ratio) = blocks.last,
         previous.source == resource.source, destination == target
       {
         // Styling may split a single image's alt text into adjacent attributed runs.
         blocks[blocks.count - 1] = .artifact(
-          resource, label: previousLabel + label, destination: destination)
+          resource, label: previousLabel + label, destination: destination, ratio: ratio)
       } else {
-        blocks.append(.artifact(resource, label: label, destination: target))
+        blocks.append(
+          .artifact(resource, label: label, destination: target, ratio: run[MessageImageRatio.self])
+        )
       }
       previousImageEnd = run.range.upperBound
       cursor = run.range.upperBound
@@ -91,6 +98,7 @@ enum MessageArtifactBody {
   struct Media: Identifiable, Sendable {
     let resource: ChatArtifact
     let label: String
+    var ratio: CGFloat?
     var id: ChatArtifact.Source { resource.id }
   }
 
@@ -111,7 +119,7 @@ enum MessageArtifactBody {
     let blocks = blocks(content, resolve: resolve, inlineMedia: inlineMedia)
     var shown = Set<ChatArtifact.Source>()
     for block in blocks {
-      if case .artifact(let resource, _, _) = block { shown.insert(resource.id) }
+      if case .artifact(let resource, _, _, _) = block { shown.insert(resource.id) }
     }
     var media: [Media] = []
     var seen = Set<ChatArtifact.Source>()
@@ -125,10 +133,10 @@ enum MessageArtifactBody {
       media.removeAll(keepingCapacity: true)
       seen.removeAll(keepingCapacity: true)
     }
-    func result(_ resource: ChatArtifact, label: String, destination: URL?) {
+    func result(_ resource: ChatArtifact, label: String, destination: URL?, ratio: CGFloat? = nil) {
       if resource.kind == .image || (inlineMedia && resource.kind == .video), destination == nil {
         if seen.insert(resource.id).inserted {
-          media.append(Media(resource: resource, label: label))
+          media.append(Media(resource: resource, label: label, ratio: ratio))
         }
       } else {
         flushMedia()
@@ -151,8 +159,8 @@ enum MessageArtifactBody {
         for link in links where shown.insert(link.resource.id).inserted {
           result(link.resource, label: link.label, destination: nil)
         }
-      case .artifact(let resource, let label, let destination):
-        result(resource, label: label, destination: destination)
+      case .artifact(let resource, let label, let destination, let ratio):
+        result(resource, label: label, destination: destination, ratio: ratio)
       }
     }
     flushMedia()

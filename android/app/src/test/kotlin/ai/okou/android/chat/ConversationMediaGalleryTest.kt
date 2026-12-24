@@ -44,6 +44,30 @@ internal class ConversationMediaGalleryTest : ActivityComposeFixture() {
     @Test fun squareLoadsFirst() = verifyDelayedPreviews(landscapeFirst = false)
 
     @Test
+    fun sizedPreviewsReserveSeparateRowsBeforeAnyBitmapArrives() {
+        ChatListApiFixture().use { api ->
+            api.interceptCommand { MockResponse().setResponseCode(404) }
+            val source =
+                """
+                ![Train](</artifacts/aaaaaaaaaa.png> "1600x900") · ![Lake](</artifacts/bbbbbbbbbb.png> "800x450")
+
+                ![Letter](</artifacts/cccccccccc.png> "900x1200")
+                """
+                    .trimIndent()
+            withGallery(api, { source }) {
+                waitDesc("Media thumbnails, 1 of 2")
+                val frame = SemanticsMatcher.keyNotDefined(SemanticsProperties.Selected)
+                node(hasContentDescription("Train") and frame).assertHeightIsEqualTo(135.dp)
+                desc("Letter").assertHeightIsEqualTo(320.dp)
+                node(hasContentDescription("Lake") and isNotSelected()).performClick()
+                waitDesc("Media thumbnails, 2 of 2")
+                node(hasContentDescription("Lake") and frame).assertHeightIsEqualTo(135.dp)
+                desc("Letter").assertHeightIsEqualTo(320.dp)
+            }
+        }
+    }
+
+    @Test
     fun proseAfterAGalleryContinuationKeepsOneParagraphGap() {
         ChatListApiFixture().use { api ->
             api.interceptCommand { MockResponse().setResponseCode(404) }

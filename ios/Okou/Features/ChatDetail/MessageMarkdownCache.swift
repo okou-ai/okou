@@ -182,15 +182,23 @@ private actor MarkdownWorker {
     }
     if tracksImages {
       for run in content.runs {
-        guard run.link != nil, run.imageURL == nil,
+        guard run.imageURL != nil || run.link != nil,
           run.inlinePresentationIntent?.contains(.code) != true,
           let position = run.markdownSourcePosition, let range = Range(position, in: text),
-          text[range].hasPrefix("!["),
+          text[range].hasPrefix("![")
+        else { continue }
+        if run.imageURL == nil,
           let image = try? AttributedString(
             markdown: String(text[range]), including: \.textual, baseURL: baseURL),
           let url = image.runs.first?.imageURL
-        else { continue }
-        content[run.range].imageURL = url
+        {
+          content[run.range].imageURL = url
+        }
+        if let size = text[range].firstMatch(of: #/\s"([1-9][0-9]{0,6})x([1-9][0-9]{0,6})"\s*\)$/#),
+          let width = Double(size.1), let height = Double(size.2)
+        {
+          content[run.range][MessageImageRatio.self] = CGFloat(width / height)
+        }
       }
     }
     if tracksTimes { content = MessageTime.recognizingElements(in: content, source: text) }

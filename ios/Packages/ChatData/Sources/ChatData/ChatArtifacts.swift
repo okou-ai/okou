@@ -175,6 +175,28 @@ public struct ChatArtifacts: Sendable {
 
   public enum ThumbnailSize: Hashable, Sendable {
     case standard, galleryStrip, galleryFrame
+    case galleryPage(width: Int)
+
+    public static func frame(for ratio: CGFloat?) -> Self {
+      guard let ratio, ratio > 0, ratio < 640.0 / 2048 else { return .galleryFrame }
+      return .galleryPage(width: max(1, min(640, Int(8192 * ratio))))
+    }
+
+    public var maximumWidth: Int? {
+      switch self {
+      case .galleryStrip: 128
+      case .galleryPage(let width): width
+      case .standard, .galleryFrame: nil
+      }
+    }
+
+    public var maximumPixelSize: Int {
+      switch self {
+      case .standard: 800
+      case .galleryPage: 8192
+      case .galleryFrame, .galleryStrip: 2048
+      }
+    }
   }
 
   public func thumbnail(

@@ -32,7 +32,12 @@ data class InlineImageRequest(
     val source: String,
     val width: Int,
     val height: Int? = null,
-)
+) {
+    companion object {
+        // Decode limit for a width-only rendition of a long page.
+        const val PAGE_HEIGHT = 8192
+    }
+}
 
 data class InlineImageGrant(
     val previewId: String,
