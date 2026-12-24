@@ -29,9 +29,9 @@ uploader, and purged copies require reselection. Restored uploads are checked
 against the file authority before sending. Its home screen follows the mobile
 web home screen with Okou’s avatar, greeting, and composer. Focusing
 the compact composer animates it into a multiline field. The full-screen
-sidebar (Grok-style: the chat slides away and blurs) contains recent chats,
-filtered like the web (Inbox, Unread, Archived, Muted). Workspace switching and "back to chat" sit at the top; the
-bottom bar has the account photo for Settings, search, and new chat. Native list actions support pinning,
+chat list is the root of the navigation stack. The workspace switcher and the
+chat list menu (Chats, Unread, Archived, Muted) sit at the top. The bottom bar has
+the account photo for Settings, search, and new chat. Native list actions support pinning,
 archiving, and renaming chats. The chat header has no title; its native More menu
 also supports muting. Opening a new chat is local and immediate;
 the thread is created when the first message is sent. New chats use the saved

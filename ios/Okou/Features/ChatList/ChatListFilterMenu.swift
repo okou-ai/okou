@@ -48,7 +48,7 @@ struct ChatListFilterMenu: UIViewRepresentable {
 
   func updateUIView(_ button: UIButton, context: Context) {
     let filter = selection
-    // The header's glass group draws the glass around this and the back button.
+    // The header supplies the glass around the icon or the wider named filter.
     var configuration = UIButton.Configuration.plain()
     configuration.image = OkouIcon.uiImage("list-filter")
     configuration.contentInsets = NSDirectionalEdgeInsets(

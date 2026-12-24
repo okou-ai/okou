@@ -5,7 +5,6 @@ enum OkouIconAssets {
     "archive",
     "archive-restore",
     "arrow-down",
-    "arrow-right",
     "arrow-right-to-line",
     "arrow-up",
     "arrow-up-right",
