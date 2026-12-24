@@ -30,7 +30,7 @@ import {
   loadWechatWorkspace$,
 } from "../services/wechat-config";
 import type { RouteEntry } from "../route-entry";
-import { nowDate } from "../../lib/time";
+import { deadlineAfter, nowDate } from "../../lib/time";
 import { parseRawRows } from "../../lib/db-raw-rows";
 import { object, uuid } from "zod";
 import { notFound } from "../../lib/error";
@@ -196,6 +196,7 @@ const poll$ = command(async ({ get, set }, signal: AbortSignal) => {
     qr,
     parsed.data.verifyCode,
     signal,
+    deadlineAfter,
   );
   signal.throwIfAborted();
   if (result.status === "scaned_but_redirect") {

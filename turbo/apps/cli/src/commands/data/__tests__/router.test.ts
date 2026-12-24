@@ -353,6 +353,22 @@ describe("Data Router discovery and JSON calls", () => {
     });
   });
 
+  it("does not repeat a paid call when the response is lost", async () => {
+    let attempts = 0;
+    server.use(
+      http.post(endpoint, ({ request }) => {
+        if (request.headers.get("Mcp-Method") !== "tools/call") return;
+        attempts++;
+        return HttpResponse.error();
+      }),
+    );
+
+    const error = await failedRun(["call", "future_research", "--input", "{}"]);
+    expect(error).toContain("may have executed and incurred a charge");
+    expect(error).toContain("Do not repeat it automatically");
+    expect(attempts).toBe(1);
+  });
+
   it("injects caller-owned history and never reuses that response", async () => {
     pages = [
       {

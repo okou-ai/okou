@@ -77,10 +77,13 @@ class McpDeadlineError extends Error {}
 
 // Start once, before selecting the account. Time spent on permissions and
 // discovery reduces the time available to dispatch the actual operation.
-export function createMcpDeadline(timeoutSeconds: number) {
+export function createMcpDeadline(
+  timeoutSeconds: number,
+  startTimer: typeof AbortSignal.timeout = AbortSignal.timeout,
+) {
   const milliseconds = timeoutSeconds * 1000;
   return {
-    signal: AbortSignal.timeout(milliseconds),
+    signal: startTimer(milliseconds),
     deadline: {
       at: Date.now() + milliseconds,
       failure() {

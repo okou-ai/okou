@@ -5,6 +5,7 @@ import { singleton, testOverride } from "./singleton";
 
 interface ScopedMockNow {
   value: number | undefined;
+  readonly startDeadline?: (milliseconds: number) => AbortSignal;
 }
 
 const {
@@ -35,6 +36,12 @@ export function now(): number {
     return scoped.value ?? Date.now();
   }
   return getMockedNow() ?? Date.now();
+}
+
+/** A provider deadline belongs to the current operation, independent of wall time. */
+export function deadlineAfter(milliseconds: number): AbortSignal {
+  const start = currentScopedMockNow()?.startDeadline ?? AbortSignal.timeout;
+  return start(milliseconds);
 }
 
 export function nowDate(): Date {
@@ -95,6 +102,7 @@ export async function withMockNowForTest<T>(
 
 export async function withNowScopeForTest<T>(
   work: () => Promise<T>,
+  clock: ScopedMockNow = { value: undefined },
 ): Promise<T> {
-  return await scopedMockNow().run({ value: undefined }, work);
+  return await scopedMockNow().run({ ...clock }, work);
 }

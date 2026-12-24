@@ -779,140 +779,151 @@ const listToolsCommand = new Command()
     }),
   );
 
-const inputOption = new Option(
-  "--input <json>",
-  "Tool input as a JSON object",
-).conflicts(["inputFile", "elicitationId"]);
-const inputFileOption = new Option(
-  "--input-file <path>",
-  "Read the tool input JSON object from a file",
-).conflicts(["input", "elicitationId"]);
-const elicitationIdOption = new Option(
-  "--elicitation-id <uuid>",
-  "Resume a pending MCP form elicitation by its saved ID",
-).conflicts(["input", "inputFile"]);
+export function createMcpCallCommand(
+  startTimer?: typeof AbortSignal.timeout,
+): Command {
+  const inputOption = new Option(
+    "--input <json>",
+    "Tool input as a JSON object",
+  ).conflicts(["inputFile", "elicitationId"]);
+  const inputFileOption = new Option(
+    "--input-file <path>",
+    "Read the tool input JSON object from a file",
+  ).conflicts(["input", "elicitationId"]);
+  const elicitationIdOption = new Option(
+    "--elicitation-id <uuid>",
+    "Resume a pending MCP form elicitation by its saved ID",
+  ).conflicts(["input", "inputFile"]);
 
-const callCommand = new Command()
-  .name("call")
-  .description("Call one tool on an authorized MCP connector")
-  .argument(
-    "<selector>",
-    "MCP connector slug, custom UUID, or unique display name; builtin: and custom: prefixes accepted",
-  )
-  .argument("<tool-name>", "Exact MCP tool name")
-  .option("--server <id>", "Select the MCP server by its catalog ID")
-  .addOption(inputOption)
-  .addOption(inputFileOption)
-  .addOption(elicitationIdOption)
-  .option(
-    "--elicitation-action <action>",
-    "User elicitation response action: accept, decline, or cancel",
-  )
-  .option(
-    "--elicitation-content <json>",
-    "Validated form content JSON object when --elicitation-action is accept",
-  )
-  .option(
-    "--timeout <duration>",
-    "Overall timeout from 1s to 15m",
-    parseMcpTimeoutSeconds,
-    DEFAULT_TIMEOUT_SECONDS,
-  )
-  .option("--json", "Print compact JSON")
-  .action(
-    withErrorHandler(
-      async (connectorSlug: string, toolName: string, options: CallOptions) => {
-        let clientFailureCode = "connector_resolution_failed";
-        const { deadline, signal } = createMcpDeadline(options.timeout);
-        try {
-          const routes = await resolveRunMcpConnectors(
-            connectorSlug,
-            options.server,
-            signal,
+  return new Command()
+    .name("call")
+    .description("Call one tool on an authorized MCP connector")
+    .argument(
+      "<selector>",
+      "MCP connector slug, custom UUID, or unique display name; builtin: and custom: prefixes accepted",
+    )
+    .argument("<tool-name>", "Exact MCP tool name")
+    .option("--server <id>", "Select the MCP server by its catalog ID")
+    .addOption(inputOption)
+    .addOption(inputFileOption)
+    .addOption(elicitationIdOption)
+    .option(
+      "--elicitation-action <action>",
+      "User elicitation response action: accept, decline, or cancel",
+    )
+    .option(
+      "--elicitation-content <json>",
+      "Validated form content JSON object when --elicitation-action is accept",
+    )
+    .option(
+      "--timeout <duration>",
+      "Overall timeout from 1s to 15m",
+      parseMcpTimeoutSeconds,
+      DEFAULT_TIMEOUT_SECONDS,
+    )
+    .option("--json", "Print compact JSON")
+    .action(
+      withErrorHandler(
+        async (
+          connectorSlug: string,
+          toolName: string,
+          options: CallOptions,
+        ) => {
+          let clientFailureCode = "connector_resolution_failed";
+          const { deadline, signal } = createMcpDeadline(
+            options.timeout,
+            startTimer,
           );
-          clientFailureCode = "invalid_input";
-          const restricted = routes.filter((route) => {
-            return route.toolPermissions;
-          });
-          if (
-            restricted.length &&
-            (restricted.length === routes.length ||
-              (options.elicitationId && !options.elicitationAction))
-          ) {
-            await callAccountTool(
-              restricted,
+          try {
+            const routes = await resolveRunMcpConnectors(
+              connectorSlug,
+              options.server,
+              signal,
+            );
+            clientFailureCode = "invalid_input";
+            const restricted = routes.filter((route) => {
+              return route.toolPermissions;
+            });
+            if (
+              restricted.length &&
+              (restricted.length === routes.length ||
+                (options.elicitationId && !options.elicitationAction))
+            ) {
+              await callAccountTool(
+                restricted,
+                toolName,
+                options,
+                deadline,
+                signal,
+              );
+              return;
+            }
+            const connector = routes[0];
+            if (!connector || routes.length !== 1)
+              throw new Error(
+                "Multiple MCP servers are available. Use --server <id> to select one.",
+              );
+            const execution = await resolveCallReplayOrInput(
+              connector,
               toolName,
               options,
+              signal,
+            );
+            clientFailureCode = "command_failed";
+            const result = await callMcpTool(
+              connector,
+              toolName,
+              execution,
               deadline,
+              undefined,
               signal,
             );
-            return;
+            printCleanupWarning(result.cleanupWarning);
+            if (result.value.kind === "elicitation_required") {
+              await emitPendingElicitation(
+                {
+                  connector,
+                  toolName,
+                  input: result.value.input,
+                  elicitation: result.value.elicitation,
+                  jsonOutput: Boolean(options.json),
+                },
+                signal,
+              );
+              return;
+            }
+            printToolResult(result.value.result, Boolean(options.json));
+          } catch (cause) {
+            const error =
+              signal.aborted && !(cause instanceof McpCallFailure)
+                ? deadline.failure()
+                : cause;
+            if (!options.json) {
+              throw error;
+            }
+            const failure =
+              error instanceof McpCallFailure
+                ? error
+                : new McpCallFailure(
+                    "client",
+                    clientFailureCode,
+                    safeErrorMessage(error),
+                    false,
+                  );
+            console.log(JSON.stringify(commandFailure(failure)));
+            process.exitCode = 1;
           }
-          const connector = routes[0];
-          if (!connector || routes.length !== 1)
-            throw new Error(
-              "Multiple MCP servers are available. Use --server <id> to select one.",
-            );
-          const execution = await resolveCallReplayOrInput(
-            connector,
-            toolName,
-            options,
-            signal,
-          );
-          clientFailureCode = "command_failed";
-          const result = await callMcpTool(
-            connector,
-            toolName,
-            execution,
-            deadline,
-            undefined,
-            signal,
-          );
-          printCleanupWarning(result.cleanupWarning);
-          if (result.value.kind === "elicitation_required") {
-            await emitPendingElicitation(
-              {
-                connector,
-                toolName,
-                input: result.value.input,
-                elicitation: result.value.elicitation,
-                jsonOutput: Boolean(options.json),
-              },
-              signal,
-            );
-            return;
-          }
-          printToolResult(result.value.result, Boolean(options.json));
-        } catch (cause) {
-          const error =
-            signal.aborted && !(cause instanceof McpCallFailure)
-              ? deadline.failure()
-              : cause;
-          if (!options.json) {
-            throw error;
-          }
-          const failure =
-            error instanceof McpCallFailure
-              ? error
-              : new McpCallFailure(
-                  "client",
-                  clientFailureCode,
-                  safeErrorMessage(error),
-                  false,
-                );
-          console.log(JSON.stringify(commandFailure(failure)));
-          process.exitCode = 1;
-        }
-      },
-    ),
-  );
+        },
+      ),
+    );
+}
 
 export const mcpCommand = new Command()
   .name("mcp")
   .description("Use this Chat's current MCP connector accounts")
   .addCommand(listCommand)
   .addCommand(listToolsCommand)
-  .addCommand(callCommand)
+  .addCommand(createMcpCallCommand())
   .addCommand(createFormCommand("elicitation-url"))
   .addHelpText(
     "after",

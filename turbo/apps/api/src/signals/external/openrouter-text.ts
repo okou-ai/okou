@@ -5,6 +5,7 @@ import {
   startUntrackedBestEffortCleanup,
 } from "../utils";
 
+import { deadlineAfter } from "../../lib/time";
 import { providerTransportReason } from "./provider-transport";
 import { readForbiddenDiagnostics } from "./openrouter-forbidden";
 import {
@@ -121,7 +122,7 @@ function createOpenRouterRequestSignal(
   timeoutMs: number | undefined,
 ) {
   const timeoutSignal =
-    timeoutMs !== undefined ? AbortSignal.timeout(timeoutMs) : undefined;
+    timeoutMs !== undefined ? deadlineAfter(timeoutMs) : undefined;
   const requestSignal =
     signal && timeoutSignal
       ? AbortSignal.any([signal, timeoutSignal])
