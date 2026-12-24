@@ -24,6 +24,7 @@ import {
 import {
   acme as personal,
   design as team,
+  invited as other,
 } from "../../okou-page/__tests__/switcher-directory-fixture.ts";
 
 const context = testContext();
@@ -166,15 +167,28 @@ test.each(["single", "batch"])(
 );
 
 test("A missing batch stays private after a switch and never probes other workspaces", async () => {
-  const open = workspaceSession();
+  const open = workspaceSession([personal, team, other]);
   const mailbox = installBatchMailApi(context, []);
+  let credentials = new Set<string | null>();
+  context.mocks.api(mailContract.getBatch, ({ request, respond }) => {
+    credentials.add(request.headers.get("authorization"));
+    return respond(404, {
+      error: { code: "NOT_FOUND", message: "Mail draft batch not found" },
+    });
+  });
   const path = batchMailRefPath(draftId);
   const reload = vi.spyOn(window.location, "reload");
   const original = createTestRuntime(context);
   await open(original, path);
-  click(await findMailButton("Switch workspace"));
-  expect(mailbox.batchReads).toStrictEqual([draftId]);
-  click(within(await screen.findByRole("menu")).getByText(team.name));
+  await screen.findByText(unavailable);
+  const switcher = await findMailButton("Switch workspace");
+  click(switcher);
+  const menu = within(await screen.findByRole("menu"));
+  expect(menu.getByText(other.name)).toBeInTheDocument();
+  expect(credentials).toStrictEqual(new Set(["Bearer " + personal.id]));
+
+  credentials = new Set();
+  click(menu.getByText(team.name));
   await waitFor(() => {
     expect(reload).toHaveBeenCalledOnce();
   });
@@ -183,8 +197,7 @@ test("A missing batch stays private after a switch and never probes other worksp
   await open(context, path);
   await screen.findByText(unavailable);
   expect(mailButton(/^Send/u)).toBeNull();
-  expect(mockedClerk.setActive).toHaveBeenCalledOnce();
-  expect(mailbox.batchReads).toStrictEqual([draftId, draftId]);
+  expect(credentials).toStrictEqual(new Set(["Bearer " + team.id]));
   expect(mailbox.reads).toStrictEqual([]);
   expect(mailbox.sends).toStrictEqual([]);
 });
