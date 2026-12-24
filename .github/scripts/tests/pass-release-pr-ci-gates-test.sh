@@ -467,11 +467,11 @@ for workflow in release-please.yml release-please-refresh.yml; do
   ' >/dev/null || fail "release callers must serialize validation scheduling"
 done
 yq -o=json '.' "${SOURCE_REPO_ROOT}/.github/workflows/release-please-refresh.yml" | jq -e '
-  (has("concurrency") | not) and
-  (.on | has("workflow_dispatch")) and
   .jobs["refresh-release-pull-request"].steps as $steps |
   ([$steps | to_entries[] | select((.value.run // "") | contains(".github/scripts/release/check-release-refresh-ready.sh")) | .key] | first) as $ready_idx |
   ([$steps | to_entries[] | select((.value.uses // "") | startswith("okou-ai/release-please-action@")) | .key] | first) as $rp_idx |
+  (has("concurrency") | not) and
+  (.on | has("workflow_dispatch")) and
   ($ready_idx != null and $rp_idx != null and $ready_idx < $rp_idx) and
   (($steps[$ready_idx].if // "") | contains("workflow_dispatch")) and
   ($steps[$rp_idx]["continue-on-error"] != true)
