@@ -11,6 +11,28 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.114.0](https://github.com/okou-ai/okou/compare/api-v3.113.0...api-v3.114.0) (2026-12-24)
+
+
+### Features
+
+* **lint:** prevent writable ccstate from escaping through return values ([#59202](https://github.com/okou-ai/okou/issues/59202)) ([bc37507](https://github.com/okou-ai/okou/commit/bc37507e0de42ce890f8d4b9adb38c8f4933cb74))
+
+
+### Bug Fixes
+
+* **api:** keep valid onboarding tasks when display text is invalid ([#59187](https://github.com/okou-ai/okou/issues/59187)) ([c43b7f8](https://github.com/okou-ai/okou/commit/c43b7f8a3f66a7bc8bad40ab94755b873e8af888))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.108.1
+    * @okouai/core bumped to 8.1032.0
+    * @okouai/db bumped to 3.52.15
+    * @okouai/pi-agent-runtime bumped to 1.59.50
+
 ## [3.113.0](https://github.com/okou-ai/okou/compare/api-v3.112.5...api-v3.113.0) (2026-12-24)
 
 

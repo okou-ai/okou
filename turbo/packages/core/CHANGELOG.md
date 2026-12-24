@@ -17,6 +17,21 @@ Older releases are archived by month:
 - [2025-11](changelog/2025-11/CHANGELOG.md)
 - [2025-08](changelog/2025-08/CHANGELOG.md)
 
+## [8.1032.0](https://github.com/okou-ai/okou/compare/core-v8.1031.0...core-v8.1032.0) (2026-12-24)
+
+
+### Features
+
+* **app:** toggle the workspace panel with a keyboard shortcut ([#59197](https://github.com/okou-ai/okou/issues/59197)) ([fdf4144](https://github.com/okou-ai/okou/commit/fdf41446eb8258e3d2d92f0dcac3507f8f3e19d4))
+* **core:** roll out reply avatars, project git status and token usage to external beta batch 1 ([#59170](https://github.com/okou-ai/okou/issues/59170)) ([e48d318](https://github.com/okou-ai/okou/commit/e48d318e6eed7a3f6780760c9162ebfe06efb622))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.108.1
+
 ## [8.1031.0](https://github.com/okou-ai/okou/compare/core-v8.1030.2...core-v8.1031.0) (2026-12-24)
 
 

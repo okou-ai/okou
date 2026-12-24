@@ -14,6 +14,28 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1356.0](https://github.com/okou-ai/okou/compare/app-v0.1355.0...app-v0.1356.0) (2026-12-24)
+
+
+### Features
+
+* **app:** toggle the workspace panel with a keyboard shortcut ([#59197](https://github.com/okou-ai/okou/issues/59197)) ([fdf4144](https://github.com/okou-ai/okou/commit/fdf41446eb8258e3d2d92f0dcac3507f8f3e19d4))
+* **lint:** prevent writable ccstate from escaping through return values ([#59202](https://github.com/okou-ai/okou/issues/59202)) ([bc37507](https://github.com/okou-ai/okou/commit/bc37507e0de42ce890f8d4b9adb38c8f4933cb74))
+
+
+### Bug Fixes
+
+* **app:** keep pinned previews running and remove page version invalidation ([#59184](https://github.com/okou-ai/okou/issues/59184)) ([3811391](https://github.com/okou-ai/okou/commit/381139112477e1f0c69c17c848c61069fe03a86a))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.108.1
+    * @okouai/core bumped to 8.1032.0
+    * @okouai/ui bumped to 1.34.6
+
 ## [0.1355.0](https://github.com/okou-ai/okou/compare/app-v0.1354.3...app-v0.1355.0) (2026-12-24)
 
 
