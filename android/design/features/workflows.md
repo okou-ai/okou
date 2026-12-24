@@ -258,7 +258,7 @@ On the Add/Edit Automation page, choosing `Schedule` presents frequency
 picker (`16dp` field gaps, animated height change), a Material 3 time picker
 (dial, or typed fields in a narrow or short window and
 at large text; ink selection, 12/24-hour from the system), and
-shared [time zone picker](settings.md#time-zone) (preserving numeric clock time
+shared [time zone picker](../../../mobile/design/features/settings.md#time-zone) (preserving numeric clock time
 when changing zones; server scheduling owns DST and next run).
 
 | Frequency            | Controls                                                                                                                                  | Validation & semantics                                                                          |

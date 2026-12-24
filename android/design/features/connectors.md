@@ -79,7 +79,7 @@ Display service purpose, linked accounts, and the hero card's actions: `Connect`
 tonal `Permissions` when a built-in service has firewall rules (omitted for
 custom connectors). Direct opens from a workflow use [250ms horizontal
 slide-over](../../../mobile/design/shared/motion.md#page-transitions-and-predictive-back).
-Keep [notification switch failures](notifications.md#tap-routing-and-tray-sync)
+Keep [notification switch failures](../../../mobile/design/features/notifications.md#tap-routing-and-tray-sync)
 in the open detail or Permissions pane, including while content is loading
 or unavailable. Returning to the workflow dismisses that pane's Snackbar.
 

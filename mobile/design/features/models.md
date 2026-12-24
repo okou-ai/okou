@@ -1,0 +1,259 @@
+# Models
+
+Read-only workspace credit balance, member balances, and credit usage live in
+[Credits](credits.md). Settings layout and preferences live in
+[Settings](settings.md).
+
+## Model panel
+
+Two-page model configuration sheet/panel showing a concise **Model form** that
+drills into a provider-grouped **Model list** (`Chat models`). Lists eligible
+models for the workspace member: plan-restricted models appear disabled with
+`Plan restricted`; models whose linked subscription needs repair remain
+selectable with `Reconnect required`. Built-in `Okou` appears first without a
+provider header; subscription-backed models group under provider headings
+(`ChatGPT / Codex`, `Claude Code`, `Google AI`) led by `20`-unit monochrome
+provider marks (`OpenAI`, `Anthropic`, `Google`).
+
+Keep available models and the member's confirmed default synchronized across
+surfaces so stale or superseded responses never overwrite a newer selection or
+restore unavailable choices, while keeping explicit draft and conversation
+overrides independent of the member default.
+
+| Area            | Shared specification                                                                                                                                                                                                                                                    |
+| --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Model form      | One inset grouped card: a `Model` row that opens the model list, followed by `Thinking effort` and `Speed` value pickers when the chosen model supports them. Built-in `Okou` shows the `Model` row alone.                                                              |
+| Model list      | Second page of the panel. One grouped card per provider under its monochrome mark (`ChatGPT / Codex`, `Claude Code`, `Google AI`), with `Okou` first and without a header; single-choice rows with a trailing checkmark and no selected fill. Choosing a model returns to the form. |
+| Thinking effort | Value picker over the server-supported effort values for the chosen model.                                                                                                                                                                                              |
+| Speed           | `Standard` or `Fast`, shown only for eligible subscription-backed models with a positive server multiplier, paired with the allowance cost explanation (`Fast mode uses X× your ChatGPT subscription allowance.`).                                                     |
+
+Switching models resets `Speed` to `Standard` and restores the prior supported
+`Thinking effort` when returning to a previously chosen model.
+
+### Platform differences (Model panel)
+
+- **Android:**
+  - Opened from Settings (`Default model`, `memory` icon), Chat Options
+    (`Model`), the conversation app bar, and failed-reply recovery.
+  - Hides the Model entry once `Okou` is confirmed as the sole selectable option
+    and selected (keeping it visible when a specific model is saved so the user
+    can switch back to `Okou`). Holds the entry disabled when the catalog is
+    unknown (announcing failure status when terminal), showing a cached
+    confirmed default when available rather than guessing `Okou`.
+  - Built-in `Okou` shows supporting text `Okou chooses an available model`;
+    extra-high effort renders `Extra high`; the Fast cost note sits below the
+    card.
+  - Synchronizes across Settings, Chat, and periodic ten-minute refreshes,
+    updating the visible default on cross-device changes and reconnect.
+  - Selecting a model keeps the panel open and saves immediately, reverting only
+    failed saves with a panel or source Snackbar. If an account change resets
+    the default while a save is pending, keep the edit visible until settled and
+    respect newer server selections after disconnect. If a focused picker
+    disappears on model change, move focus to the `Model` row or Back.
+- **iOS:**
+  - Opened from the open composer's model-mark icon (before the mic; hidden in
+    the one-line composer and during dictation; displays the Okou mark for
+    built-in/Auto, the provider mark for a subscription-backed model, or `cpu`
+    when unknown, with a `circle-alert` warning badge when settings need
+    attention) and from failed-reply recovery.
+  - Presented as a half-to-full native sheet (`Model settings` → `Chat models`,
+    keeping half height across push and opening the list scrolled to the checked
+    model).
+  - Choices remain a **local draft** while the sheet is open: pinned amber
+    `Done` commits model, effort, and speed in one atomic write (closing with a
+    selection haptic; failed save keeps the sheet and draft with the error above
+    `Done`); `✕` or swipe dismissal drops the draft.
+  - On a new chat whose drafted choice differs from the workspace default, shows
+    `Set as default for new chats` in its own card below the form.
+  - Built-in rows display `Okou credits` beside the model name; extra-high
+    effort renders `xHigh`; the Fast cost note heads the `Speed` menu
+    (fallback: `"Fast mode uses more of your subscription allowance."`).
+  - When the drafted model cannot run, shows an inline availability notice below
+    the form (`"Reconnect your subscription to use this model."` with direct
+    `Reconnect` action for device-auth providers, `"This model is restricted by
+    your plan."`, or `"This model is unavailable. Choose an available model
+    before sending."`). The `Chat models` list ends with `Connect <provider>`
+    rows for unlinked device-auth providers and `Manage subscriptions`.
+
+## Subscriptions and limits
+
+Opened from `Subscriptions` (`cpu` icon) under `Models` in Settings or directly
+from failed-reply recovery (and `Manage subscriptions` in the iOS model list).
+Display personal workspace linked subscriptions in **ChatGPT**, **Claude**, then
+**Google AI** order, leading each provider heading with a `20`-unit monochrome
+provider mark (`OpenAI`, `Anthropic`, `Google`).
+
+- **Account identity & status:** Show email or workspace name in medium
+  `Body` / `bodyLarge` `OnSurface` (never exposing a raw UUID or fabricated
+  `Account N` text visibly when both email and workspace name are absent). Show
+  the plan in a quiet capsule (`nested-fill`, `6` × `1` padding).
+  - **Unified reconnect status copy:** The target cross-platform status label
+    for an account whose authorization expired is **`Reconnect required`** in
+    `Error` / destructive red, paired with an independent `Reconnect` action
+    (matching Web, Android, and iOS Model list & Connectors; iOS Subscriptions
+    currently displays `Sign-in expired` as a short-term copy alignment gap to
+    converge onto `Reconnect required`).
+- **Disconnection confirmation:** Confirm `Disconnect` through the
+  [shared confirmation dialog](../shared/components.md#menus-panels-and-confirmation-dialogs),
+  explaining that future runs will no longer use this account while in-progress
+  runs and the provider subscription itself remain unaffected.
+- **Authorization flows:** Open an authorization sheet/panel launching the
+  provider sign-in URL via
+  [External links](../shared/layout-and-navigation.md#external-links):
+  - _ChatGPT:_ Selectable monospace verification code polled at the supplied
+    interval; if a new sign-in replaces or expires the session, stop polling,
+    clear the old code, and offer restart (`Try again` on Android, `Start again`
+    on iOS, per
+    [interactive session restart rules](../shared/state-and-feedback.md#automatic-retries)).
+  - _Claude (and Google AI on Android):_ Labeled sensitive input for the
+    authorization code (or final redirect URL for Google AI), kept out of saved
+    state and confirmed only on server receipt, allowing restart after expiry.
+- **Limits:** One full-width usage meter per window, shortest first: the window
+  name (`5-hour limit`, `Weekly limit`, `<Model> weekly limit`), remaining
+  percentage in tabular figures (`64% remaining`, `Limit reached` at zero), a
+  `6`-unit round-capped bar on a `nested-fill` track (`OnSurface` normal,
+  warning orange at `<= 25%`, `Error` at `0%`), and the reset time beneath. Each
+  meter reads as one combined accessibility element.
+  - A reset under a day away counts down minute-by-minute (`Resets in 2 hr, 10
+    min` / `Resets in 2 hr 10 min`, `Resets soon` in the last minute); beyond a
+    day it shows the weekday and time (`Resets Tue 12:00 PM`) or later date.
+  - A zero overall weekly window implies `Limit reached` in shorter and
+    model-scoped weekly windows, while a zero model-scoped weekly window leaves
+    overall windows intact.
+  - Show `Usage unavailable` when window values are missing (reserving `Limit
+    reached` for confirmed zero). Show the last Run observation timestamp once
+    below measured windows (`Updated …`).
+- **Usage resets (Codex):** For eligible healthy accounts with `>= 1` remaining
+  reset credit, expose `Reset usage` behind a confirmation dialog naming the
+  single-credit cost and irreversibility. Confirming uses one per-account
+  idempotency key across retries so at most one credit is consumed, then
+  refreshes account limits.
+
+### Platform differences (Subscriptions and limits)
+
+- **Android:**
+  - **Provider visibility & headings:** Uses `ChatGPT`, `Claude`, `Google AI`
+    headers (`20dp` mark in `OnSurfaceVariant`, `8dp` gap, merged heading).
+    Shows Google AI when adding is enabled for the workspace or an account is
+    already linked (keeping existing Google AI accounts manageable even when
+    adding is disabled and limiting cold skeletons to ChatGPT and Claude).
+  - **Cards, switching & actions:** One borderless grouped card per provider on
+    `GroupedBackground` with dividers between accounts; active and standby
+    headers share the card
+    ([color exceptions](../shared/foundations.md#color-exceptions)). Hidden-identity
+    accounts omit the visible name line while keeping a numbered TalkBack
+    description. Tapping an account row directly activates it (trailing check in
+    a `24dp` slot swaps to a `20dp` `OnSurfaceVariant` spinner announcing
+    `Switching…`; `Couldn’t switch accounts.` on failure). A separate trailing
+    `48dp` `⋮` (`ellipsis-vertical`) overflow button opens the shared action
+    menu (`Reconnect`, `Disconnect`). Close a pending confirmation or sign-in
+    panel if a refresh removes that account while waiting for any submitted
+    request receipt before reporting success or retry.
+  - **Empty, refresh & 10-account cap:** Displays cached accounts/limits
+    immediately and refreshes on open, foreground return, and confirmed changes
+    (refreshing available models and member default together on return without
+    inferring the default from the model list). Empty state `Connect account`
+    opens a provider picker; populated lists end each eligible provider card
+    with a full-width `Connect account` row (leading `plus`, no chevron),
+    disabled at ten accounts per provider with `You’ve reached the 10-account
+    limit.`.
+  - **Authorization & credits:** Panel notes that signing in with a different
+    account replaces the selected connection; Claude also offers `Restart
+    sign-in` in the browser action slot; browser launch failures show in the
+    panel Snackbar. Displays provider credits via
+    [read-only detail cards](../shared/components.md#read-only-detail-cards)
+    after the observation time.
+  - **Usage resets:** Separated by an inset divider inside the account details:
+    `Resets available`, aligned count, tabular expiration time (`Error` Medium
+    at `<= 24h`, `OnSurfaceVariant` beyond `24h` per
+    [color exceptions](../shared/foundations.md#color-exceptions)), and a
+    `TextButton` `Reset usage` (usable on both active and standby accounts
+    without switching; disabled `Resetting…` in the measured slot; no redundant
+    success Snackbar; moves focus to the account row if consuming the last
+    credit collapses the block).
+- **iOS:**
+  - **Provider headings & cards:** Uses `ChatGPT / Codex`, `Claude Code`, and
+    `Google AI` headers. Renders one inset-grouped card per account grouped by
+    provider (provider header only on the first card of each provider, compact
+    spacing between same-provider cards).
+  - **Identity & actions:** Email truncates in the middle with text selection
+    enabled; active status shows an `Active` caption beside the plan capsule
+    (falling back to `Connected` when all identity and metadata fields are
+    absent). A trailing `44pt` horizontal `ellipsis` menu offers `Use account`
+    (when standby), `Reconnect` (for device-auth providers), and destructive
+    `Disconnect`. When reconnect is needed, meters are replaced by a single
+    status + `Reconnect` row with explanatory section footer (`"Okou can't read
+    usage or run tasks with this account until you sign in again."`).
+  - **Refresh & adding accounts:** Pull-to-refresh replaces a manual refresh
+    button (footer: `"Runs use the active account of each provider. Pull down to
+    refresh usage."`). Bottom `Add account` section lists `Connect ChatGPT /
+    Codex` and `Connect Claude Code` (existing Google AI accounts are displayed
+    and can be activated or disconnected, while in-app linking is currently
+    limited to ChatGPT and Claude).
+  - **Usage resets:** Shown as a `Reset usage` value row (`N left`, stacking
+    when narrow) with `"Credits expire …"` in the section footer and `"Use one
+    reset credit"` in the confirmation dialog.
+
+## Model usage
+
+Currently implemented on Android; shown under `Models` directly below
+`Subscriptions` (`20dp` `chart-no-axes-combined` icon) only when subscription
+token usage is enabled for the active workspace (reusing the workspace's cached
+visibility on Settings open so cold start issues no usage reads; if confirmed
+disabled while viewing, clear snapshots, exit to Settings Overview, hide the
+row, and focus `Subscriptions`). iOS Settings does not currently ship this page.
+
+- **Scope, filters & cache:** Child Settings page querying usage in the member's
+  confirmed Settings time zone (re-reading automatically if time zone changes).
+  Lead with `bodySmall` `OnSurfaceVariant` workspace scope and a single-select
+  `FilterChip` strip (`Today` default, `Yesterday`, `Last 24 hours`, `Last 7
+  days`, `Billing period`, resetting to `Today` on leaving Settings). Backed by
+  the [ten-minute memory cache](../shared/state-and-feedback.md#catalog-memory-cache)
+  keyed by range and time zone (`Couldn’t refresh model usage. Showing the last
+  loaded usage.` on refresh failure; clear refresh failure Snackbars on pause
+  and show again only if a subsequent refresh fails).
+- **Summary KPIs & stacked bar chart:** Inside one Settings group card, show
+  total tokens and cache hit rate (`headlineSmall` Medium tabular figures with
+  `bodySmall` `In · Out · Cache` and cache ratio lines, formatted to 1 decimal
+  place or `—` at zero input, stacking vertically via
+  [read-only detail cards](../shared/components.md#read-only-detail-cards)) above
+  a native stacked bar chart using the registered
+  [12-color categorical palette](../shared/foundations.md#color-exceptions)
+  (`3dp` top-segment radius, `2dp` minimum bar height for tiny non-zero values,
+  dynamically measured Y-axis ticks and thinned X-axis labels preventing clip at
+  `320dp` / `200%`, RTL-mirrored bar order).
+  - Support tap, horizontal drag scrubbing (without blocking vertical scroll),
+    and keyboard Left/Right/Enter/Space/Escape bucket selection, revealing an
+    animated inline `nested-fill` detail strip (`14dp` corners) with interval
+    label, totals, cache rate, `x` button, and up to 4 models + overflow (or
+    `No usage in this interval.`).
+- **`By model` breakdown:** Ordered by descending total tokens; each row shows a
+  `10dp` swatch, wrapping model label (including ` (Fast)`), `In · Out · Cache`,
+  total tokens, and `Cache <rate>` (stacking via the shared rule). Tapping a row
+  toggles segment highlight in the chart; the highlighted row takes the
+  `state-selected` layer, which reads on the white card in both themes.
+- **Empty states:** Show `No active billing period for subscription token
+  usage.` when `Billing period` has no active period, or `No subscription token
+  usage in this time range.` when totals are zero—omitting the chart and `By
+  model` card in both cases.
+
+## Verification
+
+- Verify Model panel provider groups, `Okou` alone, effort picker, conditional
+  Speed with its allowance cost note, `Plan restricted` / `Reconnect required`
+  states, and cross-surface default synchronization (including Android immediate
+  save + focus fallback and iOS drafted sheet `Done` / `Set as default for new
+  chats` / `✕` discard).
+- Verify Subscriptions provider order, limit meters at `80%`, `20%`, and `0%` in
+  light and dark themes, live reset countdowns, weekly-limit propagation,
+  `Usage unavailable`, last observation time, authorization expiry/restart flows,
+  disconnect confirmation, and idempotent Codex usage reset confirmation.
+- On Android: verify Subscriptions switching spinner, hidden-identity TalkBack
+  labels, 10-account limit state, Google AI redirect-URL flow, reset expiry
+  `Error` highlight at `<= 24h`, and Model usage chart scrubbing/keyboard
+  selection, `By model` highlight toggle, pause/return Snackbar clearing, empty
+  states, and `320dp` / `200%` layout.
+- On iOS: verify composer model-mark icon and attention badge, half-to-full
+  sheet push stability, per-account cards with pull-to-refresh and `ellipsis`
+  menu (`Use account`, `Reconnect`, `Disconnect`), and `Reset usage` row +
+  footer expiry in light/dark and large Dynamic Type.

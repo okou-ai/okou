@@ -24,7 +24,7 @@ Points](../../../docs/android/android-development.md#public-android-entry-points
   access loss). For chat-specific launches, verify user identity and workspace
   access—discarding silently on user mismatch and switching authorized
   workspaces using the same verification and error feedback as
-  [notification taps](notifications.md#tap-routing-and-tray-sync).
+  [notification taps](../../../mobile/design/features/notifications.md#tap-routing-and-tray-sync).
 - **Composer handoff:** Run one-shot composer actions once the composer is
   resumed and ready. If camera hardware or a camera app is unavailable, stay on
   New Chat and show the standard `Couldn’t open a camera app.` Snackbar.

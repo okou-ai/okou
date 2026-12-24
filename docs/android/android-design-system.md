@@ -377,7 +377,8 @@ and error-copy contracts, see
 
 ## Patterns
 
-Screen-level product contracts live in `android/design/features/` rather than in `docs/`.
+Screen-level product contracts live in
+[the mobile design specification](../../mobile/design/README.md) rather than in `docs/`.
 This table maps each product pattern to its owning feature code, Debug Catalog page, and
 normative specification:
 
@@ -386,8 +387,8 @@ normative specification:
 | Chat & composer         | `app/.../chat/` (`OkouComposerSurface`, `ChatComposerField`, `ConversationGreeting`)   | `CatalogChat.kt`, `CatalogChatCards.kt`     | [Conversation](../../android/design/features/conversation.md), [Composer](../../android/design/features/composer.md), [Cards](../../android/design/features/conversation-cards.md) |
 | Inbox & bottom bar      | `app/.../chat/` (`ChatListScreen`, `ChatListViewport`), `core/ui` (`WorkspaceListSearchToolbar`) | `CatalogSidebar.kt`               | [Inbox](../../android/design/features/inbox.md), [Workspace search](../../android/design/features/workspace-search.md)           |
 | For you                 | `app/.../foryou/` (`ForYouScreen`, `ForYouDeck`, `ForYouCard`)                         | `CatalogMaterials.kt` (warm ground)         | [For You](../../android/design/features/for-you.md)                                                                              |
-| Sign-in & account       | `app/.../auth/` (`SessionEntryScreen`), `feature/settings/`                            | `CatalogSignInAndAccount.kt`                | [Workspace](../../android/design/features/workspace.md), [Settings](../../android/design/features/settings.md)                   |
-| Subscriptions & usage   | `feature/settings/` (with `OkouUsageMeter` in `core/ui`)                               | `CatalogStatusAndFeedback.kt`               | [Models](../../android/design/features/models.md), [Credits](../../android/design/features/credits.md)                           |
+| Sign-in & account       | `app/.../auth/` (`SessionEntryScreen`), `feature/settings/`                            | `CatalogSignInAndAccount.kt`                | [Workspace](../../android/design/features/workspace.md), [Settings](../../mobile/design/features/settings.md), [Notifications](../../mobile/design/features/notifications.md) |
+| Subscriptions & usage   | `feature/settings/` (with `OkouUsageMeter` in `core/ui`)                               | `CatalogStatusAndFeedback.kt`               | [Models](../../mobile/design/features/models.md), [Credits](../../mobile/design/features/credits.md)                                                                         |
 | Connectors & computers  | `feature/connectors/`, `feature/remote-devices/`                                       | `CatalogConnectors.kt`                      | [Connectors](../../android/design/features/connectors.md), [Computers](../../android/design/features/computers.md)               |
 
 ## Platform-native boundaries and SDK constraints

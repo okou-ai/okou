@@ -5,7 +5,7 @@ Internal diagnostic and flag-management tools gated by workspace debug access.
 ## Visibility and diagnostics page
 
 Show `Developer options` (`20dp` `code` icon) under `On this device` in
-[Settings](settings.md#settings-layout) only when debug access is enabled for
+[Settings](../../../mobile/design/features/settings.md#settings-layout) only when debug access is enabled for
 the active workspace. Restore cached workspace-scoped visibility on Settings or
 foreground conversation open to avoid layout jumps, refreshing once per
 foreground visit (never reading debug flags during cold start or direct
