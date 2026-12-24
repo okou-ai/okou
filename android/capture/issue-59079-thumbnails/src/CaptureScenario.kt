@@ -218,7 +218,7 @@ class CaptureScenario {
                 check(device.pressBack())
                 image(second)
                 stable()
-                check(button(second).isSelected)
+                check(button(second).isChecked)
                 ScreenCapture.takeScreenshot("returned.png")
                 withDisplayOverrides(size = "640x1792", fontScale = "2.0") {
                     check(
@@ -228,7 +228,7 @@ class CaptureScenario {
                         },
                     )
                     stable()
-                    if (!button(second).isSelected) button(second).click()
+                    if (!button(second).isChecked) button(second).click()
                     image(second)
                     stable()
                     check(image(second).visibleBounds.bottom < button(first).visibleBounds.top)
