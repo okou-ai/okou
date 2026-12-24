@@ -14,6 +14,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -58,6 +59,39 @@ internal class ConversationLinkHost(
         val url = (link as? ConversationLink.Web)?.url ?: return null
         // Recheck the current model when tapped, even before the next composition.
         return mail?.reviewLink(url.toString(), BuildConfig.WEB_ORIGIN, BuildConfig.API_ORIGIN)
+    }
+
+    @Composable
+    fun rememberActions(
+        onLink: ((ConversationLink, ConversationLinkSource) -> Unit)?,
+        readingAnchor: () -> ConversationAnchor?,
+        restoreKey: String?,
+        restored: () -> Unit,
+        canOpenTrigger: (ConversationLink) -> Boolean,
+    ): ConversationLinkActions {
+        val currentOnLink by rememberUpdatedState(onLink)
+        val currentReadingAnchor by rememberUpdatedState(readingAnchor)
+        val currentRestored by rememberUpdatedState(restored)
+        val currentCanOpenTrigger by rememberUpdatedState(canOpenTrigger)
+        val canOpenNonMail = onLink != null
+        return remember(this, restoreKey, canOpenNonMail) {
+            ConversationLinkActions(
+                open = { link, key ->
+                    val source = ConversationLinkSource(key, currentReadingAnchor())
+                    val review = nativeMail(link)
+                    if (review != null && cards != null) {
+                        cards.showMailReview(
+                            ConversationCardOverlay.MailReview(review, link, source, threadId),
+                        )
+                    } else currentOnLink?.invoke(link, source)
+                },
+                restoreKey = restoreKey,
+                restored = { currentRestored() },
+                canOpenTrigger = { currentCanOpenTrigger(it) },
+                isNativeMail = { nativeMail(it) != null },
+                canOpenNonMail = canOpenNonMail,
+            )
+        }
     }
 
     fun actions(
