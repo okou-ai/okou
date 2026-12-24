@@ -78,7 +78,7 @@ const reportFields = Object.freeze({
   binding: {
     type: modelProviderAccounts.type,
     externalAccountId: modelProviderAccounts.externalAccountId,
-    credentialState: modelProviderAccounts.credentialState,
+    subscriptionUsageCache: modelProviderAccounts.subscriptionUsageCache,
     updatedAt: modelProviderAccounts.updatedAt,
   },
   shared: {
@@ -117,6 +117,8 @@ export const claimRunSubscriptionUsage$ = command(
     signal: AbortSignal,
   ) => {
     const db = set(writeDb$);
+    const cache = usage.subscriptionUsageCache;
+    const cachedAt = usage.subscriptionUsageCachedAt;
     const cutoff = nowMs - GUEST_REFRESH_INTERVAL_MS;
     const eligible = db.$with("eligible_binding").as(
       db
@@ -129,7 +131,7 @@ export const claimRunSubscriptionUsage$ = command(
         .where(
           and(
             reportingAccount(scope),
-            sql`coalesce((${modelProviderAccounts.credentialState}->>'usageAuthRetryAfterMs')::bigint, 0) <= ${nowMs}`,
+            sql`coalesce((${modelProviderAccounts.subscriptionUsageCache}->>'usageAuthRetryAfterMs')::bigint, 0) <= ${nowMs}`,
           ),
         )
         .for("no key update", { skipLocked: true }),
@@ -140,9 +142,9 @@ export const claimRunSubscriptionUsage$ = command(
       .innerJoin(eligible, usageForBinding(eligible))
       .where(
         and(
-          or(isNull(usage.observedAt), lte(usage.observedAt, new Date(cutoff))),
-          sql`coalesce((${usage.snapshot}->>'lastUsageRequestAtMs')::bigint, 0) <= ${cutoff}`,
-          sql`coalesce((${usage.snapshot}->>'usageRetryAfterMs')::bigint, 0) <= ${nowMs}`,
+          or(isNull(cachedAt), lte(cachedAt, new Date(cutoff))),
+          sql`coalesce((${cache}->>'lastUsageRequestAtMs')::bigint, 0) <= ${cutoff}`,
+          sql`coalesce((${cache}->>'usageRetryAfterMs')::bigint, 0) <= ${nowMs}`,
         ),
       )
       .for("no key update", { of: usage, skipLocked: true });
@@ -151,7 +153,7 @@ export const claimRunSubscriptionUsage$ = command(
       db
         .update(usage)
         .set({
-          snapshot: sql`${usage.snapshot} || ${sql.param(grant, usage.snapshot)}::jsonb`,
+          subscriptionUsageCache: sql`${cache} || ${sql.param(grant, cache)}::jsonb`,
         })
         .where(inArray(usage.id, due))
         .returning({ id: usage.id }),
@@ -166,7 +168,7 @@ export const claimRunSubscriptionUsage$ = command(
         .insert(usage)
         .select(
           db
-            .select(initialUsage(eligible, { snapshot: grant }))
+            .select(initialUsage(eligible, { subscriptionUsageCache: grant }))
             .from(eligible)
             .where(missing),
         )
@@ -417,7 +419,7 @@ function shouldIgnoreRunObservation(
   if (parsed.kind === "rate_limited") {
     return (
       parsed.retryAfterMs <=
-      Math.max(nowMs, shared?.snapshot.usageRetryAfterMs ?? 0)
+      Math.max(nowMs, shared?.subscriptionUsageCache.usageRetryAfterMs ?? 0)
     );
   }
   if (parsed.observedAtMs < binding.updatedAt.getTime()) {
@@ -428,14 +430,15 @@ function shouldIgnoreRunObservation(
     return parsed.observedAtMs < (shared?.invalidatedAt?.getTime() ?? 0);
   }
   // A profile-only Codex usage response also confirms the credential worked.
-  const metadata = parsed.checkMetadata ? binding.credentialState : null;
+  const cache = binding.subscriptionUsageCache;
+  const metadata = parsed.checkMetadata ? cache : null;
   const lastSuccess = Math.max(
-    binding.credentialState?.quotaObservedAtMs ?? 0,
+    cache?.quotaObservedAtMs ?? 0,
     metadata?.creditObservedAtMs ?? 0,
     metadata?.profileObservedAtMs ?? 0,
   );
   return (
-    (binding.credentialState?.usageAuthRetryAfterMs ?? 0) > nowMs ||
+    (cache?.usageAuthRetryAfterMs ?? 0) > nowMs ||
     parsed.observedAtMs <= lastSuccess
   );
 }
@@ -447,19 +450,22 @@ function unchangedBinding(
   return and(
     reportingAccount(scope),
     eq(reportFields.updatedAtText, updatedAtText),
-    binding.credentialState
-      ? eq(modelProviderAccounts.credentialState, binding.credentialState)
-      : isNull(modelProviderAccounts.credentialState),
+    binding.subscriptionUsageCache
+      ? eq(
+          modelProviderAccounts.subscriptionUsageCache,
+          binding.subscriptionUsageCache,
+        )
+      : isNull(modelProviderAccounts.subscriptionUsageCache),
   );
 }
 
 function unchangedUsage(shared: NonNullable<ReportState["shared"]>) {
   return and(
     eq(usage.id, shared.id),
-    eq(usage.snapshot, shared.snapshot),
-    shared.observedAt
-      ? eq(usage.observedAt, shared.observedAt)
-      : isNull(usage.observedAt),
+    eq(usage.subscriptionUsageCache, shared.subscriptionUsageCache),
+    shared.subscriptionUsageCachedAt
+      ? eq(usage.subscriptionUsageCachedAt, shared.subscriptionUsageCachedAt)
+      : isNull(usage.subscriptionUsageCachedAt),
     shared.invalidatedAt
       ? eq(usage.invalidatedAt, shared.invalidatedAt)
       : isNull(usage.invalidatedAt),
@@ -498,8 +504,8 @@ const persistUsageObservation$ = command(
         const [rejected] = await db
           .update(modelProviderAccounts)
           .set({
-            credentialState: {
-              ...account.credentialState,
+            subscriptionUsageCache: {
+              ...account.subscriptionUsageCache,
               usageAuthRetryAfterMs: usageAuthRetryAfterMs(nowMs),
             },
             ...(parsed.clearTokenExpiresAt && { tokenExpiresAt: null }),
@@ -527,8 +533,8 @@ const persistUsageObservation$ = command(
           ? {
               binding: null,
               shared: {
-                snapshot: {
-                  ...shared?.snapshot,
+                subscriptionUsageCache: {
+                  ...shared?.subscriptionUsageCache,
                   usageRetryAfterMs: parsed.retryAfterMs,
                 },
               },

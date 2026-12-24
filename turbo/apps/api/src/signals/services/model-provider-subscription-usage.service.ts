@@ -121,9 +121,10 @@ export const consumePersonalCodexRateLimitResetCredit$ = command(
     // even if the caller switches accounts while the provider is responding.
     const key = usageKey(accessTokenResult.account);
     const confirmed =
-      accessTokenResult.account.credentialState?.codexWorkspaceConfirmed;
+      accessTokenResult.account.subscriptionUsageCache?.codexWorkspaceConfirmed;
     const invalidateUsage = async () => {
       const invalidatedAt = nowDate();
+      const cache = usage.subscriptionUsageCache;
       const db = set(writeDb$);
       // Fence delayed 401s only for the credential used for this reset.
       // Keep the binding -> usage write order used by Runner reports.
@@ -143,7 +144,7 @@ export const consumePersonalCodexRateLimitResetCredit$ = command(
         .insert(usage)
         .values({
           ...key,
-          snapshot: {},
+          subscriptionUsageCache: {},
           // Still invalidate the original key if the member disconnected in flight.
           invalidatedAt: sql`coalesce((select ${binding.updatedAt} from ${binding}), ${sql.param(invalidatedAt, usage.invalidatedAt)})`,
         })
@@ -152,13 +153,13 @@ export const consumePersonalCodexRateLimitResetCredit$ = command(
             ? usage.bindingId
             : [usage.type, usage.externalAccountId],
           set: {
-            resetPeriod: null,
-            nextResetAt: null,
-            observedAt: null,
+            subscriptionResetPeriod: null,
+            subscriptionNextResetAt: null,
+            subscriptionUsageCachedAt: null,
             invalidatedAt,
-            snapshot: sql`jsonb_strip_nulls(jsonb_build_object(
-              'lastUsageRequestAtMs', ${usage.snapshot}->'lastUsageRequestAtMs',
-              'usageRetryAfterMs', ${usage.snapshot}->'usageRetryAfterMs'
+            subscriptionUsageCache: sql`jsonb_strip_nulls(jsonb_build_object(
+              'lastUsageRequestAtMs', ${cache}->'lastUsageRequestAtMs',
+              'usageRetryAfterMs', ${cache}->'usageRetryAfterMs'
             ))`,
           },
         });

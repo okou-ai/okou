@@ -166,10 +166,10 @@ function accountSummary(
   const claude = account.type === CLAUDE_CODE_TYPE;
   return {
     ...accountResponse(account),
-    subscriptionResetPeriod: claude ? null : reset.resetPeriod,
+    subscriptionResetPeriod: claude ? null : reset.subscriptionResetPeriod,
     subscriptionNextResetAt: claude
       ? null
-      : (reset.nextResetAt?.toISOString() ?? null),
+      : (reset.subscriptionNextResetAt?.toISOString() ?? null),
   };
 }
 
@@ -573,7 +573,7 @@ function personalAccountOtherPublicationPlan(
         modelProviderAccounts.workspaceName,
       ),
       isActive: sql`CASE WHEN (${retained}) OR (${clearedActive}) THEN false ELSE ${modelProviderAccounts.isActive} END`,
-      credentialState: sql`CASE WHEN ${retained} THEN NULL ELSE ${modelProviderAccounts.credentialState} END`,
+      subscriptionUsageCache: sql`CASE WHEN ${retained} THEN NULL ELSE ${modelProviderAccounts.subscriptionUsageCache} END`,
       disconnectedAt: sql`CASE WHEN ${retained} THEN ${sql.param(retiredAt, modelProviderAccounts.disconnectedAt)} ELSE ${modelProviderAccounts.disconnectedAt} END`,
       updatedAt: sql`CASE WHEN ${retained} THEN ${sql.param(retiredAt, modelProviderAccounts.updatedAt)} ELSE ${modelProviderAccounts.updatedAt} END`,
     },
@@ -669,7 +669,7 @@ function personalAccountMutationPublicationPlan(
   const values = {
     ...mutation.values,
     // Device sign-in exchanged the code on the server. A paste has not.
-    credentialState:
+    subscriptionUsageCache:
       args.type === CODEX_TYPE && args.authSession
         ? { codexWorkspaceConfirmed: true }
         : null,
@@ -1211,7 +1211,7 @@ function retainedAccountValues(
   // Live Runs may still need the grant. Settings usage reads end at disconnect.
   return {
     ...disconnectionIdentityValues(input.accounts, input.identities),
-    credentialState: null,
+    subscriptionUsageCache: null,
     isActive: false,
     disconnectedAt,
     updatedAt: disconnectedAt,

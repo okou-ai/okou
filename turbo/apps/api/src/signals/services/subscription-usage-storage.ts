@@ -9,15 +9,15 @@ type Usage = typeof usage.$inferSelect;
 
 export function resetColumns() {
   return {
-    resetPeriod: usage.resetPeriod,
-    nextResetAt: usage.nextResetAt,
+    subscriptionResetPeriod: usage.subscriptionResetPeriod,
+    subscriptionNextResetAt: usage.subscriptionNextResetAt,
   };
 }
 
 export function usageColumns() {
   return {
-    snapshot: usage.snapshot,
-    observedAt: usage.observedAt,
+    subscriptionUsageCache: usage.subscriptionUsageCache,
+    subscriptionUsageCachedAt: usage.subscriptionUsageCachedAt,
     ...resetColumns(),
   };
 }
@@ -41,7 +41,7 @@ interface BindingColumns {
   readonly type: SQLWrapper;
   readonly externalAccountId: SQLWrapper;
   readonly needsReconnect: SQLWrapper;
-  readonly credentialState: SQLWrapper;
+  readonly subscriptionUsageCache: SQLWrapper;
 }
 
 type IdentityColumns = Pick<
@@ -84,17 +84,20 @@ export function initialUsage(
     bindingId: sql`CASE WHEN ${identity} IS NULL THEN ${account.id} END`.as(
       usage.bindingId.name,
     ),
-    snapshot: sql`${sql.param(values.snapshot, usage.snapshot)}::jsonb`.as(
-      usage.snapshot.name,
-    ),
-    observedAt:
-      sql`${sql.param(values.observedAt ?? null, usage.observedAt)}`.as(
-        usage.observedAt.name,
+    subscriptionUsageCache:
+      sql`${sql.param(values.subscriptionUsageCache, usage.subscriptionUsageCache)}::jsonb`.as(
+        usage.subscriptionUsageCache.name,
       ),
-    resetPeriod: sql`${values.resetPeriod ?? null}`.as(usage.resetPeriod.name),
-    nextResetAt:
-      sql`${sql.param(values.nextResetAt ?? null, usage.nextResetAt)}`.as(
-        usage.nextResetAt.name,
+    subscriptionUsageCachedAt:
+      sql`${sql.param(values.subscriptionUsageCachedAt ?? null, usage.subscriptionUsageCachedAt)}`.as(
+        usage.subscriptionUsageCachedAt.name,
+      ),
+    subscriptionResetPeriod: sql`${values.subscriptionResetPeriod ?? null}`.as(
+      usage.subscriptionResetPeriod.name,
+    ),
+    subscriptionNextResetAt:
+      sql`${sql.param(values.subscriptionNextResetAt ?? null, usage.subscriptionNextResetAt)}`.as(
+        usage.subscriptionNextResetAt.name,
       ),
     invalidatedAt: sql`NULL`.as(usage.invalidatedAt.name),
   };
@@ -108,7 +111,7 @@ export function visibleUsage(account: BindingColumns = modelProviderAccounts) {
     eq(account.needsReconnect, false),
     or(
       ne(account.type, "codex-oauth-token"),
-      sql`${account.credentialState}->>'codexWorkspaceConfirmed' = 'true'`,
+      sql`${account.subscriptionUsageCache}->>'codexWorkspaceConfirmed' = 'true'`,
     ),
   );
 }

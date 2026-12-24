@@ -113,11 +113,11 @@ function storedUsage(type: string, shared: UsageRow | null) {
   return {
     type,
     snapshot: shared
-      ? usageSnapshotSchema.safeParse(shared.snapshot).data
+      ? usageSnapshotSchema.safeParse(shared.subscriptionUsageCache).data
       : undefined,
-    observedAtMs: shared?.observedAt?.getTime(),
-    resetPeriod: shared?.resetPeriod ?? null,
-    nextResetAt: shared?.nextResetAt,
+    observedAtMs: shared?.subscriptionUsageCachedAt?.getTime(),
+    subscriptionResetPeriod: shared?.subscriptionResetPeriod ?? null,
+    subscriptionNextResetAt: shared?.subscriptionNextResetAt,
   };
 }
 
@@ -151,12 +151,12 @@ function usageResetFields(
 ) {
   if (
     stored.type !== "claude-code-oauth-token" &&
-    stored.nextResetAt &&
-    stored.nextResetAt.getTime() > nowMs
+    stored.subscriptionNextResetAt &&
+    stored.subscriptionNextResetAt.getTime() > nowMs
   ) {
     return {
-      subscriptionResetPeriod: stored.resetPeriod,
-      subscriptionNextResetAt: stored.nextResetAt.toISOString(),
+      subscriptionResetPeriod: stored.subscriptionResetPeriod,
+      subscriptionNextResetAt: stored.subscriptionNextResetAt.toISOString(),
     };
   }
   return selectWindowReset(
@@ -186,12 +186,12 @@ function persistedResetColumns(
     return {};
   }
   return {
-    resetPeriod:
+    subscriptionResetPeriod:
       boundedText(
         reset.subscriptionResetPeriod,
         SUBSCRIPTION_RESET_PERIOD_MAX_LENGTH,
       ) ?? null,
-    nextResetAt: reset.subscriptionNextResetAt
+    subscriptionNextResetAt: reset.subscriptionNextResetAt
       ? new Date(reset.subscriptionNextResetAt)
       : null,
   };
@@ -361,13 +361,13 @@ function quotaFields(
 }
 
 function profileFields(
-  account: Pick<Binding, "credentialState">,
+  account: Pick<Binding, "subscriptionUsageCache">,
   { observedAtMs, workspaceName, planType: plan }: ObservedSubscription,
 ) {
   const planType = boundedText(plan, PLAN_TYPE_MAX_LENGTH);
   if (
     (!planType && !workspaceName) ||
-    observedAtMs <= (account.credentialState?.profileObservedAtMs ?? 0)
+    observedAtMs <= (account.subscriptionUsageCache?.profileObservedAtMs ?? 0)
   ) {
     return;
   }
@@ -417,10 +417,10 @@ function creditFields(
 // A member can authenticate after a sibling published a fresher snapshot.
 // Advance that binding's clock without overwriting the shared quota.
 function credentialObservation(
-  account: Pick<Binding, "type" | "credentialState">,
+  account: Pick<Binding, "type" | "subscriptionUsageCache">,
   observed: ObservedSubscription,
 ) {
-  const local = account.credentialState;
+  const local = account.subscriptionUsageCache;
   const { observedAtMs } = observed;
   const codex = account.type === "codex-oauth-token";
   const quota =
@@ -443,7 +443,7 @@ function credentialObservation(
 }
 
 export function applySubscriptionObservation(
-  account: Pick<Binding, "type" | "credentialState">,
+  account: Pick<Binding, "type" | "subscriptionUsageCache">,
   shared: UsageRow | null,
   observed: ObservedSubscription,
   nowMs: number,
@@ -461,27 +461,27 @@ export function applySubscriptionObservation(
   return {
     binding: {
       planType,
-      credentialState: {
-        ...account.credentialState,
+      subscriptionUsageCache: {
+        ...account.subscriptionUsageCache,
         ...profileData,
         ...evidence,
         usageAuthRetryAfterMs: activeRetryAfter(
-          account.credentialState?.usageAuthRetryAfterMs,
+          account.subscriptionUsageCache?.usageAuthRetryAfterMs,
           nowMs,
         ),
       },
     },
     shared: {
       ...persistedResetColumns(quota?.reset),
-      observedAt: quota?.usage
+      subscriptionUsageCachedAt: quota?.usage
         ? new Date(observed.observedAtMs)
-        : shared?.observedAt,
-      snapshot: {
+        : shared?.subscriptionUsageCachedAt,
+      subscriptionUsageCache: {
         ...prior,
         subscriptionUsage: quota?.usage ?? prior?.subscriptionUsage,
         ...credits,
         usageRetryAfterMs: activeRetryAfter(
-          shared?.snapshot.usageRetryAfterMs,
+          shared?.subscriptionUsageCache.usageRetryAfterMs,
           nowMs,
         ),
       },
@@ -543,9 +543,9 @@ export function subscriptionResponse(
     ...accountResponse({
       ...account,
       accountEmail:
-        account.credentialState?.accountEmail ?? account.accountEmail,
+        account.subscriptionUsageCache?.accountEmail ?? account.accountEmail,
       workspaceName:
-        account.credentialState?.workspaceName ?? account.workspaceName,
+        account.subscriptionUsageCache?.workspaceName ?? account.workspaceName,
     }),
     ...usageResetFields(stored, nowMs, usage?.fiveHour, usage?.weekly),
     subscriptionUsage: hasVisibleUsage
@@ -556,7 +556,7 @@ export function subscriptionResponse(
         }
       : null,
     subscriptionUsageCachedAt: hasVisibleUsage
-      ? (shared?.observedAt?.toISOString() ?? null)
+      ? (shared?.subscriptionUsageCachedAt?.toISOString() ?? null)
       : null,
     ...visibleCredits(stored, nowMs),
   };

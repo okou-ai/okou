@@ -52,7 +52,7 @@ export const modelProviderAccounts = pgTable(
     tokenExpiresAt: timestamp("token_expires_at"),
     needsReconnect: boolean("needs_reconnect").notNull().default(false),
     lastRefreshErrorCode: varchar("last_refresh_error_code", { length: 64 }),
-    credentialState: jsonb(
+    subscriptionUsageCache: jsonb(
       "subscription_usage_cache",
     ).$type<SubscriptionCredentialState>(),
     createdAt: timestamp("created_at").defaultNow().notNull(),
@@ -90,12 +90,14 @@ export const modelProviderSubscriptionUsage = pgTable(
       },
       { onDelete: "cascade" },
     ),
-    snapshot: jsonb("subscription_usage_cache")
+    subscriptionUsageCache: jsonb("subscription_usage_cache")
       .$type<SharedSubscriptionUsage>()
       .notNull(),
-    observedAt: timestamp("subscription_usage_cached_at"),
-    resetPeriod: varchar("subscription_reset_period", { length: 64 }),
-    nextResetAt: timestamp("subscription_next_reset_at"),
+    subscriptionUsageCachedAt: timestamp("subscription_usage_cached_at"),
+    subscriptionResetPeriod: varchar("subscription_reset_period", {
+      length: 64,
+    }),
+    subscriptionNextResetAt: timestamp("subscription_next_reset_at"),
     invalidatedAt: timestamp("invalidated_at"),
   },
   (table) => {
