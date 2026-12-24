@@ -1,13 +1,7 @@
 package ai.okou.android.workflows
 
 import ai.okou.android.api.generated.CanonicalOptional
-import ai.okou.android.api.generated.workflows.WorkflowAutomation
-import ai.okou.android.api.generated.workflows.WorkflowDetail
-import ai.okou.android.api.generated.workflows.WorkflowDetailShadowedBy
-import ai.okou.android.api.generated.workflows.WorkflowDetailVisibility
-import ai.okou.android.api.generated.workflows.WorkflowSummary
-import ai.okou.android.api.generated.workflows.WorkflowSummaryShadowedBy
-import ai.okou.android.api.generated.workflows.WorkflowSummaryVisibility
+import ai.okou.android.api.generated.workflows.*
 import ai.okou.android.api.httpError
 import ai.okou.android.state.WorkflowTab
 import kotlinx.coroutines.CompletableDeferred

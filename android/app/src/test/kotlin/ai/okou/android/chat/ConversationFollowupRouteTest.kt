@@ -1,31 +1,9 @@
 package ai.okou.android.chat
 
-import ai.okou.android.ActivityFileFixture
-import ai.okou.android.CHAT_IN_PROJECT
-import ai.okou.android.CHAT_PERSONAL
-import ai.okou.android.ChatListApiFixture
-import ai.okou.android.HISTORY_RUN
-import ai.okou.android.OkouTheme
-import ai.okou.android.RecordingChatComposerService
-import ai.okou.android.api.generated.ConversationShareCreated
-import ai.okou.android.api.generated.ConversationShareVisibility
-import ai.okou.android.api.generated.CreateConversationShareRequest
-import ai.okou.android.api.generated.UpdateConversationShareVisibilityRequest
+import ai.okou.android.*
+import ai.okou.android.api.generated.*
 import ai.okou.android.auth.WorkspaceChatModels
 import ai.okou.android.auth.workspaceChats
-import ai.okou.android.bounds
-import ai.okou.android.completedEventWire
-import ai.okou.android.inTag
-import ai.okou.android.jsonBody
-import ai.okou.android.jsonResponse
-import ai.okou.android.promptEventWire
-import ai.okou.android.releaseLatches
-import ai.okou.android.releaseLatchesResult
-import ai.okou.android.replyEventWire
-import ai.okou.android.runAllCleanups
-import ai.okou.android.setOkouContent
-import ai.okou.android.testModel
-import ai.okou.android.waitMainIdle
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.*
@@ -48,9 +26,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.After
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.annotation.Config
 
@@ -195,8 +171,7 @@ internal class ConversationFollowupRouteTest : ConversationRouteTestFixture() {
         waitTag("options-action-prefill", 5_000)
         tag("conversation_finish_mark").assertIsDisplayed()
         compose.runOnIdle { assertNull(composerLink.followup) }
-        tag("options-action-selector").performClick()
-        text("Warm intro").performClick()
+        clickThrough(tag("options-action-selector"), text("Warm intro"))
         tag("options-action-prefill").performClick()
         compose.runOnIdle { assertEquals("Tweak Warm intro to sound more casual", inserted) }
         tag("options-action-confirm").performClick()

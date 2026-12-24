@@ -1,15 +1,7 @@
 package ai.okou.android
 
 import ai.okou.android.artifacts.ArtifactRowPlaceholder
-import ai.okou.android.auth.AccountAvatar
-import ai.okou.android.auth.NativeAccount
-import ai.okou.android.auth.SessionEntryScreen
-import ai.okou.android.auth.SessionStage
-import ai.okou.android.auth.SessionUiState
-import ai.okou.android.auth.WorkspaceChooser
-import ai.okou.android.auth.WorkspaceHeaderLabel
-import ai.okou.android.auth.WorkspaceLogo
-import ai.okou.android.auth.WorkspaceMembership
+import ai.okou.android.auth.*
 import ai.okou.android.chat.MessageArtifactCard
 import ai.okou.android.chat.ReplyArtifact
 import ai.okou.android.chat.testArtifactActions
@@ -19,19 +11,11 @@ import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.components.listsandrows.OkouActionRow
 import ai.okou.android.designsystem.components.listsandrows.OkouCheckRow
 import ai.okou.android.designsystem.components.listsandrows.OkouRowChevron
-import ai.okou.android.designsystem.foundations.LocalOkouColors
-import ai.okou.android.designsystem.foundations.OkouIconSize
-import ai.okou.android.designsystem.foundations.okouColors
-import ai.okou.android.designsystem.foundations.okouTypography
+import ai.okou.android.designsystem.foundations.*
 import ai.okou.android.feature.settings.R as SettingsR
 import ai.okou.android.preferences.MemberColorTheme
 import ai.okou.android.preferences.PaletteSelectionSheet
-import ai.okou.android.updates.UpdateCheck
-import ai.okou.android.updates.UpdateInfo
-import ai.okou.android.updates.UpdateSheet
-import ai.okou.android.updates.UpdateTransfer
-import ai.okou.android.updates.UpdateUiState
-import ai.okou.android.updates.updateRelease
+import ai.okou.android.updates.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -39,16 +23,10 @@ import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.PixelMap
-import androidx.compose.ui.graphics.compositeOver
-import androidx.compose.ui.graphics.toArgb
-import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.testTag
@@ -59,12 +37,8 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.Density
-import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.DpRect
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.*
 import androidx.compose.ui.unit.height
-import androidx.compose.ui.unit.sp
 import coil3.EventListener
 import coil3.SingletonImageLoader
 import coil3.annotation.DelicateCoilApi
@@ -72,9 +46,7 @@ import coil3.request.ErrorResult
 import coil3.request.ImageRequest
 import java.util.concurrent.atomic.AtomicInteger
 import okhttp3.mockwebserver.MockWebServer
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotEquals
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
@@ -820,8 +792,6 @@ internal class AdaptivePanelAndIconBaselineTest : ActivityComposeFixture() {
             assertEquals(12.dp, failureBounds.top - forwardedBounds.bottom)
         }
     }
-
-    private fun SemanticsNodeInteraction.pixels() = captureToImage().toPixelMap()
 
     private fun SemanticsNodeInteraction.assertRole(role: Role) =
         assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, role))

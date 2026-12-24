@@ -1,11 +1,7 @@
 package ai.okou.android.chat
 
-import ai.okou.android.ActivityComposeFixture
-import ai.okou.android.OkouTheme
+import ai.okou.android.*
 import ai.okou.android.R
-import ai.okou.android.displayedBounds
-import ai.okou.android.withTestFontScale
-import ai.okou.android.withTouchMode
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState

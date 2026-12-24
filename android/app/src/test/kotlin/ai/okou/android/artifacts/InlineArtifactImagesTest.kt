@@ -1,17 +1,10 @@
 package ai.okou.android.artifacts
 
-import ai.okou.android.AppFilesFixture
-import ai.okou.android.CHAT_PERSONAL
-import ai.okou.android.ChatListApiFixture
-import ai.okou.android.InlineImageFixture
+import ai.okou.android.*
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.chat.ChatAttachmentReference
 import ai.okou.android.chat.isAttachmentArchive
 import ai.okou.android.chat.normalizeAttachmentFilename
-import ai.okou.android.jsonResponse
-import ai.okou.android.releaseLatches
-import ai.okou.android.runStep
-import ai.okou.android.testPngBytes
 import java.io.File
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -19,15 +12,9 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.time.Duration.Companion.seconds
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.Job
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.SharingStarted
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.stateIn
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -523,8 +510,7 @@ class InlineArtifactImagesTest : AppFilesFixture() {
                 assertTrue(emissions.filterNotNull().all { it.bitmap != null })
             }
 
-            val refreshed = observed.first { it?.grant?.filename == "updated-name.png" }
-            assertNotNull(refreshed?.bitmap)
+            assertNotNull(observed.first { it?.grant?.filename == "updated-name.png" }?.bitmap)
             assertTrue(emissions.filterNotNull().all { it.bitmap != null })
             assertEquals(2, fixture.references.count { it == fixture.readyReference })
 

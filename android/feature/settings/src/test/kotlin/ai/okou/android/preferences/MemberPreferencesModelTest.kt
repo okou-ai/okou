@@ -15,12 +15,8 @@ import java.net.ConnectException
 import java.util.Locale
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Instant
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.*
 import kotlinx.coroutines.test.*
-import kotlinx.coroutines.withContext
 import org.junit.Assert.*
 import org.junit.Test
 

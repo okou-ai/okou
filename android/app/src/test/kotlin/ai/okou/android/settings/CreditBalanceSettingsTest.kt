@@ -2,29 +2,17 @@
 
 package ai.okou.android.settings
 
-import ai.okou.android.SettingsApiFixture
-import ai.okou.android.advanceAndRun
+import ai.okou.android.*
 import ai.okou.android.api.httpError
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.auth.WorkspaceSession
-import ai.okou.android.completeOnExit
-import ai.okou.android.joinFixtureJobs
-import ai.okou.android.runStep
 import ai.okou.android.state.SettingsDestination as Dest
-import ai.okou.android.withFixtureScope
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.edit
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.test.StandardTestDispatcher
-import kotlinx.coroutines.test.TestScope
-import kotlinx.coroutines.test.advanceTimeBy
-import kotlinx.coroutines.test.runCurrent
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.test.*
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -661,8 +649,7 @@ internal class CreditBalanceSettingsTest : WorkspaceSettingsModelTestFixture() {
 
             // A non-admin never populates memberCredits or requests workspace billing.
             val billingBefore = fixture.billingReads.get()
-            val nonAdmin = settings(api, admin = false)
-            val memberState = nonAdmin.openPack()
+            val memberState = settings(api, admin = false).openPack()
             assertEquals(860L, memberState.usagePack.value?.totalCredits)
             assertNull(memberState.memberCredits.value)
             assertFalse(memberState.showMemberCreditBalances)

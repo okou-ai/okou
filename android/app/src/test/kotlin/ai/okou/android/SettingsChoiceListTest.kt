@@ -3,12 +3,7 @@ package ai.okou.android
 import ai.okou.android.artifacts.ArtifactActionFeedback
 import ai.okou.android.artifacts.ArtifactExportFeedback
 import ai.okou.android.artifacts.ArtifactSaveResult
-import ai.okou.android.chat.ConfirmedProject
-import ai.okou.android.chat.ConversationQueueModal
-import ai.okou.android.chat.CreateProjectDialog
-import ai.okou.android.chat.DraftSendDestination
-import ai.okou.android.chat.FirstInputDestinationSheet
-import ai.okou.android.chat.ProjectCreationEditor
+import ai.okou.android.chat.*
 import ai.okou.android.connectors.ConnectorCloseAction
 import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
@@ -20,10 +15,7 @@ import ai.okou.android.settings.ModelPickerSheet
 import android.graphics.Insets
 import android.view.View
 import android.view.WindowInsets as PlatformInsets
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.*
@@ -32,12 +24,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalInputModeManager
-import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.platform.LocalWindowInfo
-import androidx.compose.ui.platform.WindowInfo
-import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.platform.*
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.StateRestorationTester
@@ -46,9 +33,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.launch
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
@@ -357,8 +342,7 @@ internal class SettingsChoiceListTest : ActivityComposeFixture() {
         val failureMessage = textOf(MediaR.string.artifact_share_denied)
         savedMessage.assertIsDisplayed()
         compose.runOnIdle { failure.value = FeedbackReceipt(MediaR.string.artifact_share_denied) }
-        failureMessage.assertIsDisplayed()
-        savedMessage.assertDoesNotExist()
+        assertDisplayedWithout(failureMessage, savedMessage)
         compose.runOnIdle { snackbar.currentSnackbarData?.dismiss() }
         assertMissing(failureMessage, savedMessage)
     }
@@ -388,8 +372,7 @@ internal class SettingsChoiceListTest : ActivityComposeFixture() {
         val second = textOf(newer.message)
         assertMissing(first, second)
         compose.runOnIdle { interactive.value = true }
-        first.assertIsDisplayed()
-        second.assertDoesNotExist()
+        assertDisplayedWithout(first, second)
         advance(5_300)
         second.assertIsDisplayed()
         // Exiting the child scope retires displayed and waiting notices while preserving
@@ -497,7 +480,7 @@ internal class SettingsChoiceListTest : ActivityComposeFixture() {
             assertEquals(initialPickerBounds, picker.getUnclippedBoundsInRoot())
             row.assertTextContains("Okou")
             val noticeBounds = notice.getUnclippedBoundsInRoot()
-            val rowBounds = row.assertIsDisplayed().getUnclippedBoundsInRoot()
+            val rowBounds = row.displayedBounds()
             assertTrue(
                 "Notice $noticeBounds covers $rowBounds",
                 noticeBounds.bottom <= rowBounds.top || rowBounds.bottom <= noticeBounds.top,

@@ -2,51 +2,15 @@ package ai.okou.android
 
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.WorkspaceTokenProvider
-import ai.okou.android.api.generated.ChatArchive
-import ai.okou.android.api.generated.ChatEvents
-import ai.okou.android.api.generated.ComposerDraft
-import ai.okou.android.api.generated.HistorySnapshot
-import ai.okou.android.api.generated.Organization
-import ai.okou.android.api.generated.ReadState
-import ai.okou.android.api.generated.ThreadDetail
+import ai.okou.android.api.generated.*
 import ai.okou.android.api.httpError
-import ai.okou.android.auth.Authentication
-import ai.okou.android.auth.MembershipAccess
-import ai.okou.android.auth.OpeningWorkspace
-import ai.okou.android.auth.SessionStage
-import ai.okou.android.auth.WorkspaceIdentity
-import ai.okou.android.auth.WorkspaceSession
-import ai.okou.android.auth.scopeHash
-import ai.okou.android.chat.AssistantRecoveryService
-import ai.okou.android.chat.ChatChanges
-import ai.okou.android.chat.ChatCheckpoint
-import ai.okou.android.chat.ChatComposerService
-import ai.okou.android.chat.ChatCursor
-import ai.okou.android.chat.ChatListSource
-import ai.okou.android.chat.ChatReadPhase
-import ai.okou.android.chat.ConversationHistorySync
-import ai.okou.android.chat.HistoryCursor
-import ai.okou.android.chat.HistoryEvent
-import ai.okou.android.chat.HistoryPage
-import ai.okou.android.chat.SearchRead
-import ai.okou.android.chat.ServerDraftTarget
-import ai.okou.android.chat.cursor
-import ai.okou.android.chat.plainDraftDocument
-import ai.okou.android.chat.stubAttachmentService
+import ai.okou.android.auth.*
+import ai.okou.android.chat.*
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.settings.R as SettingsR
-import ai.okou.android.preferences.CachedMemberPreferences
-import ai.okou.android.preferences.MemberColorTheme
-import ai.okou.android.preferences.MemberPreferences
-import ai.okou.android.preferences.MemberTheme
-import ai.okou.android.settings.DefaultModelPreference
-import ai.okou.android.settings.ModelCatalogItem
-import ai.okou.android.settings.ModelProvider
-import ai.okou.android.settings.UserModelCatalog
-import ai.okou.android.updates.ControlledUpdates
-import ai.okou.android.updates.UpdateCheck
-import ai.okou.android.updates.UpdateInfo
-import ai.okou.android.updates.updateRelease
+import ai.okou.android.preferences.*
+import ai.okou.android.settings.*
+import ai.okou.android.updates.*
 import android.os.Looper
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
@@ -328,7 +292,7 @@ internal abstract class PendingWorkspaceStartupFixture : MainActivityFixture() {
         )
     }
 
-    protected fun sessionState() = compose.runOnIdle {
+    protected fun sessionState() = onIdle {
         compose.activity.sessionModel().uiState.value
     }
 }
@@ -432,8 +396,7 @@ internal class PendingWorkspaceRootTest : PendingWorkspaceStartupFixture() {
         text(CACHED_CHAT).assertIsDisplayed()
         filter.performClick()
         val newProject = text("New project").assertIsEnabled()
-        text("Chats").performClick()
-        settingsEntry.performClick()
+        clickThrough(text("Chats"), settingsEntry)
         assertNotEnabled(text("Appearance"), text("Language"), text("Time zone"))
         val creditBalance = text("Credit balance").assertIsEnabled()
         val creditBounds = creditBalance.bounds()
@@ -451,8 +414,7 @@ internal class PendingWorkspaceRootTest : PendingWorkspaceStartupFixture() {
             app.listResponse.complete(Unit)
         }
         await { listState()?.source == ChatListSource.Network }
-        assertDisplayed("Synced startup chat")
-        text(CACHED_CHAT).assertDoesNotExist()
+        assertDisplayedWithout(text("Synced startup chat"), text(CACHED_CHAT))
         assertEquals(searchBounds, search.bounds())
         assertEquals(avatarBounds, avatar.bounds())
         assertEquals(listBounds, list.bounds())

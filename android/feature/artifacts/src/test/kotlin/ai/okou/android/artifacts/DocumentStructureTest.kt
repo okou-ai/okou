@@ -183,8 +183,7 @@ class DocumentStructureTest {
     fun copiedYamlBlockScalarsKeepExplicitIndentationInMappingsAndSequences() {
         val raw =
             "job:\n  notes: |2-\n    title\n      nested\n  commands: &steps\n    - >2\n      build\n      now\n"
-        val tree = checkNotNull(documentStructure("yaml", raw))
-        val values = tree.nodes.filterNot { it.isBranch }
+        val values = checkNotNull(documentStructure("yaml", raw)).nodes.filterNot { it.isBranch }
         assertEquals(listOf("title\n  nested", "build now\n"), values.map { it.value })
         for (node in values) {
             val pasted = checkNotNull(documentStructure("yaml", "value: " + node.copy()))

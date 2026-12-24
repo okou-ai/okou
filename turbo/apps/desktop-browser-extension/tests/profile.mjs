@@ -10,9 +10,25 @@ async function enableDeveloperMode() {
     .shadowRoot.querySelector("extensions-toolbar");
   const toggle = toolbar.shadowRoot.querySelector("#devMode");
   if (toggle.disabled) throw Error("Developer mode is unavailable");
-  if (!toggle.checked) toggle.click();
-  while (!toolbar.inDevMode) await new Promise(requestAnimationFrame);
-  return toggle.checked;
+
+  // The toggle fires "change" before the toolbar confirms the profile update.
+  const { promise, resolve, reject } = Promise.withResolvers();
+  const observer = new MutationObserver(() => {
+    if (toolbar.inDevMode) resolve();
+  });
+  observer.observe(toolbar, { attributeFilter: ["in-dev-mode"] });
+  const timeout = setTimeout(
+    () => reject(Error("Timed out enabling Chrome developer mode")),
+    5000,
+  );
+  try {
+    if (!toggle.checked) toggle.click();
+    if (!toolbar.inDevMode) await promise;
+    return toggle.checked;
+  } finally {
+    clearTimeout(timeout);
+    observer.disconnect();
+  }
 }
 
 export async function prepareProfile(bin, flags, signal) {

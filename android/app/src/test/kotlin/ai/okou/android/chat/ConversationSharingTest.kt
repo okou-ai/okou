@@ -1,29 +1,16 @@
 package ai.okou.android.chat
 
-import ai.okou.android.CHAT_IN_PROJECT
-import ai.okou.android.CHAT_PERSONAL
+import ai.okou.android.*
 import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.generated.ConversationShareCreated
-import ai.okou.android.api.generated.ConversationShareVisibility
-import ai.okou.android.api.generated.ConversationShareVisibilityAudience
-import ai.okou.android.api.generated.ConversationShareVisibilityOrganization
-import ai.okou.android.api.generated.CreateConversationShareRequest
-import ai.okou.android.api.generated.CreateConversationShareRequestAudience
-import ai.okou.android.api.generated.UpdateConversationShareVisibilityRequest
-import ai.okou.android.api.generated.UpdateConversationShareVisibilityRequestAudience
+import ai.okou.android.api.generated.*
 import ai.okou.android.api.httpError
 import ai.okou.android.auth.clearAndJoin
-import ai.okou.android.testConfirmedChat
-import ai.okou.android.withTestMain
 import androidx.lifecycle.ViewModelStore
 import java.net.SocketTimeoutException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.test.StandardTestDispatcher
-import kotlinx.coroutines.test.TestScope
-import kotlinx.coroutines.test.runCurrent
-import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.*
 import org.junit.Assert.*
 import org.junit.Test
 

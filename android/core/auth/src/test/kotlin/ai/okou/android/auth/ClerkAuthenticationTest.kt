@@ -185,16 +185,14 @@ class ClerkAuthenticationTest {
             )
         val conflictError = failureOf(slugConflict, allowSlugConflict = true)
         assertTrue(conflictError is WorkspaceSlugConflictException)
-        val plainConflict = failureOf(slugConflict, allowSlugConflict = false)
-        assertTrue(plainConflict is IllegalStateException)
+        assertTrue(failureOf(slugConflict, allowSlugConflict = false) is IllegalStateException)
 
         val otherValidation: ClerkResult<String, ClerkErrorResponse> =
             ClerkResult.httpFailure(
                 422,
                 ClerkErrorResponse(errors = listOf(Error(code = "form_param_nil"))),
             )
-        val validationError = failureOf(otherValidation, allowSlugConflict = true)
-        assertTrue(validationError is IllegalStateException)
+        assertTrue(failureOf(otherValidation, allowSlugConflict = true) is IllegalStateException)
 
         val throttled: ClerkResult<String, ClerkErrorResponse> =
             httpFailure(429, "5", "https://clerk.example.test/v1/organizations")

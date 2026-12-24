@@ -1,25 +1,8 @@
 package ai.okou.android.state
 
-import ai.okou.android.ActivityComposeFixture
-import ai.okou.android.OkouTheme
+import ai.okou.android.*
 import ai.okou.android.artifacts.ArtifactKind
-import ai.okou.android.assertDisplayed
-import ai.okou.android.assertMissing
-import ai.okou.android.chat.ChatListSource
-import ai.okou.android.chat.ChatListUiState
-import ai.okou.android.chat.ChatReadPhase
-import ai.okou.android.chat.ComposerInlineContent
-import ai.okou.android.chat.ConfirmedChat
-import ai.okou.android.chat.SearchArtifactHit
-import ai.okou.android.chat.SearchMessageHit
-import ai.okou.android.chat.SearchRead
-import ai.okou.android.chat.SearchWorkflowHit
-import ai.okou.android.chat.WorkspaceSearchResults
-import ai.okou.android.chat.WorkspaceSearchScreen
-import ai.okou.android.chat.WorkspaceSearchType
-import ai.okou.android.chat.insertConversationFollowup
-import ai.okou.android.testConfirmedChat
-import ai.okou.android.withKeyboardInput
+import ai.okou.android.chat.*
 import android.os.Bundle
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
@@ -89,8 +72,7 @@ internal class SavedUiStateTest : ActivityComposeFixture() {
         focusSearchWithIme(ime)
         idle { ime.compose("bu") }
         idle { row = chat.copy(title = "Release after refresh") }
-        assertDisplayed("Release before refresh")
-        assertMissing("Release after refresh")
+        assertDisplayedWithout("Release before refresh", "Release after refresh")
         idle {
             assertEquals("Releasebu", search.input.text.toString())
             ime.commit("")
@@ -152,8 +134,7 @@ internal class SavedUiStateTest : ActivityComposeFixture() {
         advance(280)
         text("Searching messages…").assertIsDisplayed()
         idle { preparation = SearchRead.Failed }
-        unavailable.assertIsDisplayed()
-        noMatches.assertDoesNotExist()
+        assertDisplayedWithout(unavailable, noMatches)
         idle {
             remote = WorkspaceSearchResults("Release", messages = SearchRead.Ready(emptyList()))
         }
@@ -420,7 +401,7 @@ internal class SavedUiStateTest : ActivityComposeFixture() {
             field.assert(hasText(query))
             assertEquals(originalTop, target.fetchSemanticsNode().boundsInRoot.top)
             if (replacementTitle != null) {
-                val restoredIndex = compose.runOnIdle {
+                val restoredIndex = onIdle {
                     currentSearch.position.firstVisibleItemIndex
                 }
                 idle {

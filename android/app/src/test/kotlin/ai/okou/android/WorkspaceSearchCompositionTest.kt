@@ -168,7 +168,7 @@ internal class WorkspaceSearchCompositionTest : ActivityComposeFixture() {
             }
             fixture.removeCustomConnector(custom.id)
             fixture.removeAccount(CONNECTOR_CALENDAR_PRIMARY)
-            compose.runOnIdle {
+            onIdle {
                 model.invalidateRealtime(emptySet(), accountAccessChanged = true, resync = false)
             }
 
@@ -244,7 +244,7 @@ internal class WorkspaceSearchCompositionTest : ActivityComposeFixture() {
                 text(custom.displayName).assertIsDisplayed()
             }
             fixture.rejectCustomConnectorsStatus = 403
-            compose.runOnIdle {
+            onIdle {
                 model.invalidateRealtime(emptySet(), accountAccessChanged = true, resync = false)
             }
 

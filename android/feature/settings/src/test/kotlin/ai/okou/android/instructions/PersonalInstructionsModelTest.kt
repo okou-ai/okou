@@ -12,13 +12,8 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.test.core.app.ApplicationProvider
 import java.io.File
 import java.io.IOException
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.*
 import kotlinx.coroutines.test.*
-import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeout
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -531,8 +526,7 @@ internal class PersonalInstructionsModelTest : PersonalInstructionsModelTestFixt
         val model = openModel()
         model.editNow("Must be durable before save")
         assertEquals(InstructionsCommit.Committed, store.persist(identity, null).await())
-        val directory = temporary.root.listFiles()!!.single()
-        val document = directory.listFiles()!!.single()
+        val document = temporary.root.listFiles()!!.single().listFiles()!!.single()
         val retained = temporary.root.resolve("retained-instructions.json")
         assertTrue(document.renameTo(retained))
         assertTrue(document.mkdir())

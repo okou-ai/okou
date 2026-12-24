@@ -1,10 +1,6 @@
 package ai.okou.android
 
-import ai.okou.android.artifacts.ArtifactCatalogRead
-import ai.okou.android.artifacts.ArtifactContent
-import ai.okou.android.artifacts.ArtifactFilter
-import ai.okou.android.artifacts.ArtifactQuery
-import ai.okou.android.artifacts.previewBitmap
+import ai.okou.android.artifacts.*
 import ai.okou.android.chat.ChatListReadFailure
 import ai.okou.android.chat.ChatReadPhase
 import android.os.Looper
@@ -277,8 +273,7 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
         val back = desc("Back to artifact preview").assertIsDisplayed()
         failPath("/api/artifacts/catalog/${denied.id}", 403)
         back.performClick()
-        val unavailable = hasContentDescription("Image unavailable")
-        awaitMatch(unavailable).assertIsFocused()
+        awaitMatch(hasContentDescription("Image unavailable")).assertIsFocused()
         desc("Image actions").assertDoesNotExist()
         pageTo(fixture.image.title, Key.DirectionLeft)
     }
@@ -317,8 +312,7 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
 
     @Test
     fun filesFilterOpensFileBackedPhotosInTheImageViewer() {
-        val fixture = installGallery()
-        val fileBackedImage = fixture.galleryImages.first()
+        val fileBackedImage = installGallery().galleryImages.first()
         openHubItem(fileBackedImage.title, filter = "Files", awaitImg = true)
         tag("artifact_preview_title").assertTextEquals(fileBackedImage.title)
         desc("Back to artifacts").performClick()

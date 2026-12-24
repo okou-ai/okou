@@ -8,13 +8,6 @@ import XCTest
 
 @testable import Okou
 
-@MainActor
-func nativeCollection(_ view: UIView) -> UICollectionView? {
-  if let collection = view as? UICollectionView { return collection }
-  for child in view.subviews { if let collection = nativeCollection(child) { return collection } }
-  return nil
-}
-
 func query(_ request: URLRequest, _ name: String) -> String? {
   request.url.flatMap { URLComponents(url: $0, resolvingAgainstBaseURL: false) }?
     .queryItems?.first { $0.name == name }?.value
@@ -98,7 +91,7 @@ final class SearchUnreadFixture: Sendable {
         return ChatHTTPResponse.threadSnapshot(
           archive: "{\"chatThreads\":[\(threads)]}")
       case ("GET", "/api/chat-threads/events"):
-        return ChatHTTPResponse(body: "{\"events\":[],\"hasMore\":false}")
+        return try ChatHTTPResponse.emptyThreadChanges(request)
       case ("GET", "/api/indicators"):
         let gate = state.value.withLock { value -> HTTPResponseGate? in
           let gate = value.indicatorsGate
@@ -192,7 +185,7 @@ final class SearchUnreadFixture: Sendable {
         value.writes.append(read ? "read" : "unread")
         guard read else {
           value.unread.insert(number)
-          return ChatHTTPResponse(body: #"{"lastReadAt":null}"#)
+          return ChatHTTPResponse.noReadMarker
         }
         value.readEvents.append(eventID)
         let through = eventID == rowID(161) ? timestamp : value.marker
@@ -211,7 +204,7 @@ final class SearchUnreadFixture: Sendable {
     case ("GET", threadPath + "/event-rows"):
       return try await historyResponse(request, id: id, state: state)
     case ("GET", threadPath):
-      return ChatHTTPResponse(body: "{\"lastReadAt\":null}")
+      return ChatHTTPResponse.noReadMarker
     default: throw URLError(.unsupportedURL)
     }
   }

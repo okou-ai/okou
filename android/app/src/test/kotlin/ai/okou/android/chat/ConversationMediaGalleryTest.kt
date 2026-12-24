@@ -1,27 +1,14 @@
 package ai.okou.android.chat
 
-import ai.okou.android.ActivityComposeFixture
-import ai.okou.android.CHAT_PERSONAL
-import ai.okou.android.ChatListApiFixture
-import ai.okou.android.InlineImageFixture
-import ai.okou.android.OkouTheme
-import ai.okou.android.TestOkouApplication
+import ai.okou.android.*
 import ai.okou.android.artifacts.ArtifactCatalogModel
 import ai.okou.android.artifacts.InlineImageRequest
 import ai.okou.android.artifacts.InlineImageStatus
-import ai.okou.android.setSystemThemedContent
-import ai.okou.android.testPngBytes
-import ai.okou.android.withViewModel
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
@@ -58,8 +45,7 @@ internal class ConversationMediaGalleryTest : ActivityComposeFixture() {
                 """
                     .trimIndent()
             withGallery(api, { source }) {
-                text("Train").assertIsDisplayed()
-                text("An express service.").assertIsDisplayed()
+                assertDisplayed("Train", "An express service.")
                 desc("Train").assertHeightIsEqualTo(108.dp)
                 desc("Lake").assertIsDisplayed()
                 desc("Letter").assertIsDisplayed()
@@ -172,8 +158,7 @@ internal class ConversationMediaGalleryTest : ActivityComposeFixture() {
                     .joinToString(" · ")
             val source = "- $links\n- ![Web](/artifacts/aaaaaaaaaa.png), verified."
             withGallery(api, { source }) {
-                text("1 · 2 · 3 · 4 · 5 · 6 · 7 · 8 · 9").assertIsDisplayed()
-                text("Web, verified.").assertIsDisplayed()
+                assertDisplayed("1 · 2 · 3 · 4 · 5 · 6 · 7 · 8 · 9", "Web, verified.")
                 desc("Media thumbnails", substring = true).assertDoesNotExist()
             }
         }
@@ -326,8 +311,7 @@ internal class ConversationMediaGalleryTest : ActivityComposeFixture() {
                     val anchor =
                         text("Reading anchor").performScrollTo().fetchSemanticsNode().boundsInRoot
                     val page = SemanticsMatcher.keyNotDefined(SemanticsProperties.Selected)
-                    val frame =
-                        node(hasContentDescription("Wide") and page).getUnclippedBoundsInRoot()
+                    val frame = node(hasContentDescription("Wide") and page).bounds()
                     fun assertStable(label: String) {
                         assertEquals(
                             anchor,

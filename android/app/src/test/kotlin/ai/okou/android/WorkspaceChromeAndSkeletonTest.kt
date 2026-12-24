@@ -1,36 +1,7 @@
 package ai.okou.android
 
-import ai.okou.android.artifacts.ArtifactCatalogBody
-import ai.okou.android.artifacts.ArtifactCatalogModel
-import ai.okou.android.artifacts.ArtifactCatalogState
-import ai.okou.android.artifacts.ArtifactDetailPane
-import ai.okou.android.artifacts.ArtifactItem
-import ai.okou.android.artifacts.ArtifactKind
-import ai.okou.android.artifacts.ArtifactPage
-import ai.okou.android.artifacts.ArtifactPreviewMode
-import ai.okou.android.artifacts.ArtifactQuery
-import ai.okou.android.artifacts.ArtifactRowPlaceholder
-import ai.okou.android.artifacts.ChatResourcesScreen
-import ai.okou.android.artifacts.ConfirmedArtifactCatalog
-import ai.okou.android.artifacts.ImageViewerToolbar
-import ai.okou.android.artifacts.rememberArtifactPreviewActions
-import ai.okou.android.artifacts.resourceHistory
-import ai.okou.android.chat.ChatListUiState
-import ai.okou.android.chat.ComposerMentionTarget
-import ai.okou.android.chat.ComposerSkill
-import ai.okou.android.chat.ComposerSkills
-import ai.okou.android.chat.ComposerWorkflowPickerContent
-import ai.okou.android.chat.ConversationFind
-import ai.okou.android.chat.ConversationFindVisit
-import ai.okou.android.chat.ConversationProjectSubtitle
-import ai.okou.android.chat.ConversationToolbarActions
-import ai.okou.android.chat.ConversationUiState
-import ai.okou.android.chat.HistoryPhase
-import ai.okou.android.chat.SkillProject
-import ai.okou.android.chat.SkillSuggestions
-import ai.okou.android.chat.WorkspaceSearchScreen
-import ai.okou.android.chat.projectEvents
-import ai.okou.android.chat.rememberComposerSuggestionPickerState
+import ai.okou.android.artifacts.*
+import ai.okou.android.chat.*
 import ai.okou.android.connectors.ConnectorDetails
 import ai.okou.android.connectors.ConnectorDirectorySkeleton
 import ai.okou.android.connectors.ConnectorUiState
@@ -38,33 +9,18 @@ import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.foundations.OkouControl
 import ai.okou.android.designsystem.foundations.OkouLightColors
 import ai.okou.android.feature.artifacts.R as ArtifactsR
-import ai.okou.android.settings.EffectiveFeatureSwitches
-import ai.okou.android.settings.FeatureSwitchContent
-import ai.okou.android.settings.FeatureSwitchRolloutStage
-import ai.okou.android.settings.FeatureSwitchService
-import ai.okou.android.settings.FeatureSwitchSettings
-import ai.okou.android.settings.FeatureSwitchState
-import ai.okou.android.settings.FeatureSwitchToolbar
-import ai.okou.android.settings.LabFeatureSwitch
-import ai.okou.android.settings.LabFeatureSwitchCatalog
-import ai.okou.android.settings.SettingsRead
+import ai.okou.android.settings.*
 import ai.okou.android.state.ArtifactPageState
 import ai.okou.android.state.ChatSearchState
 import ai.okou.android.state.rememberChatSearchHost
-import ai.okou.android.workflows.ComposerWorkflow
-import ai.okou.android.workflows.ComposerWorkflowService
-import ai.okou.android.workflows.WorkflowDirectorySkeleton
-import ai.okou.android.workflows.WorkflowRepository
+import ai.okou.android.workflows.*
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.input.TextFieldState
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.*
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -73,13 +29,9 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PixelMap
 import androidx.compose.ui.graphics.toArgb
-import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.platform.InterceptPlatformTextInput
-import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.platform.LocalInputModeManager
-import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.platform.*
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
@@ -89,10 +41,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.ViewModelStore
 import java.util.concurrent.atomic.AtomicReference
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
+import kotlinx.coroutines.*
 import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.annotation.Config
@@ -142,7 +91,7 @@ internal class WorkspaceChromeAndSkeletonTest : ActivityFileFixture() {
             with(compose.density) { (secondActionTouch.left - firstActionTouch.right).toDp() },
         )
         val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
-        val dividerPixels = bar.captureToImage().toPixelMap()
+        val dividerPixels = bar.pixels()
         assertEquals(
             colors.outlineVariant.toArgb(),
             dividerPixels[dividerPixels.width / 2, dividerPixels.height - 1].toArgb(),
@@ -153,7 +102,7 @@ internal class WorkspaceChromeAndSkeletonTest : ActivityFileFixture() {
         }
         val wideBackTouch = back.fetchSemanticsNode().touchBoundsInRoot
         assertEquals(28.dp, with(compose.density) { wideBackTouch.left.toDp() })
-        val noDividerPixels = bar.captureToImage().toPixelMap()
+        val noDividerPixels = bar.pixels()
         assertNotEquals(
             colors.outlineVariant.toArgb(),
             noDividerPixels[noDividerPixels.width / 2, noDividerPixels.height - 1].toArgb(),
@@ -171,7 +120,7 @@ internal class WorkspaceChromeAndSkeletonTest : ActivityFileFixture() {
             )
         }
         val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = true)
-        val pixels = desc("Close").captureToImage().toPixelMap()
+        val pixels = desc("Close").pixels()
         var hasOnSurfaceIconPixel = false
         var hasPureBlackPixel = false
         for (y in 0 until pixels.height) {
@@ -206,7 +155,7 @@ internal class WorkspaceChromeAndSkeletonTest : ActivityFileFixture() {
         }
         val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
         val barBounds = tag("settings_top_bar").getUnclippedBoundsInRoot()
-        val pixels = compose.onRoot().captureToImage().toPixelMap()
+        val pixels = compose.onRoot().pixels()
         val sampleX = pixels.width / 2
         val barBottomY = with(compose.density) { barBounds.bottom.roundToPx() }
         val dividerRows =
@@ -235,7 +184,7 @@ internal class WorkspaceChromeAndSkeletonTest : ActivityFileFixture() {
             val detailBounds = tag("split_detail").bounds()
             assertEquals((expectedWidth - 1).dp, listBounds.right - listBounds.left)
             assertEquals(expectedWidth.dp, detailBounds.left)
-            val pixels = compose.onRoot().captureToImage().toPixelMap()
+            val pixels = compose.onRoot().pixels()
             val dividerX = with(compose.density) { (expectedWidth - 1).dp.roundToPx() }
             assertEquals(
                 colors.outlineVariant.toArgb(),
@@ -448,8 +397,7 @@ internal class WorkspaceChromeAndSkeletonTest : ActivityFileFixture() {
             // Outside a sheet, only one row fits. Check the second row in the viewport.
             val results = node(hasScrollToIndexAction())
             results.performScrollToIndex(1)
-            assertDisplayed("Loading skills")
-            assertMissing("/deploy-now")
+            assertDisplayedWithout("Loading skills", "/deploy-now")
             results.performScrollToIndex(0)
             compose.runOnIdle { remountGeneration++ }
             awaitCatalogIdle {
@@ -471,11 +419,9 @@ internal class WorkspaceChromeAndSkeletonTest : ActivityFileFixture() {
             awaitCatalogIdle {
                 catalog.state.value.snapshot?.workflows == listOf(unrelated, latest)
             }
-            assertDisplayed("Updated workflow")
-            assertMissing("Latest workflow")
+            assertDisplayedWithout("Updated workflow", "Latest workflow")
             results.performScrollToIndex(1)
-            assertDisplayed("/deploy-now")
-            assertMissing("New detail")
+            assertDisplayedWithout("/deploy-now", "New detail")
             compose.runOnIdle { assertTrue(remountedConnection.commitText("deploy-", 1)) }
             waitExists(hasText("Latest workflow"), 5_000)
             results.performScrollToIndex(1)
@@ -624,7 +570,7 @@ internal class WorkspaceChromeAndSkeletonTest : ActivityFileFixture() {
         val row = tag("artifact_row").assertIsDisplayed()
         val iconRegionEnd = with(compose.density) { 64.dp.roundToPx() }
         fun iconHasColor(targetArgb: Int): Boolean {
-            val rowPixels = row.captureToImage().toPixelMap()
+            val rowPixels = row.pixels()
             for (x in 0 until minOf(iconRegionEnd, rowPixels.width)) {
                 for (y in 0 until rowPixels.height) {
                     if (rowPixels[x, y].toArgb() == targetArgb) return true
@@ -668,7 +614,7 @@ internal class WorkspaceChromeAndSkeletonTest : ActivityFileFixture() {
             assertEquals(28.dp, with(compose.density) { backTouch.left.toDp() })
             val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
             val row = compose.onNode(hasText("Origin chat") and hasClickAction())
-            val rowPixels = row.captureToImage().toPixelMap()
+            val rowPixels = row.pixels()
             // The row's leading tile is the iOS logo tile, a fill with no edge on the row's own.
             val leadingBounds =
                 crossBoundingBox(
@@ -677,8 +623,7 @@ internal class WorkspaceChromeAndSkeletonTest : ActivityFileFixture() {
                     0 until rowPixels.height,
                     rowPixels[2, rowPixels.height / 2].toArgb(),
                 )
-            val placeholder = tag("artifact_row_skeleton")
-            val placeholderPixels = placeholder.captureToImage().toPixelMap()
+            val placeholderPixels = tag("artifact_row_skeleton").pixels()
             // The skeleton block shimmers (never to the full page colour), so find it as the run
             // of pixels unlike the card's fill across its middle row and down its middle column,
             // clear of the card's rounded corners; its text bars start past this leading area.
@@ -706,7 +651,7 @@ internal class WorkspaceChromeAndSkeletonTest : ActivityFileFixture() {
                 Box(Modifier.testTag("workflow_skeleton_host")) { WorkflowDirectorySkeleton() }
             }
         }
-        val workflowPixels = tag("workflow_skeleton_host").captureToImage().toPixelMap()
+        val workflowPixels = tag("workflow_skeleton_host").pixels()
         val cardCenterX = workflowPixels.width / 2
         // The card's own fill, from its first row of pixels.
         assertEquals(OkouLightColors.cardFill.toArgb(), workflowPixels[cardCenterX, 1].toArgb())
@@ -889,18 +834,18 @@ internal class WorkspaceChromeAndSkeletonTest : ActivityFileFixture() {
         }
         val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
         assertNotEquals(colors.surface.toArgb(), StartupFallbackBackdrop.toArgb())
-        val imagePixels = tag("image_startup_host").captureToImage().toPixelMap()
+        val imagePixels = tag("image_startup_host").pixels()
         assertEquals(colors.surface.toArgb(), imagePixels[imagePixels.width - 4, 4].toArgb())
         assertEquals(
             colors.surface.toArgb(),
             imagePixels[imagePixels.width / 2, imagePixels.height - 4].toArgb(),
         )
-        val videoPixels = tag("video_startup_host").captureToImage().toPixelMap()
+        val videoPixels = tag("video_startup_host").pixels()
         assertEquals(
             colors.surface.toArgb(),
             videoPixels[videoPixels.width / 2, videoPixels.height - 4].toArgb(),
         )
-        val docPixels = tag("doc_startup_host").captureToImage().toPixelMap()
+        val docPixels = tag("doc_startup_host").pixels()
         assertEquals(
             colors.surface.toArgb(),
             docPixels[docPixels.width / 2, docPixels.height - 4].toArgb(),
@@ -952,9 +897,9 @@ internal class WorkspaceChromeAndSkeletonTest : ActivityFileFixture() {
         message: String,
     ) {
         val host = tag(hostTag)
-        val unfocused = host.captureToImage().toPixelMap()
+        val unfocused = host.pixels()
         target.focus(assertSuccess = false).assertIsFocused()
-        val focused = host.captureToImage().toPixelMap()
+        val focused = host.pixels()
         assertTrue(message, hasAddedColorPixels(unfocused, focused, targetArgb))
     }
 

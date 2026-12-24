@@ -1,18 +1,11 @@
 package ai.okou.android.updates
 
-import ai.okou.android.MainActivityFixture
-import ai.okou.android.TestAuthentication
-import ai.okou.android.TestOkouApplication
+import ai.okou.android.*
 import ai.okou.android.auth.Authentication
 import ai.okou.android.auth.AuthenticationState
-import ai.okou.android.completeOnExit
 import android.content.pm.PackageInstaller
 import android.os.Build
-import androidx.compose.ui.test.assertHasNoClickAction
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsEnabled
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.*
 import java.io.File
 import java.io.IOException
 import java.io.OutputStream
@@ -133,7 +126,7 @@ internal class UpdateRecoveryRootTest : MainActivityFixture() {
 
     private fun rejectDownload() {
         text("Download update").performClick()
-        compose.runOnIdle {
+        onIdle {
             app.fixture.transfer.completeExceptionally(UpdateException(UpdateProblem.Identity))
         }
         assertPackageRejected()

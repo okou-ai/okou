@@ -3,35 +3,10 @@ package ai.okou.android
 import ai.okou.android.api.generated.Indicators
 import ai.okou.android.api.generated.IndicatorsThreadsValue
 import ai.okou.android.api.httpError
-import ai.okou.android.chat.ChatListUiState
-import ai.okou.android.chat.ConfirmedChat
-import ai.okou.android.chat.RemoteDeviceAccessTarget
-import ai.okou.android.chat.RemoteDevicePolicyAction
-import ai.okou.android.chat.RemoteDevicePolicyService
-import ai.okou.android.chat.RemoteDeviceResourcePolicy
-import ai.okou.android.chat.RemoteDeviceServicePolicy
-import ai.okou.android.chat.WorkspaceSearchType
-import ai.okou.android.chat.assertSearchCount
-import ai.okou.android.remotedevices.CloudComputersMemberUsage
-import ai.okou.android.remotedevices.CloudComputersUsage
-import ai.okou.android.remotedevices.RemoteDeviceConnectionInfo
-import ai.okou.android.remotedevices.RemoteDeviceDirectoryModel
-import ai.okou.android.remotedevices.RemoteDeviceDirectoryService
-import ai.okou.android.remotedevices.RemoteDeviceHostLiveState
-import ai.okou.android.remotedevices.RemoteDeviceHostPresence
-import ai.okou.android.remotedevices.RemoteDeviceItem
-import ai.okou.android.remotedevices.RemoteDevicePolicyChoice
-import ai.okou.android.remotedevices.RemoteDeviceRealtimeInvalidation
-import ai.okou.android.remotedevices.RemoteDeviceReleasesInfo
-import ai.okou.android.remotedevices.RemoteDeviceSharingAudience
-import ai.okou.android.remotedevices.RemoteDeviceSoftwareInfo
-import ai.okou.android.remotedevices.RemoteDeviceSoftwareProduct
-import ai.okou.android.remotedevices.WorkspaceMemberSummary
-import ai.okou.android.remotedevices.computerRowKey
+import ai.okou.android.chat.*
+import ai.okou.android.remotedevices.*
 import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.*
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.Density
@@ -366,8 +341,7 @@ internal class WorkspaceComputersScreenTest : WorkspaceComputersScreenFixture() 
         val model = buildModel(screenDirectoryService(listOf(ownedDevice())))
         mountHub(model, initialComputerId = "dev-owned")
         compose.waitForIdle()
-        tag("computer-detail").assertIsDisplayed()
-        text("Mac permissions").assertDoesNotExist()
+        assertDisplayedWithout(tag("computer-detail"), text("Mac permissions"))
         tag("computer-update-button").assertIsDisplayed()
         tag("computer-agent-access-row").performScrollTo().assertIsDisplayed()
         tag("computer-stop-network").performScrollTo().assertIsDisplayed()
@@ -384,8 +358,7 @@ internal class WorkspaceComputersScreenTest : WorkspaceComputersScreenFixture() 
         mountHub(model, initialComputerId = "dev-owned")
         tag("computer-agent-access-row").performScrollTo().performClick()
         text("Allow for 1 hour").clickAndSettle()
-        text("Allow agent access?").assertIsDisplayed()
-        text("Block access").assertDoesNotExist()
+        assertDisplayedWithout("Allow agent access?", "Block access")
         assertTrue(service.accessCalls.isEmpty())
         // Another duration returns to the choices with nothing granted.
         clickThrough("Choose a different duration", "Allow for 24 hours")
@@ -429,8 +402,7 @@ internal class WorkspaceComputersScreenTest : WorkspaceComputersScreenFixture() 
             1f,
         )
         terminal.performClick()
-        text("Reconnect").assertIsDisplayed()
-        tag("computer-detail").assertDoesNotExist()
+        assertDisplayedWithout(text("Reconnect"), tag("computer-detail"))
     }
 
     @Test
@@ -511,8 +483,7 @@ internal class WorkspaceComputersScreenTest : WorkspaceComputersScreenFixture() 
         text("Mac permissions").assertDoesNotExist()
         tag("computer-agent-access-row").assertIsDisplayed()
         text("Connection details").performScrollTo().assertIsDisplayed()
-        tag("computer-update-button").assertDoesNotExist()
-        tag("computer-sharing-row").assertDoesNotExist()
+        assertMissing(tag("computer-update-button"), tag("computer-sharing-row"))
         tag("computer-manage").assertDoesNotExist()
     }
 }
@@ -533,8 +504,7 @@ internal class WorkspaceCloudQuotaScreenTest : WorkspaceComputersScreenFixture()
             onManageCloudLimit = null,
         )
         compose.waitForIdle()
-        tag("cloud-computers-section").assertIsDisplayed()
-        tag("cloud-busy-callout").assertIsDisplayed()
+        assertDisplayed(tag("cloud-computers-section"), tag("cloud-busy-callout"))
         tag("cloud-manage-limit").assertDoesNotExist()
     }
 
@@ -626,7 +596,7 @@ internal class WorkspaceCloudQuotaScreenTest : WorkspaceComputersScreenFixture()
             isWorkspaceAdmin = true,
         )
         tag("cloud-manage-limit").assertIsDisplayed()
-        compose.runOnIdle {
+        onIdle {
             invalidations.tryEmit(RemoteDeviceRealtimeInvalidation(cloudUsage = true))
         }
         assertDisplayed(

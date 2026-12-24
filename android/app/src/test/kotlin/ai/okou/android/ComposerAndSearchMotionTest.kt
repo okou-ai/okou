@@ -1,15 +1,6 @@
 package ai.okou.android
 
-import ai.okou.android.chat.ComposerDestination
-import ai.okou.android.chat.ComposerDestinationOverlay
-import ai.okou.android.chat.ComposerMentionRows
-import ai.okou.android.chat.ComposerMentionSource
-import ai.okou.android.chat.ComposerMentionTarget
-import ai.okou.android.chat.ComposerSuggestionPopup
-import ai.okou.android.chat.ComposerWorkflowRows
-import ai.okou.android.chat.MentionCandidate
-import ai.okou.android.chat.WorkflowCandidates
-import ai.okou.android.chat.WorkflowMatch
+import ai.okou.android.chat.*
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.foundations.OkouLightColors
 import ai.okou.android.designsystem.foundations.OkouMotion
@@ -19,10 +10,7 @@ import ai.okou.android.workflows.WorkflowDirectoryState
 import android.view.View
 import android.view.WindowManager
 import androidx.compose.animation.core.updateTransition
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.focusGroup
-import androidx.compose.foundation.focusable
+import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.BasicTextField
@@ -40,7 +28,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PixelMap
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
@@ -48,17 +35,11 @@ import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
-import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.DpOffset
-import androidx.compose.ui.unit.IntRect
-import androidx.compose.ui.unit.LayoutDirection
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.*
 import androidx.lifecycle.Lifecycle
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.abs
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -96,7 +77,7 @@ internal class ComposerAndSearchMotionTest : ComposeRuleFixture {
             ProgressBarRangeInfo.Indeterminate,
             indicator.fetchSemanticsNode().config[SemanticsProperties.ProgressBarRangeInfo],
         )
-        val pixels = indicator.captureToImage().toPixelMap()
+        val pixels = indicator.pixels()
         val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
         assertEquals(colors.primary, pixels[pixels.width / 8, pixels.height / 2])
         assertEquals(colors.secondaryContainer, pixels[pixels.width * 3 / 4, pixels.height / 2])
@@ -149,8 +130,8 @@ internal class ComposerAndSearchMotionTest : ComposeRuleFixture {
                     SemanticsMatcher.keyIsDefined(SemanticsProperties.ProgressBarRangeInfo),
             )
         fun opacityAtCurrentPhase(): Float {
-            val actual = subject.captureToImage().toPixelMap()
-            val reference = compose.onNodeWithTag("reference").captureToImage().toPixelMap()
+            val actual = subject.pixels()
+            val reference = compose.onNodeWithTag("reference").pixels()
             val y = actual.height / 4
             val opacity = 1f - (0 until actual.width).minOf { actual[it, y].blue }
             for (x in 0 until actual.width) {
@@ -326,7 +307,7 @@ internal class ComposerAndSearchMotionTest : ComposeRuleFixture {
         val cardBounds = card.bounds()
         val transcriptBounds = transcript.bounds()
         compose.runOnIdle { name.value = "A very long destination title ".repeat(8) }
-        val hint = unmergedTag("composer_destination").assertIsDisplayed().bounds()
+        val hint = unmergedTag("composer_destination").displayedBounds()
         assertEquals(cardBounds, card.bounds())
         assertEquals(transcriptBounds, transcript.bounds())
         assertEquals(cardBounds.left, hint.left)
@@ -362,7 +343,7 @@ internal class ComposerAndSearchMotionTest : ComposeRuleFixture {
                         .toInt()
             }
         fun ink(): Float {
-            val pixels = host.captureToImage().toPixelMap()
+            val pixels = host.pixels()
             var darkest = 1f
             for (x in columns) for (y in rows) darkest = minOf(darkest, pixels[x, y].red)
             return 1f - darkest
@@ -480,9 +461,9 @@ internal class ComposerAndSearchMotionTest : ComposeRuleFixture {
             }
         }
         val chip = unmergedTag("composer_destination")
-        val before = chip.assertIsDisplayed().captureToImage().toPixelMap()
+        val before = chip.assertIsDisplayed().pixels()
         chip.focus(assertSuccess = false).assertIsFocused()
-        val after = chip.captureToImage().toPixelMap()
+        val after = chip.pixels()
         assertTrue(
             "Enabled destination InputChip should draw an onSecondaryContainer keyboard focus outline",
             after.countColor(colors.onSecondaryContainer, tolerance = 0f) >
@@ -814,7 +795,7 @@ internal class ComposerAndSearchMotionTest : ComposeRuleFixture {
         error("The toolbar did not switch to $tag within five frames")
     }
 
-    private fun frame() = tag("pane").captureToImage().toPixelMap()
+    private fun frame() = tag("pane").pixels()
 
     private fun centerOf(tag: String): DpOffset {
         val bounds = tag(tag).bounds()

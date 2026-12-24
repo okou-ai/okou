@@ -81,8 +81,7 @@ internal class ChatListProjectOrganizationRootTest : ChatListRootTestFixture() {
             val before = checkNotNull(currentList()).threads
             assertTrue(before.first { it.id == CHAT_PERSONAL }.pinnedAt != null)
             assertTrue(before.first { it.id == archivedChat }.archived)
-            assertDisplayed("Pinned chat")
-            assertMissing("Archived chat")
+            assertDisplayedWithout("Pinned chat", "Archived chat")
 
             openProjectMenu("Research")
             text("Archive project").performClick()
@@ -100,8 +99,7 @@ internal class ChatListProjectOrganizationRootTest : ChatListRootTestFixture() {
             assertMissing("Pinned chat")
             assertDisplayed("Archived chat")
             text("Show all chats").performClick()
-            assertDisplayed("Pinned chat")
-            assertMissing("Archived chat")
+            assertDisplayedWithout("Pinned chat", "Archived chat")
             assertEquals(before, currentList()?.threads)
             assertEquals(
                 listOf(true, false),
@@ -367,8 +365,7 @@ internal class ChatListProjectOrganizationRootTest : ChatListRootTestFixture() {
     fun longPressingNewChatOpensProjectCreationAndTappingStillStartsAChat() {
         startList()
         text("New Message").performTouchInput { longClick() }
-        waitExists(hasContentDescription("Project name"))
-        desc("Project name").assertIsFocused()
+        awaitDescription("Project name").assertIsFocused()
         confirmCreate().assertIsNotEnabled()
         text("Cancel").performClick()
         waitGone(hasContentDescription("Project name"))

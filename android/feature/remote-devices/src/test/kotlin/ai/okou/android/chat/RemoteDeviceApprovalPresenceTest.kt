@@ -5,16 +5,10 @@ import ai.okou.android.chat.RemoteDeviceActionModel.Status
 import ai.okou.android.completeOnExit
 import ai.okou.android.remotedevices.RemoteDeviceHostLiveState
 import ai.okou.android.remotedevices.runStep
+import kotlinx.coroutines.*
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.test.runCurrent
-import kotlinx.coroutines.withContext
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)

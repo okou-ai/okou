@@ -1,16 +1,8 @@
 package ai.okou.android.web
 
-import ai.okou.android.ArtifactApiFixture
+import ai.okou.android.*
 import ai.okou.android.BuildConfig
-import ai.okou.android.ChatListApiFixture
-import ai.okou.android.MainActivityComposeFixture
-import ai.okou.android.MainActivityFixture
-import ai.okou.android.OkouColorPalette
-import ai.okou.android.OkouThemeMode
-import ai.okou.android.SettingsApiFixture
-import ai.okou.android.TestOkouApplication
 import ai.okou.android.api.generated.OrganizationRole
-import ai.okou.android.jsonResponse
 import android.content.Intent
 import androidx.browser.customtabs.CustomTabsIntent
 import androidx.compose.ui.test.*
@@ -108,8 +100,7 @@ internal class AuthenticatedWebRoutingTest : MainActivityFixture() {
         assertCustomTabLaunched(externalUrl)
         node(planCard).performScrollTo().performClick()
         val comparePlans = hasText("Compare plans on Web") and hasAnyAncestor(isDialog())
-        waitExists(comparePlans)
-        node(comparePlans).performClick()
+        awaitMatch(comparePlans).performClick()
         assertAuthenticatedWebLaunched(planUrl.toHttpUrl(), "Upgrade workspace")
     }
 

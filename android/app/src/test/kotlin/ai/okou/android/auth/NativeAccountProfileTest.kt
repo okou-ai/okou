@@ -1,23 +1,11 @@
 package ai.okou.android.auth
 
-import ai.okou.android.ActivityComposeFixture
-import ai.okou.android.OkouColorPalette
-import ai.okou.android.OkouNavDisplay
-import ai.okou.android.OkouTheme
-import ai.okou.android.ScopedEntryLifecycleOwner
-import ai.okou.android.TestOkouApplication
-import ai.okou.android.assertColorClose
-import ai.okou.android.dispatchImeInsets
-import ai.okou.android.resolvePalette
-import ai.okou.android.setSystemThemedContent
-import ai.okou.android.textLayoutResult
-import ai.okou.android.withTestFontScale
+import ai.okou.android.*
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.dp
@@ -202,7 +190,7 @@ internal class NativeAccountProfileTest : ActivityComposeFixture() {
             val add = row("addAccount").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
             val end = row("signOut").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
             val name = text("Taylor").fetchSemanticsNode().boundsInRoot
-            val pixels = compose.onRoot().captureToImage().toPixelMap()
+            val pixels = compose.onRoot().pixels()
             val background = resolvePalette(palette, mode).background
             with(compose.density) {
                 // At 384 dpi each divider rounds to 2px and the section gap to 38px.

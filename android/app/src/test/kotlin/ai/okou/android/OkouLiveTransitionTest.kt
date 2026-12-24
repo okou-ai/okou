@@ -35,10 +35,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.InputMode
-import androidx.compose.ui.platform.LocalInputModeManager
-import androidx.compose.ui.platform.LocalSoftwareKeyboardController
-import androidx.compose.ui.platform.SoftwareKeyboardController
-import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.platform.*
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
@@ -723,7 +720,7 @@ internal class OkouLiveTransitionTest : OkouLiveTransitionFixture() {
                         interactive = false
                         page.restoreSourceArtifactId = fixture.summary.id
                     }
-                    compose.runOnIdle {
+                    onIdle {
                         assertEquals(fixture.summary.id, page.restoreSourceArtifactId)
                     }
                     updateAndSettle { interactive = true }
@@ -775,7 +772,7 @@ internal class OkouLiveTransitionTest : OkouLiveTransitionFixture() {
                 },
                 afterCommit = {
                     waitForText("Launch batch")
-                    compose.runOnIdle {
+                    onIdle {
                         assertEquals(listOf(batchId), reads)
                     }
                 },

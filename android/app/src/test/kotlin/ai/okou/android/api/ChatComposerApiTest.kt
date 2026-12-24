@@ -1,25 +1,9 @@
 package ai.okou.android.api
 
-import ai.okou.android.CHAT_DATE
-import ai.okou.android.CHAT_IN_PROJECT
-import ai.okou.android.CHAT_PERSONAL
-import ai.okou.android.CHAT_PROJECT
-import ai.okou.android.ComposerApiFixture
-import ai.okou.android.HISTORY_LAST_EVENT
-import ai.okou.android.HISTORY_RUN
+import ai.okou.android.*
 import ai.okou.android.api.generated.CreateThreadRequest
 import ai.okou.android.api.generated.SendRequestVariant1
-import ai.okou.android.chat.BrowserSessionStatus
-import ai.okou.android.chat.DraftChatAttachment
-import ai.okou.android.chat.HistoryCursor
-import ai.okou.android.chat.HistoryEvent
-import ai.okou.android.chat.ServerDraftTarget
-import ai.okou.android.chat.TextDisposition
-import ai.okou.android.chat.plainText
-import ai.okou.android.completedEventWire
-import ai.okou.android.historyEventWire
-import ai.okou.android.jsonResponse
-import ai.okou.android.runComposerApiTest
+import ai.okou.android.chat.*
 import java.io.RandomAccessFile
 import java.util.UUID
 import java.util.concurrent.CopyOnWriteArrayList
@@ -290,8 +274,7 @@ class ChatComposerApiTest {
                 )
             fixture.chats.setHistoryEvents(seeded, automationRows)
 
-            val threads = listOf(CHAT_PERSONAL, simulated, seeded)
-            val cold = threads.associateWith { HistoryCursor() }
+            val cold = listOf(CHAT_PERSONAL, simulated, seeded).associateWith { HistoryCursor() }
             val batch = fixture.service.historyCatchUp(cold)
             assertTrue(batch.notFoundThreads.isEmpty())
             assertEquals(

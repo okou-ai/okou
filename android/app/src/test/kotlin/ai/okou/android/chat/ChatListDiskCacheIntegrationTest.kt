@@ -2,43 +2,24 @@
 
 package ai.okou.android.chat
 
-import ai.okou.android.CHAT_DATE
-import ai.okou.android.CHAT_EVENT
-import ai.okou.android.CHAT_IN_PROJECT
-import ai.okou.android.CHAT_PERSONAL
-import ai.okou.android.CHAT_PROJECT
-import ai.okou.android.HISTORY_LAST_EVENT
-import ai.okou.android.api.generated.ChatEvents
-import ai.okou.android.api.generated.Indicators
+import ai.okou.android.*
+import ai.okou.android.api.generated.*
 import ai.okou.android.api.generated.IndicatorsThreadsValue as IndicatorValue
 import ai.okou.android.api.generated.ProjectEventsEventsItemKind as ProjectEventKind
-import ai.okou.android.api.generated.ProjectSnapshot
-import ai.okou.android.api.generated.ProjectSnapshotVariant1
-import ai.okou.android.api.generated.ReadState
 import ai.okou.android.chat.ChatListFilter as Filter
 import ai.okou.android.chat.ChatReadPhase as Phase
 import ai.okou.android.chat.ChatRowAction as Action
-import ai.okou.android.chatEventWire
-import ai.okou.android.runStep
 import android.database.SQLException
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewModelScope
 import java.io.IOException
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.atomic.AtomicBoolean
-import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.withContext
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertSame
-import org.junit.Assert.assertTrue
-import org.junit.Assert.fail
+import org.junit.Assert.*
 import org.junit.Test
 
 internal class ChatListDiskCacheIntegrationTest : ChatListWorkspaceTestFixture() {
@@ -245,8 +226,7 @@ internal class ChatListDiskCacheIntegrationTest : ChatListWorkspaceTestFixture()
             assertEquals(emptyUnread, relaunched.state.displayUnreadAt)
             val pendingReply = deferred<Indicators>()
             service.statusRead = { pendingReply.await() }
-            val reopened = launch(afterConfirmation, next, unreadTab = true)
-            val restored = reopened.state
+            val restored = launch(afterConfirmation, next, unreadTab = true).state
             assertEquals(Phase.Loading, restored.indicatorsPhase)
             assertEquals(emptyUnread, restored.displayUnreadAt)
             assertFalse(restored.waitingForUnreadIndicators)

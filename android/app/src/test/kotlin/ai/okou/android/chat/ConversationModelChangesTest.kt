@@ -1,16 +1,9 @@
 package ai.okou.android.chat
 
+import ai.okou.android.*
 import ai.okou.android.BuildConfig
-import ai.okou.android.CHAT_PERSONAL
-import ai.okou.android.HISTORY_LAST_EVENT
-import ai.okou.android.HISTORY_RUN
-import ai.okou.android.api.generated.CanonicalOptional
-import ai.okou.android.api.generated.ChatArchiveChatThreadsItemServiceTier
-import ai.okou.android.api.generated.SetThreadModelRequest
-import ai.okou.android.api.generated.SetThreadModelRequestReasoningEffort
+import ai.okou.android.api.generated.*
 import ai.okou.android.artifacts.inlineImageSource
-import ai.okou.android.testConfirmedChat
-import ai.okou.android.testHistoryEvent
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.*
@@ -209,8 +202,7 @@ class ConversationModelChangesTest {
         val feedback =
             """{"type":"feedback","quote":"Quoted passage","note":[{"type":"future_note","payload":{"keep":true}},$artifact]}"""
         val event = promptEvent(feedback)
-        val message = projectEvents(event).messages.single()
-        val block = message.blocks.single()
+        val block = projectEvents(event).messages.single().blocks.single()
         assertEquals(HistoryBlockKind.Feedback, block.kind)
         assertEquals("Quoted passage", block.title)
         assertEquals(Json.parseToJsonElement(feedback).toString(), block.text)

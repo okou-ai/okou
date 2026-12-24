@@ -1,15 +1,8 @@
 package ai.okou.android.chat
 
-import ai.okou.android.ComposeRuleFixture
-import ai.okou.android.LocalDestinationInteractive
-import ai.okou.android.LocalPlatformAnimationScale
-import ai.okou.android.OkouTheme
-import ai.okou.android.TestMotionDurationScale
-import ai.okou.android.displayedBounds
+import ai.okou.android.*
 import ai.okou.android.runWithManualClock
 import ai.okou.android.state.JournalEditor
-import ai.okou.android.stateDesc
-import ai.okou.android.textLayoutResult
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.input.TextFieldState
@@ -176,7 +169,7 @@ internal class ChatDraftAttachmentLayoutTest : ComposeRuleFixture {
             val before = height()
             val lines = "First line\nSecond line\nThird line\nFourth line"
             compose.runWithManualClock {
-                compose.runOnIdle {
+                onIdle {
                     val _ = result.complete(lines)
                 }
                 advanceVoiceFrames()
@@ -289,7 +282,7 @@ internal class ChatDraftAttachmentLayoutTest : ComposeRuleFixture {
             compose.runOnIdle { interactive.value = false }
             assertTrue(disabledPlay.sameAs(play.captureToImage().asAndroidBitmap()))
             assertTrue(disabledDelete.sameAs(delete.captureToImage().asAndroidBitmap()))
-            compose.runOnIdle {
+            onIdle {
                 val _ = result.complete("")
             }
             compose.runOnIdle { assertFalse(input.converting) }
@@ -328,7 +321,7 @@ internal class ChatDraftAttachmentLayoutTest : ComposeRuleFixture {
                     }
                 }
             }
-            fun bounds() = tag("voice-clip").assertIsDisplayed().getUnclippedBoundsInRoot()
+            fun bounds() = tag("voice-clip").displayedBounds()
             val uploading = bounds()
             desc("Uploading recording…").assertIsDisplayed()
             current.value = clip.copy(failure = AttachmentFailure.UploadFailed)
@@ -422,7 +415,7 @@ internal class ChatDraftAttachmentLayoutTest : ComposeRuleFixture {
             compose.onAllNodesWithContentDescription("Remove voice draft")[0].performClick()
             text(limit).assertDoesNotExist()
             desc("Send").assertIsEnabled()
-            compose.runOnIdle {
+            onIdle {
                 assertEquals(clips.last(), model.uiState.value.attachments(target).single())
             }
         }
@@ -445,7 +438,7 @@ internal class ChatDraftAttachmentLayoutTest : ComposeRuleFixture {
             assertDisplayed("Voice message · Clip 2 of 2")
             text("Return to editing").performClick()
             text("Upload failed").performScrollTo().assertIsDisplayed()
-            compose.runOnIdle {
+            onIdle {
                 assertEquals(draft.attachments, model.uiState.value.attachments(target))
             }
         }

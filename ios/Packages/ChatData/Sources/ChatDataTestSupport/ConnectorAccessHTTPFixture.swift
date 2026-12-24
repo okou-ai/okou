@@ -276,6 +276,10 @@ public final class ConnectorAccessHTTPFixture: Sendable {
       )
     }
     if method == "GET", let response = catalogResponse(path: path) { return response }
+    if matchesChatRequest(request, method: "POST", path: "/api/connector-accounts/inspect") {
+      try FixtureData.validateManagedInspection(request)
+      return ChatHTTPResponse(body: FixtureData.managedInspection())
+    }
     if method == "GET", path == "/api/connector-accounts/connections" {
       return connectionsResponse(query: query, queriedTarget: queriedTarget, state: state)
     }

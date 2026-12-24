@@ -15,6 +15,7 @@ import {
 import webpush, { WebPushError } from "web-push";
 import { and, eq, sql } from "drizzle-orm";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
+import { projects } from "@okouai/db/schema/project";
 import { pushSubscriptions } from "@okouai/db/schema/push-subscription";
 import { BRAND_PRESENTATION } from "@okouai/core/brand-presentation";
 
@@ -23,6 +24,7 @@ import { logger } from "../../lib/log";
 import { db$, writeDb$ } from "../external/db";
 import { isUserInForeground$ } from "../external/realtime";
 import { settle } from "../utils";
+import { threadProjectJoin } from "./chat-thread-unread";
 import {
   iosBadgeCount,
   unreadIosNotificationThreadCondition,
@@ -255,6 +257,7 @@ const countUnreadIosThreadsByCutoff$ = command(
     const [row] = await get(db$)
       .select(selection)
       .from(chatThreads)
+      .leftJoin(projects, threadProjectJoin())
       .where(unreadIosNotificationThreadCondition(userId));
     signal.throwIfAborted();
     return new Map(
