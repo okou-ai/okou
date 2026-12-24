@@ -1109,7 +1109,10 @@ private fun ChatListRootTestFixture.desc(@StringRes id: Int) = desc(str(id))
 private fun ChatListRootTestFixture.waitList(
     timeoutMillis: Long = 10_000,
     predicate: (ChatListUiState) -> Boolean,
-) = waitFor(timeoutMillis) { currentList()?.let(predicate) == true }
+) {
+    waitFor(timeoutMillis) { currentList()?.let(predicate) == true }
+    compose.waitForIdle()
+}
 
 private fun ChatListRootTestFixture.hasNodeCount(matcher: SemanticsMatcher, count: Int) =
     nodeCount(matcher) == count
@@ -2764,7 +2767,8 @@ internal class ChatConversationLinkRootTest : ChatListRootTestFixture() {
     @Test
     fun reversingSearchEntryCancelsAnInProgressRowLongPress() {
         startList()
-        val row = chatRow()
+        awaitRowActionSettled(CHAT_PERSONAL)
+        val row = chatRow().assertIsDisplayed()
         val rename = text("Manage chat")
         withManualClock {
             row.performTouchInput { down(center) }
