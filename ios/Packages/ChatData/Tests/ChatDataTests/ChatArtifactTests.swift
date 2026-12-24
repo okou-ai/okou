@@ -177,15 +177,19 @@ final class ChatArtifactTests: XCTestCase {
     }
     addTeardownBlock { await server.stop() }
     let origin = try await server.start()
+    let appLinkHost = UUID().uuidString.lowercased() + ".example.invalid"
     let fixture = ChatHTTPFixture.api { request in
       guard request.url?.path == "/api/artifact-references/abcdefgh12.png" else {
         throw URLError(.unsupportedURL)
       }
-      let preview = paths.withLock { $0.isEmpty ? "expired" : "preview" }
+      let initial = paths.withLock { $0.isEmpty }
+      let content = initial ? "expired" : "original"
+      let preview =
+        initial ? "https://\(appLinkHost)/artifacts/abcdefgh12.png" : "\(origin)/preview"
       return ChatHTTPResponse(
         body: """
-          {"url":"\(origin)/original","downloadUrl":"\(origin)/original",
-           "filename":"cover.png","contentType":"image/png","previewImageUrl":"\(origin)/\(preview)",
+          {"url":"\(origin)/\(content)","downloadUrl":"\(origin)/original",
+           "filename":"cover.png","contentType":"image/png","previewImageUrl":"\(preview)",
            "target":{"kind":"file","id":"12345678-1234-4234-8234-1234567890ab"}}
           """)
     }
@@ -196,7 +200,9 @@ final class ChatArtifactTests: XCTestCase {
     }
     let image = ChatArtifact(
       source: .reference("abcdefgh12.png", fragment: ""), filename: "cover.png")
-    let (_, small) = try await service.thumbnail(image, webURL: webURL, size: .galleryStrip)
+    let resolution = try await service.resolve(image)
+    let (_, small) = try await service.thumbnail(
+      resolution, webURL: webURL, size: .galleryStrip, appLinkHost: appLinkHost)
     let cover = try XCTUnwrap(small)
     XCTAssertEqual(try Data(contentsOf: cover.url), Data("cover".utf8))
     let (_, original) = try await service.download(image)

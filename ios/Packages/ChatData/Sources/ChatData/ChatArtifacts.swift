@@ -209,7 +209,8 @@ public struct ChatArtifacts: Sendable {
 
   /// Share only the initial authorization. Each rendition downloads and renews independently.
   public func thumbnail(
-    _ resolution: ChatArtifactResolution, webURL: URL, size: ThumbnailSize
+    _ resolution: ChatArtifactResolution, webURL: URL, size: ThumbnailSize,
+    appLinkHost: String? = nil
   ) async throws -> (ChatArtifact, ChatAttachmentFile?) {
     var resolved = resolution
     for attempt in 0...1 {
@@ -220,7 +221,13 @@ public struct ChatArtifacts: Sendable {
         return (artifact, cached)
       }
       let url: URL
-      let cover = resolved.previewImageURL ?? artifact.previewImageURL
+      var cover = resolved.previewImageURL ?? artifact.previewImageURL
+      if size != .standard, let preview = cover,
+        ChatArtifactReference.isImageSelfReference(
+          preview, artifact: artifact, webURL: webURL, appLinkHost: appLinkHost)
+      {
+        cover = nil
+      }
       if let preview = cover {
         if let source = ChatArtifactReference.parse(
           preview.absoluteString, webURL: webURL, apiURL: apiURL)

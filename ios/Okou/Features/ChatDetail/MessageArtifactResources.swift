@@ -16,6 +16,8 @@ final class MessageArtifactResources {
   fileprivate let lifetime = CCState.State(true)
   private let service: ChatArtifacts
   private let webURL: URL
+  private let appLinkHost =
+    Bundle.main.object(forInfoDictionaryKey: "ConnectorCallbackHost") as? String
   private let didFail: @MainActor (Error) -> Void
   // Only idle retention is bounded. Mounted rows, active previews and unfinished reads own
   // their identities independently. The byte budget counts encoded thumbnail data, not RSS.
@@ -118,7 +120,8 @@ final class MessageArtifactResources {
     }
     if let file = service.uploadedFile(artifact) { return (artifact, file) }
     let resolution = try await galleryLookup(artifact).value
-    return try await service.thumbnail(resolution, webURL: webURL, size: size)
+    return try await service.thumbnail(
+      resolution, webURL: webURL, size: size, appLinkHost: appLinkHost)
   }
 
   fileprivate func loadCard(_ resource: ChatArtifact, size: ChatArtifacts.ThumbnailSize?)

@@ -71,6 +71,20 @@ public enum ChatArtifactReference {
     return nil
   }
 
+  /// An image can name its own app link as its cover. Use the already authorized
+  /// content URL in that case, even when the app link and Web deployment use different hosts.
+  static func isImageSelfReference(
+    _ url: URL, artifact: ChatArtifact, webURL: URL, appLinkHost: String?
+  ) -> Bool {
+    guard case .reference(let reference, _) = artifact.source, artifact.kind == .image,
+      url.user == nil, url.password == nil, url.query == nil,
+      url.path(percentEncoded: true) == "/artifacts/\(reference)"
+    else { return false }
+    if sameOrigin(url, webURL) { return true }
+    guard let appLinkHost else { return false }
+    return origin(url) == "https://\(appLinkHost):443"
+  }
+
   /// Only use the same policy-checked delivery routes as the Web client. Presigned
   /// storage URLs must retain their exact path encoding, query and signature.
   static func galleryImageURL(

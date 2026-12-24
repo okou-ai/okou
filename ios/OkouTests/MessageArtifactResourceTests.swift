@@ -397,7 +397,8 @@ private struct ArtifactReadFixture {
              "preview":{"kind":"image","imageUrl":"\(origin)/image"}}
             """)
       }
-      guard let id = request.url?.lastPathComponent, let target = targets[id],
+      guard let host = request.url?.host, let id = request.url?.lastPathComponent,
+        let target = targets[id],
         request.url?.path == "/api/artifact-references/\(id)"
       else { throw URLError(.unsupportedURL) }
       state.value.withLock { $0.references.append(id) }
@@ -406,6 +407,7 @@ private struct ArtifactReadFixture {
         body: """
           {"url":"\(origin)/image","downloadUrl":"\(origin)/image","filename":"\(name)",
            "contentType":"\(contentType)","expiresAt":"2030-10-21T00:00:00Z",
+           "previewImageUrl":"https://\(host)/artifacts/\(id)",
            "target":{"kind":"file","id":"\(target)"}}
           """)
     }
