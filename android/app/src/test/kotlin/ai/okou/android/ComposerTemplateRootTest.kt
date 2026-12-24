@@ -73,7 +73,7 @@ internal class ComposerTemplateRootTest : ChatComposerRootTestFixture() {
     }
 
     @Test
-    fun cancelPreservesTheBodySelectionThenConfiguredDeckReplacesOnlyThatSelection() {
+    fun recreatedPickerRestoresSelectionOnCancelAndReplacesItOnInsert() {
         val fixture = start()
         waitExists(hasTestTag("message_input") and isEnabled())
         input().performClick().performTextInput("Use this!")
@@ -88,6 +88,8 @@ internal class ComposerTemplateRootTest : ChatComposerRootTestFixture() {
         waitExists(hasText("Weekly Review"))
         text("Weekly Review").performClick()
         text("PPTX").performScrollTo().performClick()
+        recreate()
+        waitExists(hasText("Insert template") and isEnabled())
         node(hasContentDescription("Back") and hasAnyAncestor(sheet)).performClick()
         search.assertTextContains("weekly")
         text("Weekly Review").assertIsDisplayed()
@@ -107,6 +109,10 @@ internal class ComposerTemplateRootTest : ChatComposerRootTestFixture() {
         text("HTML").assertIsSelected()
         text("PPTX").performScrollTo().performClick()
         text("Warm Sand").performScrollTo().performClick()
+        recreate()
+        waitExists(hasText("Insert template") and isEnabled())
+        text("PPTX").assertIsSelected()
+        text("Warm Sand").assertIsSelected()
         text("Insert template").performClick()
         waitGone(sheet)
         input().assertIsFocused()

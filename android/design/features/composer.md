@@ -322,7 +322,9 @@ template name, kind and source. Include the owner when available for workspace
 items. Offer posters, technical images and product materials only when
 the workspace enables the additional image categories. Ordinary illustration
 styles remain available. Keep the other source usable if one fails. Preserve the query and
-reading position when returning from configuration. Use `Search templates`,
+reading position when returning from configuration. Rotating the device while
+configuring a template keeps the query, settings and original editor selection.
+Use `Search templates`,
 `No templates available` and `No matching templates` for search and empty states.
 
 For a built-in presentation, use the same single-choice groups as Visualization.

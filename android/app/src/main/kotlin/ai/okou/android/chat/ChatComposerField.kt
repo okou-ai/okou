@@ -84,6 +84,7 @@ import androidx.compose.runtime.referentialEqualityPolicy
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.retain.retain
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.structuralEqualityPolicy
@@ -556,7 +557,9 @@ internal fun ChatComposerField(
     val sendFocus = remember(editorKey) { FocusRequester() }
     val attachmentOptionsFocus = remember(editorKey) { FocusRequester() }
     var openVisualization by remember(editorKey) { mutableStateOf(false) }
-    var inputBeforeOptions by remember(activeController) { mutableStateOf<ComposerTextEdit?>(null) }
+    // Clearing focus collapses the native selection. Keep its original range and bindings
+    // across rotation without putting the draft into the Activity's saved state.
+    var inputBeforeOptions by retain(model, target.key) { mutableStateOf<ComposerTextEdit?>(null) }
     val hasDraft = state.hasDraft
     var uploadedAttachmentReturn by rememberUploadedAttachmentReturn(target.key)
     val openUploaded = openUploadedAttachment?.let { open ->
