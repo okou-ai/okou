@@ -601,6 +601,34 @@ test("A paused close releases Ledger when the replacement disappears before CDP 
     expect.objectContaining({ url: "about:blank", windowId: primary.windowId }),
   ]);
 });
+test("A last-tab close keeps Ledger when the prepared blank moves to another window during refresh", async () => {
+  const live = await online([primary, foreign]);
+  initSentry();
+  const preparation = live.cdp.holdNext("Page.navigate");
+  click(screen.getByLabelText("Close Ledger"));
+  await preparation.received;
+  const scan = live.cdp.holdNextMembership(foreign.targetId);
+  await preparation.release();
+  await scan.received;
+  const blank = live.cdp.targets.find((target) => {
+    return target.url === "about:blank";
+  });
+  if (!blank) {
+    throw new Error("Missing prepared blank");
+  }
+  const moved = { ...blank, windowId: foreign.windowId };
+  await act(async () => {
+    live.cdp.move(blank.targetId, foreign.windowId);
+    await scan.release();
+  });
+  await waitFor(() => {
+    expect(screen.getByLabelText("Close Ledger")).toBeEnabled();
+  });
+  expect(live.cdp.targets).toStrictEqual([primary, foreign, moved]);
+  await expectStreamingAt(primary.url);
+  await write(live, "x");
+  expect(live.errors.reports).toStrictEqual([]);
+});
 test("A failed last-tab replacement reports the failure and leaves Ledger usable", async () => {
   const live = await online([primary]);
   initSentry();

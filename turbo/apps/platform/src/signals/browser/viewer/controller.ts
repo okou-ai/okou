@@ -4077,6 +4077,14 @@ function createTabClosingGraph(
     directory$,
     tabOpening,
   } = context;
+  const hasSurvivor$ = command(
+    ({ get, set }, targets: readonly ViewerTarget[]) => {
+      const closing = get(closingTargets$);
+      return targets.some(({ id }) => {
+        return !closing.has(id) && set(tabOpening.canKeepWindow$, id);
+      });
+    },
+  );
   const closeTab$ = command(
     async (
       { get, set },
@@ -4125,17 +4133,16 @@ function createTabClosingGraph(
       };
       // Reserve the replacement before awaiting: other pending closes cannot
       // keep the assigned native window alive once their requests complete.
-      const preserveWindow = snapshot.inventory.targets.every((target) => {
-        return (
-          get(closingTargets$).has(target.id) ||
-          !set(tabOpening.canKeepWindow$, target.id)
-        );
-      });
+      const preserveWindow = !set(hasSurvivor$, snapshot.inventory.targets);
       await set(directory.assertMember$, targetId, signal);
       if (preserveWindow) {
         await set(tabOpening.open$, signal);
         await set(discovery.refresh$, signal);
         await set(directory.assertMember$, targetId, signal);
+        // The prepared tab may have left this window during the refresh.
+        if (!set(hasSurvivor$, get(model.snapshot$).inventory.targets)) {
+          throw cancelled();
+        }
       }
       signal.throwIfAborted();
       set(assertAvailable$, signal);
