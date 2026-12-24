@@ -169,9 +169,7 @@ internal class ComposerChromeProfileBoundaryUiTest : ActivityFileFixture() {
             waitMainIdle { chrome.activeObservations.size == 1 }
 
             compose.runOnIdle {
-                chrome.activeObservations
-                    .single()
-                    .value =
+                chrome.activeObservations.single().value =
                     ComposerChromeProfileRead.Available(
                         profiles = listOf(work, personal),
                         isCurrent = { true },
@@ -195,7 +193,7 @@ internal class ComposerChromeProfileBoundaryUiTest : ActivityFileFixture() {
             assertEquals(listOf(work), mentions.first().chromeProfiles)
             assertEquals(listOf(missing, personal), mentions.last().chromeProfiles)
             assertEquals(listOf(MentionDeviceId), chrome.observedDevices)
-            assertEquals(1, chrome.cancelledCount)
+            waitMainIdle { chrome.cancelledCount == 1 }
         }
     }
 
@@ -251,7 +249,7 @@ internal class ComposerChromeProfileBoundaryUiTest : ActivityFileFixture() {
             waitExists(hasText(str(R.string.composer_chrome_unavailable)))
             text("Try again").performClick()
             waitMainIdle { chrome.activeObservations.size == 2 }
-            assertEquals(1, chrome.cancelledCount)
+            waitMainIdle { chrome.cancelledCount == 1 }
 
             // Changing the draft cancels the retry observation and shows the changed notice.
             compose.runOnIdle { model.edit(target, "Plain replacement") }

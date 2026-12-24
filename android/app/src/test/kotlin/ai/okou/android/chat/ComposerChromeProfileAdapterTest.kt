@@ -193,12 +193,7 @@ internal class ComposerChromeProfileAdapterTest {
     @Test
     fun timedGrantExpiryInvalidatesLoadedChoicesAcrossSteppedDelays() {
         val expiry = (epoch + 90.seconds).toString()
-        withAdapter(devices = { listOf(allowedDevice(expiresAt = expiry)) }) {
-            adapter,
-            _,
-            _,
-            _,
-            ->
+        withAdapter(devices = { listOf(allowedDevice(expiresAt = expiry)) }) { adapter, _, _, _ ->
             adapter.ensureEnabled()
             val states = mutableListOf<ComposerChromeProfileRead>()
             val job = launch { adapter.observeProfiles(MentionDeviceId).collect(states::add) }

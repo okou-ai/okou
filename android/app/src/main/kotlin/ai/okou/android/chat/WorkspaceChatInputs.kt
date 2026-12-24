@@ -158,9 +158,7 @@ internal fun composerChromeProfiles(
                     val directory = computers.listDevices()
                     currentCoroutineContext().ensureActive()
                     val grant =
-                        directory
-                            .firstOrNull { it.id == deviceId }
-                            ?.chromeProfileGrant(now())
+                        directory.firstOrNull { it.id == deviceId }?.chromeProfileGrant(now())
                     if (grant == null) {
                         invalidate()
                         return@launch

@@ -43,7 +43,10 @@ class ComputerReferenceTest {
 
         assertEquals(ComputerReference(deviceId, "Studio", profiles), decoded)
         assertEquals(wire, decoded.toMessagePart())
-        assertEquals("Studio · Work · Work", "Studio".withChromeProfileNames(decoded.chromeProfiles))
+        assertEquals(
+            "Studio · Work · Work",
+            "Studio".withChromeProfileNames(decoded.chromeProfiles),
+        )
     }
 
     @Test
