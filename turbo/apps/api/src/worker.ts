@@ -261,3 +261,4 @@ async function tail(
 }
 
 export default { fetch: workerFetch, scheduled, tail };
+// (no-op runtime verification preview marker 2026-12-24-a895c9c7)
