@@ -147,7 +147,7 @@ test("Customize with Okou uses only the active card's cover and preserves the ex
   await screen.findByRole("region", { name: "Create" });
 });
 
-test("Studio plays only visible covers and pauses them behind dialogs", async () => {
+test("Studio plays visible website rows as the page scrolls and pauses them behind dialogs", async () => {
   const reduced = (query: string) => {
     return (
       query === SIDEBAR_DESKTOP_MEDIA_QUERY ||
@@ -162,21 +162,16 @@ test("Studio plays only visible covers and pauses them behind dialogs", async ()
   const snow = await findAction("button", "Snow together", page);
   const first = tree.querySelector("video")!;
   const last = snow.querySelector("video")!;
-  const rail = tree.closest<HTMLElement>("[data-rail]")!;
-  const scroller = rail.closest<HTMLElement>("[data-template-scroller]")!;
+  const scroller = tree.closest<HTMLElement>("[data-template-scroller]")!;
   vi.spyOn(scroller, "getBoundingClientRect").mockReturnValue(
     new DOMRect(0, 0, 900, 500),
   );
-  vi.spyOn(rail, "getBoundingClientRect").mockReturnValue(
-    new DOMRect(200, 80, 400, 180),
-  );
-  const inside = new DOMRect(210, 90, 180, 100);
   const treePosition = vi
     .spyOn(first, "getBoundingClientRect")
-    .mockReturnValue(inside);
+    .mockReturnValue(new DOMRect(210, 90, 180, 100));
   const snowPosition = vi
     .spyOn(last, "getBoundingClientRect")
-    .mockReturnValue(new DOMRect(610, 90, 180, 100));
+    .mockReturnValue(new DOMRect(610, 510, 180, 100));
   expect(tree.querySelector("img")?.src).toContain("/tree.webp");
   expect(first).not.toHaveAttribute("src");
   media.setMatches((query) => {
@@ -188,9 +183,9 @@ test("Studio plays only visible covers and pauses them behind dialogs", async ()
   expect(first).toHaveAttribute("playsinline");
   expect(last).not.toHaveAttribute("src");
 
-  treePosition.mockReturnValue(new DOMRect(0, 90, 180, 100));
-  snowPosition.mockReturnValue(inside);
-  fireEvent.scroll(rail);
+  treePosition.mockReturnValue(new DOMRect(210, -110, 180, 100));
+  snowPosition.mockReturnValue(new DOMRect(610, 310, 180, 100));
+  fireEvent.scroll(scroller);
   await waitFor(() => {
     expect(last.paused).toBeFalsy();
   });
