@@ -7,6 +7,7 @@ import ai.okou.android.chat.ConversationHistorySync
 import ai.okou.android.chat.SearchRead
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.foundations.OkouControl
+import ai.okou.android.designsystem.foundations.OkouMotion
 import ai.okou.android.designsystem.foundations.okouStyle
 import ai.okou.android.state.SavedStatePolicy
 import android.app.Activity
@@ -23,6 +24,7 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import androidx.browser.customtabs.CustomTabsIntent
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.input.key.Key
@@ -3558,11 +3560,42 @@ internal class ArtifactPresentationRootTest : ArtifactCatalogRootTestFixture() {
             loading.assertIsDisplayed()
             val settledFrame = surfaceBounds()
             val settledViewport = preview.bounds()
-            assertEquals(theme.surfaceContainerHigh, centerPixel(loading.bounds(), settledViewport))
+            val settledLoading = loading.bounds()
             assertEquals(frame.width, settledFrame.width)
             assertEquals(frame.height, settledFrame.height)
             assertEquals(frame.left - viewport.left, settledFrame.left - settledViewport.left)
             assertEquals(frame.top - viewport.top, settledFrame.top - settledViewport.top)
+            val base = theme.surfaceContainerHigh
+            val peak = lerp(base, theme.surface, OkouMotion.shimmerStrength)
+            val baseArgb = base.toArgb()
+            val peakArgb = peak.toArgb()
+            fun inShimmerRange(argb: Int): Boolean {
+                fun channel(actual: Int, low: Int, high: Int) =
+                    actual in minOf(low, high)..(maxOf(low, high) + 1)
+                return channel(Color.red(argb), Color.red(baseArgb), Color.red(peakArgb)) &&
+                    channel(Color.green(argb), Color.green(baseArgb), Color.green(peakArgb)) &&
+                    channel(Color.blue(argb), Color.blue(baseArgb), Color.blue(peakArgb))
+            }
+            val samples =
+                List(8) { step ->
+                    if (step > 0) {
+                        advance(OkouMotion.shimmerMillis / 8L)
+                        loading.assertIsDisplayed()
+                        assertEquals(settledFrame, surfaceBounds())
+                        assertEquals(settledViewport, preview.bounds())
+                        assertEquals(settledLoading, loading.bounds())
+                    }
+                    centerPixel(settledLoading, settledViewport).also { pixel ->
+                        assertNotEquals(theme.surface, pixel)
+                        val argb = pixel.toArgb()
+                        assertEquals(0xFF, Color.alpha(argb))
+                        assertTrue(
+                            "Unexpected loading shade $pixel ($base..$peak)",
+                            inShimmerRange(argb),
+                        )
+                    }
+                }
+            assertTrue("Expected unlit $base across shimmer cycle: $samples", base in samples)
         }
     }
 
