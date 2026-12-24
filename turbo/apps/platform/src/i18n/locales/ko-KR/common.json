@@ -585,6 +585,7 @@
       "desktop": "데스크톱",
       "ios": "iOS",
       "ssh": "SSH",
+      "standalone": "독립 실행형 노드",
       "vnc": "VNC"
     },
     "current": {
@@ -598,7 +599,6 @@
       "today": "오늘, {{date}}",
       "yesterday": "어제, {{date}}"
     },
-    "deletedMarker": "삭제됨",
     "description": "이 워크스페이스에서의 본인 인증, 커넥터 권한, 계정 및 기기 접근 기록입니다.",
     "detail": {
       "access": "액세스",
@@ -657,7 +657,7 @@
       "allEvents": "모든 이벤트",
       "allResources": "모든 리소스",
       "clearRunFilter": "실행 필터 지우기",
-      "deletedResourceOption": "{{name}} (삭제됨)",
+      "deletedResourceOption": "삭제됨 · {{name}}",
       "eventLabel": "이벤트",
       "resourceLabel": "커넥터 또는 기기",
       "runChip": "실행 {{id}}",

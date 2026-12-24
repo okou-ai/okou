@@ -585,6 +585,7 @@
       "desktop": "Desktop",
       "ios": "iOS",
       "ssh": "SSH",
+      "standalone": "Standalone node",
       "vnc": "VNC"
     },
     "current": {
@@ -598,7 +599,6 @@
       "today": "Today, {{date}}",
       "yesterday": "Yesterday, {{date}}"
     },
-    "deletedMarker": "Deleted",
     "description": "Your identity checks, connector permissions, accounts and device access in this workspace.",
     "detail": {
       "access": "Access",
@@ -657,7 +657,7 @@
       "allEvents": "All events",
       "allResources": "All resources",
       "clearRunFilter": "Clear run filter",
-      "deletedResourceOption": "{{name}} (Deleted)",
+      "deletedResourceOption": "Deleted · {{name}}",
       "eventLabel": "Event",
       "resourceLabel": "Connector or device",
       "runChip": "Run {{id}}",

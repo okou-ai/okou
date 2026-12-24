@@ -17,6 +17,20 @@ Older releases are archived by month:
 - [2025-11](changelog/2025-11/CHANGELOG.md)
 - [2025-08](changelog/2025-08/CHANGELOG.md)
 
+## [8.1032.4](https://github.com/okou-ai/okou/compare/core-v8.1032.3...core-v8.1032.4) (2026-12-24)
+
+
+### Bug Fixes
+
+* **app:** measure email draft details before expanding batch rows ([#59272](https://github.com/okou-ai/okou/issues/59272)) ([7b4e8a2](https://github.com/okou-ai/okou/commit/7b4e8a2dc1f7e583b241d1576689531ccf977f4b))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.109.3
+
 ## [8.1032.3](https://github.com/okou-ai/okou/compare/core-v8.1032.2...core-v8.1032.3) (2026-12-24)
 
 

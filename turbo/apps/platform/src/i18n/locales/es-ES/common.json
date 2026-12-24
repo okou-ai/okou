@@ -588,6 +588,7 @@
       "desktop": "Escritorio",
       "ios": "iOS",
       "ssh": "SSH",
+      "standalone": "Nodo independiente",
       "vnc": "VNC"
     },
     "current": {
@@ -601,7 +602,6 @@
       "today": "Hoy, {{date}}",
       "yesterday": "Ayer, {{date}}"
     },
-    "deletedMarker": "Eliminado",
     "description": "Tus verificaciones de identidad, permisos de conectores, cuentas y accesos a dispositivos en este espacio de trabajo.",
     "detail": {
       "access": "Acceso",
@@ -660,7 +660,7 @@
       "allEvents": "Todos los eventos",
       "allResources": "Todos los recursos",
       "clearRunFilter": "Quitar filtro de ejecución",
-      "deletedResourceOption": "{{name}} (Eliminado)",
+      "deletedResourceOption": "Eliminado · {{name}}",
       "eventLabel": "Evento",
       "resourceLabel": "Conector o dispositivo",
       "runChip": "Ejecución {{id}}",

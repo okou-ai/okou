@@ -12,8 +12,8 @@ the exact PR head and complete Git diff, including renamed-away inputs. Only
 recognized release metadata can reuse successful App and package test steps from
 an ancestor of the PR's protected `main` base with identical normalized native
 source inputs. The gate links that exact run and attempt; it does not claim to
-have tested a new SDK. The merge group independently verifies its actual
-toolchain before reusing simulator evidence. Missing proof or non-metadata
+have tested a new SDK. The merge group independently verifies
+lint and both test suites against the pinned toolchain. Missing proof or non-metadata
 changes select full native validation. An existing dispatch for the same head
 is retained instead of repeated; the two release-refresh callers serialize
 validation scheduling. Failed or cancelled validation remains a
@@ -25,7 +25,7 @@ path.
 
 Change detection selects tests from the **whole merge group**. Each squash entry
 has a required check. Only the entry whose subject starts with `chore: release`
-and whose own diff changes `ios/version.txt` must persist its release validation.
+and whose own diff changes `ios/version.txt` must transfer its check selection.
 No entry waits for a Release device build.
 
 Eligible ordinary PRs on main can use the
@@ -42,31 +42,29 @@ After an ordinary first-attempt merge group passes its required checks,
 one unzipped JSON receipt to GitHub Actions for seven days. The receipt
 binds the repository, queue commit, run, attempt, normalized test fingerprint
 and actual toolchain. Ordinary entries need no publication credentials.
-Reruns can include producers from earlier attempts and do not issue receipts.
+Ordinary reruns may include producers from earlier attempts and do not issue receipts.
 
-Queued iOS releases use hosted checks. When the **whole group** contains only recognized
-release metadata, standalone Swift package tests start immediately. The App
-job checks published evidence in R2, then looks for a matching GitHub receipt.
-A pending predecessor has up to 90 seconds during the parallel build to land
-on main. Missing or expired evidence runs the full App build and simulator
-tests on the simulator runner. Mixed groups keep the parallel App build and
-always run both suites.
+For an iOS release, `detect` checks the entire group against the metadata
+allowlist below. Linux computes the normalized fingerprint with the same
+Xcode, SDK, architecture and simulator pins used to verify the Mac worker.
+It looks up an ordinary receipt by fingerprint, reconstructs the raw JSON
+and verifies its digest. The original run must be a successful iOS merge
+group on main, its commit must have landed, and its SwiftLint, package and
+App test steps must have passed. A verified worker import counts for the
+checks it covers. The fingerprint is recomputed at the original commit.
 
-A receipt name only selects candidates. The reader reconstructs the exact
-JSON from the release inputs and the successful main queue run, matches its
-SHA-256 against GitHub's raw artifact digest and checks that the commit landed
-on main. It verifies the original test steps and recomputes the fingerprint
-from the original commit. The publisher repeats verification for the selected
-run before persisting the evidence in R2. Promotion remains independent of
-GitHub artifact retention.
+Only a complete match skips SwiftLint, package preparation and both native
+jobs. A mixed group, missing or expired receipt, toolchain change, invalid
+proof or lookup timeout runs the full hosted checks. Script checks still
+run whenever selected. The required `ci-gate-ios` rejects any unexpected
+producer on the reuse path and requires all three checks on the hosted path.
 
-Script checks run independently on Linux. The Ubuntu `publish-tests` job
-requires all selected checks, Linux lint and both hosted test jobs to pass.
-It verifies the exact producer attempts and matching source and toolchain
-fingerprints. It binds the release entry's own package test run and the
-verified simulator evidence to the queue SHA in `validation.json`. The required
-`ci-gate-ios` checks that this job passed for an iOS release and was skipped
-otherwise. Ordinary first-attempt receipts keep their existing eligibility.
+For either path, the gate transfers a small raw JSON file in GitHub Actions
+for seven days. It records the exact source selected during detection, or
+the matching hosted inputs with each successful producer attempt. A partial
+rerun may keep earlier successful jobs. The gate uses the current attempt
+for its own transfer and needs no publication credentials. No R2 write or
+separate test publication job runs in the queue.
 
 Hosted simulator build/tests retain a 30-minute limit. Package tests and
 device compilation retain 15-minute limits. Measure the complete required
@@ -95,13 +93,9 @@ can already own the immutable readiness record.
 Dirty or untracked promotion inputs and `Local.xcconfig` are rejected.
 
 Test records preserve repository, builder commit, run ID, and **run attempt**.
-Readers consult GitHub's exact run-attempt API. Both the selected simulator
-job and `test-packages` must have succeeded in a main merge group, including
-their actual test steps. Historical runs with only `build-test` remain valid.
-Readers fetch the builder commit when necessary and recompute
-its fingerprint; claimed JSON hashes alone are insufficient. Missing test evidence
-selects full tests; corrupt evidence, permission errors, or unverifiable
-provenance stop the pipeline rather than masquerading as a cache miss.
+Readers consult GitHub's exact run-attempt API. A job's overall success
+cannot stand in for the required step. A release that reused checks cannot
+become an ordinary source of evidence for a later release.
 
 ## Building after merge
 
@@ -115,16 +109,25 @@ skips the native build. Unknown history or ambiguous version changes fail closed
 The Ubuntu `publish-archive` job waits for release-please to confirm the same
 release target. It downloads the artifact from this run using the successful
 build attempt, verifies the exact main push and build step, recomputes the
-inputs and checksum, and rechecks the queue validation for that commit.
-Only then can it publish readiness. TestFlight requires both this job and
+inputs and checksum, and retrieves the gate's selection from a successful
+queue run for the exact release commit. It checks the raw artifact digest,
+gate step, original checks and inputs against the archive's **actual**
+toolchain. Reuse also requires a fresh check of the metadata allowlist
+and the source commit's presence on main. A discrepancy blocks publication.
+
+The publisher writes the verified selection once to the release's
+`validation.json` in R2. Retries can revalidate this binding after the
+GitHub transfer expires. TestFlight requires both this job and
 `check-ios-release`. Other products have no dependency on the iOS archive.
 
 A failed selection or build alerts the configured release channel without
 waiting for the production queue. A failed publication also sends an alert.
 After fixing a transient failure, rerun the failed job in the original
 `release-please` run. A publisher retry uses the original producer attempt
-and a fresh publication namespace. If the seven-day transfer has expired,
-rerun `build-archive` and its dependent jobs for the original release.
+and a fresh publication namespace. If the gate transfer expires before
+the first binding, rerun the original iOS merge-group workflow for that
+release SHA. If the unsigned archive transfer expires, rerun `build-archive`
+and its dependent jobs for the original release.
 Never rerun successful signing or upload jobs to recover a missing input.
 
 ## Native build cache
@@ -206,7 +209,6 @@ bucket before production can consume them.
 Objects use conditional `PutObject` with `If-None-Match: *`:
 
 ```text
-okou-ios/tests/<test-input-sha256>/evidence.json
 okou-ios/releases/<release-target-sha>/validation.json
 okou-ios/archives/<archive-input-sha256>/<builder-sha>/<run-id>/<attempt>/archive.tar.gz
 okou-ios/archives/<archive-input-sha256>/<builder-sha>/<run-id>/<attempt>/manifest.json
@@ -214,7 +216,7 @@ okou-ios/inputs/<archive-input-sha256>/ready.json
 okou-ios/releases/<release-target-sha>/mapping.json
 ```
 
-The archive and manifest are uploaded first; readiness is written **last**. Each
+The verified selection, archive and manifest precede **readiness**. Each
 builder has a unique namespace, so simultaneous builds cannot combine one run's
 archive with another's manifest. The first completed exact-input readiness marker
 wins and cannot be overwritten by a later successful run. A losing publisher

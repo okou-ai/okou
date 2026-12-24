@@ -1,6 +1,5 @@
 import { panelSearchParams$, syncRoutePanel$ } from "../route.ts";
 import { command, computed, state, type Computed } from "ccstate";
-import { rootSignal$ } from "../root-signal.ts";
 import { animationFrame } from "signal-timers";
 import { array, number, object, string, type infer as Infer } from "zod";
 import type { Project } from "@okouai/api-contracts/validators/projects";
@@ -10,7 +9,7 @@ import {
   fetchNodeJson,
   errorCode,
 } from "../node-tunnel-transport.ts";
-import { createDemandReader, onDomEventFn } from "../utils.ts";
+import { createDemandReader, onDomEventFn, resetSignal } from "../utils.ts";
 
 const headSchema = object({
   branch: string().nullable(),
@@ -160,7 +159,12 @@ interface GitWorkspace {
   readonly visibleGitFolders$: Computed<Promise<Map<string, Folder>>>;
   readonly threadProjects$: Computed<Map<string, Project>>;
 }
-const boundWorkspace$ = state<GitWorkspace | null>(null);
+interface BoundGitWorkspace {
+  readonly workspace: GitWorkspace;
+  readonly signal: AbortSignal;
+}
+const boundWorkspace$ = state<BoundGitWorkspace | null>(null);
+const resetWorkspace$ = resetSignal();
 // The sidebar retains plain snapshots only. Each FS request releases its
 // lease as soon as the summary arrives, even if the row stays visible.
 interface SummaryRow {
@@ -209,53 +213,64 @@ const readSummary$ = command(
 );
 
 export const bindGitWorkspace$ = command(
-  ({ set }, workspace: GitWorkspace, signal: AbortSignal) => {
-    set(boundWorkspace$, workspace);
-    set(syncVisibleGitFolders$);
-    signal.addEventListener(
+  ({ get, set }, workspace: GitWorkspace, signal: AbortSignal) => {
+    if (signal.aborted) {
+      return;
+    }
+    const bindingSignal = set(resetWorkspace$, signal);
+    const binding: BoundGitWorkspace = { workspace, signal: bindingSignal };
+    set(summaries$, new Map());
+    set(scheduled$, false);
+    set(boundWorkspace$, binding);
+    bindingSignal.addEventListener(
       "abort",
       () => {
+        if (get(boundWorkspace$) !== binding) {
+          return;
+        }
         set(boundWorkspace$, null);
         set(summaries$, new Map());
         set(scheduled$, false);
       },
       { once: true },
     );
+    set(syncVisibleGitFolders$);
   },
 );
 
 export const syncVisibleGitFolders$ = command(({ get, set }) => {
-  const workspace = get(boundWorkspace$);
+  const binding = get(boundWorkspace$);
   const projectId = get(gitProjectId$);
-  if (workspace && projectId) {
-    const project = get(workspace.projectsById$).get(projectId);
+  if (binding && projectId) {
+    const project = get(binding.workspace.projectsById$).get(projectId);
     const reader = get(panelReader$);
-    const binding =
+    const key =
       project?.connectionId && project.path ? folderKey(project) : null;
-    if (binding !== (reader ? folderKey(reader.folder) : null)) {
+    if (key !== (reader ? folderKey(reader.folder) : null)) {
       set(syncRoutePanel$);
     }
   }
   if (
-    !workspace ||
+    !binding ||
+    binding.signal.aborted ||
     get(scheduled$) ||
-    (!get(workspace.hasLocalProjects$) && !get(summaries$).size)
+    (!get(binding.workspace.hasLocalProjects$) && !get(summaries$).size)
   ) {
     return;
   }
-  const signal = get(rootSignal$);
-  if (signal.aborted) {
-    return;
-  }
+  const { workspace, signal } = binding;
   set(scheduled$, true);
   animationFrame(
     onDomEventFn(async () => {
+      if (signal.aborted || get(boundWorkspace$) !== binding) {
+        return;
+      }
       set(scheduled$, false);
       const visible = get(workspace.visibleGitFolders$);
       const wanted = await visible;
       signal.throwIfAborted();
       if (
-        workspace !== get(boundWorkspace$) ||
+        binding !== get(boundWorkspace$) ||
         visible !== get(workspace.visibleGitFolders$)
       ) {
         return;
@@ -296,11 +311,11 @@ export const setupGitPanel$ = command(
 
 export const reloadThreadGit$ = command(
   async ({ get, set }, threadId: string, signal: AbortSignal) => {
-    const workspace = get(boundWorkspace$);
-    if (!workspace || !get(hasGitConsumers$)) {
+    const binding = get(boundWorkspace$);
+    if (!binding || binding.signal.aborted || !get(hasGitConsumers$)) {
       return;
     }
-    const project = get(workspace.threadProjects$).get(threadId);
+    const project = get(binding.workspace.threadProjects$).get(threadId);
     if (!project) {
       return;
     }
@@ -314,7 +329,12 @@ export const reloadThreadGit$ = command(
     if (current) {
       const row = { ...current };
       set(summaries$, new Map(summaries).set(key, row));
-      await set(readSummary$, key, row, signal);
+      await set(
+        readSummary$,
+        key,
+        row,
+        AbortSignal.any([signal, binding.signal]),
+      );
     }
   },
 );

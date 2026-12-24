@@ -1,5 +1,5 @@
 import { ArrowUpRight, TriangleAlert, Wrench, X } from "lucide-react";
-import { useGet, useLastResolved, useSet } from "ccstate-react";
+import { useGet, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import { useMediaQuery } from "@okouai/ui";
 import { Button } from "@okouai/ui/components/ui/button";
@@ -153,7 +153,7 @@ export function InstatusStatusNotice({
   readonly placement?: InstatusNoticePlacement;
 }) {
   const { t } = useTranslation();
-  const issues = useLastResolved(visibleInstatusIssues$) ?? [];
+  const issues = useGet(visibleInstatusIssues$);
   const isDesktop = useMediaQuery(SIDEBAR_DESKTOP_MEDIA_QUERY);
   const config = resolvePlatformServiceStatusConfig(window.location.hostname);
   const placementMatchesViewport =

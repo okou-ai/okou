@@ -1761,11 +1761,15 @@ interface PutS3ObjectArgs {
   readonly contentType: string;
   readonly metadata?: Readonly<Record<string, string>>;
   readonly ifNoneMatch?: "*";
+  readonly ifMatch?: string;
+  readonly cacheControl?: string;
 }
 
 // Conditional writes use S3's existing atomic 412 contract.
 function writableBucket(client$: Computed<S3Client>, args: PutS3ObjectArgs) {
-  return args.ifNoneMatch ? undefined : boundBucket(client$, args.bucket);
+  return args.ifNoneMatch || args.ifMatch
+    ? undefined
+    : boundBucket(client$, args.bucket);
 }
 
 async function writeObject(
@@ -1776,7 +1780,10 @@ async function writeObject(
   signal?.throwIfAborted();
   if (!("send" in client)) {
     const result = await client.put(args.key, args.body, {
-      httpMetadata: { contentType: args.contentType },
+      httpMetadata: {
+        contentType: args.contentType,
+        cacheControl: args.cacheControl,
+      },
       customMetadata: args.metadata,
     });
     signal?.throwIfAborted();
@@ -1789,6 +1796,10 @@ async function writeObject(
       Body: args.body,
       ContentType: args.contentType,
       Metadata: args.metadata,
+      ...(args.cacheControl === undefined
+        ? {}
+        : { CacheControl: args.cacheControl }),
+      ...(args.ifMatch === undefined ? {} : { IfMatch: args.ifMatch }),
       ...(args.ifNoneMatch === undefined
         ? {}
         : { IfNoneMatch: args.ifNoneMatch }),
@@ -1804,7 +1815,7 @@ export const putS3Object$ = command(
     { get },
     args: PutS3ObjectArgs,
     signal?: AbortSignal,
-  ): Promise<void> => {
+  ): Promise<string | undefined> => {
     const registryBucket = publicArtifactWriteRegistrationBucket(
       args.bucket,
       args,
@@ -1818,7 +1829,7 @@ export const putS3Object$ = command(
       );
     }
     const client$ = s3ClientForBucket(args.bucket);
-    await writeObject(
+    return await writeObject(
       writableBucket(client$, args) ?? get(client$),
       args,
       signal,

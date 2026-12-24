@@ -45,6 +45,10 @@ import json, os, subprocess, sys, urllib.parse
 assert sys.argv[1] == 'api'
 route = sys.argv[2]
 records = json.load(open(os.environ['GITHUB_RECORDS']))
+if '/actions/artifacts/' in route:
+    artifact = route.split('/artifacts/')[1].split('/')[0]
+    sys.stdout.write(records[artifact]['upload'])
+    sys.exit(0)
 if '/actions/artifacts?' in route:
     query = urllib.parse.parse_qs(urllib.parse.urlsplit(route).query)
     print(json.dumps({'artifacts': [r['receipt'] for r in records.values()
@@ -58,12 +62,6 @@ if '/compare/' in route:
         return subprocess.run(['git', 'merge-base', '--is-ancestor', a, b]).returncode == 0
     status = ('identical' if sha == main else 'ahead' if ancestor(sha, main)
               else 'behind' if ancestor(main, sha) else 'diverged')
-    for record in records.values():
-        if 'nextRun' in record:
-            status = 'behind'
-            record['run'] = record.pop('nextRun')
-            with open(os.environ['GITHUB_RECORDS'], 'w') as output:
-                json.dump(records, output)
     print(json.dumps({'status': status}))
     sys.exit(0)
 if '/commits?' in route:
@@ -76,12 +74,17 @@ if '/commits?' in route:
 if '/actions/workflows/ios.yml/runs?' in route:
     query = urllib.parse.parse_qs(urllib.parse.urlsplit(route).query)
     status = query.get('status', [None])[0]
-    print(json.dumps({'workflow_runs': [r['run'] for r in records.values()
+    latest = [r if 'attempts' not in r else r['attempts'][max(r['attempts'], key=int)]
+              for r in records.values()]
+    print(json.dumps({'workflow_runs': [r['run'] for r in latest
         if r.get('run', {}).get('head_sha') == query['head_sha'][0]
         and status in (None, r['run'].get('conclusion'))]}))
     sys.exit(0)
 run_id = route.split('/runs/')[1].split('/')[0]
 record = records[run_id]
+if '/artifacts?' in route:
+    print(json.dumps({'artifacts': record.get('artifacts', [])}))
+    sys.exit(0)
 if 'attempts' in record:
     attempt = route.split('/attempts/')[1].split('/')[0]
     record = record['attempts'][attempt]
@@ -116,14 +119,19 @@ class PromotionTest(unittest.TestCase):
             "GITHUB_REF": "refs/heads/main",
             "GITHUB_RUN_ID": "123",
             "GITHUB_RUN_ATTEMPT": "1",
-            "GITHUB_OUTPUT": str(self.root / "output"),
             "GITHUB_RECORDS": str(self.root / "github.json"),
             "R2_BUCKET_NAME": "private-test",
             "R2_ACCOUNT_ID": "account",
             "AWS_ACCESS_KEY_ID": "test-key",
             "AWS_SECRET_ACCESS_KEY": "test-secret",
             "STORE": str(self.root / "store"),
-            "IOS_RAN_TESTS": "true",
+            "IOS_REUSED_TESTS": "",
+            "IOS_SIMULATOR_ATTEMPT": "1",
+            "IOS_PACKAGE_ATTEMPT": "1",
+            "IOS_LINT_ATTEMPT": "1",
+            "IOS_EXPECTED_XCODE": "Xcode 26.3\nBuild version 17C600",
+            "IOS_EXPECTED_SDK_BUILD": "23C57",
+            "IOS_TEST_DESTINATION": "iPhone 17 Pro,OS=26.2",
             "IOS_VERSION": "1.0.0",
         }
         self.git("init", "-q")
@@ -175,7 +183,7 @@ class PromotionTest(unittest.TestCase):
                 {
                     "xcode": "Xcode 26.3\nBuild version 17C600",
                     "deviceSDK": "23C57",
-                    "simulatorSDK": "23C54",
+                    "simulatorSDK": "23C57",
                     "architecture": "arm64",
                     "testDestination": "iPhone 17 Pro,OS=26.2",
                 }
@@ -230,8 +238,26 @@ class PromotionTest(unittest.TestCase):
                         },
                     ],
                 },
+                {
+                    "name": "swiftlint",
+                    "conclusion": "success",
+                    "steps": [
+                        {"name": "Lint owned Swift sources", "conclusion": "success"}
+                    ],
+                },
+                {
+                    "name": "ci-gate-ios",
+                    "conclusion": "success",
+                    "steps": [
+                        {
+                            "name": "Save release check selection",
+                            "conclusion": "success",
+                        }
+                    ],
+                },
             ],
         }
+        self.env["GITHUB_SHA"] = self.git("rev-parse", "HEAD")
         builder_id = int(self.env["GITHUB_RUN_ID"]) + 1000
         attempt = self.env["GITHUB_RUN_ATTEMPT"]
         sha = self.git("rev-parse", "HEAD")
@@ -272,8 +298,31 @@ class PromotionTest(unittest.TestCase):
     def save_records(self):
         Path(self.env["GITHUB_RECORDS"]).write_text(json.dumps(self.records))
 
+    def resolve(self, error=None):
+        return self.cli(
+            "resolve-tests", "--base", self.env["MERGE_GROUP_BASE_SHA"], error=error
+        )
+
+    def select(self):
+        self.cli("release-receipt", self.work)
+        name = f"ios-release-checks-{self.env['GITHUB_RUN_ATTEMPT']}.json"
+        raw = (self.work / name).read_bytes()
+        run_id = self.env["GITHUB_RUN_ID"]
+        record = self.records[run_id]
+        record["upload"] = raw.decode()
+        record["artifacts"] = [
+            {
+                "id": int(run_id),
+                "name": name,
+                "expired": False,
+                "size_in_bytes": len(raw),
+                "digest": "sha256:" + hashlib.sha256(raw).hexdigest(),
+            }
+        ]
+        self.save_records()
+
     def publish(self, error=None):
-        self.cli("publish-tests", self.work)
+        self.select()
         self.cli("publish", self.work, env=self.push_env, error=error)
 
     def cli(self, *args, error=None, env=None):
@@ -302,6 +351,8 @@ class PromotionTest(unittest.TestCase):
         )
         shutil.copyfile(self.work / "inputs.json", self.work / "test-inputs.json")
         shutil.copyfile(self.work / "inputs.json", self.work / "package-inputs.json")
+        self.env["IOS_PACKAGE_INPUTS"] = (self.work / "inputs.json").read_text()
+        self.env["IOS_SIMULATOR_INPUTS"] = self.env["IOS_PACKAGE_INPUTS"]
         return json.loads((self.work / "inputs.json").read_bytes())
 
     def archive(self):
@@ -424,6 +475,7 @@ class PromotionTest(unittest.TestCase):
     def test_shallow_release_checkout_reuses_the_prior_archive_and_tests(self):
         builder = self.git("rev-parse", "HEAD")
         old = self.capture()
+        self.ordinary_receipt()
         self.publish()
         for index in range(32):
             self.git("commit", "--allow-empty", "-qm", f"later main commit {index}")
@@ -447,9 +499,7 @@ class PromotionTest(unittest.TestCase):
         )
         # Only the release version changed, so neither identity moves.
         self.assertEqual(old, self.capture())
-        self.cli("resolve-tests", self.work)
-        output = Path(self.env["GITHUB_OUTPUT"]).read_text()
-        self.assertIn("run_tests=false", output)
+        self.assertEqual(json.loads(self.resolve())["commitSha"], builder)
         target = self.consume_work()
         self.cli("consume", target, "--wait-seconds", 0)
         mapping = json.loads((target / "release-mapping.json").read_bytes())
@@ -462,13 +512,13 @@ class PromotionTest(unittest.TestCase):
     def ordinary_receipt(self):
         target = self.capture()
         self.env.update(
-            GITHUB_SHA=self.base,
+            GITHUB_SHA=self.git("rev-parse", "HEAD"),
             IOS_SIMULATOR_INPUTS=json.dumps(target),
             IOS_PACKAGE_INPUTS=json.dumps(target),
         )
         self.cli("queue-receipt", self.work)
         (receipt,) = self.work.glob("ios-queue-tests-*.json")
-        record = self.records["123"]
+        record = self.records[self.env["GITHUB_RUN_ID"]]
         record["receipt"] = {
             "name": receipt.name,
             "expired": False,
@@ -487,12 +537,10 @@ class PromotionTest(unittest.TestCase):
         self.capture()
         self.env.update(GITHUB_RUN_ID="124", GITHUB_SHA=self.git("rev-parse", "HEAD"))
         self.record()
-        self.cli("resolve-tests", self.work)
-        self.assertEqual(
-            Path(self.env["GITHUB_OUTPUT"]).read_text(), "run_tests=false\n"
-        )
-        self.env["IOS_RAN_TESTS"] = "false"
-        self.records["124"]["jobs"][0]["steps"][0]["conclusion"] = "skipped"
+        self.env["IOS_REUSED_TESTS"] = self.resolve()
+        self.assertEqual(json.loads(self.env["IOS_REUSED_TESTS"])["runId"], 123)
+        for job in self.records["124"]["jobs"][:3]:
+            job.update(conclusion="skipped", steps=[])
         self.save_records()
         self.archive()
 
@@ -500,6 +548,7 @@ class PromotionTest(unittest.TestCase):
         self.release_from_receipt()
         self.publish()
         self.records["123"]["receipt"]["expired"] = True
+        self.records["124"]["artifacts"] = []
         self.save_records()
         target = self.consume_work()
         self.cli("consume", target, "--wait-seconds", 0)
@@ -510,13 +559,60 @@ class PromotionTest(unittest.TestCase):
         self.assertEqual(mapping["testEvidence"]["runId"], 123)
         self.assertEqual(mapping["testEvidence"]["runAttempt"], 1)
 
+    def test_verified_full_worker_can_supply_prior_lint_and_both_suites(self):
+        jobs = self.records["123"]["jobs"]
+        for job in jobs[:3]:
+            job.update(conclusion="skipped", steps=[])
+        jobs.append(
+            {
+                "name": "build-native-mini",
+                "conclusion": "success",
+                "steps": [
+                    {
+                        "name": "Verify sea-mini-1 lint and both test suites",
+                        "conclusion": "success",
+                    }
+                ],
+            }
+        )
+        self.release_from_receipt()
+        self.publish()
+        self.assertTrue(self.ready().exists())
+
+    def test_reuse_is_bound_to_the_actual_archive_sdk(self):
+        self.release_from_receipt()
+        tools = self.root / "toolchain.json"
+        tools.write_text(
+            json.dumps(json.loads(tools.read_bytes()) | {"deviceSDK": "new"})
+        )
+        self.capture()
+        self.publish(error="Invalid reused release checks")
+        self.assertFalse(self.ready().exists())
+
+    def test_release_selection_rejects_another_commit_or_producer_attempt(self):
+        self.cli(
+            "release-receipt",
+            self.work,
+            env={"GITHUB_SHA": "a" * 40},
+            error="release merge-group checkout",
+        )
+        for key in ("IOS_PACKAGE_ATTEMPT", "IOS_LINT_ATTEMPT", "IOS_SIMULATOR_ATTEMPT"):
+            with self.subTest(key=key):
+                self.cli(
+                    "release-receipt",
+                    self.work,
+                    env={key: "2"},
+                    error="Invalid producer attempt",
+                )
+        self.assertFalse(Path(self.env["STORE"]).exists())
+
     def test_ordinary_receipt_requires_matching_inputs_and_one_attempt(self):
         self.env.update(
             GITHUB_SHA=self.base,
             IOS_SIMULATOR_INPUTS=json.dumps(self.capture()),
             IOS_PACKAGE_INPUTS="{}",
         )
-        self.cli("queue-receipt", self.work, error="package inputs differ")
+        self.cli("queue-receipt", self.work, error="Simulator and package test inputs differ")
         self.env["IOS_PACKAGE_INPUTS"] = self.env["IOS_SIMULATOR_INPUTS"]
         self.env["GITHUB_RUN_ATTEMPT"] = "2"
         self.cli("queue-receipt", self.work, error="first-attempt")
@@ -543,61 +639,56 @@ class PromotionTest(unittest.TestCase):
             with self.subTest(key=key, value=value):
                 previous, field[key] = field[key], value
                 self.save_records()
-                output = Path(self.env["GITHUB_OUTPUT"])
-                output.write_text("")
-                self.cli("resolve-tests", self.work)
-                self.assertEqual(output.read_text(), "run_tests=true\n")
+                self.assertEqual(self.resolve(), "")
                 field[key] = previous
 
-    def test_pending_predecessor_can_finish_and_land_during_release_build(self):
+    def test_pending_predecessor_selects_full_tests_without_waiting(self):
         self.ordinary_receipt()
         record = self.records["123"]
-        record["nextRun"] = record["run"].copy()
         record["run"].update(status="in_progress", conclusion=None)
         self.save_records()
         self.release()
-        self.capture()
-        self.cli("resolve-tests", self.work, "--wait-seconds", 1)
-        self.assertEqual(
-            Path(self.env["GITHUB_OUTPUT"]).read_text(), "run_tests=false\n"
-        )
+        self.assertEqual(self.resolve(), "")
 
-    def test_changed_sdk_cannot_reuse_ordinary_tests(self):
+    def test_changed_toolchain_cannot_reuse_ordinary_tests(self):
         self.ordinary_receipt()
         self.release()
-        path = self.root / "toolchain.json"
-        path.write_text(
-            json.dumps(json.loads(path.read_bytes()) | {"simulatorSDK": "other"})
-        )
-        self.capture()
-        self.cli("resolve-tests", self.work)
-        self.assertEqual(
-            Path(self.env["GITHUB_OUTPUT"]).read_text(), "run_tests=true\n"
-        )
+        for key in (
+            "IOS_EXPECTED_XCODE",
+            "IOS_EXPECTED_SDK_BUILD",
+            "IOS_TEST_DESTINATION",
+        ):
+            with self.subTest(key=key):
+                original = self.env[key]
+                self.env[key] = "mismatched"
+                self.assertEqual(self.resolve(), "")
+                self.env[key] = original
 
     def test_corrupt_receipt_or_skipped_tests_cannot_authorize_reuse(self):
         self.ordinary_receipt()
         self.release()
         self.capture()
         record = self.records["123"]
-        record["jobs"][0]["steps"][0]["conclusion"] = "skipped"
-        self.save_records()
-        self.cli("resolve-tests", self.work, error="Builder did not pass")
-        record["jobs"][0]["steps"][0]["conclusion"] = "success"
+        for job in record["jobs"][:3]:
+            with self.subTest(job=job["name"]):
+                job["steps"][0]["conclusion"] = "skipped"
+                self.save_records()
+                self.resolve(error="Builder did not pass")
+                job["steps"][0]["conclusion"] = "success"
         record["receipt"]["digest"] = "sha256:" + "0" * 64
         self.save_records()
-        self.cli("resolve-tests", self.work, error="receipt digest mismatch")
+        self.resolve(error="receipt digest mismatch")
 
-    def test_publisher_rechecks_queue_proof_and_release_package_tests(self):
+    def test_publisher_rechecks_all_three_original_steps_and_gate(self):
         self.release_from_receipt()
-        packages = self.records["124"]["jobs"][1]["steps"][0]
-        packages["conclusion"] = "skipped"
-        self.save_records()
-        self.cli("publish-tests", self.work, error="Builder did not pass")
-        packages["conclusion"] = "success"
-        self.records["123"]["receipt"]["expired"] = True
-        self.save_records()
-        self.cli("publish-tests", self.work, error="does not match its source")
+        for job in self.records["123"]["jobs"][:3] + self.records["124"]["jobs"][-1:]:
+            with self.subTest(job=job["name"]):
+                job["steps"][0]["conclusion"] = "skipped"
+                self.publish(error="Builder did not pass")
+                self.assertFalse(self.ready().exists())
+                job["steps"][0]["conclusion"] = "success"
+        self.records["123"]["run"]["conclusion"] = "failure"
+        self.publish(error="Reused queue run did not succeed")
         self.assertFalse(self.ready().exists())
 
     def test_release_runs_tests_when_prior_group_has_no_receipt(self):
@@ -608,10 +699,7 @@ class PromotionTest(unittest.TestCase):
             json.loads(self.cli("release-pr-tests", "--base", self.base))["reuse"]
         )
         self.capture()
-        self.cli("resolve-tests", self.work)
-        self.assertEqual(
-            Path(self.env["GITHUB_OUTPUT"]).read_text(), "run_tests=true\n"
-        )
+        self.assertEqual(self.resolve(), "")
         self.assertFalse(self.ready().exists())
         self.env["GITHUB_RUN_ID"] = "124"
         self.record()
@@ -625,22 +713,17 @@ class PromotionTest(unittest.TestCase):
         self.assertEqual(mapping["archiveVersion"], "1.0.1")
 
     def test_release_without_a_ready_archive_rebuilds_it_with_prior_tests(self):
-        # Test evidence outlives a lost readiness marker: the native path rebuilds
-        # and republishes the archive without repeating the tests.
+        self.ordinary_receipt()
         self.publish()
         self.ready().unlink()
         self.release()
         self.capture()
-        self.cli("resolve-tests", self.work)
-        self.assertEqual(
-            Path(self.env["GITHUB_OUTPUT"]).read_text(),
-            "run_tests=false\n",
-        )
+        self.env["IOS_REUSED_TESTS"] = self.resolve()
+        self.assertEqual(json.loads(self.env["IOS_REUSED_TESTS"])["runId"], 123)
         self.env["GITHUB_RUN_ID"] = "124"
-        self.env["IOS_RAN_TESTS"] = "false"
         self.record()
-        self.records["124"]["jobs"][0]["steps"][0]["conclusion"] = "skipped"
-        self.save_records()
+        for job in self.records["124"]["jobs"][:3]:
+            job.update(conclusion="skipped", steps=[])
         self.archive()
         self.publish()
         target = self.consume_work()
@@ -658,14 +741,12 @@ class PromotionTest(unittest.TestCase):
         self.assertFalse(
             json.loads(self.cli("release-pr-tests", "--base", self.base))["reuse"]
         )
-        self.cli("resolve-tests", self.work)
-        self.assertEqual(Path(self.env["GITHUB_OUTPUT"]).read_text(), "run_tests=true\n")
+        self.assertEqual(self.resolve(), "")
 
     def test_missing_test_evidence_runs_tests(self):
         self.release()
         self.capture()
-        self.cli("resolve-tests", self.work)
-        self.assertIn("run_tests=true", Path(self.env["GITHUB_OUTPUT"]).read_text())
+        self.assertEqual(self.resolve(), "")
 
     def test_release_pr_reuses_actual_main_tests_without_a_toolchain_process(self):
         self.release()
@@ -726,11 +807,10 @@ class PromotionTest(unittest.TestCase):
         jobs.append(
             {"name": "build-native-mini", "conclusion": "success", "steps": [receipt]}
         )
+        jobs[3]["conclusion"] = "success"
+        self.publish(error="Builder did not pass Build app")
         self.builder["jobs"][0]["conclusion"] = "skipped"
         self.save_records()
-        self.cli(
-            "publish-tests", self.work, error="Builder did not pass Run isolated Swift"
-        )
         self.cli(
             "publish",
             self.work,
@@ -757,11 +837,6 @@ class PromotionTest(unittest.TestCase):
         self.cli("release-pr-tests", "--base", self.base, error="Builder did not pass")
 
     def test_mini_import_requires_bound_identity_clean_inputs_and_no_archive(self):
-        tools = self.root / "toolchain.json"
-        tools.write_text(
-            json.dumps(json.loads(tools.read_bytes()) | {"simulatorSDK": "23C57"})
-        )
-        self.capture()
         self.env.update(
             CHILD_ID="124",
             GITHUB_SHA=self.base,
@@ -896,8 +971,9 @@ class PromotionTest(unittest.TestCase):
         base = self.git("rev-parse", "HEAD")
         self.env["GITHUB_RUN_ID"] = "124"
         self.env["MERGE_GROUP_BASE_SHA"] = base
+        self.env["MERGED_MAIN"] = base
         self.record()
-        self.capture()
+        self.ordinary_receipt()
         self.publish()
         self.file(
             "turbo/apps/cli/manifest.json",
@@ -909,8 +985,7 @@ class PromotionTest(unittest.TestCase):
             json.loads(self.cli("release-pr-tests", "--base", base))["reuse"]
         )
         self.capture()
-        self.cli("resolve-tests", self.work)
-        self.assertIn("run_tests=false", Path(self.env["GITHUB_OUTPUT"]).read_text())
+        self.assertEqual(json.loads(self.resolve())["runId"], 124)
         self.file(
             "turbo/apps/cli/manifest.json",
             '{"version":"1.0.1","permissions":["tabs","storage"]}\n',
@@ -918,18 +993,15 @@ class PromotionTest(unittest.TestCase):
         self.commit()
         self.assertEqual(self.cli("release-only", "--base", base), "false")
         self.capture()
-        Path(self.env["GITHUB_OUTPUT"]).write_text("")
-        self.cli("resolve-tests", self.work)
-        self.assertIn("run_tests=true", Path(self.env["GITHUB_OUTPUT"]).read_text())
+        self.assertEqual(self.resolve(), "")
 
     def test_mixed_group_never_skips_even_with_matching_ios_evidence(self):
-        self.publish()
+        self.ordinary_receipt()
         self.release()
         self.file("turbo/source.ts", "export const value = 1;\n")
         self.commit()
         self.capture()
-        self.cli("resolve-tests", self.work)
-        self.assertIn("run_tests=true", Path(self.env["GITHUB_OUTPUT"]).read_text())
+        self.assertEqual(self.resolve(), "")
 
     def test_source_configuration_dependency_workflow_and_toolchain_invalidate_evidence(
         self,
@@ -937,6 +1009,9 @@ class PromotionTest(unittest.TestCase):
         original = self.capture()
         for path, content in [
             ("ios/App.swift", "let application = 2\n"),
+            ("ios/.swiftlint.yml", "strict: true\n"),
+            ("ios/.swiftlint-version", "version=0.1.2\n"),
+            ("ios/Tools/SwiftLint/Rules/Rule.swift", "let rule = 1\n"),
             ("ios/Config/Release.xcconfig", "SWIFT_OPTIMIZATION_LEVEL = -Osize\n"),
             ("ios/Package.resolved", '{"pins": ["new dependency"]}\n'),
             (".github/workflows/ios.yml", "changed native workflow\n"),
@@ -1014,35 +1089,67 @@ class PromotionTest(unittest.TestCase):
         self.release()
         self.cli("release-target", "--base", self.base, error="Unexpected")
 
-    def test_queue_publishes_only_test_proof_and_main_requires_that_proof(self):
-        self.cli("publish", self.work, env=self.push_env, error="validation.json")
+    def test_only_main_binds_the_successful_queue_selection(self):
+        self.cli("publish", self.work, env=self.push_env, error="Missing successful")
         self.cli("publish", self.work, error="Expected a main push")
         self.cli(
-            "publish-tests",
-            self.work,
-            env=self.push_env,
-            error="Only main merge groups",
+            "release-receipt", self.work, env=self.push_env, error="release merge-group"
         )
-        self.cli("publish-tests", self.work)
-        self.assertFalse(self.ready().exists())
-        store = Path(self.env["STORE"]) / "okou-ios"
-        self.assertFalse((store / "archives").exists())
-        proof = store / "releases" / self.base / "validation.json"
-        original = json.loads(proof.read_bytes())
-        for field, value in (("commitSha", "1" * 40), ("testInputSha256", "0" * 64)):
-            proof.write_text(json.dumps(original | {field: value}))
-            self.cli(
-                "publish", self.work, env=self.push_env, error="Release validation"
-            )
-            self.cli("publish-tests", self.work, error="Release validation")
+        self.select()
+        self.assertFalse(Path(self.env["STORE"]).exists())
+        record = self.records["123"]
+        artifact = record["artifacts"][0]
+        for obj, key, value, error in (
+            (record["run"], "conclusion", "cancelled", "Missing successful"),
+            (record["run"], "head_sha", "a" * 40, "Missing successful"),
+            (
+                record["run"],
+                "path",
+                ".github/workflows/other.yml",
+                "Missing successful",
+            ),
+            (artifact, "expired", True, "Missing successful"),
+            (artifact, "name", "ios-release-checks-2.json", "Missing successful"),
+            (artifact, "digest", "sha256:" + "0" * 64, "digest mismatch"),
+            (artifact, "size_in_bytes", 4097, "selection size"),
+        ):
+            with self.subTest(key=key):
+                original, obj[key] = obj[key], value
+                self.save_records()
+                self.cli("publish", self.work, env=self.push_env, error=error)
+                self.assertFalse(self.ready().exists())
+                obj[key] = original
+        original = json.loads(record["upload"])
+        for key, value in (("commitSha", "a" * 40), ("runId", 456), ("runAttempt", 2)):
+            with self.subTest(key=key):
+                raw = json.dumps(original | {key: value}).encode()
+                record["upload"] = raw.decode()
+                artifact["digest"] = "sha256:" + hashlib.sha256(raw).hexdigest()
+                artifact["size_in_bytes"] = len(raw)
+                self.save_records()
+                self.cli(
+                    "publish", self.work, env=self.push_env, error="selection identity"
+                )
+                self.assertFalse(self.ready().exists())
+        self.publish()
+        proof = (
+            Path(self.env["STORE"])
+            / "okou-ios/releases"
+            / self.base
+            / "validation.json"
+        )
+        self.assertEqual(json.loads(proof.read_bytes()), original)
+        record["artifacts"] = []
+        self.save_records()
+        proof.write_text(json.dumps(original | {"commitSha": "1" * 40}))
+        self.cli("publish", self.work, env=self.push_env, error="Release validation")
         proof.write_text(json.dumps(original))
-        self.records["123"]["jobs"][1]["conclusion"] = "failure"
+        record["jobs"][1]["conclusion"] = "failure"
         self.save_records()
         self.cli("publish", self.work, env=self.push_env, error="did not pass")
-        self.assertFalse(self.ready().exists())
 
     def test_post_merge_builder_and_checked_out_release_must_agree(self):
-        self.cli("publish-tests", self.work)
+        self.select()
         for field, value in (
             ("event", "merge_group"),
             ("head_branch", "feature"),
@@ -1069,7 +1176,7 @@ class PromotionTest(unittest.TestCase):
         self.assertFalse(self.ready().exists())
 
     def test_batched_push_verifies_ancestry_and_retries_only_the_publisher(self):
-        self.cli("publish-tests", self.work)
+        self.select()
         self.git("commit", "--allow-empty", "-qm", "later main commit")
         push = self.git("rev-parse", "HEAD")
         self.git("switch", "-q", "--detach", self.base)
@@ -1090,20 +1197,15 @@ class PromotionTest(unittest.TestCase):
         self.assertEqual(mapping["builderRunAttempt"], 1)
         self.assertIn("/1123/2/manifest.json", mapping["manifestKey"])
 
-    def test_queue_publisher_retries_keep_the_successful_native_attempts(self):
+    def test_gate_retry_keeps_successful_producers_from_a_failed_attempt(self):
         original = self.records["123"]
-        self.records["123"] = {"attempts": {"1": original}}
-        self.save_records()
-        self.cli(
-            "publish-tests",
-            self.work,
-            env={
-                "GITHUB_RUN_ATTEMPT": "2",
-                "IOS_SIMULATOR_ATTEMPT": "1",
-                "IOS_PACKAGE_ATTEMPT": "1",
-            },
-        )
-        self.cli("publish", self.work, env=self.push_env)
+        original["run"]["conclusion"] = "failure"
+        self.env["GITHUB_RUN_ATTEMPT"] = "2"
+        self.record()
+        retry = self.records["123"]
+        retry["jobs"] = retry["jobs"][-1:]
+        self.records["123"] = {"attempts": {"1": original, "2": retry}}
+        self.publish()
         target = self.consume_work()
         self.cli("consume", target, "--wait-seconds", 0)
         evidence = json.loads((target / "release-mapping.json").read_bytes())[
@@ -1112,9 +1214,10 @@ class PromotionTest(unittest.TestCase):
         self.assertEqual(evidence["runAttempt"], 2)
         self.assertEqual(evidence["packageAttempt"], 1)
         self.assertEqual(evidence["simulatorAttempt"], 1)
+        self.assertEqual(evidence["lintAttempt"], 1)
 
     def test_failed_archive_retries_on_main_without_repeating_the_queue(self):
-        self.cli("publish-tests", self.work)
+        self.select()
         self.builder["jobs"][0]["conclusion"] = "failure"
         self.save_records()
         self.cli("publish", self.work, env=self.push_env, error="did not pass")
@@ -1128,13 +1231,15 @@ class PromotionTest(unittest.TestCase):
         self.assertIn("/1123/2/manifest.json", self.ready().read_text())
 
     def test_archive_cannot_use_queue_proof_from_a_different_toolchain(self):
-        self.cli("publish-tests", self.work)
+        self.select()
         tools = self.root / "toolchain.json"
         tools.write_text(
             json.dumps(json.loads(tools.read_bytes()) | {"xcode": "other"})
         )
         self.capture()
-        self.cli("publish", self.work, env=self.push_env, error="Release validation")
+        self.cli(
+            "publish", self.work, env=self.push_env, error="does not match these inputs"
+        )
         self.assertFalse(self.ready().exists())
 
     def test_publication_waits_for_pending_builder_results(self):
@@ -1178,30 +1283,25 @@ class PromotionTest(unittest.TestCase):
         record["jobs"][0]["steps"][0]["status"] = "in_progress"
         record["jobs"][0]["steps"][0]["conclusion"] = None
         self.save_records()
-        self.cli("publish-tests", self.work, error="did not pass")
+        self.publish(error="did not pass")
         self.assertFalse(self.ready().exists())
 
     def test_release_rerun_preserves_test_evidence_from_another_attempt(self):
-        # Reruns keep the same commit. The release-only first attempt runs tests;
-        # the second can reuse its proof while rerunning the native archive jobs.
+        # A second archive publication can outlive its queue transfer. The
+        # durable binding still refers to the successful original attempt.
         self.release()
         inputs = self.capture()
         self.record()
         self.archive()
         self.publish()
-        original_attempt = json.loads(json.dumps(self.records["123"]))
-        self.cli("resolve-tests", self.work)
-        self.env["GITHUB_RUN_ATTEMPT"] = "2"
-        self.env["IOS_RAN_TESTS"] = "false"
-        self.record()
-        current_attempt = self.records["123"]
-        current_attempt["jobs"][0]["steps"][0]["conclusion"] = "skipped"
-        self.records["123"] = {
-            "attempts": {"1": original_attempt, "2": current_attempt}
+        self.records["123"]["artifacts"] = []
+        self.records["1123"]["attempts"]["2"] = self.builder | {
+            "run": self.builder["run"] | {"run_attempt": 2}
         }
+        self.push_env.update(GITHUB_RUN_ATTEMPT="2", IOS_ARCHIVE_ATTEMPT="2")
         self.save_records()
         self.archive()
-        self.publish()
+        self.cli("publish", self.work, env=self.push_env)
         manifest = json.loads(
             (
                 Path(self.env["STORE"])
@@ -1228,30 +1328,30 @@ class PromotionTest(unittest.TestCase):
             job["status"] = "in_progress"
             job["conclusion"] = None
         self.save_records()
-        self.cli("publish-tests", self.work, error="did not pass")
+        self.publish(error="did not pass")
         self.assertFalse(self.ready().exists())
 
     def test_failed_or_non_merge_group_tests_cannot_publish(self):
         self.records["123"]["jobs"][0]["steps"][0]["conclusion"] = "failure"
         self.save_records()
-        self.cli("publish-tests", self.work, error="did not pass")
+        self.publish(error="did not pass")
         self.assertFalse(self.ready().exists())
         self.records["123"]["run"]["event"] = "pull_request"
         self.save_records()
-        self.cli("publish-tests", self.work, error="exact main merge-group")
+        self.publish(error="Missing successful")
 
     def test_failed_or_skipped_native_jobs_cannot_publish(self):
-        for job_index in (0, 1):
+        for job_index in (0, 1, 2, 3):
             for conclusion in ("failure", "skipped", "cancelled"):
                 with self.subTest(job_index=job_index, conclusion=conclusion):
                     self.record()
                     self.records["123"]["jobs"][job_index]["conclusion"] = conclusion
                     self.save_records()
-                    self.cli("publish-tests", self.work, error="did not pass")
+                    self.publish(error="did not pass")
                     self.assertFalse(self.ready().exists())
 
     def test_archive_requires_both_successful_job_and_build_step_on_main(self):
-        self.cli("publish-tests", self.work)
+        self.select()
         for conclusion in ("failure", "skipped", "cancelled"):
             for step in (True, False):
                 with self.subTest(conclusion=conclusion, step=step):
@@ -1270,12 +1370,12 @@ class PromotionTest(unittest.TestCase):
                 self.record()
                 self.records["123"]["jobs"][1]["steps"][0]["conclusion"] = conclusion
                 self.save_records()
-                self.cli("publish-tests", self.work, error="did not pass")
+                self.publish(error="did not pass")
                 self.assertFalse(self.ready().exists())
         self.record()
-        self.records["123"]["jobs"].pop()
+        self.records["123"]["jobs"].pop(1)
         self.save_records()
-        self.cli("publish-tests", self.work, error="did not pass")
+        self.publish(error="did not pass")
         self.assertFalse(self.ready().exists())
 
     def test_package_inputs_must_match_archive_and_simulator(self):
@@ -1285,17 +1385,15 @@ class PromotionTest(unittest.TestCase):
             ("toolchain", target["toolchain"] | {"xcode": "another Xcode build"}),
         ]:
             with self.subTest(field=field):
-                (self.work / "package-inputs.json").write_text(
-                    json.dumps(target | {field: mismatch})
-                )
+                self.env["IOS_PACKAGE_INPUTS"] = json.dumps(target | {field: mismatch})
                 self.cli(
-                    "publish-tests",
+                    "release-receipt",
                     self.work,
                     error="Simulator and package test inputs differ",
                 )
                 self.assertFalse(self.ready().exists())
-        (self.work / "package-inputs.json").unlink()
-        self.cli("publish-tests", self.work, error="package-inputs.json")
+        self.env["IOS_PACKAGE_INPUTS"] = ""
+        self.cli("release-receipt", self.work, error="JSONDecodeError")
         self.assertFalse(self.ready().exists())
 
     def test_native_jobs_must_observe_identical_source_and_toolchain_inputs(self):
@@ -1306,17 +1404,15 @@ class PromotionTest(unittest.TestCase):
             ("toolchain", target["toolchain"] | {"simulatorSDK": "another SDK build"}),
         ]:
             with self.subTest(field=field):
-                (self.work / "test-inputs.json").write_text(
-                    json.dumps(target | {field: mismatch})
-                )
+                self.env["IOS_SIMULATOR_INPUTS"] = json.dumps(target | {field: mismatch})
                 self.cli(
-                    "publish-tests",
+                    "release-receipt",
                     self.work,
                     error="Simulator and package test inputs differ",
                 )
                 self.assertFalse(self.ready().exists())
-        (self.work / "test-inputs.json").unlink()
-        self.cli("publish-tests", self.work, error="test-inputs.json")
+        self.env["IOS_SIMULATOR_INPUTS"] = ""
+        self.cli("release-receipt", self.work, error="JSONDecodeError")
         self.assertFalse(self.ready().exists())
 
     def test_bounded_checkout_still_classifies_the_whole_squashed_merge_group(self):
@@ -1345,21 +1441,18 @@ class PromotionTest(unittest.TestCase):
         self.commit()
         self.assertEqual(self.cli("release-only", "--base", self.base), "false")
 
-    def test_tampered_prior_test_evidence_is_not_a_cache_miss(self):
-        self.publish()
-        self.release()
-        self.capture()
+    def test_tampered_prior_test_evidence_cannot_publish(self):
+        self.release_from_receipt()
         self.records["123"]["run"]["head_sha"] = "0" * 40
-        self.save_records()
-        self.cli("resolve-tests", self.work, error="exact main merge-group")
+        self.publish(error="exact main merge-group")
+        self.assertFalse(self.ready().exists())
 
     def test_prior_evidence_requires_successful_package_tests(self):
-        self.publish()
+        self.ordinary_receipt()
         self.release()
-        self.capture()
         self.records["123"]["jobs"][1]["steps"][0]["conclusion"] = "skipped"
         self.save_records()
-        self.cli("resolve-tests", self.work, error="did not pass")
+        self.resolve(error="did not pass")
 
     def test_missing_ready_and_access_denied_fail_without_rebuilding(self):
         self.cli(
@@ -1369,10 +1462,9 @@ class PromotionTest(unittest.TestCase):
             0,
             error="no rebuild fallback",
         )
-        self.release()
-        self.capture()
         self.env["DENY_STORE"] = "true"
-        self.cli("resolve-tests", self.work, error="AccessDenied")
+        self.publish(error="AccessDenied")
+        self.assertFalse(self.ready().exists())
 
     def test_checksum_and_missing_archive_fail_closed(self):
         self.publish()
@@ -1484,28 +1576,21 @@ class PromotionTest(unittest.TestCase):
         self.assertFalse(self.ready().exists())
 
     def test_forged_matching_hash_cannot_hide_different_tested_source(self):
-        self.publish()
-        original = self.capture()
-        key = (
-            Path(self.env["STORE"])
-            / f"okou-ios/tests/{original['testInputSha256']}/evidence.json"
-        )
         self.file("ios/App.swift", "let application = 999\n")
         self.commit()
-        self.env["GITHUB_RUN_ID"] = "124"
+        self.env["GITHUB_RUN_ID"] = "125"
         self.record()
-        evidence = json.loads(key.read_bytes())
-        evidence["commitSha"] = self.git("rev-parse", "HEAD")
-        evidence["runId"] = 124
-        key.write_text(json.dumps(evidence))
-        self.git("reset", "--hard", self.base)
-        self.release()
-        self.capture()
-        self.cli(
-            "resolve-tests",
-            self.work,
-            error="source/configuration/dependencies/toolchain mismatch",
+        changed = self.git("rev-parse", "HEAD")
+        self.git("checkout", "-q", "--detach", self.base)
+        self.env["GITHUB_RUN_ID"] = "123"
+        self.release_from_receipt()
+        evidence = json.loads(self.env["IOS_REUSED_TESTS"])
+        self.env["IOS_REUSED_TESTS"] = json.dumps(
+            evidence | {"commitSha": changed, "runId": 125}
         )
+        self.env["MERGED_MAIN"] = changed
+        self.publish(error="source/configuration/dependencies/toolchain mismatch")
+        self.assertFalse(self.ready().exists())
 
     def test_corrupt_first_readiness_marker_cannot_be_accepted_by_a_later_publisher(
         self,
@@ -1527,14 +1612,15 @@ class PromotionTest(unittest.TestCase):
     def test_non_main_consumption_and_invalid_test_decision_fail_closed(self):
         self.env["GITHUB_REF"] = "refs/heads/untrusted"
         self.cli("consume", self.consume_work(), "--wait-seconds", 0, error="Only main")
-        self.env["IOS_RAN_TESTS"] = "unknown"
-        self.cli("publish-tests", self.work, error="explicit simulator test decision")
-        self.env["IOS_RAN_TESTS"] = "false"
-        self.file("ios/App.swift", "let application = 2\n")
+        self.env["IOS_REUSED_TESTS"] = "unknown"
+        self.cli("release-receipt", self.work, error="JSONDecodeError")
+        self.release_from_receipt()
+        self.file("turbo/app.ts", "const app = 1\n")
         self.commit()
         self.record()
         self.capture()
-        self.cli("publish-tests", self.work, error="Mixed merge groups")
+        self.publish(error="Invalid reused release checks")
+        self.assertFalse(self.ready().exists())
 
     def test_mode_and_non_version_shared_configuration_changes_invalidate_inputs(self):
         original = self.capture()

@@ -1819,20 +1819,20 @@ export function SelectedRemoteDevice({
   });
   if (device && load.state !== "hasError") {
     const computer = isComputerDevice(device);
-    if (connection) {
-      return (
-        <PairedConnectionDetails
-          device={device}
-          selected={connection}
-          onClose={computer ? back : closeDevice}
-        />
-      );
-    }
-    if (computer) {
+    if (computer && !connection) {
       return (
         <RemoteDeviceDetails key={device.id} device={device} time={now()} />
       );
     }
+    // A phone has one paired connection and no computer settings. Device
+    // links from audit history open that connection's read-only details.
+    return (
+      <PairedConnectionDetails
+        device={device}
+        selected={connection ?? device.connections[0]}
+        onClose={computer ? back : closeDevice}
+      />
+    );
   }
   return (
     <RemoteEditorFrame

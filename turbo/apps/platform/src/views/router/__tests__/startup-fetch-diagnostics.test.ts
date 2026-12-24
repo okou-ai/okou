@@ -4,6 +4,7 @@ import { expect, test } from "vitest";
 import { chatThreadEventsContract } from "@okouai/api-contracts/contracts/chat-threads";
 import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature-switches";
 import { setupPage, startPage } from "../../../__tests__/page-helper.ts";
+import { now } from "../../../lib/time.ts";
 import { initSentry } from "../../../lib/sentry.ts";
 import {
   createTestRuntime,
@@ -57,28 +58,49 @@ test("A failed startup GET preserves the error page and identifies the API opera
   });
 });
 
-test("A background status failure during connector redirect omits the private request URL", async () => {
+test("A transient status disconnect recovers without capturing an exception during a redirect", async () => {
   const sentry = context.mocks.sentry();
   initSentry();
-  context.mocks.http.get("https://api.instatus.com/issues", () => {
-    return HttpResponse.error();
-  });
+  context.mocks.browser.matchMedia(true);
+  let offline = true;
+  context.mocks.http.get(
+    "https://static.okou.io/service-status/v1.json",
+    () => {
+      if (offline) {
+        offline = false;
+        return HttpResponse.error();
+      }
+      return HttpResponse.json({
+        checkedAt: now(),
+        summary: {
+          page: { url: "https://status.okou.ai", status: "HASISSUES" },
+          activeMaintenances: [],
+          activeIncidents: [
+            {
+              id: "upload",
+              name: "Delayed file uploads",
+              status: "MONITORING",
+            },
+          ],
+        },
+      });
+    },
+  );
   await setupPage({
     context,
     auth: null,
     host: "app.okou.ai",
     path: "/connectors/google-drive/redirecting?label=Google+Drive",
   });
+  await screen.findByText("Delayed file uploads");
   expect(
     screen.getByRole("heading", { name: "Redirecting to Google Drive…" }),
   ).toBeInTheDocument();
-  await expect(reportedRead(sentry, "daemon")).resolves.toStrictEqual({
-    method: "GET",
-    resource: "service_status",
-    operation: "issues",
-    signal: "absent",
-    root_aborted: false,
-  });
+  expect(
+    sentry.reports.filter((item) => {
+      return item.type === "exception";
+    }),
+  ).toHaveLength(0);
 });
 
 test("Only the live app reports a network failure during chat catch-up", async () => {
@@ -170,4 +192,85 @@ test("A failed conversation read reports the route template without the thread I
     signal: "active",
     root_aborted: false,
   });
+});
+
+test("Sustained status failures are reported once and incomplete snapshots preserve the last good notice", async () => {
+  const sentry = context.mocks.sentry();
+  initSentry();
+  context.mocks.browser.matchMedia(true);
+  const visibility = context.mocks.browser.visibilityState("visible");
+  const cache = "https://static.okou.io/service-status/v1.json";
+  let respond = (): Response => {
+    return HttpResponse.error();
+  };
+  context.mocks.http.get(cache, () => {
+    return respond();
+  });
+  await setupPage({
+    context,
+    auth: null,
+    host: "app.okou.ai",
+    path: "/connectors/google-drive/redirecting",
+  });
+  await waitFor(() => {
+    expect(sentry.reports).toHaveLength(1);
+  });
+  const [failure] = sentry.reports;
+  expect(failure).toMatchObject({
+    type: "exception",
+    context: { tags: { logger: "ServiceStatus" } },
+  });
+  const event = await sentry.initializations[0]?.options?.beforeSend?.(
+    { type: undefined },
+    { originalException: failure?.type === "exception" ? failure.error : null },
+  );
+  expect(event?.contexts?.fetch_failure).toMatchObject({
+    resource: "service_status",
+    operation: "issues",
+    method: "GET",
+    signal: "active",
+  });
+  const stillOffline = context.mocks.deferred<void>();
+  respond = () => {
+    if (!stillOffline.settled()) {
+      stillOffline.resolve();
+    }
+    return HttpResponse.error();
+  };
+  window.dispatchEvent(new Event("online"));
+  await stillOffline.promise;
+  respond = () => {
+    return HttpResponse.json({
+      checkedAt: now(),
+      summary: {
+        page: { url: "https://status.okou.ai", status: "HASISSUES" },
+        activeIncidents: [
+          { id: "billing", name: "Payments delayed", status: "INVESTIGATING" },
+        ],
+        activeMaintenances: [],
+      },
+    });
+  };
+  window.dispatchEvent(new Event("online"));
+  await screen.findByText("Payments delayed");
+  expect(sentry.reports).toHaveLength(1);
+  visibility.changeTo("hidden");
+  respond = () => {
+    return HttpResponse.json({
+      checkedAt: now(),
+      summary: {
+        page: { url: "https://status.okou.ai", status: "HASISSUES" },
+        activeMaintenances: [],
+      },
+    });
+  };
+  visibility.changeTo("visible");
+  await waitFor(() => {
+    expect(sentry.reports).toHaveLength(2);
+  });
+  expect(sentry.reports[1]).toMatchObject({
+    type: "exception",
+    context: { tags: { logger: "ServiceStatus" } },
+  });
+  expect(screen.getByText("Payments delayed")).toBeInTheDocument();
 });
