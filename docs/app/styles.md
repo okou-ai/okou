@@ -2048,7 +2048,7 @@ Run the complete check from `turbo`:
 pnpm lint:style
 ```
 
-The check has three layers:
+The check has four layers:
 
 1. The repository policy checks every first-party CSS class-selector
    declaration, class dependency count, injected-style fingerprint, and vendored
@@ -2060,6 +2060,10 @@ The check has three layers:
 3. `eslint-plugin-better-tailwindcss/no-unknown-classes` validates component
    class strings against the real App Tailwind entry point, ignoring only the
    allowlisted class dependency tokens.
+4. `no-restricted-syntax` rejects hand-written border widths, pointer cursors,
+   opacity transitions on hover, and native `title` on `<a>` and `<button>`. It
+   reads one string at a time without type information, so review classes that
+   are split across `cn()` arguments.
 
 The policy needs no Git history and no reference commit: the allowlist is the
 whole expectation, so the same command gives the same answer on a branch, in the

@@ -178,7 +178,7 @@ final class ConversationStore {
   lazy var approvals = ApprovalCardRegistry(
     thread: thread, commands: commands, sync: sync, graph: graph,
     featureSwitches: modelSelection?.models.featureSwitches,
-    persistedEventIDs: projection.persistedEventIDs,
+    persistedEventIDs: projection.persistedEventIDs, inputReceipts: projection.inputReceipts,
     remoteDevices: modelSelection?.connectors.remoteDevices, didFail: didFail,
     didContinue: { [weak self] in
       guard let self, !closed else { return }

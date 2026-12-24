@@ -528,7 +528,7 @@ describe("okou workflow automations", () => {
     });
   });
 
-  it("workflow-automations-002 notifies the delivery chat and lists the edited schedule alongside other rules", async () => {
+  it("workflow-automations-002 keeps the due time and notifies the delivery chat once when a cron edit is retried", async () => {
     const { setupOrgWorkflow, asActor, automations } = setupClients();
     const { actor, workflowId, workflowName } = await setupOrgWorkflow({
       tier: "team",
@@ -586,27 +586,31 @@ describe("okou workflow automations", () => {
     expect(cron.body.chatThreadId).toBe(threadId);
 
     const publications = captureAblyPublications(context);
-    const updated = await accept(
-      automations.update({
-        headers: AUTH_HEADERS,
-        params: { id: cron.body.id },
-        body: {
-          schedule: {
-            type: "cron",
-            cronExpression: "0 10 * * *",
-            timezone: "UTC",
-          },
+    const edit = {
+      headers: AUTH_HEADERS,
+      params: { id: cron.body.id },
+      body: {
+        schedule: {
+          type: "cron",
+          cronExpression: "0 10 * * *",
+          timezone: "UTC",
         },
-      }),
-      [200],
-    );
+      },
+    } as const;
+    mockNow(new Date("2030-01-01T09:59:59.000Z"));
+    const updated = await accept(automations.update(edit), [200]);
     expect(updated.body).toMatchObject({
       chatThreadId: threadId,
       scheduleSummary: "0 10 * * * (UTC)",
+      nextRunAt: "2030-01-01T10:00:00.000Z",
     });
-    expect(chatAutomationChanges(publications)).toStrictEqual([
-      chatAutomationChangeFor(actor, threadId),
-    ]);
+    const change = chatAutomationChangeFor(actor, threadId);
+    expect(chatAutomationChanges(publications)).toStrictEqual([change]);
+
+    mockNow(new Date("2030-01-01T10:00:01.000Z"));
+    const retried = await accept(automations.update(edit), [200]);
+    expect(retried.body).toStrictEqual(updated.body);
+    expect(chatAutomationChanges(publications)).toStrictEqual([change]);
 
     const listed = await accept(
       automations.listForChatThread({
@@ -628,6 +632,7 @@ describe("okou workflow automations", () => {
       kind: "schedule",
       chatThreadId: threadId,
       scheduleSummary: "0 10 * * * (UTC)",
+      nextRunAt: updated.body.nextRunAt,
       workflow: { id: workflowId, name: workflowName },
     });
   });

@@ -6,6 +6,10 @@ extension APIClient {
   }
 
   func hasSubmittedInput(threadID: String, requestID: String) async throws -> Bool {
+    try await inputStatus(threadID: threadID, requestID: requestID) != "unavailable"
+  }
+
+  func inputStatus(threadID: String, requestID: String) async throws -> String {
     struct Receipt: Decodable {
       let threadId: String
       let eventId: String
@@ -16,6 +20,6 @@ extension APIClient {
     guard receipt.threadId.lowercased() == threadID.lowercased(),
       receipt.eventId.lowercased() == requestID
     else { throw APIClientError.invalidResponse }
-    return receipt.status != "unavailable"
+    return receipt.status
   }
 }

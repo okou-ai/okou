@@ -180,6 +180,7 @@ public struct ChromeRegistration: Sendable {
 /// crashes, the node exits on stdin EOF.
 public actor NodeProcessManager {
   public static let capabilities = [
+    "node.local-agent.v1",
     "node.resources.v1",
     "node.service.v1",
     "node.terminal.v1",

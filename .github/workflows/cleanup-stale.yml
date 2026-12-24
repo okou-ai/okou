@@ -2,7 +2,8 @@ name: Cleanup Stale Resources
 
 on:
   schedule:
-    - cron: "0 */2 * * *" # Every two hours
+    - cron: "0 */2 * * *" # Every two hours (Neon, API previews, metal runners)
+    - cron: "23 20 * * *" # Daily at 04:23 Asia/Shanghai (off-peak GitHub deployments & branches)
   workflow_dispatch:
     inputs:
       dry-run:
@@ -20,7 +21,7 @@ env:
 
 jobs:
   cleanup-neon-branches:
-    if: inputs.runner-pr-numbers == ''
+    if: inputs.runner-pr-numbers == '' && (github.event_name != 'schedule' || github.event.schedule == '0 */2 * * *')
     runs-on: ubuntu-latest
     permissions:
       actions: read
@@ -48,7 +49,7 @@ jobs:
   # Inventory Cloudflare independently. A failed close can leave Hyperdrive
   # behind even after the Neon branch has been collected.
   find-api-previews:
-    if: inputs.runner-pr-numbers == ''
+    if: inputs.runner-pr-numbers == '' && (github.event_name != 'schedule' || github.event.schedule == '0 */2 * * *')
     outputs:
       previews: ${{ steps.plan.outputs.previews }}
     runs-on: ubuntu-latest
@@ -109,7 +110,7 @@ jobs:
         run: python3 .github/scripts/runner/cleanup-api-worker.py --pr "$PR_NUMBER"
 
   cleanup-github-deployments:
-    if: inputs.runner-pr-numbers == ''
+    if: inputs.runner-pr-numbers == '' && (github.event_name != 'schedule' || github.event.schedule == '23 20 * * *')
     runs-on: ubuntu-latest
     permissions:
       deployments: write
@@ -120,39 +121,70 @@ jobs:
         with:
           script: |
             const dryRun = '${{ env.DRY_RUN }}' === 'true';
-            let deleted = 0, skipped = 0;
+            const maxPages = 10;
+            const maxAgeMs = 14 * 24 * 60 * 60 * 1000;
+            const cutoffMs = Date.now() - maxAgeMs;
+            let deleted = 0, skipped = 0, scannedPages = 0;
 
-            // Get all open PRs (for lookup)
-            const openPRs = await github.paginate(github.rest.pulls.list, {
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              state: 'open',
-              per_page: 100
-            });
-            const openPRNumbers = new Set(openPRs.map(pr => pr.number));
-            const openBranches = new Set(openPRs.map(pr => pr.head.ref));
+            const retryDelays = [1000, 4000, 9000];
+            async function retryRead(read) {
+              for (let attempt = 0; ; attempt++) {
+                try {
+                  return await read();
+                } catch (error) {
+                  const status = error?.status ?? error?.response?.status;
+                  const delay = retryDelays[attempt];
+                  if (!(status >= 500 && status <= 599) ||
+                      error.name === 'AbortError' || delay === undefined) {
+                    throw error;
+                  }
 
-            // Get all deployments
-            const deployments = await github.paginate(github.rest.repos.listDeployments, {
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              per_page: 100
-            });
+                  core.warning(`GitHub read failed (${status}); retry ${attempt + 1}/${retryDelays.length} in ${delay / 1000}s: ${error.message}`);
+                  await new Promise(resolve => setTimeout(resolve, delay));
+                }
+              }
+            }
 
-            // Group main/staging deployments by environment to keep only latest
-            const mainStagingByEnv = new Map();
+            // Get all open PRs via GraphQL (avoids consuming the REST quota)
+            const openPRNumbers = new Set();
+            const openBranches = new Set();
+            let prCursor = null;
+            do {
+              const data = await retryRead(() => github.graphql(`
+                query($owner: String!, $repo: String!, $cursor: String) {
+                  repository(owner: $owner, name: $repo) {
+                    pullRequests(states: [OPEN], first: 100, after: $cursor) {
+                      pageInfo { hasNextPage endCursor }
+                      nodes { number headRefName }
+                    }
+                  }
+                }
+              `, {
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                cursor: prCursor
+              }));
+              const pulls = data.repository.pullRequests;
+              for (const pr of pulls.nodes) {
+                if (!pr) continue;
+                openPRNumbers.add(pr.number);
+                openBranches.add(pr.headRefName);
+              }
+              prCursor = pulls.pageInfo.hasNextPage ? pulls.pageInfo.endCursor : null;
+            } while (prCursor);
 
             // Helper to delete a deployment
             async function deleteDeployment(deployment, reason) {
+              const deploymentId = deployment.databaseId;
               if (dryRun) {
-                console.log(`[DRY-RUN] Would delete deployment ${deployment.id} (${deployment.environment}) - ${reason}`);
+                console.log(`[DRY-RUN] Would delete deployment ${deploymentId} (${deployment.environment}) - ${reason}`);
               } else {
                 try {
                   // Mark as inactive first (required by GitHub API)
                   await github.rest.repos.createDeploymentStatus({
                     owner: context.repo.owner,
                     repo: context.repo.repo,
-                    deployment_id: deployment.id,
+                    deployment_id: deploymentId,
                     state: 'inactive',
                     description: reason
                   });
@@ -160,92 +192,161 @@ jobs:
                   await github.rest.repos.deleteDeployment({
                     owner: context.repo.owner,
                     repo: context.repo.repo,
-                    deployment_id: deployment.id
+                    deployment_id: deploymentId
                   });
                 } catch (error) {
                   if (error?.status !== 404) throw error;
 
-                  console.log(`Skipping deployment ${deployment.id}: already absent`);
+                  console.log(`Skipping deployment ${deploymentId}: already absent`);
                   skipped++;
                   return;
                 }
 
-                console.log(`Deleted deployment ${deployment.id} (${deployment.environment}) - ${reason}`);
+                console.log(`Deleted deployment ${deploymentId} (${deployment.environment}) - ${reason}`);
               }
               deleted++;
             }
 
-            for (const deployment of deployments) {
-              const env = deployment.environment || '';
-
-              // Only process preview deployments
-              if (!env.includes('/preview/')) {
-                continue;
-              }
-
-              // Extract info from environment name
-              const match = env.match(/\/preview\/(.+)$/);
-              if (!match) continue;
-
-              const identifier = match[1];
-
-              // Handle main/staging deployments - collect for later processing
-              if (identifier === 'main' || identifier === 'staging') {
-                if (!mainStagingByEnv.has(env)) {
-                  mainStagingByEnv.set(env, []);
+            // Scan only recent deployments (newest first) so historical production
+            // deployments do not force an unbounded full-history crawl.
+            const seenMainStagingEnvs = new Set();
+            let deployCursor = null;
+            for (let page = 0; page < maxPages; page++) {
+              const data = await retryRead(() => github.graphql(`
+                query($owner: String!, $repo: String!, $cursor: String) {
+                  repository(owner: $owner, name: $repo) {
+                    deployments(
+                      first: 100
+                      after: $cursor
+                      orderBy: { field: CREATED_AT, direction: DESC }
+                    ) {
+                      pageInfo { hasNextPage endCursor }
+                      nodes { databaseId environment createdAt }
+                    }
+                  }
                 }
-                mainStagingByEnv.get(env).push(deployment);
-                continue;
-              }
+              `, {
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                cursor: deployCursor
+              }));
+              scannedPages++;
 
-              let shouldDelete = false;
-              let reason = '';
-
-              // Check if it's a PR-based deployment (pr-123 format)
-              const prMatch = identifier.match(/^pr-(\d+)$/);
-              if (prMatch) {
-                const prNumber = parseInt(prMatch[1]);
-                if (!openPRNumbers.has(prNumber)) {
-                  shouldDelete = true;
-                  reason = `PR #${prNumber} is not open`;
+              const pageDeployments = data.repository.deployments;
+              let reachedCutoff = false;
+              for (const deployment of pageDeployments.nodes) {
+                if (!deployment) continue;
+                if (Date.parse(deployment.createdAt) < cutoffMs) {
+                  reachedCutoff = true;
+                  break;
                 }
-              } else {
-                // Branch-based deployment
-                if (!openBranches.has(identifier)) {
-                  shouldDelete = true;
-                  reason = `branch ${identifier} has no open PR`;
+
+                const env = deployment.environment || '';
+                if (!env.includes('/preview/')) {
+                  continue;
                 }
+
+                const match = env.match(/\/preview\/(.+)$/);
+                if (!match) continue;
+
+                const identifier = match[1];
+                if (identifier === 'main' || identifier === 'staging') {
+                  seenMainStagingEnvs.add(env);
+                  continue;
+                }
+
+                let shouldDelete = false;
+                let reason = '';
+
+                const prMatch = identifier.match(/^pr-(\d+)$/);
+                if (prMatch) {
+                  const prNumber = parseInt(prMatch[1], 10);
+                  if (!openPRNumbers.has(prNumber)) {
+                    shouldDelete = true;
+                    reason = `PR #${prNumber} is not open`;
+                  }
+                } else {
+                  if (!openBranches.has(identifier)) {
+                    shouldDelete = true;
+                    reason = `branch ${identifier} has no open PR`;
+                  }
+                }
+
+                if (!shouldDelete) {
+                  skipped++;
+                  continue;
+                }
+
+                await deleteDeployment(deployment, `Stale cleanup - ${reason}`);
               }
 
-              if (!shouldDelete) {
-                skipped++;
-                continue;
+              if (reachedCutoff || !pageDeployments.pageInfo.hasNextPage) {
+                break;
               }
-
-              await deleteDeployment(deployment, `Stale cleanup - ${reason}`);
+              deployCursor = pageDeployments.pageInfo.endCursor;
             }
 
-            // Process main/staging deployments - keep only the latest per environment
-            for (const [env, envDeployments] of mainStagingByEnv) {
-              // Sort by created_at descending (newest first)
-              envDeployments.sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
+            // For any main/staging preview environment touched recently, query that
+            // environment directly so older deployments beyond the recent window
+            // are still collected while keeping only the latest.
+            if (seenMainStagingEnvs.size > 0) {
+              const mainStagingByEnv = new Map();
+              const environments = Array.from(seenMainStagingEnvs);
+              let envCursor = null;
+              do {
+                const data = await retryRead(() => github.graphql(`
+                  query($owner: String!, $repo: String!, $environments: [String!], $cursor: String) {
+                    repository(owner: $owner, name: $repo) {
+                      deployments(
+                        environments: $environments
+                        first: 100
+                        after: $cursor
+                        orderBy: { field: CREATED_AT, direction: DESC }
+                      ) {
+                        pageInfo { hasNextPage endCursor }
+                        nodes { databaseId environment createdAt }
+                      }
+                    }
+                  }
+                `, {
+                  owner: context.repo.owner,
+                  repo: context.repo.repo,
+                  environments,
+                  cursor: envCursor
+                }));
+                const envDeployments = data.repository.deployments;
+                for (const deployment of envDeployments.nodes) {
+                  if (!deployment) continue;
+                  const env = deployment.environment;
+                  if (!mainStagingByEnv.has(env)) {
+                    mainStagingByEnv.set(env, []);
+                  }
+                  mainStagingByEnv.get(env).push(deployment);
+                }
+                envCursor = envDeployments.pageInfo.hasNextPage ? envDeployments.pageInfo.endCursor : null;
+              } while (envCursor);
 
-              // Keep the first (newest), delete the rest
-              const [newest, ...older] = envDeployments;
-              console.log(`Keeping latest ${env} deployment: ${newest.id} (created: ${newest.created_at})`);
-              skipped++;
+              for (const [env, envDeployments] of mainStagingByEnv) {
+                envDeployments.sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
 
-              for (const oldDeployment of older) {
-                await deleteDeployment(oldDeployment, `Stale cleanup - older ${env} deployment`);
+                const [newest, ...older] = envDeployments;
+                console.log(`Keeping latest ${env} deployment: ${newest.databaseId} (created: ${newest.createdAt})`);
+                skipped++;
+
+                for (const oldDeployment of older) {
+                  await deleteDeployment(oldDeployment, `Stale cleanup - older ${env} deployment`);
+                }
               }
             }
 
             console.log('');
             console.log('=== Deployment Cleanup Summary ===');
+            console.log(`Scanned pages: ${scannedPages}`);
             console.log(`Deleted: ${deleted}`);
             console.log(`Skipped: ${skipped}`);
 
   cleanup-metal-runners:
+    if: github.event_name != 'schedule' || github.event.schedule == '0 */2 * * *'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     concurrency:
@@ -298,7 +399,7 @@ jobs:
         run: python3 .github/scripts/runner/cleanup-metal-runners.py --maintain-hosts
 
   cleanup-git-branches:
-    if: inputs.runner-pr-numbers == ''
+    if: inputs.runner-pr-numbers == '' && (github.event_name != 'schedule' || github.event.schedule == '23 20 * * *')
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -319,83 +420,128 @@ jobs:
                 try {
                   return await read();
                 } catch (error) {
+                  const status = error?.status ?? error?.response?.status;
                   const delay = retryDelays[attempt];
-                  if (!(error?.status >= 500 && error.status <= 599) ||
+                  if (!(status >= 500 && status <= 599) ||
                       error.name === 'AbortError' || delay === undefined) {
                     throw error;
                   }
 
-                  core.warning(`GitHub read failed (${error.status}); retry ${attempt + 1}/${retryDelays.length} in ${delay / 1000}s: ${error.message}`);
+                  core.warning(`GitHub read failed (${status}); retry ${attempt + 1}/${retryDelays.length} in ${delay / 1000}s: ${error.message}`);
                   await new Promise(resolve => setTimeout(resolve, delay));
                 }
               }
             }
 
-            // Get all branches
-            const branches = await retryRead(() => github.paginate(github.rest.repos.listBranches, {
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              per_page: 100
-            }));
+            // Batch-fetch all branches with their open/closed PR status via GraphQL
+            // instead of issuing 2 REST calls per branch.
+            const candidates = [];
+            let cursor = null;
+            do {
+              const data = await retryRead(() => github.graphql(`
+                query($owner: String!, $repo: String!, $cursor: String) {
+                  repository(owner: $owner, name: $repo) {
+                    refs(refPrefix: "refs/heads/", first: 100, after: $cursor) {
+                      pageInfo { hasNextPage endCursor }
+                      nodes {
+                        name
+                        openPRs: associatedPullRequests(first: 1, states: [OPEN]) {
+                          totalCount
+                        }
+                        closedPRs: associatedPullRequests(
+                          first: 1
+                          states: [CLOSED, MERGED]
+                          orderBy: { field: UPDATED_AT, direction: DESC }
+                        ) {
+                          nodes { number }
+                        }
+                      }
+                    }
+                  }
+                }
+              `, {
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                cursor
+              }));
 
-            for (const branch of branches) {
-              const branchName = branch.name;
+              const refs = data.repository.refs;
+              for (const ref of refs.nodes) {
+                if (!ref) continue;
+                const branchName = ref.name;
+                if (branchName === 'main') {
+                  continue;
+                }
 
-              // Skip protected branch
-              if (branchName === 'main') {
-                continue;
-              }
-
-              try {
-                // Refresh both checks on retry: an open PR may appear during backoff.
-                const closedPR = await retryRead(async () => {
-                  const openPRs = await github.rest.pulls.list({
-                    owner: context.repo.owner,
-                    repo: context.repo.repo,
-                    head: `${context.repo.owner}:${branchName}`,
-                    state: 'open',
-                    per_page: 1
-                  });
-
-                  if (openPRs.data.length > 0) return;
-
-                  // Only delete if a closed PR exists and no open PR does.
-                  const closedPRs = await github.rest.pulls.list({
-                    owner: context.repo.owner,
-                    repo: context.repo.repo,
-                    head: `${context.repo.owner}:${branchName}`,
-                    state: 'closed',
-                    per_page: 1
-                  });
-                  return closedPRs.data[0];
-                });
-
-                if (!closedPR) {
-                  // An open PR exists, or no PR exists (might be a direct push).
+                // Only delete if a closed/merged PR exists and no open PR does.
+                const closedPR = ref.closedPRs.nodes[0];
+                if (ref.openPRs.totalCount > 0 || !closedPR) {
                   skipped++;
                   continue;
                 }
 
-                if (dryRun) {
-                  console.log(`[DRY-RUN] Would delete branch ${branchName} (closed PR #${closedPR.number})`);
-                } else {
-                  try {
-                    await github.rest.git.deleteRef({
-                      owner: context.repo.owner,
-                      repo: context.repo.repo,
-                      ref: `heads/${branchName}`
-                    });
-                  } catch (error) {
-                    const alreadyAbsent = error?.status === 404 ||
-                      (error?.status === 422 && /^Reference does not exist(?: - |$)/.test(error.message));
-                    if (!alreadyAbsent) throw error;
+                candidates.push({ branchName, closedPRNumber: closedPR.number });
+              }
 
-                    console.log(`Skipping branch ${branchName}: already absent`);
-                    skipped++;
-                    continue;
-                  }
-                  console.log(`Deleted branch ${branchName} (closed PR #${closedPR.number})`);
+              cursor = refs.pageInfo.hasNextPage ? refs.pageInfo.endCursor : null;
+            } while (cursor);
+
+            for (const { branchName, closedPRNumber } of candidates) {
+              try {
+                if (dryRun) {
+                  console.log(`[DRY-RUN] Would delete branch ${branchName} (closed PR #${closedPRNumber})`);
+                  deleted++;
+                  continue;
                 }
+
+                // Recheck open PRs right before delete (and on retry backoff) so a
+                // newly opened PR on the same branch is never deleted.
+                const freshRef = await retryRead(async () => {
+                  const data = await github.graphql(`
+                    query($owner: String!, $repo: String!, $qualifiedName: String!) {
+                      repository(owner: $owner, name: $repo) {
+                        ref(qualifiedName: $qualifiedName) {
+                          openPRs: associatedPullRequests(first: 1, states: [OPEN]) {
+                            totalCount
+                          }
+                        }
+                      }
+                    }
+                  `, {
+                    owner: context.repo.owner,
+                    repo: context.repo.repo,
+                    qualifiedName: `refs/heads/${branchName}`
+                  });
+                  return data.repository.ref;
+                });
+
+                if (!freshRef) {
+                  console.log(`Skipping branch ${branchName}: already absent`);
+                  skipped++;
+                  continue;
+                }
+
+                if (freshRef.openPRs.totalCount > 0) {
+                  skipped++;
+                  continue;
+                }
+
+                try {
+                  await github.rest.git.deleteRef({
+                    owner: context.repo.owner,
+                    repo: context.repo.repo,
+                    ref: `heads/${branchName}`
+                  });
+                } catch (error) {
+                  const alreadyAbsent = error?.status === 404 ||
+                    (error?.status === 422 && /^Reference does not exist(?: - |$)/.test(error.message));
+                  if (!alreadyAbsent) throw error;
+
+                  console.log(`Skipping branch ${branchName}: already absent`);
+                  skipped++;
+                  continue;
+                }
+                console.log(`Deleted branch ${branchName} (closed PR #${closedPRNumber})`);
                 deleted++;
               } catch (error) {
                 failed.push({ branchName, message: error?.message ?? String(error) });

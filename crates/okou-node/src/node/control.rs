@@ -95,6 +95,17 @@ pub async fn run_desktop_node(options: NodeCommandOptions) -> Result<(), String>
     let _doctor = crate::doctor::listen(&crate::doctor::embedded_path(&options.home), ctx.clone())
         .map(tokio_util::task::AbortOnDropHandle::new)
         .map_err(|err| tracing::warn!(%err,"Desktop diagnostics unavailable"));
+    #[cfg(target_os = "macos")]
+    let _local_agent = {
+        ctx.local_agent
+            .set_hooks_health(crate::local_agent::hooks::inspect_hooks(&options.home));
+        crate::local_agent::server::listen(
+            &crate::doctor::embedded_path(&options.home),
+            ctx.local_agent.clone(),
+        )
+        .map(tokio_util::task::AbortOnDropHandle::new)
+        .map_err(|err| tracing::warn!(%err, "Desktop local-agent hook listener unavailable"))
+    };
 
     let ready = serde_json::json!({
         "type": "ready",

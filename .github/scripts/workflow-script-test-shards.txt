@@ -41,8 +41,9 @@
 1 resolve-app-preview-url-test.sh
 1 install-subscription-usage-clis-test.sh
 
-# Shard 2 (20 tests, est sum 134.0s)
+# Shard 2 (21 tests, est sum 134.0s)
 2 cleanup-stale-runners-test.sh
+2 cleanup-stale-github-test.sh
 2 runner-binary-publication-test.sh
 2 runner-native-test-artifact-test.sh
 2 changed-environment-test.sh

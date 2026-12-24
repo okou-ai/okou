@@ -6505,7 +6505,6 @@ function RetryUserMessage({ eventId }: { eventId: string }) {
     <button
       type="button"
       aria-label={label}
-      title={label}
       className="group/retry -mx-1.5 flex size-6.5 shrink-0 items-center justify-center rounded-full text-destructive hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring"
       onClick={() => {
         detach(retry(eventId, rootSignal), Reason.DomCallback);

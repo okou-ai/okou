@@ -92,6 +92,43 @@ const cursorRestrictions = [
   },
 ];
 
+// Controls and previews revealed by hover change opacity immediately, because a
+// temporary compositing layer makes nearby content flicker in Safari. This reads
+// one class string at a time; `data-hovering:`, which the shared scrollbar uses
+// for Base UI's fade, is not a hover variant and does not match.
+const OPACITY_TRANSITION_CLASS =
+  "(^|[\\s:])transition(-opacity|-all|-\\[[^\\]\\s]*opacity[^\\]\\s]*\\])?($|\\s)";
+const HOVER_OPACITY_CLASS = "(^|[\\s:])(group-|peer-)?hover[^\\s:]*:opacity-";
+const HOVER_OPACITY_TRANSITION = `^(?=[\\s\\S]*${OPACITY_TRANSITION_CLASS})(?=[\\s\\S]*${HOVER_OPACITY_CLASS})`;
+const HOVER_OPACITY_TRANSITION_MESSAGE =
+  "Opacity that changes on hover must change immediately: the transition makes nearby content flicker in Safari. Remove the opacity transition. If other properties still animate, name them, e.g. `transition-transform`. See docs/app/styles.md.";
+const hoverOpacityRestrictions = [
+  {
+    selector: `Literal[value=/${HOVER_OPACITY_TRANSITION}/]`,
+    message: HOVER_OPACITY_TRANSITION_MESSAGE,
+  },
+  {
+    selector: `TemplateElement[value.raw=/${HOVER_OPACITY_TRANSITION}/]`,
+    message: HOVER_OPACITY_TRANSITION_MESSAGE,
+  },
+];
+
+// Shared buttons already drop `title`. This covers the native elements.
+const nativeTitleRestrictions = [
+  {
+    selector:
+      "JSXOpeningElement[name.name=/^(a|button)$/] > JSXAttribute[name.name='title']",
+    message:
+      "Browser tooltips must not be used in application controls. Remove `title` and name an icon control with `aria-label`. If a hover hint helps a standalone toolbar control, use `showTooltip` on a shared button or `TooltipHint` around a link. See docs/app/styles.md.",
+  },
+];
+
+const interactionRestrictions = [
+  ...cursorRestrictions,
+  ...hoverOpacityRestrictions,
+  ...nativeTitleRestrictions,
+];
+
 const productionSourceFiles = [
   "apps/platform/src/**/*.{ts,tsx}",
   "packages/ui/src/**/*.{ts,tsx}",
@@ -158,7 +195,7 @@ export default [
       "no-restricted-syntax": [
         "error",
         ...strokeWidthRestrictions,
-        ...cursorRestrictions,
+        ...interactionRestrictions,
       ],
     },
   },
@@ -174,13 +211,13 @@ export default [
     //   rather than settled by a guard that was not written for it.
     //
     // Neither is a competing opinion about how thick a border is. The
-    // exemption covers stroke width only; the cursor restriction still applies.
+    // exemption covers stroke width only; the other restrictions still apply.
     files: [
       "apps/platform/src/views/components/mermaid-diagram.tsx",
       "apps/platform/src/views/okou-page/components/chat-card.tsx",
     ],
     rules: {
-      "no-restricted-syntax": ["error", ...cursorRestrictions],
+      "no-restricted-syntax": ["error", ...interactionRestrictions],
     },
   },
 ];

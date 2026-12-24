@@ -38,14 +38,26 @@ import { Link } from "../router/link.tsx";
 import { ResizeSeam } from "../okou-page/resize-seam.tsx";
 import { projects$ } from "../../signals/projects/projects.ts";
 import {
+  explicitLocalTab$,
   folderKey,
   gitSummaries$,
   gitPanelReader$,
+  selectLocalTab$,
+  type LocalPanelTab,
   type Reader,
   type GitStatus,
   type GitStatusError,
   type GitSummary,
 } from "../../signals/projects/project-git.ts";
+import {
+  localAgentPanelState$,
+  type LocalAgentPanelState,
+} from "../../signals/projects/project-local-agent.ts";
+import {
+  LocalAgentApprovalSlot,
+  LocalAgentListView,
+  LocalAgentSidebarBadge,
+} from "./project-local-agents.tsx";
 import {
   hasChange,
   gitSelection$,
@@ -123,7 +135,7 @@ export function ProjectGitSummary({
       options={{
         pathParams: { projectId: project.id },
         panel: new URLSearchParams({
-          pnl_type: "git",
+          pnl_type: "local",
           pnl_projectId: project.id,
         }),
       }}
@@ -156,7 +168,13 @@ export function ProjectGitSummary({
           <span className="truncate opacity-70">{base}</span>
         )}
       </span>
-      <ChevronRight className="ml-auto" size={14} />
+      <span className="ml-auto flex shrink-0 items-center gap-1.5">
+        <LocalAgentSidebarBadge
+          connectionId={project.connectionId}
+          path={project.path}
+        />
+        <ChevronRight className="shrink-0" size={14} />
+      </span>
     </Link>
   );
 }
@@ -383,10 +401,103 @@ function CleanChanges() {
   );
 }
 
+function resolveEffectiveLocalTab(
+  explicit: LocalPanelTab | null,
+  status: GitStatus | GitStatusError | null,
+  agentState: LocalAgentPanelState,
+  hasFileSelection: boolean,
+): LocalPanelTab {
+  if (explicit) {
+    return explicit;
+  }
+  if (hasFileSelection) {
+    return "changes";
+  }
+  const gitCleanOrNotRepo =
+    status === "notRepository" ||
+    (typeof status === "object" && status !== null && status.count === 0);
+  const hasAgents =
+    agentState.kind === "ready" && agentState.snapshot.sessions.length > 0;
+  return gitCleanOrNotRepo && hasAgents ? "agents" : "changes";
+}
+
+function LocalPanelTabs({
+  activeTab,
+  changesCount,
+  agentCount,
+}: {
+  readonly activeTab: LocalPanelTab;
+  readonly changesCount: number;
+  readonly agentCount: number;
+}) {
+  const { t } = useTranslation();
+  const selectTab = useSet(selectLocalTab$);
+  return (
+    <div className="shrink-0 px-3 pb-2">
+      <SegmentControl
+        size="xs"
+        className="w-full"
+        aria-label={t(($) => {
+          return $.projectGit.tabsLabel;
+        })}
+        value={activeTab}
+        onValueChange={(value: string) => {
+          if (value === "changes" || value === "agents") {
+            selectTab(value);
+          }
+        }}
+      >
+        <SegmentControlItem value="changes" className="flex-1 justify-center">
+          {t(($) => {
+            return $.projectGit.tabChanges;
+          })}
+          {changesCount > 0 && (
+            <span className="ml-1.5 font-mono text-[11px] tabular-nums opacity-75">
+              {changesCount}
+            </span>
+          )}
+        </SegmentControlItem>
+        <SegmentControlItem value="agents" className="flex-1 justify-center">
+          {t(($) => {
+            return $.projectGit.tabAgents;
+          })}
+          {agentCount > 0 && (
+            <span className="ml-1.5 font-mono text-[11px] tabular-nums opacity-75">
+              {agentCount}
+            </span>
+          )}
+        </SegmentControlItem>
+      </SegmentControl>
+    </div>
+  );
+}
+
+function ReviewChangesBody({
+  status,
+  ready,
+}: {
+  readonly status: GitStatus | GitStatusError | null;
+  readonly ready: GitStatus | null;
+}) {
+  if (ready) {
+    return ready.count ? <FileList status={ready} /> : <CleanChanges />;
+  }
+  if (status === null) {
+    return <LoadingChanges />;
+  }
+  if (typeof status === "string") {
+    return <ReadFailure reason={status} />;
+  }
+  return null;
+}
+
 function Review({ project, reader }: { project: Project; reader: Reader }) {
   const { t } = useTranslation();
   const result = useLastLoadable(reader.status$);
   const loading = useLoadableState(reader.status$) === "loading";
+  const agentState = useGet(localAgentPanelState$);
+  const explicitTab = useGet(explicitLocalTab$);
+  const selection = useGet(gitSelection$);
   const status =
     result.state === "hasData"
       ? result.data
@@ -394,6 +505,15 @@ function Review({ project, reader }: { project: Project; reader: Reader }) {
         ? "failed"
         : null;
   const ready = typeof status === "object" ? status : null;
+  const activeTab = resolveEffectiveLocalTab(
+    explicitTab,
+    status,
+    agentState,
+    selection !== null,
+  );
+  const agentCount =
+    agentState.kind === "ready" ? agentState.snapshot.sessions.length : 0;
+
   return (
     <>
       <div
@@ -429,7 +549,7 @@ function Review({ project, reader }: { project: Project; reader: Reader }) {
             className="size-4 shrink-0 motion-safe:animate-spin"
           />
         )}
-        {ready && ready.count > 0 && (
+        {ready && ready.count > 0 && activeTab === "changes" && (
           <span className="shrink-0 text-xs text-muted-foreground">
             {t(
               ($) => {
@@ -440,9 +560,17 @@ function Review({ project, reader }: { project: Project; reader: Reader }) {
           </span>
         )}
       </div>
-      {ready && (ready.count ? <FileList status={ready} /> : <CleanChanges />)}
-      {status === null && <LoadingChanges />}
-      {typeof status === "string" && <ReadFailure reason={status} />}
+      <LocalAgentApprovalSlot />
+      <LocalPanelTabs
+        activeTab={activeTab}
+        changesCount={ready?.count ?? 0}
+        agentCount={agentCount}
+      />
+      {activeTab === "agents" ? (
+        <LocalAgentListView />
+      ) : (
+        <ReviewChangesBody status={status} ready={ready} />
+      )}
     </>
   );
 }
@@ -546,14 +674,7 @@ export function ProjectGitPanel({
 
   return (
     <>
-      {header(
-        t(
-          ($) => {
-            return $.projectGit.title;
-          },
-          { name: project.name },
-        ),
-      )}
+      {header(project.name)}
       {reader ? (
         <Review key={folderKey(project)} reader={reader} project={project} />
       ) : (

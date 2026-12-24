@@ -68,7 +68,7 @@ function SidebarTopUpRow({
               aria-hidden="true"
               size={12.5}
               strokeWidth={1.6}
-              className="shrink-0 opacity-70 transition-opacity group-hover:opacity-100"
+              className="shrink-0 opacity-70 group-hover:opacity-100"
             />
             <span className="truncate">
               {t(

@@ -131,6 +131,17 @@ enum Command {
         #[arg(long)]
         fix: bool,
     },
+    /// Internal hook relay invoked by local coding agents (Claude Code, Codex, Antigravity)
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    #[command(hide = true)]
+    HookRelay {
+        /// Coding agent harness name
+        #[arg(long)]
+        harness: String,
+        /// Optional hook event name override
+        #[arg(long)]
+        event: Option<String>,
+    },
     /// Show current login, configuration, and service status
     Status {
         /// Include identifiers, configuration and service paths
@@ -294,6 +305,19 @@ async fn dispatch(command: Command) -> Result<ExitCode, String> {
                     ExitCode::from(2)
                 }
             });
+        }
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        Command::HookRelay { harness, event } => {
+            let parsed = match harness.as_str() {
+                "claude" => Some(okou_node::local_agent::Harness::Claude),
+                "codex" => Some(okou_node::local_agent::Harness::Codex),
+                "antigravity" | "agy" => Some(okou_node::local_agent::Harness::Antigravity),
+                _ => None,
+            };
+            if let Some(h) = parsed {
+                okou_node::local_agent::server::run_hook_relay(h, event).await;
+            }
+            return Ok(ExitCode::SUCCESS);
         }
         Command::Status { verbose } => run_status(if verbose || !std::io::stdout().is_terminal() {
             StatusOutput::Detailed
