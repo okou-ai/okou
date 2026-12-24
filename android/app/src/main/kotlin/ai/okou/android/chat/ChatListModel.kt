@@ -49,13 +49,6 @@ import kotlinx.coroutines.yield
 private const val listRetryProgressThreshold = 3
 private const val unreadSnapshotRenewalMillis = 30_000L
 
-enum class ChatReadPhase {
-    Idle,
-    Loading,
-    Ready,
-    Failed,
-}
-
 enum class ChatListReadFailure {
     Retrying,
     NeedsRetry,
@@ -68,10 +61,11 @@ enum class ChatListFilter {
     Muted,
 }
 
-enum class ChatListSource {
-    Cache,
-    Network,
-}
+internal data class PreparedChatList(
+    val identity: WorkspaceIdentity,
+    val saved: CachedChats,
+    val rows: ReplayedChats,
+)
 
 class ChatMarkAllReadFailure internal constructor() {
     internal val feedbackOrder = nextPaneFeedbackOrder()
@@ -141,7 +135,7 @@ data class ChatListUiState(
     val threads: List<ConfirmedChat> = emptyList(),
     val listPhase: ChatReadPhase = ChatReadPhase.Idle,
     val listReadFailure: ChatListReadFailure? = null,
-    internal val draftListReadOrder: Long = 0,
+    val draftListReadOrder: Long = 0,
     internal val listSkeletonStartedAt: TimeMark? = null,
     val listRetryProgressVisible: Boolean = false,
     internal val listRefreshFailureOrder: Long? = null,
@@ -390,6 +384,7 @@ internal constructor(
     stopAutomaticRead: (String) -> Unit,
     private val readDetail: suspend (String) -> ThreadDetail?,
     private val onDeleted: (String) -> Unit,
+    private val draftReadOrder: () -> Long = ChatDraftOrder::current,
 ) : ViewModel() {
     private val mutable = MutableStateFlow(ChatListUiState(filter = initialFilter))
     val uiState = mutable.asStateFlow()
@@ -1523,7 +1518,7 @@ internal constructor(
             val finishedActivity =
                 if (reconciliation != null) projection.completedOutgoingAttempts() else emptyMap()
             val acknowledgedBeforeRead = projection.acknowledgedEventIds(includeRenames = true)
-            val draftListReadOrder = SavedDraftMarker.currentOrder()
+            val draftListReadOrder = draftReadOrder()
             val result = sync.synchronize(confirmed?.checkpoint)
             publishList(
                 result,
@@ -1620,7 +1615,7 @@ internal constructor(
         val acknowledgedBeforeRead = projection.acknowledgedEventIds(includeRenames = false)
         listRebaseJob = viewModelScope.launch {
             try {
-                val draftListReadOrder = SavedDraftMarker.currentOrder()
+                val draftListReadOrder = draftReadOrder()
                 val rebased = sync.rebase(checkpoint) ?: return@launch
                 val projection = withContext(dispatcher) { replayChatList(rebased.checkpoint) }
                 requireCurrent()

@@ -26,7 +26,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
-internal class ChatListAutomaticReadModelTest : ChatListModelTestFixture() {
+internal class ChatListAutomaticReadModelTest : ChatListWorkspaceTestFixture() {
     private suspend fun ConversationHistoryModel.awaitConfirmation() =
         checkNotNull(uiState.first { it.confirmation != null }.confirmation)
 

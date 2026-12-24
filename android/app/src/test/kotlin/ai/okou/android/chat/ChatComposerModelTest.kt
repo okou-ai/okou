@@ -1479,7 +1479,7 @@ internal class ChatSentDraftMarkerTest : ChatComposerModelTestFixture() {
     @Test
     fun emptyFirstReadSupersedesAStaleMarkerEvenAfterARejectedSend() = check { service, _, create ->
         // Web cleared the draft. The first unversioned read is empty before any local edit.
-        val stale = SavedDraftMarker.currentOrder()
+        val stale = ChatDraftOrder.current()
         val model = openModel(create)
         val other = setOf(CHAT_IN_PROJECT)
         assertEquals(other, model.markers(readOrder = stale))
@@ -1490,7 +1490,7 @@ internal class ChatSentDraftMarkerTest : ChatComposerModelTestFixture() {
         runStep { model.send(existing) }
         assertEquals(Disposition.Rejected, model.entry().receipt?.disposition)
         assertEquals(other, model.markers(readOrder = stale))
-        assertEquals(marked, model.markers(readOrder = SavedDraftMarker.currentOrder()))
+        assertEquals(marked, model.markers(readOrder = ChatDraftOrder.current()))
     }
 
     @Test
@@ -1515,14 +1515,14 @@ internal class ChatSentDraftMarkerTest : ChatComposerModelTestFixture() {
             runStep { delivery.complete(Unit) }
             assertEquals(Disposition.Accepted, model.entry().receipt?.disposition)
             assertEquals(ComposerSync.Saving, model.sync())
-            val staleRead = SavedDraftMarker.currentOrder()
+            val staleRead = ChatDraftOrder.current()
             assertEquals(other, model.markers(readOrder = staleRead))
             runStep { reset.complete(Unit) }
             assertEquals("", service.draftText())
             assertEquals(other, model.markers(readOrder = staleRead))
 
             // A draft saved elsewhere after the reset can have the same flag as the old list.
-            assertEquals(marked, model.markers(readOrder = SavedDraftMarker.currentOrder()))
+            assertEquals(marked, model.markers(readOrder = ChatDraftOrder.current()))
         }
 
     @Test
@@ -1536,21 +1536,21 @@ internal class ChatSentDraftMarkerTest : ChatComposerModelTestFixture() {
 
             // Rereading the submitted draft must still hide it, even for a fresh list.
             runStep { model.draftChanged(CHAT_PERSONAL) }
-            assertEquals(other, model.markers(readOrder = SavedDraftMarker.currentOrder()))
+            assertEquals(other, model.markers(readOrder = ChatDraftOrder.current()))
 
             // A remote clear leaves the editor unchanged, but releases the original submission.
             service.drafts[existingRemote] = plainDraftDocument("")
             runStep { model.draftChanged(CHAT_PERSONAL) }
             assertEquals(other, model.markers())
             service.drafts[existingRemote] = plainDraftDocument("From Web")
-            assertEquals(marked, model.markers(readOrder = SavedDraftMarker.currentOrder()))
+            assertEquals(marked, model.markers(readOrder = ChatDraftOrder.current()))
 
             // The next deletion can reach the list before it reaches the editor.
             runStep { model.draftChanged(CHAT_PERSONAL) }
             assertEquals("From Web", model.entry().text)
             assertEquals(marked, model.markers(other))
             service.drafts[existingRemote] = plainDraftDocument("")
-            val deletion = SavedDraftMarker.currentOrder()
+            val deletion = ChatDraftOrder.current()
             assertNotNull(model.entry().pending)
             assertEquals(other, model.markers(other, deletion))
 
@@ -1607,7 +1607,7 @@ internal class ChatSentDraftMarkerTest : ChatComposerModelTestFixture() {
             assertEquals(ComposerSync.Unsupported, model.sync())
             assertEquals("", model.entry().text)
             assertEquals(marked, model.markers(other))
-            assertEquals(marked, model.markers(readOrder = SavedDraftMarker.currentOrder()))
+            assertEquals(marked, model.markers(readOrder = ChatDraftOrder.current()))
 
             delivery.complete(Unit)
             advanceUntilIdle()
@@ -1626,7 +1626,7 @@ internal class ChatSentDraftMarkerTest : ChatComposerModelTestFixture() {
 
             // A later list deletion wins even before the editor can refresh.
             service.drafts[existingRemote] = plainDraftDocument("")
-            assertEquals(other, model.markers(other, SavedDraftMarker.currentOrder()))
+            assertEquals(other, model.markers(other, ChatDraftOrder.current()))
             runStep { model.draftChanged(CHAT_PERSONAL) }
             assertEquals(other, model.markers())
         }
@@ -1648,7 +1648,7 @@ internal class ChatSentDraftMarkerTest : ChatComposerModelTestFixture() {
     @Test
     fun rejectedSendKeepsTheMarkerUntilRetrySubmitsThatDraftAgain() = check { service, _, create ->
         service.drafts[existingRemote] = plainDraftDocument("Original")
-        val beforeRead = SavedDraftMarker.currentOrder()
+        val beforeRead = ChatDraftOrder.current()
         val model = openModel(create)
         service.failFirstWrite({ httpError(422) })
         runStep { model.send(existing) }
@@ -1672,7 +1672,7 @@ internal class ChatSentDraftMarkerTest : ChatComposerModelTestFixture() {
             plainDraftDocument("Before remote deletion")
         }
         val model = openModel(create)
-        val newerList = SavedDraftMarker.currentOrder()
+        val newerList = ChatDraftOrder.current()
         runStep { read.complete(Unit) }
         service.failFirstWrite({ httpError(422) })
         runStep { model.send(existing) }
@@ -1694,7 +1694,7 @@ internal class ChatSentDraftMarkerTest : ChatComposerModelTestFixture() {
             }
             model.edit(existing, "Keep this")
             saving.await()
-            val staleRead = SavedDraftMarker.currentOrder()
+            val staleRead = ChatDraftOrder.current()
             service.failFirstWrite({ httpError(422) })
             runStep { model.send(existing) }
             assertEquals(Disposition.Rejected, model.entry().receipt?.disposition)
