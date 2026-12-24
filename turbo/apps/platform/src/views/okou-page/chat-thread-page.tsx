@@ -4479,7 +4479,9 @@ function AssistantRecoveryActions({
     useExplicitModelSelectionChange(thread.composer.model);
   const retrying = retryLoadable.state === "loading";
   const resetting = resetLoadable.state === "loading";
-  const actionsDisabled = retrying || resetting || selectingModel;
+  const threadPending = useGet(thread.actionsPending$);
+  const actionsDisabled =
+    threadPending || retrying || resetting || selectingModel;
   const resetAction = recovery.actions.resetAndTryAgain;
   const continueAction =
     recovery.kind === "execution-timeout" ||

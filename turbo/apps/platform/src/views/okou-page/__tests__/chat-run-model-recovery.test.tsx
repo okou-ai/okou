@@ -8,6 +8,7 @@ import {
   queryFastControl,
 } from "./chat-message-experience-test-helpers.ts";
 import { recoveryPage, sol, luna } from "./model-recovery-account-fixtures.ts";
+import { menuItemByText, openThreadMenu } from "./sidebar-test-helpers.tsx";
 import { openModelPanel } from "./chat-model-panel-test-helpers.ts";
 import {
   sendText,
@@ -17,6 +18,7 @@ import {
   RUN_PATH,
 } from "./chat-run-test-fixtures.ts";
 import {
+  chatThreadByIdContract,
   chatThreadMetadataContract,
   chatThreadModelSelectionContract,
 } from "@okouai/api-contracts/contracts/chat-threads";
@@ -110,6 +112,76 @@ test("chat-run-models-047 The last reset credit applies to the current account b
   expect(reset).toStrictEqual([provider.id]);
   await expect(screen.findByText("continue")).resolves.toBeVisible();
 });
+test.each([
+  { startReset: false, step: "before a reset" },
+  { startReset: true, step: "during a reset" },
+])(
+  "Deleting the chat $step prevents recovery from sending another input",
+  async ({ startReset }) => {
+    context.mocks.browser.matchMedia((query) => {
+      return query.includes("min-width");
+    });
+    const deleting = context.mocks.deferred<void>();
+    const finishDelete = context.mocks.deferred<void>();
+    const finishReset = context.mocks.deferred<void>();
+    context.mocks.api(chatThreadByIdContract.delete, async ({ respond }) => {
+      deleting.resolve();
+      await finishDelete.promise;
+      return respond(404, {
+        error: { code: "NOT_FOUND", message: "Chat thread not found" },
+      });
+    });
+    const { sent, reset, provider } = await recoveryPage(context, {
+      resetGate: finishReset.promise,
+    });
+    const recovery = await card();
+    const retry = await findFastControl("button", "Try again", recovery);
+    const resetButton = await findFastControl("button", /Reset/, recovery);
+    expect(retry).toBeEnabled();
+    expect(resetButton).toBeEnabled();
+    try {
+      if (startReset) {
+        click(resetButton);
+      }
+      await waitFor(() => {
+        expect(reset).toStrictEqual(startReset ? [provider.id] : []);
+      });
+      openThreadMenu("New chat");
+      click(menuItemByText("Delete"));
+      const dialog = await screen.findByRole("dialog", {
+        name: "Delete chat?",
+      });
+      click(await findFastControl("button", "Delete", dialog));
+      await deleting.promise;
+      if (startReset) {
+        finishReset.resolve();
+        await screen.findByText("Codex usage reset");
+      }
+      expect(sent).toStrictEqual([]);
+      await waitFor(() => {
+        expect(retry).toBeDisabled();
+        expect(resetButton).toBeDisabled();
+        expect(within(recovery).queryByRole("combobox")).toBeNull();
+      });
+    } finally {
+      if (!finishReset.settled()) {
+        finishReset.resolve();
+      }
+      finishDelete.resolve();
+    }
+    await screen.findByText("Chat thread not found");
+    await waitFor(() => {
+      expect(retry).toBeEnabled();
+      expect(resetButton).toBeEnabled();
+    });
+    expect(sent).toStrictEqual([]);
+    click(retry);
+    await screen.findByText("continue");
+    expect(sent).toHaveLength(1);
+    expect(reset).toHaveLength(startReset ? 1 : 0);
+  },
+);
+
 test("chat-run-models-048 A disconnected personal account offers retry without a reset action", async () => {
   await recoveryPage(context, { disconnected: true });
   const recovery = await card();

@@ -27,6 +27,7 @@ import { textToMessageDocument } from "../okou-page/user-message-document-codec.
 import type { ChatEventSignals } from "./chat-event-signals.ts";
 import type { ChatEventGroup } from "./chat-event.ts";
 import { threadMeta } from "./chat-thread-event-sourcing.ts";
+import { pendingChatThreadActions$ } from "./chat-thread-submission.ts";
 import { runOptionsFromModelProviderSelection } from "./model-selection-request.ts";
 
 type AssistantErrorRecoveryKind =
@@ -603,9 +604,18 @@ export function createAssistantErrorRecoverySignals(deps: {
       return (await get(candidate$))?.id ?? null;
     },
   );
+  // Check before spending a reset and again before sending. A sidebar
+  // deletion can start while the reset request is in flight.
+  const recoveryTarget$ = computed((get) => {
+    return get(pendingChatThreadActions$).has(deps.threadId)
+      ? null
+      : get(threadMeta$);
+  });
   const sendContinueMessage$ = command(
     async ({ get, set }, signal: AbortSignal): Promise<boolean> => {
-      const meta = get(threadMeta$);
+      const features = await get(featureSwitches$);
+      signal.throwIfAborted();
+      const meta = get(recoveryTarget$);
       if (!meta) {
         return false;
       }
@@ -626,8 +636,6 @@ export function createAssistantErrorRecoverySignals(deps: {
                 : (meta.serviceTier ?? undefined),
           }
         : null;
-      const features = await get(featureSwitches$);
-      signal.throwIfAborted();
       const runOptions = runOptionsFromModelProviderSelection(modelSelection);
       await set(
         deps.chatEvents.sendEvent$,
@@ -666,7 +674,7 @@ export function createAssistantErrorRecoverySignals(deps: {
     async ({ get, set }, signal: AbortSignal): Promise<boolean> => {
       const recovery = await get(assistantErrorRecovery$);
       signal.throwIfAborted();
-      if (!recovery?.actions.resetAndTryAgain) {
+      if (!recovery?.actions.resetAndTryAgain || !get(recoveryTarget$)) {
         return false;
       }
       const result = await set(

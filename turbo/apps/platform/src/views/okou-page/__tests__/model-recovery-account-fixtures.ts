@@ -16,6 +16,7 @@ export async function recoveryPage(
     reason?: string;
     error?: string;
     accountGate?: Promise<void>;
+    resetGate?: Promise<void>;
     disconnected?: boolean;
     remaining?: number;
     noReset?: boolean;
@@ -114,8 +115,9 @@ export async function recoveryPage(
   );
   context.mocks.api(
     personalModelProviderAccountsByIdContract.resetSubscriptionUsage,
-    ({ params, respond }) => {
+    async ({ params, respond }) => {
       reset.push(params.id);
+      await options.resetGate;
       return options.noReset
         ? respond(404, {
             error: { code: "NOT_FOUND", message: "Subscription unavailable" },
