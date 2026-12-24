@@ -419,7 +419,7 @@ overrides a personal skill with the same name. Keep workflows separate.
 Use the selected active Project for New Chat. For replies, use the chat’s
 current Project, including one in the archive.
 
-Use the [ten-minute catalog memory cache](../shared/state-and-feedback.md#catalog-memory-cache)
+Use the [ten-minute catalog memory cache](../../../mobile/design/shared/state-and-feedback.md#catalog-memory-cache)
 for the skill list, scoped to the signed-in workspace, Project and connected
 folder. Show confirmed results (including an empty list) on entry and refresh
 silently. Filter locally. Refresh open lists on skill changes and reconnect.
