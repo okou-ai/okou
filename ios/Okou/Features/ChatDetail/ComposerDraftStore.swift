@@ -505,9 +505,9 @@ extension ComposerDraftStore {
   }
 
   private func clearSubmittedDraft(
-    _ repository: ChatDraftRepository, base: DraftSnapshot, eventID: String
+    _ repository: ChatDraftRepository, threadID: String, base: DraftSnapshot, eventID: String
   ) async throws {
-    let result = try await repository.commit(ComposerDraft(), to: target, base: base, sent: true)
+    let result = try await repository.clearSubmittedDraft(threadID: threadID, base: base)
     try Task.checkCancellation()
     guard !closed else { return }
     if submitted?.eventID == eventID { submitted = nil }
@@ -711,8 +711,11 @@ extension ComposerDraftStore {
         }
         readFirst = false
         guard !closed, !sendingDraft else { return }
-        if let submitted, submitted.accepted, let base = baseline?.sync {
-          try await clearSubmittedDraft(repository, base: base, eventID: submitted.eventID)
+        if let submitted, submitted.accepted, let base = baseline?.sync,
+          case .thread(let id) = target
+        {
+          try await clearSubmittedDraft(
+            repository, threadID: id, base: base, eventID: submitted.eventID)
           try Task.checkCancellation()
           continue
         }

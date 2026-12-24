@@ -33,7 +33,7 @@ public struct DraftReceipt: Decodable, Sendable {
 public struct ComposerDraft: Codable, Equatable, Sendable {
   private enum CodingKeys: String, CodingKey { case draftUserMessage, draftAttachments, sync, sent }
   public var sync: DraftSnapshot?
-  fileprivate var sent: MessageJSON?
+  public var sent: Bool?
   public var draftUserMessage: ChatDraftDocument?
   public var draftAttachments: [DraftAttachment]?
 
@@ -98,18 +98,35 @@ public struct ChatDraftRepository: Sendable {
   ) async throws -> DraftReceipt {
     var request = draft
     request.sync = base
-    // A thread receipt can arrive long after the user has started a different draft.
-    request.sent = sent && target != .workspace ? .string("ifUnchanged") : .bool(sent)
+    request.sent = sent
     let body = try JSONEncoder().encode(request)
     switch target {
     case .unassigned: throw ChatError.composerUnavailable
     case .workspace:
       return try await client.request("/api/chat-drafts/composer", method: "PUT", body: body)
     case .thread(let id):
-      return try await withExistingChatThread(id, at: .composerDraft) {
-        try await client.request(
-          "/api/chat-threads/\(id)/composer-draft", method: "PUT", body: body)
-      }
+      return try await putThreadDraft(id, body: body)
+    }
+  }
+
+  /// A delayed delivery confirmation can consume only the submitted version.
+  public func clearSubmittedDraft(
+    threadID: String, base: DraftSnapshot
+  ) async throws -> DraftReceipt {
+    struct ConditionalClear: Encodable {
+      let sync: DraftSnapshot
+      let sent = "ifUnchanged"
+      let draftUserMessage = MessageJSON.null
+      let draftAttachments = MessageJSON.null
+    }
+    let body = try JSONEncoder().encode(ConditionalClear(sync: base))
+    return try await putThreadDraft(threadID, body: body)
+  }
+
+  private func putThreadDraft(_ id: String, body: Data) async throws -> DraftReceipt {
+    try await withExistingChatThread(id, at: .composerDraft) {
+      try await client.request(
+        "/api/chat-threads/\(id)/composer-draft", method: "PUT", body: body)
     }
   }
 
