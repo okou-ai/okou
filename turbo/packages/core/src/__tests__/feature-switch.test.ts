@@ -42,7 +42,7 @@ describe("isFeatureEnabled", () => {
     FeatureSwitchKey.RunEstimate,
     FeatureSwitchKey.ArtifactUploadFormat,
     FeatureSwitchKey.ImageModelGuidance,
-    FeatureSwitchKey.NewYearTemplates,
+    FeatureSwitchKey.NewYear,
     FeatureSwitchKey.ComposerWebsiteCategories,
     FeatureSwitchKey.DesktopComputers,
   ])("enables %s for staff by default and honors Lab overrides", (key) => {

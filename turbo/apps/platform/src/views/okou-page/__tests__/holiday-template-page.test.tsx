@@ -24,7 +24,7 @@ async function start(enabled: boolean, templatePages = false, newYear = false) {
     path: "/",
     featureSwitches: {
       [FeatureSwitchKey.HolidayTemplates]: enabled,
-      [FeatureSwitchKey.NewYearTemplates]: newYear,
+      [FeatureSwitchKey.NewYear]: newYear,
       [FeatureSwitchKey.PresentationTemplatePage]: templatePages,
       [FeatureSwitchKey.ComposerWebsiteCategories]: templatePages,
     },

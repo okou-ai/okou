@@ -114,7 +114,7 @@ type HolidayMode = "christmas" | "newYear" | "both";
 export function useHolidayTemplates(): HolidayMode | undefined {
   const switches = useLastResolved(featureSwitches$);
   const christmas = switches?.[FeatureSwitchKey.HolidayTemplates] === true;
-  if (switches?.[FeatureSwitchKey.NewYearTemplates] === true) {
+  if (switches?.[FeatureSwitchKey.NewYear] === true) {
     return christmas ? "both" : "newYear";
   }
   return christmas ? "christmas" : undefined;
@@ -208,23 +208,29 @@ function HolidaySeasonControl({
     { returnObjects: true },
   );
   const changeSeason = useSet(signals.taskChips.home.changeHolidaySeason$);
+  const newYear = season === "newYear";
+  const itemClass = cn(
+    "px-2.5 text-xs @lg:px-3.5 @lg:text-sm",
+    newYear
+      ? "text-white/85 not-data-checked:hover:bg-white/15 not-data-checked:hover:text-white data-checked:bg-white data-checked:text-slate-900"
+      : "text-emerald-950/75 not-data-checked:hover:bg-white/40 not-data-checked:hover:text-emerald-950 data-checked:bg-white data-checked:text-emerald-950",
+  );
   return (
     <SegmentControl<typeof season>
       aria-label={copy.holidayTitle}
       value={season}
       onValueChange={changeSeason}
-      className="h-8 @lg:h-9"
+      className={cn(
+        "h-8 p-0.5 backdrop-blur-sm @lg:h-9",
+        newYear
+          ? "bg-white/16 ring-1 ring-inset ring-white/20"
+          : "bg-emerald-950/10 ring-1 ring-inset ring-emerald-950/8",
+      )}
     >
-      <SegmentControlItem
-        value="christmas"
-        className="px-2 text-xs @lg:px-3 @lg:text-sm"
-      >
+      <SegmentControlItem value="christmas" className={itemClass}>
         {copy.christmas}
       </SegmentControlItem>
-      <SegmentControlItem
-        value="newYear"
-        className="px-2 text-xs @lg:px-3 @lg:text-sm"
-      >
+      <SegmentControlItem value="newYear" className={itemClass}>
         {copy.newYear}
       </SegmentControlItem>
     </SegmentControl>

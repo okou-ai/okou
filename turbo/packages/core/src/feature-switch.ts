@@ -113,7 +113,7 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     description: "Open Christmas templates from the Create card.",
     enabled: true,
   },
-  [FeatureSwitchKey.NewYearTemplates]: {
+  [FeatureSwitchKey.NewYear]: {
     maintainer: "bingjie@okou.ai",
     description: "Open New Year templates from the Create card.",
     enabled: false,
