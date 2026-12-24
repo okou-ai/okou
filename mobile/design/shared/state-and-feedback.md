@@ -181,10 +181,11 @@ entry or pager settle. Adjacent pager placeholders stay static and silent.
 
 - **Skeletons (shared):** Match the resolved surface, insets, and row/card
   heights using the Web `skeleton` grey. Conversation skeletons show two
-  exchanges of a trailing user bubble (`16` corners on Android; `14` on iOS)
-  and a reply block under a small avatar (`14`–`16` text bars with `8` corners
-  and `8` gaps); Android catalogs also use `40dp` tool tile placeholders (`12dp`
-  corners, `12dp` gap) and `24dp` detail title bars.
+  exchanges `24` apart: trailing `40`-tall user bubbles (`60%` / `45%` wide,
+  `14` corners) and reply blocks under a `28` avatar block (`8` corners) with
+  `16`-tall text bars (`8` corners, `8` gaps); Android catalogs also use `40dp`
+  tool tile placeholders (`12dp` corners, `12dp` gap) and `24dp` detail title
+  bars.
 - **Shimmer (shared):** Every skeleton block on screen shimmers as one: a soft
   band of the page's `Background` (`40%` width, `60%` lift), slanted `12°`,
   crosses all blocks together every `1.6s`, aligned so separate blocks share
