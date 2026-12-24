@@ -1,0 +1,228 @@
+import ChatData
+import ChatDataTestSupport
+import ChatDomain
+import SwiftUI
+import Synchronization
+import XCTest
+
+@testable import Okou
+
+@MainActor
+final class NativeEntryTests: XCTestCase {
+  private func focus(
+    _ chat: ConversationStore, source: ComposerMentionSource? = nil, followup: String? = nil
+  ) async throws -> ComposerTextView {
+    let harness = MentionComposerHarness(conversation: chat, source: source, followup: followup)
+    let (window, editor) = try await mountFocusedComposer(UIHostingController(rootView: harness))
+    addTeardownBlock { @MainActor in unmount(window) }
+    return editor
+  }
+
+  private func sendKey(_ key: String, to view: ComposerTextView) throws {
+    let command = try XCTUnwrap(
+      view.keyCommands?.first { $0.input == key && $0.modifierFlags.isEmpty })
+    XCTAssertTrue(
+      UIApplication.shared.sendAction(command.action, to: view, from: command, for: nil))
+  }
+
+  private func row(_ id: String, name: String) -> ChatThread {
+    ChatThread(id: id, title: name, createdAt: .now, updatedAt: .now, sortAt: .now)
+  }
+
+  func testReturnConvertsTheSelectedChatIntoAnAddressableMessagePart() async throws {
+    let fixture = AttachmentFlowFixture()
+    let chat = fixture.conversation()
+    defer { chat.close() }
+    let source = ComposerMentionSource(threads: [row(storeThreadID, name: "Passport")])
+    let view = try await focus(chat, source: source)
+    view.insertText("参考 @Pass")
+    try await eventually {
+      chat.composer.editor.mentionSuggestions.first?.referenceID == storeThreadID
+    }
+    view.insertText("\n")
+    XCTAssertEqual(
+      chat.composer.document.parts.compactMap { $0["threadId"]?.string }, [storeThreadID])
+    await chat.send()
+    let sent = try XCTUnwrap(fixture.state.value.withLock { $0.accepted.first?.message })
+    XCTAssertEqual(sent.userMessage.parts.compactMap { $0["titleSnapshot"]?.string }, ["Passport"])
+    XCTAssertFalse(sent.userMessage.text.contains("@Pass"))
+  }
+
+  func testTabCommitsTheChosenIdentityWhenTwoChatsHaveTheSameTitle() async throws {
+    let fixture = AttachmentFlowFixture()
+    let chat = fixture.conversation()
+    defer { chat.close() }
+    let source = ComposerMentionSource(threads: [
+      row(storeThreadID, name: "Budget"), row(storeRunID, name: "Budget")
+    ])
+    let view = try await focus(chat, source: source)
+    view.insertText("@Bu")
+    let editor = chat.composer.editor
+    try await eventually { editor.mentionSuggestions.count == 2 }
+    let second = try XCTUnwrap(editor.mentionSuggestions.last)
+    try sendKey(UIKeyCommand.inputDownArrow, to: view)
+    try sendKey("\t", to: view)
+    XCTAssertEqual(
+      chat.composer.document.parts.compactMap { $0["threadId"]?.string }, [second.referenceID])
+    XCTAssertNil(editor.mentionQuery)
+  }
+
+  func testConfirmingMarkedTextAndImmediatelyPressingReturnKeepsLiteralInput() async throws {
+    let fixture = AttachmentFlowFixture()
+    let chat = fixture.conversation()
+    defer { chat.close() }
+    let view = try await focus(chat, source: .init(threads: [row(storeThreadID, name: "旅行")]))
+    view.insertText("@")
+    view.setMarkedText("旅", selectedRange: NSRange(location: 1, length: 0))
+    XCTAssertNotNil(view.markedTextRange)
+    XCTAssertFalse(chat.composer.editor.handleMentionKey("\t", in: view))
+    view.unmarkText()
+    view.insertText("\n")
+    try await eventually { view.markedTextRange == nil && chat.draft.contains("旅") }
+    XCTAssertFalse(chat.composer.document.parts.contains { $0["threadId"] != nil })
+    XCTAssertTrue(chat.draft.contains("@旅"))
+    XCTAssertTrue(try fixture.sentMessages().isEmpty)
+  }
+
+  func testASelectionFromADismissedMenuCannotReplaceTheNextWord() async throws {
+    let fixture = AttachmentFlowFixture()
+    let chat = fixture.conversation()
+    defer { chat.close() }
+    let view = try await focus(chat, source: .init(threads: [row(storeThreadID, name: "Meals")]))
+    view.insertText("@Me")
+    let editor = chat.composer.editor
+    let previous = try XCTUnwrap(editor.mentionSuggestions.first)
+    try sendKey(UIKeyCommand.inputEscape, to: view)
+    view.insertText(" later")
+    editor.insertMention(previous)
+    XCTAssertEqual(chat.draft, "@Me later")
+    XCTAssertNil(editor.mentionQuery)
+  }
+
+  func testCutCopiesOnlyTheSelectedReferenceAndPreservesTheUnselectedOne() async throws {
+    preserveNativePasteboard(for: self)
+    let server = DraftServer(
+      remote: ComposerDraft(document: MentionNavigationFixture.inlineReferenceDraft))
+    let draft = server.composer()
+    defer { draft.close() }
+    await draft.synchronize()
+    let host = UIHostingController(rootView: MentionComposerHarness(draft: draft))
+    let (window, input) = try await mountFocusedComposer(host)
+    defer { unmount(window) }
+    let range = (input.text as NSString).range(of: "\u{fffc}")
+    _ = try XCTUnwrap(range.location == NSNotFound ? nil : range)
+    input.selectedRange = range
+    input.cut(nil)
+    let bytes = try XCTUnwrap(
+      UIPasteboard.general.data(forPasteboardType: ComposerAttributedDocument.pasteboardType))
+    let copied = try JSONDecoder().decode(ChatDraftDocument.self, from: bytes)
+    XCTAssertEqual(
+      copied.parts.compactMap { $0["threadId"]?.string }, [MentionNavigationFixture.thread(31)])
+    XCTAssertEqual(
+      draft.document.parts.compactMap { $0["threadId"]?.string },
+      [MentionNavigationFixture.thread(30)])
+    XCTAssertTrue(draft.text.hasSuffix("after 🌷"))
+  }
+
+  func testAcceptingAFollowupWithTabEditsTheDraftWithoutSendingIt() async throws {
+    let fixture = AttachmentFlowFixture()
+    let chat = fixture.conversation()
+    defer { chat.close() }
+    let input = try await focus(chat, followup: "What changed?")
+    try sendKey("\t", to: input)
+    XCTAssertEqual(chat.draft, "What changed?")
+    XCTAssertTrue(try fixture.sentMessages().isEmpty)
+    XCTAssertFalse(input.acceptFollowup())
+  }
+
+  func testPastingTheSamePhotoProviderTwiceProducesOneUploadAndKeepsTheCaption() async throws {
+    let fixture = AttachmentFlowFixture(
+      attachment: .init(
+        id: AttachmentFlowFixture.fileID, filename: "photo.png", contentType: "image/png", size: 42,
+        url: "artifact://photo"))
+    let chat = fixture.conversation()
+    defer { chat.close() }
+    let view = try await focus(chat)
+    view.insertText("identify")
+    let preview = UIGraphicsImageRenderer(size: CGSize(width: 3, height: 3)).image { context in
+      UIColor.green.setFill()
+      context.fill(CGRect(x: 0, y: 0, width: 3, height: 3))
+    }
+    let image = NSItemProvider(object: preview)
+    view.paste(itemProviders: [image, image])
+    try await waitForBusinessResult(watching: chat.composer) {
+      chat.attachmentDraft.uploaded.count == 1 && chat.attachmentDraft.importingCount == 0
+    }
+    XCTAssertEqual(chat.attachmentDraft.items.count, 1)
+    XCTAssertEqual(chat.draft, "identify")
+    XCTAssertEqual(fixture.state.value.withLock { $0.uploads }, 1)
+  }
+
+  func testAWorkflowTabUsesTheCommandNameInsteadOfItsDisplayTitle() async throws {
+    let fixture = AttachmentFlowFixture(workflows: { _ in
+      .init(body: #"[{"id":"w1","name":"morning","displayName":"Briefing"}]"#)
+    })
+    let catalog = ComposerWorkflowSource(
+      client: fixture.http.client, didFail: { XCTFail($0.localizedDescription) })
+    let chat = fixture.conversation(workflowSource: catalog)
+    defer {
+      chat.close()
+      catalog.close()
+    }
+    let input = try await focus(chat)
+    input.insertText("/mor")
+    try await eventually { chat.composer.editor.workflows.matches.first?.name == "morning" }
+    try sendKey("\t", to: input)
+    XCTAssertEqual(chat.draft, "/morning ")
+    XCTAssertTrue(try fixture.sentMessages().isEmpty)
+  }
+
+  func testIdenticallyNamedCommandsRequireExplicitSelectionBeforeReturn() async throws {
+    let fixture = AttachmentFlowFixture(workflows: { _ in
+      .init(
+        body:
+          #"[{"id":"w1","name":"report","displayName":"Europe"},{"id":"w2","name":"report","displayName":"Asia"}]"#
+      )
+    })
+    let catalog = ComposerWorkflowSource(
+      client: fixture.http.client, didFail: { XCTFail($0.localizedDescription) })
+    let chat = fixture.conversation(workflowSource: catalog)
+    defer {
+      chat.close()
+      catalog.close()
+    }
+    let input = try await focus(chat)
+    input.insertText("/rep")
+    let suggestions = chat.composer.editor.workflows
+    try await eventually { suggestions.matches.count == 2 }
+    XCTAssertFalse(suggestions.handleKey("\r", in: input))
+    XCTAssertEqual(chat.draft, "/rep")
+    try sendKey(UIKeyCommand.inputDownArrow, to: input)
+    try sendKey("\r", to: input)
+    XCTAssertEqual(chat.draft, "/report ")
+  }
+
+  func testANewSlashQueryOwnsTabWhenTheOriginalLookupFinishesLate() async throws {
+    let request = DraftRequest(expectation(description: "Loading commands"))
+    let fixture = AttachmentFlowFixture(workflows: { _ in
+      await request.intercept()
+      return .init(body: #"[{"id":"w1","name":"budget"},{"id":"w2","name":"bundle"}]"#)
+    })
+    let catalog = ComposerWorkflowSource(
+      client: fixture.http.client, didFail: { XCTFail($0.localizedDescription) })
+    let chat = fixture.conversation(workflowSource: catalog)
+    defer {
+      request.release()
+      chat.close()
+      catalog.close()
+    }
+    let view = try await focus(chat)
+    view.insertText("/bu")
+    await fulfillment(of: [request.sent], timeout: 3)
+    view.insertText("n")
+    request.release()
+    try await eventually { chat.composer.editor.workflows.matches.map(\.name) == ["bundle"] }
+    try sendKey("\t", to: view)
+    XCTAssertEqual(chat.draft, "/bundle ")
+  }
+}
