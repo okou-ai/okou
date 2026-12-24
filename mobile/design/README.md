@@ -5,7 +5,7 @@ Android product UI and user-facing behavior. The specification is organized into
 four areas:
 
 1. **[Design principles](principles.md)** — Shared brand visual identity and
-   eight durable mobile design principles governing trade-offs across iOS and
+   five core mobile design principles governing trade-offs across iOS and
    Android.
 2. **Shared design specifications (`shared/`)** — Cross-surface foundations,
    layout, components, motion, and state/feedback rules defined once and reused
@@ -38,7 +38,7 @@ iOS alignment. Each chapter exists in one tree only.
 
 | Chapter                            | Status  | Scope                                                                                      |
 | ---------------------------------- | ------- | ------------------------------------------------------------------------------------------ |
-| [Design principles](principles.md) | Unified | Brand visual identity and eight durable principles governing hierarchy, parity, and states |
+| [Design principles](principles.md) | Unified | Brand visual identity and five core principles governing hierarchy, parity, context, and states |
 
 ### 2. Shared design specifications
 
