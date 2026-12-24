@@ -28,6 +28,7 @@ import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.text.AnnotatedString
@@ -122,10 +123,11 @@ internal class SendMotionTest {
     }
 
     @Test
-    fun sendFlightOverlayHandlesMultiLineWrapChangeAndUnclaimedFallback() {
+    fun sendFlightOverlayReflowsMultiLineWrapChangeAndHandlesSameWrapAndUnclaimed() {
         val motion = SendMotion()
-        val prompt =
+        val multiPrompt =
             "Fly from the wider composer to a narrower bubble so line breaks change mid flight"
+        var prompt by mutableStateOf(multiPrompt)
         var sourceLayout: TextLayoutResult? = null
         var showBubble by mutableStateOf(false)
         compose.setContent {
@@ -166,6 +168,7 @@ internal class SendMotionTest {
         compose.waitForIdle()
         assertNotNull(sourceLayout)
 
+        // Multi-line wrap-change path reflows in Layout phase without leaking semantics.
         var sawMidFlight = false
         compose.runWithManualClock {
             compose.runOnIdle {
@@ -187,6 +190,11 @@ internal class SendMotionTest {
                 compose.mainClock.advanceTimeByFrame()
                 compose.waitForIdle()
                 if (!sawMidFlight && motion.flight != null && motion.fraction in 0.2f..0.8f) {
+                    assertEquals(
+                        "reflow overlay must not add merged text semantics",
+                        2,
+                        compose.onAllNodes(hasText(multiPrompt)).fetchSemanticsNodes().size,
+                    )
                     val pixels = compose.onNodeWithTag("stage").captureToImage().toPixelMap()
                     var nonWhite = 0
                     for (y in 0 until pixels.height step 4) {
@@ -194,12 +202,53 @@ internal class SendMotionTest {
                             if (pixels[x, y] != Color.White) nonWhite++
                         }
                     }
-                    assertTrue("expected overlay bubble and text pixels mid-flight", nonWhite > 20)
+                    assertTrue("expected reflow overlay bubble and text mid-flight", nonWhite > 20)
                     sawMidFlight = true
                 }
             }
         }
-        assertTrue("expected to observe mid-flight frame", sawMidFlight)
+        assertTrue("expected to observe mid-flight reflow frame", sawMidFlight)
+        assertNull(motion.flight)
+        assertEquals(1f, motion.fraction, 0.001f)
+
+        // Single-line same-wrap fast path renders statically without reflowing.
+        compose.runOnIdle {
+            showBubble = false
+            prompt = "Hi there"
+        }
+        compose.waitForIdle()
+        var sawFastPath = false
+        compose.runWithManualClock {
+            compose.runOnIdle {
+                motion.takeOff(plainText = true, opensConversation = false)
+                assertTrue(motion.claim("msg-1"))
+                showBubble = true
+            }
+            repeat(4) {
+                if (motion.flight?.bubble == null) {
+                    compose.mainClock.advanceTimeByFrame()
+                    compose.waitForIdle()
+                }
+            }
+            assertNotNull(motion.flight?.bubble)
+            compose.runOnIdle { motion.begin(0f) { 0f } }
+            repeat(24) {
+                compose.mainClock.advanceTimeByFrame()
+                compose.waitForIdle()
+                if (!sawFastPath && motion.flight != null && motion.fraction in 0.2f..0.8f) {
+                    val pixels = compose.onNodeWithTag("stage").captureToImage().toPixelMap()
+                    var nonWhite = 0
+                    for (y in 0 until pixels.height step 4) {
+                        for (x in 0 until pixels.width step 4) {
+                            if (pixels[x, y] != Color.White) nonWhite++
+                        }
+                    }
+                    assertTrue("expected fast-path overlay pixels mid-flight", nonWhite > 20)
+                    sawFastPath = true
+                }
+            }
+        }
+        assertTrue("expected to observe fast-path mid-flight frame", sawFastPath)
         assertNull(motion.flight)
         assertEquals(1f, motion.fraction, 0.001f)
 
