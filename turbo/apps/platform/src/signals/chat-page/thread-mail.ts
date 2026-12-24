@@ -602,7 +602,6 @@ export function createMailBulkSignals<Row extends MailSelectionItem>(
 ) {
   const resetOperation$ = resetSignal();
   const activeDraft$ = state<MailDraftSignals | null>(null);
-  // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.workspaceApproval.selection$
   const approval$ = computed((get): GmailReview | null => {
     const active = get(activeDraft$);
     return active ? get(active.approval$) : null;
