@@ -672,6 +672,94 @@ jobs:
             echo '- Uses staging services and Clerk TEST; no TestFlight publication.'
           } >> "$GITHUB_STEP_SUMMARY"
 
+  # Draft-only comparison. The required preview above keeps its normal settings.
+  staging-compiler-study:
+    needs: prepare-package-sources
+    if: >-
+      !cancelled() && needs.prepare-package-sources.result == 'success' &&
+      github.event_name == 'pull_request' && github.event.pull_request.draft &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.head_ref == 'experiment/ios-staging-compiler-1225'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - variant: baseline
+            mode: wholemodule
+            level: -O
+          - variant: file
+            mode: singlefile
+            level: -O
+          - variant: unoptimized
+            mode: singlefile
+            level: -Onone
+    runs-on: xcode-27
+    # Three independent archives on the same machine, each under the preview limit.
+    timeout-minutes: 50
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.1.app/Contents/Developer
+      OKOU_STAGING_CLERK_PUBLISHABLE_KEY: ${{ vars.CLERK_PUBLISHABLE_KEY_PREVIEW }}
+      PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+      PR_NUMBER: ${{ github.event.pull_request.number }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: ${{ env.IOS_PR_PATHS }}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ios-package-sources-${{ github.sha }}
+          path: ${{ runner.temp }}/study-sources
+      - name: Configure only the first-party Staging targets
+        env:
+          MODE: ${{ matrix.mode }}
+          LEVEL: ${{ matrix.level }}
+        run: |
+          set -euo pipefail
+          sysctl hw.ncpu hw.memsize
+          xcodebuild -version
+          echo "IOS_ARCHIVE_DIR=$RUNNER_TEMP/study" >> "$GITHUB_ENV"
+          echo "IOS_PACKAGE_SOURCES_DIR=$RUNNER_TEMP/study-sources" >> "$GITHUB_ENV"
+          git config --global --add include.path "$RUNNER_TEMP/study/package-sources.gitconfig"
+          printf '\nSWIFT_COMPILATION_MODE = %s\nSWIFT_OPTIMIZATION_LEVEL = %s\n' "$MODE" "$LEVEL" >> ios/Config/Staging.xcconfig
+          git diff -- ios/Config/Staging.xcconfig
+      - name: Cold compiler cache
+        timeout-minutes: 20
+        run: |
+          set -euo pipefail
+          test ! -e "$IOS_ARCHIVE_DIR"
+          bash ios/scripts/build-preview.sh
+          cp ios/Config/Staging.xcconfig "$IOS_ARCHIVE_DIR/preview/"
+      - name: Keep the verified unedited device build for comparison
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: compiler-study-${{ matrix.variant }}-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ env.IOS_ARCHIVE_DIR }}/preview
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 2
+      - name: Warm compiler cache with identical inputs
+        timeout-minutes: 20
+        run: |
+          set -euo pipefail
+          mv "$IOS_ARCHIVE_DIR" "$RUNNER_TEMP/cold"
+          mkdir -p "$IOS_ARCHIVE_DIR/DerivedData"
+          mv "$RUNNER_TEMP/cold/DerivedData/CompilationCache.noindex" "$IOS_ARCHIVE_DIR/DerivedData/"
+          bash ios/scripts/build-preview.sh
+      - name: Warm compiler cache after the same one-file edit
+        timeout-minutes: 20
+        run: |
+          set -euo pipefail
+          mv "$IOS_ARCHIVE_DIR" "$RUNNER_TEMP/warm"
+          mkdir -p "$IOS_ARCHIVE_DIR/DerivedData"
+          mv "$RUNNER_TEMP/warm/DerivedData/CompilationCache.noindex" "$IOS_ARCHIVE_DIR/DerivedData/"
+          # This disposable checkout is never uploaded after the edit.
+          file=ios/Okou/Features/ChatDetail/MessageMarkdownCache.swift
+          grep -Fq 'entryLimit: Int = 256' "$file"
+          sed -i '' 's/entryLimit: Int = 256/entryLimit: Int = 257/' "$file"
+          git diff -- "$file"
+          bash ios/scripts/build-preview.sh
+
   ci-gate-ios:
     needs:
       [
