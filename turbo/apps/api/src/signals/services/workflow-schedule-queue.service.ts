@@ -12,7 +12,7 @@ import { canonicalChatEventAppendCtes } from "./chat-event-append.service";
 import { prepareChatEvent } from "./chat-event.service";
 import { publishChatThreadMessageCreated$ } from "./chat-event-publication.service";
 import { calculateNextRun } from "./time-automation";
-import type { WorkflowRecurringScheduleClaim } from "./workflow-automation-enqueue.service";
+import type { WorkflowScheduleClaim } from "./workflow-automation-enqueue.service";
 import { workflowAutomationSnapshotCondition } from "./workflow-automation-snapshot";
 import {
   currentWorkflowAutomationBindingSql,
@@ -23,19 +23,19 @@ import { dispatchableWorkflowCondition } from "./workflow-visibility";
 
 function currentSchedule(
   binding: WorkflowAutomationBinding,
-  claim: WorkflowRecurringScheduleClaim,
+  claim: WorkflowScheduleClaim,
   eligibility: SQL,
 ) {
   const observation = workflowAutomationSnapshotCondition(
     claim.automationSnapshot,
   );
   if (!observation) {
-    throw new Error("Recurring schedule requires its source observation");
+    throw new Error("Schedule requires its source observation");
   }
   const condition = sql`${eligibility} AND ${observation} AND ${dispatchableWorkflowCondition()}
     AND ${workflowAutomations.kind} = 'schedule'
     AND ${workflowAutomations.officialBlueprintKey} IS NULL
-    AND ${workflowAutomations.scheduleType} IN ('cron', 'loop')
+    AND ${workflowAutomations.scheduleType} IN ('cron', 'loop', 'once')
     AND ${eq(workflowAutomations.nextRunAt, claim.scheduledAnchorAt)}`;
   return sql`workflow_current_schedule AS MATERIALIZED (${currentWorkflowAutomationBindingSql(binding, condition, "schedule-claim")})`;
 }
@@ -52,9 +52,9 @@ function previousCronStart({ automation }: WorkflowAutomationBinding) {
       AND ${eq(chatEvents.eventType, "input.prompt")})`;
 }
 
-export function consumeRecurringWorkflowScheduleCtes(
+export function consumeWorkflowScheduleCtes(
   binding: WorkflowAutomationBinding,
-  claim: WorkflowRecurringScheduleClaim,
+  claim: WorkflowScheduleClaim,
   eligibility: SQL,
 ) {
   const occurrence =
@@ -106,7 +106,7 @@ export const skipUnfundedCron$ = command(
   async (
     { set },
     binding: WorkflowAutomationBinding,
-    claim: WorkflowRecurringScheduleClaim,
+    claim: WorkflowScheduleClaim,
     signal: AbortSignal,
   ) => {
     const { automation, chatThreadId } = binding;

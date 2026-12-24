@@ -3,21 +3,44 @@ import { chatAutomationContext } from "@okouai/db/schema/chat-automation-context
 import {
   chatEvents,
   chatEventRunlessInputPredicate,
+  chatEventTerminalPredicate,
 } from "@okouai/db/schema/chat-event";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import { workflowAutomations } from "@okouai/db/runtime/workflow-automation";
 import { command } from "ccstate";
-import { and, asc, desc, eq, exists, inArray, notExists } from "drizzle-orm";
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  exists,
+  inArray,
+  isNull,
+  notExists,
+  or,
+  sql,
+  type WithSubquery,
+} from "drizzle-orm";
 import { alias, QueryBuilder } from "drizzle-orm/pg-core";
 import { parseRawRows } from "../../lib/db-raw-rows";
-import { writeDb$ } from "../external/db";
+import { isUniqueViolation } from "../../lib/pg-errors";
+import { writeDb$, type Db } from "../external/db";
 
 import {
   canonicalChatEventError,
   canonicalChatInputModelSelection,
 } from "./canonical-chat-event-read.service";
-import { chatEventCommandResultSchema } from "./chat-event-append.service";
+import {
+  canonicalChatEventInputQueries,
+  canonicalChatEventInsertSql,
+  chatEventCommandResultSchema,
+} from "./chat-event-append.service";
 import { chatEventReplacementInsertSql } from "./chat-event.service";
+import { pendingThreadInputWatermarkCondition } from "./chat-queued-event.service";
+import {
+  workflowScheduleRevocationRows,
+  type AutomationRow,
+} from "./workflow-automation-enqueue.service";
 import { workflowAutomationAccountConnectorSlug } from "./workflow-automation-account-classification.service";
 
 /**
@@ -72,6 +95,124 @@ export function priorGoogleEventCreditNotice(
         ),
       ),
   );
+}
+
+/** A one-time edit must not leave the previous automatic input runnable. */
+export const scheduleEditTarget$ = command(
+  async (
+    { set },
+    {
+      automation,
+      chatThreadId,
+    }: {
+      readonly automation: AutomationRow;
+      readonly chatThreadId: string | null;
+    },
+    signal: AbortSignal,
+  ) => {
+    const eventId = automation.pendingScheduleEventId;
+    if (!chatThreadId) {
+      return undefined;
+    }
+    const replacement = alias(chatEvents, "schedule_replacement");
+    const terminal = alias(chatEvents, "schedule_terminal");
+    const unmarkedOnce =
+      automation.scheduleType === "once" &&
+      automation.enabled &&
+      automation.nextRunAt === null;
+    const [input] = await set(writeDb$)
+      .select({
+        id: chatEvents.id,
+        chatThreadId: chatEvents.chatThreadId,
+        createdAt: chatEvents.createdAt,
+        contextType: chatEvents.contextType,
+        contextId: chatEvents.contextId,
+        replacement: replacement.eventType,
+        terminal: terminal.id,
+      })
+      .from(chatEvents)
+      .innerJoin(
+        chatAutomationContext,
+        eq(chatAutomationContext.id, chatEvents.contextId),
+      )
+      .leftJoin(replacement, eq(replacement.revokesEventId, chatEvents.id))
+      .leftJoin(
+        terminal,
+        and(
+          eq(terminal.runId, replacement.runId),
+          chatEventTerminalPredicate(terminal.eventType),
+        ),
+      )
+      .where(
+        and(
+          eq(chatEvents.chatThreadId, chatThreadId),
+          eq(chatEvents.orgId, automation.orgId),
+          eq(chatEvents.userId, automation.ownerUserId),
+          eq(chatEvents.eventType, "input.automation"),
+          eq(chatEvents.contextType, "automation"),
+          eq(chatAutomationContext.automationId, automation.id),
+          eq(chatAutomationContext.eventType, "schedule"),
+          // Legacy ticks and a prior recurring edit can leave a live input
+          // without a marker. Only inspect the unconsumed part of this thread.
+          eventId
+            ? eq(chatEvents.id, eventId)
+            : and(
+                chatEventRunlessInputPredicate(
+                  chatEvents.runId,
+                  chatEvents.eventType,
+                ),
+                pendingThreadInputWatermarkCondition(chatThreadId),
+                or(
+                  isNull(replacement.id),
+                  unmarkedOnce
+                    ? eq(replacement.eventType, "input.prompt")
+                    : undefined,
+                ),
+              ),
+        ),
+      )
+      .orderBy(desc(chatEvents.seqId))
+      .limit(1);
+    signal.throwIfAborted();
+    if (input?.replacement === "input.prompt" && !input.terminal) {
+      return "claimed" as const;
+    }
+    return input?.replacement ? undefined : input;
+  },
+);
+
+export function isScheduleRevocationConflict(error: unknown): boolean {
+  return isUniqueViolation(
+    error,
+    "chat_events_revokes_event_id_not_null_unique",
+  );
+}
+
+export function scheduleEditRevocationCtes(
+  db: Db,
+  saved: WithSubquery,
+  target: Pick<
+    typeof chatEvents.$inferSelect,
+    "id" | "chatThreadId" | "createdAt" | "contextType" | "contextId"
+  >,
+  currentTime: Date,
+) {
+  const queries = canonicalChatEventInputQueries(
+    workflowScheduleRevocationRows({
+      chatThreadId: target.chatThreadId,
+      targets: [target],
+      currentTime,
+    }),
+    sql`EXISTS (SELECT 1 FROM ${saved})`,
+  );
+  // A concurrent Run claim wins the unique revoke edge or loses to this edit.
+  // Never ignore a conflict here: the schedule update must roll back with it.
+  return [
+    db.$with("input", {}).as(queries.input),
+    db.$with("counts", {}).as(queries.counts),
+    db.$with("reserved", {}).as(queries.reserved),
+    db.$with("revoked_schedule", {}).as(canonicalChatEventInsertSql("none")),
+  ];
 }
 
 /** Deletion retires pending inputs; a winning run claim keeps its provenance. */

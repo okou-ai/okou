@@ -376,8 +376,8 @@ const commitWorkflowInput$ = command(
       automationId: automation.id,
       currentTime,
       replacePendingTicks: replacePendingTicks !== undefined,
-      recurringScheduleClaim: args.recurringScheduleClaim
-        ? { binding: args, claim: args.recurringScheduleClaim }
+      scheduleClaim: args.scheduleClaim
+        ? { binding: args, claim: args.scheduleClaim }
         : undefined,
       queueStatement,
       replacement: write ?? undefined,
@@ -547,10 +547,10 @@ const prepareWorkflowAdmission$ = command(
       signal,
     );
     if (
-      args.recurringScheduleClaim &&
+      args.scheduleClaim &&
       automation.scheduleType === "cron" &&
       isAutoSelectedModel(model.modelSelection.selectedModel) &&
-      (await set(skipUnfundedCron$, args, args.recurringScheduleClaim, signal))
+      (await set(skipUnfundedCron$, args, args.scheduleClaim, signal))
     ) {
       return null;
     }
@@ -584,7 +584,7 @@ export const runWorkflowAutomationNow$ = command(
     const { automation, chatThreadId } = args;
     const timing = workflowAutomationAdmissionTiming(args);
 
-    const claimsRecurringSchedule = args.recurringScheduleClaim !== undefined;
+    const claimsScheduleOccurrence = args.scheduleClaim !== undefined;
     const prepared = await set(prepareWorkflowAdmission$, args, timing, signal);
 
     if (!prepared) {
@@ -628,7 +628,7 @@ export const runWorkflowAutomationNow$ = command(
                 admissionOutcome = "credit_skipped";
                 return "credit_skipped" as const;
               }
-              if (attempt.value === null && claimsRecurringSchedule) {
+              if (attempt.value === null && claimsScheduleOccurrence) {
                 admissionOutcome = "superseded";
                 return false;
               }
@@ -692,6 +692,6 @@ export const runWorkflowAutomationNow$ = command(
         set(notifyRunningChatRunOfPendingInput$, chatThreadId, signal),
       );
     }
-    return workflowEnqueueResult(claimsRecurringSchedule, enqueued);
+    return workflowEnqueueResult(claimsScheduleOccurrence, enqueued);
   },
 );
