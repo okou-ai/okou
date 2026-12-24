@@ -1986,19 +1986,19 @@
       "newYearCardPrompt": "Bantu saya menyesuaikan desain Tahun Baru ini. Tanyakan dulu apa yang ingin saya ubah. {{url}}",
       "newYearSites": {
         "fortune": {
-          "title": "Golden Fortune 2027",
           "description": "Putar tuas emas untuk kapsul keberuntungan 2027 atau segel satu untuk teman.",
-          "sample": "Sesuaikan mesin keberuntungan ini untuk pesta tim kami dengan lelucon khas dan kartu emas 2027."
-        },
-        "pinball": {
-          "title": "Midnight Pinball 2027",
-          "description": "Pinball Tahun Baru bergaya Art Deco dengan Multiball 2-0-2-7 dan Jackpot pukul 12:00.",
-          "sample": "Buat permainan pinball Tahun Baru untuk teman-temanku dengan nama kami di bumper dan tiket skor tertinggi."
+          "sample": "Sesuaikan mesin keberuntungan ini untuk pesta tim kami dengan lelucon khas dan kartu emas 2027.",
+          "title": "Golden Fortune 2027"
         },
         "maison": {
-          "title": "Maison Verre 2027",
           "description": "Usap kaca kristal beralur untuk kembang api Paris dan segel kartu 2027 dengan lilin.",
-          "sample": "Ubah etalase kristal Paris ini menjadi toko hadiah Tahun Baru untuk studioku dengan kartu segel lilin."
+          "sample": "Ubah etalase kristal Paris ini menjadi toko hadiah Tahun Baru untuk studioku dengan kartu segel lilin.",
+          "title": "Maison Verre 2027"
+        },
+        "pinball": {
+          "description": "Pinball Tahun Baru bergaya Art Deco dengan Multiball 2-0-2-7 dan Jackpot pukul 12:00.",
+          "sample": "Buat permainan pinball Tahun Baru untuk teman-temanku dengan nama kami di bumper dan tiket skor tertinggi.",
+          "title": "Midnight Pinball 2027"
         }
       },
       "newYearTitle": "Studio Tahun Baru",

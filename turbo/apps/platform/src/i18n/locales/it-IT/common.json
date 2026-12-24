@@ -2008,19 +2008,19 @@
       "newYearCardPrompt": "Aiutami a personalizzare questo modello di Capodanno. Prima chiedimi cosa voglio cambiare. {{url}}",
       "newYearSites": {
         "fortune": {
-          "title": "Golden Fortune 2027",
           "description": "Gira la manovella dorata per la tua capsula 2027 o sigillane una per un amico.",
-          "sample": "Personalizza questa macchina della fortuna per la festa del team con battute e una card dorata 2027."
-        },
-        "pinball": {
-          "title": "Midnight Pinball 2027",
-          "description": "Flipper Art Déco di Capodanno con multiball 2-0-2-7 e jackpot di mezzanotte.",
-          "sample": "Crea un flipper di Capodanno per i miei amici con i nostri nomi sui bumper e un biglietto del punteggio."
+          "sample": "Personalizza questa macchina della fortuna per la festa del team con battute e una card dorata 2027.",
+          "title": "Golden Fortune 2027"
         },
         "maison": {
-          "title": "Maison Verre 2027",
           "description": "Schiarisci il cristallo scanalato per i fuochi di Parigi e sigilla un biglietto in ceralacca.",
-          "sample": "Trasforma questa vetrina parigina in cristallo in un negozio di Capodanno per il mio studio."
+          "sample": "Trasforma questa vetrina parigina in cristallo in un negozio di Capodanno per il mio studio.",
+          "title": "Maison Verre 2027"
+        },
+        "pinball": {
+          "description": "Flipper Art Déco di Capodanno con multiball 2-0-2-7 e jackpot di mezzanotte.",
+          "sample": "Crea un flipper di Capodanno per i miei amici con i nostri nomi sui bumper e un biglietto del punteggio.",
+          "title": "Midnight Pinball 2027"
         }
       },
       "newYearTitle": "Laboratorio di Capodanno",
