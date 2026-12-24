@@ -67,7 +67,8 @@ public enum ChatEventProjection {
       completion: try ChatCompletionProjection.completion(ordered: turns, active: state.isActive),
       latestCompletedUserEventID: ChatCompletionProjection.latestCompletedUserEventID(
         ordered: turns),
-      terminatedRunIDs: terminated, runUsageAnchors: work.usageAnchors)
+      terminatedRunIDs: terminated, runUsageAnchors: work.usageAnchors,
+      sharePromptIDsByAnswer: ChatShareGroup.promptIDsByAnswer(ordered: turns))
   }
 
   private struct UserModelTracker {

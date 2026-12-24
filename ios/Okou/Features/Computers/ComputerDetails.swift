@@ -55,10 +55,16 @@ struct ComputerDetails: View {
           ComputerStatus(computer: computer, checking: checking)
           ComputerActions(
             computer: computer, checking: checking, request: $request,
-            retry: { resources.retry(entry) })
+            retry: { resources.retry(entry) }, offersViewOnly: true)
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, OkouSpace.sm)
+      }
+      if !checking, computer.reachable, computer.supportsResources,
+        let connection = computer.connection
+      {
+        ComputerOverview(resources: resources, deviceID: computer.id, connectionID: connection.id)
+          .id(connection.id)
       }
       if !checking, let hint = help(computer) {
         Section {

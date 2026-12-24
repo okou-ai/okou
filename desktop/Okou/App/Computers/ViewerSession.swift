@@ -22,7 +22,8 @@ final class ViewerSession {
   private let client: ComputerClient
   private(set) var input: ComputerInput?
   var error: String?
-  var captureUnavailable = false
+  enum ShortcutStatus { case local, remote, partial }
+  var shortcutStatus: ShortcutStatus = .local
   @ObservationIgnored weak var surface: RemoteSurface?
   @ObservationIgnored private var task: Task<Void, Never>?
   @ObservationIgnored private var decoder = ComputerVideoDecoder()
@@ -145,7 +146,7 @@ class VideoSurface: NSView {
 struct RemoteCanvas: NSViewRepresentable {
   let session: ViewerSession
   let controlling: Bool
-  let shortcuts: ViewerShortcutRouting
+  let target: ViewerShortcutTarget
 
   func makeNSView(context: Context) -> RemoteSurface {
     let view = RemoteSurface(frame: .zero)
@@ -158,7 +159,7 @@ struct RemoteCanvas: NSViewRepresentable {
   func updateNSView(_ view: RemoteSurface, context: Context) {
     view.viewport = session.viewport
     view.needsLayout = true
-    view.updateCapture(controlling: controlling, hand: session.hand, shortcuts: shortcuts)
+    view.updateCapture(controlling: controlling, hand: session.hand, target: target)
   }
 
   static func dismantleNSView(_ view: RemoteSurface, coordinator: ()) { view.suspend() }

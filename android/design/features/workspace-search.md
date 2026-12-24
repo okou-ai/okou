@@ -13,7 +13,7 @@ the header, and Clear sits inside the input when text is present.
 
 The Inbox header and Workspace Search share one header row at the top of the
 list pane. Search grows in place over `250ms` using
-[shared motion curves](../shared/motion.md):
+[shared motion curves](../../../mobile/design/shared/motion.md):
 
 | Region                 | Motion at `1×`                                                                                                                                                                                                                   |
 | ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -47,7 +47,7 @@ the active category, secondary filter, and input focus.
   other category, opening a filter menu, or scrolling results clears input focus
   and dismisses the IME.
 - Switching categories runs the
-  [150ms in-place category fade](../shared/motion.md#in-place-transitions) on
+  [150ms in-place category fade](../../../mobile/design/shared/motion.md#in-place-transitions) on
   the results viewport while keeping input and chips steady.
 - Results use the plain uncarded search list
   ([search results](../shared/components.md#list-rows-and-segmented-lists)):

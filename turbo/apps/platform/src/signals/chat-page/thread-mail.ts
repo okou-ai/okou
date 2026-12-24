@@ -89,6 +89,15 @@ function isActionableMail(
 
 type ReadyMails = readonly Pick<MailSelectionItem, "mailDraftId">[];
 
+export type MailSelectionChange =
+  | { readonly type: "select"; readonly mails: ReadyMails }
+  | { readonly type: "deselect"; readonly mailDraftId: string };
+
+type RememberSelection = Command<
+  Promise<void>,
+  [MailSelectionChange, AbortSignal]
+>;
+
 export interface MailBulkSelectionAdapter<Row extends MailSelectionItem> {
   readonly mails$: MailSource<Row>;
   readonly readSelectedIds$: Command<Promise<readonly string[]>, [AbortSignal]>;
@@ -414,7 +423,7 @@ function createSequentialBulkCommand<Row extends MailSelectionItem>({
   readonly pending$: State<MailConfirmation<Row> | null>;
   readonly activeDraft$: State<MailDraftSignals | null>;
   readonly result$: State<MailResult | null>;
-  readonly remember$?: Command<Promise<void>, [ReadyMails, AbortSignal]>;
+  readonly remember$?: RememberSelection;
 }) {
   return command(
     async (
@@ -439,14 +448,11 @@ function createSequentialBulkCommand<Row extends MailSelectionItem>({
       const canDispatch = () => {
         return !stopDispatch && !signal.aborted && get(pending$) === target;
       };
+      if (review && remember$ && canDispatch()) {
+        await set(remember$, { type: "select", mails: drafts }, signal);
+        signal.throwIfAborted();
+      }
       while (canDispatch() && nextIndex < drafts.length) {
-        if (review && remember$) {
-          await set(remember$, drafts.slice(nextIndex), signal);
-          signal.throwIfAborted();
-          if (!canDispatch()) {
-            return false;
-          }
-        }
         const mail = target.mails[nextIndex]!;
         const draft = drafts[nextIndex++]!;
         set(activeDraft$, draft);
@@ -476,6 +482,16 @@ function createSequentialBulkCommand<Row extends MailSelectionItem>({
         stoppedByRateLimit ||= recorded.stoppedByRateLimit;
         if (!recorded.keepSelected) {
           set(selection.deselectIds$, [draft.mailDraftId]);
+          // A denial can be the last step. Persist it before publishing the
+          // outcome, retaining retryable drafts even if later steps succeed.
+          if (review && remember$) {
+            await set(
+              remember$,
+              { type: "deselect", mailDraftId: draft.mailDraftId },
+              signal,
+            );
+            signal.throwIfAborted();
+          }
         }
         publishResult();
       }
@@ -500,7 +516,7 @@ function createMailBulkConfirmCommand<Row extends MailSelectionItem>(options: {
   readonly pending$: State<MailConfirmation<Row> | null>;
   readonly activeDraft$: State<MailDraftSignals | null>;
   readonly result$: State<MailResult | null>;
-  readonly remember$?: Command<Promise<void>, [ReadyMails, AbortSignal]>;
+  readonly remember$?: RememberSelection;
 }) {
   const { registry, refresh$, pending$, activeDraft$ } = options;
   const runServerBatchSend$ = createServerBatchSendCommand(options);
@@ -597,7 +613,7 @@ export function createMailBulkSignals<Row extends MailSelectionItem>(
     remember$,
   }: {
     result$: State<MailResult | null>;
-    remember$?: Command<Promise<void>, [ReadyMails, AbortSignal]>;
+    remember$?: RememberSelection;
   },
 ) {
   const resetOperation$ = resetSignal();
@@ -606,6 +622,37 @@ export function createMailBulkSignals<Row extends MailSelectionItem>(
     const active = get(activeDraft$);
     return active ? get(active.approval$) : null;
   });
+
+  const denyApproval$ = command(
+    async ({ get, set }, requestId: string, signal: AbortSignal) => {
+      signal.throwIfAborted();
+      const review = get(approval$);
+      if (
+        !review?.workspaceApproval ||
+        review.approval.requestId !== requestId
+      ) {
+        return;
+      }
+      const choice = review.workspaceApproval.deny.value;
+      const draft = get(activeDraft$);
+      if (!remember$ || !draft || get(pending$)?.action !== "send") {
+        await review.choose(choice);
+        signal.throwIfAborted();
+        return;
+      }
+      // A failed or interrupted denial must not reselect the draft on the
+      // next edit or reload. The provider response still owns the outcome.
+      set(selection.deselectIds$, [draft.mailDraftId]);
+      await Promise.all([
+        set(
+          remember$,
+          { type: "deselect", mailDraftId: draft.mailDraftId },
+          signal,
+        ),
+        review.choose(choice),
+      ]);
+    },
+  );
 
   const prepareMails$ = command(
     async (
@@ -662,6 +709,7 @@ export function createMailBulkSignals<Row extends MailSelectionItem>(
     confirm$,
     running$,
     approval$,
+    denyApproval$,
     // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.gmailAttachments.files$
     activeDraft$: computed((get) => {
       return get(activeDraft$);
@@ -750,7 +798,10 @@ function createThreadMailSourceSignals(
       if (!get(open$)) {
         return [];
       }
-      return await get(registry.reads$).list(get(apiClient$), threadId);
+      return await get(registry.reads$).list.request({
+        client: get(apiClient$),
+        id: threadId,
+      });
     },
   );
   const refresh$ = command(({ set }, _signal?: AbortSignal) => {

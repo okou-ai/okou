@@ -52,10 +52,16 @@ const documents = {
     </script>`,
   "/search": `
     <form><label>Order<input name="q" value="10" required></label><button>Search</button></form>
+    <output></output>
     <script>
+      const order = document.forms[0].elements.q;
+      let changed, committed;
+      order.onchange = () => changed = order.value;
+      order.onblur = () => committed = changed;
       document.onsubmit = (event) => {
         event.preventDefault();
         document.title += event.target.elements.q.value + "|";
+        document.querySelector("output").textContent += committed + "|";
       };
     </script>`,
   "/source": `
@@ -243,8 +249,11 @@ function connectHost(base) {
     await focus();
     await cdp("Input.insertText", { text: "3" });
     await submit();
-    if ((await action("page.read", { tab })).title !== "1001|2002|20023|")
+    const result = await action("page.read", { tab });
+    if (result.title !== "1001|2002|20023|")
       throw Error("Repeated form edits lost input");
+    if (!result.text.includes("1001|2002|20023|"))
+      throw Error("Search submitted an unfinished edit");
 
     // A real browser edit must take precedence even after the field blurs.
     const [source] = await chrome.tabs.query({ url: base + "/search" });

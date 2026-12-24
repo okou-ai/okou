@@ -1,5 +1,11 @@
 import { command, computed, state, type Command } from "ccstate";
 import { match } from "path-to-regexp";
+import { tagArtifactSignIn } from "@okouai/core/artifact-referral";
+import {
+  artifactLanding,
+  scheduleArtifactLanding$,
+  transferHomeReferral$,
+} from "../lib/artifact-referral.ts";
 import { ROUTES, type RoutePath } from "./route-paths";
 import {
   authenticatedSessionKey$,
@@ -150,6 +156,23 @@ export const updateSearchParams$ = writeSearchParams(pushState, "page");
 export const replaceSearchParams$ = writeSearchParams(replaceState, "page");
 export const updatePanelParams$ = writeSearchParams(pushState, "panel");
 export const replacePanelParams$ = writeSearchParams(replaceState, "panel");
+
+export const captureArtifactReferral$ = command(
+  ({ get, set }, signal: AbortSignal) => {
+    const params = get(searchParams$);
+    const landing = artifactLanding(get(pathname$), params);
+    if (!landing) {
+      return;
+    }
+    // Consume only our markers before Clerk builds the return URL.
+    const remaining = new URLSearchParams(params);
+    for (const key of landing.tags.keys()) {
+      remaining.delete(key);
+    }
+    set(replaceSearchParams$, remaining);
+    set(scheduleArtifactLanding$, landing, signal);
+  },
+);
 
 export const replacePathSilently$ = command(
   (
@@ -736,6 +759,11 @@ export const setupAuthPageWrapper = (
       const authUrl = new URL(
         resolveAppAuthUrl("/sign-in", { redirectUrl: location.href }),
       );
+      if (pathname() === ROUTES.hostedSiteAuthorize) {
+        tagArtifactSignIn(authUrl, "hosted_access");
+      } else if (pathname() === ROUTES.home) {
+        set(transferHomeReferral$, authUrl);
+      }
       const redirectUrl = authUrl.searchParams.get("redirect_url");
       L.info("redirect unauthenticated user to app authentication", {
         currentUrl: redactProofUrl(location.href),

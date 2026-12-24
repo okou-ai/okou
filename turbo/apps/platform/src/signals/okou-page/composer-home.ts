@@ -262,8 +262,18 @@ export function createComposerHomeSignals(
   });
   // The collection is a view of Website, never a new submission type.
   const holidayTemplates$ = state(false);
+  const holidaySeason$ = state<"christmas" | "newYear">("newYear");
+  const changeHolidaySeason$ = command(
+    ({ get, set }, season: "christmas" | "newYear") => {
+      if (get(holidaySeason$) !== season) {
+        set(holidaySeason$, season);
+        set(templateQuery$, "");
+      }
+    },
+  );
   const holidayRequests$ = state<ReadonlyMap<string, string>>(new Map());
   const openHolidayTemplates$ = command(({ set }) => {
+    set(holidaySeason$, "newYear");
     set(holidayRequests$, new Map());
     set(openPage$, "website");
     set(holidayTemplates$, true);
@@ -286,6 +296,8 @@ export function createComposerHomeSignals(
     templateQuery$,
     holidayTemplates$,
     openHolidayTemplates$,
+    holidaySeason$,
+    changeHolidaySeason$,
     holidayRequests$,
     activateCapability$,
     swap$: createHomeSwapCommand(home, openPage$),

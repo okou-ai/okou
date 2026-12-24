@@ -63,16 +63,13 @@ import { HoverScrollTitle } from "../okou-page/hover-scroll-title.tsx";
 import { useTitleReveal } from "../okou-page/use-title-reveal.ts";
 import {
   projectRowKey,
-  type ChatThreadListRow,
   type ProjectChatThreadListRow,
 } from "../../signals/chat-page/chat-thread-list-rows.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
-import { selectChatThreadFilter$ } from "../../signals/okou-page/chat-thread-filter-selection.ts";
 import { selectedProjectId$ } from "../../signals/projects/project-navigation.ts";
 import { Link } from "../router/link.tsx";
 import { detach, Reason } from "../../signals/utils.ts";
 import {
-  useChatListFilterOptions,
   ChatThreadStateIndicator,
   ChatThreadStateText,
 } from "../okou-page/sidebar-shared.tsx";
@@ -531,55 +528,6 @@ export function ProjectRow({
         active={active}
       />
     </div>
-  );
-}
-
-/**
- * What an unfolded Project shows in place of its chats when the list has none:
- * the empty notice, then the way to its archived chats when it holds any.
- */
-export function ProjectStatusRow({
-  row,
-  layout,
-}: {
-  readonly row: Extract<
-    ChatThreadListRow,
-    { readonly kind: "project-empty" | "project-archived" }
-  >;
-  readonly layout: ProjectRowLayout;
-}) {
-  const { t } = useTranslation();
-  const { showAll } = useChatListFilterOptions();
-  const selectFilter = useSet(selectChatThreadFilter$);
-  const signal = useGet(pageSignal$);
-  if (row.kind === "project-empty") {
-    return (
-      <p
-        className={cn(
-          "flex items-center text-xs text-nav-copy-muted",
-          layout === "list" ? "h-14 px-3" : "h-8 px-2",
-        )}
-      >
-        {t(($) => {
-          return $.projects.empty;
-        })}
-      </p>
-    );
-  }
-  return (
-    <Button
-      variant="ghost"
-      size="sm"
-      className={cn(
-        "w-full justify-start font-normal text-nav-copy-muted",
-        layout === "list" ? "h-14 px-3" : "h-8 px-2",
-      )}
-      onClick={() => {
-        detach(selectFilter(showAll.filter, signal), Reason.DomCallback);
-      }}
-    >
-      {showAll.label}
-    </Button>
   );
 }
 

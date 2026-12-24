@@ -21,8 +21,10 @@ import ai.okou.android.chat.plainText
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.foundations.OkouMotion
 import ai.okou.android.preferences.MemberPreferences
+import android.app.Activity
 import android.content.Intent
 import android.os.Looper
+import androidx.activity.ComponentDialog
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
@@ -38,12 +40,14 @@ import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasAnyDescendant
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.isFocused
+import androidx.compose.ui.test.isOff
 import androidx.compose.ui.test.isPopup
 import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -87,6 +91,7 @@ import org.junit.Test
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadows.ShadowDialog
 
 open class ComposerRootApplication : TestOkouApplication() {
     lateinit var fixture: ComposerApiFixture
@@ -224,6 +229,11 @@ internal fun ChatComposerRootTestFixture.dismissSheet() =
     node(SemanticsMatcher.keyIsDefined(SemanticsActions.Dismiss))
         .performSemanticsAction(SemanticsActions.Dismiss)
 
+internal fun ChatComposerRootTestFixture.pressDialogBack() = compose.runOnIdle {
+    val dialog = ShadowDialog.getLatestDialog() as ComponentDialog
+    dialog.onBackPressedDispatcher.onBackPressed()
+}
+
 internal fun ChatComposerRootTestFixture.readySession(activity: MainActivity = compose.activity) =
     compose.runOnIdle {
         checkNotNull(activity.sessionModel().uiState.value.ready)
@@ -257,6 +267,10 @@ internal fun ChatComposerRootTestFixture.chooseValue(tag: String, option: String
     node(item).performClick()
     waitGone(item)
 }
+
+private fun ChatComposerRootTestFixture.clickQueueBack(
+    content: SemanticsMatcher = hasTestTag("conversation_queue"),
+) = node(hasContentDescription("Back") and hasAnyAncestor(hasAnyDescendant(content))).performClick()
 
 private fun SemanticsNodeInteraction.shown() = assertIsDisplayed()
 
@@ -329,6 +343,152 @@ internal class ComposerDraftResyncRootTest : ChatComposerRootTestFixture() {
         (app.realtimeService as TestRealtimeService).invalidate()
         waitExists(hasTestTag("message_input") and hasText("Edited elsewhere"))
         input().assertIsFocused().assertTextContains("Edited elsewhere")
+    }
+}
+
+@Config(
+    sdk = [35],
+    qualifiers = "en-rUS-w540dp-h320dp",
+    application = ComposerRootApplication::class,
+)
+internal class ConversationPanelSendRootTest : ChatComposerRootTestFixture() {
+    private val app
+        get() = compose.activity.application as ComposerRootApplication
+
+    @Test
+    @Config(application = DraftModelRootApplication::class, qualifiers = "en-rUS-w1200dp-h800dp")
+    fun addToChatBlocksLateContinuationAndSendButLeavesAnAcceptedContinuationAlone() {
+        val remote = RecoveryApiFixture(app.fixture.chats)
+        remote.set(RecoveryApiFixture.input(), RecoveryApiFixture.failure("execution_timeout"))
+        openPersonalChat()
+        val draft = "Keep this unsent draft"
+        input().performTextInput(draft)
+        val resume = hasText(str(UiR.string.conversation_action_continue)) and hasClickAction()
+        val options = tag("chat-options-button")
+        clickBeforeNextFrame(options, awaitMatch(resume and isEnabled()), sendButton())
+        awaitTagNode("chat-options-files").assertIsDisplayed()
+        pressDialogBack()
+        waitGone(hasTestTag("connector-sheet"))
+        input().assertTextContains(draft)
+        assertTrue(remote.inputs.isEmpty())
+
+        // Reverse the order. Covering the editor must not cancel an accepted continuation.
+        clickBeforeNextFrame(node(resume), options)
+        awaitTagNode("chat-options-files").assertIsDisplayed()
+        awaitConversation { remote.inputs.isNotEmpty() }
+        pressDialogBack()
+        waitGone(hasTestTag("connector-sheet"))
+        input().assertTextContains(draft)
+        val sent = remote.inputs.single()
+        assertEquals(CHAT_PERSONAL, sent.str("threadId"))
+        assertEquals("continue", sent.str("prompt"))
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w412dp-h780dp")
+    fun choosingAFileFromAReplyBlocksSendUntilThePickerReturns() {
+        app.fixture.chats.setHistoryEvents(
+            CHAT_PERSONAL,
+            listOf(
+                promptEventWire("invoice-request", 1, "Check the invoice"),
+                replyEventWire(
+                    "output",
+                    2,
+                    "[Choose file](/chats/$CHAT_PERSONAL#gmail-attachment)",
+                ),
+                completedEventWire(seq = 3),
+            ),
+        )
+        openPersonalChat()
+        val choose = hasTestTag("gmail-attachment-choose-file")
+        val pick = awaitMatch(choose and isEnabled())
+        val draft = "Keep this while choosing a file"
+        input().performTextInput(draft)
+        clickBeforeNextFrame(pick, sendButton())
+        node(choose).assertIsNotEnabled()
+        input().assertTextContains(draft)
+        compose.activityRule.scenario.onActivity { activity ->
+            val launch = checkNotNull(shadowOf(activity).nextStartedActivityForResult)
+            assertEquals(Intent.ACTION_OPEN_DOCUMENT, launch.intent.action)
+            assertTrue(
+                activity.activityResultRegistry.dispatchResult(
+                    launch.requestCode,
+                    Activity.RESULT_CANCELED,
+                    null,
+                ),
+            )
+        }
+        node(choose).assertIsEnabled()
+        sendPreservedDraft(draft)
+    }
+
+    @Test
+    fun openingTheQueueBlocksTheOldSendUntilTheUserReturns() {
+        val id = UUID.randomUUID().toString()
+        val queued = userEvent(id, 1, "input.automation", """{"type":"text","text":"Brief"}""")
+        app.fixture.chats.interceptPersonalRows { historyPage(listOf(queued), it, id) }
+        openPersonalChat()
+        val queue = awaitTagNode("open_conversation_queue")
+        awaitConversation { editor?.uiState?.value?.journal != null }
+        val draft = "Send after leaving the queue"
+        input().performTextInput(draft)
+        clickBeforeNextFrame(queue, sendButton())
+        waitTag("conversation_queue")
+        clickQueueBack()
+        waitGone(hasTestTag("conversation_queue"))
+        sendPreservedDraft(draft)
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun managingTheChatBlocksTheOldSendUntilDismissal() {
+        openPersonalChat()
+        awaitConversation { editor?.uiState?.value?.journal != null }
+        val draft = "Send after managing this chat"
+        input().performTextInput(draft)
+        desc("Chat actions").performClick()
+        clickBeforeNextFrame(text("Manage chat").performScrollTo(), sendButton())
+        text("Rename").performScrollTo().assertIsDisplayed()
+        pressDialogBack()
+        waitGone(hasText("Rename"))
+        sendPreservedDraft(draft)
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w412dp-h780dp")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun replyPanelsBlockSendUntilDismissed() {
+        ConversationUsageApiFixture(app.fixture.chats)
+        openPersonalChat()
+        val usage = awaitMatch(hasContentDescription("Credit usage") and isEnabled())
+        val bad = awaitMatch(hasContentDescription("Bad response") and isEnabled() and isOff())
+        awaitConversation { editor?.uiState?.value?.journal != null }
+        val draft = "Send after reviewing the reply"
+        input().performTextInput(draft)
+
+        clickBeforeNextFrame(usage, sendButton())
+        awaitLabel("Total credits").assertIsDisplayed()
+        pressDialogBack()
+        waitGone(hasTestTag("conversation_credit_usage_panel"))
+        input().assertTextContains(draft)
+        clickBeforeNextFrame(bad, sendButton())
+        waitTag("response_feedback_sheet")
+        text("Cancel").performClick()
+        waitGone(hasTestTag("response_feedback_sheet"))
+        sendPreservedDraft(draft)
+    }
+
+    private fun sendPreservedDraft(draft: String) {
+        input().assertTextContains(draft)
+        assertTrue(app.fixture.requests.none { it.path == "/api/chat/events" })
+
+        app.sendGate.countDown()
+        sendButton().assertIsEnabled().performClick()
+        val target = ComposerTarget(CHAT_PERSONAL)
+        awaitConversation { editor?.uiState?.value?.entry(target)?.receipt != null }
+        val accepted = app.fixture.inputs.values.single()
+        assertEquals(CHAT_PERSONAL, accepted.str("threadId"))
+        assertEquals(draft, accepted.str("prompt"))
     }
 }
 
@@ -410,10 +570,6 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
     private fun assertSending(eventId: String, shown: Boolean = true) {
         if (shown) assertSlowSendShown(eventId) else messageDelivery(eventId, "Sending…").gone()
     }
-
-    private fun clickQueueBack(content: SemanticsMatcher = hasTestTag("conversation_queue")) =
-        node(hasContentDescription("Back") and hasAnyAncestor(hasAnyDescendant(content)))
-            .performClick()
 
     private fun closeActivityAndJournal(
         app: ComposerRootApplication,

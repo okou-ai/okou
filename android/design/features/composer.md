@@ -101,6 +101,8 @@ take a recording.
   (`28dp`, new levels from the trailing edge) with the elapsed time, amber
   `Send recording`, and `Transcribe recording`, which inserts an editable
   transcript. While the text or the send is being prepared the tray says so.
+  Ignore late taps on the ordinary `Send` button as soon as recording or
+  conversion starts. Choosing `To text` must never send the original audio.
 - **Hold to record:** Expands a full-window circular recording surface from the
   mic button's screen position (dismissing the keyboard without shifting the
   mic or slide targets; RTL-mirrored). Place two large circular slide targets
@@ -158,8 +160,8 @@ quotes exist, and `Send`), keeping the shared composer card frame.
 - Adding a quote focuses and scrolls its note into view; removing a quote
   merges adjacent text gaps (preserving inline mention offsets) and returns to
   the single editor when the last quote is removed. Quote-only drafts are
-  sendable. Mentions, workflows, templates, attachments and dictation target the
-  active editor.
+  sendable. Mentions, workflows, skills, templates, attachments and dictation
+  target the active editor.
 
 ## Draft persistence
 
@@ -210,7 +212,7 @@ Back, and returns.
 ### References from another device
 
 Restore references in place in the message and in each quote note. Use the
-same [icon and type](../shared/foundations.md#inline-references) as in the sent
+same [icon and type](../../../mobile/design/shared/foundations.md#inline-references) as in the sent
 message, including separate file and folder labels. Follow the type with
 artifacts and templates by their saved title, workspace files and folders as
 `@path`, and skills as `/name`. Use the [inline mention](#at-sign-mention-suggestions)
@@ -302,13 +304,14 @@ a card with `All photos` and `Choose Files`, and, while the draft holds
 anything, `Clear draft` in a card of its own. The app asks for no photo
 permission, so the strip shows no recent photos; `All photos` opens the system
 picker. Workflows are reached by typing `/`.
-[`Templates`](#templates) and [`Visualization`](#visualization) appear as value
-rows. For You omits both.
+[`Templates`](#templates) and [`Visualization`](#visualization) follow as value
+rows, with the `grid_view` and `bar_chart` glyphs in the icon slot of the rows
+around them. For You omits both.
 
 `Model` appears here only in a window too narrow and too short for the
 composer's own model mark. Its pages, `Templates` and `Visualization` stay in the same
 panel using
-[compact horizontal transitions](../shared/motion.md#adaptive-panel-transitions)
+[compact horizontal transitions](../../../mobile/design/shared/motion.md#adaptive-panel-transitions)
 (Back steps one level; drag/scrim dismisses directly and restores draft,
 captured cursor, and keyboard or `+` focus). Route active conversation
 Snackbars over the open panel without shifting content.
@@ -363,8 +366,8 @@ In new chats, replies and forks, open `Visualization` (`bar_chart`) for the
 current message: two grouped lists with trailing checks, as the model page marks
 its own, in one scrolling page. Under `Output format`, choose one of `No preference`,
 `Presentation`, `Website`, `Spreadsheet` and `Report`. Under `Chart types`, check
-any combination. Apply each change to this draft immediately. `Clear selections`
-removes both choices. Opening, choosing or leaving never submits the message.
+any combination. Apply each change to this draft immediately. `Clear selections`,
+its label on the rows' text edge, removes both choices. Opening, choosing or leaving never submits the message.
 
 Show the selected format and charts in selection order above the composer, on a
 flat `ComposerFill` row: a single-line `labelLarge` action with `bar_chart` and
@@ -409,15 +412,67 @@ precedence over a known rejection.
 
 ## Slash workflow suggestions
 
+Use the same authorized skill list as Web. Look up the confirmed Project
+by ID even if its cached row lacks connection or folder details.
+The server returns one skill per case-insensitive name. A workspace skill
+overrides a personal skill with the same name. Keep workflows separate.
+Use the selected active Project for New Chat. For replies, use the chat’s
+current Project, including one in the archive.
+
+Use the [ten-minute catalog memory cache](../shared/state-and-feedback.md#catalog-memory-cache)
+for the skill list, scoped to the signed-in workspace, Project and connected
+folder. Show confirmed results (including an empty list) on entry and refresh
+silently. Filter locally. Refresh open lists on skill changes and reconnect.
+A skill change also invalidates closed lists because personal skills can be
+shared across Projects. A denied or unavailable Project loses its skill rows
+and cache immediately. Keep workflows available. Show `Loading skills` only
+for a known connection. After a 404, show only workflows until the next
+query or reopen. Keep the type labels on visible rows so their tap targets
+do not shrink. For other failures, keep any still-authorized choices and show
+`Couldn’t load skills` in the picker, since a Snackbar would dismiss the
+popup. Report a failed background refresh in the popup header so the rows
+stay in place.
+
+Both the popup and full-screen picker keep the displayed labels, hints,
+grouping and order for the current query. Background updates populate the
+cache. Apply new matches and ranking when the user commits a changed query
+(including deleting text) or reopens the picker. Scrolling, highlighting and
+uncommitted IME edits do not adopt new matches. If a source has no snapshot
+yet, show its first results for committed input even if the keyboard marks
+the same word again without editing it. Append them after
+any matches already shown. Reserve the popup height as soon as a mixed
+search shows a result, even when both lists came from cache. Removing
+later rows, reporting a failure or recovering a source must not move the
+first result. Keep the highlighted choice and reading position.
+Never keep a revoked or removed
+target. A skill changing path or scope loses its old row immediately.
+Recheck its exact binding before insertion. Changing workspace, Project,
+editor or visit starts a new presentation. Keep `+` actions separate.
+
+Use the same popup and short-window search for all slash results. When a
+workflow and both skill scopes share `/review`, offer the workflow and the
+workspace skill. Show the slash name in `bodyLarge` above `Workflow`,
+`Personal skill` or `Workspace skill` in `bodySmall`. Let names wrap. Match
+skill descriptions after name matches. Show the optional argument hint and
+description on one secondary line with end ellipsis. Keep these hints out of
+the draft and the sent message. Group each action, type and detail in a
+single accessibility stop.
+
+On tap or keyboard selection, recheck the live target and query. A skill
+replaces only that slash token in the body, a gap or a quote note. Bind its
+workspace, name, scope and path with the [shared inline style](../../../mobile/design/shared/foundations.md#inline-references).
+Keep the destination, surrounding content and editor focus. Workflow selection
+inserts plain text. Opening, selecting and reading never send, run or grant
+access. A typed or pasted command remains text. Keep a saved binding even
+when a later project list hides it behind a different skill of the same name.
+
 Trigger on a single caret inside an ASCII `/` token at start of text or after
 whitespace (ignoring full-width `／`, URLs/paths, or selections). Rank exact →
 prefix → contiguous → fuzzy (`>= 3` chars) matches case-insensitively with
 recent use tie-breaking (bare `/` shows up to 3 recent uses, then remaining
-workflows, with private commands taking precedence over shared ones). Keep
-labels and order stable until the query changes or reopens. Retire a suggestion
-as soon as its command is renamed, removed or assigned to another ID. During
-IME composition keep other matches for the last committed query visible and
-defer unrelated additions until the query changes or reopens. Clear the list
+workflows, with private commands taking precedence over shared ones). Retire
+a suggestion as soon as its command is renamed, removed or assigned to another
+ID, including during IME composition. Clear the list
 on access loss. Recheck the name and ID on tap or Enter before
 inserting text. After an accepted send, record only complete, valid command
 tokens in the user's text and quote notes. Ignore quoted passages and bound
@@ -425,13 +480,14 @@ references, including a skill with the same name as a workflow. A path such
 as `/tmp/build.log` must never trigger a lookup.
 
 - **Popup presentation:** Floating suggestion panel (a title of
-  `Search workflows` or `Workflows` with a `Dismiss suggestions` close button,
+  `Search workflows` or `Workflows`, extended to `Search workflows and skills`
+  or `Workflows and skills` for connected projects, with a `Dismiss suggestions` close button,
   `FloatingControl` fill with no edge, `20dp` card corners, flat with no
   shadow, max `264dp` high, `8dp` above composer / below app bar,
-  [150ms popup motion](../shared/motion.md#in-place-transitions)) with `>= 56dp`
-  rows at the `16dp` chat radius (`20dp` workflow icon, `labelLarge` command
-  with SemiBold matches,
-  `bodySmall` `name · purpose`). Status copy: `Loading workflows`, `No
+  [150ms popup motion](../../../mobile/design/shared/motion.md#in-place-transitions)) with `>= 48dp`
+  rows. Workflow rows have a `bodyLarge` title and monospaced `labelMedium`
+  command with SemiBold matches. Show the type in a mixed list and the
+  available description in `bodySmall`. Status copy: `Loading workflows`, `No
 workflows available`, `No matching workflows`, `Workflows are temporarily
 unavailable`. If a full row cannot fit above the composer, open the
   full-screen Workflow picker after IME commit. Tapping replaces the command
@@ -497,7 +553,7 @@ attachments.
 
 Keep the bound `@Title` token in the draft, or the title alone for an
 artifact. Show the shared
-[inline reference](../shared/foundations.md#inline-references) in its place,
+[inline reference](../../../mobile/design/shared/foundations.md#inline-references) in its place,
 including in text between quotes and notes below them. Use the same
 [symbols and types as the sent message](conversation.md#structured-feedback-and-inline-references).
 Match the bubble’s filled reference and foreground colors in each editor. Keep the
@@ -553,24 +609,46 @@ clipboard/drag grants survive slow uploads or cold start).
   `Send` while uploading or when only failed attachments exist; sending with
   other valid content plus failed attachments opens confirmation
   `Skip attachments that didn’t upload?` (listing filenames and numbered voice
-  messages; `Return to editing` vs. `Continue sending`).
+  messages; `Return to editing` vs. `Continue sending`). Returning to editing
+  keeps the draft and failed attachments. Only the current confirmation can
+  authorize sending without them.
 
 ## Send and queue
+
+Only the active editor can start a send. This includes retrying a rejected
+message and choosing `Retry` or `Continue` on a failed reply. Chat management,
+project dialogs, conversation card reviews, authorization panels, Credit usage and Bad response
+block Send and manual retry as soon as they open and until dismissal. Inline
+or background authorization leaves the editor available. Opening Add to chat,
+the project picker, Model or Visualization immediately blocks Send and manual
+retry. This includes opening Model from a failed reply and editing a
+visualization from its summary. A tap or confirmation from a covered, departing
+or replaced editor cannot send the draft now on screen. Changing the selected project
+keeps the draft but cancels pending taps, attachment
+confirmations and automatic sending of a voice clip. The clip stays in the
+draft. This also applies when a deleted project’s draft returns to the
+workspace. Opening a draft attachment preview immediately blocks sending
+and retrying, including when a reply fork shows the preview in a dialog.
+Launching the camera, photo picker or file picker also blocks these actions
+until it returns, including when launched directly from a message card.
+Returning to a draft keeps its unsent content. Leaving after submission lets
+that send finish for its original destination.
 
 On `Send`, freeze target, body, and attachments into a pending end-aligned user
 bubble with a `14dp` `OnSurfaceVariant` circular spinner (`Sending…`, static arc at
 reduced motion) in a `16dp` outer-start slot (`8dp` gap, on the bubble's
 first line) while keeping the
 composer editable. Reconcile unknown outcomes with
-[shared ongoing backoff](../shared/state-and-feedback.md#automatic-retries)
+[shared ongoing backoff](../../../mobile/design/shared/state-and-feedback.md#automatic-retries)
 in process memory using original deduplication IDs until accepted, definitively
 rejected, access-lost, or process exit.
 
 - **Existing chat rejection:** Replace the spinner with a `14dp` `Error`
   `circle-alert` icon (`Not sent`), exposing a `48 × 48dp` `Retry this same message`
-  target while safely replayable in memory. Resume syncing follow-up edits,
-  including deletion of the last reference during a retry. If the app exits
-  before confirmation, reopen the saved draft.
+  target while safely replayable in memory. Only the active conversation can
+  start a manual retry. Resume syncing follow-up edits, including deletion of
+  the last reference during a retry. If the app exits before confirmation,
+  reopen the saved draft.
 - **Draft ownership:** Sending frees the editor immediately. Clear the saved
   draft only after acceptance and only if it belonged to that send. A quick
   reply sent before the first draft loads leaves that unseen draft intact.
@@ -617,10 +695,11 @@ height across edits, `clock` icon, up to two-line summary, trailing `x`
 skip button (`Skip this automation`) in one grouped card with inset dividers,
 `No queued items` when empty). While Queue is open, show the conversation
 Snackbar in the panel. Opening or closing Queue preserves the current message
-and its remaining time. Skipping a trigger removes it
-optimistically (`Couldn’t skip the automation.` on failure); `Stop` takes the
-send position in the [composer](#input-layout) (`Couldn’t stop the task.` on
-failure).
+and its remaining time. While the panel covers the conversation, ignore late
+Send and Retry taps and keep the draft for the user's return. Skipping a
+trigger removes it optimistically (`Couldn’t skip the automation.` on failure).
+`Stop` takes the send position in the [composer](#input-layout)
+(`Couldn’t stop the task.` on failure).
 
 ## Verification
 
@@ -644,6 +723,23 @@ failure).
   catalog finishes loading. Check the first row again after both reads.
   Scroll with an accessibility action during a reload and check that late
   results preserve the new position.
+
+- Switch between a conversation and a For You direction with unsent text.
+  Verify each draft on return, including after covering the editor, and
+  confirm that only a fresh Send from the active editor submits it.
+- Open Add to chat just before tapping `Continue` on a failed reply or retrying
+  a rejected message. Verify that neither sends until you dismiss the panel
+  and tap again. Reverse the order and verify that the continuation finishes
+  while the unsent draft stays in the editor.
+
+- With both skill scopes and a workflow named `/review`, check that the
+  workflow and workspace skill remain separately selectable. Check a
+  personal skill without an override and a saved personal reference after
+  an override. Exercise touch, keyboard, the short-window picker, Back,
+  project and editor changes during a read, access loss and failed-send retry.
+  Delay each source in turn and check that the first hit stays under the
+  finger. Reopen with cached skills and verify that changed hints, additions
+  and ranking wait for a new query while withdrawn bindings disappear.
 
 - Check chart-only, multiple charts, edit, clear, switching and reopen.
   Verify no shared draft write for choices alone and no choices in body

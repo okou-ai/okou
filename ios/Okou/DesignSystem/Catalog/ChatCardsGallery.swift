@@ -9,6 +9,7 @@
   /// artifact preview.
   struct ChatCardsGallery: View {
     @State private var preview = Result { try ChatCardsPreview() }
+    @State private var loadPreviews = !ProcessInfo.processInfo.arguments.contains("--hold-previews")
 
     var body: some View {
       Group {
@@ -19,15 +20,21 @@
               VStack(alignment: .leading, spacing: OkouSpace.lg) {
                 Text(verbatim: "Local preview · Isolated fixture")
                   .font(.okou(.caption)).foregroundStyle(OkouColor.mutedForeground)
-                StoreProvider(preview.workspace.graph) {
-                  ChatCardSearchPreview(workspace: preview.workspace)
+                if preview.mediaGallery {
+                  Toggle(isOn: $loadPreviews) { Text(verbatim: "Load previews") }
+                    .accessibilityIdentifier("gallery-load-previews")
+                } else if !preview.gmailDrafts {
+                  StoreProvider(preview.workspace.graph) {
+                    ChatCardSearchPreview(workspace: preview.workspace)
+                  }
                 }
                 MessageBodyView(
                   text: preview.cardsMessage, baseURL: preview.origin, markdown: preview.markdown,
                   actionContext: MessageActionContext(
                     threadID: preview.thread.id, mediaGalleryEnabled: preview.mediaGallery),
                   connectorActions: preview.connectors, permissionActions: preview.permissions,
-                  approvals: preview.approvals, artifacts: preview.artifacts, loadsActions: true
+                  approvals: preview.approvals, artifacts: preview.artifacts,
+                  loadsActions: !preview.mediaGallery || loadPreviews
                 )
                 ForEach(Array(preview.tailMessages.enumerated()), id: \.offset) { index, copy in
                   Text(verbatim: copy)
@@ -106,7 +113,8 @@
     let markdown: MessageMarkdownCache
     let tailMessages: [String]
     let cardsMessage: String
-    let mediaGallery = ProcessInfo.processInfo.arguments.contains("--media-gallery")
+    let gmailDrafts = ProcessInfo.processInfo.arguments.contains("--gmail-drafts")
+    let mediaGallery: Bool
     private let remoteDevices: RemoteDeviceResources
     private let remoteLifetime = CCState.State(true)
     private let lifecycleTasks = LifecycleTasks()
@@ -114,6 +122,7 @@
     private let host: String
 
     init() throws {
+      mediaGallery = !gmailDrafts && ProcessInfo.processInfo.arguments.contains("--media-gallery")
       host = UUID().uuidString.lowercased() + ".chat-cards.invalid"
       guard let origin = URL(string: "https://" + host) else { throw APIClientError.invalidURL }
       self.origin = origin
@@ -146,8 +155,12 @@
       remoteDevices = RemoteDeviceResources(
         client: client, graph: graph, lifetime: remoteLifetime,
         lifecycleTasks: lifecycleTasks, sleep: { _ in })
+      let reviewed =
+        gmailDrafts && !ProcessInfo.processInfo.arguments.contains("--gmail-review-off")
+      let switches = SidebarFeatureSwitches(enabled: reviewed ? ["_googleOAuthRemediation"] : [])
       approvals = ApprovalCardRegistry(
         thread: thread, commands: commands, sync: sync, graph: graph,
+        featureSwitches: Computed { _ in .init(switches: switches, revision: 1) },
         remoteDevices: remoteDevices, didFail: { _ in },
         didContinue: {})
       connectors = ConnectorActionStore(
@@ -159,7 +172,12 @@
       artifacts = MessageArtifactStore(
         service: commands.artifacts, webURL: origin, markdown: markdown, graph: graph,
         didFail: { _ in })
-      if mediaGallery {
+      if gmailDrafts {
+        tailMessages = []
+        cardsMessage = ChatCardsPreviewTransport.gmailDraftIDs.map {
+          "\(origin.absoluteString)/mail/drafts/\($0)"
+        }.joined(separator: "\n\n")
+      } else if mediaGallery {
         tailMessages = []
         cardsMessage = Self.mediaMessage(host: host)
       } else {
@@ -174,6 +192,7 @@
 
     /// Launch with --chat-cards --media-gallery to exercise both inline links and a single image
     /// through the real Markdown parser, artifact reader and full-screen viewer, all offline.
+    /// Add --hold-previews to compare initial frames with fresh and cached reads on demand.
     private static func mediaMessage(host: String) -> String {
       let assets = ["ForYouCover"] + (0..<8).map { "WorkspaceDefault-\($0)" } + ["ComputerSetup"]
       var images: [String: Data] = [:]
@@ -193,6 +212,10 @@
         For the setup guide, I’d use this illustration.
 
         !\(links[9])
+
+        The wide cover also works at its original aspect ratio.
+
+        ![Coastal train](https://\(host)/artifacts/gallery000.png "1024x410")
         """
     }
 

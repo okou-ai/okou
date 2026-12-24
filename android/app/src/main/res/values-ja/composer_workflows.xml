@@ -8,4 +8,12 @@
     <string name="composer_workflow_empty">利用できるワークフローはありません</string>
     <string name="composer_workflow_no_match">一致するワークフローはありません</string>
     <string name="composer_workflow_read_failed">現在ワークフローを読み込めません</string>
+    <string name="composer_slash_title">ワークフローとスキル</string>
+    <string name="composer_slash_search">ワークフローとスキルを検索</string>
+    <string name="composer_slash_workflow">ワークフロー</string>
+    <string name="composer_personal_skill">個人スキル</string>
+    <string name="composer_workspace_skill">ワークスペースのスキル</string>
+    <string name="composer_skills_loading">スキルを読み込み中</string>
+    <string name="composer_skills_failed">スキルを読み込めませんでした</string>
+    <string name="composer_slash_no_match">一致するワークフローやスキルはありません</string>
 </resources>

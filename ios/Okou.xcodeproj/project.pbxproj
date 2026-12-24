@@ -159,6 +159,7 @@
 				Features/ChatDetail/ComposerEditor.swift,
 				Features/ChatDetail/ComposerInputContainer.swift,
 				Features/ChatDetail/ComposerMentionSuggestions.swift,
+				Features/ChatDetail/ComposerSlashCandidate.swift,
 				Features/ChatDetail/ComposerSuggestionTable.swift,
 				Features/ChatDetail/ComposerWorkflowResources.swift,
 				Features/ChatDetail/ComposerWorkflowSource.swift,
@@ -1082,7 +1083,7 @@
 			repositoryURL = "https://github.com/okou-ai/textual.git";
 			requirement = {
 				kind = revision;
-				revision = 0cb82f38ba1412e2659cfcb70cfc62b147a28c58;
+				revision = 37e61128d911c74a97648e090a25117a6b1ac350;
 			};
 		};
 		000000000000000000000060 /* XCRemoteSwiftPackageReference "sentry-cocoa" */ = {

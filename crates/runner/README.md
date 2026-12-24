@@ -19,9 +19,10 @@ Remote execution requires an official Runner configuration. Independent
 and executor.
 
 The `sessionRestore` feature switch controls [Session backup downloads](../../docs/runner/session-archive-format.md#6-cold-start-restore)
-on official Runners. It defaults to off. Changes in Lab apply to newly
-admitted Runs without a Runner restart. With the switch on, a continuation
-can request a backup only after both local reuse paths miss.
+on official Runners. It defaults to on for staff workspaces and off elsewhere.
+Lab overrides apply to newly admitted Runs without a Runner restart. With the
+switch on, a continuation can request a backup only after both local reuse
+paths miss.
 
 Deploy the Runner with its paired Guest image. Older Runners, Runs from
 older APIs and local queues skip reads. If the backup is missing or the
@@ -122,8 +123,9 @@ archive. Neither the rootfs nor the latest Home publication date proves which
 reader originally extracted those files. There is no fixed expiry for a valid
 Home, and reuse can carry the same files into another generation.
 
-1. Identify the affected Run and mount. Look for `runner-storage-mounts` in
-   `vm0-run-context-{suffix}`. Check the entry under `storageMounts` for
+1. Identify the affected Run and mount. Only Runs launched with `debugRun`
+   enabled publish `runner-storage-mounts` to `vm0-run-context-{suffix}`.
+   For these Runs, check the entry under `storageMounts` for
    `mountPath`, `version`, `writeback` and `outcome` against the captured input.
    These best-effort records cannot confirm file contents. With the owner's
    permission, compare the retained files with the exact immutable source.

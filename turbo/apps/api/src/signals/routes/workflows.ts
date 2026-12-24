@@ -249,7 +249,6 @@ export interface WorkflowCreationInput {
   readonly orgId: string;
   readonly member: WorkflowMember;
   readonly body: WorkflowCreateRequest;
-  readonly recapTarget?: RecapDestination;
   readonly visibility: "public" | "private";
   /** Set only by the skill import, for the tool the skill came from. */
   readonly importSource?: WorkflowImportSource | null;
@@ -284,6 +283,7 @@ interface PreparedWorkflowCreation
   extends WorkflowCreationInput, PreparedWorkflowAttachments {
   readonly workflowId: string;
   readonly contentBundle: ContentBundle;
+  readonly recapTarget: RecapDestination;
 }
 
 /** Statement data only; execution and every write belong to the creation owner. */
@@ -355,6 +355,7 @@ function workflowCreationOutcome(
     kind: "created" as const,
     workflow: { id: result.workflowId },
     chatThreadId: result.chatThreadId,
+    recapTarget: args.recapTarget,
   };
 }
 
@@ -446,7 +447,7 @@ const commitPreparedWorkflow$ = command(
           workflowCreationSource(args, currentTime, sql`${candidate}`).where(
             and(
               notExists(db.select({ id: slug.id }).from(slug)),
-              recapNotSent(args.recapTarget ?? null),
+              recapNotSent(args.recapTarget),
             ),
           ),
         )
@@ -506,7 +507,7 @@ const commitPreparedWorkflow$ = command(
         linked,
         ...recapWriteCtes(
           db,
-          args.recapTarget ?? null,
+          args.recapTarget,
           sql`${created}`,
           workflowCreationRowValues(args, currentTime),
         ),
@@ -529,13 +530,19 @@ const commitPreparedWorkflow$ = command(
 const prepareAndCreateWorkflow$ = command(
   async ({ set }, args: WorkflowCreationInput, signal: AbortSignal) => {
     const workflowId = randomUUID();
+    const { body } = args;
+    const definition = {
+      name: body.name,
+      description: body.description ?? null,
+      instruction: body.instruction ?? null,
+    };
     const prepared = await set(
       prepareWorkflowAttachments$,
       {
         orgId: args.orgId,
         workflowId,
         userId: args.member.userId,
-        files: args.body.files ?? [],
+        files: body.files ?? [],
       },
       signal,
     );
@@ -545,11 +552,9 @@ const prepareAndCreateWorkflow$ = command(
         {
           orgId: args.orgId,
           workflowId,
-          name: args.body.name,
-          description: args.body.description ?? null,
-          instruction: args.body.instruction ?? null,
+          ...definition,
           attachments: prepared.attachments,
-          files: args.body.files ?? [],
+          files: body.files ?? [],
         },
         signal,
       ),
@@ -561,10 +566,34 @@ const prepareAndCreateWorkflow$ = command(
       }
       throw publicationPreparation.error;
     }
-    const { contentBundle } = publicationPreparation.value;
+    const { contentBundle, files } = publicationPreparation.value;
+    const { recap, recapTarget } = args.importSource
+      ? { recap: body.recap, recapTarget: null }
+      : await set(
+          prepareRecapWrite$,
+          {
+            operation: "create",
+            recap: body.recap,
+            recapOperationId: body.recapOperationId,
+            definition: {
+              ...definition,
+              displayName: body.displayName ?? null,
+              files,
+              recap: null,
+            },
+          },
+          signal,
+        );
     const pendingPublication = set(
       commitPreparedWorkflow$,
-      { ...args, workflowId, ...prepared, contentBundle },
+      {
+        ...args,
+        workflowId,
+        ...prepared,
+        contentBundle,
+        body: { ...body, recap: recap ?? undefined },
+        recapTarget,
+      },
       signal,
     );
     const publication = await settle(pendingPublication, signal);
@@ -602,6 +631,7 @@ type WorkflowCreationOutcome =
       readonly kind: "created";
       readonly workflowId: string;
       readonly chatThreadId: string | null;
+      readonly recapTarget: RecapDestination;
     }
   | {
       readonly kind: "error";
@@ -650,6 +680,7 @@ export const createWorkflowRecord$ = command(
       kind: "created",
       workflowId: inserted.workflow.id,
       chatThreadId: inserted.chatThreadId,
+      recapTarget: inserted.recapTarget,
     };
   },
 );
@@ -663,18 +694,12 @@ const createWorkflowInner$ = command(
     if (!bodyResult.ok) {
       return bodyResult.response;
     }
-    const { recap, recapTarget } = await set(
-      prepareRecapWrite$,
-      bodyResult.data,
-      signal,
-    );
     const inserted = await set(
       createWorkflowRecord$,
       {
         orgId: auth.orgId,
         member,
-        body: { ...bodyResult.data, recap: recap ?? undefined },
-        recapTarget,
+        body: bodyResult.data,
         visibility: bodyResult.data.visibility ?? "private",
       },
       signal,
@@ -699,8 +724,8 @@ const createWorkflowInner$ = command(
       workflow: visible.workflow,
       member,
     });
-    if (recapTarget) {
-      await set(publishChatThreadMessageCreated$, recapTarget, signal);
+    if (inserted.recapTarget) {
+      await set(publishChatThreadMessageCreated$, inserted.recapTarget, signal);
     }
     await set(publishCreatedWorkflow$, auth, inserted.chatThreadId, signal);
     return { status: 201 as const, body: summary };

@@ -1,3 +1,4 @@
+import { createStore } from "ccstate";
 import { tracing } from "cloudflare:workers";
 import type {
   ExecutionContext,
@@ -26,8 +27,8 @@ import {
 } from "./lib/request-runtime";
 import { nowDate } from "./lib/time";
 import { createProductionApp } from "./production-bootstrap";
-import { runInvocation } from "./signals/context/request-io";
-import { dispatchTailSignals } from "./signals/context/route";
+import { requestIO, runInvocation } from "./signals/context/request-io";
+import { setRootSignal$ } from "./signals/context/root";
 import { CHAT_LAUNCH_CHANNEL } from "./signals/external/chat-launch";
 import { consumeChatLaunch$ } from "./signals/services/chat-launch-tail.service";
 import { getDatasetName } from "./signals/external/axiom";
@@ -241,8 +242,16 @@ async function tail(
     const started = performance.now();
     const result = await settleIncludingAbort(() => {
       return withRequestRuntime(runtime, () => {
-        return runInvocation(() => {
-          return dispatchTailSignals(consumeChatLaunch$, runIds, signal);
+        return runInvocation(async () => {
+          // One tail batch can mix actors. Keep memoized reads local to each
+          // launch and drain all work before the invocation releases its pool.
+          const io = requestIO();
+          for (const runId of runIds) {
+            const store = createStore();
+            store.set(setRootSignal$, signal);
+            io.join(store.set(consumeChatLaunch$, runId, signal));
+          }
+          await io.finishRequired();
         });
       });
     });

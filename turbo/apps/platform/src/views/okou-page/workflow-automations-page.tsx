@@ -16,23 +16,10 @@ import {
   Tag,
   Video,
 } from "lucide-react";
-import { Button, Switch, cn, BrandGithub } from "@okouai/ui";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@okouai/ui/components/ui/dialog";
+import { Switch, cn, BrandGithub } from "@okouai/ui";
 import { useTranslation } from "react-i18next";
 import { LoadingSwitch } from "../components/loading-switch.tsx";
 import { i18n } from "../../i18n/index.ts";
-import {
-  setCreateWorkflowDialogOpen$,
-  createWorkflowDialogOpen$,
-  startCreateWorkflowWithChat$,
-} from "../../signals/automation-page/workflow-automation-dialog.ts";
 import {
   displayMediumDateFormat$,
   displayTimeZone$,
@@ -484,56 +471,5 @@ export function WorkflowAutomationEnabledSwitch({
       ariaLabel={label}
       onCheckedChange={onCheckedChange}
     />
-  );
-}
-
-export function CreateWorkflowDialog() {
-  const { t } = useTranslation();
-  const open = useGet(createWorkflowDialogOpen$);
-  const setOpen = useSet(setCreateWorkflowDialogOpen$);
-  const startCreateWorkflow = useSet(startCreateWorkflowWithChat$);
-  const title = t(($) => {
-    return $.workflows.createDialog.createWorkflow;
-  });
-
-  return (
-    <Dialog open={open} onOpenChange={setOpen}>
-      <DialogContent
-        smMaxWidth="xl"
-        contentClassName="flex flex-col overflow-hidden gap-0 p-0"
-      >
-        <DialogHeader className="shrink-0 px-5 pb-3 pt-5">
-          <DialogTitle className="text-base font-semibold">{title}</DialogTitle>
-          <DialogDescription className="mt-1 text-sm text-muted-foreground">
-            {t(($) => {
-              return $.workflows.workspace.createDescription;
-            })}
-          </DialogDescription>
-        </DialogHeader>
-        <div className="px-5 pb-4">
-          <Button
-            variant="neutral"
-            onClick={() => {
-              startCreateWorkflow();
-            }}
-          >
-            {title}
-          </Button>
-        </div>
-        <DialogFooter className="shrink-0 border-t border-border/60 bg-card px-5 py-4">
-          <Button
-            type="button"
-            variant="outline"
-            onClick={() => {
-              setOpen(false);
-            }}
-          >
-            {t(($) => {
-              return $.workflows.common.cancel;
-            })}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
   );
 }

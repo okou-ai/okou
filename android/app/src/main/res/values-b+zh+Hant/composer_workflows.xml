@@ -8,4 +8,12 @@
     <string name="composer_workflow_empty">暫無可用的工作流程</string>
     <string name="composer_workflow_no_match">找不到相符的工作流程</string>
     <string name="composer_workflow_read_failed">暫時無法載入工作流程</string>
+    <string name="composer_slash_title">工作流程和技能</string>
+    <string name="composer_slash_search">搜尋工作流程和技能</string>
+    <string name="composer_slash_workflow">工作流程</string>
+    <string name="composer_personal_skill">個人技能</string>
+    <string name="composer_workspace_skill">工作區技能</string>
+    <string name="composer_skills_loading">正在載入技能</string>
+    <string name="composer_skills_failed">無法載入技能</string>
+    <string name="composer_slash_no_match">找不到符合的工作流程或技能</string>
 </resources>

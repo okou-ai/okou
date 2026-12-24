@@ -52,7 +52,7 @@ in `OnSurfaceVariant` (`8dp` gap, merged accessibility heading).
 - **Account cards:** One borderless grouped card per provider on the grouped
   ground, with dividers between accounts. Headers and details share the card in
   every selection state ([color
-  exceptions](../shared/foundations.md#color-exceptions)). Show email or
+  exceptions](../../../mobile/design/shared/foundations.md#color-exceptions)). Show email or
   workspace name in `bodyLarge` Medium `OnSurface` (when both are absent, omit
   the visible name line rather than showing `Account N` or a UUID, keeping a
   numbered TalkBack description so hidden accounts stay distinct). Under it,
@@ -92,7 +92,7 @@ in `OnSurfaceVariant` (`8dp` gap, merged accessibility heading).
   - _ChatGPT:_ Selectable monospace `titleLarge` verification code polled at the
     supplied interval; if a new sign-in replaces or expires the session, stop
     polling, remove the old code, and offer `Try again` (per [interactive
-    session restart rules](../shared/state-and-feedback.md#automatic-retries)).
+    session restart rules](../../../mobile/design/shared/state-and-feedback.md#automatic-retries)).
     While the session starts, show the shared loading row: a small
     `OnSurfaceVariant` spinner beside a `bodyMedium` line.
   - _Claude & Google AI:_ Labeled sensitive field for the authorization code or
@@ -123,7 +123,7 @@ in `OnSurfaceVariant` (`8dp` gap, merged accessibility heading).
   credit, separate the action area with an inset divider and show
   `Resets available`, aligned count, tabular expiration time
   (`Error` Medium when `<= 24h` remain, `OnSurfaceVariant` beyond `24h` per
-  [color exceptions](../shared/foundations.md#color-exceptions)), and a
+  [color exceptions](../../../mobile/design/shared/foundations.md#color-exceptions)), and a
   `TextButton` `Reset usage` inside the details region (both active and standby
   accounts can reset without switching). Tapping opens the shared confirmation
   dialog naming the account (provider fallback when hidden, never a UUID),
@@ -147,7 +147,7 @@ Settings Overview, hide the row, and focus `Subscriptions`).
   single-select `FilterChip` strip (`Today` default, `Yesterday`, `Last 24
 hours`, `Last 7 days`, `Billing period`, resetting to `Today` on leaving
   Settings). Backed by the
-  [ten-minute memory cache](../shared/state-and-feedback.md#catalog-memory-cache)
+  [ten-minute memory cache](../../../mobile/design/shared/state-and-feedback.md#catalog-memory-cache)
   keyed by range and time zone (`Couldn’t refresh model usage. Showing the last
 loaded usage.` on refresh failure; clear refresh failure Snackbars on pause
   and show again only if a subsequent refresh fails).
@@ -157,7 +157,7 @@ loaded usage.` on refresh failure; clear refresh failure Snackbars on pause
   place or `—` at zero input, stacking vertically via
   [read-only detail cards](../shared/components.md#read-only-detail-cards))
   above a native stacked bar chart using the registered
-  [12-color categorical palette](../shared/foundations.md#color-exceptions)
+  [12-color categorical palette](../../../mobile/design/shared/foundations.md#color-exceptions)
   (`3dp` top-segment radius, `2dp` minimum bar height for tiny non-zero values,
   dynamically measured Y-axis ticks and thinned X-axis labels preventing clip
   at `320dp` / `200%`, RTL-mirrored bar order).

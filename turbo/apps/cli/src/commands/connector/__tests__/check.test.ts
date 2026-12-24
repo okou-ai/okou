@@ -66,6 +66,73 @@ beforeEach(() => {
   });
 });
 
+it("directs Gmail HTTP diagnostics and grant requests to MCP approval in an MCP-only Run", async () => {
+  vi.stubEnv("OKOU_WORKSPACE_MCP_ONLY", "1");
+  await admitted(cli, { slug: "gmail" });
+  const base = "https://gmail.googleapis.com/gmail/v1";
+  const path = "/users/me/messages";
+  const url = base + path;
+  diagnose(cli, {
+    ...route,
+    connector: {
+      ...connector,
+      target: { kind: "builtin", connectorSlug: "gmail" },
+      label: "Gmail",
+    },
+    base,
+    relativePath: path,
+    run: { status: "configured", bases: [base] },
+    environmentNames: ["GMAIL_TOKEN"],
+    permission: {
+      kind: "matched",
+      permissions: [
+        {
+          name: "messages.read",
+          policy: { outcome: "ask", basis: "ask-list" },
+        },
+      ],
+    },
+  });
+  const search = "okou connector search google-gmail-mcp --json";
+  expect(await text("--url", url)).toContain(search);
+  expect(await json("--url", url)).toMatchObject({
+    actions: [{ kind: "guidance" }, { kind: "command", command: search }],
+  });
+  const grant = await cli.runCli([
+    "connector",
+    "permission-request",
+    "gmail",
+    "--permission",
+    "messages.read",
+    "--url",
+    url,
+  ]);
+  expect(grant.code).toBe(1);
+  expect(grant.stderr).toContain(search);
+});
+
+it("keeps an unavailable Gmail diagnostic without retrying the HTTP route", async () => {
+  vi.stubEnv("OKOU_WORKSPACE_MCP_ONLY", "1");
+  const diagnostic = {
+    outcome: "target-unavailable",
+    target: { kind: "builtin", connectorSlug: "gmail" },
+    reason: "not-admitted",
+  } as const;
+  diagnose(cli, diagnostic);
+  const args = [
+    "--url",
+    "https://gmail.googleapis.com/gmail/v1/users/me/messages",
+  ];
+  const response = await check(...args, "--json");
+  expect(response.code).toBe(1);
+  const command = "okou connector search google-gmail-mcp --json";
+  expect(JSON.parse(response.stdout)).toMatchObject({
+    diagnostic,
+    actions: [{ kind: "guidance" }, { kind: "command", command }],
+  });
+  await expect(rejected(...args)).resolves.toContain(command);
+});
+
 describe("current member", () => {
   it.each([
     { name: "no accounts", accounts: [], message: "not connected" },

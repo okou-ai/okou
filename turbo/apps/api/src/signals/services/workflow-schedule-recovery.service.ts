@@ -71,6 +71,7 @@ export const reconcileRecurringSchedules$ = command(
     for (const row of rows) {
       const skipped =
         row.replacement === "control.revoke" ||
+        row.terminal === "run.cancelled" ||
         row.rejection === "insufficient_credits" ||
         row.failureReason === "insufficient_credits";
       await set(

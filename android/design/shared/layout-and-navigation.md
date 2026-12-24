@@ -42,14 +42,20 @@ panes).
   adjacent toolbar actions. Floating controls in the Inbox header and bottom
   bar stand `8–12dp` apart.
 - **Inbox header:** Home has no `TopAppBar`. Its header row keeps the same
-  height and padding but holds only the workspace switcher at the start and the
-  floating list menu at the end; Settings and search sit in the thumb-reach
-  bottom bar ([Inbox](../features/inbox.md#home-toolbar)).
+  height and padding but holds only the workspace switcher at the start and one
+  floating capsule at the end, the list menu and the way back to the chat;
+  Settings and search sit in the thumb-reach bottom bar ([Inbox](../features/inbox.md#home-toolbar)).
 - **Conversation:** Back and the `⋮` overflow are
   [floating controls](components.md#floating-controls) over the transcript,
   with no divider under the bar; the title stays between them for now, because
   the model picker opens from it. Share mode keeps a plain bar with Close and a
   divider ([Conversation](../features/conversation.md#transcript-and-app-bar)).
+- **Behind floating bars:** The Inbox header, the chat header and the composer
+  have no ground of their own. The list runs on for `32dp` behind them and
+  dissolves into the page's ground on a smooth curve: full
+  where the bar's title ends, clear `16dp` past the bar. At rest its ends stand
+  clear of the bar and nothing veils them. There is no blur: the platform draws
+  one only from Android 12 on.
 - **Grouped pages:** Settings' top bar takes the `GroupedBackground` page
   ground and draws no divider.
 
@@ -89,7 +95,7 @@ verify authorization outcomes against the original attempt on return.
   originating conversation Snackbar.
 - **Launch failures:** If Android cannot open a browser link, show
   `Couldn’t open a browser.` ([shared error
-  copy](state-and-feedback.md#error-copy-and-formatting)) in the originating
+  copy](../../../mobile/design/shared/state-and-feedback.md#error-copy-and-formatting)) in the originating
   Snackbar for conversations, Settings (including child pages), and previews. On
   full-screen entry screens and the connector authorization panel (which have no
   Snackbar host), display the message inline in their operation status area
@@ -182,7 +188,7 @@ a source thread becomes unavailable.
   and list menu over live Home, and cancels back to the intact query and
   selection if released early.
 
-See [Motion](motion.md) for the exact page slide-over, parallax, and
+See [Motion](../../../mobile/design/shared/motion.md) for the exact page slide-over, parallax, and
 reduced-motion rules.
 
 ## Stable layout and gestures

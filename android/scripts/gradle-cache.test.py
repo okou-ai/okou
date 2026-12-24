@@ -55,7 +55,14 @@ class CacheTest(unittest.TestCase):
         self.wrapper = self.root / "android/gradle/wrapper/gradle-wrapper.properties"
         self.wrapper.parent.mkdir(parents=True)
         self.wrapper.write_text("distributionUrl=https\\://services.gradle.org/distributions/gradle-9.9.3-bin.zip\n")
+        self.catalog = self.root / "android/gradle/libs.versions.toml"
+        self.catalog.write_text(
+            '[versions]\nrobolectric = "4.18.1"\n\n'
+            '[libraries]\nrobolectric = { module = "org.robolectric:robolectric", version.ref = "robolectric" }\n'
+        )
         self.home = self.root / "seed"
+        self.m2 = self.root / "m2"
+        self.runner_temp = self.root / "runner-temp"
         self.cache = Path("caches/9.9.3")
         self.transform = self.cache / "transforms" / ("a" * 32)
         self.binary = Path("wrapper/dists/gradle/bin/gradle")
@@ -77,6 +84,7 @@ class CacheTest(unittest.TestCase):
         output = self.root / "outputs"
         output.write_text("")
         env = dict(PATH=f"{self.root}:{os.environ['PATH']}", GRADLE_USER_HOME=str(home),
+                   OKOU_M2_REPOSITORY=str(self.m2), RUNNER_TEMP=str(self.runner_temp),
                    RUNNER_OS="Linux", RUNNER_ARCH="X64", GITHUB_OUTPUT=str(output),
                    GITHUB_EVENT_NAME="push", GITHUB_REF="refs/heads/main",
                    GITHUB_JOB="instrumentation", SHARD_INDEX="0",
@@ -102,6 +110,15 @@ class CacheTest(unittest.TestCase):
         wrapper = hashlib.sha256(self.wrapper.read_bytes()).hexdigest()
         return (self.root / "store/dependencies-dev/android-gradle-dependencies/dependencies-v2/Linux-X64"
                 / f"{wrapper}.tar.zst")
+
+    def unit_test_seed_path(self):
+        wrapper = hashlib.sha256(self.wrapper.read_bytes()).hexdigest()
+        return (self.root / "store/dependencies-dev/android-gradle-dependencies/unit-test-v1/Linux-X64"
+                / f"{wrapper}.tar.zst")
+
+    def robolectric_seed_path(self, version="4.18.1"):
+        return (self.root / "store/dependencies-dev/android-gradle-dependencies/robolectric-v1/Linux-X64"
+                / f"{version}.tar.zst")
 
     def seed(self):
         self.assertTrue(self.invoke("publish", self.home))
@@ -392,6 +409,321 @@ class CacheTest(unittest.TestCase):
             case_target = self.root / f"target-{entry.replace('/', '-')}"
             self.assertEqual(self.invoke("restore", case_target), "true")
             self.assertEqual(list(case_target.iterdir()), [])
+
+    def test_unit_test_and_robolectric_seeds_lifecycle_and_job_scoping(self):
+        self.seed()
+
+        # First main build restore hits dependencies-v2 and schedules both overlays.
+        build_home = self.root / "main-build-1"
+        build_m2 = self.root / "main-m2-1"
+        build_tmp = self.root / "main-tmp-1"
+        outputs, stdout, _ = self.run_cli(
+            "restore", build_home, GITHUB_JOB="build", OKOU_M2_REPOSITORY=str(build_m2),
+            RUNNER_TEMP=str(build_tmp),
+        )
+        self.assertEqual(outputs, {
+            "test-refresh": "true",
+            "test-inputs": "base",
+            "robolectric-refresh": "true",
+        })
+        self.assertIn("Android dependencies: exact R2 hit (", stdout)
+        self.assertIn("Android unit-test dependencies: no R2 seed (", stdout)
+        self.assertIn("Android Robolectric SDKs: no R2 seed (", stdout)
+
+        # Simulate check.sh --ci-build resolving unit-test Gradle deps and Robolectric SDK 35.
+        unit_jar = Path("caches/modules-2/files-2.1/org.robolectric/nativeruntime-dist-compat/1.0.20/aaaa/nativeruntime-dist-compat-1.0.20.jar")
+        self.write_files(build_home, [unit_jar, unit_jar.with_suffix(".lock")])
+        sdk35_dir = Path("org/robolectric/android-all-instrumented/15-robolectric-14663667-2-i7")
+        sdk35_files = [
+            sdk35_dir / "android-all-instrumented-15-robolectric-14663667-2-i7.jar",
+            sdk35_dir / "android-all-instrumented-15-robolectric-14663667-2-i7.jar.sha512",
+            sdk35_dir / "android-all-instrumented-15-robolectric-14663667-2-i7.pom",
+            sdk35_dir / "android-all-instrumented-15-robolectric-14663667-2-i7.pom.sha512",
+        ]
+        self.write_files(build_m2, sdk35_files + [Path(".robolectric-download-lock")])
+
+        pub_out, pub_stdout, _ = self.run_cli(
+            "publish-test", build_home, GITHUB_JOB="build", OKOU_M2_REPOSITORY=str(build_m2),
+            RUNNER_TEMP=str(build_tmp), GRADLE_INPUTS=outputs["test-inputs"],
+            GRADLE_TEST_REFRESH=outputs["test-refresh"],
+            ROBOLECTRIC_REFRESH=outputs["robolectric-refresh"],
+        )
+        self.assertEqual(pub_out, {})
+        self.assertIn("Android unit-test dependencies: published R2 seed (", pub_stdout)
+        self.assertIn("files=1)", pub_stdout)
+        self.assertIn("Android Robolectric SDKs: published R2 seed (", pub_stdout)
+        self.assertIn("files=4)", pub_stdout)
+        self.assertTrue(self.unit_test_seed_path().is_file())
+        self.assertTrue(self.robolectric_seed_path("4.18.1").is_file())
+
+        # Job-scoped parallel restore:
+        # - build-test & build get all three seeds
+        # - lint & play-bundle get dependencies-v2 + unit-test-v1 only (no Robolectric SDKs)
+        # - release-smoke & instrumentation get dependencies-v2 only
+        for job, wants_unit, wants_robo in [
+            ("build-test", True, True),
+            ("build", True, True),
+            ("lint", True, False),
+            ("play-bundle", True, False),
+            ("release-smoke", False, False),
+            ("instrumentation", False, False),
+        ]:
+            with self.subTest(job=job):
+                target_home = self.root / f"job-{job}-home"
+                target_m2 = self.root / f"job-{job}-m2"
+                target_tmp = self.root / f"job-{job}-tmp"
+                out, text, _ = self.run_cli(
+                    "restore", target_home, GITHUB_EVENT_NAME="pull_request", GITHUB_JOB=job,
+                    OKOU_M2_REPOSITORY=str(target_m2), RUNNER_TEMP=str(target_tmp),
+                )
+                self.assertEqual(out, {})
+                self.assertTrue((target_home / self.library).is_file())
+                self.assertEqual((target_home / unit_jar).is_file(), wants_unit)
+                self.assertEqual((target_m2 / sdk35_files[0]).is_file(), wants_robo)
+                self.assertEqual("Android unit-test dependencies: exact R2 hit (" in text, wants_unit)
+                self.assertEqual("Android Robolectric SDKs: exact R2 hit (" in text, wants_robo)
+
+        # Steady-state main build with no changes skips publish-test without touching AWS.
+        steady_home = self.root / "main-build-steady"
+        steady_m2 = self.root / "main-m2-steady"
+        steady_tmp = self.root / "main-tmp-steady"
+        steady_out, _, _ = self.run_cli(
+            "restore", steady_home, GITHUB_JOB="build", OKOU_M2_REPOSITORY=str(steady_m2),
+            RUNNER_TEMP=str(steady_tmp),
+        )
+        self.assertEqual(steady_out, {})
+        (self.root / "aws-called").unlink(missing_ok=True)
+        _, noop_stdout, _ = self.run_cli(
+            "publish-test", steady_home, GITHUB_JOB="build", OKOU_M2_REPOSITORY=str(steady_m2),
+            RUNNER_TEMP=str(steady_tmp), GRADLE_INPUTS="", GRADLE_TEST_REFRESH="",
+            ROBOLECTRIC_REFRESH="",
+        )
+        self.assertIn("Android unit-test dependencies: seeds up to date (", noop_stdout)
+        self.assertFalse((self.root / "aws-called").exists())
+
+        # Adding a new Robolectric SDK JAR during main build auto-republishes robolectric-v1
+        # even when GRADLE_INPUTS and ROBOLECTRIC_REFRESH are empty.
+        sdk32_jar = Path("org/robolectric/android-all-instrumented/12.1-robolectric-8229987-i7/android-all-instrumented-12.1-robolectric-8229987-i7.jar")
+        self.write_files(steady_m2, [sdk32_jar])
+        _, auto_stdout, _ = self.run_cli(
+            "publish-test", steady_home, GITHUB_JOB="build", OKOU_M2_REPOSITORY=str(steady_m2),
+            RUNNER_TEMP=str(steady_tmp), GRADLE_INPUTS="", GRADLE_TEST_REFRESH="",
+            ROBOLECTRIC_REFRESH="",
+        )
+        self.assertIn("Android Robolectric SDKs: published R2 seed (", auto_stdout)
+        self.assertIn("files=5)", auto_stdout)
+        check_m2 = self.root / "check-sdk32-m2"
+        self.run_cli(
+            "restore", self.root / "check-sdk32-home", GITHUB_EVENT_NAME="pull_request",
+            GITHUB_JOB="build-test", OKOU_M2_REPOSITORY=str(check_m2),
+        )
+        self.assertTrue((check_m2 / sdk35_files[0]).is_file())
+        self.assertTrue((check_m2 / sdk32_jar).is_file())
+
+    def test_unit_test_refresh_rebuilds_clean_delta_and_guards_cold_base(self):
+        self.seed()
+        stale_jar = Path("caches/modules-2/files-2.1/org.example/stale/1.0/1111/stale-1.0.jar")
+        fresh_jar = Path("caches/modules-2/files-2.1/org.example/fresh/2.0/2222/fresh-2.0.jar")
+
+        # Populate initial unit-test-v1 with stale_jar.
+        b1_home, b1_m2, b1_tmp = self.root / "b1", self.root / "b1-m2", self.root / "b1-tmp"
+        out1, _, _ = self.run_cli(
+            "restore", b1_home, GITHUB_JOB="build", OKOU_M2_REPOSITORY=str(b1_m2),
+            RUNNER_TEMP=str(b1_tmp),
+        )
+        self.write_files(b1_home, [stale_jar])
+        self.run_cli(
+            "publish-test", b1_home, GITHUB_JOB="build", OKOU_M2_REPOSITORY=str(b1_m2),
+            RUNNER_TEMP=str(b1_tmp), GRADLE_INPUTS=out1["test-inputs"],
+            GRADLE_TEST_REFRESH=out1["test-refresh"],
+        )
+
+        # On inputs change: PR reader reuses compatible unit-test-v1, while main build skips
+        # unpacking the stale overlay so obsolete unit-test JARs do not accumulate.
+        pr_home = self.root / "pr-compat"
+        self.run_cli(
+            "restore", pr_home, GITHUB_EVENT_NAME="pull_request", GITHUB_JOB="build-test",
+            GRADLE_INPUTS="next", OKOU_M2_REPOSITORY=str(self.root / "pr-m2"),
+        )
+        self.assertTrue((pr_home / stale_jar).is_file())
+
+        b2_home, b2_m2, b2_tmp = self.root / "b2", self.root / "b2-m2", self.root / "b2-tmp"
+        out2, b2_stdout, _ = self.run_cli(
+            "restore", b2_home, GITHUB_JOB="build", GRADLE_INPUTS="next",
+            OKOU_M2_REPOSITORY=str(b2_m2), RUNNER_TEMP=str(b2_tmp),
+        )
+        self.assertEqual(out2.get("test-refresh"), "true")
+        self.assertEqual(out2.get("test-inputs"), "next")
+        self.assertIn("Android unit-test dependencies: compatible R2 seed skipped for refresh (", b2_stdout)
+        self.assertFalse((b2_home / stale_jar).exists())
+        self.write_files(b2_home, [fresh_jar])
+        self.run_cli(
+            "publish-test", b2_home, GITHUB_JOB="build", OKOU_M2_REPOSITORY=str(b2_m2),
+            RUNNER_TEMP=str(b2_tmp), GRADLE_INPUTS=out2["test-inputs"],
+            GRADLE_TEST_REFRESH=out2["test-refresh"],
+        )
+
+        reader = self.root / "after-refresh"
+        self.run_cli(
+            "restore", reader, GITHUB_EVENT_NAME="pull_request", GITHUB_JOB="lint",
+            GRADLE_INPUTS="next", OKOU_M2_REPOSITORY=str(self.root / "after-m2"),
+        )
+        self.assertTrue((reader / fresh_jar).is_file())
+        self.assertFalse((reader / stale_jar).exists())
+
+        # Cold wrapper change (dependencies-v2 miss) must not schedule unit-test-v1 publish
+        # without a base manifest, while robolectric-v1 (version-scoped) still restores.
+        sdk_jar = Path("org/robolectric/android-all-instrumented/15-robolectric-14663667-2-i7/android-all-instrumented-15-robolectric-14663667-2-i7.jar")
+        self.write_files(b2_m2, [sdk_jar])
+        self.run_cli(
+            "publish-test", b2_home, GITHUB_JOB="build", OKOU_M2_REPOSITORY=str(b2_m2),
+            RUNNER_TEMP=str(b2_tmp), ROBOLECTRIC_REFRESH="true",
+        )
+        self.wrapper.write_text("distributionUrl=https\\://services.gradle.org/distributions/gradle-9.10.0-bin.zip\n")
+        cold_home, cold_m2, cold_tmp = self.root / "cold-wrap", self.root / "cold-m2", self.root / "cold-tmp"
+        cold_out, _, _ = self.run_cli(
+            "restore", cold_home, GITHUB_JOB="build", GRADLE_INPUTS="next",
+            OKOU_M2_REPOSITORY=str(cold_m2), RUNNER_TEMP=str(cold_tmp),
+        )
+        self.assertEqual(cold_out.get("refresh"), "true")
+        self.assertNotIn("test-refresh", cold_out)
+        self.assertTrue((cold_m2 / sdk_jar).is_file())
+
+        # Bumping robolectric version scopes robolectric-v1 cleanly to the new version key.
+        self.catalog.write_text('[versions]\nrobolectric = "4.19.0"\n')
+        bump_m2 = self.root / "bump-m2"
+        bump_out, bump_stdout, _ = self.run_cli(
+            "restore", self.root / "bump-home", GITHUB_JOB="build", GRADLE_INPUTS="next",
+            OKOU_M2_REPOSITORY=str(bump_m2), RUNNER_TEMP=str(self.root / "bump-tmp"),
+        )
+        self.assertEqual(bump_out.get("robolectric-refresh"), "true")
+        self.assertIn("Android Robolectric SDKs: no R2 seed (", bump_stdout)
+        self.assertFalse((bump_m2 / sdk_jar).exists())
+
+    def test_publish_test_security_validation_and_occupied_m2(self):
+        self.seed()
+        # Unauthorized callers must never write test seeds.
+        (self.root / "aws-called").unlink(missing_ok=True)
+        for settings in (
+            dict(GITHUB_EVENT_NAME="pull_request", GITHUB_JOB="build"),
+            dict(GITHUB_EVENT_NAME="merge_group", GITHUB_JOB="build"),
+            dict(GITHUB_EVENT_NAME="push", GITHUB_REF="refs/heads/feature", GITHUB_JOB="build"),
+            dict(GITHUB_EVENT_NAME="push", GITHUB_JOB="build-test"),
+            dict(GITHUB_EVENT_NAME="push", GITHUB_JOB="instrumentation"),
+        ):
+            _, stdout, _ = self.run_cli(
+                "publish-test", self.home, GRADLE_TEST_REFRESH="true",
+                ROBOLECTRIC_REFRESH="true", **settings,
+            )
+            self.assertIn("Android unit-test dependency cache publish skipped (ValueError;", stdout)
+        self.assertFalse((self.root / "aws-called").exists())
+
+        # Publish valid robolectric-v1, then verify invalid archive and occupied M2_REPO handling.
+        sdk_jar = Path("org/robolectric/android-all-instrumented/15-robolectric-14663667-2-i7/android-all-instrumented-15-robolectric-14663667-2-i7.jar")
+        valid_m2 = self.root / "valid-m2"
+        self.write_files(valid_m2, [sdk_jar])
+        self.run_cli(
+            "publish-test", self.home, GITHUB_JOB="build", OKOU_M2_REPOSITORY=str(valid_m2),
+            ROBOLECTRIC_REFRESH="true",
+        )
+        self.assertTrue(self.robolectric_seed_path("4.18.1").is_file())
+
+        # Transient R2 error during restore must not write ROBOLECTRIC_MANIFEST or trigger
+        # an unnecessary robolectric-v1 republish during publish-test.
+        err_home, err_m2, err_tmp = self.root / "err-home", self.root / "err-m2", self.root / "err-tmp"
+        err_out, err_stdout, _ = self.run_cli(
+            "restore", err_home, GITHUB_JOB="build", OKOU_M2_REPOSITORY=str(err_m2),
+            RUNNER_TEMP=str(err_tmp), DENY="1",
+        )
+        self.assertEqual(err_out, {})
+        self.assertIn("Android Robolectric cache restore skipped (CalledProcessError;", err_stdout)
+        self.write_files(err_m2, [sdk_jar])
+        (self.root / "aws-called").unlink(missing_ok=True)
+        _, err_pub_stdout, _ = self.run_cli(
+            "publish-test", err_home, GITHUB_JOB="build", OKOU_M2_REPOSITORY=str(err_m2),
+            RUNNER_TEMP=str(err_tmp), GRADLE_INPUTS="", GRADLE_TEST_REFRESH="",
+            ROBOLECTRIC_REFRESH="",
+        )
+        self.assertIn("Android unit-test dependencies: seeds up to date (", err_pub_stdout)
+        self.assertFalse((self.root / "aws-called").exists())
+
+        # Symlink inside M2_REPO fails validation before upload and preserves prior seed.
+        bad_m2 = self.root / "bad-m2"
+        self.write_files(bad_m2, [sdk_jar])
+        (bad_m2 / sdk_jar.with_name("bad.jar")).symlink_to(self.root)
+        _, bad_pub, _ = self.run_cli(
+            "publish-test", self.home, GITHUB_JOB="build", OKOU_M2_REPOSITORY=str(bad_m2),
+            ROBOLECTRIC_REFRESH="true",
+        )
+        self.assertIn("Android Robolectric cache publish skipped (ValueError;", bad_pub)
+
+        # Occupied M2_REPO preserves existing file and still restores Gradle dependencies-v2.
+        occ_home = self.root / "occ-m2-home"
+        occ_m2 = self.root / "occ-m2"
+        self.write_files(occ_m2, [sdk_jar])
+        (occ_m2 / sdk_jar).write_text("existing-local")
+        _, occ_stdout, _ = self.run_cli(
+            "restore", occ_home, GITHUB_EVENT_NAME="pull_request", GITHUB_JOB="build-test",
+            OKOU_M2_REPOSITORY=str(occ_m2),
+        )
+        self.assertIn("Android dependencies: exact R2 hit (", occ_stdout)
+        self.assertIn("Android Robolectric cache restore skipped (ValueError;", occ_stdout)
+        self.assertEqual((occ_m2 / sdk_jar).read_text(), "existing-local")
+
+        # Tampered unit-test-v1 containing metadata outside files-2.1 is rejected on restore.
+        # First verify non-overwriting merge: an overlapping files-2.1 entry in unit-test-v1
+        # never clobbers dependencies-v2's file.
+        overlap_src = self.root / "overlap-src"
+        self.write_files(overlap_src, [self.library])
+        (overlap_src / self.library).write_text("overlay-copy")
+        overlap_extra = Path("caches/modules-2/files-2.1/org.example/extra/1.0/9999/extra-1.0.jar")
+        self.write_files(overlap_src, [overlap_extra])
+        overlap_arc = self.root / "overlap-unit.tar.zst"
+        subprocess.run(
+            ["tar", "--zstd", "-cf", overlap_arc, self.library, overlap_extra],
+            cwd=overlap_src, check=True,
+        )
+        unit_blob = self.unit_test_seed_path()
+        unit_blob.parent.mkdir(parents=True, exist_ok=True)
+        unit_blob.write_bytes(overlap_arc.read_bytes())
+        unit_blob.with_suffix(".json").write_text(json.dumps({
+            "LastModified": datetime.now(timezone.utc).isoformat(),
+            "Metadata": {"inputs": "base"},
+        }))
+        overlap_home = self.root / "overlap-home"
+        self.run_cli("restore", overlap_home, GITHUB_EVENT_NAME="pull_request", GITHUB_JOB="lint")
+        self.assertEqual((overlap_home / self.library).read_text(), "seed")
+        self.assertTrue((overlap_home / overlap_extra).is_file())
+
+        bad_unit = self.root / "bad-unit.tar.zst"
+        subprocess.run(
+            ["tar", "--zstd", "-cf", bad_unit, self.metadata], cwd=self.home, check=True,
+        )
+        unit_blob.write_bytes(bad_unit.read_bytes())
+        tampered_home = self.root / "tampered-unit-home"
+        _, tampered_out, _ = self.run_cli(
+            "restore", tampered_home, GITHUB_EVENT_NAME="pull_request", GITHUB_JOB="lint",
+        )
+        self.assertIn("Android dependencies: exact R2 hit (", tampered_out)
+        self.assertIn("Android unit-test dependency cache restore skipped (ValueError;", tampered_out)
+
+        # Tampered robolectric-v1 with disallowed file path is rejected before reaching M2_REPO.
+        bad_robo_src = self.root / "bad-robo-src"
+        self.write_files(bad_robo_src, [sdk_jar, Path("org/robolectric/evil/1.0/evil.jar")])
+        bad_robo = self.root / "bad-robo.tar.zst"
+        subprocess.run(
+            ["tar", "--zstd", "-cf", bad_robo, "org/robolectric"], cwd=bad_robo_src, check=True,
+        )
+        robo_blob = self.robolectric_seed_path("4.18.1")
+        robo_blob.write_bytes(bad_robo.read_bytes())
+        tampered_m2 = self.root / "tampered-m2"
+        _, tampered_robo_out, _ = self.run_cli(
+            "restore", self.root / "tampered-robo-home", GITHUB_EVENT_NAME="pull_request",
+            GITHUB_JOB="build-test", OKOU_M2_REPOSITORY=str(tampered_m2),
+        )
+        self.assertIn("Android Robolectric cache restore skipped (ValueError;", tampered_robo_out)
+        self.assertFalse((tampered_m2 / "org/robolectric/evil/1.0/evil.jar").exists())
+        self.assertFalse((tampered_m2 / sdk_jar).exists())
 
 
 if __name__ == "__main__":

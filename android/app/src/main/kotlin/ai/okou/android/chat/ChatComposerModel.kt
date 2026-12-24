@@ -100,6 +100,28 @@ internal constructor(
 
     internal fun sentVoiceSeconds(fileId: String): Int? = owner.sentVoiceSeconds(fileId)
 
+    internal val skillContext
+        get() = mentionSource?.chats
+
+    internal fun currentSkillWorkspace(target: ComposerTarget): SkillProject? {
+        if (!connection.canUseRemote()) return null
+        return skillContext
+            ?.value
+            ?.skillWorkspace(target, uiState.value.entry(target))
+            ?.skillProject()
+    }
+
+    internal val skillCatalog =
+        if (service == null || mentionSource == null) null
+        else
+            ComposerSkillCatalog(
+                viewModelScope,
+                service::projectSkills,
+                mentionSource.invalidations,
+                connection::current,
+                connection.onFailure,
+            )
+
     internal fun reportVoiceFailure(error: Exception): Boolean {
         if (!connection.current() || !error.isWorkspaceSessionFailure()) return false
         connection.onFailure(error)

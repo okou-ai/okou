@@ -1,79 +1,39 @@
-import { fetchStartupResource } from "../lib/resource-fetch.ts";
-import { command, computed, state } from "ccstate";
-import { IN_VITEST } from "../env.ts";
-import { readTestMonotonicClock } from "../lib/time.ts";
-
-import { localStorageSignals } from "./external/local-storage.ts";
 import {
-  createDeferredPromise,
-  isRecord,
-  jsonParseOr,
-  setLoop,
-} from "./utils.ts";
+  serviceStatusChangedTopic,
+  serviceStatusSnapshotSchema,
+  serviceStatusSummarySchema,
+  serviceStatusSummaryUrl,
+} from "@okouai/api-contracts/validators/service-status";
+import { command, computed, state } from "ccstate";
+import { isNetworkRequestError } from "../lib/network-error.ts";
 import { resolvePlatformServiceStatusConfig } from "../lib/platform-host.ts";
+import { fetchStartupResource } from "../lib/resource-fetch.ts";
+import { captureSentryLogError } from "../lib/sentry.ts";
+import { now } from "../lib/time.ts";
 import { refreshChatListLayout$ } from "./chat-page/chat-list-layout.ts";
+import { localStorageSignals } from "./external/local-storage.ts";
+import { logger } from "./log.ts";
+import { setAblyLoop$ } from "./realtime.ts";
+import {
+  jsonParseOr,
+  onDomEventFn,
+  throttleCommand,
+  waitLoopUntil,
+} from "./utils.ts";
 
-const STATUS_REFRESH_INTERVAL_MS = 3 * 60 * 1000;
-
+const L = logger("ServiceStatus");
 const { get$: dismissedIssueIdsRaw$, set$: setDismissedIssueIdsRaw$ } =
   localStorageSignals("closedFrames");
-const refreshVersion$ = state(0);
-
-type InstatusIssueType = "incident" | "maintenance";
 
 export interface InstatusIssue {
   readonly id: string;
   readonly status: string;
   readonly title: string;
-  readonly type: InstatusIssueType;
+  readonly type: "incident" | "maintenance";
 }
 
-function parseIssue(value: unknown, type: InstatusIssueType): InstatusIssue {
-  if (
-    !isRecord(value) ||
-    typeof value.id !== "string" ||
-    typeof value.name !== "string" ||
-    typeof value.status !== "string"
-  ) {
-    throw new Error(`Invalid Instatus ${type} issue`);
-  }
-
-  return {
-    id: value.id,
-    status: value.status,
-    title: value.name,
-    type,
-  };
-}
-
-function parseIssueList(
-  value: unknown,
-  type: InstatusIssueType,
-): InstatusIssue[] {
-  // Instatus omits collections with no active entries. Remove this fallback
-  // only if the provider guarantees both collections are always present.
-  if (value === undefined) {
-    return [];
-  }
-  if (!Array.isArray(value)) {
-    throw new Error(`Invalid Instatus ${type} issue list`);
-  }
-
-  return value.map((item) => {
-    return parseIssue(item, type);
-  });
-}
-
-function parseIssues(value: unknown): InstatusIssue[] {
-  if (!isRecord(value)) {
-    throw new Error("Invalid Instatus issues response");
-  }
-
-  return [
-    ...parseIssueList(value.activeIncidents, "incident"),
-    ...parseIssueList(value.activeMaintenances, "maintenance"),
-  ];
-}
+const activeInstatusIssues$ = state<readonly InstatusIssue[]>([]);
+const networkFailures$ = state(0);
 
 function parseDismissedIssueIds(value: string | null): Set<string> {
   if (value === null) {
@@ -90,40 +50,17 @@ function parseDismissedIssueIds(value: string | null): Set<string> {
   );
 }
 
-const activeInstatusIssues$ = computed(
-  async (get): Promise<InstatusIssue[]> => {
-    get(refreshVersion$);
-    const config = resolvePlatformServiceStatusConfig(window.location.hostname);
-    if (!config) {
-      return [];
-    }
-
-    const response = await fetchStartupResource(config.issuesUrl, {
-      resource: "service_status",
-      operation: "issues",
-    });
-    if (!response.ok) {
-      throw new Error(`Instatus issues request failed with ${response.status}`);
-    }
-
-    const result: unknown = await response.json();
-    return parseIssues(result);
-  },
-);
-
 const dismissedIssueIds$ = computed((get) => {
   return parseDismissedIssueIds(get(dismissedIssueIdsRaw$));
 });
 
-export const visibleInstatusIssues$ = computed(
-  async (get): Promise<InstatusIssue[]> => {
-    const issues = await get(activeInstatusIssues$);
-    const dismissedIssueIds = get(dismissedIssueIds$);
-    return issues.filter((issue) => {
-      return !dismissedIssueIds.has(issue.id);
-    });
-  },
-);
+export const visibleInstatusIssues$ = computed((get) => {
+  const issues = get(activeInstatusIssues$);
+  const dismissedIssueIds = get(dismissedIssueIds$);
+  return issues.filter((issue) => {
+    return !dismissedIssueIds.has(issue.id);
+  });
+});
 
 export const dismissInstatusIssue$ = command(
   async ({ get, set }, issueId: string, signal: AbortSignal) => {
@@ -138,43 +75,149 @@ export const dismissInstatusIssue$ = command(
   },
 );
 
-export const pollInstatusIssues$ = command(
-  ({ get, set }, signal: AbortSignal): void => {
+async function readSummary(url: string, signal: AbortSignal) {
+  const read = { resource: "service_status", operation: "issues" } as const;
+  const cached = await fetchStartupResource(url, read, signal);
+  if (cached.ok) {
+    const data: unknown = await cached.json();
+    const snapshot = serviceStatusSnapshotSchema.parse(data);
+    if (now() - snapshot.checkedAt < 10 * 60_000) {
+      return snapshot.summary;
+    }
+  } else if (cached.status !== 404 && cached.status < 500) {
+    throw new Error(`Service status cache returned ${cached.status}`);
+  }
+  // The new app can see 404 before the first write. Revisit once all live
+  // and rollback APIs maintain the snapshot. An outage of the API or static
+  // host still requires the independent status page.
+  const current = await fetchStartupResource(
+    serviceStatusSummaryUrl,
+    read,
+    signal,
+  );
+  if (!current.ok) {
+    throw new Error(`Instatus summary returned ${current.status}`);
+  }
+  return serviceStatusSummarySchema.parse(await current.json());
+}
+
+const readServiceStatus$ = command(
+  async ({ get, set }, signal: AbortSignal): Promise<boolean> => {
+    const config = resolvePlatformServiceStatusConfig(window.location.hostname);
+    if (!config) {
+      return false;
+    }
+    await waitLoopUntil(
+      async (round) => {
+        const [result] = await Promise.allSettled([
+          readSummary(config.issuesUrl, round),
+        ]);
+        round.throwIfAborted();
+        if (result.status === "rejected") {
+          const error: unknown = result.reason;
+          if (!isNetworkRequestError(error)) {
+            captureSentryLogError("ServiceStatus", [
+              "Invalid service status response",
+              error,
+            ]);
+            return true;
+          }
+          const failures = get(networkFailures$) + 1;
+          set(networkFailures$, failures);
+          if (failures === 1) {
+            L.warn("Service status temporarily unavailable");
+          }
+          if (failures === 3) {
+            captureSentryLogError("ServiceStatus", [
+              "Service status remains unavailable",
+              error,
+            ]);
+          }
+          return failures >= 3 ? true : { nextIntervalMs: failures * 2000 };
+        }
+        set(networkFailures$, 0);
+        const { activeIncidents, activeMaintenances } = result.value;
+        set(activeInstatusIssues$, [
+          ...activeIncidents.map(({ id, name, status }): InstatusIssue => {
+            return { id, title: name, status, type: "incident" };
+          }),
+          ...activeMaintenances.map(({ id, name, status }): InstatusIssue => {
+            return { id, title: name, status, type: "maintenance" };
+          }),
+        ]);
+        await set(refreshChatListLayout$, round);
+        return true;
+      },
+      0,
+      signal,
+    );
+    signal.throwIfAborted();
+    return false;
+  },
+);
+
+// Browser lifecycle events and Ably invalidations share one ordered reader.
+const refreshServiceStatus$ = throttleCommand(readServiceStatus$, 250);
+
+const subscribeServiceStatus$ = command(
+  async ({ set }, initialization: Promise<boolean>, signal: AbortSignal) => {
+    const [auth] = await Promise.allSettled([initialization]);
+    signal.throwIfAborted();
+    if (auth.status === "rejected" || !auth.value) {
+      return;
+    }
+    set(
+      setAblyLoop$,
+      {
+        scope: "service-status",
+        topic: serviceStatusChangedTopic,
+        loopCommand$: refreshServiceStatus$,
+        options: {
+          onSubscribed: onDomEventFn<void>(async () => {
+            await set(refreshServiceStatus$, signal);
+          }),
+          onError: (error) => {
+            L.warn("Service status subscription unavailable", error);
+          },
+        },
+      },
+      signal,
+    );
+  },
+);
+
+export const setupServiceStatus$ = command(
+  async ({ set }, initialization: Promise<boolean>, signal: AbortSignal) => {
     if (!resolvePlatformServiceStatusConfig(window.location.hostname)) {
       return;
     }
-
-    // Each due refresh revalidates the initial fetch, including after a failed round.
-    let nextRefreshAt: number | undefined;
-    setLoop(
-      async (loopSignal) => {
-        const clock = IN_VITEST ? readTestMonotonicClock() : undefined;
-        if (nextRefreshAt !== undefined) {
-          if (clock && clock.now < nextRefreshAt) {
-            const changed = createDeferredPromise<void>(
-              { rejection: "owner" },
-              loopSignal,
-            );
-            clock.onNextWrite(() => {
-              changed.resolve();
-            }, loopSignal);
-            await changed.promise;
-            return false;
-          }
-          set(refreshVersion$, (version) => {
-            return version + 1;
-          });
+    const refresh = onDomEventFn(async () => {
+      await set(refreshServiceStatus$, signal);
+    });
+    window.addEventListener("online", refresh, { signal });
+    window.addEventListener(
+      "pageshow",
+      (event) => {
+        if (event.persisted) {
+          refresh(event);
         }
-        nextRefreshAt = (clock?.now ?? 0) + STATUS_REFRESH_INTERVAL_MS;
-        await get(visibleInstatusIssues$);
-        loopSignal.throwIfAborted();
-        // Mobile notices sit above the chat list.
-        await set(refreshChatListLayout$, loopSignal);
-        return false;
       },
-      STATUS_REFRESH_INTERVAL_MS,
-      signal,
-      { testIntervalMs: 0 },
+      { signal },
     );
+    document.addEventListener(
+      "visibilitychange",
+      (event) => {
+        if (document.visibilityState === "visible") {
+          refresh(event);
+        }
+      },
+      { signal },
+    );
+    // Read the public notice independently of auth. Attachment triggers a
+    // second, ordered read for changes missed while the channel was joining.
+    await Promise.all([
+      set(refreshServiceStatus$, signal),
+      set(subscribeServiceStatus$, initialization, signal),
+    ]);
   },
 );

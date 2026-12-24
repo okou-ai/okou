@@ -29,7 +29,7 @@ import {
   setupPage,
   queryAllByRoleFast,
 } from "../../../__tests__/page-helper.ts";
-import { mockMonotonicNow, mockNow, now } from "../../../lib/time.ts";
+import { mockNow, now } from "../../../lib/time.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import type { MockChatEventInput } from "./chat-event-test-helpers.ts";
 import {
@@ -206,78 +206,72 @@ async function showEstimate(
   });
   return service;
 }
-test("a late estimate waits for the refresh interval even if the system clock went back", async () => {
-  const start = now();
-  mockNow(start, context.signal);
-  mockMonotonicNow(0, context.signal);
-  const runId = crypto.randomUUID();
-  const events = [
-    input(runId, 1, "Create a website", new Date(start - 10_000).toISOString()),
-    output(runId, 2, "Designing the header", new Date(start).toISOString()),
-  ];
-  createChatRunFixtures(context).installRunChat({
-    selectedModel: null,
-    chatEvents: events,
-    activeRunIds: [runId],
-  });
-  const firstRead = context.mocks.deferred<void>();
-  let reads = 0;
-  context.mocks.api(chatThreadEstimatesContract.read, ({ respond }) => {
-    reads++;
-    if (reads === 1) {
-      firstRead.resolve();
-      return respond(200, { runs: [] });
-    }
-    return respond(200, {
-      runs: [
-        {
-          runId,
-          kind: "website",
-          pages: null,
-          images: 3,
-          estimatedSeconds: 540,
-          estimatedCredits: 420,
-        },
-      ],
+test.each(["notification", "channel recovery"])(
+  "a late estimate appears on %s without another transcript update",
+  async (reason) => {
+    const start = now();
+    mockNow(start, context.signal);
+    const runId = crypto.randomUUID();
+    const events = [
+      input(
+        runId,
+        1,
+        "Create a website",
+        new Date(start - 10_000).toISOString(),
+      ),
+      output(runId, 2, "Designing the header", new Date(start).toISOString()),
+    ];
+    createChatRunFixtures(context).installRunChat({
+      selectedModel: null,
+      chatEvents: events,
+      activeRunIds: [runId],
     });
-  });
-  await setupPage({
-    context,
-    path: RUN_PATH,
-    host: "app.okou.ai",
-    featureSwitches: { [FeatureSwitchKey.RunEstimate]: true },
-  });
-  await firstRead.promise;
-  await screen.findByText(/^Working for /u);
-  mockNow(start - 60_000, context.signal);
-  mockMonotonicNow(4999, context.signal);
-  events.push(
-    output(
-      runId,
-      3,
-      "Choosing illustrations",
-      new Date(start + 4999).toISOString(),
-    ),
-  );
-  publishRunUpdate();
-  await screen.findByText("Choosing illustrations");
-  expect(reads).toBe(1);
-  mockMonotonicNow(5000, context.signal);
-  events.push(
-    output(
-      runId,
-      4,
-      "Drawing three illustrations",
-      new Date(start + 5000).toISOString(),
-    ),
-  );
-  publishRunUpdate();
-  await screen.findByText("Drawing three illustrations");
-  await expect(
-    screen.findByText("Est. 8–10 min · 420 credits"),
-  ).resolves.toBeVisible();
-  expect(reads).toBe(2);
-});
+    const firstRead = context.mocks.deferred<void>();
+    let ready = false;
+    context.mocks.api(chatThreadEstimatesContract.read, ({ respond }) => {
+      if (!ready) {
+        firstRead.resolve();
+        return respond(200, { runs: [] });
+      }
+      return respond(200, {
+        runs: [
+          {
+            runId,
+            kind: "website",
+            pages: null,
+            images: 3,
+            estimatedSeconds: 540,
+            estimatedCredits: 420,
+          },
+        ],
+      });
+    });
+    await setupPage({
+      context,
+      path: RUN_PATH,
+      host: "app.okou.ai",
+      featureSwitches: { [FeatureSwitchKey.RunEstimate]: true },
+    });
+    await firstRead.promise;
+    await screen.findByText(/^Working for /u);
+    const member = "user-org:test-user-123:org_default:member";
+    const topic = `chatThreadEstimatesChanged:${RUN_THREAD_ID}`;
+    await waitFor(() => {
+      expect(
+        context.mocks.ably.hasSubscriptionOnChannel(member, topic),
+      ).toBeTruthy();
+    });
+    ready = true;
+    if (reason === "notification") {
+      context.mocks.ably.triggerOnChannel(member, topic);
+    } else {
+      context.mocks.ably.triggerChannelGap(member);
+    }
+    await expect(
+      screen.findByText("Est. 8–10 min · 420 credits"),
+    ).resolves.toBeVisible();
+  },
+);
 test("an estimate without steps gives way to settled usage on completion", async () => {
   const service = await showEstimate("image", 150, 115);
   const pane = transcript(
@@ -734,6 +728,7 @@ test("returning to a tab while its statistics stream closes reconnects the same 
 test("the thinking indicator shows live usage and releases it when the run finishes", async () => {
   const run = crypto.randomUUID();
   const node = mockLiveDiagnostics(run, {
+    harness: { framework: "pi", version: "1.5.2+okou.0123456789ab" },
     liveRates: {
       tps: [
         72,
@@ -785,6 +780,9 @@ test("the thinking indicator shows live usage and releases it when the run finis
   const panel = within(await screen.findByRole("dialog"));
   expect(panel.getByRole("heading", { name: "Stats for nerds" })).toBeVisible();
   const total = await panel.findByText("Total tokens");
+  expect(panel.getByText("Pi").parentElement).toHaveTextContent(
+    "1.5.2+okou.0123456789ab",
+  );
   expect(total.parentElement).toHaveTextContent("360");
   expect(panel.getByText("Cache hit rate").parentElement).toHaveTextContent(
     "33.3%",
@@ -878,39 +876,56 @@ async function openProgress(enabled: boolean) {
     await stream.promise;
     await screen.findByText("Read source");
   }
-  await userEvent
-    .setup({ delay: null })
-    .click(await findEnabledButton("Thinking...", pane));
+  const user = userEvent.setup({ delay: null });
+  await user.click(await findEnabledButton("Thinking...", pane));
   const panel = within(await screen.findByRole("dialog"));
   await panel.findByRole("img", { name: "Output speed" });
   expect(connections).toBe(1);
-  return { panel, send: await stream.promise, update };
+  return { panel, send: await stream.promise, update, user };
 }
 
-test("thinking popover uses the warm diagnostics stream and refreshes saved tasks over Ably", async () => {
-  const { panel, send, update } = await openProgress(true);
-  expect(panel.getByText("1 / 3")).toBeVisible();
-  expect(panel.getByText("Read source")).toBeVisible();
-  expect(panel.getByText("Review changes").parentElement).toHaveTextContent(
-    "In progress",
-  );
-  expect(panel.getByText("Verify").parentElement).toHaveTextContent("Pending");
-  expect(panel.getByText("Ada")).toBeVisible();
-  expect(panel.getByText("review")).toBeVisible();
-  expect(panel.getByText("Running a command")).toBeVisible();
-  expect(panel.getByText("1:05")).toBeVisible();
-  expect(panel.getByText("Agent 2")).toBeVisible();
-  expect(panel.getByText("Agent 2").closest("li")).toHaveTextContent("Done");
+test("statistics share the warm stream but leave tasks and subagents in Run activity", async () => {
+  const { panel, send, update, user } = await openProgress(true);
+  expect(panel.queryByText("Plan")).toBeNull();
+  expect(panel.queryByText("Read source")).toBeNull();
+  expect(panel.queryByText("Ada")).toBeNull();
+  expect(panel.queryByText("Codex")).toBeNull();
   send({
-    subagents: [],
     ...speedSample(1),
+    harness: { framework: "codex", version: "0.180.0-rc.1" },
   });
   update("Revised plan");
-  await panel.findByText("Revised plan");
-  expect(panel.getByText("0 / 1")).toBeVisible();
-  expect(panel.queryByText("1 / 3")).toBeNull();
-  expect(panel.queryByText("Verify")).toBeNull();
-  expect(panel.queryByText("Subagents")).toBeNull();
+  expect((await panel.findByText("Codex")).parentElement).toHaveTextContent(
+    "0.180.0-rc.1",
+  );
+  expect(panel.getByText("1.0 t/s")).toBeVisible();
+  expect(panel.queryByText("Revised plan")).toBeNull();
+  await user.keyboard("{Escape}");
+  const rail = within(
+    await screen.findByRole("complementary", { name: "Run activity" }),
+  );
+  await rail.findByText("Revised plan");
+  expect(rail.queryByText("Verify")).toBeNull();
+  expect(rail.queryByText("Ada")).toBeNull();
+});
+
+test("Run activity shows saved task states and live subagent updates", async () => {
+  const { send, update, user } = await openProgress(true);
+  await user.keyboard("{Escape}");
+  const rail = within(
+    await screen.findByRole("complementary", { name: "Run activity" }),
+  );
+  expect(rail.getByText("Read source")).toBeVisible();
+  expect(rail.getByText("Review changes").parentElement).toHaveTextContent(
+    "In progress",
+  );
+  expect(rail.getByText("Verify").parentElement).toHaveTextContent("Pending");
+  expect(rail.getByText("Ada")).toBeVisible();
+  expect(rail.getByText("review")).toBeVisible();
+  expect(rail.getByText("Running a command")).toBeVisible();
+  expect(rail.getByText("1:05")).toBeVisible();
+  expect(rail.getByText("Agent 2")).toBeVisible();
+  expect(rail.getByText("Agent 2").closest("li")).toHaveTextContent("Done");
   update("");
   send({
     subagents: [
@@ -924,17 +939,17 @@ test("thinking popover uses the warm diagnostics stream and refreshes saved task
       },
     ],
   });
-  await panel.findByText("Failed");
+  await rail.findByText("Failed");
   await waitFor(() => {
-    expect(panel.queryByText("Plan")).toBeNull();
+    expect(rail.queryByText("Read source")).toBeNull();
   });
-  expect(panel.getByText("1:22")).toBeVisible();
+  expect(rail.getByText("1:22")).toBeVisible();
 });
 
 test("the original usage panel ignores subagents when disabled", async () => {
   const { panel } = await openProgress(false);
   expect(panel.queryByText("Plan")).toBeNull();
-  expect(panel.queryByText("Subagents")).toBeNull();
+  expect(panel.queryByText("Ada")).toBeNull();
 });
 
 test("the activity panel shows the plan, connectors and computers beside the thinking summary", async () => {
@@ -1123,10 +1138,12 @@ test("saved tasks refresh before the first diagnostics frame and hiding the tab 
   const user = userEvent.setup({ delay: null });
   await user.click(await findEnabledButton("Thinking...", pane));
   const panel = within(await screen.findByRole("dialog"));
-  await panel.findByText(label);
+  expect(panel.getByRole("status", { name: "Loading" })).toBeVisible();
+  expect(panel.queryByText(label)).toBeNull();
   label = "Check release notes";
   changeThreadActivity(RUN_THREAD_ID);
-  await panel.findByText(label);
+  await screen.findByText(label);
+  expect(panel.queryByText(label)).toBeNull();
   await user.keyboard("{Escape}");
   expect(pending.aborted).toBeFalsy();
   visibility.changeTo("hidden");

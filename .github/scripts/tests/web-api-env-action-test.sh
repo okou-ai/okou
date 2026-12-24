@@ -611,7 +611,7 @@ assert_env_absent_value "$success_env_file" "github-artifact-preview-waf-secret"
 
 production_api_dir="$(mktemp -d)"
 TEMP_DIRS+=("$production_api_dir")
-production_api_doppler_json="$(jq -c '. + {AXIOM_USAGE_QUERY_TOKEN: "doppler-axiom-usage-query-token", BILLING_FEEDBACK_WEBHOOK_SECRET: "doppler-billing-feedback-secret"}' <<< "$BASE_DOPPLER_SECRETS_JSON")"
+production_api_doppler_json="$(jq -c '. + {AXIOM_USAGE_QUERY_TOKEN: "doppler-axiom-usage-query-token", BILLING_FEEDBACK_WEBHOOK_SECRET: "doppler-billing-feedback-secret", INSTATUS_WEBHOOK_SECRET: "test-status-notification"}' <<< "$BASE_DOPPLER_SECRETS_JSON")"
 production_api_vars='{
   "GCP_FCM_SERVICE_ACCOUNT_EMAIL": "fcm-prod@vm0-ai-488909.iam.gserviceaccount.com",
   "OKOU_PRICE_USAGE_PACK_PLAN_PRO_V2": "price_fixture_pro_v2",
@@ -690,6 +690,7 @@ assert_env_value "$production_api_env_file" POSTHOG_HOST "https://posthog.github
 assert_env_value "$production_api_env_file" APNS_PRIVATE_KEY_BASE64 "github-apns-test-key"
 assert_env_value "$production_api_env_file" APNS_KEY_ID "TESTKEY001"
 assert_env_value "$production_api_env_file" APNS_TEAM_ID "TESTTEAM01"
+assert_env_key_absent "$success_env_file" INSTATUS_WEBHOOK_SECRET
 assert_env_key_absent "$success_env_file" APNS_PRIVATE_KEY_BASE64
 assert_env_key_absent "$success_env_file" APNS_KEY_ID
 assert_env_key_absent "$success_env_file" APNS_TEAM_ID
@@ -718,6 +719,7 @@ assert_env_value "$production_api_env_file" OKOU_BROWSER_USE_EXTENSION_ID "$BROW
 assert_env_value "$production_api_env_file" STRIPE_WEBHOOK_SECRET "github-stripe-billing-webhook-secret"
 assert_env_value "$production_api_env_file" STRIPE_AUTOMATION_WEBHOOK_SECRET "doppler-stripe-automation-webhook-secret"
 assert_env_value "$production_api_env_file" AXIOM_USAGE_QUERY_TOKEN "doppler-axiom-usage-query-token"
+assert_env_value "$production_api_env_file" INSTATUS_WEBHOOK_SECRET "test-status-notification"
 assert_env_value "$production_api_env_file" BILLING_FEEDBACK_WEBHOOK_SECRET "doppler-billing-feedback-secret"
 assert_env_absent_value "$production_api_env_file" "doppler-stripe-billing-webhook-secret"
 assert_preview_job_ref_absent "$production_api_env_file"

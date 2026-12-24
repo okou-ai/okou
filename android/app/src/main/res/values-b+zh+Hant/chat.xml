@@ -13,11 +13,11 @@
     <string name="chat_mark_all_read">全部標為已讀</string>
     <string name="chat_mark_all_read_failed">未能將聊天標為已讀</string>
     <string name="chat_filter">篩選</string>
+    <string name="chat_return">返回聊天</string>
     <string name="chat_unread">未讀</string>
     <string name="chat_has_draft">有草稿</string>
     <string name="chat_archived">已封存</string>
     <string name="chat_muted">已靜音</string>
-    <string name="chat_project_empty">尚無聊天</string>
     <string name="chat_empty">你的聊天會顯示在這裡。</string>
     <string name="chat_empty_unread">沒有未讀聊天</string>
     <string name="chat_empty_archived">沒有封存聊天</string>

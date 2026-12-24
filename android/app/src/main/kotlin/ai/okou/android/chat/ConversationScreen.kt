@@ -11,6 +11,7 @@ import ai.okou.android.OkouActionTreatment
 import ai.okou.android.PaneFeedbackRetry
 import ai.okou.android.R
 import ai.okou.android.ScopedEntryLifecycleOwner
+import ai.okou.android.ScrollUnderBar
 import ai.okou.android.WorkspaceFeedbackHost
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.components.actions.OkouFloatingIconButton
@@ -27,6 +28,7 @@ import ai.okou.android.restoreFocusIfKeyboard
 import ai.okou.android.settings.DefaultModelOptions
 import ai.okou.android.state.ConversationSharePosition
 import ai.okou.android.state.rememberConversationSharePosition
+import ai.okou.android.underFloatingBars
 import androidx.annotation.StringRes
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.background
@@ -100,6 +102,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -129,6 +132,37 @@ private val ContinuedRowGap = OkouSpace.sm
 private val ReadingEdgeFadeHeight = 24.dp
 internal val LocalConversationOverlayEpoch = compositionLocalOf { 0 }
 
+/** Conversation panels cover the transcript and the input together, even before the next frame. */
+internal class ConversationInteraction(
+    val threadId: String?,
+    private val feedback: ResponseFeedbackModel?,
+    private val cards: ConversationActionCards?,
+    private val isCurrentDestination: () -> Boolean,
+) {
+    var usageRunId by mutableStateOf<String?>(null)
+
+    fun canAct(): Boolean {
+        if (!isCurrentDestination() || usageRunId != null || cards?.hasOpenPanel == true)
+            return false
+        val rating = feedback?.state?.value
+        return rating?.threadId != threadId || rating?.draft == null
+    }
+}
+
+@Composable
+internal fun rememberConversationInteraction(
+    threadId: String?,
+    overlayDismissEpoch: Int,
+    feedback: ResponseFeedbackModel?,
+    isCurrentDestination: () -> Boolean = { true },
+): ConversationInteraction {
+    val cards = LocalConversationActionCards.current
+    return key(threadId, overlayDismissEpoch, feedback, cards) {
+        val current by rememberUpdatedState(isCurrentDestination)
+        remember { ConversationInteraction(threadId, feedback, cards) { current() } }
+    }
+}
+
 internal data class ConversationActivityRow(
     @StringRes val label: Int,
     val showHeader: Boolean,
@@ -146,10 +180,11 @@ internal fun ConversationRoute(
     listState: State<ChatListUiState>,
     modifier: Modifier = Modifier,
     visible: Boolean = true,
-    composer: ChatComposerModel? = null,
+    localMessages: List<ComposerMessagePreview> = emptyList(),
+    onRetryRejectedSend: ((String) -> Unit)? = null,
     historyAvailable: Boolean = true,
     controls: ConversationRunControls? = null,
-    workflowOverlay: ComposerWorkflowOverlay? = null,
+    workflowOpen: Boolean = false,
     feedback: SnackbarHostState? = null,
     feedbackBottomPadding: Dp = 8.dp,
     restorePaneFocus: (() -> Unit)? = null,
@@ -179,7 +214,6 @@ internal fun ConversationRoute(
     actionOrgId: String? = null,
     actionUserId: String? = null,
     shareVisit: ConversationShareVisit? = null,
-    isSharing: () -> Boolean = { false },
     onShareReply: ((String) -> Boolean)? = null,
     onForkReply: ((HistoryMessage, ComposerFeedbackSelection?) -> Boolean)? = null,
     onQuoteSelection: ((ComposerFeedbackSelection) -> Boolean)? = null,
@@ -190,6 +224,11 @@ internal fun ConversationRoute(
     htmlPreviewEnabled: Boolean = false,
     chatFormsEnabled: Boolean = false,
     overlayDismissEpoch: Int = 0,
+    /** The height of the title in the floating bar over the transcript, and a composer below it. */
+    titleHeight: Dp? = null,
+    underComposer: Boolean = false,
+    interaction: ConversationInteraction =
+        rememberConversationInteraction(threadId, overlayDismissEpoch, model.responseFeedback),
     recovery: @Composable (HistoryMessage) -> Unit = { ConversationFailureCard(it) },
 ) {
     // Deferred work must acknowledge this composition's confirmation, never a newer State.value.
@@ -229,12 +268,6 @@ internal fun ConversationRoute(
                     }
                 }
             val output = controls?.output ?: model.output.state.collectAsStateWithLifecycle().value
-            val input =
-                if (controls == null) composer?.uiState?.collectAsStateWithLifecycle() else null
-            val localMessages by
-                remember(input, threadId) {
-                    derivedStateOf { input?.value?.messagesFor(threadId).orEmpty() }
-                }
             val thread = state.thread?.takeIf { historyAvailable && it.id == threadId }
             val missing = historyAvailable && state.phase == HistoryPhase.Missing
             val transcript = state.transcript.takeIf { thread != null && !missing }
@@ -691,23 +724,14 @@ internal fun ConversationRoute(
                         ?.takeIf { it.threadId == threadId && remoteAccessVerified && !missing }
                         ?.results
                         .orEmpty()
-                var usageSelection by
-                    remember(threadId, overlayDismissEpoch) { mutableStateOf<String?>(null) }
                 val selectedUsage =
-                    usageSelection
+                    interaction.usageRunId
                         ?.takeIf { interactive && it in terminatedRuns && shareVisit == null }
                         ?.let { usageResults[it]?.usage }
-                LaunchedEffect(usageSelection, selectedUsage) {
-                    if (selectedUsage == null) usageSelection = null
+                LaunchedEffect(interaction, interaction.usageRunId, selectedUsage) {
+                    if (selectedUsage == null) interaction.usageRunId = null
                 }
-                // A second tap can arrive before recomposition or while Share prepares its preview.
-                val canInvokeReplyAction = {
-                    interactive &&
-                        usageSelection == null &&
-                        composer?.replyFork == null &&
-                        ratingModel?.state?.value?.draft == null &&
-                        !isSharing()
-                }
+                val canInvokeReplyAction = { interactive && interaction.canAct() }
                 val onForkSelection: ((HistoryMessage, ComposerFeedbackSelection) -> Boolean)? =
                     if (onForkReply != null && shareVisit == null && shareReplyId == null) {
                         { message, selection ->
@@ -851,7 +875,7 @@ internal fun ConversationRoute(
                     LaunchedEffect(position, findRowKey) {
                         // A folded reply may still be laying out when the reader scrolls away.
                         snapshotFlow {
-                            position.layoutInfo.visibleItemsInfo.none { it.key == findRowKey }
+                            !position.shows(findRowKey)
                         }
                             .first { it }
                         revealTarget.finishPositioning()
@@ -945,7 +969,9 @@ internal fun ConversationRoute(
                             val latest = laidOut.firstOrNull { it.key == latestConfirmed }
                             when {
                                 latest == null && latestConfirmed != null -> false
-                                atEnd -> laidOut.any { it.key == TimelineEnd }
+                                atEnd ->
+                                    position.firstVisibleItemIndex == 0 &&
+                                        laidOut.any { it.key == TimelineEnd }
                                 latest != null && latest.key == completionAnchor ->
                                     // Suggestions can fill a short viewport below the newest reply.
                                     position.firstVisibleItemIndex < latest.index ||
@@ -1025,7 +1051,6 @@ internal fun ConversationRoute(
                 val revealHiddenReply = atEnd && completingReply != null && !latestAtReadingEdge
                 val newReplyUnseen =
                     replyBadge.newReply || (!replyBadge.hasSeenLatest && conversationRow.unread)
-                val workflowOpen = workflowOverlay?.open == true
                 val jump =
                     when {
                         workflowOpen || sendMotion?.movesList == true -> null
@@ -1082,12 +1107,7 @@ internal fun ConversationRoute(
                         if (index < 0 && (!keyboardMode || timelineFocus.requestFocus())) {
                             if (artifactActions?.restoreKey != null) artifactActions.restored()
                             else linkRestored()
-                        } else if (
-                            index >= 0 &&
-                                position.layoutInfo.visibleItemsInfo.none {
-                                    it.key == visibleTimeline[index].key
-                                }
-                        ) {
+                        } else if (index >= 0 && !position.shows(visibleTimeline[index].key)) {
                             position.scrollToItem(index + 1)
                         }
                     }
@@ -1128,11 +1148,7 @@ internal fun ConversationRoute(
                             val keyboardMode = inputMode.inputMode == InputMode.Keyboard
                             if (!keyboardMode || timelineFocus.requestFocus())
                                 codeReading.restored(returningCode)
-                        } else if (
-                            position.layoutInfo.visibleItemsInfo.none {
-                                it.key == timeline[index].key
-                            }
-                        ) {
+                        } else if (!position.shows(timeline[index].key)) {
                             position.scrollToItem(index + 1)
                         }
                     }
@@ -1162,9 +1178,10 @@ internal fun ConversationRoute(
                             onFork = { output -> onForkReply?.invoke(output, null) == true },
                             forkOpened =
                                 forkReplyId != null && forkReplyId == actions.forkMessage?.id,
-                            onUsage = { usageSelection = it },
+                            onUsage = { interaction.usageRunId = it },
                             usageOpened =
-                                actions.usageRunId != null && actions.usageRunId == usageSelection,
+                                actions.usageRunId != null &&
+                                    actions.usageRunId == interaction.usageRunId,
                             active = interactive,
                             topGap = topGap,
                         )
@@ -1246,6 +1263,9 @@ internal fun ConversationRoute(
                             ConversationHtmlViewport(position) { startChatWebView(context) }
                         }
                     } else null
+                val tableWidthCache = remember(model, threadId) { MarkdownTableWidthCache() }
+                DisposableEffect(tableWidthCache) { onDispose { tableWidthCache.clear() } }
+                val tableTextMeasurer = rememberTextMeasurer()
                 Column(modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
                     BoxWithConstraints(
                         Modifier.weight(1f).fillMaxWidth(),
@@ -1258,6 +1278,8 @@ internal fun ConversationRoute(
                             LocalConversationBrowserUnavailable provides browserUnavailable,
                             LocalConversationOverlayEpoch provides overlayDismissEpoch,
                             LocalHtmlViewport provides htmlViewport,
+                            LocalMarkdownTableWidthCache provides tableWidthCache,
+                            LocalMarkdownTextMeasurer provides tableTextMeasurer,
                         ) {
                             val dayLabels =
                                 rememberConversationDayLabels(
@@ -1266,14 +1288,11 @@ internal fun ConversationRoute(
                                     visibleTimeline,
                                     rememberLocalActivityDates(),
                                 )
+                            val pageGround = MaterialTheme.colorScheme.background
                             LazyColumn(
                                 contentWidth
                                     .fillMaxSize()
                                     .testTag("conversation")
-                                    .then(
-                                        if (htmlViewport == null) Modifier
-                                        else Modifier.layoutBounds(htmlViewport.bounds),
-                                    )
                                     .focusRequester(timelineFocus)
                                     .focusable()
                                     .then(
@@ -1285,6 +1304,17 @@ internal fun ConversationRoute(
                                         if (awaitingFindPosition)
                                             Modifier.onGloballyPositioned { findViewport = it }
                                         else Modifier,
+                                    )
+                                    .underFloatingBars(
+                                        { pageGround },
+                                        title = titleHeight,
+                                        below =
+                                            if (underComposer) ({ position.scrolledFromEnd() })
+                                            else null,
+                                    )
+                                    .then(
+                                        if (htmlViewport == null) Modifier
+                                        else Modifier.layoutBounds(htmlViewport.bounds),
                                     ),
                                 state = position,
                                 reverseLayout = true,
@@ -1292,7 +1322,10 @@ internal fun ConversationRoute(
                                     PaddingValues(
                                         start = ConversationPageInset,
                                         end = ConversationPageInset,
-                                        top = ConversationPageInset,
+                                        top =
+                                            ConversationPageInset +
+                                                if (titleHeight == null) 0.dp else ScrollUnderBar,
+                                        bottom = if (underComposer) ScrollUnderBar else 0.dp,
                                     ),
                                 verticalArrangement = Arrangement.spacedBy(0.dp, Alignment.Top),
                             ) {
@@ -1543,19 +1576,17 @@ internal fun ConversationRoute(
                                                             entry,
                                                             artifactActions = visibleArtifacts,
                                                             retryRejectedSend =
-                                                                composer
-                                                                    ?.takeIf {
-                                                                        entry.preview
-                                                                            ?.rejectedSend != null
+                                                                if (
+                                                                    entry.preview?.rejectedSend !=
+                                                                        null &&
+                                                                        onRetryRejectedSend != null
+                                                                ) {
+                                                                    {
+                                                                        onRetryRejectedSend(
+                                                                            entry.message.id,
+                                                                        )
                                                                     }
-                                                                    ?.let {
-                                                                        {
-                                                                            it.retryRejectedSend(
-                                                                                threadId,
-                                                                                entry.message.id,
-                                                                            )
-                                                                        }
-                                                                    },
+                                                                } else null,
                                                             findHighlight = highlight,
                                                             links = links,
                                                             userActions = userActions,
@@ -1638,7 +1669,7 @@ internal fun ConversationRoute(
                                 }
                             }
                         }
-                        if (positioned && !atEnd && position.canScrollBackward) {
+                        if (!underComposer && positioned && !atEnd && position.canScrollBackward) {
                             val background = MaterialTheme.colorScheme.background
                             Box(
                                 contentWidth
@@ -1713,7 +1744,10 @@ internal fun ConversationRoute(
                         dismissQueue,
                     )
                 if (selectedUsage != null) {
-                    ConversationUsagePanel(selectedUsage, onDismiss = { usageSelection = null })
+                    ConversationUsagePanel(
+                        selectedUsage,
+                        onDismiss = { interaction.usageRunId = null },
+                    )
                 }
                 if (interactive && shareVisit == null && ratingModel != null && ratings != null) {
                     ResponseFeedbackSheet(ratings, ratingModel)
@@ -1947,8 +1981,18 @@ internal class ConversationBookkeeping(var timeline: List<ConversationTimelineRo
     }
 }
 
+private fun LazyListState.shows(key: Any): Boolean =
+    layoutInfo.visibleItemsInfo.any { it.key == key && it.index >= firstVisibleItemIndex }
+
+/** The newest message at the reading edge. Those after it may still pass behind the composer. */
 private fun LazyListState.firstVisibleMessage(): LazyListItemInfo? =
-    layoutInfo.visibleItemsInfo.firstOrNull { it.key !in TimelineFixedKeys }
+    layoutInfo.visibleItemsInfo.firstOrNull {
+        it.index >= firstVisibleItemIndex && it.key !in TimelineFixedKeys
+    }
+
+/** How much of the transcript lies below the reading edge, as far as its first row tells. */
+private fun LazyListState.scrolledFromEnd(): Int =
+    if (firstVisibleItemIndex > 0) Int.MAX_VALUE else firstVisibleItemScrollOffset
 
 private fun LazyListState.firstVisibleRowIsStatus(): Boolean {
     val index = firstVisibleItemIndex

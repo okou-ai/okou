@@ -371,6 +371,7 @@ fun LiveTransitionContent(
     fillMaxSize: Boolean = true,
     liveState: Boolean = transition.targetState,
     enabled: Boolean = true,
+    clip: Boolean = true,
     content: @Composable (Boolean) -> Unit,
 ) {
     val layer = if (fillMaxSize) Modifier.fillMaxSize() else Modifier
@@ -385,7 +386,7 @@ fun LiveTransitionContent(
     val transitioning = transition.isRunning || transition.currentState != transition.targetState
     // Keep stationary wrap-sized overlays (such as the floating destination chip) unclipped.
     val container =
-        if (enabled && (fillMaxSize || transitioning)) modifier.clipToBounds() else modifier
+        if (clip && enabled && (fillMaxSize || transitioning)) modifier.clipToBounds() else modifier
 
     @Composable
     fun Layer(state: Boolean) {

@@ -756,7 +756,13 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
         }
         compose.setContent {
             val controls =
-                conversationRunControls(controlsModel, model, CHAT_PERSONAL, composer = null)
+                conversationRunControls(
+                    controlsModel,
+                    model,
+                    CHAT_PERSONAL,
+                    emptyList(),
+                    recoveryInProgress = false,
+                )
             SideEffect { latestControls = controls }
             OkouTheme {
                 ConversationRoute(

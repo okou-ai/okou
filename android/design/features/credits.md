@@ -22,7 +22,7 @@ confirmed access loss).
 - **Balance cards & breakdown:** Each card opens with `headlineSmall` Medium
   tabular balance and `credits` unit, a proportional `8dp` segmented bar (`3dp`
   gaps, pill outer caps, omitted at zero balance) using the registered
-  [12-color categorical palette](../shared/foundations.md#color-exceptions), and
+  [12-color categorical palette](../../../mobile/design/shared/foundations.md#color-exceptions), and
   breakdown rows with `10dp` circular swatches and end-aligned tabular credits
   using [read-only detail cards](../shared/components.md#read-only-detail-cards)
   (showing zero only when confirmed).
@@ -59,15 +59,15 @@ personal ones inside [Credit balance](#credit-balance).
 - Tapping pushes a read-only `Member balances` child page showing one Settings
   group card per workspace member (including zero-balance members): `40dp`
   circular monogram avatar (using the registered
-  [monogram typography](../shared/foundations.md#registered-typography-exceptions)
-  and [categorical color palette](../shared/foundations.md#color-exceptions)),
+  [monogram typography](../../../mobile/design/shared/foundations.md#registered-typography-exceptions)
+  and [categorical color palette](../../../mobile/design/shared/foundations.md#color-exceptions)),
   member name and email (omitting duplicate email), `headlineSmall` Medium
   tabular balance, proportional segmented bar with `Purchased · Bonus` summary
   (or `No active usage pack credits` at zero), and—when the member has active
   grants—a row-owned expandable `Credit additions` disclosure row (`chevron-down`
   that turns on the same spring as the rows open).
 - Keep administrator member balances and the member directory strictly in the
-  [ten-minute memory cache](../shared/state-and-feedback.md#catalog-memory-cache).
+  [ten-minute memory cache](../../../mobile/design/shared/state-and-feedback.md#catalog-memory-cache).
   Confirmed loss of administrator access clears cached member balances, exits
   `Member balances` back to `Credit balance`, and hides administrator cards.
 
@@ -88,7 +88,7 @@ Back previews and returns to Settings Overview.
   `Yesterday`, `Last 24 hours`, `Last 7 days`, `Billing period`), defaulting
   independently to `Today` on `My usage` and `Billing period` on `Team usage`
   and resetting on leaving Settings. Backed by the [ten-minute memory
-  cache](../shared/state-and-feedback.md#catalog-memory-cache) keyed by tab,
+  cache](../../../mobile/design/shared/state-and-feedback.md#catalog-memory-cache) keyed by tab,
   range, and confirmed Settings time zone
   (`Couldn’t refresh credit usage. Showing the last loaded usage.` on refresh
   failure; clear refresh failure Snackbars on pause and show again only if a

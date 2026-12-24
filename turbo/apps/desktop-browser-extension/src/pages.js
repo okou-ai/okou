@@ -142,6 +142,10 @@ export function documentAction(op, a) {
       editing(this)
     )
       return skipEdit();
+    // A virtual focus cannot deliver the browser's implicit form submission.
+    // Refuse before keydown since page handlers can submit on their own.
+    if (a.key === "Enter" && this.localName === "input" && this.form)
+      return { dispatched: false, skipped: "form-enter" };
     if ((a.key === "Enter" || a.key === " ") && navigation(this)) return null;
     const dispatch = (type) =>
       this.dispatchEvent(
@@ -153,24 +157,7 @@ export function documentAction(op, a) {
           composed: true,
         }),
       );
-    const accepted = dispatch("keydown");
-    if (
-      accepted &&
-      this.isConnected &&
-      a.key === "Enter" &&
-      this.localName === "input" &&
-      this.form &&
-      !editing(this)
-    ) {
-      const button = Array.from(this.form.elements).find((el) =>
-        ["submit", "image"].includes(el.type),
-      );
-      if (button) button.click();
-      else if (
-        this.form.querySelectorAll("input:not([type=hidden])").length === 1
-      )
-        this.form.requestSubmit();
-    }
+    dispatch("keydown");
     if (this.isConnected) dispatch("keyup");
     return { dispatched: true };
   }
@@ -269,10 +256,18 @@ export function documentAction(op, a) {
     return { x: scrollX, y: scrollY };
   }
   if (op === "input.click" || op === "input.move") {
-    const el = document.elementFromPoint(a.x, a.y);
-    if (!el || el.closest(sensitive + ",:disabled,[aria-disabled=true]"))
-      return null;
-    if (op === "input.click" && editing(el)) return skipEdit();
+    function targetAtPoint() {
+      const el = document.elementFromPoint(a.x, a.y);
+      return el?.closest(sensitive + ",:disabled,[aria-disabled=true]")
+        ? null
+        : el;
+    }
+    const el = targetAtPoint();
+    if (!el) return null;
+    if (op === "input.click") {
+      if (activity?.finishEdit(el) && targetAtPoint() !== el) return null;
+      if (editing(el)) return skipEdit();
+    }
     visual(op === "input.move" ? "move" : "click", a.x, a.y);
     if (op === "input.move")
       el.dispatchEvent(
@@ -342,6 +337,26 @@ export function documentAction(op, a) {
     };
   if (result(el).disabled) return null;
   if (editing(el)) return skipEdit();
+  if (
+    [
+      "element.fill",
+      "element.click",
+      "element.dblclick",
+      "element.check",
+      "element.select",
+    ].includes(op) &&
+    activity?.finishEdit(el)
+  ) {
+    const state = result(el);
+    if (
+      !el.isConnected ||
+      el.closest(sensitive) ||
+      !state.visible ||
+      state.disabled
+    )
+      return null;
+    if (editing(el)) return skipEdit();
+  }
   const point = (kind) =>
     visual(kind, rect.left + rect.width / 2, rect.top + rect.height / 2, rect);
   if (
@@ -407,15 +422,18 @@ export function documentAction(op, a) {
         if (probe.value !== a.value) return { skipped: "invalid-number" };
       }
       point("type");
+      const before = el.value;
       el.value = a.value;
+      const changed = el.value !== before;
       activity?.written.add(el);
       el.dispatchEvent(new Event("input", { bubbles: true }));
-      el.dispatchEvent(new Event("change", { bubbles: true }));
+      if (changed) el.dispatchEvent(new Event("change", { bubbles: true }));
       if (
         numeric &&
         (!el.isConnected || el.type !== "number" || el.value !== a.value)
       )
         return { changed: true };
+      if (changed) activity?.recordEdit(el, false);
       break;
     }
     case "input.key":

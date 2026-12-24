@@ -2744,10 +2744,36 @@ const accessForRead$ = command(
   },
 );
 
+const gmailPreviewAttachments$ = command(
+  async (
+    { set },
+    args: MailReadInput,
+    message: GmailMcpMessage,
+    signal: AbortSignal,
+  ) => {
+    if (args.headersOnly) {
+      return undefined;
+    }
+    const { row } = args;
+    const metadata = gmailAttachmentMetadata(message);
+    // Only MCP-bound drafts can reach this reader with remediation off.
+    // Sent messages already expose their metadata in both modes.
+    if (
+      metadata &&
+      row.status !== "sent" &&
+      row.boundConnectorSlug === "google-gmail-mcp" &&
+      !(await set(gmailReviewPolicy$, args, signal)).reviewed
+    ) {
+      return undefined;
+    }
+    return metadata;
+  },
+);
+
 function gmailPreview(
   m: GmailMcpMessage,
   connection: MailConnection,
-  includeAttachments: boolean,
+  metadata: MailDetails["gmailAttachmentMetadata"],
 ): MailDetails {
   const sender = parseFromHeader(m.sender, fallbackSenderFor(connection));
   return {
@@ -2764,9 +2790,7 @@ function gmailPreview(
     references: [],
     attachments: [],
     gmailReview: "ready",
-    gmailAttachmentMetadata: includeAttachments
-      ? gmailAttachmentMetadata(m)
-      : undefined,
+    gmailAttachmentMetadata: metadata,
   };
 }
 
@@ -2845,8 +2869,9 @@ const loadMcpDetails$ = command(
       return result;
     }
     const m = result.message;
+    const metadata = await set(gmailPreviewAttachments$, args, m, signal);
     const preview = safeSync(() => {
-      return gmailPreview(m, access.connection, sent && !args.headersOnly);
+      return gmailPreview(m, access.connection, metadata);
     });
     if ("error" in preview) {
       return {
@@ -5351,10 +5376,11 @@ export const gmailBounceAccess$ = command(
       pendingBounceMessageId: sentMessageId,
     });
     signal.throwIfAborted();
+    // A partial bounce keeps bounceCheckAt set. The scheduler clears it
+    // when all recipients have bounced or the last check has been claimed.
     if (
       !row?.connectorId ||
       !row.sentAt ||
-      row.bounces?.length ||
       !nextMailBounceCheckAt(row.sentAt, nowDate())
     ) {
       return null;

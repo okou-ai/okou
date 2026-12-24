@@ -713,6 +713,57 @@ test("agent-suggestions-025 a withdrawn second choice refreshes the pool and pre
   expect(screen.getByText("2 to go")).toBeInTheDocument();
 });
 
+test("Retrying a failed card after a delivery keeps its feedback ID and leaves the next card undoable", async () => {
+  const first = proposal("Check the manifest", 30);
+  const second = proposal("Confirm the crossing", 20);
+  const arrived = proposal("Book the return ferry");
+  const pool = [first, second];
+  feed(pool);
+  const retried = context.mocks.deferred<string>();
+  const undone = context.mocks.deferred<string | null>();
+  let failedId: string | undefined;
+  let doneId: string | undefined;
+  context.mocks.api(feedContract.feedback, ({ params, body, respond }) => {
+    if (params.id === first.id) {
+      if (!failedId) {
+        failedId = body.id;
+        return respond(503, {
+          error: { code: "UNAVAILABLE", message: "Saving failed" },
+        });
+      }
+      retried.resolve(body.id);
+    } else if (body.kind === "undo") {
+      undone.resolve(body.targetId);
+    } else {
+      doneId = body.id;
+    }
+    return respond(200, { restored: body.kind === "undo" });
+  });
+
+  await openDeck();
+  click(await findFastControl("button", "Won't do", await activeCard(first)));
+  await screen.findByRole("alert");
+  click(await findFastControl("button", "Done", await activeCard(second)));
+  await screen.findByText("Noted — this is already done");
+  pool.splice(0, pool.length, arrived);
+  act(() => {
+    context.mocks.ably.trigger("agentSuggestionsChanged");
+  });
+  await expect(activeCard(arrived)).resolves.toBeVisible();
+
+  const error = await screen.findByRole("alert");
+  expect(error).toHaveTextContent(first.content.title);
+  click(await findFastControl("button", "Try again", error));
+  await expect(retried.promise).resolves.toBe(failedId);
+  await waitFor(() => {
+    return expect(error).not.toBeInTheDocument();
+  });
+  click(await findFastControl("button", "Undo"));
+  await expect(activeCard(second)).resolves.toBeVisible();
+  await expect(undone.promise).resolves.toBe(doneId);
+  expect(screen.getByText("2 to go")).toBeInTheDocument();
+});
+
 test("agent-suggestions-026 an unavailable card clears its feedback error on retry", async () => {
   const first = proposal("Payment date", 20),
     next = proposal("Freight window");
@@ -1535,29 +1586,39 @@ test("agent-suggestions-022 revised inline direction sends the card file while t
 });
 
 test("agent-suggestions-007 a member returning to For you sees only the selected workspace's card", async () => {
+  const failed = proposal("Check the Acme inventory", 20);
   const first = proposal("Reserve the Acme lab");
   const second = proposal("Review the design proofs");
   const feeds = new Map([
-    [`Bearer ${acme.id}`, first],
-    [`Bearer ${design.id}`, second],
+    [`Bearer ${acme.id}`, [failed, first]],
+    [`Bearer ${design.id}`, [second]],
   ]);
   context.mocks.api(feedContract.summary, ({ request, respond }) => {
     const firstItem =
-      feeds.get(request.headers.get("authorization") ?? "") ?? null;
+      feeds.get(request.headers.get("authorization") ?? "")?.[0] ?? null;
     return respond(200, { firstItem, unreadCount: 0, hasUnread: false });
   });
   context.mocks.api(feedContract.list, ({ request, respond }) => {
-    const card = feeds.get(request.headers.get("authorization") ?? "");
-    if (!card) {
+    const items = feeds.get(request.headers.get("authorization") ?? "");
+    if (!items) {
       throw new Error("The feed request has no workspace credential");
     }
-    return respond(200, { items: [card] });
+    return respond(200, { items });
+  });
+  context.mocks.api(feedContract.feedback, ({ respond }) => {
+    return respond(503, {
+      error: { code: "UNAVAILABLE", message: "Saving failed" },
+    });
   });
   await directory(context, () => {
     return Promise.resolve();
   });
 
   click(await findFastControl("link", /For you/));
+  click(await findFastControl("button", "Done", await activeCard(failed)));
+  await expect(screen.findByRole("alert")).resolves.toHaveTextContent(
+    failed.content.title,
+  );
   await expect(activeCard(first)).resolves.toBeVisible();
   expect(
     screen.queryByRole("article", { name: second.content.title }),
@@ -1573,6 +1634,7 @@ test("agent-suggestions-007 a member returning to For you sees only the selected
 
   click(await findFastControl("link", "Okou"));
   await expect(activeCard(second)).resolves.toBeVisible();
+  expect(screen.queryByRole("alert")).toBeNull();
   expect(location.pathname).toBe("/for-you");
   expect(
     screen.queryByRole("article", { name: first.content.title }),

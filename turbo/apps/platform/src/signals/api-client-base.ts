@@ -143,12 +143,10 @@ export function createAuthedContractClient<T extends ClientRouter>(
     // Validation is handled below so errors include the actual response body.
     validateResponse: false,
     api: async (args: ApiFetcherArgs) => {
-      const canRecover = options.recoverableReads.includes(args.route);
-      // Shared reads can outlive a route, but a discarded document must not
-      // start or finish another attempt after an upgrade or session switch.
-      const signal =
-        args.fetchOptions?.signal ??
-        (canRecover ? window._okou?.rootSignal : undefined);
+      const signal = args.fetchOptions?.signal ?? undefined;
+      // A retry must belong to the same explicit lifetime as the initial read.
+      const canRecover =
+        !!signal && options.recoverableReads.includes(args.route);
       const path = options.resolvePath
         ? await options.resolvePath(args.path, { method: args.route.method })
         : args.path;

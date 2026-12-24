@@ -64,6 +64,9 @@ place in the deck.
   chat` as the click label. While a choice is under way a `2dp` line runs along
   the chosen button's foot (amber when it sends, `Outline` when it drafts; still
   at `60%` under reduced motion) and the other directions fade to `50%`.
+  Progress stays on the action that started the request, even if another
+  tap arrives before the buttons appear disabled. This also applies to
+  Enable and Dismiss on automation cards.
 - **Dense text scrolls in place:** when the heading runs past the card's room it
   scrolls above the pinned directions, out to the card's edges, fading out
   (`32dp`) at whichever end more lies. When the directions would leave the
@@ -98,6 +101,11 @@ gap, `8dp` above the bottom edge, readable width):
 
 ## Directions and send outcomes
 
+Only actions on the visible card, editor or feedback panel can run. A late
+tap after leaving For You, opening the editor or dismissing feedback cannot
+send a preset, change a chat draft or discard a note. An action already
+submitted can finish for its original destination.
+
 - **Existing-chat preset direction:** Verify access, populate the target chat's
   draft while preserving existing text, attachments, and references, confirm
   the direction, and let the user send explicitly. When both drafts have a
@@ -123,7 +131,17 @@ gap, `8dp` above the bottom edge, readable width):
     seamlessly redirect to a new chat on the same tap without a second
     confirmation (unlike unavailable
     [Project targets](composer.md#project-target), which require re-selection).
-  - Supports attachments, drafts (preserved when collapsing the editor),
+  - Refresh the card and its destination chip together. Keep the note and
+    attachments. A change to the destination or the suggestion background
+    invalidates previous taps and attachment confirmations. A pending send
+    keeps its original destination and message.
+  - While checking a changed chat, keep editing available and disable Send.
+    A failed lookup affects only that chat. Keep the refreshed cards and
+    unread count, show the chat error and check again on the next refresh
+    or when the editor reopens. Only a confirmed deletion redirects to
+    `New chat`.
+  - A note or mention is required even when uploads are ready. Supports
+    attachments, drafts (preserved when collapsing the editor),
     `Add to chat` (camera, photos, files and `Clear draft`), slash workflows,
     `@` mentions (mention-only sends allowed), and **dictation-only** [voice
     input](composer.md#voice-input) (hold shows `Release to transcribe` with no
@@ -131,7 +149,7 @@ gap, `8dp` above the bottom edge, readable width):
   - While submitting or unresolved, keep card, destination, text, and
     attachments visible with editing, `+`, `Send`, and attachment removal
     disabled while reconciling under
-    [shared ongoing backoff](../shared/state-and-feedback.md#automatic-retries).
+    [shared ongoing backoff](../../../mobile/design/shared/state-and-feedback.md#automatic-retries).
     On definitive failure, restore editing and ordinary `Send` with one
     actionless Snackbar (`Couldn’t send. Your draft is kept.`) above the
     editor. Confirmed acceptance clears the card draft and advances the deck.
@@ -173,7 +191,7 @@ restores `Got it`.
 
 ## Loading, empty, and access
 
-Follow [shared read rules](../shared/state-and-feedback.md#content-reads). While
+Follow [shared read rules](../../../mobile/design/shared/state-and-feedback.md#content-reads). While
 the first cards load (after the shared `250ms` delay), a skeleton stands in the
 card's exact place and height, drawn as the card it stands for: two title lines,
 four reason lines, and two direction boxes at the foot, shimmering as one

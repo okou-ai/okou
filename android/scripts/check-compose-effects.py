@@ -29,6 +29,7 @@ STARTED_LIFECYCLE_ALLOWED = frozenset(
     {
         Path("app/src/main/kotlin/ai/okou/android/MainActivity.kt"),
         Path("core/ui/src/main/kotlin/ai/okou/android/LocalActivityDates.kt"),
+        Path("core/ui/src/main/kotlin/ai/okou/android/designsystem/components/statusandfeedback/OkouShimmer.kt"),
         Path("core/realtime/src/main/kotlin/ai/okou/android/chat/WorkspaceRealtimeLifecycle.kt"),
         Path("app/src/main/kotlin/ai/okou/android/chat/ChatRunningWave.kt"),
         Path("app/src/main/kotlin/ai/okou/android/chat/ConversationReplyAvatar.kt"),
@@ -203,6 +204,27 @@ COROUTINE_SCOPE_OWNER_ALLOWED = frozenset(
     }
 )
 
+# Audited infinite frame-loop primitives (withInfiniteAnimationFrameMillis,
+# withInfiniteAnimationFrameNanos, rememberInfiniteTransition). Each allowlisted site must:
+# 1. Share one clock where multiple instances can appear on screen (no per-row / per-block loops).
+# 2. Stop completely under rememberReducedMotion() so Compose settles idle.
+# 3. Pause when back-stacked (OkouNavDisplay underlay), off-screen, or stopped.
+# 4. Not be a low-frequency polling loop that should use delay().
+INFINITE_ANIMATION_ALLOWED = frozenset(
+    {
+        Path("app/src/main/kotlin/ai/okou/android/chat/ChatRunningWave.kt"),
+        Path("core/ui/src/main/kotlin/ai/okou/android/designsystem/components/statusandfeedback/OkouShimmer.kt"),
+        Path("core/ui/src/main/kotlin/ai/okou/android/designsystem/components/statusandfeedback/OkouRunningSpinner.kt"),
+        Path("core/ui/src/main/kotlin/ai/okou/android/designsystem/components/statusandfeedback/OkouLiveWaveform.kt"),
+        # Temporary until #59195 removes 60fps position polling.
+        Path("app/src/main/kotlin/ai/okou/android/chat/VoicePlayback.kt"),
+        # Debug catalog specimen clock.
+        Path("app/src/debug/kotlin/ai/okou/android/designsystem/catalog/CatalogStatusAndFeedback.kt"),
+        Path("app/src/main/kotlin/ai/okou/android/foryou/ForYouDeck.kt"),
+        Path("core/ui/src/main/kotlin/ai/okou/android/designsystem/components/statusandfeedback/OkouLoadingMark.kt"),
+    }
+)
+
 LINEAR_PROGRESS_CALL = re.compile(r"\bLinearProgressIndicator\s*\(")
 LINEAR_PROGRESS_ALIAS = re.compile(
     r"\bimport\s+androidx\s*\.\s*compose\s*\.\s*material3\s*\.\s*LinearProgressIndicator\s+as\b"
@@ -210,9 +232,13 @@ LINEAR_PROGRESS_ALIAS = re.compile(
 PROGRESS_NAMED_ARG = re.compile(r"^\s*progress\s*=")
 
 BUTTON_NAME = r"(?:Button|FilledTonalButton|ElevatedButton|OutlinedButton|TextButton)"
+INFINITE_ANIMATION_NAME = (
+    r"(?:withInfiniteAnimationFrameMillis|withInfiniteAnimationFrameNanos|rememberInfiniteTransition)"
+)
 CALL_ALIAS = re.compile(
-    r"\bimport\s+(?:\w+\s*\.\s*)+"
-    rf"({BUTTON_NAME}|WebView|Json|DateUtils|Instant|runCatching|println|TODO)\s+as\s+(\w+)"
+    r"(?P<head>\bimport\s+(?:\w+\s*\.\s*)+"
+    rf"(?P<name>{BUTTON_NAME}|{INFINITE_ANIMATION_NAME}|WebView|Json|DateUtils|Instant|runCatching|println|TODO))"
+    r"(?P<tail>\s+as\s+(?P<alias>\w+))"
 )
 JSON_RETURN_TYPE = re.compile(
     r"(\)\s*:\s*(?:kotlinx\s*\.\s*serialization\s*\.\s*json\s*\.\s*)?)Json(?=\s*\{)"
@@ -431,13 +457,29 @@ RULES = (
         frozenset(),
         "use LocalConfiguration.current.locales[0] instead of deprecated LocalConfiguration.current.locale",
     ),
+    (
+        re.compile(rf"\b{INFINITE_ANIMATION_NAME}\b"),
+        INFINITE_ANIMATION_ALLOWED,
+        "audit infinite animation frame loops in INFINITE_ANIMATION_ALLOWED: "
+        "share one clock across repeated instances, stop completely under rememberReducedMotion(), "
+        "pause when back-stacked (OkouNavDisplay underlay), off-screen, or stopped, "
+        "and use delay() instead of vsync for low-frequency polling",
+    ),
 )
 
 
 def normalize_calls(source: str) -> str:
     """Match aliased calls without rejecting imports used only as types."""
-    for name, alias in CALL_ALIAS.findall(source):
-        source = re.sub(rf"(?<![\w.]){alias}\b", name, source)
+    aliases = {m.group("alias"): m.group("name") for m in CALL_ALIAS.finditer(source)}
+    if aliases:
+        # Drop the 'as <alias>' clause (preserving newlines) before rewriting alias references
+        # so identifier-level rules do not report an aliased import line twice.
+        source = CALL_ALIAS.sub(
+            lambda m: m.group("head") + "\n" * m.group("tail").count("\n"),
+            source,
+        )
+        alias_pattern = re.compile(rf"(?<![\w.])(?:{'|'.join(aliases)})\b")
+        source = alias_pattern.sub(lambda m: aliases[m.group(0)], source)
     # In 'fun codec(): Json { ... }' the brace starts the function body.
     return JSON_RETURN_TYPE.sub(r"\1", source)
 

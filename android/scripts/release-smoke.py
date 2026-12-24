@@ -218,7 +218,7 @@ def run(apk, artifacts, avd_home, version, *, seed=False, resume=False):
         raise RuntimeError(f"{SERIAL} is already in use")
 
     avd_name = avd_home.name
-    manager = sdk / "cmdline-tools" / "13114758" / "bin" / "avdmanager"
+    manager = sdk / "cmdline-tools" / "17093898" / "bin" / "avdmanager"
     environment = dict(os.environ, ANDROID_AVD_HOME=str(avd_home))
     if not resume:
         subprocess.run(

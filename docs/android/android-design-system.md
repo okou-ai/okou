@@ -102,7 +102,8 @@ mechanics under [Platform-native boundaries and SDK constraints](#platform-nativ
 ## Foundations
 
 Executable tokens live in `designsystem/foundations/`. Normative product rules and
-registered visual overrides live in [Foundations](../../android/design/shared/foundations.md).
+registered visual overrides live in [Foundations](../../mobile/design/shared/foundations.md)
+and [Motion](../../mobile/design/shared/motion.md).
 
 ### Color
 
@@ -185,7 +186,7 @@ letter spacing (`OkouType.kt`):
 
 Display, `headlineLarge` (`32/40sp`), and `headlineSmall` (`24/32sp`) keep Material sizes
 at SemiBold weight. For normative typography rules and exceptions, see
-[Foundations — Typography](../../android/design/shared/foundations.md#typography).
+[Foundations — Typography](../../mobile/design/shared/foundations.md#typography).
 
 ### Iconography
 
@@ -232,8 +233,11 @@ Android renders opaque, borderless, flat tonal surfaces instead of blur or glass
   (`PaletteColorsTest`), while icons/labels keep 4.5:1. Outlines appear only where
   meaningful (photo frames, dividers, tables, focused/error fields, checkboxes, off
   switches, latched terminal keys, keyboard focus rings).
-- **Bars and scroll edges:** Bars are opaque and flat; under the conversation header,
-  transcript content fades into `background` over 16 dp with no blur.
+- **Bars and scroll edges:** No edge is blurred. Under floating controls (the Inbox
+  header, the conversation header and composer) a list runs on for 32 dp and dissolves
+  into the ground (`underFloatingBars`), gone where the bar's title ends. Settings and a
+  sheet's body end at their bar and fade over 16 dp there (`topScrollEdge`); a sheet's
+  foot fades the same way (`bottomScrollEdge`).
 
 ## Components
 
@@ -258,7 +262,7 @@ cross-platform lookup for engineers maintaining mobile parity.
 | `designsystem.foundations.OkouMotion`                                                                      | `Okou` on Material standard motion scheme         | `OkouMotion`                                        | Timing, curves, and springs                           |
 | `OkouInsetGroup` / `OkouSurfaceCard` / `ChatCardSurface`                                                   | `Material 3 · Card`                               | `OkouSurfaceStyle`                                  | Flat borderless card surfaces                         |
 | `Icon(painterResource(…))` with generated Lucide drawables (`OkouIconSize`)                                | `Material 3 · Icon` + Lucide assets               | `OkouIcon`, `OkouToolbarIcon`, `Label(okouSymbol:)` | Product interface icons                               |
-| `OkouFloatingSurface`, `OkouFloatingIconButton`, `OkouFloatingCapsule`                                     | `Material 3 · FilledIconButton`, `Surface`        | `OkouGlassControl`, `OkouGlassPrompt`               | Opaque tonal floating controls (no blur/glass/border) |
+| `OkouFloatingSurface`, `OkouFloatingIconButton`, `OkouFloatingCapsule`, `OkouFloatingGroup`                | `Material 3 · FilledIconButton`, `Surface`        | `OkouGlassControl`, `OkouGlassPrompt`               | Opaque tonal floating controls (no blur/glass/border) |
 | Composer suggestion panel (`ComposerWorkflowPanel.kt`, `app`)                                              | `Okou`                                            | `OkouFloatingPanelStyle`                            | Flat `floatingControl` panel, 20 dp corners           |
 | `groupedBackground` + `groupedRow`, `OkouInsetGroup`, `OkouSheetDefaults.containerColor`                   | `Okou`; `Material 3 · ModalBottomSheet`           | `okouGroupedBackground()`, `okouSheetBackground()`  | Grouped page/sheet grounds and opaque sheets          |
 | `OkouWordmark`                                                                                             | `Okou`                                            | `OkouWordmark`                                      | 96 dp entry wordmark                                  |
@@ -320,6 +324,10 @@ cross-platform lookup for engineers maintaining mobile parity.
 | `OkouSearchSectionTitle`, `OkouSearchResultRow`, `OkouSearchResultSupporting`, `OkouSearchResultMetadata` | `Material 3 · ListItem`              | `ChatSearchView` results | Plain uncarded result rows with inset hairlines                             |
 
 #### Status and feedback
+
+For normative cross-platform caching, retry, reconciliation, loading, feedback,
+and error-copy contracts, see
+[State and feedback](../../mobile/design/shared/state-and-feedback.md).
 
 | Android (`designsystem/components/statusandfeedback/`)                                    | Source                                                      | iOS counterpart                          | Engineering role                                                    |
 | ----------------------------------------------------------------------------------------- | ----------------------------------------------------------- | ---------------------------------------- | ------------------------------------------------------------------- |
@@ -470,7 +478,7 @@ adb shell am start -n ai.okou.android.debug/ai.okou.android.MainActivity --ez ok
    with Web and iOS).
 5. Update the normative specification chapter and its `## Verification` list in
    [the mobile design specification](../../mobile/design/README.md) (and register any visual override in
-   [Foundations](../../android/design/shared/foundations.md)) in the same PR.
+   [Foundations](../../mobile/design/shared/foundations.md)) in the same PR.
 6. Verify light/dark, 200 % font scale, RTL, reduced motion, and TalkBack per
    [Android testing](android-testing.md).
 

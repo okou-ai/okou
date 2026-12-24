@@ -79,27 +79,34 @@ export const prepareRecapWrite$ = command(
   async (
     { get },
     body: {
+      operation: "create" | "update";
       recap?: WorkflowRecap;
       recapOperationId?: string;
-      definition?: RecapDefinition;
+      definition: RecapDefinition;
     },
     signal: AbortSignal,
   ) => {
     signal.throwIfAborted();
+    const source = await get(recapSource$);
+    signal.throwIfAborted();
+    // Only chat creation needs a new card. Content edits also refresh the
+    // saved overview when the editor is outside chat.
+    if (body.operation === "create" && !source) {
+      return { recap: body.recap ?? null, recapTarget: null };
+    }
     const recap =
       body.recap ??
-      (body.definition
-        ? await generateWorkflowRecap(
-            await get(openRouterKey$),
-            body.definition,
-            signal,
-          )
-        : null);
-    const source = recap ? await get(recapSource$) : null;
+      (await generateWorkflowRecap(
+        await get(openRouterKey$),
+        body.definition,
+        signal,
+      ));
     signal.throwIfAborted();
     return {
       recap,
-      recapTarget: recapDestination(source, body.recapOperationId),
+      recapTarget: recap
+        ? recapDestination(source, body.recapOperationId)
+        : null,
     };
   },
 );

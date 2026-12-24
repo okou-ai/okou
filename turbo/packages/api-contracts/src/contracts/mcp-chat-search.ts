@@ -40,7 +40,7 @@ export const mcpProjectChatSearchContract = c.router({
     query: nativeSearch.query
       .extend({
         keyword: nativeSearch.query.shape.keyword.describe(
-          "Lexical search: CJK runs use adjacent two-character (bigram) tokens; any single-character CJK run returns no results, including in mixed queries. Other letter/number runs match whole-word tokens after lowercasing; token groups are combined with AND. Non-token characters such as emoji and punctuation are ignored; queries with no indexable tokens return no results. For example, 中文 🧪 searches 中文, and 1️⃣ contributes the digit 1. No Unicode normalization, semantic matching or general substring guarantee.",
+          "Lexical search combines token groups with AND. CJK runs of two or more characters use adjacent bigrams. A single CJK character requires a non-CJK word or number in the query and matches only a standalone CJK token. For example, 新 API matches 新 API but excludes 更新 API. Other letter/number runs match whole words after lowercasing. Emoji and punctuation are ignored. Queries with no indexable tokens return no results. For example, 中文 🧪 searches 中文, and 1️⃣ contributes the digit 1. No Unicode normalization, semantic matching or general substring guarantee.",
         ),
         projectId: uuid().toLowerCase().optional(),
       })

@@ -523,6 +523,7 @@ fun <P : Any> SettingsSheet(
                     when {
                         scrollHeader ->
                             Modifier.fillMaxWidth()
+                                .sheetScrollEdges(containerColor, headerScrollState)
                                 .settingsSheetBodyScroll(
                                     headerScrollState,
                                     keyboardReadingBody,
@@ -564,6 +565,7 @@ fun <P : Any> SettingsSheet(
                             clipTransitionBounds =
                                 !animateSheetSize || (actions != null && !scrollBodyActions),
                             sheetPage = sheetPage,
+                            ground = containerColor,
                             content = content,
                         )
                         if (!scrollBodyActions) actions?.invoke()
@@ -574,7 +576,11 @@ fun <P : Any> SettingsSheet(
             val sheetScroll =
                 if (scroll == SettingsSheetScroll.None) null
                 else retainedScroll ?: key(contentKey) { rememberScrollState() }
-            val scrollModifier = sheetScroll?.let { Modifier.verticalScroll(it) } ?: Modifier
+            val scrollModifier =
+                sheetScroll?.let {
+                    Modifier.sheetScrollEdges(containerColor, it, underBar = fullScreen)
+                        .verticalScroll(it)
+                } ?: Modifier
             val panelSnackbar = bodyFeedback?.state
             val density = LocalDensity.current
             var panelBottom by remember { mutableFloatStateOf(0f) }
@@ -850,6 +856,20 @@ private fun Modifier.trackSettingsSheetBodyBottom(outsideAnchor: MutableState<In
     if (outsideAnchor == null) this
     else onGloballyPositioned { outsideAnchor.value = it.boundsInWindow().bottom.toInt() }
 
+/**
+ * A sheet's body dissolves into its ground at both ends instead of being cut mid-row. Full screen
+ * it scrolls [underBar], whose divider already marks the top.
+ */
+private fun Modifier.sheetScrollEdges(
+    ground: Color,
+    scroll: ScrollState?,
+    underBar: Boolean = false,
+): Modifier {
+    if (scroll == null) return this
+    val top = if (underBar) this else topScrollEdge(ground) { scroll.value }
+    return top.bottomScrollEdge(ground) { scroll.maxValue - scroll.value }
+}
+
 @Composable
 private fun Modifier.settingsSheetBodyScroll(
     scroll: ScrollState?,
@@ -893,6 +913,7 @@ private fun <P : Any> SettingsSheetBodyViewport(
     actionGap: Dp,
     clipTransitionBounds: Boolean,
     sheetPage: SettingsSheetPage<P>?,
+    ground: Color,
     content: @Composable ColumnScope.(P) -> Unit,
 ) {
     val lastMeasuredNotice =
@@ -904,12 +925,12 @@ private fun <P : Any> SettingsSheetBodyViewport(
         val scrollState =
             if (entryScroll == SettingsSheetScroll.None) null
             else pageRetainedScroll(entryPage) ?: rememberScrollState()
+        val edges = Modifier.sheetScrollEdges(ground, scrollState, underBar = fullScreen)
         val bodyScroll =
             when {
                 scrollState == null -> Modifier
-                active ->
-                    Modifier.settingsSheetBodyScroll(scrollState, keyboardReadingBody, centered)
-                else -> Modifier.inactiveVerticalScrollOffset(scrollState)
+                active -> edges.settingsSheetBodyScroll(scrollState, keyboardReadingBody, centered)
+                else -> edges.inactiveVerticalScrollOffset(scrollState)
             }
         val activeFeedback = feedback.takeIf { active }
         val activeOutsideAnchor = outsideAnchor.takeIf { active }

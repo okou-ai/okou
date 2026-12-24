@@ -230,6 +230,7 @@ private fun RemoteDeviceDirectoryDevicesItem.toDetailItem(): RemoteDeviceItem =
         accessDurations = accessDurations,
         sharing = sharing?.toDomain(),
         sharedWithMe = sharedWithMe == true,
+        lastAccessedAt = parseRemoteDeviceInstant(lastAccessedAt),
         managed = managed != null,
         ownerAccess = ownerAccess == true,
         unifiedAccess = unifiedAccess == true,

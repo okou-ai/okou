@@ -1,6 +1,6 @@
 import type { UserMessageInputDocument } from "@okouai/api-contracts/contracts/chat-threads";
 import type { GmailAutomationEventConfig } from "@okouai/api-contracts/contracts/workflows";
-import { command, computed, state } from "ccstate";
+import { command, computed, state, type State } from "ccstate";
 import { workflowAutomationsContract } from "@okouai/api-contracts/client/workflows";
 import { gmailTriggerId } from "@okouai/api-contracts/validators/gmail-trigger";
 import { accept } from "../../lib/accept.ts";
@@ -23,8 +23,9 @@ export interface GmailTriggerDescriptor {
   readonly originalUrl: string;
 }
 
-interface CreatedTrigger {
+export interface GmailTriggerSummary {
   readonly workflowName: string;
+  readonly workflowDescription?: string;
   readonly eventConfig: GmailAutomationEventConfig;
   readonly mailbox?: string;
 }
@@ -51,21 +52,12 @@ interface RegisteredTrigger extends GmailTriggerDescriptor {
   readonly initiallyComplete: boolean;
 }
 
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.busy$
-function createGmailTriggerSignals(
+function createTriggerReview(
   card: RegisteredTrigger,
-  receipts$: CardInputReceipts,
+  sent$: State<boolean>,
+  reload$: State<number>,
 ) {
-  const { threadId, sourceEventId, originalUrl: sourceUrl, id } = card;
-  const params = { threadId, sourceEventId };
-  const receipt = createCardReceipt(threadId, id, receipts$);
-  const authorize$ = gmailAuthorization();
-  const busy$ = state(false);
-  const selectedId$ = state<string | null>(null);
-  const created$ = state<CreatedTrigger | null>(null);
-  const sent$ = state(false);
-  const reload$ = state(0);
-  const review$ = computed(async (get) => {
+  return computed(async (get) => {
     // A receipt in history needs no preview. A receipt arriving later must
     // retire the controls without invalidating an already visible proposal.
     if (card.initiallyComplete || get(sent$)) {
@@ -74,14 +66,14 @@ function createGmailTriggerSignals(
     get(reload$);
     const result = await accept(
       get(apiClient$)(workflowAutomationsContract).reviewGmailTrigger({
-        params,
+        params: { threadId: card.threadId, sourceEventId: card.sourceEventId },
         fetchOptions: { cache: "no-store" },
       }),
       [200, 403, 404],
       undefined,
       { showErrorToast: false },
     );
-    if (result.status !== 200 || result.body.sourceUrl !== sourceUrl) {
+    if (result.status !== 200 || result.body.sourceUrl !== card.originalUrl) {
       return null;
     }
     const { mailboxes, created } = result.body;
@@ -93,6 +85,22 @@ function createGmailTriggerSignals(
         }));
     return { ...result.body, oauth: connect ? await get(gmailOAuth$) : null };
   });
+}
+
+function createGmailTriggerSignals(
+  card: RegisteredTrigger,
+  receipts$: CardInputReceipts,
+) {
+  const { threadId, sourceEventId, originalUrl: sourceUrl, id } = card;
+  const params = { threadId, sourceEventId };
+  const receipt = createCardReceipt(threadId, id, receipts$);
+  const authorize$ = gmailAuthorization();
+  const busy$ = state(false);
+  const selectedId$ = state<string | null>(null);
+  const created$ = state<GmailTriggerSummary | null>(null);
+  const sent$ = state(false);
+  const reload$ = state(0);
+  const review$ = createTriggerReview(card, sent$, reload$);
   // A callback can fail after the watch was installed. Retry just the input,
   // using the same receipt even across a reload or a second browser.
   const submit$ = command(
@@ -113,6 +121,8 @@ function createGmailTriggerSignals(
           set(reload$, get(reload$) + 1);
           return;
         }
+        const { workflowName, workflowDescription, eventConfig } = review;
+        let mailbox = review.mailbox;
         if (!review.created && !get(created$)) {
           if (!selection) {
             return;
@@ -144,9 +154,18 @@ function createGmailTriggerSignals(
           if (result.body.id !== id) {
             throw new Error("Unexpected Gmail trigger receipt");
           }
+          // A concurrent confirmation may already have installed the watch.
+          mailbox = result.body.mailbox ?? mailbox;
         }
-        const { workflowName, eventConfig, mailbox } = review;
-        set(created$, { workflowName, eventConfig, mailbox });
+        set(
+          created$,
+          get(created$) ?? {
+            workflowName,
+            workflowDescription,
+            eventConfig,
+            mailbox,
+          },
+        );
         if (get(receipt.status$)) {
           return;
         }
@@ -173,11 +192,23 @@ function createGmailTriggerSignals(
     set(reload$, get(reload$) + 1);
   });
   return {
+    initiallyComplete: card.initiallyComplete,
     review$,
-    busy$,
-    selectedId$,
-    created$,
-    sent$,
+    busy$: computed((get) => {
+      return get(busy$);
+    }),
+    selectedId$: computed((get) => {
+      return get(selectedId$);
+    }),
+    selectMailbox$: command(({ set }, id: string) => {
+      set(selectedId$, id);
+    }),
+    created$: computed((get) => {
+      return get(created$);
+    }),
+    sent$: computed((get) => {
+      return get(sent$);
+    }),
     receipt$: receipt.status$,
     submit$,
     retry$,
@@ -185,7 +216,6 @@ function createGmailTriggerSignals(
 }
 
 export type GmailTriggerSignals = ReturnType<typeof createGmailTriggerSignals>;
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.register$.result.busy$
 export function createGmailTriggerRegistry(receipts$: CardInputReceipts) {
   const cards = createCardSignalsRegistry<
     RegisteredTrigger,
@@ -194,12 +224,10 @@ export function createGmailTriggerRegistry(receipts$: CardInputReceipts) {
     (card) => {
       return card.sourceEventId + "/" + card.originalUrl;
     },
-    // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.busy$
     (card) => {
       return createGmailTriggerSignals(card, receipts$);
     },
   );
-  // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.busy$
   const register$ = command(({ get, set }, card: GmailTriggerDescriptor) => {
     const id = gmailTriggerId(card.threadId, card.sourceEventId);
     return set(cards.register$, {

@@ -2,6 +2,7 @@
 //! The screen, subscription point and input owner change under one lock.
 use super::frame::{read_json, write_json};
 use super::process_group::{DropPolicy, ManagedProcessGroup, ProcessSignal, SessionSetup};
+use crate::directories::DirectoryBrowser;
 use base64::{Engine, engine::general_purpose::STANDARD};
 use nix::{
     fcntl::{FcntlArg, FdFlag, OFlag, fcntl},
@@ -32,11 +33,21 @@ const MAX_PENDING_INPUTS: usize = 64;
 const EXIT_DRAIN_TIMEOUT: Duration = Duration::from_millis(200);
 const KILL_GRACE: Duration = Duration::from_millis(200);
 
-#[derive(Default)]
 pub(super) struct Hub {
     sessions: Arc<Mutex<BTreeMap<Uuid, Session>>>,
     changes: watch::Sender<()>,
     updates: Arc<super::context::UpdateWindow>,
+    directories: Arc<DirectoryBrowser>,
+}
+
+#[cfg(test)]
+impl Default for Hub {
+    fn default() -> Self {
+        let home = std::env::var_os("HOME")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from("/"));
+        Self::new(Default::default(), Arc::new(DirectoryBrowser::new(home)))
+    }
 }
 
 struct Session {
@@ -184,10 +195,17 @@ impl Session {
             .stdout(Stdio::from(slave.try_clone()?))
             .stderr(Stdio::from(slave));
         if let Some(path) = cwd {
-            if !path.is_absolute() {
+            let resolved = match path.to_str() {
+                Some(raw) if raw == "~" || raw.starts_with("~/") => hub
+                    .directories
+                    .resolve_path(raw)
+                    .ok_or(io::ErrorKind::InvalidInput)?,
+                _ => path,
+            };
+            if !resolved.is_absolute() {
                 return Err(io::ErrorKind::InvalidInput.into());
             }
-            cmd.current_dir(path);
+            cmd.current_dir(resolved);
         } else if let Some(home) = std::env::var_os("HOME") {
             cmd.current_dir(home);
         }
@@ -349,10 +367,15 @@ enum SessionTarget {
 }
 
 impl Hub {
-    pub(super) fn new(updates: Arc<super::context::UpdateWindow>) -> Self {
+    pub(super) fn new(
+        updates: Arc<super::context::UpdateWindow>,
+        directories: Arc<DirectoryBrowser>,
+    ) -> Self {
         Self {
+            sessions: Default::default(),
+            changes: watch::channel(()).0,
             updates,
-            ..Self::default()
+            directories,
         }
     }
 
@@ -697,6 +720,58 @@ mod tests {
             let output = String::from_utf8_lossy(&output);
             assert!(
                 output.contains(&format!("cwd={}", cwd.display())),
+                "{output:?}"
+            );
+        };
+        tokio::select! {
+            result = serve(server, &hub) => panic!("unexpected disconnect: {result:?}"),
+            result = tokio::time::timeout(Duration::from_secs(5), request) => result.unwrap(),
+        }
+    }
+
+    #[tokio::test]
+    async fn create_expands_tilde_project_directory() {
+        let home = tempfile::tempdir().unwrap();
+        let project = home.path().join("Code/project");
+        std::fs::create_dir_all(&project).unwrap();
+        let expected = project.canonicalize().unwrap();
+        let hub = Hub::new(
+            Default::default(),
+            Arc::new(DirectoryBrowser::new(home.path().to_path_buf())),
+        );
+        let (server, mut client) = tokio::io::duplex(65536);
+        let request = async {
+            write_json(
+                &mut client,
+                &json!({"type":"create", "cwd":"~/Code/project"}),
+            )
+            .await
+            .unwrap();
+            let snapshot: Value = read_json(&mut client).await.unwrap();
+            assert_eq!(snapshot["type"], "snapshot");
+            write_json(
+                &mut client,
+                &json!({
+                    "type":"input", "id":snapshot["id"],
+                    "data":"printf 'cwd=%s\\n' \"$(pwd -P)\"; exit\n",
+                }),
+            )
+            .await
+            .unwrap();
+            let mut output = Vec::new();
+            loop {
+                let message: Value = read_json(&mut client).await.unwrap();
+                match message["type"].as_str() {
+                    Some("output") => {
+                        output.extend(STANDARD.decode(message["data"].as_str().unwrap()).unwrap())
+                    }
+                    Some("detached") => break,
+                    _ => {}
+                }
+            }
+            let output = String::from_utf8_lossy(&output);
+            assert!(
+                output.contains(&format!("cwd={}", expected.display())),
                 "{output:?}"
             );
         };

@@ -65,6 +65,22 @@ class AblyRealtimeConnectionTest {
         }
 
     @Test
+    fun workspaceSkillsUseOnlyTheUserOrgChannelAndSurviveBatchedChanges() =
+        withAblyConnection { remote, sdk ->
+            val revision = sdk.takeObservation().revision
+            remote.message(memberChannel, "workspaceSkillsChanged")
+            remote.message(orgChannel, "workspaceSkillsChanged")
+            remote.message(userOrgChannel, "threadListChanged")
+            sdk.state.first { it.revision > revision }
+            sdk.assertChanges(ChatChanges(list = true))
+
+            remote.message(userOrgChannel, "workspaceSkillsChanged")
+            remote.message(memberChannel, "skillImportChanged")
+            sdk.state.first { it.revision >= revision + 3 }
+            sdk.assertChanges(ChatChanges(workspaceSkills = true, skillImport = true))
+        }
+
+    @Test
     fun skillImportsInvalidateOnlyTheMemberChannelAndSurviveBatchedChanges() =
         withAblyConnection { remote, sdk ->
             val revision = sdk.takeObservation().revision

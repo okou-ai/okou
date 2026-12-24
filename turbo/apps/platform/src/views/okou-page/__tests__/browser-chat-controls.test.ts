@@ -389,6 +389,27 @@ test("collapsing and restoring a live browser preserves the viewer connection", 
   expect(requests).toStrictEqual({ viewer: 1, open: 0 });
 });
 
+test("leaving a chat cancels a pending browser card refresh", async () => {
+  const { open } = await openBrowserChat(context, "live");
+  await waitFor(() => {
+    expect(open).toHaveAttribute("data-browser-session-status", "active");
+  });
+  const started = context.mocks.deferred<AbortSignal>();
+  context.mocks.api(browserContract.get, ({ request, never }) => {
+    started.resolve(request.signal);
+    return never();
+  });
+  context.mocks.ably.trigger("browserSessionChanged", {
+    threadId: RUN_THREAD_ID,
+  });
+  const request = await started.promise;
+  expect(request.aborted).toBeFalsy();
+
+  click(await findFastControl("link", "Workflows"));
+  await screen.findByRole("heading", { name: "Workflows" });
+  expect(request.aborted).toBeTruthy();
+});
+
 test("a direct Browser stays connected when the main page changes and history only restores the selected window", async () => {
   const { requests, cdp } = await openBrowserChat(context, "live", false, {
     direct: true,

@@ -1,7 +1,10 @@
 package ai.okou.android
 
 import ai.okou.android.chat.HistoryEvent
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonObject
 
 const val HISTORY_LAST_EVENT = "88888888-8888-4888-8888-888888888888"
 const val HISTORY_RUN = "99999999-9999-4999-8999-999999999999"
@@ -31,6 +34,26 @@ fun historyEventWire(
     createdAt: String = CHAT_DATE,
 ): String =
     """{"id":"$id","chatThreadId":"$thread","runId":${run?.let { "\"$it\"" } ?: "null"},"revokesEventId":${revoke?.let { "\"$it\"" } ?: "null"},"contextType":"web","contextId":null,"runEventSequenceNumber":null,"runEventId":null,"seqId":$seq,"createdAt":"$createdAt","eventType":"$type","payload":$payload}"""
+
+fun failedEventWire(
+    reason: String,
+    seq: Long = 37,
+    id: String = HISTORY_LAST_EVENT,
+    run: String = HISTORY_RUN,
+): String {
+    val row =
+        Json.parseToJsonElement(
+                historyEventWire(
+                    id,
+                    seq,
+                    type = "run.failed",
+                    payload = """{"error":"Provider diagnostic"}""",
+                    run = run,
+                ),
+            )
+            .jsonObject
+    return JsonObject(row + ("failureReason" to JsonPrimitive(reason))).toString()
+}
 
 fun completedEventWire(
     id: String = HISTORY_LAST_EVENT,

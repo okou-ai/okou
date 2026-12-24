@@ -18,6 +18,7 @@ import ai.okou.android.rememberReducedMotion
 import ai.okou.android.updateFocusOutline
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.SpringSpec
 import androidx.compose.animation.core.animateFloat
@@ -57,6 +58,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
@@ -65,6 +67,8 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -74,12 +78,13 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layout
@@ -101,6 +106,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.lerp
 import androidx.compose.ui.util.lerp
 import kotlin.math.roundToInt
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.launch
 
 /**
  * For You's presentation pieces, after iOS `ForYouCover`, `ForYouDeckLayers`, `ForYouCardLayout`
@@ -226,11 +233,15 @@ internal fun ForYouCardLayout(
     scroll: ScrollState,
     contextHeight: Dp = height,
     composing: () -> Float = { 0f },
+    source: (@Composable ColumnScope.() -> Unit)? = null,
     heading: @Composable ColumnScope.() -> Unit,
     actions: @Composable ColumnScope.() -> Unit,
 ) {
     val density = LocalDensity.current
+    val fadeColor = forYouCardGround()
     var actionsHeight by remember { mutableIntStateOf(0) }
+    var sourceHeight by remember { mutableIntStateOf(0) }
+    var headingHeight by remember { mutableIntStateOf(-1) }
     val latestComposing by rememberUpdatedState(composing)
     val resting by remember { derivedStateOf { latestComposing() == 0f } }
     val showsActions by remember { derivedStateOf { latestComposing() < 1f } }
@@ -264,6 +275,7 @@ internal fun ForYouCardLayout(
         content = {
             ForYouScrollRegion(
                 scroll,
+                fadeColor,
                 Modifier.fillMaxWidth(),
                 PaddingValues(
                     start = ForYouCardInset.side,
@@ -271,7 +283,14 @@ internal fun ForYouCardLayout(
                     top = ForYouCardInset.top,
                 ),
             ) {
-                Column(content = heading)
+                if (source != null && showsActions) {
+                    Column(
+                        Modifier.leavesWith { latestComposing() }
+                            .onSizeChanged { sourceHeight = it.height },
+                        content = source,
+                    )
+                }
+                Column(Modifier.onSizeChanged { headingHeight = it.height }, content = heading)
                 if (!pinsActions) leaving(Modifier)
                 // Under pinned actions the text scrolls away at their edge; without them it runs
                 // out through the card's own foot.
@@ -299,7 +318,28 @@ internal fun ForYouCardLayout(
             else {
                 val most =
                     (ForYouCardInset.top + contextHeight + ForYouCardInset.textBottom).roundToPx()
-                val context = minOf(most, region.maxIntrinsicHeight(constraints.maxWidth))
+                val natural =
+                    if (headingHeight >= 0) {
+                        val sourcePx =
+                            if (source != null && showsActions) {
+                                (sourceHeight * (1f - progress)).roundToInt()
+                            } else 0
+                        val inlineActionsPx =
+                            if (!pinsActions && showsActions) {
+                                ((actionsHeight + spacingPx) * (1f - progress)).roundToInt()
+                            } else 0
+                        val spacerRest = if (pinsActions) 0.dp else ForYouCardInset.bottom
+                        val bottomSpacerPx =
+                            lerp(spacerRest, ForYouCardInset.textBottom, progress).roundToPx()
+                        ForYouCardInset.top.roundToPx() +
+                            sourcePx +
+                            headingHeight +
+                            inlineActionsPx +
+                            bottomSpacerPx
+                    } else {
+                        region.maxIntrinsicHeight(constraints.maxWidth)
+                    }
+                val context = minOf(most, natural)
                 lerp(rest, context, progress)
             }
         val inset = if (foot == null) 0 else lerp(ForYouCardInset.bottom.roundToPx(), 0, progress)
@@ -328,71 +368,101 @@ internal fun Modifier.leavesWith(progress: () -> Float): Modifier =
         }
     }
 
-/** Scrolls within the card and fades out at whichever end more lies beyond. */
+/**
+ * Scrolls within the card and fades out into opaque [fadeColor] at whichever end more lies beyond.
+ * Drawing a ground-colored overlay avoids forcing the entire scrollable card into an offscreen
+ * compositing layer and relies on [ForYouCardSurface] painting [fadeColor] beneath it.
+ */
 @Composable
 private fun ForYouScrollRegion(
     state: ScrollState,
+    fadeColor: Color,
     modifier: Modifier,
     padding: PaddingValues,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val reduced = rememberReducedMotion()
+    val topEdge =
+        remember(state) {
+            Animatable(Snapshot.withoutReadObservation { if (state.canScrollBackward) 0f else 1f })
+        }
+    val bottomEdge =
+        remember(state) {
+            Animatable(
+                Snapshot.withoutReadObservation {
+                    if (state.maxValue != Int.MAX_VALUE && state.canScrollForward) 0f else 1f
+                },
+            )
+        }
     // iOS `OkouMotion.transition`: ease-in-out over 250 ms.
-    val fadeSpec = if (reduced) snap<Float>() else OkouMotion.transition()
-    val topEdge by
-        animateFloatAsState(
-            if (state.canScrollBackward) 0f else 1f,
-            fadeSpec,
-            label = "for-you-fade-top",
-        )
-    val bottomEdge by
-        animateFloatAsState(
-            if (state.canScrollForward) 0f else 1f,
-            fadeSpec,
-            label = "for-you-fade-bottom",
-        )
+    LaunchedEffect(state, reduced) {
+        launch {
+            snapshotFlow { state.canScrollBackward }
+                .collectLatest { more ->
+                    val target = if (more) 0f else 1f
+                    if (reduced) topEdge.snapTo(target)
+                    else topEdge.animateTo(target, OkouMotion.transition())
+                }
+        }
+        launch {
+            snapshotFlow { state.maxValue != Int.MAX_VALUE && state.canScrollForward }
+                .collectLatest { more ->
+                    val target = if (more) 0f else 1f
+                    if (reduced) bottomEdge.snapTo(target)
+                    else bottomEdge.animateTo(target, OkouMotion.transition())
+                }
+        }
+    }
     val fade = with(LocalDensity.current) { OkouSpace.xxxl.toPx() }
+    val topBrush =
+        remember(fadeColor, fade) {
+            Brush.verticalGradient(
+                0f to fadeColor,
+                1f to fadeColor.copy(alpha = 0f),
+                startY = 0f,
+                endY = fade,
+            )
+        }
+    val bottomBrush =
+        remember(fadeColor, fade) {
+            Brush.verticalGradient(
+                0f to fadeColor.copy(alpha = 0f),
+                1f to fadeColor,
+                startY = 0f,
+                endY = fade,
+            )
+        }
     Column(
         modifier
-            .graphicsLayer {
-                // Only a fading edge needs its own layer to mask the text through.
-                compositingStrategy =
-                    if (topEdge < 1f || bottomEdge < 1f) CompositingStrategy.Offscreen
-                    else CompositingStrategy.Auto
-            }
             .drawWithContent {
                 drawContent()
-                val band = minOf(fade, size.height / 2)
-                if (topEdge < 1f) {
-                    drawRect(
-                        Brush.verticalGradient(
-                            0f to Color.Black.copy(alpha = topEdge),
-                            1f to Color.Black,
-                            startY = 0f,
-                            endY = band,
-                        ),
-                        size = Size(size.width, band),
-                        blendMode = BlendMode.DstIn,
-                    )
+                val band = minOf(fade, size.height / 2f)
+                if (band <= 0f) return@drawWithContent
+                val topAlpha = (1f - topEdge.value).coerceIn(0f, 1f)
+                if (topAlpha > 0f) {
+                    drawScrollEdgeFade(topBrush, band, fade, topAlpha)
                 }
-                if (bottomEdge < 1f) {
-                    drawRect(
-                        Brush.verticalGradient(
-                            0f to Color.Black,
-                            1f to Color.Black.copy(alpha = bottomEdge),
-                            startY = size.height - band,
-                            endY = size.height,
-                        ),
-                        topLeft = Offset(0f, size.height - band),
-                        size = Size(size.width, band),
-                        blendMode = BlendMode.DstIn,
-                    )
+                val bottomAlpha = (1f - bottomEdge.value).coerceIn(0f, 1f)
+                if (bottomAlpha > 0f) {
+                    translate(top = size.height - band) {
+                        drawScrollEdgeFade(bottomBrush, band, fade, bottomAlpha)
+                    }
                 }
             }
             .verticalScroll(state)
             .padding(padding),
         content = content,
     )
+}
+
+private fun DrawScope.drawScrollEdgeFade(brush: Brush, band: Float, fade: Float, alpha: Float) {
+    if (band == fade) {
+        drawRect(brush, size = Size(size.width, band), alpha = alpha)
+    } else {
+        scale(1f, band / fade, pivot = Offset.Zero) {
+            drawRect(brush, size = Size(size.width, fade), alpha = alpha)
+        }
+    }
 }
 
 /**
@@ -466,7 +536,11 @@ internal fun ForYouOptionButton(
                 )
             }
         }
-        if (pending) ForYouOptionProgress(sends, Modifier.align(Alignment.BottomStart))
+        if (pending)
+            ForYouOptionProgress(
+                sends,
+                Modifier.align(Alignment.BottomStart).testTag("for_you_option_progress"),
+            )
     }
 }
 

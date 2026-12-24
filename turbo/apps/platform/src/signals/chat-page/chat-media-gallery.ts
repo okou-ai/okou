@@ -21,10 +21,13 @@ interface Display {
   readonly ratio?: number;
 }
 
+// Fit a full 20:9 phone capture before cropping a longer page from the top.
+export const minimumGalleryRatio = 9 / 20;
+
 // Bound long screenshots and panoramas before comparing their heights at a
 // common width. The uncapped ratio still determines how to draw the image.
 export function galleryFrameRatio(ratio: number) {
-  return Math.min(8, Math.max(9 / 16, ratio));
+  return Math.min(8, Math.max(minimumGalleryRatio, ratio));
 }
 
 // Allow for rounding both aspect ratios at the inclusive 10% boundary.
@@ -33,6 +36,7 @@ const maximumHeightRatio = 1.1 + 2 * Number.EPSILON;
 function createSelection() {
   const selectedUrl$ = state<string | undefined>(undefined);
   const display$ = state<Display | undefined>(undefined);
+  const thumbnailRatios$ = state<ReadonlyMap<string, number>>(new Map());
   const outgoing$ = state<{ url: string; full: boolean } | null>(null);
   const start$ = state<{ x: number; y: number } | null>(null);
   const drag$ = state(0);
@@ -68,6 +72,15 @@ function createSelection() {
   return {
     selectedUrl$: computed((get) => {
       return get(selectedUrl$);
+    }),
+    thumbnailRatios$: computed((get) => {
+      return get(thumbnailRatios$);
+    }),
+    measureThumbnail$: command(({ get, set }, url: string, ratio: number) => {
+      const current = get(thumbnailRatios$);
+      if (current.get(url) !== ratio) {
+        set(thumbnailRatios$, new Map(current).set(url, ratio));
+      }
     }),
     display$: computed((get) => {
       return get(display$);

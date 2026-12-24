@@ -33,6 +33,7 @@ final class AttachmentFlowFixture: Sendable {
     sending: @escaping @Sendable () async -> Void = {},
     draftRead: @escaping @Sendable () async -> Void = {},
     workflows: ChatHTTPFixture.Handler? = nil,
+    projectSkills: ChatHTTPFixture.Handler? = nil,
     voiceInput: ChatHTTPFixture.Handler? = nil,
     attachment: ChatAttachment? = nil,
     fileChecks: [String: HTTPResponseGate] = [:],
@@ -54,7 +55,7 @@ final class AttachmentFlowFixture: Sendable {
       if request.httpMethod == "GET",
         let response = try await Self.supportResponse(
           request, id: id, computerDirectory: computerDirectory,
-          mentionCandidates: mentionCandidates)
+          mentionCandidates: mentionCandidates, projectSkills: projectSkills)
       {
         return response
       }
@@ -169,8 +170,12 @@ final class AttachmentFlowFixture: Sendable {
   /// Shared navigation/metadata responses, independent of uploads, drafts and delivery.
   private static func supportResponse(
     _ request: URLRequest, id: String, computerDirectory: ChatHTTPFixture.Handler?,
-    mentionCandidates: ChatHTTPFixture.Handler?
+    mentionCandidates: ChatHTTPFixture.Handler?, projectSkills: ChatHTTPFixture.Handler?
   ) async throws -> ChatHTTPResponse? {
+    if let url = request.url, url.path.hasPrefix("/api/projects/"), url.path.hasSuffix("/skills") {
+      guard url.query == nil, let projectSkills else { throw URLError(.unsupportedURL) }
+      return try await projectSkills(request)
+    }
     if request.url?.path.hasSuffix("/artifact-mention-candidates") == true {
       return try await mentionCandidates?(request)
     }

@@ -42,7 +42,12 @@ import {
 import { featureSwitches$ } from "../../signals/external/feature-switch.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { SearchField } from "../okou-page/search-field.tsx";
-import { auditFilterActionLabel, auditTimeRangeText } from "./audit-labels.ts";
+import {
+  auditDeviceFallback,
+  auditFilterActionLabel,
+  auditFilterResourceLabel,
+  auditTimeRangeText,
+} from "./audit-labels.ts";
 import {
   AUDIT_PERMISSION_SEARCH_ID,
   runAuditCommand,
@@ -67,7 +72,6 @@ function resolveSelectedResourceLabel(
   options: readonly AuditResourceOption[],
   allLabel: string,
   fallbackConnector: string,
-  fallbackDevice: string,
 ): string {
   if (resourceKey === "all") {
     return allLabel;
@@ -76,7 +80,7 @@ function resolveSelectedResourceLabel(
     return option.key === resourceKey;
   });
   if (matched) {
-    return matched.label;
+    return auditFilterResourceLabel(matched);
   }
   const parsed = parseResourceKey(resourceKey);
   if (!parsed) {
@@ -85,9 +89,9 @@ function resolveSelectedResourceLabel(
   if (parsed.kind === "connector") {
     return formatConnectorSlug(parsed.value);
   }
-  const prefix =
-    parsed.kind === "remote_device" ? fallbackDevice : fallbackConnector;
-  return `${prefix} ${formatShortId(parsed.value, 4)}`;
+  return parsed.kind === "remote_device"
+    ? auditDeviceFallback(parsed.value)
+    : `${fallbackConnector} ${formatShortId(parsed.value, 4)}`;
 }
 
 function TimeRangeSelect({ value }: { readonly value: AuditTimeRange }) {
@@ -198,9 +202,6 @@ function ResourceFilterSelect({
     t(($) => {
       return $.auditHistory.fallbacks.connector;
     }),
-    t(($) => {
-      return $.auditHistory.fallbacks.remoteDevice;
-    }),
   );
 
   return (
@@ -226,14 +227,7 @@ function ResourceFilterSelect({
         {options.map((option) => {
           return (
             <SelectItem key={option.key} value={option.key}>
-              {option.deleted
-                ? t(
-                    ($) => {
-                      return $.auditHistory.filters.deletedResourceOption;
-                    },
-                    { name: option.label },
-                  )
-                : option.label}
+              {auditFilterResourceLabel(option)}
             </SelectItem>
           );
         })}

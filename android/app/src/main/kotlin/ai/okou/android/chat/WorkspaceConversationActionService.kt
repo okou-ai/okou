@@ -12,14 +12,11 @@ internal sealed interface ConversationWorkspaceRequest {
 
 class WorkspaceConversationActionService
 internal constructor(
-    private val api: ApiClient,
-    private val readBilling: suspend () -> WorkspaceBillingSummary,
+    internal val api: ApiClient,
+    internal val readBilling: suspend () -> WorkspaceBillingSummary,
     private val readSubscription: suspend (String) -> ModelAccountSubscription,
     private val resetSubscription: suspend (String, String) -> SubscriptionResetResult,
 ) : CodexResetService {
-    internal suspend fun handoff(request: ConversationHandoff) =
-        api.readHandoff(request, readBilling)
-
     override suspend fun subscription(accountId: String): ModelAccountSubscription =
         readSubscription(accountId)
 

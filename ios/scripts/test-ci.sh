@@ -192,7 +192,7 @@ gate() {
   local preview_result=success
   if [[ "$2" == false ]]; then lint_result=skipped; fi
   if [[ "$2" == false ]]; then preview_result=skipped; fi
-  EVENT_NAME=pull_request DETECT_RESULT=$1 SCRIPT_CHECKS_RESULT=${5-success} LINT_RESULT=${6-$lint_result} PREVIEW_RESULT=${7-$preview_result} IOS_NEEDED=$2 BUILD_RESULT=$3 PACKAGES_RESULT=${4-$3} TEST_EVIDENCE_RESULT=skipped bash "$script_dir/ci-gate.sh"
+  EVENT_NAME=pull_request DETECT_RESULT=$1 SCRIPT_CHECKS_RESULT=${5-success} LINT_RESULT=${6-$lint_result} PREVIEW_RESULT=${7-$preview_result} IOS_NEEDED=$2 BUILD_RESULT=$3 PACKAGES_RESULT=${4-$3} bash "$script_dir/ci-gate.sh"
 }
 export MINI_RESULT=skipped NATIVE_MINI_RESULT=skipped
 gate success true success
@@ -257,13 +257,13 @@ export PREVIEW_RESULT=skipped
 native_gate() {
   env EVENT_NAME=merge_group DETECT_RESULT=success SCRIPT_CHECKS_RESULT=success IOS_NEEDED=true \
     NATIVE_MINI_RESULT=success LINT_RESULT=skipped PACKAGES_RESULT=skipped BUILD_RESULT=skipped MINI_RESULT=skipped \
-    TEST_EVIDENCE_RESULT=skipped "$@" bash "$script_dir/ci-gate.sh"
+    "$@" bash "$script_dir/ci-gate.sh"
 }
 native_gate
 for conflict in LINT_RESULT=success LINT_RESULT=failure LINT_RESULT=cancelled LINT_RESULT= \
-  PACKAGES_RESULT=success BUILD_RESULT=success MINI_RESULT=success TEST_EVIDENCE_RESULT=success \
-  BUILD_RESULT=failure TEST_EVIDENCE_RESULT=cancelled NATIVE_MINI_RESULT=skipped NATIVE_MINI_RESULT=failure \
-  IOS_RELEASE=true TEST_EVIDENCE_RESULT= TEST_EVIDENCE_RESULT=failure EVENT_NAME=pull_request EVENT_NAME=push; do
+  PACKAGES_RESULT=success BUILD_RESULT=success MINI_RESULT=success IOS_REUSED_TESTS=unexpected \
+  BUILD_RESULT=failure NATIVE_MINI_RESULT=skipped NATIVE_MINI_RESULT=failure \
+  IOS_RELEASE=true EVENT_NAME=pull_request EVENT_NAME=push; do
   if native_gate "$conflict" > "$test_root/rejected.log" 2>&1; then
     echo "Gate accepted inconsistent full worker results: $conflict" >&2
     exit 1
@@ -271,7 +271,7 @@ for conflict in LINT_RESULT=success LINT_RESULT=failure LINT_RESULT=cancelled LI
 done
 simulator_gate() {
   EVENT_NAME=merge_group DETECT_RESULT=success SCRIPT_CHECKS_RESULT=success IOS_NEEDED=true \
-    PACKAGES_RESULT=success BUILD_RESULT=$1 MINI_RESULT=$2 TEST_EVIDENCE_RESULT=skipped \
+    PACKAGES_RESULT=success BUILD_RESULT=$1 MINI_RESULT=$2 \
     bash "$script_dir/ci-gate.sh"
 }
 simulator_gate skipped success
@@ -296,14 +296,14 @@ if MINI_RESULT=success gate success true skipped success > "$test_root/rejected.
   echo 'Gate accepted the mini on a pull request' >&2
   exit 1
 fi
-EVENT_NAME=push DETECT_RESULT=success SCRIPT_CHECKS_RESULT=success IOS_NEEDED=true PACKAGES_RESULT=skipped BUILD_RESULT=skipped TEST_EVIDENCE_RESULT=skipped bash "$script_dir/ci-gate.sh"
+EVENT_NAME=push DETECT_RESULT=success SCRIPT_CHECKS_RESULT=success IOS_NEEDED=true PACKAGES_RESULT=skipped BUILD_RESULT=skipped bash "$script_dir/ci-gate.sh"
 
 # Exercise the ordinary and release gates independently. Missing decisions,
 # partial success and unexpected producers must all block the queue.
 queue_gate() {
   env EVENT_NAME=merge_group DETECT_RESULT=success SCRIPT_CHECKS_RESULT=success IOS_NEEDED=true \
-    PACKAGES_RESULT=success BUILD_RESULT=success IOS_RELEASE="$1" TEST_EVIDENCE_RESULT="$2" \
-    "${@:3}" bash "$script_dir/ci-gate.sh"
+    PACKAGES_RESULT=success BUILD_RESULT=success IOS_RELEASE="$1" \
+    "${@:2}" bash "$script_dir/ci-gate.sh"
 }
 reject_queue() {
   if queue_gate "$@" > "$test_root/rejected.log" 2>&1; then
@@ -311,28 +311,45 @@ reject_queue() {
     exit 1
   fi
 }
-queue_gate true success
-queue_gate false skipped
-for evidence in success skipped failure cancelled ''; do
-  if [[ "$evidence" != success ]]; then
-    reject_queue true "$evidence"
-  fi
-  if [[ "$evidence" != skipped ]]; then
-    reject_queue false "$evidence"
-  fi
+queue_gate true
+queue_gate false
+reused=(SCRIPTS_NEEDED=false SCRIPT_CHECKS_RESULT=skipped IOS_REUSED_TESTS=verified
+  LINT_RESULT=skipped PACKAGES_RESULT=skipped BUILD_RESULT=skipped)
+queue_gate true "${reused[@]}"
+for conflict in EVENT_NAME=pull_request EVENT_NAME=push IOS_RELEASE=false IOS_NEEDED=false IOS_REUSED_TESTS=; do
+  reject_queue true "${reused[@]}" "$conflict"
+done
+reject_queue true "${reused[@]}" SCRIPTS_NEEDED=true SCRIPT_CHECKS_RESULT=success
+for result in success failure cancelled ''; do
+  for producer in LINT_RESULT PACKAGES_RESULT BUILD_RESULT MINI_RESULT NATIVE_MINI_RESULT PREVIEW_RESULT; do
+    reject_queue true "${reused[@]}" "$producer=$result"
+  done
 done
 for result in failure cancelled skipped ''; do
   for producer in LINT_RESULT BUILD_RESULT PACKAGES_RESULT SCRIPT_CHECKS_RESULT; do
-    reject_queue true success "$producer=$result"
-    reject_queue false skipped "$producer=$result"
+    reject_queue true "$producer=$result"
+    reject_queue false "$producer=$result"
   done
-  reject_queue "$result" skipped
-  reject_queue "$result" success
+  reject_queue "$result"
 done
-reject_queue true success EVENT_NAME=pull_request PREVIEW_RESULT=success
-reject_queue true success EVENT_NAME=push PACKAGES_RESULT=skipped BUILD_RESULT=skipped
-reject_queue true success EVENT_NAME=workflow_dispatch PREVIEW_RESULT=success
-reject_queue true success BUILD_RESULT=skipped MINI_RESULT=success
-reject_queue true success NATIVE_MINI_RESULT=success LINT_RESULT=skipped PACKAGES_RESULT=skipped BUILD_RESULT=skipped
-reject_queue true success IOS_NEEDED=false LINT_RESULT=skipped PACKAGES_RESULT=skipped BUILD_RESULT=skipped
+reject_queue true EVENT_NAME=pull_request PREVIEW_RESULT=success
+reject_queue true EVENT_NAME=push PACKAGES_RESULT=skipped BUILD_RESULT=skipped
+reject_queue true EVENT_NAME=workflow_dispatch PREVIEW_RESULT=success
+reject_queue true BUILD_RESULT=skipped MINI_RESULT=success
+reject_queue true NATIVE_MINI_RESULT=success LINT_RESULT=skipped PACKAGES_RESULT=skipped BUILD_RESULT=skipped
+reject_queue true IOS_NEEDED=false LINT_RESULT=skipped PACKAGES_RESULT=skipped BUILD_RESULT=skipped
+
+# Ordinary merge-group runs may bypass iOS native checks only when all native producers are skipped.
+bypass=(IOS_BYPASS_TEST=true LINT_RESULT=skipped PACKAGES_RESULT=skipped BUILD_RESULT=skipped MINI_RESULT=skipped NATIVE_MINI_RESULT=skipped)
+queue_gate false "${bypass[@]}"
+for conflict in EVENT_NAME=pull_request EVENT_NAME=push EVENT_NAME=workflow_dispatch \
+  IOS_NEEDED=false IOS_REUSED_TESTS=verified \
+  LINT_RESULT=success LINT_RESULT=failure PACKAGES_RESULT=success PACKAGES_RESULT=failure \
+  BUILD_RESULT=success BUILD_RESULT=failure BUILD_RESULT=cancelled \
+  MINI_RESULT=success NATIVE_MINI_RESULT=success PREVIEW_RESULT=success \
+  SCRIPT_CHECKS_RESULT=failure; do
+  reject_queue false "${bypass[@]}" "$conflict"
+done
+reject_queue true "${bypass[@]}"
+reject_queue false IOS_BYPASS_TEST=invalid
 echo "iOS CI change detection and gate tests passed."

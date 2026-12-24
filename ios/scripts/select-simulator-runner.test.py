@@ -1250,16 +1250,39 @@ class WorkflowTests(unittest.TestCase):
         for name in ("build-archive", "publish-archive"):
             self.assertNotIn(name, parent)
             self.assertNotIn(name, parent["ci-gate-ios"]["needs"])
-        publish = parent["publish-tests"]
-        self.assertIn("publish-tests", parent["ci-gate-ios"]["needs"])
-        self.assertIn("github.event_name == 'merge_group'", publish["if"])
-        self.assertIn("needs.detect.outputs.release == 'true'", publish["if"])
-        for job in ("build-native-mini", "build-test-mini"):
-            self.assertIn(job, publish["needs"])
-            self.assertIn(f"needs.{job}.result == 'skipped'", publish["if"])
-        for job in ("swiftlint", "build-test", "test-packages"):
-            self.assertIn(job, publish["needs"])
-            self.assertIn(f"needs.{job}.result == 'success'", publish["if"])
+        self.assertNotIn("publish-tests", parent)
+        gate = parent["ci-gate-ios"]
+        for job in (
+            "build-native-mini",
+            "build-test-mini",
+            "swiftlint",
+            "build-test",
+            "test-packages",
+        ):
+            self.assertIn(job, gate["needs"])
+        for job in ("swiftlint", "test-packages", "prepare-package-sources"):
+            self.assertIn("needs.detect.outputs.reused-tests == ''", parent[job]["if"])
+        self.assertIn(
+            "needs.prepare-package-sources.result == 'success'",
+            parent["build-test"]["if"],
+        )
+        self.assertIn("resolve-tests --base", parent["detect"]["steps"][-1]["run"])
+        self.assertNotIn("secrets.", json.dumps(parent["detect"]))
+        selection, upload = gate["steps"][-2:]
+        self.assertEqual(selection["if"], "needs.detect.outputs.release == 'true'")
+        self.assertIn("release-receipt", selection["run"])
+        self.assertEqual(
+            selection["env"]["IOS_REUSED_TESTS"],
+            "${{ needs.detect.outputs.reused-tests }}",
+        )
+        for job in ("swiftlint", "test-packages", "build-test"):
+            self.assertIn(
+                f"needs.{job}.outputs.producer-attempt", json.dumps(selection)
+            )
+        self.assertEqual(upload["name"], "Save release check selection")
+        self.assertEqual(upload["if"], "steps.release.outcome == 'success'")
+        self.assertFalse(upload["with"]["archive"])
+        self.assertNotIn("R2_STATIC_SECRET_ACCESS_KEY", json.dumps(parent))
         release = self.jobs("release-please.yml")
         select = release["select-ios-archive"]
         self.assertEqual(select["needs"], "detect-release-commit")

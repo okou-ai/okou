@@ -1180,6 +1180,7 @@
     {"method":"POST","path":"/api/projects","body":4},
     {"method":"DELETE","path":"/api/projects/:id","pathParams":5,"body":6},
     {"method":"PATCH","path":"/api/projects/:id","pathParams":5,"body":8},
+    {"method":"GET","path":"/api/projects/:id/skills","pathParams":5},
     {"method":"GET","path":"/api/projects/events","query":10},
     {"method":"GET","path":"/api/projects/snapshot"}
   ],

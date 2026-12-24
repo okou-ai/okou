@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.38.14](https://github.com/okou-ai/okou/compare/runner-executor-v0.38.13...runner-executor-v0.38.14) (2026-12-24)
+
+
+### Bug Fixes
+
+* restrict run context snapshots to debug runs ([#59233](https://github.com/okou-ai/okou/issues/59233)) ([0333362](https://github.com/okou-ai/okou/commit/033336277faeafcdde31ab44cfe0b24472aa30f5))
+
 ## [0.38.13](https://github.com/okou-ai/okou/compare/runner-executor-v0.38.12...runner-executor-v0.38.13) (2026-12-24)
 
 ## [0.38.12](https://github.com/okou-ai/okou/compare/runner-executor-v0.38.11...runner-executor-v0.38.12) (2026-12-23)

@@ -7,7 +7,7 @@ import { test, expect } from "vitest";
 import { screen, waitFor } from "@testing-library/react";
 import {
   userPreferencesContract,
-  type UserPreferencesResponse,
+  type UserPreferences,
 } from "@okouai/api-contracts/contracts/user-preferences";
 import { click, setupPage, startPage } from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
@@ -17,11 +17,11 @@ import {
 } from "./connector-integrations-test-helpers.ts";
 const context = testContext();
 function workspace(
-  theme: UserPreferencesResponse["theme"],
-  colorTheme: UserPreferencesResponse["colorTheme"],
+  theme: UserPreferences["theme"],
+  colorTheme: UserPreferences["colorTheme"],
 ) {
   const writtenPalettes = new Set<string>();
-  const prefs: UserPreferencesResponse = {
+  const prefs: UserPreferences = {
     ...defaultPreferences(),
     timezone: "UTC",
     locale: "en-US",

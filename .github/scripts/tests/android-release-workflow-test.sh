@@ -297,7 +297,7 @@ with tempfile.TemporaryDirectory() as temp:
     sdk = work / 'sdk'
     (sdk / 'emulator').mkdir(parents=True)
     (sdk / 'emulator/stale').write_text('old')
-    sdkmanager = sdk / 'cmdline-tools/13114758/bin/sdkmanager'
+    sdkmanager = sdk / 'cmdline-tools/17093898/bin/sdkmanager'
     sdkmanager.parent.mkdir(parents=True)
     sdkmanager.write_text('''#!/usr/bin/env bash
 set -eu
@@ -455,6 +455,19 @@ for consumer in [android[name] for name in validation_jobs] + [android['instrume
         assert writer['env']['GRADLE_INPUTS'] == '${{ steps.gradle-r2.outputs.inputs }}'
     else:
         assert not writers
+    test_writers = [s for s in steps if s.get('id') == 'publish-gradle-test']
+    if consumer is android['build']:
+        test_writer, = test_writers
+        assert test_writer['if'] == "github.event_name == 'push' && github.ref == 'refs/heads/main'"
+        assert not test_writer.get('continue-on-error', False)
+        assert credentials.items() <= test_writer['env'].items()
+        assert test_writer['env']['GRADLE_INPUTS'] == '${{ steps.gradle-r2.outputs.test-inputs }}'
+        assert test_writer['env']['GRADLE_TEST_REFRESH'] == '${{ steps.gradle-r2.outputs.test-refresh }}'
+        assert test_writer['env']['ROBOLECTRIC_REFRESH'] == '${{ steps.gradle-r2.outputs.robolectric-refresh }}'
+        assert test_writer['run'] == 'python3 -I android/scripts/gradle-cache.py publish-test'
+    else:
+        assert not test_writers
+        assert all('gradle-cache.py publish-test' not in str(s) for s in steps)
     r2_gradle_proxies = [s for s in steps if s.get('id') == 'r2-gradle-cache']
     if consumer in [android[name] for name in validation_jobs] + [capture_job]:
         assert len(r2_gradle_proxies) == 1
@@ -468,6 +481,7 @@ for consumer in [android[name] for name in validation_jobs] + [android['instrume
             and step is not capture_authorize_gmd
             and step is not publish_gmd_avd
             and step not in writers
+            and step not in test_writers
             and step not in r2_gradle_proxies
         ):
             assert 'secrets.R2_' not in str(step)
@@ -497,22 +511,23 @@ assert '!name.startsWith("lintAnalyze")' in root_build_gradle
 assert '!(name.startsWith("minify") && name.endsWith("WithR8"))' in root_build_gradle
 assert 'outputs.doNotCacheIf(' in root_build_gradle
 
-# Only the two R8 validation checkouts use a fixed version name and code.
-ci_version, = (s for s in android['release-smoke']['steps'] if s.get('name') == 'Set stable Android CI version')
+# Only Debug lint and the two R8 validation checkouts use a fixed version name and code.
+ci_version, = (s for s in android['lint']['steps'] if s.get('name') == 'Set stable Android CI version')
 assert 'if' not in ci_version and not ci_version.get('continue-on-error', False)
-r8_builds = {'release-smoke': smoke, 'play-bundle': play_step}
-for r8_job_name, build_step in r8_builds.items():
-    r8_job = android[r8_job_name]
-    steps = r8_job['steps']
+lint_step, = (step for step in android['lint']['steps'] if step.get('name') == 'Run source checks and Debug lint')
+ci_version_jobs = {'lint': lint_step, 'release-smoke': smoke, 'play-bundle': play_step}
+for ci_job_name, build_step in ci_version_jobs.items():
+    ci_job = android[ci_job_name]
+    steps = ci_job['steps']
     checkout_step, = (s for s in steps if s.get('uses', '').startswith('actions/checkout@'))
     assert steps.count(ci_version) == 1
     assert steps.index(checkout_step) < steps.index(ci_version) < steps.index(build_step)
-    assert r8_job.get('env', {}).get('OKOU_ANDROID_CI_VERSION_CODE') == '1', r8_job_name
+    assert ci_job.get('env', {}).get('OKOU_ANDROID_CI_VERSION_CODE') == '1', ci_job_name
     assert all(
         s.get('name') != 'Fetch complete history for versioned builds'
         and '--unshallow' not in s.get('run', '')
         for s in steps
-    ), r8_job_name
+    ), ci_job_name
 
 with tempfile.TemporaryDirectory() as work:
     version_file = Path(work) / 'android/version.txt'
@@ -532,7 +547,7 @@ with tempfile.TemporaryDirectory() as work:
 for config in (android_workflow, capture_workflow, workflow, manual_workflow):
     assert 'OKOU_ANDROID_CI_VERSION_CODE' not in config.get('env', {})
     for job_name, spec in config['jobs'].items():
-        if config is android_workflow and job_name in r8_builds:
+        if config is android_workflow and job_name in ci_version_jobs:
             continue
         assert 'OKOU_ANDROID_CI_VERSION_CODE' not in str(spec), job_name
         assert all(step.get('run') != ci_version['run'] for step in spec.get('steps', [])), job_name
@@ -569,11 +584,29 @@ for name in validation_jobs:
     assert report['run'] == 'python3 -I android/scripts/r2-ci-cache.py stop-gradle-proxy'
     assert 'env' not in report and 'secrets.' not in str(report)
 
+# Only shard 0 of parallel test jobs and single-instance validation jobs push to the remote
+# Gradle build cache; r2-ci-cache.py derives OKOU_GRADLE_REMOTE_CACHE_PUSH from SHARD_INDEX.
+assert 'SHARD_INDEX' not in android_workflow.get('env', {})
+sharded_validation_jobs = {'build-test', 'instrumentation'}
+for name in validation_jobs:
+    job_spec = android[name]
+    job_env = job_spec.get('env', {})
+    if name in sharded_validation_jobs:
+        assert job_env.get('SHARD_INDEX') == '${{ matrix.shard }}', name
+        shards = job_spec['strategy']['matrix']['shard']
+        assert isinstance(shards, list) and all(type(shard) is int and shard >= 0 for shard in shards), (name, shards)
+        assert 0 in shards and any(shard > 0 for shard in shards), (name, shards)
+    else:
+        assert 'SHARD_INDEX' not in job_env, name
+        assert 'strategy' not in job_spec, name
+
 # Android Capture shares the same R2 Gradle build cache and OKOU_ANDROID_CI_BUILD_CACHE guard,
 # gating both live R2 proxy and GMD AVD authorization on target-trust provenance verification
 # and fetching r2-ci-cache.py from the trusted driver revision.
 assert capture_job['needs'] == 'android-node'
 assert capture_job['env']['OKOU_ANDROID_CI_BUILD_CACHE'] == 'true'
+assert 'SHARD_INDEX' not in capture_workflow.get('env', {})
+assert 'SHARD_INDEX' not in capture_job.get('env', {})
 capture_verify, = (s for s in capture_steps if s.get('name') == 'Verify checked-out source')
 capture_history, = (s for s in capture_steps if '--unshallow' in s.get('run', ''))
 capture_reader, = (s for s in capture_steps if s.get('id') == 'gradle-r2')
@@ -1100,6 +1133,18 @@ validate_source, = (s for s in node_steps if s.get('name') == 'Validate immutabl
 node_checkout, = (s for s in node_steps if s.get('uses', '').startswith('actions/checkout@'))
 assert node_checkout['with']['ref'] == '${{ inputs.source_sha }}'
 assert node_checkout['with']['persist-credentials'] is False
+assert node_checkout['with'].get('sparse-checkout-cone-mode', True) is True
+node_sparse_paths = node_checkout['with'].get('sparse-checkout', '').splitlines()
+assert node_sparse_paths == [
+    '.cargo',
+    '.github/actions/setup-r2-sccache',
+    '.github/scripts',
+    'android/scripts',
+    'crates',
+], node_sparse_paths
+assert not any(
+    p.startswith(('turbo', 'ios', 'android/app', 'desktop')) for p in node_sparse_paths
+), node_sparse_paths
 ndk_version_text = (root / 'android/ndk-version.txt').read_text().strip()
 assert ndk_version_text and len(ndk_version_text.split('.')) == 3 and all(p.isdigit() for p in ndk_version_text.split('.')), ndk_version_text
 app_build_lines = [line.strip() for line in (root / 'android/app/build.gradle.kts').read_text().splitlines()]
@@ -1174,62 +1219,285 @@ assert not node.get('continue-on-error') and not build_node.get('continue-on-err
 
 with tempfile.TemporaryDirectory() as temp:
     checkout = Path(temp)
-    (checkout / 'crates').mkdir()
     (checkout / 'tomllib.py').write_text('raise AssertionError("imported target checkout")')
-    lockfile = checkout / 'crates/Cargo.lock'
     output = checkout / 'output'
 
-    def native_digest(lock, sources='a' * 64):
-        lockfile.write_text(lock)
-        output.write_text('')
-        subprocess.run(['bash', '-c', node_inputs['run']], cwd=checkout, check=True,
-                       env=dict(os.environ, SOURCES=sources, GITHUB_OUTPUT=str(output)))
-        assert lockfile.read_text() == lock
-        name, digest = output.read_text().strip().split('=')
-        assert name == 'digest' and len(bytes.fromhex(digest)) == 32
-        return digest
+    base_manifests = {
+        'crates/Cargo.toml': '''[workspace]
+members = [
+    "okou-node-android",
+    "okou-node",
+    "ably-subscriber",
+    "dev-helper",
+    "cli-test-support",
+    "runner",
+    "runner-executor",
+]
 
-    lock = '''version = 4
+[workspace.dependencies]
+okou-node = { path = "okou-node" }
+ably-subscriber = { path = "ably-subscriber" }
+dev-helper = { path = "dev-helper" }
+cli-test-support = { path = "cli-test-support" }
+runner-executor = { path = "runner-executor" }
+serde = "1.0"
+ws-renamed = { package = "actual-ws-dep", version = "1.0" }
+''',
+        'crates/okou-node-android/Cargo.toml': '''[package]
+name = "okou-node-android"
+version = "0.2.0"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+okou-node = { workspace = true }
+
+[target.'cfg(target_os = "android")'.dependencies]
+android-only-dep = "1.0"
+
+[dev-dependencies]
+dev-helper = { workspace = true }
+''',
+        'crates/okou-node/Cargo.toml': '''[package]
+name = "okou-node"
+version = "1.40.0"
+
+[dependencies]
+ably-subscriber = { workspace = true }
+serde = { workspace = true }
+ws-renamed = { workspace = true }
+inline-alias = { package = "renamed-dep", version = "1.0" }
+
+[build-dependencies]
+cc-tool = "1.0"
+
+[dev-dependencies]
+dev-helper = { workspace = true }
+''',
+        'crates/ably-subscriber/Cargo.toml': '''[package]
+name = "ably-subscriber"
+version = "2.4.0"
+
+[dependencies]
+serde = { workspace = true }
+
+[dev-dependencies]
+cli-test-support = { workspace = true }
+''',
+        'crates/dev-helper/Cargo.toml': '''[package]
+name = "dev-helper"
+version = "0.1.0"
+
+[dependencies]
+dev-ext = "1.0"
+''',
+        'crates/cli-test-support/Cargo.toml': '''[package]
+name = "cli-test-support"
+version = "0.2.0"
+''',
+        'crates/runner/Cargo.toml': '''[package]
+name = "runner"
+version = "0.283.2"
+
+[dependencies]
+runner-executor = { workspace = true }
+''',
+        'crates/runner-executor/Cargo.toml': '''[package]
+name = "runner-executor"
+version = "0.38.12"
+
+[dependencies]
+runner-only-ext = "0.5"
+''',
+    }
+    base_lock = '''version = 4
 [[package]]
 name = "okou-node-android"
 version = "0.2.0"
-dependencies = ["okou-node"]
+dependencies = ["android-only-dep", "dev-helper", "okou-node"]
 [[package]]
 name = "okou-node"
 version = "1.40.0"
-dependencies = ["serde"]
+dependencies = ["ably-subscriber", "actual-ws-dep", "cc-tool", "dev-helper", "renamed-dep", "serde"]
+[[package]]
+name = "ably-subscriber"
+version = "2.4.0"
+dependencies = ["cli-test-support", "serde"]
+[[package]]
+name = "android-only-dep"
+version = "1.0.0"
+source = "registry+https://example.org/index"
+checksum = "and1"
+[[package]]
+name = "actual-ws-dep"
+version = "1.0.0"
+source = "registry+https://example.org/index"
+checksum = "ws1"
+[[package]]
+name = "renamed-dep"
+version = "1.0.0"
+source = "registry+https://example.org/index"
+checksum = "ren1"
+[[package]]
+name = "cc-tool"
+version = "1.0.0"
+source = "registry+https://example.org/index"
+checksum = "cc1"
 [[package]]
 name = "serde"
 version = "1.0.0"
 source = "registry+https://example.org/index"
 checksum = "abc"
 [[package]]
+name = "dev-helper"
+version = "0.1.0"
+dependencies = ["dev-ext"]
+[[package]]
+name = "dev-ext"
+version = "1.0.0"
+source = "registry+https://example.org/index"
+checksum = "dev1"
+[[package]]
+name = "cli-test-support"
+version = "0.2.0"
+[[package]]
 name = "runner"
 version = "0.283.2"
-'''
-    digest = native_digest(lock)
-    bumped = lock.replace('0.283.2', '0.283.3')
-    assert native_digest(bumped) == digest
-    assert native_digest(lock, 'b' * 64) != digest
-    for before, after in [
-        ('0.2.0', '0.2.1'), ('1.40.0', '1.41.0'), ('1.0.0', '1.0.1'),
-        ('example.org', 'example.com'), ('abc', 'def'), ('["okou-node"]', '["okou-node", "serde"]'),
-    ]:
-        assert native_digest(lock.replace(before, after)) != digest, before
-    linked = lock.replace('["serde"]', '["serde", "runner"]')
-    linked_digest = native_digest(linked)
-    assert linked_digest != digest
-    assert native_digest(linked.replace('0.283.2', '0.283.3')) != linked_digest
-
-    # A qualified edge to a registry package conservatively protects the same local name.
-    registry_runner = '''[[package]]
-name = "runner"
-version = "1.2.3"
+dependencies = ["runner-executor"]
+[[package]]
+name = "runner-executor"
+version = "0.38.12"
+dependencies = ["runner-only-ext"]
+[[package]]
+name = "runner-only-ext"
+version = "0.5.0"
 source = "registry+https://example.org/index"
+checksum = "run1"
 '''
-    for reference in ('runner 1.2.3', 'runner 1.2.3 (registry+https://example.org/index)'):
-        qualified = lock.replace('["serde"]', f'["serde", "{reference}"]') + registry_runner
-        assert native_digest(qualified.replace('0.283.2', '0.283.3')) != native_digest(qualified)
+
+    def write_fixture(manifests, lock):
+        crates_dir = checkout / 'crates'
+        if crates_dir.exists():
+            shutil.rmtree(crates_dir)
+        for rel, content in manifests.items():
+            path = checkout / rel
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(content)
+        lockfile = crates_dir / 'Cargo.lock'
+        lockfile.write_text(lock)
+        return lockfile
+
+    def run_native_inputs(manifests, lock, sources='a' * 64, check=True):
+        lockfile = write_fixture(manifests, lock)
+        output.write_text('')
+        res = subprocess.run(
+            ['bash', '-c', node_inputs['run']],
+            cwd=checkout,
+            check=check,
+            capture_output=True,
+            text=True,
+            env=dict(os.environ, SOURCES=sources, GITHUB_OUTPUT=str(output)),
+        )
+        assert lockfile.read_text() == lock
+        for rel, content in manifests.items():
+            assert (checkout / rel).read_text() == content
+        if not check:
+            return res
+        name, digest = output.read_text().strip().split('=')
+        assert name == 'digest' and len(bytes.fromhex(digest)) == 32
+        return digest
+
+    digest = run_native_inputs(base_manifests, base_lock)
+
+    # Unrelated root, unrelated referenced workspace library, dev-only local/external crates,
+    # and dev-edge qualification all preserve the digest.
+    for mutate_manifests, mutate_lock in [
+        ({}, lambda s: s.replace('0.283.2', '0.283.3')),
+        (
+            {'crates/runner-executor/Cargo.toml': base_manifests['crates/runner-executor/Cargo.toml'].replace('0.38.12', '0.38.13')},
+            lambda s: s.replace('0.38.12', '0.38.13').replace('0.5.0', '0.5.1'),
+        ),
+        (
+            {'crates/dev-helper/Cargo.toml': base_manifests['crates/dev-helper/Cargo.toml'].replace('0.1.0', '0.1.1')},
+            lambda s: s.replace('version = "0.1.0"', 'version = "0.1.1"').replace('"dev-helper"', '"dev-helper 0.1.1"').replace('checksum = "dev1"', 'checksum = "dev2"'),
+        ),
+        (
+            {'crates/cli-test-support/Cargo.toml': base_manifests['crates/cli-test-support/Cargo.toml'].replace('0.2.0', '0.2.1')},
+            lambda s: s.replace('name = "cli-test-support"\nversion = "0.2.0"', 'name = "cli-test-support"\nversion = "0.2.1"'),
+        ),
+    ]:
+        manifests = dict(base_manifests, **mutate_manifests)
+        assert run_native_inputs(manifests, mutate_lock(base_lock)) == digest
+
+    # Changes to SOURCES, compiled local crate versions (okou-node-android, okou-node,
+    # ably-subscriber), reachable external deps (including target/build/renamed deps), and newly
+    # promoted local dependencies all invalidate the digest.
+    assert run_native_inputs(base_manifests, base_lock, 'b' * 64) != digest
+    for before, after in [
+        ('name = "okou-node-android"\nversion = "0.2.0"', 'name = "okou-node-android"\nversion = "0.2.1"'),
+        ('1.40.0', '1.41.0'),
+        ('2.4.0', '2.4.1'),
+        ('checksum = "abc"', 'checksum = "def"'),
+        ('checksum = "and1"', 'checksum = "and2"'),
+        ('checksum = "ws1"', 'checksum = "ws2"'),
+        ('checksum = "ren1"', 'checksum = "ren2"'),
+        ('checksum = "cc1"', 'checksum = "cc2"'),
+        ('example.org', 'example.com'),
+    ]:
+        assert run_native_inputs(base_manifests, base_lock.replace(before, after)) != digest, before
+
+    # Promoting runner-executor into okou-node's normal dependencies invalidates and tracks its bumps.
+    promoted_manifests = dict(
+        base_manifests,
+        **{'crates/okou-node/Cargo.toml': base_manifests['crates/okou-node/Cargo.toml'].replace(
+            'serde = { workspace = true }',
+            'serde = { workspace = true }\nrunner-executor = { workspace = true }',
+        )},
+    )
+    promoted_lock = base_lock.replace(
+        '"renamed-dep", "serde"',
+        '"renamed-dep", "runner-executor", "serde"',
+    )
+    promoted_digest = run_native_inputs(promoted_manifests, promoted_lock)
+    assert promoted_digest != digest
+    assert run_native_inputs(
+        dict(promoted_manifests, **{'crates/runner-executor/Cargo.toml': promoted_manifests['crates/runner-executor/Cargo.toml'].replace('0.38.12', '0.38.13')}),
+        promoted_lock.replace('0.38.12', '0.38.13'),
+    ) != promoted_digest
+
+    # Qualified version/source edges resolve accurately when multiple versions share a name.
+    second_serde = '''[[package]]
+name = "serde"
+version = "2.0.0"
+source = "registry+https://example.org/index"
+checksum = "abc2"
+'''
+    for ref in ('serde 2.0.0', 'serde 2.0.0 (registry+https://example.org/index)'):
+        q_lock = base_lock.replace('"serde"', f'"{ref}"') + second_serde
+        q_digest = run_native_inputs(base_manifests, q_lock)
+        assert q_digest != digest
+        assert run_native_inputs(base_manifests, q_lock.replace('checksum = "abc2"', 'checksum = "abc3"')) != q_digest
+        assert run_native_inputs(base_manifests, q_lock.replace('checksum = "abc"', 'checksum = "unused"')) == q_digest
+
+    # Fail closed on unsafe member path escaping crates/ or unresolved lockfile dependency.
+    bad_member = dict(base_manifests, **{'crates/Cargo.toml': base_manifests['crates/Cargo.toml'].replace('"runner"', '"../outside"')})
+    assert run_native_inputs(bad_member, base_lock, check=False).returncode != 0
+    missing_serde_pkg = base_lock.replace('name = "serde"\nversion = "1.0.0"', 'name = "other"\nversion = "1.0.0"')
+    assert run_native_inputs(base_manifests, missing_serde_pkg, check=False).returncode != 0
+
+    # Smoke-test against the live repository workspace.
+    live_output = checkout / 'live-output'
+    live_output.write_text('')
+    subprocess.run(
+        ['bash', '-c', node_inputs['run']],
+        cwd=root,
+        check=True,
+        env=dict(os.environ, SOURCES='a' * 64, GITHUB_OUTPUT=str(live_output)),
+    )
+    live_name, live_digest = live_output.read_text().strip().split('=')
+    assert live_name == 'digest' and len(bytes.fromhex(live_digest)) == 32
 
 # Exercise Validate immutable source, node-key secret grants, trusted-sccache refresh,
 # and both R2 node-jni transfer scripts.
@@ -1557,7 +1825,7 @@ for mode in ('restore-retry', 'no-url', 'fail-cleanup'):
         (sdk / 'platform-tools').mkdir()
         (sdk / 'emulator').mkdir(parents=True)
         (sdk / 'emulator/stale').write_text('old')
-        sdkmanager = sdk / 'cmdline-tools/13114758/bin/sdkmanager'
+        sdkmanager = sdk / 'cmdline-tools/17093898/bin/sdkmanager'
         sdkmanager.parent.mkdir(parents=True)
         sdkmanager.write_text('''#!/usr/bin/env bash
 set -eu
@@ -1624,8 +1892,7 @@ assert 'continue-on-error' not in jvm_step
 assert set(validation_jobs) <= set(android['ci-gate-android']['needs'])
 build_step, = (step for step in build_steps if step.get('name') == 'Run Spotless and module tests')
 lint_steps = android['lint']['steps']
-lint_step, = (step for step in lint_steps if step.get('name') == 'Run source checks and Debug lint')
-assert lint_steps.index(history) < lint_steps.index(lint_step)
+assert history not in lint_steps
 java, = (s for s in lint_steps if s.get('uses', '').startswith('actions/setup-java@'))
 sdk, = (s for s in lint_steps if s.get('name') == 'Install Android SDK')
 node_setup, = (s for s in build_steps + lint_steps if s.get('uses', '').startswith('actions/setup-node@'))
@@ -1731,7 +1998,7 @@ for failure, expected in [
         (work / 'keytool').symlink_to('/bin/true')
         (sdk / 'licenses').mkdir(parents=True)
         (sdk / 'platform-tools').mkdir()
-        for tool in (work / 'android/gradlew', sdk / 'cmdline-tools/13114758/bin/sdkmanager'):
+        for tool in (work / 'android/gradlew', sdk / 'cmdline-tools/17093898/bin/sdkmanager'):
             tool.parent.mkdir(parents=True, exist_ok=True)
             tool.write_text('''#!/usr/bin/env bash
 set -eu
@@ -1815,7 +2082,7 @@ for failure, expected in [
         (sdk / 'licenses').mkdir(parents=True)
         (sdk / 'platform-tools').mkdir()
         (sdk / 'platform-tools/adb').symlink_to('/bin/true')
-        for tool in (work / 'android/gradlew', sdk / 'cmdline-tools/13114758/bin/sdkmanager'):
+        for tool in (work / 'android/gradlew', sdk / 'cmdline-tools/17093898/bin/sdkmanager'):
             tool.parent.mkdir(parents=True, exist_ok=True)
             tool.write_text('''#!/usr/bin/env bash
 set -eu
@@ -1909,7 +2176,7 @@ if sys.argv[1:] == ["--check-gmd-refresh"]:
             (sdk / 'platform-tools/adb').symlink_to('/bin/true')
             (sdk / 'emulator').mkdir(parents=True)
             (sdk / 'emulator/stale-preinstalled').write_text('old')
-            sdkmanager = sdk / 'cmdline-tools/13114758/bin/sdkmanager'
+            sdkmanager = sdk / 'cmdline-tools/17093898/bin/sdkmanager'
             sdkmanager.parent.mkdir(parents=True)
             sdkmanager.write_text('''#!/usr/bin/env bash
 set -eu
@@ -2269,8 +2536,8 @@ print(os.environ['QUEUED_BRANCH'])
     failed = execute(classify, {'EVENT_NAME': 'merge_group', 'MQ_HEAD_REF': 'unexpected-ref'})
     assert failed.returncode != 0, failed.stderr
 
-    gate_env = dict(IS_RELEASE='false', DETECT='success',
-                    NEEDED='true', BUILD='success', LINT='success', JVM='success', NODE='success',
+    gate_env = dict(EVENT_NAME='pull_request', IS_RELEASE='false', DETECT='success',
+                    NEEDED='true', BYPASS_ANDROID_TEST='false', BUILD='success', LINT='success', JVM='success', NODE='success',
                     INSTRUMENTATION='success', RELEASE_SMOKE='success', PLAY_NEEDED='false', PLAY_BUNDLE='skipped')
     skipped = dict(BUILD='skipped', LINT='skipped', JVM='skipped', NODE='skipped',
                    INSTRUMENTATION='skipped', RELEASE_SMOKE='skipped')
@@ -2278,6 +2545,13 @@ print(os.environ['QUEUED_BRANCH'])
         ({}, True),
         (skipped | {'IS_RELEASE': 'true', 'NEEDED': '', 'PLAY_NEEDED': ''}, True),
         (skipped | {'NEEDED': 'false'}, True),
+        (skipped | {'EVENT_NAME': 'merge_group', 'BYPASS_ANDROID_TEST': 'true', 'PLAY_NEEDED': 'true', 'PLAY_BUNDLE': 'skipped'}, True),
+        (skipped | {'EVENT_NAME': 'merge_group', 'BYPASS_ANDROID_TEST': 'true', 'PLAY_NEEDED': 'false', 'PLAY_BUNDLE': 'skipped'}, True),
+        (skipped | {'EVENT_NAME': 'pull_request', 'BYPASS_ANDROID_TEST': 'true'}, False),
+        (skipped | {'EVENT_NAME': 'merge_group', 'BYPASS_ANDROID_TEST': 'true', 'RELEASE_SMOKE': 'failure'}, False),
+        (skipped | {'EVENT_NAME': 'merge_group', 'BYPASS_ANDROID_TEST': 'true', 'BUILD': 'success'}, False),
+        ({'BYPASS_ANDROID_TEST': ''}, False),
+        ({'BYPASS_ANDROID_TEST': 'unknown'}, False),
         ({'DETECT': 'failure', 'IS_RELEASE': 'true'}, False),
         ({'IS_RELEASE': ''}, False),
         ({'IS_RELEASE': 'unknown'}, False),
