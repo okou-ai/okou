@@ -198,8 +198,6 @@ class MockMavenServer(ThreadingHTTPServer):
         self.truncate_next_get = 0
         self.entered: dict[str, threading.Event] = {}
         self.release: dict[str, threading.Event] = {}
-        self.put_entered: dict[str, threading.Event] = {}
-        self.put_release: dict[str, threading.Event] = {}
         super().__init__(("127.0.0.1", 0), MockMavenHandler)
 
 
