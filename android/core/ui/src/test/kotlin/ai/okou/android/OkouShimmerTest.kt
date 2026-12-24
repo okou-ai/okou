@@ -23,6 +23,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toPixelMap
@@ -92,8 +93,7 @@ internal class OkouShimmerTest {
         assertFalse(clock.active.value)
 
         compose.withManualClock {
-            count = 3
-            compose.mainClock.advanceTimeByFrame()
+            stepSnapshot { count = 3 }
             assertEquals(3, clock.subscriberCount)
             assertTrue(clock.active.value)
 
@@ -104,7 +104,7 @@ internal class OkouShimmerTest {
             assertEquals(compositionsBeforeTicks, blockCompositions)
 
             compose.runOnUiThread { owner.registry.currentState = Lifecycle.State.CREATED }
-            compose.mainClock.advanceTimeByFrame()
+            compose.drawFrame()
             val pausedPhase = clock.phaseState.floatValue
             compose.mainClock.advanceTimeBy(OkouMotion.shimmerMillis / 4L)
             assertEquals(pausedPhase, clock.phaseState.floatValue)
@@ -113,13 +113,11 @@ internal class OkouShimmerTest {
             compose.mainClock.advanceTimeBy(OkouMotion.shimmerMillis / 4L)
             assertNotEquals(pausedPhase, clock.phaseState.floatValue)
 
-            count = 1
-            compose.mainClock.advanceTimeByFrame()
+            stepSnapshot { count = 1 }
             assertEquals(1, clock.subscriberCount)
             assertTrue(clock.active.value)
 
-            count = 0
-            compose.mainClock.advanceTimeByFrame()
+            stepSnapshot { count = 0 }
             assertEquals(0, clock.subscriberCount)
             assertFalse(clock.active.value)
             assertEquals(0f, clock.phaseState.floatValue)
@@ -168,8 +166,12 @@ internal class OkouShimmerTest {
         assertEquals(expectedSkeleton, sampleCenter(block))
 
         // MotionDurationScale == 0f also suppresses shimmer when platform scale is 1f.
-        motion.state.floatValue = 0f
-        platformScale.floatValue = 1f
+        compose.runOnIdle {
+            Snapshot.withMutableSnapshot {
+                motion.state.floatValue = 0f
+                platformScale.floatValue = 1f
+            }
+        }
         compose.waitForIdle()
         assertEquals(0, clock.subscriberCount)
         assertFalse(clock.active.value)
@@ -177,8 +179,7 @@ internal class OkouShimmerTest {
 
         // Dynamic toggle to animated motion subscribes all blocks and sweeps; toggling back stops.
         compose.withManualClock {
-            motion.state.floatValue = 1f
-            compose.mainClock.advanceTimeByFrame()
+            stepSnapshot { motion.state.floatValue = 1f }
             assertEquals(4, clock.subscriberCount)
             assertTrue(clock.active.value)
 
@@ -189,8 +190,7 @@ internal class OkouShimmerTest {
                 }
             assertTrue("Expected shimmer to vary across frames: $shades", shades.toSet().size > 1)
 
-            platformScale.floatValue = 0f
-            compose.mainClock.advanceTimeByFrame()
+            stepSnapshot { platformScale.floatValue = 0f }
             assertEquals(0, clock.subscriberCount)
             assertFalse(clock.active.value)
             assertEquals(expectedSkeleton, sampleCenter(block))
@@ -250,8 +250,7 @@ internal class OkouShimmerTest {
                 rightPeak > leftPeak,
             )
 
-            platformScale.floatValue = 0f
-            compose.mainClock.advanceTimeByFrame()
+            stepSnapshot { platformScale.floatValue = 0f }
         }
     }
 
@@ -284,8 +283,7 @@ internal class OkouShimmerTest {
                 }
             assertTrue("Standalone okouShimmer did not animate: $shades", shades.toSet().size > 1)
 
-            platformScale.floatValue = 0f
-            compose.mainClock.advanceTimeByFrame()
+            stepSnapshot { platformScale.floatValue = 0f }
             assertEquals(OkouLightColors.fillHover, sampleCenter(node))
             compose.mainClock.advanceTimeBy(800L)
             assertEquals(OkouLightColors.fillHover, sampleCenter(node))
@@ -309,6 +307,11 @@ internal class OkouShimmerTest {
         val resizedWhite = clock.shimmerBrush(220f, Color.White)
         assertNotSame(firstWhite, resizedWhite)
         assertSame(resizedWhite, clock.shimmerBrush(220f, Color.White))
+    }
+
+    private fun stepSnapshot(update: () -> Unit) {
+        compose.runOnIdle { Snapshot.withMutableSnapshot(update) }
+        compose.drawFrame()
     }
 
     private fun sampleCenter(node: SemanticsNodeInteraction): Color {
