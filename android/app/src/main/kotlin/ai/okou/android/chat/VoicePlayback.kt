@@ -101,7 +101,6 @@ internal fun VoicePlayer(
 ) {
     val playback = LocalVoicePlayback.current
     val interactive = LocalDestinationInteractive.current
-    val resumed = rememberDestinationResumed()
     val owner = remember(playback, local ?: ids) { Any() }
     var index by remember(owner) { mutableIntStateOf(0) }
     var failed by remember(owner) { mutableStateOf(false) }
@@ -214,7 +213,7 @@ internal fun VoicePlayer(
                     updatePlayback()
                     onDispose { player.removeListener(listener) }
                 }
-                if (resumed) {
+                if (rememberDestinationResumed()) {
                     liveTime =
                         rememberProgressStateWithTickInterval(
                             player = player,
@@ -228,10 +227,10 @@ internal fun VoicePlayer(
                 }
             }
         }
-    }
-    LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) {
-        savePosition?.invoke()
-        stop()
+        LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) {
+            savePosition?.invoke()
+            stop()
+        }
     }
     val pausedElapsed by
         remember(position) {
