@@ -197,16 +197,11 @@ function WebsiteBrief({ site, signals }: WebsiteProps) {
   );
   const { home, websiteExamples } = signals.taskChips;
   const requests = useGet(home.holidayRequests$);
-  const setRequests = useSet(home.holidayRequests$);
+  const editRequest = useSet(home.editHolidayRequest$);
   const request = requests.get(site.slug) ?? "";
   const choose = useSet(websiteExamples.choose$);
   const applyReference = useSet(home.useWebsiteExample$);
   const lifetime = useGet(pageSignal$);
-  const update = (value: string) => {
-    setRequests((before) => {
-      return new Map(before).set(site.slug, value);
-    });
-  };
   const apply = () => {
     const text = request.trim();
     if (!text) {
@@ -263,7 +258,7 @@ function WebsiteBrief({ site, signals }: WebsiteProps) {
             size="xs"
             className="px-0 text-xs"
             onClick={() => {
-              update(site.sample);
+              editRequest(site.slug, site.sample);
             }}
           >
             {copy.fill}
@@ -277,7 +272,7 @@ function WebsiteBrief({ site, signals }: WebsiteProps) {
         placeholder={copy.hint}
         value={request}
         onChange={(event) => {
-          update(event.currentTarget.value);
+          editRequest(site.slug, event.currentTarget.value);
         }}
       />
       <DialogClose
