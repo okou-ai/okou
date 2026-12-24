@@ -324,10 +324,18 @@ deletion behavior.
   `Outside projects`, or appends after a blank line to an existing unsent draft
   without confirmation. If a first send is already in flight, holds the share
   until it settles, then opens a fresh draft.
-- **iOS:** Shares arriving from the iOS Share Extension stage in the shared
-  app-group inbox and appear above the composer as a quiet banner reading
-  `Shared on this device: <filename>` with explicit `Add` and `Discard`
-  actions so shared items never overwrite or silently alter an existing draft.
+- **iOS:** The iOS Share Extension accepts either one `http`/`https` web link or
+  up to `10` files (`<= 512 MB` each; showing
+  `"Choose one web link or up to 10 files of 512 MB or less each."` on
+  unsupported selections) and opens an in-extension `New chat` composer
+  (`Cancel` + `Okou` wordmark, inline text editing, image paste, and removable
+  attachment chips) without switching into the main app. Sending checks the AI
+  data-sharing consent gate, uploads files, creates the chat, and sends directly
+  from the extension—locking `Cancel` and interactive dismissal while sending
+  and reconciling unconfirmed sends with
+  `"Send not confirmed. Retry to check before sending again."` (separately, the
+  main-app composer still displays a `Shared on this device: <filename>` `Add` /
+  `Discard` banner if residual device-inbox files are present).
 
 ## Reply forks
 
@@ -666,9 +674,10 @@ cold starts.
     attachments; only the current confirmation authorizes sending without them.
 - **iOS:**
   - **Sources & limits:** Supports the `Add to chat` recent media strip, system
-    `All photos` picker, `Camera`, `Scan Document`, `Choose Files`, Share
-    Extension staging banner, and rich image paste. Enforces `512 MB` per file
-    (`File too large (max 512 MB).`).
+    `All photos` picker, `Camera`, `Scan Document`, `Choose Files`, the
+    in-extension Share Extension `New chat` composer (plus the residual
+    device-inbox banner when legacy shared files exist), and rich image paste.
+    Enforces `512 MB` per file (`File too large (max 512 MB).`).
   - **Send gating & chips:** Renders `240pt` draft attachment chips without a
     `GIF` badge overlay and keeps `Send` disabled while any attachment is
     uploading or in a failed state (requiring retry or removal rather than a
@@ -821,8 +830,11 @@ submitted draft, attachments, destination, and any follow-up edits.
   - Verify tap-only continuous PCM voice input with VAD, `50ms` gliding
     waveform, `Recording saved` recovery, and `Open Settings` denied-mic
     banner; verify explicit draft conflict (`Keep this draft` / `Use other
-    device's draft`), uneditable draft (`Open on web`), and Share Extension
-    (`Shared on this device: …` `Add` / `Discard`) banners; verify `Project
+    device's draft`) and uneditable draft (`Open on web`) banners, plus the
+    in-extension Share Extension `New chat` composer (`1` web link or up to `10`
+    files `<= 512 MB`, `Cancel`/dismiss lock while sending, and
+    `"Send not confirmed. Retry to check before sending again."`
+    reconciliation); verify `Project
     skill` label, headerless `@` card, `File too large (max 512 MB).`, Send
     disabled until attachments finish, Return inserting newline, and fitted
     `New chat` fork sheet with `Discard draft?` guard.
