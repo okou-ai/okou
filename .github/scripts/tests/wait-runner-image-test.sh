@@ -416,6 +416,10 @@ if grep -Fq 'Missing runner image files on host' "${TMPDIR}/case.err"; then
   fail "SSH inspection failure must not report missing host image files"
 fi
 
+# Malformed SSH user values are rejected before invoking ssh.
+expect_failure FAKE_HOST_ROOT="$HOST_ROOT" SELECTED_HOST=dev-1 METAL_USER=-oProxyCommand=bad GITHUB_RUN_ID=888
+grep -Fq 'invalid runner host SSH destination' "${TMPDIR}/case.err" || fail "expected invalid SSH destination rejection"
+
 # Restoring the missing host image files allows the consumer retry to succeed.
 touch "${IMAGE_DIR}/rootfs.ext4" \
   "${SNAP_DIR}/.snapshot-complete" \
