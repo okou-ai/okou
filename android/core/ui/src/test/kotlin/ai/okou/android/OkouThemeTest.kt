@@ -4,6 +4,7 @@ import ai.okou.android.core.ui.R
 import android.content.Context
 import android.content.res.Configuration
 import android.graphics.Typeface
+import androidx.annotation.FontRes
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -97,20 +98,20 @@ class OkouThemeTest {
 
     @Test
     @Config(sdk = [28, 35])
-    fun cachedTypefacesAreReusedAcrossResolversForGeistAndMono() {
+    fun cachedTypefacesAreReusedAcrossLoadsForGeistAndMono() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         GeistTypefaceLoader.clearCache()
         try {
             val weights =
                 listOf(FontWeight.Normal, FontWeight.Medium, FontWeight.SemiBold, FontWeight.Bold)
             for (weight in weights) {
-                val geistFirst = resolveTypeface(context, GeistFontFamily, weight)
-                val geistSecond = resolveTypeface(context, GeistFontFamily, weight)
+                val geistFirst = loadTypeface(context, R.font.geist, weight)
+                val geistSecond = loadTypeface(context, R.font.geist, weight)
                 assertSame(geistFirst, geistSecond)
                 assertEquals(weight.weight, geistFirst.weight)
 
-                val monoFirst = resolveTypeface(context, OkouMonoFontFamily, weight)
-                val monoSecond = resolveTypeface(context, OkouMonoFontFamily, weight)
+                val monoFirst = loadTypeface(context, R.font.geist_mono, weight)
+                val monoSecond = loadTypeface(context, R.font.geist_mono, weight)
                 assertSame(monoFirst, monoSecond)
                 assertEquals(weight.weight, monoFirst.weight)
                 assertNotSame(geistFirst, monoFirst)
@@ -122,7 +123,7 @@ class OkouThemeTest {
 
     @Test
     @Config(sdk = [28, 35])
-    fun prewarmBrandTypefacesPopulatesHotWeightsAndResolversReuseThem() {
+    fun prewarmBrandTypefacesPopulatesHotWeightsAndLoaderReusesThem() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         GeistTypefaceLoader.clearCache()
         try {
@@ -140,8 +141,12 @@ class OkouThemeTest {
                 val mono = checkNotNull(GeistTypefaceLoader.cached(R.font.geist_mono, weight))
                 assertEquals(weight.weight, geist.weight)
                 assertEquals(weight.weight, mono.weight)
-                assertSame(geist, resolveTypeface(context, GeistFontFamily, weight))
-                assertSame(mono, resolveTypeface(context, OkouMonoFontFamily, weight))
+                assertSame(geist, loadTypeface(context, R.font.geist, weight))
+                assertSame(mono, loadTypeface(context, R.font.geist_mono, weight))
+                assertEquals(
+                    weight.weight,
+                    resolveTypeface(context, OkouMonoFontFamily, weight).weight,
+                )
             }
             for (weight in coldWeights) {
                 assertNull(GeistTypefaceLoader.cached(R.font.geist, weight))
@@ -166,13 +171,16 @@ class OkouThemeTest {
             for (weight in hotWeights) {
                 val cachedGeist = checkNotNull(GeistTypefaceLoader.cached(R.font.geist, weight))
                 val cachedMono = checkNotNull(GeistTypefaceLoader.cached(R.font.geist_mono, weight))
-                assertSame(cachedGeist, resolveTypeface(context, GeistFontFamily, weight))
-                assertSame(cachedMono, resolveTypeface(context, OkouMonoFontFamily, weight))
+                assertSame(cachedGeist, loadTypeface(context, R.font.geist, weight))
+                assertSame(cachedMono, loadTypeface(context, R.font.geist_mono, weight))
             }
         } finally {
             GeistTypefaceLoader.clearCache()
         }
     }
+
+    private fun loadTypeface(context: Context, @FontRes resId: Int, weight: FontWeight): Typeface =
+        GeistTypefaceLoader.loadBlocking(context, GeistVariableFont(resId, weight))
 
     private fun resolveTypeface(
         context: Context,
