@@ -92,7 +92,8 @@ provider mark (`OpenAI`, `Anthropic`, `Google`).
     `Error` / destructive red, paired with an independent `Reconnect` action
     (matching Web, Android, and iOS Model list & Connectors; iOS Subscriptions
     currently displays `Sign-in expired` as a short-term copy alignment gap to
-    converge onto `Reconnect required`).
+    converge onto `Reconnect required`). On Android, a reconnect-needed account
+    keeps its selection row disabled beside the independent `Reconnect` action.
 - **Disconnection confirmation:** Confirm `Disconnect` through the
   [shared confirmation dialog](../shared/components.md#menus-panels-and-confirmation-dialogs),
   explaining that future runs will no longer use this account while in-progress
@@ -105,12 +106,15 @@ provider mark (`OpenAI`, `Anthropic`, `Google`).
     clear the old code, and offer restart (`Try again` on Android, `Start again`
     on iOS, per
     [interactive session restart rules](../shared/state-and-feedback.md#automatic-retries)).
+    While the session starts, show a compact loading row (`OnSurfaceVariant`
+    spinner beside status text).
   - _Claude (and Google AI on Android):_ Labeled sensitive input for the
     authorization code (or final redirect URL for Google AI), kept out of saved
     state and confirmed only on server receipt, allowing restart after expiry.
 - **Limits:** One full-width usage meter per window, shortest first: the window
   name (`5-hour limit`, `Weekly limit`, `<Model> weekly limit`), remaining
-  percentage in tabular figures (`64% remaining`, `Limit reached` at zero), a
+  percentage in tabular figures (`64% remaining` in `OnSurfaceVariant` when
+  normal, warning orange at `<= 25%`, `Limit reached` in `Error` at `0%`), a
   `6`-unit round-capped bar on a `nested-fill` track (`OnSurface` normal,
   warning orange at `<= 25%`, `Error` at `0%`), and the reset time beneath. Each
   meter reads as one combined accessibility element.
@@ -121,8 +125,11 @@ provider mark (`OpenAI`, `Anthropic`, `Google`).
     model-scoped weekly windows, while a zero model-scoped weekly window leaves
     overall windows intact.
   - Show `Usage unavailable` when window values are missing (reserving `Limit
-    reached` for confirmed zero). Show the last Run observation timestamp once
-    below measured windows (`Updated …`).
+    reached` for confirmed zero; on iOS, also show the next reset time beneath
+    `Usage unavailable` when a future reset timestamp is present). Show the last
+    Run observation timestamp once below measured windows (`Updated …`).
+    Settings reads the latest snapshot, and each window drops out at its reset
+    on the next read.
 - **Usage resets (Codex):** For eligible healthy accounts with `>= 1` remaining
   reset credit, expose `Reset usage` behind a confirmation dialog naming the
   single-credit cost and irreversibility. Confirming uses one per-account
@@ -158,7 +165,8 @@ provider mark (`OpenAI`, `Anthropic`, `Google`).
     disabled at ten accounts per provider with `You’ve reached the 10-account
     limit.`.
   - **Authorization & credits:** Panel notes that signing in with a different
-    account replaces the selected connection; Claude also offers `Restart
+    account replaces the selected connection; Claude and Google AI keep rejected
+    input focused with a supporting error, and Claude also offers `Restart
     sign-in` in the browser action slot; browser launch failures show in the
     panel Snackbar. Displays provider credits via
     [read-only detail cards](../shared/components.md#read-only-detail-cards)

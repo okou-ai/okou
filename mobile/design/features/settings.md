@@ -267,7 +267,9 @@ up after reconnecting. Keep a pending choice visible until its save settles.
   security page from the `Delete account` footer link under `Account`.
 - On both platforms, confirmed
   [`Sign out`](../../../android/design/features/workspace.md#sign-out-and-reauthenticate)
-  applies only to the current account on this device.
+  applies only to the current account on this device. On sign-out failure,
+  Android shows the inline failure below the Account card, while iOS dismisses
+  Settings and presents the error in an `"Unable to update account"` alert.
 
 ## Email updates
 
