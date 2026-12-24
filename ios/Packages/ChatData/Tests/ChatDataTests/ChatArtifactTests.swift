@@ -167,8 +167,12 @@ final class ChatArtifactTests: XCTestCase {
   }
 
   func testGalleryThumbnailCannotReplaceAuthorizedOriginal() async throws {
-    let server = try ChatFileHTTPServer(paths: ["/preview", "/original"]) { request in
-      let bytes = request.url?.path == "/preview" ? "cover" : "full resolution"
+    let paths = Mutex<[String]>([])
+    let server = try ChatFileHTTPServer(paths: ["/expired", "/preview", "/original"]) { request in
+      let path = request.url?.path ?? ""
+      paths.withLock { $0.append(path) }
+      if path == "/expired" { return .init(status: 403) }
+      let bytes = path == "/preview" ? "cover" : "full resolution"
       return .init(headers: ["Content-Type": "image/png"], body: Data(bytes.utf8))
     }
     addTeardownBlock { await server.stop() }
@@ -177,14 +181,19 @@ final class ChatArtifactTests: XCTestCase {
       guard request.url?.path == "/api/artifact-references/abcdefgh12.png" else {
         throw URLError(.unsupportedURL)
       }
+      let preview = paths.withLock { $0.isEmpty ? "expired" : "preview" }
       return ChatHTTPResponse(
         body: """
           {"url":"\(origin)/original","downloadUrl":"\(origin)/original",
-           "filename":"cover.png","contentType":"image/png","previewImageUrl":"\(origin)/preview",
+           "filename":"cover.png","contentType":"image/png","previewImageUrl":"\(origin)/\(preview)",
            "target":{"kind":"file","id":"12345678-1234-4234-8234-1234567890ab"}}
           """)
     }
     let service = fixture.commands.artifacts
+    defer {
+      service.closeFileCache()
+      fixture.session.invalidateAndCancel()
+    }
     let image = ChatArtifact(
       source: .reference("abcdefgh12.png", fragment: ""), filename: "cover.png")
     let (_, small) = try await service.thumbnail(image, webURL: webURL, size: .galleryStrip)
@@ -192,6 +201,7 @@ final class ChatArtifactTests: XCTestCase {
     XCTAssertEqual(try Data(contentsOf: cover.url), Data("cover".utf8))
     let (_, original) = try await service.download(image)
     XCTAssertEqual(try Data(contentsOf: original.url), Data("full resolution".utf8))
+    XCTAssertEqual(paths.withLock { $0 }, ["/expired", "/preview", "/original"])
   }
 
   private func commands(_ fixture: ChatHTTPFixture) -> ChatCommands {
