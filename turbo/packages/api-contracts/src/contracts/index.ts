@@ -629,9 +629,9 @@ export {
 } from "@okouai/connectors/firewall-rule-matcher";
 
 export {
-  userPreferencesResponseSchema,
+  userPreferencesSchema,
   updateUserPreferencesRequestSchema,
-  type UserPreferencesResponse,
+  type UserPreferences,
   type UpdateUserPreferencesRequest,
   sendModeSchema,
   type SendMode,

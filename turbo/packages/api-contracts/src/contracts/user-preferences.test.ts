@@ -4,11 +4,12 @@ import {
   SUPPORTED_USER_LOCALES,
   updateUserPreferencesRequestSchema,
   userLocaleSchema,
-  userPreferencesResponseSchema,
+  type UserPreferences,
+  userPreferencesSchema,
 } from "./user-preferences";
 
 describe("user preferences contract", () => {
-  const basePreferences = userPreferencesResponseSchema.parse({
+  const basePreferences: UserPreferences = {
     timezone: null,
     locale: null,
     supportedLocales: ["en-US"],
@@ -20,10 +21,10 @@ describe("user preferences contract", () => {
     theme: null,
     colorTheme: null,
     memoryInitialized: true,
-  });
+  };
 
   it("accepts Indonesian as a user locale", () => {
-    const preferences = userPreferencesResponseSchema.parse({
+    const preferences = userPreferencesSchema.parse({
       ...basePreferences,
       locale: "id-ID",
       supportedLocales: ["en-US", "pt-BR", "id-ID"],
@@ -35,7 +36,7 @@ describe("user preferences contract", () => {
   it("accepts the canonical Japanese locale", () => {
     expect(userLocaleSchema.parse("ja-JP")).toBe("ja-JP");
     expect(
-      userPreferencesResponseSchema.parse({
+      userPreferencesSchema.parse({
         ...basePreferences,
         locale: "ja-JP",
         supportedLocales: ["en-US", "pt-BR", "ja-JP"],
@@ -49,7 +50,7 @@ describe("user preferences contract", () => {
   it("accepts the canonical Korean locale", () => {
     expect(userLocaleSchema.parse("ko-KR")).toBe("ko-KR");
     expect(
-      userPreferencesResponseSchema.parse({
+      userPreferencesSchema.parse({
         ...basePreferences,
         locale: "ko-KR",
         supportedLocales: ["en-US", "pt-BR", "ja-JP", "ko-KR"],
@@ -63,7 +64,7 @@ describe("user preferences contract", () => {
   it("accepts the canonical Spanish locale", () => {
     expect(userLocaleSchema.parse("es-ES")).toBe("es-ES");
     expect(
-      userPreferencesResponseSchema.parse({
+      userPreferencesSchema.parse({
         ...basePreferences,
         locale: "es-ES",
         supportedLocales: ["en-US", "pt-BR", "ja-JP", "es-ES"],
@@ -79,7 +80,7 @@ describe("user preferences contract", () => {
       updateUserPreferencesRequestSchema.parse({ locale: "it-IT" }),
     ).toStrictEqual({ locale: "it-IT" });
 
-    const preferences = userPreferencesResponseSchema.parse({
+    const preferences = userPreferencesSchema.parse({
       ...basePreferences,
       locale: "it-IT",
       supportedLocales: ["en-US", "it-IT"],
@@ -105,7 +106,7 @@ describe("user preferences contract", () => {
       "zh-Hant",
     ]);
 
-    const preferences = userPreferencesResponseSchema.parse({
+    const preferences = userPreferencesSchema.parse({
       ...basePreferences,
       locale: "zh-Hant",
       supportedLocales: [...SUPPORTED_USER_LOCALES],
@@ -123,9 +124,7 @@ describe("user preferences contract", () => {
       (presentationFormat) => {
         const response = { ...basePreferences, presentationFormat };
 
-        expect(userPreferencesResponseSchema.parse(response)).toStrictEqual(
-          response,
-        );
+        expect(userPreferencesSchema.parse(response)).toStrictEqual(response);
       },
     );
 

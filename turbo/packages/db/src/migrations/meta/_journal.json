@@ -5279,6 +5279,13 @@
       "when": 1798090512926,
       "tag": "1832_prepare_subscription_usage_email",
       "breakpoints": true
+    },
+    {
+      "idx": 1833,
+      "version": "7",
+      "when": 1798096023136,
+      "tag": "1833_retire_network_capture_storage",
+      "breakpoints": true
     }
   ]
 }
