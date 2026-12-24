@@ -322,7 +322,7 @@ test("opens Audit Logs from the Settings navigation", async () => {
 
 test.each([
   ["success", /^CLI device approval.*Identity check passed/u],
-  ["denied", /^CLI device approval.*Verification required/u],
+  ["denied", /^CLI device approval.*Verification required.*Denied/u],
 ] as const)(
   "distinguishes identity check %s from a completed grant",
   async (outcome, label) => {
@@ -415,10 +415,12 @@ test("names the granted permissions and expands their details in place", async (
 
 test("shows recorded device kinds alongside actions and keeps names from the event", async () => {
   mockDevices();
+  const phoneId = crypto.randomUUID();
   const events: AuditEvent[] = [
     {
       ...SAMPLE_EVENTS[2],
-      connectionId: DEVICE_MAC,
+      deviceId: phoneId,
+      connectionId: phoneId,
       connectionKind: "android",
       deviceName: "Renamed phone",
       details: { displayName: "Pixel", allowed: true },
@@ -431,16 +433,24 @@ test("shows recorded device kinds alongside actions and keeps names from the eve
       deviceName: null,
       details: { displayName: "Build server" },
     },
-    ...(["desktop", "ssh", "vnc", "ios", null] as const).map(
-      (connectionKind) => {
-        return {
-          ...SAMPLE_EVENTS[0],
-          id: crypto.randomUUID(),
-          connectionId: connectionKind ? crypto.randomUUID() : null,
-          connectionKind,
-        };
-      },
-    ),
+    {
+      ...SAMPLE_EVENTS[0],
+      action: "connection.accessed",
+      outcome: "failure",
+      connectionId: DEVICE_MAC,
+      connectionKind: "desktop",
+      threadId: null,
+      threadTitle: null,
+      details: { operation: "remote_desktop", status: 409 },
+    },
+    ...(["ssh", "vnc", "ios", null] as const).map((connectionKind) => {
+      return {
+        ...SAMPLE_EVENTS[0],
+        id: crypto.randomUUID(),
+        connectionId: connectionKind ? crypto.randomUUID() : null,
+        connectionKind,
+      };
+    }),
   ];
   context.mocks.api(auditEventsContract.list, ({ respond }) => {
     return respond(200, { events, nextCursor: null });
@@ -457,7 +467,8 @@ test("shows recorded device kinds alongside actions and keeps names from the eve
     /^Build server.*Computer removed · Standalone node/u,
     dialog,
   );
-  for (const label of ["Desktop", "SSH", "VNC", "iOS"]) {
+  getControl("button", /^Yuma Mac.*Remote desktop · Desktop.*Failed/u, dialog);
+  for (const label of ["SSH", "VNC", "iOS"]) {
     expect(
       within(dialog).getByText(`Connection access allowed · ${label}`),
     ).toBeInTheDocument();

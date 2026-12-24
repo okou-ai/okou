@@ -194,8 +194,10 @@ export function AuditEventRow({
   const summary = useAuditEventPresentation(event);
   const expiresAt = accessExpiry(event);
   const where = [summary.heading, summary.context].filter(Boolean).join(" · ");
-  const hasDeviceKind =
-    event.type === "remote_device" && summary.context !== null;
+  const isDevice = event.type === "remote_device";
+  const outcome = event.outcome !== "success" && (
+    <AuditOutcome outcome={event.outcome} />
+  );
   const threadTitle = event.threadId ? event.threadTitle?.trim() : null;
 
   return (
@@ -227,19 +229,17 @@ export function AuditEventRow({
           <span
             className={cn(
               "flex min-w-0 items-center gap-1 text-xs text-muted-foreground max-sm:gap-y-1",
-              hasDeviceKind ? "flex-wrap" : "max-sm:flex-wrap",
+              isDevice ? "flex-wrap" : "max-sm:flex-wrap",
             )}
           >
-            {/* The recorded kind only appears here. Keep it readable even
-              when the conversation needs its own line. */}
+            {/* A long failure label beside the time can squeeze the recorded
+              device kind down to one letter per line. Let them wrap together. */}
             <span
-              className={cn(
-                "min-w-0",
-                hasDeviceKind ? "wrap-anywhere" : "truncate",
-              )}
+              className={cn("min-w-0", isDevice ? "wrap-anywhere" : "truncate")}
             >
               {where}
             </span>
+            {isDevice && outcome}
             {threadTitle && (
               <span className="flex min-w-0 shrink-[100] items-center gap-1 max-sm:hidden">
                 <span aria-hidden="true">·</span>
@@ -257,9 +257,7 @@ export function AuditEventRow({
           </span>
         </span>
         <span className="flex shrink-0 items-center gap-2">
-          {event.outcome !== "success" && (
-            <AuditOutcome outcome={event.outcome} />
-          )}
+          {!isDevice && outcome}
           <time
             dateTime={event.occurredAt}
             className="text-xs tabular-nums text-muted-foreground"

@@ -256,7 +256,7 @@ export function AuditOutcome({ outcome }: { readonly outcome: AuditOutcome }) {
         : "text-destructive";
 
   return (
-    <span className="inline-flex items-center gap-1.5 whitespace-nowrap text-xs text-foreground">
+    <span className="inline-flex items-center gap-1.5 wrap-anywhere text-xs text-foreground">
       <Icon className={cn("size-3.5 shrink-0", toneClass)} aria-hidden="true" />
       <span>{auditOutcomeText(outcome)}</span>
     </span>
