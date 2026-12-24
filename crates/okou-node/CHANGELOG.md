@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.45.0](https://github.com/okou-ai/okou/compare/okou-node-v1.44.1...okou-node-v1.45.0) (2026-12-24)
+
+
+### Features
+
+* add svc:local-agent and local panel coding agent status and approvals ([#59411](https://github.com/okou-ai/okou/issues/59411)) ([945e959](https://github.com/okou-ai/okou/commit/945e959145ee75cf48a445d5e6e954ea2ecb4b11))
+
+
+### Bug Fixes
+
+* **okou-node:** expand tilde home paths across fs, git, terminal, and exec ([#59384](https://github.com/okou-ai/okou/issues/59384)) ([8030d0b](https://github.com/okou-ai/okou/commit/8030d0b5b8a20187c3c01f7e506706db14c4e125))
+
 ## [1.44.1](https://github.com/okou-ai/okou/compare/okou-node-v1.44.0...okou-node-v1.44.1) (2026-12-24)
 
 
