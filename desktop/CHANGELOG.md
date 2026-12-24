@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.52.5](https://github.com/okou-ai/okou/compare/desktop-v1.52.4...desktop-v1.52.5) (2026-12-24)
+
+### Release Dependencies
+
+* Release of `turbo/apps/desktop-browser-extension`
+
 ## [1.52.4](https://github.com/okou-ai/okou/compare/desktop-v1.52.3...desktop-v1.52.4) (2026-12-24)
 
 

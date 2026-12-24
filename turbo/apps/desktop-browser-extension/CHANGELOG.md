@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.3](https://github.com/okou-ai/okou/compare/desktop-browser-extension-v0.3.2...desktop-browser-extension-v0.3.3) (2026-12-24)
+
+
+### Bug Fixes
+
+* **cli:** keep Mac Chrome bindings alive during snapshot bursts ([#59250](https://github.com/okou-ai/okou/issues/59250)) ([0994102](https://github.com/okou-ai/okou/commit/0994102adef5c2881e628ca30084fed3e23c139b))
+
 ## [0.3.2](https://github.com/okou-ai/okou/compare/desktop-browser-extension-v0.3.1...desktop-browser-extension-v0.3.2) (2026-12-24)
 
 
