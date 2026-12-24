@@ -29,18 +29,16 @@ internal fun ChatListUiState.skillWorkspace(
     target: ComposerTarget,
     entry: ComposerEntry,
 ): ConfirmedProject? {
-    if (entry.destinationUnavailable) return null
-    val threadId = entry.createdThreadId ?: target.threadId
+    val destination = entry.mentionDestination(target)
+    if (destination.unavailable) return null
+    val threadId = destination.threadId
     val projectId =
-        when {
-            threadId != null -> {
-                if (threadId in inFlightProjectMoves) return null
-                confirmedThreads.firstOrNull { it.id == threadId }?.projectId
-            }
-            entry.sendDestination != null -> entry.sendDestination.projectId
-            else -> target.projectId
-        } ?: return null
-    if (projectList.isDeleting(projectId)) return null
+        if (threadId == null) destination.destination.projectId
+        else {
+            if (threadId in inFlightProjectMoves) return null
+            confirmedThreads.firstOrNull { it.id == threadId }?.projectId
+        }
+    if (projectId == null || projectList.isDeleting(projectId)) return null
     // Archiving removes a new chat destination, but keeps existing conversations accessible.
     return projects.firstOrNull { it.id == projectId && (threadId != null || it.archived != true) }
 }

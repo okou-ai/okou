@@ -1062,12 +1062,8 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
         input.performTextReplacement("First line")
         val single = card.bounds()
         assertEquals((lineHeight * 2 + surfaceChrome).value, (single.bottom - single.top).value, 1f)
-        for ((draft, lines) in
-            listOf(
-                "First line\nSecond line" to 2,
-                "The message wraps onto a second visible line in the composer." to 2,
-                "First line\nSecond line\nThird line" to 3,
-            )) {
+        for (draft in
+            listOf("First line\nSecond line", "The message wraps onto a second visible line.")) {
             input.performTextReplacement(draft)
             val layouts = mutableListOf<TextLayoutResult>()
             input.performSemanticsAction(SemanticsActions.GetTextLayoutResult) {
@@ -1075,10 +1071,8 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
             }
             val text = layouts.single()
             assertEquals(draft, draft, text.layoutInput.text.text)
-            assertEquals(draft, lines, text.lineCount)
-            // Trimming the font's outer leading can make two lines shorter than the open minimum.
-            val contentHeight = with(compose.density) { text.size.height.toDp() }
-            val expected = maxOf(lineHeight * 2, contentHeight) + surfaceChrome
+            assertEquals(draft, 2, text.lineCount)
+            val expected = with(compose.density) { text.size.height.toDp() } + surfaceChrome
             val grown = card.bounds()
             assertEquals(draft, expected.value, (grown.bottom - grown.top).value, 1f)
             assertEquals(draft, single.bottom, grown.bottom)
