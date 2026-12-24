@@ -49,10 +49,8 @@ internal class ComposerSkillCatalogTest {
         clock += 9.minutes
         assertEquals(empty, catalog.initial(project))
         assertEquals(ComposerSkills.Loading, catalog.initial(project.copy(id = "other")))
-        assertEquals(
-            ComposerSkills.Loading,
-            catalog.initial(project.copy(connectionId = "different")),
-        )
+        val actual = catalog.initial(project.copy(connectionId = "different"))
+        assertEquals(ComposerSkills.Loading, actual)
         assertEquals(ComposerSkills.Loading, catalog.initial(project.copy(path = "/other")))
         clock += 1.minutes
         assertEquals(ComposerSkills.Loading, catalog.initial(project))

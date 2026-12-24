@@ -72,10 +72,8 @@ class ApiTransportAndEndpointsTest {
                 assertEquals(setOf("content", "ifVersion"), body.keys)
                 assertEquals(content, body.getValue("content").jsonPrimitive.content)
                 assertEquals(initial.version, body.getValue("ifVersion").jsonPrimitive.content)
-                assertEquals(
-                    "",
-                    fixture.service.updatePersonalInstructions("", saved.version).content,
-                )
+                val actual = fixture.service.updatePersonalInstructions("", saved.version).content
+                assertEquals("", actual)
                 val conflict =
                     expectFailure<ApiFailure.Http> {
                         fixture.service.updatePersonalInstructions(
@@ -128,7 +126,7 @@ class ApiTransportAndEndpointsTest {
     }
 
     @Test
-    fun closeShutsDownTheDispatcherBeforeIdleTlsEvictionCompletes() {
+    fun closeShutsDownTheDispatcherBeforeIdleTlsEvictionCompletes(): Unit =
         FixtureHttpsServer().use { fixture ->
             fixture.server.enqueueBody("ok")
             fixture.server.start()
@@ -156,7 +154,6 @@ class ApiTransportAndEndpointsTest {
                 client.connectionPool.evictAll()
             }
         }
-    }
 
     @Test
     fun progressingHistoryAndArchiveReadsOutliveTheOrdinaryControlBudget() = runTest {

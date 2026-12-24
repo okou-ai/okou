@@ -68,12 +68,7 @@ internal class AuthenticatedWebScreenTest : ActivityComposeFixture() {
             workspaceId = "org-a",
         )
     private val cardSessionScope =
-        AuthenticatedWebSessionScope(
-            apiOrigin = BuildConfig.API_ORIGIN,
-            userId = "user-1",
-            sessionId = "sess-1",
-            workspaceId = "org-1",
-        )
+        AuthenticatedWebSessionScope(BuildConfig.API_ORIGIN, "user-1", "sess-1", "org-1")
     private val destination = "https://app.okou.ai/browsers/thread-1".toHttpUrl()
 
     @After
@@ -327,8 +322,7 @@ internal class AuthenticatedWebScreenTest : ActivityComposeFixture() {
     private fun requestPopup(mainView: SpyWebView): Pair<Boolean, WebView.WebViewTransport> {
         val transport = mainView.WebViewTransport()
         val message = Message.obtain(Handler(Looper.getMainLooper())).apply { obj = transport }
-        val accepted = mainView.chrome.onCreateWindow(mainView, false, true, message)
-        return accepted to transport
+        return mainView.chrome.onCreateWindow(mainView, false, true, message) to transport
     }
 
     private fun createPopup(mainView: SpyWebView): SpyWebView {

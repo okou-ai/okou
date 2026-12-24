@@ -10,6 +10,7 @@ import ai.okou.android.api.httpError
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.auth.workspaceStorageKey
 import ai.okou.android.workflows.*
+import ai.okou.android.workflows.ComposerWorkflowSnapshot as WorkflowSnapshot
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewModelScope
 import androidx.test.core.app.ApplicationProvider
@@ -971,10 +972,8 @@ internal class ComposerDraftDeliveryTest : ComposerJournalTestFixture() {
         val (model, eventId) = rejectAndRefresh(f)
         val state = f.acceptRetry(model, eventId)
         assertEquals("Original", f.api.inputs.getValue(eventId)["prompt"]?.jsonPrimitive?.content)
-        assertEquals(
-            ComposerMentionTarget.Artifact(CHAT_EVENT, "Plan"),
-            state.mentions(target).single().target,
-        )
+        val expectedArtifact = ComposerMentionTarget.Artifact(CHAT_EVENT, "Plan")
+        assertEquals(expectedArtifact, state.mentions(target).single().target)
         assertTrue(f.api.requests.none { it.method == "PUT" || it.method == "PATCH" })
     }
 
@@ -1099,10 +1098,8 @@ internal class ComposerDraftSaveDuringSendTest : ComposerJournalTestFixture() {
             }
         assertEquals("From Web", settled.entry(target).text)
         assertEquals(newer, settled.draft(target)?.sync)
-        assertEquals(
-            setOf(CHAT_PERSONAL),
-            draftThreadIdsFromFlags(emptySet(), settled.listDraftFlags()),
-        )
+        val expectedSet = setOf(CHAT_PERSONAL)
+        assertEquals(expectedSet, draftThreadIdsFromFlags(emptySet(), settled.listDraftFlags()))
         assertEquals(original, api.requests.single { it.method == "PUT" }.jsonBody()["sync"])
     }
 
@@ -1149,10 +1146,8 @@ internal class ComposerDraftSaveDuringSendTest : ComposerJournalTestFixture() {
         val draft = checkNotNull(model.awaitSync(durable = true).draft(target))
         assertEquals(saved, draft.sync)
         assertFalse(draft.needsSave)
-        assertEquals(
-            "Original",
-            f.api.requests.single { it.method == "PUT" }.jsonBody().plainText(),
-        )
+        val actual = f.api.requests.single { it.method == "PUT" }.jsonBody().plainText()
+        assertEquals("Original", actual)
     }
 
     @Test
@@ -1615,7 +1610,7 @@ class ComposerWorkflowCatalogTest : AppFilesFixture() {
             catalog.accepted(wireMessage(listOf(textDraftPart("Inspect /tmp/build.log"))))
             catalog.accepted(wireMessage(listOf(textDraftPart("/release-check /usr/bin/env"))))
         }
-        val saved = Json.decodeFromString<ComposerWorkflowSnapshot>(file.readText())
+        val saved = Json.decodeFromString<WorkflowSnapshot>(file.readText())
         assertEquals(listOf(releaseWorkflow.id), saved.recent)
         assertEquals(1, reads)
     }
@@ -1696,7 +1691,7 @@ class ComposerWorkflowCatalogTest : AppFilesFixture() {
             try {
                 refreshStarted.await()
                 assertEquals(
-                    ComposerWorkflowSnapshot(listOf(reviewWorkflow), listOf(reviewWorkflow.id)),
+                    WorkflowSnapshot(listOf(reviewWorkflow), listOf(reviewWorkflow.id)),
                     catalog.state.value.snapshot,
                 )
                 runStep { catalog.accepted(wireMessage(listOf(textDraftPart("/release-check")))) }
@@ -1706,7 +1701,7 @@ class ComposerWorkflowCatalogTest : AppFilesFixture() {
         }
         assertEquals(listOf(listOf(releaseWorkflow.id)), writes)
         assertEquals(0, recentReads)
-        val saved = Json.decodeFromString<ComposerWorkflowSnapshot>(file.readText())
+        val saved = Json.decodeFromString<WorkflowSnapshot>(file.readText())
         assertEquals(listOf(releaseWorkflow.id, reviewWorkflow.id), saved.recent)
     }
 
@@ -1716,10 +1711,7 @@ class ComposerWorkflowCatalogTest : AppFilesFixture() {
         val confirmed = listOf(reviewWorkflow.id)
         val file = temporary.newFile()
         val failingWrite =
-            WorkflowService(
-                recent = { confirmed },
-                record = { throw httpError(503) },
-            ) {
+            WorkflowService(recent = { confirmed }, record = { throw httpError(503) }) {
                 workflows
             }
         withWorkflowCatalog(failingWrite, file) { catalog ->
@@ -1742,10 +1734,7 @@ class ComposerWorkflowCatalogTest : AppFilesFixture() {
         withWorkflowCatalog(heldRead, file) { reopened ->
             completeOnExit(refreshGate.release) {
                 refreshGate.started.await()
-                assertEquals(
-                    ComposerWorkflowSnapshot(workflows, confirmed),
-                    reopened.state.value.snapshot,
-                )
+                assertEquals(WorkflowSnapshot(workflows, confirmed), reopened.state.value.snapshot)
             }
         }
     }
@@ -1796,10 +1785,7 @@ class ComposerWorkflowCatalogTest : AppFilesFixture() {
                 try {
                     repeat(4) { reads.receive() }
                     val restored = reopened.state.first { it.snapshot != null }
-                    assertEquals(
-                        ComposerWorkflowSnapshot(listOf(item), listOf(item.id)),
-                        restored.snapshot,
-                    )
+                    assertEquals(WorkflowSnapshot(listOf(item), listOf(item.id)), restored.snapshot)
                     assertNull(otherAccount.state.value.snapshot)
                     assertNull(otherWorkspace.state.value.snapshot)
                     assertNull(otherAccess.state.value.snapshot)
@@ -1860,7 +1846,7 @@ class ComposerWorkflowCatalogTest : AppFilesFixture() {
         val file = temporary.newFile()
         file.writeText(
             Json.encodeToString(
-                ComposerWorkflowSnapshot(listOf(reviewWorkflow), listOf(reviewWorkflow.id)),
+                WorkflowSnapshot(listOf(reviewWorkflow), listOf(reviewWorkflow.id)),
             ),
         )
         val firstReadStarted = CompletableDeferred<Unit>()

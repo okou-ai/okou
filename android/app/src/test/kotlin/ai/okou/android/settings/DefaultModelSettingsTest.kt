@@ -837,10 +837,7 @@ internal class DefaultModelAccountRefreshTest : DefaultModelSettingsTestFixture(
             val store = temporary.modelStore(backgroundScope)
             store.save(
                 api.identity,
-                DefaultModelRecord(
-                    api.service.userModels().preference,
-                    lastRefreshMillis = currentTime,
-                ),
+                DefaultModelRecord(api.service.userModels().preference, currentTime),
             )
             fixture.onlyAuto = true
             fixture.selectAutoElsewhere()
@@ -1093,10 +1090,8 @@ internal class DefaultModelAccountRefreshTest : DefaultModelSettingsTestFixture(
         val confirmed = m.awaitSettled()
         assertEquals(Effort.MEDIUM, confirmed.effort)
         assertNull(confirmed.record?.confirmed?.serviceTier)
-        assertEquals(
-            listOf(jp("priority"), jp("priority"), JsonNull),
-            fixture.writes.map { it["serviceTier"] },
-        )
+        val expected = listOf(jp("priority"), jp("priority"), JsonNull)
+        assertEquals(expected, fixture.writes.map { it["serviceTier"] })
     }
 
     @Test

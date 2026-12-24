@@ -187,8 +187,7 @@ class CoalescedWriteTest {
     @Test
     fun handlesLeapYearsAndRejectsInvalidCalendarOrMalformedValues() {
         val leapDay = parseApiTimestampMillis("2024-02-29T00:00:00Z")
-        val nextDay = parseApiTimestampMillis("2024-03-01T00:00:00Z")
-        assertEquals(86_400_000L, nextDay - leapDay)
+        assertEquals(86_400_000L, parseApiTimestampMillis("2024-03-01T00:00:00Z") - leapDay)
 
         val invalid =
             listOf(

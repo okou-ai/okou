@@ -86,12 +86,7 @@ class CoreUiSavedStateTest : CoreUiContentFixture() {
     @Test
     fun savedRecordDropsNullFieldsAndPreservesNonNullEntries() {
         val record =
-            savedRecord(
-                "present" to "value",
-                "absent" to null,
-                "count" to 3,
-                "flag" to false,
-            )
+            savedRecord("present" to "value", "absent" to null, "count" to 3, "flag" to false)
         assertEquals(mapOf("present" to "value", "count" to 3, "flag" to false), record)
     }
 }

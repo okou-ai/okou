@@ -4,6 +4,7 @@ import ai.okou.android.*
 import ai.okou.android.api.httpError
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.auth.WorkspaceSession
+import ai.okou.android.settings.EmailSubscriptionSettings as EmailSettings
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.TestScope
@@ -18,11 +19,7 @@ class EmailSubscriptionSettingsTest {
     @get:Rule val temporary = TemporaryFolder()
     private val notices = mutableListOf<SettingsNotice>()
     private val initial =
-        EmailSubscription(
-            false,
-            SettingsApiFixture.emailAddress,
-            EmailDeliveryStatus.AVAILABLE,
-        )
+        EmailSubscription(false, SettingsApiFixture.emailAddress, EmailDeliveryStatus.AVAILABLE)
 
     @Test
     fun quickDismissAndReentryStillReadsTheSubscription() = runChatApiTest { api ->
@@ -134,10 +131,8 @@ class EmailSubscriptionSettingsTest {
             runStep { secondRelease.complete(Unit) }
             assertEquals(true, model.state.value.checked)
             assertNull(model.state.value.desired)
-            assertEquals(
-                SettingsNotice.EmailSubscriptionFailed,
-                checkNotNull(model.state.value.saveFailure).value,
-            )
+            val actual = checkNotNull(model.state.value.saveFailure).value
+            assertEquals(SettingsNotice.EmailSubscriptionFailed, actual)
             assertTrue(notices.isEmpty())
 
             // OFF -> ON -> OFF while OFF is in flight settles in a single write when OFF confirms.
@@ -296,10 +291,7 @@ class EmailSubscriptionSettingsTest {
             val active = model(api)
             active.visible(true)
             val loaded = active.state.first { it.read.value != null }
-            assertEquals(
-                EmailDeliveryStatus.SUPPRESSED,
-                loaded.read.value?.deliveryStatus,
-            )
+            assertEquals(EmailDeliveryStatus.SUPPRESSED, loaded.read.value?.deliveryStatus)
             assertFalse(loaded.canChange)
             runStep { active.subscribe(true) }
             assertTrue(fixture.emailWrites.isEmpty())
@@ -332,7 +324,7 @@ class EmailSubscriptionSettingsTest {
     }
 
     private fun TestScope.subscribeAndRelease(
-        model: EmailSubscriptionSettings,
+        model: EmailSettings,
         release: CompletableDeferred<Unit>,
         closeBeforeRelease: Boolean = false,
     ) {
@@ -341,7 +333,7 @@ class EmailSubscriptionSettingsTest {
         runStep { release.complete(Unit) }
     }
 
-    private fun assertSettled(model: EmailSubscriptionSettings, checked: Boolean) {
+    private fun assertSettled(model: EmailSettings, checked: Boolean) {
         val state = model.state.value
         assertEquals(checked, state.checked)
         assertNull(state.desired)
@@ -351,7 +343,7 @@ class EmailSubscriptionSettingsTest {
     }
 
     private suspend fun assertForbiddenWrite(
-        model: EmailSubscriptionSettings,
+        model: EmailSettings,
         cache: WorkspaceSettingsCache,
         identity: WorkspaceIdentity,
         panelOpen: Boolean,
@@ -392,12 +384,12 @@ class EmailSubscriptionSettingsTest {
             }
     }
 
-    private fun EmailSubscriptionSettings.setOpen(open: Boolean) {
+    private fun EmailSettings.setOpen(open: Boolean) {
         setPanelOpen(open)
         visible(open)
     }
 
-    private fun TestScope.reopen(model: EmailSubscriptionSettings) {
+    private fun TestScope.reopen(model: EmailSettings) {
         model.setOpen(false)
         runStep { model.setOpen(true) }
     }
@@ -418,15 +410,5 @@ class EmailSubscriptionSettingsTest {
         cache: WorkspaceSettingsCache? = null,
         authorized: () -> Boolean = { true },
         nowMillis: () -> Long = { testScheduler.currentTime },
-    ) =
-        EmailSubscriptionSettings(
-            this,
-            service,
-            identity,
-            cache,
-            authorized,
-            {},
-            nowMillis,
-            notices::add,
-        )
+    ) = EmailSettings(this, service, identity, cache, authorized, {}, nowMillis, notices::add)
 }

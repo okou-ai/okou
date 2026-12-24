@@ -222,12 +222,7 @@ class ChatRunningWaveTest {
 
     private fun renderIndicator(draw: DrawScope.() -> Unit): PixelMap {
         val bitmap = ImageBitmap(64, 64)
-        CanvasDrawScope().draw(
-            Density(4f),
-            LayoutDirection.Ltr,
-            Canvas(bitmap),
-            Size(64f, 64f),
-        ) {
+        CanvasDrawScope().draw(Density(4f), LayoutDirection.Ltr, Canvas(bitmap), Size(64f, 64f)) {
             drawRect(Color.Transparent)
             draw()
         }

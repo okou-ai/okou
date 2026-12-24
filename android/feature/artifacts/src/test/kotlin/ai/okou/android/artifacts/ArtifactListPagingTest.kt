@@ -185,7 +185,7 @@ internal class ArtifactListPagingTest : ArtifactPreviewFixture() {
 
     @Test
     @Config(qualifiers = "en-rUS-w400dp-h800dp")
-    fun emptyCatalogWaitsForHistoryAndHidesAForwardedChatWhenItLeavesTheVisibleList() {
+    fun emptyCatalogWaitsForHistoryAndHidesAForwardedChatWhenItLeavesTheVisibleList(): Unit =
         ArtifactsTestApi().use { api ->
             val model = compose.runOnUiThread {
                 ViewModelProvider(
@@ -254,7 +254,6 @@ internal class ArtifactListPagingTest : ArtifactPreviewFixture() {
             text("Original chat").assertDoesNotExist()
             text("No chat resources yet").assertIsDisplayed()
         }
-    }
 
     private fun artifactRows(count: Int) =
         List(count) { ArtifactItem("artifact-$it", "Artifact $it", ArtifactKind.File, null) }

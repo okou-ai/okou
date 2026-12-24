@@ -308,12 +308,7 @@ internal class ConversationMarkdownSyntaxTest : ContentComposeFixture() {
             dark = true,
             highlight =
                 ConversationFindHighlight(
-                    target =
-                        ConversationFindTarget(
-                            id = "quote-rtl",
-                            markdownBlockPath = "0",
-                            initiallyHighlighted = true,
-                        ),
+                    target = ConversationFindTarget("quote-rtl", "0", initiallyHighlighted = true),
                     reveal = null,
                 ),
         ) { content ->

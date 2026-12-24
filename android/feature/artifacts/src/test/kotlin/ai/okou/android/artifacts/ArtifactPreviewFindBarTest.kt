@@ -169,11 +169,10 @@ internal class ArtifactPreviewFindBarTest : ArtifactPreviewFixture() {
         if (query != null) findInput().performTextInput(query)
     }
 
-    private fun assertFindControlTargets(closeLabel: String = "Close find") {
+    private fun assertFindControlTargets(closeLabel: String = "Close find") =
         listOf(compose.desc(closeLabel), findPrev(), findNext()).forEach {
             it.assertTouchWidthIsEqualTo(48.dp).assertTouchHeightIsEqualTo(48.dp)
         }
-    }
 
     private fun assertFindCountFits() {
         val layout = compose.tag("artifact_find_count").textLayout()
@@ -321,12 +320,7 @@ internal class ArtifactPreviewFindBarTest : ArtifactPreviewFixture() {
     @Config(qualifiers = "en-rUS-w320dp-h640dp-mdpi")
     fun twoRowReflowAt320dp200PercentPreserves48dpTargets() {
         val controller =
-            renderTextFindPreview(
-                pageKey = "narrow-1",
-                text = "match one match two",
-                dark = true,
-                fontScale = 2f,
-            )
+            renderTextFindPreview("narrow-1", "match one match two", dark = true, fontScale = 2f)
         openFindAndType(controller, query = "match", barTag = "artifact_find_bar_two_row")
         compose.awaitText("1 / 2")
         assertFindControlTargets()
@@ -636,11 +630,7 @@ internal class ArtifactPreviewFindBarTest : ArtifactPreviewFixture() {
     fun localizedLongSearchingAndCappedCounterReflowToTwoRowsWith48dpTargets() {
         val controller =
             renderFindPreview(pageKey = "fr-searching") { find ->
-                BindPreviewFindMode(
-                    find = find,
-                    enabled = true,
-                    mode = PreviewFindMode.NavigateMatches,
-                )
+                BindPreviewFindMode(find, enabled = true, mode = PreviewFindMode.NavigateMatches)
             }
         openFindAndType(controller, query = "test", barTag = "artifact_find_bar_two_row")
         findInput().performImeAction()

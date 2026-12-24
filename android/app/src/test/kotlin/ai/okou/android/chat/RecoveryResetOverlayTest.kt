@@ -1,6 +1,7 @@
 package ai.okou.android.chat
 
 import ai.okou.android.*
+import ai.okou.android.RecoveryApiFixture as RecoveryApi
 import ai.okou.android.api.generated.ChatArchiveChatThreadsItemServiceTier
 import ai.okou.android.httpStatusResponse
 import ai.okou.android.politeLiveRegion
@@ -50,7 +51,7 @@ internal class RecoveryResetOverlayTest : ActivityComposeFixture() {
         includeOverlay: Boolean = true,
         onOpenModelAccounts: ((Boolean) -> Unit)? = null,
         onOpenCredits: (() -> Unit)? = null,
-        setup: (RecoveryApiFixture) -> Unit = {},
+        setup: (RecoveryApi) -> Unit = {},
         wrapApi: (ChatListApiFixture) -> Unit = {},
         block: (RecoveryUiHarness) -> Unit,
     ) =
@@ -108,9 +109,8 @@ internal class RecoveryResetOverlayTest : ActivityComposeFixture() {
         node(matcher).assertIsNotEnabled().assertIsFocused()
     }
 
-    private fun CountDownLatch.awaitRelease(seconds: Long = 5) {
+    private fun CountDownLatch.awaitRelease(seconds: Long = 5) =
         check(await(seconds, TimeUnit.SECONDS))
-    }
 
     private fun resetResponse(outcome: String = "reset") =
         jsonResponse("""{"outcome":"$outcome"}""")
@@ -191,9 +191,9 @@ internal class RecoveryResetOverlayTest : ActivityComposeFixture() {
         withMountedHarness(
             setup = { remote ->
                 remote.set(
-                    RecoveryApiFixture.input(),
-                    RecoveryApiFixture.failure(),
-                    RecoveryApiFixture.queuedAutomation(),
+                    RecoveryApi.input(),
+                    RecoveryApi.failure(),
+                    RecoveryApi.queuedAutomation(),
                 )
             },
         ) { harness ->
@@ -243,11 +243,7 @@ internal class RecoveryResetOverlayTest : ActivityComposeFixture() {
             withMountedHarness(setup = { it.reset = { reset() } }) { harness ->
                 openAndConfirmReset()
                 waitIdle { enteredReset.count == 0L }
-                harness.remote.set(
-                    RecoveryApiFixture.input(),
-                    RecoveryApiFixture.failure(),
-                    RecoveryApiFixture.input(3),
-                )
+                harness.remote.set(RecoveryApi.input(), RecoveryApi.failure(), RecoveryApi.input(3))
                 compose.runOnUiThread { harness.history.refresh() }
                 waitIdle { harness.recovery.uiState.value.selection == null }
                 releaseReset.countDown()

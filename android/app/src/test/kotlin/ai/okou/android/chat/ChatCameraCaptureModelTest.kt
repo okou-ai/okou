@@ -316,10 +316,8 @@ internal class ChatCameraCaptureModelTest : ChatComposerModelTestFixture() {
 
         val cache = temporary.newFolder("camera-cache")
         val valid = cameraCaptureFile(cache, id, generated)
-        assertEquals(
-            cameraCapturesRoot(cache).canonicalFile,
-            valid?.parentFile?.parentFile?.canonicalFile,
-        )
+        val expectedCanonicalFile = cameraCapturesRoot(cache).canonicalFile
+        assertEquals(expectedCanonicalFile, valid?.parentFile?.parentFile?.canonicalFile)
         assertNull(cameraCaptureFile(cache, "../escape", generated))
         assertNull(cameraCaptureFile(cache, id, "../evil.jpg"))
     }

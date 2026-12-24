@@ -81,14 +81,12 @@ class OkouSystemBarsTest : CoreUiActivityFixture() {
         lateinit var modalWindow: Window
         var observedContent = Color.Unspecified
         var expectedDarkOnSurface = Color.Unspecified
-        compose.setContent {
-            OkouTheme(dark = false) {
-                SettingsModal(onDismiss = {}, fullScreen = true, forceDark = true) {
-                    CaptureDialogWindow { modalWindow = it }
-                    observedContent = LocalContentColor.current
-                    expectedDarkOnSurface = MaterialTheme.colorScheme.onSurface
-                    Text("Remote session")
-                }
+        compose.setOkouContent {
+            SettingsModal(onDismiss = {}, fullScreen = true, forceDark = true) {
+                CaptureDialogWindow { modalWindow = it }
+                observedContent = LocalContentColor.current
+                expectedDarkOnSurface = MaterialTheme.colorScheme.onSurface
+                Text("Remote session")
             }
         }
 

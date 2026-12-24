@@ -32,10 +32,8 @@ internal class WorkspaceNavigationRoutesTest {
         assertEquals(listOf("b"), deduplicateBackStack(listOf("b")))
         assertEquals(listOf("a", "b"), deduplicateBackStack(listOf("a", "b")))
         assertEquals(listOf("b", "a"), deduplicateBackStack(listOf("a", "b", "a")))
-        assertEquals(
-            listOf("a", "c", "b", "d"),
-            deduplicateBackStack(listOf("a", "b", "c", "b", "d")),
-        )
+        val expectedList = listOf("a", "c", "b", "d")
+        assertEquals(expectedList, deduplicateBackStack(listOf("a", "b", "c", "b", "d")))
         val first = WorkspaceScreen.Settings(Dest.Overview, baseDepth = 0)
         val second = WorkspaceScreen.Settings(Dest.Instructions, baseDepth = 0)
         assertEquals(
@@ -81,17 +79,12 @@ internal class WorkspaceNavigationRoutesTest {
         // ForYou -> Chat A -> Chat B keeps [ForYou, Chat A] so popping Chat B is a strict prefix.
         val forYouEntry =
             ConversationLinkReturn(
-                WorkspaceNavigation(
-                    target = WorkspaceTarget.Chat("chat-a"),
-                    forYouReturnThread = "chat-a",
-                ),
+                WorkspaceNavigation(WorkspaceTarget.Chat("chat-a"), forYouReturnThread = "chat-a"),
                 "chat-a",
                 source,
             )
-        assertEquals(
-            listOf(mainPage(WorkspaceTarget.ForYou).key, "thread:chat-a"),
-            ancestorKeys(forYouEntry),
-        )
+        val expected = listOf(mainPage(WorkspaceTarget.ForYou).key, "thread:chat-a")
+        assertEquals(expected, ancestorKeys(forYouEntry))
 
         // Same-chat anchor jump and revoked source stop cleanly without exposing root origins.
         assertEquals(
@@ -141,23 +134,12 @@ internal class WorkspaceNavigationRoutesTest {
         assertNull(state.pending)
 
         assertTrue(state.completeReturn(linkOrigin))
-        assertEquals(
-            ArtifactChatReturn(
-                "art-1",
-                revision = rev1,
-                openingFocus = "link:chat",
-            ),
-            state.pending,
-        )
+        val expected = ArtifactChatReturn("art-1", revision = rev1, openingFocus = "link:chat")
+        assertEquals(expected, state.pending)
 
         assertTrue(state.completeReturn(linkOrigin, chatUnavailable = true))
         assertEquals(
-            ArtifactChatReturn(
-                "art-1",
-                revision = rev1,
-                openingFocus = "link:chat",
-                chatUnavailable = true,
-            ),
+            ArtifactChatReturn("art-1", rev1, openingFocus = "link:chat", chatUnavailable = true),
             state.pending,
         )
 
@@ -167,13 +149,7 @@ internal class WorkspaceNavigationRoutesTest {
         assertNull(state.pending)
 
         assertTrue(state.completeReturn(null, chatUnavailable = true, fallbackArtifactId = "art-1"))
-        assertEquals(
-            ArtifactChatReturn(
-                "art-1",
-                chatUnavailable = true,
-            ),
-            state.pending,
-        )
+        assertEquals(ArtifactChatReturn("art-1", chatUnavailable = true), state.pending)
 
         state.clearPending()
         assertNull(state.pending)
@@ -304,10 +280,8 @@ internal class WorkspaceNavigationRoutesTest {
 
     @Test
     fun conversationBrowserSessionUrlEncodesThreadIdAsSinglePathSegment() {
-        assertEquals(
-            "https://app.okou.ai/browsers/thread-1".toHttpUrl(),
-            conversationBrowserSessionUrl("thread-1", "https://app.okou.ai"),
-        )
+        val expectedText = "https://app.okou.ai/browsers/thread-1".toHttpUrl()
+        assertEquals(expectedText, conversationBrowserSessionUrl("thread-1", "https://app.okou.ai"))
         assertEquals(
             "https://app.okou.ai/browsers/thread-1".toHttpUrl(),
             conversationBrowserSessionUrl("thread-1", "https://app.okou.ai/"),

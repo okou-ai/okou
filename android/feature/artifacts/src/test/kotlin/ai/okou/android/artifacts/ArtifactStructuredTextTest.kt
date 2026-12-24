@@ -1,5 +1,6 @@
 package ai.okou.android.artifacts
 
+import ai.okou.android.artifacts.ArtifactTextTruncation as Truncation
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.*
 import org.junit.Test
@@ -248,10 +249,8 @@ class ArtifactStructuredTextTest {
             ),
             table.rows,
         )
-        assertEquals(
-            "name\tnote\tscore\nAda, Lovelace\tShe said \"hi\" line 2\t100\nBob\t\t",
-            table.toClipboardTsv(),
-        )
+        val expectedText = "name\tnote\tscore\nAda, Lovelace\tShe said \"hi\" line 2\t100\nBob\t\t"
+        assertEquals(expectedText, table.toClipboardTsv())
 
         val tsvInput = "col1\tcol2\n\"a\tb\"\t\"line1\rline2\""
         val tsvTable =
@@ -259,10 +258,7 @@ class ArtifactStructuredTextTest {
                 parseArtifactStructuredText(tsv, tsvInput) as? ArtifactStructuredText.Table,
             )
         assertEquals("TSV", tsvTable.formatLabel)
-        assertEquals(
-            listOf(listOf("col1", "col2"), listOf("a\tb", "line1\nline2")),
-            tsvTable.rows,
-        )
+        assertEquals(listOf(listOf("col1", "col2"), listOf("a\tb", "line1\nline2")), tsvTable.rows)
         assertEquals("col1\tcol2\na b\tline1 line2", tsvTable.toClipboardTsv())
 
         // Single-row header-only and single-column tables are valid.
@@ -421,19 +417,14 @@ class ArtifactStructuredTextTest {
         val cutMidCell = "id,name,amount\n1,Alice,1000\n2,Bob,10"
         val parsed = checkNotNull(parseDelimitedTable(cutMidCell, ',', "CSV", byteTruncated = true))
         assertTrue(parsed.truncated)
-        assertEquals(
-            listOf(listOf("id", "name", "amount"), listOf("1", "Alice", "1000")),
-            parsed.rows,
-        )
+        val expectedList = listOf(listOf("id", "name", "amount"), listOf("1", "Alice", "1000"))
+        assertEquals(expectedList, parsed.rows)
 
         val cutMidQuote = "id,note\n1,\"hello\nworld\"\n2,\"unclosed\npartial"
         val parsedQuote =
             checkNotNull(parseDelimitedTable(cutMidQuote, ',', "CSV", byteTruncated = true))
         assertTrue(parsedQuote.truncated)
-        assertEquals(
-            listOf(listOf("id", "note"), listOf("1", "hello\nworld")),
-            parsedQuote.rows,
-        )
+        assertEquals(listOf(listOf("id", "note"), listOf("1", "hello\nworld")), parsedQuote.rows)
 
         assertNull(
             parseDelimitedTable(
@@ -490,7 +481,7 @@ class ArtifactStructuredTextTest {
         val logPrepared = prepare(plain, "line1\nline2\npartial", 19L, 10_000L)
         assertEquals("line1\nline2", logPrepared.text)
         assertNull(logPrepared.structured)
-        assertEquals(ArtifactTextTruncation(19L, 10_000L), logPrepared.truncation)
+        assertEquals(Truncation(19L, 10_000L), logPrepared.truncation)
 
         val singleLinePrepared = prepare(plain, "single-line-without-breaks", 26L, 10_000L)
         assertEquals("single-line-without-breaks", singleLinePrepared.text)
@@ -500,19 +491,16 @@ class ArtifactStructuredTextTest {
         val rowOnlyCsv = prepare(csv, rows505, rows505Len, rows505Len, byteTruncated = false)
         val table = checkNotNull(rowOnlyCsv.structured as? ArtifactStructuredText.Table)
         assertEquals(MAX_STRUCTURED_TABLE_ROWS, table.rows.size)
-        assertEquals(
-            ArtifactTextTruncation(null, null, MAX_STRUCTURED_TABLE_ROWS),
-            rowOnlyCsv.truncation,
-        )
+        assertEquals(Truncation(null, null, MAX_STRUCTURED_TABLE_ROWS), rowOnlyCsv.truncation)
 
         val cutCsv = prepare(csv, "a,b\n1,2\n3,4\n5,partial", 21L, 500_000L)
-        assertEquals(ArtifactTextTruncation(21L, 500_000L, 3), cutCsv.truncation)
+        assertEquals(Truncation(21L, 500_000L, 3), cutCsv.truncation)
 
         // Stale metadata reporting totalBytes <= previewBytes is dropped on byte-truncated files.
         val staleTotalCsv = prepare(csv, "a,b\n1,2\n3,4\n5,partial", 21L, 21L)
-        assertEquals(ArtifactTextTruncation(21L, null, 3), staleTotalCsv.truncation)
+        assertEquals(Truncation(21L, null, 3), staleTotalCsv.truncation)
         val staleTotalText = prepare(plain, "line1\nline2", 21L, 10L)
-        assertEquals(ArtifactTextTruncation(21L), staleTotalText.truncation)
+        assertEquals(Truncation(21L), staleTotalText.truncation)
     }
 
     @Test
@@ -537,7 +525,7 @@ class ArtifactStructuredTextTest {
         assertEquals("# Title", md.text)
         assertEquals("# Title", checkNotNull(md.markdown).text)
         assertNull(md.structured)
-        assertEquals(ArtifactTextTruncation(previewBytes = 15L, totalBytes = 100L), md.truncation)
+        assertEquals(Truncation(previewBytes = 15L, totalBytes = 100L), md.truncation)
 
         val code =
             prepareArtifactDocumentPreview(
@@ -551,8 +539,7 @@ class ArtifactStructuredTextTest {
             }
         assertEquals(1, parsedMarkdownCalls)
         assertNull(code.markdown)
-        val structured = checkNotNull(code.structured as? ArtifactStructuredText.Code)
-        assertEquals("html", structured.language)
+        assertEquals("html", checkNotNull(code.structured as? ArtifactStructuredText.Code).language)
         assertNull(code.truncation)
     }
 
@@ -686,11 +673,7 @@ class ArtifactStructuredTextTest {
                     SqliteCellValue.Text("beta"),
                     SqliteCellValue.Blob(16L),
                 ),
-                listOf(
-                    SqliteCellValue.Null,
-                    SqliteCellValue.Null,
-                    SqliteCellValue.Null,
-                ),
+                listOf(SqliteCellValue.Null, SqliteCellValue.Null, SqliteCellValue.Null),
                 listOf(
                     SqliteCellValue.Number("9007199254740992"),
                     SqliteCellValue.Text(""),

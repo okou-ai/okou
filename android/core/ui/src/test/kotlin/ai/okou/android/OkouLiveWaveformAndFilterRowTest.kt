@@ -38,17 +38,15 @@ class OkouLiveWaveformAndFilterRowTest : CoreUiActivityFixture() {
 
     @Test
     fun liveWaveformFadesLeadingEdgeOverColoredBackgroundWithoutSurfaceOverlay() {
-        compose.setContent {
-            OkouTheme(dark = false) {
-                Box(Modifier.background(WAVEFORM_HOST_COLOR).testTag("waveform-host")) {
-                    OkouLiveWaveform(
-                        levels = List(40) { 1f },
-                        lastSampleNanos = 0L,
-                        intervalMillis = 60L,
-                        modifier = Modifier.size(120.dp, 24.dp),
-                        isLive = false,
-                    )
-                }
+        compose.setOkouContent {
+            Box(Modifier.background(WAVEFORM_HOST_COLOR).testTag("waveform-host")) {
+                OkouLiveWaveform(
+                    levels = List(40) { 1f },
+                    lastSampleNanos = 0L,
+                    intervalMillis = 60L,
+                    modifier = Modifier.size(120.dp, 24.dp),
+                    isLive = false,
+                )
             }
         }
 
@@ -78,19 +76,16 @@ class OkouLiveWaveformAndFilterRowTest : CoreUiActivityFixture() {
     fun liveWaveformUpdatesLevelsAndHandlesZeroSize() {
         var levels by mutableStateOf(emptyList<Float>())
         var zeroSize by mutableStateOf(true)
-        compose.setContent {
-            OkouTheme(dark = false) {
-                Box(Modifier.background(WAVEFORM_HOST_COLOR).testTag("waveform-host")) {
-                    OkouLiveWaveform(
-                        levels = levels,
-                        lastSampleNanos = 0L,
-                        intervalMillis = 60L,
-                        modifier =
-                            if (zeroSize) Modifier.requiredSize(0.dp)
-                            else Modifier.size(120.dp, 24.dp),
-                        isLive = false,
-                    )
-                }
+        compose.setOkouContent {
+            Box(Modifier.background(WAVEFORM_HOST_COLOR).testTag("waveform-host")) {
+                OkouLiveWaveform(
+                    levels = levels,
+                    lastSampleNanos = 0L,
+                    intervalMillis = 60L,
+                    modifier =
+                        if (zeroSize) Modifier.requiredSize(0.dp) else Modifier.size(120.dp, 24.dp),
+                    isLive = false,
+                )
             }
         }
         compose.waitForIdle()
@@ -117,23 +112,21 @@ class OkouLiveWaveformAndFilterRowTest : CoreUiActivityFixture() {
         val options = List(10) { index -> "Option ${index + 1}" }
         var direction by mutableStateOf(LayoutDirection.Ltr)
         var selected by mutableStateOf(options.first())
-        compose.setContent {
-            OkouTheme(dark = false) {
-                CompositionLocalProvider(LocalLayoutDirection provides direction) {
-                    WorkspaceFilterRow(
-                        options = options,
-                        selected = selected,
-                        role = Role.Tab,
-                        label = { it },
-                        modifier =
-                            Modifier.width(160.dp)
-                                .background(FILTER_ROW_BACKDROP)
-                                .testTag("filter-row"),
-                        contentPadding = PaddingValues(vertical = 4.dp),
-                        ground = FILTER_ROW_GROUND,
-                        onSelect = { selected = it },
-                    )
-                }
+        compose.setOkouContent {
+            CompositionLocalProvider(LocalLayoutDirection provides direction) {
+                WorkspaceFilterRow(
+                    options = options,
+                    selected = selected,
+                    role = Role.Tab,
+                    label = { it },
+                    modifier =
+                        Modifier.width(160.dp)
+                            .background(FILTER_ROW_BACKDROP)
+                            .testTag("filter-row"),
+                    contentPadding = PaddingValues(vertical = 4.dp),
+                    ground = FILTER_ROW_GROUND,
+                    onSelect = { selected = it },
+                )
             }
         }
 
@@ -188,17 +181,15 @@ class OkouLiveWaveformAndFilterRowTest : CoreUiActivityFixture() {
 
     @Test
     fun filterRowHandlesZeroWidthLayoutWithoutThrowing() {
-        compose.setContent {
-            OkouTheme(dark = false) {
-                WorkspaceFilterRow(
-                    options = listOf("One", "Two"),
-                    selected = "One",
-                    role = Role.Tab,
-                    label = { it },
-                    modifier = Modifier.requiredWidth(0.dp),
-                    onSelect = {},
-                )
-            }
+        compose.setOkouContent {
+            WorkspaceFilterRow(
+                options = listOf("One", "Two"),
+                selected = "One",
+                role = Role.Tab,
+                label = { it },
+                modifier = Modifier.requiredWidth(0.dp),
+                onSelect = {},
+            )
         }
         compose.waitForIdle()
     }
@@ -289,9 +280,7 @@ class OkouLiveWaveformAndFilterRowTest : CoreUiActivityFixture() {
 
     private fun assertColorNear(actual: Color, expected: Color, message: String) {
         val distance = colorDistance(actual, expected)
-        assertTrue(
-            "$message: expected $expected, got $actual (distance=$distance)",
-            distance <= PIXEL_TOLERANCE * 3f,
-        )
+        val diagnostic = "$message: expected $expected, got $actual (distance=$distance)"
+        assertTrue(diagnostic, distance <= PIXEL_TOLERANCE * 3f)
     }
 }

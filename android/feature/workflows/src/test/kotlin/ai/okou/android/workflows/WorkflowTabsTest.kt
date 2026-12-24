@@ -75,11 +75,7 @@ internal class WorkflowTabsTest {
             ) {
                 OkouTheme {
                     Box {
-                        WorkflowTabs(
-                            WorkflowTab.Automations,
-                            pick = {},
-                            modifier = Modifier.width(width.value),
-                        )
+                        WorkflowTabs(WorkflowTab.Automations, {}, Modifier.width(width.value))
                     }
                 }
             }

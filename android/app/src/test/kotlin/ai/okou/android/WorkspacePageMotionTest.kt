@@ -1,5 +1,6 @@
 package ai.okou.android
 
+import ai.okou.android.WorkspacePageDirection as Direction
 import ai.okou.android.artifacts.artifactPreviewTransition
 import ai.okou.android.chat.*
 import ai.okou.android.state.ChatSearchState
@@ -61,8 +62,7 @@ internal class WorkspacePageMotionTest : ComposeRuleFixture {
                     contentKey = { it.depth },
                     transition = { from, to, _ ->
                         WorkspacePageTransition(
-                            if (from.depth < to.depth) WorkspacePageDirection.Push
-                            else WorkspacePageDirection.Pop,
+                            if (from.depth < to.depth) Direction.Push else Direction.Pop,
                         )
                     },
                 ) { current ->
@@ -247,9 +247,7 @@ internal class WorkspacePageMotionTest : ComposeRuleFixture {
                 backStack = if (preview.value) listOf(false, true) else listOf(false),
                 modifier = Modifier.size(240.dp).testTag("viewport"),
                 transition = { _, opening, _ ->
-                    artifactPreviewTransition(
-                        if (opening) WorkspacePageDirection.Push else WorkspacePageDirection.Pop,
-                    )
+                    artifactPreviewTransition(if (opening) Direction.Push else Direction.Pop)
                 },
             ) { opened ->
                 Box(
@@ -402,10 +400,8 @@ internal class WorkspacePageMotionTest : ComposeRuleFixture {
             advance(300)
             val settled = bitmap("bar")
             assertFalse(initial.sameAs(settled))
-            assertTrue(
-                "Expected animated intermediate title frames",
-                frames.any { !it.sameAs(initial) && !it.sameAs(settled) },
-            )
+            val diagnostic = "Expected animated intermediate title frames"
+            assertTrue(diagnostic, frames.any { !it.sameAs(initial) && !it.sameAs(settled) })
             assertEquals(start, text("Release notes").bounds().left)
             compose.runOnIdle { title.value = "Draft title" }
             advanceUntil("top bar switches to Draft title") { hasAny(hasText("Draft title")) }
@@ -439,11 +435,7 @@ internal class WorkspacePageMotionTest : ComposeRuleFixture {
         val title = mutableStateOf("First chat")
         compose.setOkouContent {
             Box(Modifier.fillMaxWidth().background(Color.White).testTag("bar")) {
-                WorkspaceDetailTopBar(
-                    title = title.value,
-                    titleTransitionKey = slot.value,
-                    onBack = {},
-                )
+                WorkspaceDetailTopBar(title.value, titleTransitionKey = slot.value, onBack = {})
             }
         }
         val initial = bitmap("bar")
@@ -474,10 +466,8 @@ internal class WorkspacePageMotionTest : ComposeRuleFixture {
             advance(300)
             val settled = bitmap(rowTag)
             assertFalse(initial.sameAs(settled))
-            assertTrue(
-                "Expected animated intermediate list-row title frames",
-                frames.any { !it.sameAs(initial) && !it.sameAs(settled) },
-            )
+            val diagnostic = "Expected animated intermediate list-row title frames"
+            assertTrue(diagnostic, frames.any { !it.sameAs(initial) && !it.sameAs(settled) })
             val renamed = hasTestTag(rowTag) and hasText("Renamed chat")
             compose.runOnIdle {
                 motion.scaleFactor = 0f
@@ -504,21 +494,14 @@ internal class WorkspacePageMotionTest : ComposeRuleFixture {
             updateAndSettle { uiState.value = titleListState(title = "First chat") }
             advanceUntil("initial confirmed chat appears") { hasAny(hasTestTag(rowTagA)) }
             pumpFrames(3)
-            assertEquals(
-                "rowsShown flip on frame 2 should not recompose ChatListScreen",
-                beforeConfirm + 1,
-                headerCompositions,
-            )
+            val diagnostic = "rowsShown flip on frame 2 should not recompose ChatListScreen"
+            assertEquals(diagnostic, beforeConfirm + 1, headerCompositions)
 
             val initialTop = tag(rowTagA).getUnclippedBoundsInRoot().top
             val chatA =
                 testConfirmedChat(TITLE_CHAT_A, title = "First chat", sortAt = TITLE_TEST_DATE)
             val chatB =
-                testConfirmedChat(
-                    TITLE_CHAT_B,
-                    title = "Inserted chat",
-                    sortAt = TITLE_TEST_DATE_NEWER,
-                )
+                testConfirmedChat(TITLE_CHAT_B, "Inserted chat", sortAt = TITLE_TEST_DATE_NEWER)
             updateAndSettle {
                 uiState.value =
                     ChatListUiState(
@@ -603,9 +586,7 @@ internal class WorkspacePageMotionTest : ComposeRuleFixture {
             enabled = enabled,
             transition = { _, to, _ ->
                 onTransition()
-                WorkspacePageTransition(
-                    if (to) WorkspacePageDirection.Push else WorkspacePageDirection.Pop,
-                )
+                WorkspacePageTransition(if (to) Direction.Push else Direction.Pop)
             },
             content = content,
         )

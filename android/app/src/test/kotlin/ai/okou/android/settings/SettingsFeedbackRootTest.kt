@@ -2,6 +2,7 @@ package ai.okou.android.settings
 
 import ai.okou.android.*
 import ai.okou.android.LatchGate
+import ai.okou.android.RecoveryApiFixture as RecoveryApi
 import ai.okou.android.chat.isAutoDefaultModel
 import ai.okou.android.errorResponse
 import ai.okou.android.feature.settings.R as SettingsR
@@ -405,8 +406,8 @@ internal class SettingsFeedbackRootTest : SettingsFeedbackRootFixture() {
 
     private fun openRecoveryFailure(reason: String, selectedModel: String? = null) {
         app.transport.setChatHistory(
-            RecoveryApiFixture.input(selectedModel = selectedModel),
-            RecoveryApiFixture.failure(reason),
+            RecoveryApi.input(selectedModel = selectedModel),
+            RecoveryApi.failure(reason),
         )
         app.fixtureReady.countDown()
         awaitClick("Personal chat")
@@ -518,10 +519,7 @@ internal class SettingsFeedbackRootTest : SettingsFeedbackRootFixture() {
             if (request.requestUrl?.encodedPath == "/api/v2/models") jsonResponse(neonCatalog)
             else null
         }
-        app.transport.setChatHistory(
-            RecoveryApiFixture.input(),
-            RecoveryApiFixture.failure("usage_limit"),
-        )
+        app.transport.setChatHistory(RecoveryApi.input(), RecoveryApi.failure("usage_limit"))
         app.fixtureReady.countDown()
         await("Personal chat")
         compose.runOnIdle {
@@ -561,10 +559,8 @@ internal class DeveloperOptionsRootTest : SettingsFeedbackRootFixture() {
         app.settings.enabledFeatureSwitches = listOf("_debug")
         val gate = CompletableDeferred<Unit>()
         app.preferenceWrite = { update, save ->
-            assertEquals(
-                MemberPreferencesUpdate(debugRunDuration = DebugRunDuration.FiveMinutes),
-                update,
-            )
+            val expected = MemberPreferencesUpdate(debugRunDuration = DebugRunDuration.FiveMinutes)
+            assertEquals(expected, update)
             gate.await()
             save().copy(debugRunUntil = Instant.parse("2030-01-02T12:05:37Z"))
         }

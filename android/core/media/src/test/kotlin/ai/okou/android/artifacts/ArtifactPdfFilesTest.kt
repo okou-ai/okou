@@ -62,10 +62,8 @@ class ArtifactPdfFilesTest {
                 val rotated =
                     first.newBuilder().setQueryParameter("X-Amz-Signature", "sig2").build()
                 ArtifactPdfFiles({ cache }, ::newReadFile, transfers).use { files ->
-                    assertEquals(
-                        "%PDF-1.7 first",
-                        files.readText(first, imageVersion("pdf-1", first)),
-                    )
+                    val actual = files.readText(first, imageVersion("pdf-1", first))
+                    assertEquals("%PDF-1.7 first", actual)
                     val firstRequest = server.requireRequest()
                     assertNull(firstRequest.getHeader("Authorization"))
                     assertNull(firstRequest.getHeader("Cookie"))
@@ -80,10 +78,7 @@ class ArtifactPdfFilesTest {
                     assertEquals(1, server.requestCount)
                     val revision = imageVersion("pdf-2", rotated)
                     assertNull(files.withFile(rotated, revision, cachedOnly = true) { it.file })
-                    assertEquals(
-                        "%PDF-1.7 second",
-                        files.readText(rotated, revision),
-                    )
+                    assertEquals("%PDF-1.7 second", files.readText(rotated, revision))
                     assertEquals(2, server.requestCount)
                 }
             }
@@ -156,16 +151,11 @@ class ArtifactPdfFilesTest {
                     }
                 val _ = server.requireRequest()
                 abandoned.cancelAndJoin()
-                assertEquals(
-                    "%PDF-workspace-1",
-                    files.readText(url, imageVersion("v1", url)),
-                )
+                assertEquals("%PDF-workspace-1", files.readText(url, imageVersion("v1", url)))
             }
             ArtifactPdfFiles(::mediaTestContext, transfers).use { other ->
-                assertEquals(
-                    "%PDF-workspace-1",
-                    other.readText(url, imageVersion("v1", url), cachedOnly = true),
-                )
+                val actual = other.readText(url, imageVersion("v1", url), cachedOnly = true)
+                assertEquals("%PDF-workspace-1", actual)
             }
             assertEquals(2, server.requestCount)
         }
@@ -210,10 +200,7 @@ class ArtifactPdfFilesTest {
             val urlSlow = server.url("/slow.pdf")
             val cachedVersion = imageVersion("c1", urlCached)
             val files = ArtifactPdfFiles(::mediaTestContext, transfers)
-            assertEquals(
-                "%PDF-cached",
-                files.readText(urlCached, cachedVersion),
-            )
+            assertEquals("%PDF-cached", files.readText(urlCached, cachedVersion))
 
             val slow =
                 async(start = CoroutineStart.UNDISPATCHED) {
@@ -233,10 +220,8 @@ class ArtifactPdfFilesTest {
             }
 
             ArtifactPdfFiles(::mediaTestContext, transfers).use { nextSession ->
-                assertEquals(
-                    "%PDF-cached",
-                    nextSession.readText(urlCached, cachedVersion, cachedOnly = true),
-                )
+                val actual = nextSession.readText(urlCached, cachedVersion, cachedOnly = true)
+                assertEquals("%PDF-cached", actual)
             }
         }
     }
@@ -327,10 +312,7 @@ class ArtifactPdfFilesTest {
                 checkNotNull(old.pin()).use { _ ->
                     old.discardUnreadable()
                     assertNull(old.pin())
-                    assertEquals(
-                        "%PDF-recovered",
-                        files.readText(url, version),
-                    )
+                    assertEquals("%PDF-recovered", files.readText(url, version))
                     assertEquals("%PDF-corrupt", old.file.readText())
                 }
             }
@@ -392,10 +374,8 @@ class ArtifactPdfFilesTest {
             val version = imageVersion("zip-1", url)
             ArtifactZipFiles(::mediaTestContext, transfers).use { files ->
                 assertEquals("PK-v1", files.withFile(url, version) { it.file.readText() })
-                assertEquals(
-                    "PK-v1",
-                    files.withFile(url, version, cachedOnly = true) { it.file.readText() },
-                )
+                val actual = files.withFile(url, version, cachedOnly = true) { it.file.readText() }
+                assertEquals("PK-v1", actual)
             }
             ArtifactPdfFiles(::mediaTestContext, transfers).use { pdfFiles ->
                 assertNull(

@@ -87,10 +87,8 @@ internal class OkouNavDisplayMotionTest : OkouNavDisplayFixture() {
             }
         }
         val (narrowEnter, narrowPushParallax) = measurePushTravel(300f)
-        assertTrue(
-            "Expected full-width push start near 300dp, saw ${narrowEnter}dp",
-            narrowEnter in 220f..301f,
-        )
+        val diagnostic = "Expected full-width push start near 300dp, saw ${narrowEnter}dp"
+        assertTrue(diagnostic, narrowEnter in 220f..301f)
         val narrowPopParallax = measurePopParallax(300f)
         compose.runOnIdle { containerWidth = 400.dp }
         pageNode(0).assertIsDisplayed()
@@ -195,10 +193,8 @@ internal class OkouNavDisplayMotionTest : OkouNavDisplayFixture() {
             compose.mainClock.advanceTimeBy(MidSlideMillis)
             val popTopLeft = pageLeft(1, unmerged = true)
             val popUnderlayLeft = pageLeft(0)
-            assertTrue(
-                "Expected RTL pop to exit left of $initialLeft, saw $popTopLeft",
-                popTopLeft < initialLeft - 100f,
-            )
+            val diagnostic = "Expected RTL pop to exit left of $initialLeft, saw $popTopLeft"
+            assertTrue(diagnostic, popTopLeft < initialLeft - 100f)
             assertTrue(
                 "Expected RTL returning underlay to parallax from right of $initialLeft within " +
                     "25%, saw $popUnderlayLeft",

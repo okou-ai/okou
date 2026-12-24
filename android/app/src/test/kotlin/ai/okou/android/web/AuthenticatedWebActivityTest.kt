@@ -100,12 +100,7 @@ class AuthenticatedWebActivityTest {
     @get:Rule val temporary = TemporaryFolder()
 
     private val scope =
-        AuthenticatedWebSessionScope(
-            apiOrigin = BuildConfig.API_ORIGIN,
-            userId = "user-a",
-            sessionId = "sess-a",
-            workspaceId = "org-a",
-        )
+        AuthenticatedWebSessionScope(BuildConfig.API_ORIGIN, "user-a", "sess-a", "org-a")
     private val destination = "${BuildConfig.WEB_ORIGIN}/browsers/thread-1".toHttpUrl()
 
     private fun launchIntent(
@@ -180,22 +175,10 @@ class AuthenticatedWebActivityTest {
             extract(app, validIntent),
         )
         assertNull(extract(app, validIntent, expectedLaunchToken = "stale-previous-process-token"))
-        assertNull(
-            extract(
-                app,
-                launchIntent(
-                    app,
-                    url = "${BuildConfig.WEB_ORIGIN}/sign-in".toHttpUrl(),
-                    title = "Sign in",
-                ),
-            ),
-        )
-        assertNull(
-            extract(
-                app,
-                launchIntent(app, sessionScope = scope.copy(apiOrigin = "https://other.invalid")),
-            ),
-        )
+        val signIn = "${BuildConfig.WEB_ORIGIN}/sign-in".toHttpUrl()
+        assertNull(extract(app, launchIntent(app, signIn, "Sign in")))
+        val otherOrigin = scope.copy(apiOrigin = "https://other.invalid")
+        assertNull(extract(app, launchIntent(app, sessionScope = otherOrigin)))
     }
 
     @Test
@@ -363,10 +346,7 @@ class AuthenticatedWebActivityTest {
                                     SessionModel(
                                         auth,
                                         WorkspaceSessionFactory { identity, tokens ->
-                                            appContext.createWorkspaceSession(
-                                                identity,
-                                                tokens,
-                                            )
+                                            appContext.createWorkspaceSession(identity, tokens)
                                         },
                                         "https://api.okou.ai",
                                         cache,

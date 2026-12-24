@@ -504,6 +504,19 @@ internal fun SemanticsNodeInteraction.textLayoutResult(): TextLayoutResult {
     return layouts.single()
 }
 
+internal fun historyRowsResponse(
+    rows: String,
+    lastEventId: String = HISTORY_LAST_EVENT,
+    lastSeqId: Long = 37,
+): MockResponse =
+    jsonResponse(
+        """{"rows":[$rows],"cursor":{"lastEventId":"$lastEventId","lastSeqId":$lastSeqId},"hasMore":false}""",
+    )
+
+internal fun emptyCatchUpResponse() = jsonResponse("""{"events":{},"notFoundThreads":[]}""")
+
+internal fun emptyIndicatorsResponse() = jsonResponse("""{"threads":{},"unreadAt":{}}""")
+
 internal fun httpStatusResponse(code: Int, retryAfter: String? = null): MockResponse =
     MockResponse().setResponseCode(code).apply {
         if (retryAfter != null) setHeader("Retry-After", retryAfter)

@@ -72,9 +72,7 @@ internal class ConversationReplyAlignmentTest : ActivityComposeFixture() {
                                 actionContext = ConversationActionContext(threadId),
                                 onQuoteSelection = { true },
                             )
-                            ConversationReplyActions(
-                                actions = ResolvedTurnActions(copyReply = entry.results),
-                            )
+                            ConversationReplyActions(ResolvedTurnActions(copyReply = entry.results))
                             ConversationCompletionRow(
                                 completedAtMillis = 1_796_144_100_000L,
                                 phraseSeed = 0,
@@ -176,15 +174,8 @@ internal class ConversationReplyAlignmentTest : ActivityComposeFixture() {
                             .padding(horizontal = ConversationPageInset),
                     ) {
                         Column(Modifier.fillMaxWidth()) {
-                            ConversationMessageRow(
-                                entry = ConversationMessage(recapMessage),
-                                links = links,
-                            )
-                            ConversationMessageRow(
-                                entry = replyWithRemaining,
-                                artifactActions = artifacts,
-                                links = links,
-                            )
+                            ConversationMessageRow(ConversationMessage(recapMessage), links = links)
+                            ConversationMessageRow(replyWithRemaining, artifacts, links = links)
                         }
                     }
                 }
@@ -281,10 +272,7 @@ internal class ConversationReplyAlignmentTest : ActivityComposeFixture() {
 
         assertApproxDp(ConversationPageInset + ReplyBodyInset, fallbackError.left)
         assertApproxDp(ConversationPageInset + ReplyBodyInset, unsupported.left)
-        assertApproxDp(
-            ConversationPageInset + ReplyAvatarSize + ReplyBodyInset,
-            earlierProse.left,
-        )
+        assertApproxDp(ConversationPageInset + ReplyAvatarSize + ReplyBodyInset, earlierProse.left)
         assertApproxDp(ConversationPageInset, systemProse.left)
         assertApproxDp(pageWidth - ConversationPageInset, userBubble.right)
         assertApproxDp(ConversationPageInset, shareProse.left)
@@ -313,9 +301,7 @@ internal class ConversationReplyAlignmentTest : ActivityComposeFixture() {
         compose.setContent {
             CompositionLocalProvider(LocalLayoutDirection provides direction.value) {
                 OkouTheme {
-                    Box(
-                        Modifier.width(pageWidth).padding(horizontal = ConversationPageInset),
-                    ) {
+                    Box(Modifier.width(pageWidth).padding(horizontal = ConversationPageInset)) {
                         ConversationMessageRow(
                             entry = ConversationMessage(message),
                             findHighlight =
@@ -382,9 +368,7 @@ internal class ConversationReplyAlignmentTest : ActivityComposeFixture() {
                 OkouTheme(dark = false) {
                     density = LocalDensity.current
                     Surface(color = MaterialTheme.colorScheme.surface) {
-                        Box(
-                            Modifier.width(pageWidth).padding(horizontal = ConversationPageInset),
-                        ) {
+                        Box(Modifier.width(pageWidth).padding(horizontal = ConversationPageInset)) {
                             val current = activeMessage.value
                             ConversationMessageRow(
                                 entry = ConversationMessage(current),

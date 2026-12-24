@@ -145,10 +145,8 @@ internal class DocumentStructurePreviewTest : ArtifactPreviewFixture() {
             checkNotNull(documentStructure("xml", content)).nodes.filter {
                 !it.value.isNullOrBlank()
             }
-        assertEquals(
-            listOf(content.indexOf("first"), content.indexOf("last")),
-            texts.map { it.sourceOffset },
-        )
+        val expected = listOf(content.indexOf("first"), content.indexOf("last"))
+        assertEquals(expected, texts.map { it.sourceOffset })
         assertEquals("\n  \n  \n  first & second", texts.first().copy())
         val multiline = "<x>\n  <item\n    title='literal id=value'\n    id='target'/>\n</x>"
         val id = checkNotNull(documentStructure("xml", multiline)).nodes.last()

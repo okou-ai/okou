@@ -1,5 +1,6 @@
 package ai.okou.android.chat
 
+import ai.okou.android.chat.MailDraftStatus as Status
 import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.recordingWebOpener
 import ai.okou.android.web.LocalAuthenticatedWebOpener
@@ -147,24 +148,17 @@ class MailDraftBodyTest {
                     gmailMessageId = "message/id",
                     gmailThreadId = "thread/id",
                 )
-        val gmail = checkNotNull(draft.providerReviewUrl(MailDraftStatus.DRAFT))
+        val gmail = checkNotNull(draft.providerReviewUrl(Status.DRAFT))
         assertEquals("mail.google.com", gmail.host)
         assertEquals(draft.from, gmail.queryParameter("authuser"))
         assertEquals("drafts?compose=message%2Fid", gmail.encodedFragment)
-        assertEquals(
-            "all/thread%2Fid",
-            draft.providerReviewUrl(MailDraftStatus.SENT)?.encodedFragment,
-        )
-        assertNull(draft.providerReviewUrl(MailDraftStatus.DELETED))
+        assertEquals("all/thread%2Fid", draft.providerReviewUrl(Status.SENT)?.encodedFragment)
+        assertNull(draft.providerReviewUrl(Status.DELETED))
         val link = "https://outlook.office.com/mail/deeplink/read/2?itemId=message%2Fid"
         val outlook = mailDraft(provider = MailDraftProvider.OUTLOOK)
-        assertEquals(
-            link,
-            outlook.copy(outlookWebLink = link).providerReviewUrl(MailDraftStatus.SENT).toString(),
-        )
-        assertNull(
-            outlook.copy(outlookWebLink = "file:///mail").providerReviewUrl(MailDraftStatus.DRAFT),
-        )
+        val actual = outlook.copy(outlookWebLink = link).providerReviewUrl(Status.SENT).toString()
+        assertEquals(link, actual)
+        assertNull(outlook.copy(outlookWebLink = "file:///mail").providerReviewUrl(Status.DRAFT))
     }
 }
 

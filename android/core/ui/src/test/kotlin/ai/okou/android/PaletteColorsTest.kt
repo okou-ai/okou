@@ -115,10 +115,8 @@ class PaletteColorsTest {
                 for (index in 0 until OkouCategoricalPalette.size) {
                     val container = OkouCategoricalPalette.colorForIndex(index, dark)
                     val textRatio = contrastRatio(foreground, container)
-                    assertTrue(
-                        "$palette/$dark categorical[$index] text contrast $textRatio",
-                        textRatio >= 4.5f,
-                    )
+                    val diagnostic = "$palette/$dark categorical[$index] text contrast $textRatio"
+                    assertTrue(diagnostic, textRatio >= 4.5f)
                     for (surface in
                         listOf(
                             colors.surface,

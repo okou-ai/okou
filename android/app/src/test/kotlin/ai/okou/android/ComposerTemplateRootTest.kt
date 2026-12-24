@@ -339,10 +339,8 @@ internal class ComposerTemplateRootTest : ChatComposerRootTestFixture() {
         text("Insert template").performClick()
         waitGone(sheet)
         input().assertIsFocused()
-        assertEquals(
-            "Use Weekly Review!",
-            input().fetchSemanticsNode().config[SemanticsProperties.InputText].text,
-        )
+        val actual = input().fetchSemanticsNode().config[SemanticsProperties.InputText].text
+        assertEquals("Use Weekly Review!", actual)
         val edited = input().textLayoutResult().layoutInput
         assertTrue(edited.text.text.contains("Template"))
         assertEquals(plain.fontSize, edited.style.fontSize)

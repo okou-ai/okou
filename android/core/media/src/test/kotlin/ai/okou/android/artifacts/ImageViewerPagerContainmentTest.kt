@@ -195,10 +195,8 @@ class ImageViewerPagerContainmentTest {
             compose.mainClock.advanceTimeBy(16L)
 
             assertTrue("Expected pager to be mid-fling", pager.isScrollInProgress)
-            assertTrue(
-                "Expected non-zero offset mid-fling",
-                kotlin.math.abs(pager.currentPageOffsetFraction) > 0.01f,
-            )
+            val diagnostic = "Expected non-zero offset mid-fling"
+            assertTrue(diagnostic, kotlin.math.abs(pager.currentPageOffsetFraction) > 0.01f)
             assertFalse(
                 "Expected settlement to stay unsettled mid-fling",
                 latestSettlement.isSettled,

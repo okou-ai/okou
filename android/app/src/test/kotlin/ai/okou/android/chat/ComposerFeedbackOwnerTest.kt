@@ -4,6 +4,7 @@ import ai.okou.android.*
 import ai.okou.android.api.generated.AcceptedInput
 import ai.okou.android.api.generated.SendRequestVariant4DestinationVariant2
 import ai.okou.android.api.httpError
+import ai.okou.android.chat.ComposerInlineContent as InlineContent
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
@@ -21,12 +22,7 @@ internal class ComposerFeedbackOwnerTest : ChatComposerModelTestFixture() {
         ComposerFeedbackSelection("Original assistant", CHAT_EVENT, ComposerFeedbackRange(0, 18))
     private val thread = testConfirmedChat(title = "Planning")
     private val reply =
-        testReply(
-            "Original assistant answer",
-            id = CHAT_EVENT,
-            runId = HISTORY_RUN,
-            sourceSeqId = 3,
-        )
+        testReply("Original assistant answer", CHAT_EVENT, HISTORY_RUN, sourceSeqId = 3)
 
     private fun sel(quote: String, source: ComposerFeedbackSource? = null) =
         ComposerFeedbackSelection(quote, source = source)
@@ -67,7 +63,7 @@ internal class ComposerFeedbackOwnerTest : ChatComposerModelTestFixture() {
 
         val noteText = "Check ${chat.displayToken()}"
         val mention = ComposerInlineMention(6, 6 + chat.displayToken().length, chat)
-        model.edit(existing, ComposerInlineContent(noteText, listOf(mention)), firstId)
+        model.edit(existing, InlineContent(noteText, listOf(mention)), firstId)
 
         val mailSource = ComposerFeedbackSource.Mail("mail-1", ComposerFeedbackMailStatus.DRAFT)
         assertTrue(model.addFeedback(existing, sel("Email excerpt", mailSource)))
@@ -107,8 +103,8 @@ internal class ComposerFeedbackOwnerTest : ChatComposerModelTestFixture() {
         val mail =
             ComposerFeedbackSource.Mail("mail-42", ComposerFeedbackMailStatus.SENT, "sent-42")
         val blockId = first.addFeedbackId(sel("Email line", mail))
-        first.edit(existing, ComposerInlineContent("Intro"), first.draft().textGaps.first().id)
-        settleAfter { first.edit(existing, ComposerInlineContent("Please revise"), blockId) }
+        first.edit(existing, InlineContent("Intro"), first.draft().textGaps.first().id)
+        settleAfter { first.edit(existing, InlineContent("Please revise"), blockId) }
 
         val persisted = checkNotNull(store.journal().drafts[existing.key])
         assertEquals(mail, persisted.feedbackBlocks.single().source)
@@ -137,7 +133,7 @@ internal class ComposerFeedbackOwnerTest : ChatComposerModelTestFixture() {
             assertEquals(fork.key, model.blockFocusRequest?.targetKey)
             assertEquals(blockId, model.blockFocusRequest?.blockId)
 
-            model.edit(fork, ComposerInlineContent("Explore alternative"), blockId)
+            model.edit(fork, InlineContent("Explore alternative"), blockId)
             assertTrue(model.canSend(fork))
             settleAfter { model.send(fork) }
 
@@ -149,10 +145,7 @@ internal class ComposerFeedbackOwnerTest : ChatComposerModelTestFixture() {
                 (request.destination as SendRequestVariant4DestinationVariant2).projectId,
             )
             assertEquals("Original assistant\nExplore alternative", request.prompt)
-            assertEquals(
-                expectedFeedbackMessage("Explore alternative"),
-                request.userMessage,
-            )
+            assertEquals(expectedFeedbackMessage("Explore alternative"), request.userMessage)
             model.closeFork(fork)
             assertEquals("Source draft", model.entry(existing).text)
             assertEquals("New chat draft", model.entry(ordinary).text)
@@ -165,11 +158,7 @@ internal class ComposerFeedbackOwnerTest : ChatComposerModelTestFixture() {
         runCurrent()
         assertTrue(model.startFork(thread, reply, sel("Original assistant")))
         val fork = checkNotNull(model.replyFork)
-        model.edit(
-            fork,
-            ComposerInlineContent("Branch note"),
-            model.draft(fork).feedbackBlocks.single().id,
-        )
+        model.edit(fork, InlineContent("Branch note"), model.draft(fork).feedbackBlocks.single().id)
 
         service.firstWrite = { throw httpError(422) }
         runStep { model.send(fork) }
@@ -319,7 +308,7 @@ internal class ComposerFeedbackOwnerTest : ChatComposerModelTestFixture() {
         val model = openIdle(create)
         val mail = ComposerFeedbackSource.Mail("m-7", ComposerFeedbackMailStatus.DRAFT)
         val blockId = model.addFeedbackId(sel("Draft mail line", mail))
-        model.edit(existing, ComposerInlineContent("Change tone"), blockId)
+        model.edit(existing, InlineContent("Change tone"), blockId)
         runStep { model.send(existing) }
 
         val pending = checkNotNull(model.entry().pending)
@@ -475,11 +464,7 @@ internal class ComposerFeedbackOwnerTest : ChatComposerModelTestFixture() {
         check { _, _, create ->
             val model = openIdle(create)
             assertTrue(model.addFeedback(existing, sel("Quoted point")))
-            model.edit(
-                existing,
-                ComposerInlineContent("After quote"),
-                model.draft().textGaps.last().id,
-            )
+            model.edit(existing, InlineContent("After quote"), model.draft().textGaps.last().id)
             advanceUntilIdle()
 
             model.prependSuggestion(
@@ -508,10 +493,8 @@ internal class ComposerFeedbackOwnerTest : ChatComposerModelTestFixture() {
             val firstThread = ComposerTarget(service.firstInputs.single().clientThreadId)
             assertTrue(model.addFeedback(home, sel("Same origin quote")))
             settleAfter { firstReceipt.complete(Unit) }
-            assertEquals(
-                "Same origin quote",
-                model.draft(firstThread).feedbackBlocks.single().quote,
-            )
+            val actual = model.draft(firstThread).feedbackBlocks.single().quote
+            assertEquals("Same origin quote", actual)
             assertFalse(model.uiState.value.hasFeedback(project))
 
             val secondReceipt = service.holdFirstInput()

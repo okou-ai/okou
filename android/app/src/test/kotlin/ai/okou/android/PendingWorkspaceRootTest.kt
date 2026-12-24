@@ -878,9 +878,7 @@ internal class PendingWorkspaceRootTest : PendingWorkspaceStartupFixture() {
 
     private fun await(predicate: () -> Boolean) = compose.waitUntil(10_000, predicate)
 
-    private fun openFilter(label: String) {
-        clickThrough(desc("Filter"), text(label))
-    }
+    private fun openFilter(label: String) = clickThrough(desc("Filter"), text(label))
 
     private fun complete(
         auth: Boolean = false,

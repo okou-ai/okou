@@ -51,15 +51,7 @@ internal abstract class ArtifactPreviewUiFixture : ActivityFileFixture() {
         contentType: String,
         filename: String = file.name,
         fileState: LocalFileState = LocalFileState.Ready(file),
-    ) =
-        LocalFilePreviewItem(
-            accessKey = accessKey,
-            kind = kind,
-            filename = filename,
-            contentType = contentType,
-            size = file.length(),
-            file = fileState,
-        )
+    ) = LocalFilePreviewItem(accessKey, kind, filename, contentType, file.length(), fileState)
 
     protected fun mountLocalViewer(
         items: List<LocalFilePreviewItem>,

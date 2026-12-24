@@ -59,10 +59,7 @@ class RunOutputModelTest {
         }
 
         fun persisted(vararg events: HistoryEvent) {
-            current =
-                current.copy(
-                    transcript = projectEvents(events.toList()),
-                )
+            current = current.copy(transcript = projectEvents(events.toList()))
             model.reconcile()
         }
     }
@@ -250,10 +247,8 @@ class RunOutputModelTest {
         owner.model.reconcile()
         assertNotEquals(old, owner.target)
         owner.receive(owner.target, delta(1, " after return"))
-        assertEquals(
-            "retained after return",
-            owner.model.state.value.messages.single().blocks.single().text,
-        )
+        val actual = owner.model.state.value.messages.single().blocks.single().text
+        assertEquals("retained after return", actual)
         val otherRun = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
         val previous = owner.target
         owner.current =
@@ -297,10 +292,8 @@ class RunOutputModelTest {
         assertEquals(HISTORY_RUN, owner.target.runId)
         assertEquals(listOf(HISTORY_RUN), owner.current.controlRunIds(owner.model.state.value))
         owner.receive(owner.target, delta(1, " continuation"))
-        assertEquals(
-            "prefix continuation",
-            owner.model.state.value.messages.single().blocks.single().text,
-        )
+        val actual = owner.model.state.value.messages.single().blocks.single().text
+        assertEquals("prefix continuation", actual)
         owner.persisted(testHistoryEvent("terminal", 1, type = "run.completed", payload = "null"))
         assertNull(owner.model.target.value)
         assertTrue(owner.current.controlRunIds(owner.model.state.value).isEmpty())

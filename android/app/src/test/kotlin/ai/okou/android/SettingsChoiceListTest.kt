@@ -448,10 +448,8 @@ internal class SettingsChoiceListTest : ActivityComposeFixture() {
             row.assertTextContains("Okou")
             assertEquals(rowBounds, row.getUnclippedBoundsInRoot())
             val noticeBounds = notice.getUnclippedBoundsInRoot()
-            assertTrue(
-                "Notice $noticeBounds covers the model row $rowBounds",
-                noticeBounds.top >= rowBounds.bottom,
-            )
+            val diagnostic = "Notice $noticeBounds covers the model row $rowBounds"
+            assertTrue(diagnostic, noticeBounds.top >= rowBounds.bottom)
         }
 
     @Test
@@ -488,10 +486,8 @@ internal class SettingsChoiceListTest : ActivityComposeFixture() {
             pickModel(label)
             val notice = text(failure)
             notice.performScrollTo().assertIsDisplayed()
-            assertTrue(
-                "Notice ${notice.getUnclippedBoundsInRoot()} covers Back $backBounds",
-                notice.getUnclippedBoundsInRoot().top >= backBounds.bottom,
-            )
+            val diagnostic = "Notice ${notice.getUnclippedBoundsInRoot()} covers Back $backBounds"
+            assertTrue(diagnostic, notice.getUnclippedBoundsInRoot().top >= backBounds.bottom)
             back.performTouchInput { click() }
             compose.runOnIdle { assertTrue(dismissed) }
         }

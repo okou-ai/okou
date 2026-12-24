@@ -2,6 +2,7 @@ package ai.okou.android.settings
 
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.OkouTheme
+import ai.okou.android.settings.CreditUsageKind as Kind
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
@@ -126,11 +127,7 @@ internal class CreditUsageLayoutTest : SettingsLayoutFixture() {
     @Test
     fun clampedMemberTabSelectsMyRange() {
         renderUsage(
-            state =
-                CreditUsageState(
-                    selectedTab = CreditUsageTab.Team,
-                    timezone = "UTC",
-                ),
+            state = CreditUsageState(CreditUsageTab.Team, timezone = "UTC"),
             showTeamTab = false,
         )
 
@@ -294,7 +291,7 @@ internal class CreditUsageLayoutTest : SettingsLayoutFixture() {
     }
 
     private fun kindBreakdown(
-        kind: CreditUsageKind,
+        kind: Kind,
         provider: String,
         credits: Double,
         usageKind: String,
@@ -331,18 +328,13 @@ internal class CreditUsageLayoutTest : SettingsLayoutFixture() {
                                     breakdown =
                                         listOf(
                                             kindBreakdown(
-                                                CreditUsageKind.MODEL,
+                                                Kind.MODEL,
                                                 "claude-sonnet-4",
                                                 100.5,
                                                 "model",
                                                 displayName = "Claude Sonnet 4",
                                             ),
-                                            kindBreakdown(
-                                                CreditUsageKind.OTHER,
-                                                "exa",
-                                                20.0,
-                                                "web-search",
-                                            ),
+                                            kindBreakdown(Kind.OTHER, "exa", 20.0, "web-search"),
                                         ),
                                     lastActivityAt = "2026-12-13T10:00:00Z",
                                 ),
@@ -353,12 +345,7 @@ internal class CreditUsageLayoutTest : SettingsLayoutFixture() {
                                     tokens = 8_000.0,
                                     breakdown =
                                         listOf(
-                                            kindBreakdown(
-                                                CreditUsageKind.IMAGE,
-                                                "gpt-image-2",
-                                                30.0,
-                                                "image",
-                                            ),
+                                            kindBreakdown(Kind.IMAGE, "gpt-image-2", 30.0, "image"),
                                         ),
                                     lastActivityAt = "2026-12-13T09:00:00Z",
                                 ),
@@ -388,7 +375,7 @@ internal class CreditUsageLayoutTest : SettingsLayoutFixture() {
                                     breakdown =
                                         listOf(
                                             kindBreakdown(
-                                                CreditUsageKind.MODEL,
+                                                Kind.MODEL,
                                                 "claude-sonnet-4",
                                                 120.5,
                                                 "model",

@@ -279,10 +279,8 @@ class GmailReviewedSendTest {
             }
             assertTrue(model.gmailReviews.value.isEmpty())
             assertEquals(listOf(firstMailId), requests)
-            assertEquals(
-                fixture.drafts.keys,
-                model.batchReviews.value.getValue(mailBatchId).selectedIds,
-            )
+            val expectedKeys = fixture.drafts.keys
+            assertEquals(expectedKeys, model.batchReviews.value.getValue(mailBatchId).selectedIds)
             assertTrue(fixture.batchSends.isEmpty())
         }
 
@@ -306,10 +304,8 @@ class GmailReviewedSendTest {
             late.complete(gmailPrompt())
         }
         assertTrue(model.gmailReviews.value.isEmpty())
-        assertEquals(
-            setOf(secondMailId),
-            model.batchReviews.value.getValue(mailBatchId).selectedIds,
-        )
+        val expectedSet = setOf(secondMailId)
+        assertEquals(expectedSet, model.batchReviews.value.getValue(mailBatchId).selectedIds)
         assertEditable(secondMailId)
     }
 

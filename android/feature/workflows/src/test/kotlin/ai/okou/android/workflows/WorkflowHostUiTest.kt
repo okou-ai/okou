@@ -2,6 +2,9 @@ package ai.okou.android.workflows
 
 import ai.okou.android.*
 import ai.okou.android.api.generated.workflows.*
+import ai.okou.android.api.generated.workflows.WorkflowAccessOrganizationRole as OrgRole
+import ai.okou.android.api.generated.workflows.WorkflowDetailFileContentsItem as FileContents
+import ai.okou.android.api.generated.workflows.WorkflowDetailFilesItem as FileItem
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.state.WorkflowTab
 import android.content.ClipboardManager
@@ -291,12 +294,7 @@ class WorkflowHostUiTest {
         val privateDetail = testWorkflowDetail()
         val shared = privateDetail.copy(visibility = WorkflowDetailVisibility.PUBLIC)
         val viewers =
-            WorkflowAccess(
-                WorkflowAccessVisibility.ORGANIZATION,
-                WorkflowAccessOrganizationRole.VIEWER,
-                true,
-                true,
-            )
+            WorkflowAccess(WorkflowAccessVisibility.ORGANIZATION, OrgRole.VIEWER, true, true)
         val initial =
             WorkflowState().copy(detail = privateDetail, sharing = WorkflowSharing.Private)
         val state = mutableStateOf(initial)
@@ -328,9 +326,7 @@ class WorkflowHostUiTest {
             state.value =
                 state.value.copy(
                     sharing =
-                        WorkflowSharing.Shared(
-                            viewers.copy(organizationRole = WorkflowAccessOrganizationRole.EDITOR),
-                        ),
+                        WorkflowSharing.Shared(viewers.copy(organizationRole = OrgRole.EDITOR)),
                 )
         }
         save.assertIsNotEnabled()
@@ -366,13 +362,13 @@ class WorkflowHostUiTest {
 
     @Test
     fun openFileFollowsTheSharedRoleWithoutReopening() = withModel { model ->
-        val file = WorkflowDetailFileContentsItem("notes.txt", "one")
+        val file = FileContents("notes.txt", "one")
         val detail =
             testWorkflowDetail()
                 .copy(
                     visibility = WorkflowDetailVisibility.PUBLIC,
                     canManage = false,
-                    files = listOf(WorkflowDetailFilesItem(file.path, 3.0)),
+                    files = listOf(FileItem(file.path, 3.0)),
                     fileContents = listOf(file),
                 )
         val editing = WorkflowEditSession.File(WorkflowEdit.File(file))
@@ -389,8 +385,7 @@ class WorkflowHostUiTest {
         compose.runOnIdle { state.value = pending.copy(sharing = WorkflowSharing.Shared(editor)) }
         field.assertIsEnabled()
         save.assertIsNotEnabled()
-        val viewer =
-            editor.copy(organizationRole = WorkflowAccessOrganizationRole.VIEWER, canEdit = false)
+        val viewer = editor.copy(organizationRole = OrgRole.VIEWER, canEdit = false)
         compose.runOnIdle { state.value = pending.copy(sharing = WorkflowSharing.Shared(viewer)) }
         field.assertDoesNotExist()
         save.assertDoesNotExist()
@@ -403,16 +398,9 @@ class WorkflowHostUiTest {
         fun detail(notes: String, other: String) =
             testWorkflowDetail()
                 .copy(
-                    files =
-                        listOf(
-                            WorkflowDetailFilesItem(path, 3.0),
-                            WorkflowDetailFilesItem("other.txt", 3.0),
-                        ),
+                    files = listOf(FileItem(path, 3.0), FileItem("other.txt", 3.0)),
                     fileContents =
-                        listOf(
-                            WorkflowDetailFileContentsItem(path, notes),
-                            WorkflowDetailFileContentsItem("other.txt", other),
-                        ),
+                        listOf(FileContents(path, notes), FileContents("other.txt", other)),
                 )
         val current = mutableStateOf(detail("one", "one"))
         compose.setContent {
@@ -437,12 +425,7 @@ class WorkflowHostUiTest {
     fun onceDisablesSaveAtTheDeadlineWithoutAnotherEdit() = withModel { model ->
         val deadline = Instant.parse("2099-04-01T09:00:00Z")
         var now = deadline - 2.seconds
-        val fields =
-            ScheduleFields(
-                timezone = "UTC",
-                frequency = RuleFrequency.Once,
-                date = LocalDate.of(2099, 4, 1),
-            )
+        val fields = ScheduleFields("UTC", RuleFrequency.Once, date = LocalDate.of(2099, 4, 1))
         val editing = WorkflowEditSession.Rule(WorkflowEdit.Rule(null, RuleFields(fields)))
         val detail = testWorkflowDetail()
         mountEditor(detail, editing, model, now = { now }) { WorkflowState() }

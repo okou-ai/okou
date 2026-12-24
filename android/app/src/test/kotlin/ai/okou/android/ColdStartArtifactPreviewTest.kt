@@ -149,7 +149,7 @@ internal class ColdStartArtifactPreviewTest : ActivityComposeFixture() {
         )
 
     @Test
-    fun restoredPresentationKeepsBackFocusAndLoadingThroughTheScopedRead() {
+    fun restoredPresentationKeepsBackFocusAndLoadingThroughTheScopedRead(): Unit =
         ChatListApiFixture().use { api ->
             val fixture = ArtifactApiFixture(api).apply { install() }
             val owner = artifactOwner(api)
@@ -211,7 +211,6 @@ internal class ColdStartArtifactPreviewTest : ActivityComposeFixture() {
                 }
             }
         }
-    }
 
     private fun assertLoadingThenRecovery(loading: SemanticsNodeInteraction, fail: () -> Unit) {
         loading.assertDoesNotExist()
@@ -384,12 +383,8 @@ internal class ColdStartArtifactPreviewTest : ActivityComposeFixture() {
     @Test
     fun findKeepsTheTurnListUntilImeCommitAndRestoresFocusOnClear() {
         val prompt =
-            testHistoryEvent(
-                id = "77777777-7777-4777-8777-777777777777",
-                seq = 36,
-                type = "input.prompt",
-                payload =
-                    """{"userMessage":{"version":1,"parts":[{"type":"text","text":"Hello"}]}}""",
+            HistoryEvent.decode(
+                promptEventWire("77777777-7777-4777-8777-777777777777", 36, "Hello"),
             )
         val visit = findVisit(listOf(prompt, testHistoryEvent()))
         val ime = TestImeController()
@@ -437,7 +432,7 @@ internal class ColdStartArtifactPreviewTest : ActivityComposeFixture() {
         }
 
     @Test
-    fun artifactsShowCommittedResultsWhileTheImeOffersSuggestionsForTheSameText() {
+    fun artifactsShowCommittedResultsWhileTheImeOffersSuggestionsForTheSameText(): Unit =
         ChatListApiFixture().use { api ->
             val fixture = ArtifactApiFixture(api)
             val committed = "Product launch"
@@ -492,7 +487,6 @@ internal class ColdStartArtifactPreviewTest : ActivityComposeFixture() {
                 }
             }
         }
-    }
 
     private fun assertRestoredWideFilePreview(
         createFixture: (ChatListApiFixture) -> ArtifactApiFixture,
@@ -566,10 +560,7 @@ internal class ColdStartArtifactPreviewTest : ActivityComposeFixture() {
 
                 restoration.emulateSavedInstanceStateRestore()
                 back.performClick()
-                tag("artifact_type_filter")
-                    .assert(
-                        stateDesc("Files"),
-                    )
+                tag("artifact_type_filter").assert(stateDesc("Files"))
                 tag("chat_search_query").assertTextEquals(title)
                 compose.runOnIdle { model = scoped }
                 compose.waitUntilExactlyOneExists(artifact, 10_000)
@@ -596,11 +587,7 @@ internal class ColdStartArtifactPreviewTest : ActivityComposeFixture() {
                     val owner = artifactOwner(api)
                     var model by mutableStateOf<ArtifactCatalogModel?>(null)
                     compose.setOkouContent {
-                        SearchArtifactPreviewHost(
-                            model = model,
-                            searchArtifactId = artifactId(fixture),
-                            openingMode = openingMode,
-                        )
+                        SearchArtifactPreviewHost(model, artifactId(fixture), openingMode)
                     }
                     advance(ContentReadFeedbackDelayMillis + 48)
                     val loading = tag(skeletonTag)

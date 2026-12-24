@@ -1,6 +1,7 @@
 package ai.okou.android.artifacts
 
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.artifacts.ArtifactContent as Content
 import ai.okou.android.jsonResponse
 import ai.okou.android.releaseLatches
 import java.util.concurrent.CountDownLatch
@@ -95,9 +96,7 @@ class ArtifactActionsTest {
 
     private suspend fun ArtifactCatalogModel.openSite(link: String): ArtifactPreviewState {
         select(link)
-        return checkNotNull(
-            observePreview(link).first { it?.content is ArtifactContent.WebsiteCover },
-        )
+        return checkNotNull(observePreview(link).first { it?.content is Content.WebsiteCover })
     }
 
     private fun hostedFavorite(kind: String, owner: Boolean) =
@@ -119,10 +118,7 @@ class ArtifactActionsTest {
             model.select(id, deck)
             val state = checkNotNull(model.observePreview(id).first { it?.hasReadResult == true })
             assertNull(state.problem)
-            assertEquals(
-                previewUrl,
-                (state.content as ArtifactContent.HostedPresentation).url.toString(),
-            )
+            assertEquals(previewUrl, (state.content as Content.HostedPresentation).url.toString())
             assertEquals(previewUrl, state.info?.browserUrl?.toString())
             assertNull(state.linkSource)
         }
@@ -140,7 +136,7 @@ class ArtifactActionsTest {
             model.setActive(true, showCatalog = false)
             model.previewStore.select(id, fromFavorites = true)
             val state = checkNotNull(model.observePreview(id).first { it?.hasReadResult == true })
-            assertTrue(state.content is ArtifactContent.WebsiteCover)
+            assertTrue(state.content is Content.WebsiteCover)
             assertEquals(previewUrl, state.info?.browserUrl?.toString())
             val link = api.artifacts.links.read(checkNotNull(state.linkSource))
             assertEquals("https://launch.example.com/", link.address.toString())
@@ -336,10 +332,10 @@ class ArtifactActionsTest {
             chat.setActive(true, showCatalog = false)
             chat.select(link)
             val preview = chat.observePreview(link)
-            val initial = preview.first { it?.content is ArtifactContent.Text }
+            val initial = preview.first { it?.content is Content.Text }
             assertEquals(ArtifactLinkSource.File(id), initial?.linkSource)
             chat.select(null)
-            assertTrue(preview.value?.content is ArtifactContent.Text)
+            assertTrue(preview.value?.content is Content.Text)
 
             val directory = api.directory(chat, owners)
             directory.setActive(true)
@@ -351,8 +347,8 @@ class ArtifactActionsTest {
 
             api.onPath("/api/artifact-references/$reference") { grant(inCatalog = false) }
             chat.select(link)
-            val reopened = checkNotNull(preview.first { it?.content is ArtifactContent.Text })
-            assertEquals("My notes", (reopened.content as ArtifactContent.Text).text)
+            val reopened = checkNotNull(preview.first { it?.content is Content.Text })
+            assertEquals("My notes", (reopened.content as Content.Text).text)
             assertNull(reopened.linkSource)
         }
 
@@ -386,8 +382,8 @@ class ArtifactActionsTest {
             chat.openSite(other)
             val root = chat.observePreview(siteRoot)
             val preview = chat.observePreview(report)
-            assertTrue(root.value?.content is ArtifactContent.WebsiteCover)
-            assertTrue(preview.value?.content is ArtifactContent.WebsiteCover)
+            assertTrue(root.value?.content is Content.WebsiteCover)
+            assertTrue(preview.value?.content is Content.WebsiteCover)
 
             val directory = api.directory(chat, owners)
             directory.setActive(true, favorites)
@@ -396,7 +392,7 @@ class ArtifactActionsTest {
             assertEquals(ArtifactKind.Unavailable, unavailable.kind)
             assertNull(preview.value)
             assertNull(root.value)
-            assertTrue(chat.observePreview(other).value?.content is ArtifactContent.WebsiteCover)
+            assertTrue(chat.observePreview(other).value?.content is Content.WebsiteCover)
             directory.actions.setFavorite(unavailable, false) { error("Could not remove favorite") }
             catalog.first { it.page?.items?.isEmpty() == true }
         }
@@ -441,9 +437,7 @@ class ArtifactActionsTest {
             assertEquals(id, target.id)
             model.setActive(true, favorites)
             model.observeCatalog(favorites).first { it.page != null }
-            assertTrue(
-                model.observePreview(siteRoot).value?.content is ArtifactContent.WebsiteCover,
-            )
+            assertTrue(model.observePreview(siteRoot).value?.content is Content.WebsiteCover)
         }
 
     @Test
@@ -467,7 +461,7 @@ class ArtifactActionsTest {
             }
             assertEquals(404, (older.exceptionOrNull() as ApiFailure.Http).status)
             val preview = model.observePreview(siteRoot)
-            assertTrue(preview.value?.content is ArtifactContent.WebsiteCover)
+            assertTrue(preview.value?.content is Content.WebsiteCover)
             model.setActive(true, favorites)
             model.observeCatalog(favorites).first { it.page != null }
             assertNull(preview.value)
@@ -488,7 +482,7 @@ class ArtifactActionsTest {
             assertFalse(editor.state.first { it.usable != null }.canEdit)
             model.select(null)
             val preview = model.observePreview(link)
-            assertTrue(preview.value?.content is ArtifactContent.WebsiteCover)
+            assertTrue(preview.value?.content is Content.WebsiteCover)
 
             model.setActive(true, favorites)
             model.observeCatalog(favorites).first { it.page != null }
@@ -517,7 +511,7 @@ class ArtifactActionsTest {
             editor.refresh()
             editor.state.first { it.usable?.artifactId == id }
             model.select(null)
-            assertTrue(preview.value?.content is ArtifactContent.WebsiteCover)
+            assertTrue(preview.value?.content is Content.WebsiteCover)
             if (evictEditor) {
                 repeat(MaxCachedLinkEditors) {
                     model.linkEditor(ArtifactLinkSource.File("other-$it"))

@@ -71,10 +71,8 @@ internal class ComposerVisualizationTest : ChatComposerModelTestFixture() {
             assertEquals(charts, reopened.uiState.value.visualization(existing))
             reopened.editVisualization(existing) { VisualizationSelection() }
             advanceUntilIdle()
-            assertEquals(
-                mapOf(home.key to DraftVisualization(report)),
-                store.journal().visualizations,
-            )
+            val expectedMap = mapOf(home.key to DraftVisualization(report))
+            assertEquals(expectedMap, store.journal().visualizations)
             assertTrue(service.drafts.isEmpty())
         }
 
@@ -152,10 +150,8 @@ internal class ComposerVisualizationTest : ChatComposerModelTestFixture() {
             model.editVisualization(existing) { report }
             response.complete(Unit)
             advanceUntilIdle()
-            assertEquals(
-                listOf(JsonPrimitive(false), JsonPrimitive(true)),
-                commits.map { it["sent"] },
-            )
+            val expectedList = listOf(JsonPrimitive(false), JsonPrimitive(true))
+            assertEquals(expectedList, commits.map { it["sent"] })
             assertEquals(emptyList<JsonObject>(), commits.last().messageParts())
             assertEquals(report, model.uiState.value.visualization(existing))
             val message = service.requests.single().userMessage
@@ -289,10 +285,7 @@ internal class ComposerVisualizationTest : ChatComposerModelTestFixture() {
                 response.complete(Unit)
                 advanceUntilIdle()
                 assertEquals("Trend", model.entry(home).text)
-                assertEquals(
-                    (next ?: report).nonEmpty(),
-                    model.uiState.value.visualization(home),
-                )
+                assertEquals((next ?: report).nonEmpty(), model.uiState.value.visualization(home))
             }
         }
     }
@@ -310,10 +303,8 @@ internal class ComposerVisualizationTest : ChatComposerModelTestFixture() {
             val created = ComposerTarget(service.firstInputs.single().clientThreadId)
             assertNull(model.uiState.value.visualization(created))
             assertEquals(charts, model.uiState.value.visualization(project))
-            assertEquals(
-                mapOf(home.key to DraftVisualization(charts)),
-                store.journal().visualizations,
-            )
+            val expectedMap = mapOf(home.key to DraftVisualization(charts))
+            assertEquals(expectedMap, store.journal().visualizations)
         }
 
     @Test
@@ -344,10 +335,8 @@ internal class ComposerVisualizationTest : ChatComposerModelTestFixture() {
             )
             val created = ComposerTarget(request.clientThreadId)
             assertEquals(charts, model.uiState.value.visualization(created))
-            assertEquals(
-                mapOf(created.key to DraftVisualization(charts)),
-                store.journal().visualizations,
-            )
+            val expectedMap = mapOf(created.key to DraftVisualization(charts))
+            assertEquals(expectedMap, store.journal().visualizations)
             assertEquals(mapOf(workspace to original), service.drafts)
             assertEquals(original, store.journal().drafts.getValue(home.key).draftDocument())
         }

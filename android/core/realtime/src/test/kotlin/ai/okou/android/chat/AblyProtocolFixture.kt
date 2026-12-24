@@ -161,9 +161,7 @@ internal class AblyProtocolFixture : Closeable {
             """{"action":9,"channel":${JsonPrimitive(channel)},"error":{"code":40160,"statusCode":401,"message":"Channel unavailable"}}""",
         )
 
-    private suspend fun send(frame: String) {
-        check(socket.await().send(frame))
-    }
+    private suspend fun send(frame: String) = check(socket.await().send(frame))
 
     override fun close() {
         activeSocket?.close(1000, "Fixture closed")

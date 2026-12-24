@@ -2,6 +2,7 @@ package ai.okou.android.artifacts
 
 import ai.okou.android.*
 import ai.okou.android.R
+import ai.okou.android.artifacts.ArtifactPreviewState as PreviewState
 import ai.okou.android.chat.*
 import ai.okou.android.core.markdown.R as MarkdownR
 import ai.okou.android.core.media.R as MediaR
@@ -112,10 +113,7 @@ internal class PreviewDesignAlignmentTest : ActivityFileFixture() {
         val kind = if (video) ArtifactKind.Video else ArtifactKind.File
         val item = ArtifactItem(id, title, kind, null)
         val media = ArtifactContent.Media(url = url.toHttpUrl(), video = video)
-        return ViewerMediaSource.Artifact(
-            ArtifactPreviewState(item.id, item, content = media),
-            null,
-        )
+        return ViewerMediaSource.Artifact(PreviewState(item.id, item, content = media), null)
     }
 
     private fun renderVideoPage(
@@ -157,9 +155,7 @@ internal class PreviewDesignAlignmentTest : ActivityFileFixture() {
         node.assert(politeLiveRegion)
     }
 
-    private fun advanceFrameAndIdle() {
-        nextFrameAndSettle()
-    }
+    private fun advanceFrameAndIdle() = nextFrameAndSettle()
 
     private fun advanceAndIdle(millis: Long) {
         advanceAndSettle(millis)
@@ -261,10 +257,8 @@ internal class PreviewDesignAlignmentTest : ActivityFileFixture() {
             waitOne(hasContentDescription(string(MediaR.string.artifact_pause)))
             val edgeBounds = tag("video_edge_probe").getUnclippedBoundsInRoot()
             val controlsBounds = tag("artifact_video_controls").getUnclippedBoundsInRoot()
-            assertTrue(
-                "Expected edge overlay above controls ($edgeBounds vs $controlsBounds)",
-                edgeBounds.bottom <= controlsBounds.top + 1.dp,
-            )
+            val diagnostic = "Expected edge overlay above controls ($edgeBounds vs $controlsBounds)"
+            assertTrue(diagnostic, edgeBounds.bottom <= controlsBounds.top + 1.dp)
         }
 
     @Test
@@ -393,7 +387,7 @@ internal class PreviewDesignAlignmentTest : ActivityFileFixture() {
     }
 
     @Test
-    fun loadingInlineImageShowsNoWordsAndDescribesItsState() {
+    fun loadingInlineImageShowsNoWordsAndDescribesItsState(): Unit =
         ChatListApiFixture().use { api ->
             val gate = CountDownLatch(1)
             val previous = api.commandResponse
@@ -424,16 +418,12 @@ internal class PreviewDesignAlignmentTest : ActivityFileFixture() {
                 val fullLoading = string(MediaR.string.artifact_image_loading)
                 waitOne(hasTestTag("inline_image_loading"))
                 unmergedText(fullLoading).assertDoesNotExist()
-                desc("Diagram")
-                    .assert(
-                        stateDesc(fullLoading),
-                    )
+                desc("Diagram").assert(stateDesc(fullLoading))
             } finally {
                 gate.countDown()
                 scope.cancel()
             }
         }
-    }
 
     @Test
     fun videoViewerRecoversOnReplacementLocalFileAndUsesVideoUnavailableForUnavailableProblem() =
@@ -452,7 +442,7 @@ internal class PreviewDesignAlignmentTest : ActivityFileFixture() {
             onIdle {
                 sourceState.value =
                     ViewerMediaSource.Artifact(
-                        ArtifactPreviewState(item.id, item, problem = ArtifactProblem.Unavailable),
+                        PreviewState(item.id, item, problem = ArtifactProblem.Unavailable),
                         null,
                     )
             }
@@ -520,7 +510,7 @@ internal class PreviewDesignAlignmentTest : ActivityFileFixture() {
                     if (!showSlowCheck.value) {
                         AudioMediaPreview(
                             ViewerMediaSource.Artifact(
-                                ArtifactPreviewState(item.id, item),
+                                PreviewState(item.id, item),
                                 null,
                                 localState.value,
                             ),
@@ -534,7 +524,7 @@ internal class PreviewDesignAlignmentTest : ActivityFileFixture() {
                         ArtifactPreview(
                             source =
                                 ViewerMediaSource.Artifact(
-                                    ArtifactPreviewState(item.id, item),
+                                    PreviewState(item.id, item),
                                     model = null,
                                     localFile = blockingFile,
                                 ),

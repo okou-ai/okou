@@ -63,10 +63,8 @@ internal class ArtifactSharingRootTest : ArtifactCatalogRootTestFixture() {
             "checklist.md",
             fixture.checklistBody,
         )
-        assertEquals(
-            listOf("/api/artifact-references/checklist1.md/download"),
-            fixture.requestedDownloads,
-        )
+        val expected = listOf("/api/artifact-references/checklist1.md/download")
+        assertEquals(expected, fixture.requestedDownloads)
     }
 
     @Test
@@ -201,10 +199,8 @@ internal class ArtifactSharingRootTest : ArtifactCatalogRootTestFixture() {
                 .fetchSemanticsNodes()
                 .isNotEmpty()
         }
-        assertEquals(
-            listOf("/api/web/file-url", "/chat-file/download"),
-            fixture.requests.drop(previewRequests),
-        )
+        val expected = listOf("/api/web/file-url", "/chat-file/download")
+        assertEquals(expected, fixture.requests.drop(previewRequests))
         assertNotNull("The original share did not launch the chooser", chooser)
         assertChooserSend(checkNotNull(chooser), "text/plain", fixture.filename, fixture.original)
 
@@ -271,16 +267,9 @@ internal class ArtifactSharingRootTest : ArtifactCatalogRootTestFixture() {
 
         val view = awaitLaunchedIntent()
         assertEquals(Intent.ACTION_VIEW, view.action)
-        assertEquals(
-            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-            view.type,
-        )
-        assertSharedContentUri(
-            view,
-            checkNotNull(view.data),
-            "quarterly-report.docx",
-            expectedBody = docxBody,
-        )
+        val expectedText = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+        assertEquals(expectedText, view.type)
+        assertSharedContentUri(view, checkNotNull(view.data), "quarterly-report.docx", docxBody)
     }
 
     @Test
@@ -400,12 +389,7 @@ internal class ArtifactSharingRootTest : ArtifactCatalogRootTestFixture() {
         val fixture = ArtifactApiFixture(app.fixture)
         fixture.install()
         val oversizedJson = "{\"payload\":\"" + "a".repeat(270 * 1024) + "\"}"
-        stubChecklistAsFile(
-            fixture = fixture,
-            filename = "large-export.json",
-            contentType = "application/json",
-            body = oversizedJson,
-        )
+        stubChecklistAsFile(fixture, "large-export.json", "application/json", oversizedJson)
 
         openFile(fixture.checklist.title)
         waitTag("artifact_text_truncation_notice")
@@ -600,10 +584,9 @@ internal class ArtifactSharingRootTest : ArtifactCatalogRootTestFixture() {
     }
 }
 
-internal fun assertReadOnlyGrant(view: Intent) {
+internal fun assertReadOnlyGrant(view: Intent) =
     assertEquals(
         Intent.FLAG_GRANT_READ_URI_PERMISSION,
         view.flags and
             (Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION),
     )
-}

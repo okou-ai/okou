@@ -234,10 +234,8 @@ internal class ConversationFeedbackOverlayTest : ConversationRouteTestFixture() 
         val message =
             "Could not complete the operation right now because the workspace service was unavailable."
         showFeedback(model, feedback, message)
-        assertTrue(
-            "Expected wrapped Snackbar message",
-            text(message).assertIsDisplayed().textLayoutResult().lineCount > 1,
-        )
+        val diagnostic = "Expected wrapped Snackbar message"
+        assertTrue(diagnostic, text(message).assertIsDisplayed().textLayoutResult().lineCount > 1)
         assertStationary()
         dismissFeedback(feedback)
         assertStationary()
@@ -466,15 +464,7 @@ internal class ConversationFeedbackOverlayTest : ConversationRouteTestFixture() 
         type: String,
         payload: String = "null",
         thread: String = CHAT_PERSONAL,
-    ) =
-        historyEventWire(
-            scrollEventId(seq),
-            seq,
-            thread = thread,
-            type = type,
-            payload = payload,
-            run = run,
-        )
+    ) = historyEventWire(scrollEventId(seq), seq, thread, type, payload = payload, run = run)
 
     private fun input(seq: Long, run: String, model: String, workflow: Boolean = false): String {
         val trigger =
@@ -551,7 +541,7 @@ internal class ConversationFeedbackOverlayTest : ConversationRouteTestFixture() 
         feedback: SnackbarHostState,
         workflowOverlay: ComposerWorkflowOverlay? = null,
     ): WorkspaceChatModels {
-        fixture.indicators = { jsonResponse("""{"threads":{},"unreadAt":{}}""") }
+        fixture.indicators = { emptyIndicatorsResponse() }
         return openOkouRoute(threadId) { model, list ->
             ConversationRoute(
                 model.history,

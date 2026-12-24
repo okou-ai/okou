@@ -154,7 +154,7 @@ internal class FormAndChoiceControlsTest : ActivityComposeFixture() {
         }
 
     @Test
-    fun connectorRenameKeepsNewerInFlightEditsOpen() {
+    fun connectorRenameKeepsNewerInFlightEditsOpen(): Unit =
         ConnectorApiFixture().use { fixture ->
             val store = ViewModelStore()
             val releaseRename = CountDownLatch(1)
@@ -177,17 +177,13 @@ internal class FormAndChoiceControlsTest : ActivityComposeFixture() {
                             )[ConnectorModel::class]
                     }
                     compose.setOkouContent {
-                        WorkspaceHubStandalone(
-                            initialType = WorkspaceSearchType.Connectors,
-                            connectors = model,
-                        )
+                        WorkspaceHubStandalone(WorkspaceSearchType.Connectors, connectors = model)
                     }
                     waitAny(hasText("Google Calendar"))
                     tag("connector-$CONNECTOR_CALENDAR").performClick()
                     waitAny(hasText("工作日历"))
                     text("工作日历").performClick()
-                    val rename = hasText("Rename") and isEnabled()
-                    awaitAnyMatch(rename).performClick()
+                    awaitAnyMatch(hasText("Rename") and isEnabled()).performClick()
                     val input = tag("connector-input")
                     val save = text("Save")
                     save.assertIsNotEnabled()
@@ -214,10 +210,9 @@ internal class FormAndChoiceControlsTest : ActivityComposeFixture() {
                 compose.runOnUiThread { store.clear() }
             }
         }
-    }
 
     @Test
-    fun connectorAuthorizationMultipleMethodsUseSharedRadioRows() {
+    fun connectorAuthorizationMultipleMethodsUseSharedRadioRows(): Unit =
         ConnectorApiFixture().use { fixture ->
             val model = ConnectorModel(fixture.service, authorized = { true }, sessionFailure = {})
             val detail =
@@ -261,7 +256,6 @@ internal class FormAndChoiceControlsTest : ActivityComposeFixture() {
             oauth.assertIsNotSelected()
             assertSameRowGround(apiKey, oauth)
         }
-    }
 
     @Test
     fun firstInputDestinationSheetUsesSharedChoiceRowsWrapsLongNamesAndSkipsTouchFocus() {
@@ -730,10 +724,8 @@ internal class FormAndChoiceControlsTest : ActivityComposeFixture() {
             pendingImage.toPixelMap().assertHasColor(colors.onBackground, "focus ring")
             val pendingAppearance = pendingImage.asAndroidBitmap()
             progress.performMouseInput { moveTo(center) }
-            assertTrue(
-                "Pending confirmation should keep focus appearance on hover",
-                pendingAppearance.sameAs(progress.bitmap()),
-            )
+            val diagnostic = "Pending confirmation should keep focus appearance on hover"
+            assertTrue(diagnostic, pendingAppearance.sameAs(progress.bitmap()))
             progress.performMouseInput { press() }
             advance(150)
             assertTrue(

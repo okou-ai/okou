@@ -122,10 +122,8 @@ internal class ComposerResourceMentionRootTest : ChatComposerRootTestFixture() {
             assertTrue(fixture.inputs.isEmpty())
             sendButton().performClick()
             val parts = sentParts()
-            assertEquals(
-                listOf("text", "artifact", "text", "remote_device", "text"),
-                parts.map { it.getValue("type").jsonPrimitive.content },
-            )
+            val expected = listOf("text", "artifact", "text", "remote_device", "text")
+            assertEquals(expected, parts.map { it.getValue("type").jsonPrimitive.content })
             assertEquals("Before ", parts.first().getValue("text").jsonPrimitive.content)
             assertEquals(MentionArtifactId, parts[1].getValue("artifactId").jsonPrimitive.content)
             assertEquals("Weekly", parts[1].getValue("titleSnapshot").jsonPrimitive.content)
@@ -183,10 +181,8 @@ internal class ComposerResourceMentionRootTest : ChatComposerRootTestFixture() {
         waitExists(hasTestTag("message_input") and isEnabled())
         input().assertTextContains("Weekly", substring = true)
         sendButton().performClick()
-        assertEquals(
-            CHAT_PERSONAL,
-            sentParts().first().getValue("artifactId").jsonPrimitive.content,
-        )
+        val actualContent = sentParts().first().getValue("artifactId").jsonPrimitive.content
+        assertEquals(CHAT_PERSONAL, actualContent)
     }
 
     @Test
@@ -217,10 +213,8 @@ internal class ComposerResourceMentionRootTest : ChatComposerRootTestFixture() {
         assertTrue(fixture.inputs.isEmpty())
         sendButton().performClick()
         val parts = sentParts()
-        assertEquals(
-            listOf("feedback", "text", "artifact", "feedback"),
-            parts.map { it.getValue("type").jsonPrimitive.content },
-        )
+        val expected = listOf("feedback", "text", "artifact", "feedback")
+        assertEquals(expected, parts.map { it.getValue("type").jsonPrimitive.content })
         assertEquals("First", parts.first().getValue("quote").jsonPrimitive.content)
         val boundNote = parts.first().getValue("note").jsonArray.single().jsonObject
         assertEquals(MentionDeviceId, boundNote.getValue("deviceId").jsonPrimitive.content)
@@ -308,10 +302,8 @@ internal class ComposerResourceMentionRootTest : ChatComposerRootTestFixture() {
         awaitMatch(artifact).performClick()
         input.assertIsFocused()
         sendButton().performClick()
-        assertEquals(
-            CHAT_PERSONAL,
-            sentParts().first().getValue("artifactId").jsonPrimitive.content,
-        )
+        val actualContent = sentParts().first().getValue("artifactId").jsonPrimitive.content
+        assertEquals(CHAT_PERSONAL, actualContent)
     }
 
     @Test

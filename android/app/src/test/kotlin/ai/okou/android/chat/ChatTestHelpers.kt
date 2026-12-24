@@ -1,6 +1,7 @@
 package ai.okou.android.chat
 
 import ai.okou.android.*
+import ai.okou.android.RecoveryApiFixture as RecoveryApi
 import ai.okou.android.api.generated.ChatArchiveChatThreadsItemServiceTier
 import ai.okou.android.auth.WorkspaceIdentity
 import androidx.activity.ComponentActivity
@@ -75,7 +76,7 @@ internal fun ViewModelStore.openHistoryWarming(
         .also { put("warming", it) }
 
 internal class RecoveryUiHarness(
-    val remote: RecoveryApiFixture,
+    val remote: RecoveryApi,
     val history: ConversationHistoryModel,
     val recovery: AssistantRecoveryModel,
     val composer: ChatComposerModel,
@@ -99,7 +100,7 @@ internal fun AndroidComposeTestRule<ActivityScenarioRule<ComponentActivity>, Com
     defaultEvents: Boolean = false,
     autoOpen: Boolean = false,
     beforeCleanup: () -> Unit = {},
-    setup: (RecoveryApiFixture) -> Unit = {},
+    setup: (RecoveryApi) -> Unit = {},
     wrapApi: (ChatListApiFixture) -> Unit = {},
     block: (RecoveryUiHarness) -> Unit,
 ) {
@@ -132,12 +133,9 @@ internal fun AndroidComposeTestRule<ActivityScenarioRule<ComponentActivity>, Com
                     }
                 },
             ) {
-                val remote = RecoveryApiFixture(api)
+                val remote = RecoveryApi(api)
                 if (defaultEvents) {
-                    remote.set(
-                        RecoveryApiFixture.input(),
-                        RecoveryApiFixture.failure(reason = failureReason),
-                    )
+                    remote.set(RecoveryApi.input(), RecoveryApi.failure(reason = failureReason))
                 }
                 setup(remote)
                 wrapApi(api)
@@ -189,7 +187,7 @@ internal fun AndroidComposeTestRule<ActivityScenarioRule<ComponentActivity>, Com
                 if (autoOpen) runOnUiThread(open)
                 val failure =
                     HistoryMessage(
-                        id = RecoveryApiFixture.FAILURE,
+                        id = RecoveryApi.FAILURE,
                         runId = HISTORY_RUN,
                         role = HistoryRole.System,
                         blocks = emptyList(),

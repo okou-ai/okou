@@ -1,5 +1,6 @@
 package ai.okou.android.chat
 
+import ai.okou.android.chat.MarkdownMathBlock as MathBlock
 import ai.okou.android.instructions.styleInstructionsMarkdown
 import androidx.compose.material3.Typography
 import androidx.compose.ui.text.font.FontWeight
@@ -18,31 +19,22 @@ class CoreMarkdownEngineTest {
 
     @Test
     fun conversationLinkClassifiesPlatformChatWebMailAndExclusions() {
-        assertEquals(
-            ConversationLink.Chat(chatId, MessageLinkAnchor("evt-1", isRun = false)),
-            conversationLink("/chats/$chatId#event-evt-1"),
-        )
+        val expectedChat = ConversationLink.Chat(chatId, MessageLinkAnchor("evt-1", isRun = false))
+        assertEquals(expectedChat, conversationLink("/chats/$chatId#event-evt-1"))
         assertEquals(
             ConversationLink.Chat(chatId, MessageLinkAnchor("run-9", isRun = true)),
             conversationLink("https://app.okou.ai/chats/$chatId/#run-run-9"),
         )
-        assertEquals(
-            ConversationLink.Mail("mailto:team@okou.ai"),
-            conversationLink("mailto:team@okou.ai"),
-        )
+        val expectedMail = ConversationLink.Mail("mailto:team@okou.ai")
+        assertEquals(expectedMail, conversationLink("mailto:team@okou.ai"))
         assertNull(conversationLink("/computer-use/authorize/req-1"))
         assertNull(conversationLink("https://app.okou.ai/computer-use/shell/authorize/req-2"))
 
         val approvalUrl = "https://app.okou.ai/chats/$chatId?remoteDeviceApproval=req-1"
-        assertEquals(
-            ConversationLink.Web(approvalUrl.toHttpUrl()),
-            conversationLink(approvalUrl),
-        )
+        assertEquals(ConversationLink.Web(approvalUrl.toHttpUrl()), conversationLink(approvalUrl))
         val gmailAttachmentUrl = "https://app.okou.ai/chats/$chatId#gmail-attachment"
-        assertEquals(
-            ConversationLink.Web(gmailAttachmentUrl.toHttpUrl()),
-            conversationLink(gmailAttachmentUrl),
-        )
+        val expectedWeb = ConversationLink.Web(gmailAttachmentUrl.toHttpUrl())
+        assertEquals(expectedWeb, conversationLink(gmailAttachmentUrl))
         assertEquals(
             ConversationLink.Chat(chatId, anchor = null),
             conversationLink(
@@ -296,10 +288,7 @@ class CoreMarkdownEngineTest {
                 "Escaped math example:\n\n```text\n\\]\n```\n\n" +
                 "\\[ x \\]\n\nEnd"
         val nodes = parseHistoryMarkdownDocument(source).descendants().toList()
-        assertEquals(
-            listOf("x"),
-            nodes.filterIsInstance<MarkdownMathBlock>().map { it.formula.source },
-        )
+        assertEquals(listOf("x"), nodes.filterIsInstance<MathBlock>().map { it.formula.source })
         assertEquals(3, nodes.filterIsInstance<Paragraph>().size)
         assertEquals("\\]\n", nodes.filterIsInstance<FencedCodeBlock>().single().literal)
     }
@@ -308,10 +297,8 @@ class CoreMarkdownEngineTest {
     fun aSiblingListItemCannotCloseAnUnfinishedFormula() {
         val source = "- $$\n  Keep this paragraph.\n- $$\n  numerator\n  $$"
         val nodes = parseHistoryMarkdownDocument(source).descendants().toList()
-        assertEquals(
-            listOf("numerator"),
-            nodes.filterIsInstance<MarkdownMathBlock>().map { it.formula.source },
-        )
+        val expectedList = listOf("numerator")
+        assertEquals(expectedList, nodes.filterIsInstance<MathBlock>().map { it.formula.source })
         assertEquals(1, nodes.filterIsInstance<Paragraph>().size)
     }
 
@@ -372,9 +359,7 @@ class CoreMarkdownEngineTest {
             listOf(MathFormula("\\(  \\)", null), MathFormula("\\($oversized\\)", null)),
             inline,
         )
-        assertNull(
-            document.descendants().filterIsInstance<MarkdownMathBlock>().single().formula.source,
-        )
+        assertNull(document.descendants().filterIsInstance<MathBlock>().single().formula.source)
         assertEquals(
             "x".repeat(MaxMathSourceLength),
             renderableMathSource(" " + "x".repeat(MaxMathSourceLength)),

@@ -38,6 +38,22 @@ import org.robolectric.annotation.GraphicsMode
 class ConversationInlineCodeChipsTest {
     @get:Rule val compose = createComposeRule()
 
+    private var chipFill = Color.Unspecified
+    private lateinit var bodyStyle: TextStyle
+    private lateinit var density: Density
+
+    private fun renderChips(content: @Composable (TextStyle) -> Unit) {
+        compose.setContent {
+            OkouTheme(dark = false) {
+                chipFill = LocalOkouColors.current.tokens.gray200
+                bodyStyle = MaterialTheme.typography.bodyLarge
+                density = LocalDensity.current
+                content(bodyStyle)
+            }
+        }
+        compose.waitForIdle()
+    }
+
     @Test
     fun plainAndNonInteractiveSwatchTextOmitInlineCodeChipModifierWhileKeepingFindLayoutCallback() {
         val base = Modifier.testTag("empty")
@@ -72,44 +88,27 @@ class ConversationInlineCodeChipsTest {
         compose.setContent {
             OkouTheme(dark = false) {
                 val style = MaterialTheme.typography.bodyLarge
+
+                @Composable
+                fun Sample(text: AnnotatedString, key: String, path: String? = null) {
+                    val tag = key.replace('-', '_')
+                    ConversationLinkText(
+                        text,
+                        style,
+                        key,
+                        null,
+                        Modifier.testTag(tag),
+                        findPath = path,
+                    )
+                }
+
                 Column {
-                    ConversationLinkText(
-                        plainText,
-                        style,
-                        "plain",
-                        actions = null,
-                        modifier = Modifier.testTag("plain"),
-                    )
-                    ConversationLinkText(
-                        plainCodeText,
-                        style,
-                        "plain-code",
-                        actions = null,
-                        modifier = Modifier.testTag("plain_code"),
-                    )
-                    ConversationLinkText(
-                        swatchText,
-                        style,
-                        "swatch",
-                        actions = null,
-                        modifier = Modifier.testTag("swatch"),
-                    )
-                    ConversationLinkText(
-                        swatchCodeText,
-                        style,
-                        "swatch-code",
-                        actions = null,
-                        modifier = Modifier.testTag("swatch_code"),
-                    )
+                    Sample(plainText, "plain")
+                    Sample(plainCodeText, "plain-code")
+                    Sample(swatchText, "swatch")
+                    Sample(swatchCodeText, "swatch-code")
                     CompositionLocalProvider(LocalMarkdownFind provides find) {
-                        ConversationLinkText(
-                            plainText,
-                            style,
-                            "plain-find",
-                            actions = null,
-                            modifier = Modifier.testTag("plain_find"),
-                            findPath = "0",
-                        )
+                        Sample(plainText, "plain-find", path = "0")
                     }
                 }
             }
@@ -134,74 +133,56 @@ class ConversationInlineCodeChipsTest {
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun singleLineInlineCodeChipDrawsExpectedFillInsideComputedRect() {
-        var codeFill = Color.Unspecified
-        lateinit var bodyStyle: TextStyle
-        lateinit var density: Density
 
-        compose.setContent {
-            OkouTheme(dark = false) {
-                codeFill = LocalOkouColors.current.tokens.gray200
-                bodyStyle = MaterialTheme.typography.bodyLarge
-                density = LocalDensity.current
-                Column {
-                    ConversationLinkText(
-                        AnnotatedString("Run alpha"),
-                        bodyStyle,
-                        "plain",
-                        actions = null,
-                        modifier = Modifier.background(Color.White).testTag("plain"),
-                    )
-                    ConversationLinkText(
-                        markdownParagraph("Run `alpha`"),
-                        bodyStyle,
-                        "code",
-                        actions = null,
-                        modifier = Modifier.background(Color.White).testTag("code"),
-                    )
-                }
+        renderChips { style ->
+            Column {
+                ConversationLinkText(
+                    AnnotatedString("Run alpha"),
+                    style,
+                    "plain",
+                    actions = null,
+                    modifier = Modifier.background(Color.White).testTag("plain"),
+                )
+                ConversationLinkText(
+                    markdownParagraph("Run `alpha`"),
+                    style,
+                    "code",
+                    actions = null,
+                    modifier = Modifier.background(Color.White).testTag("code"),
+                )
             }
         }
-        compose.waitForIdle()
 
         val plainPixels = compose.onNodeWithTag("plain").captureToImage().toPixelMap()
-        assertFalse("Plain text must not draw chip fill", plainPixels.hasColor(codeFill))
+        assertFalse("Plain text must not draw chip fill", plainPixels.hasColor(chipFill))
 
         val codeNode = compose.onNodeWithTag("code")
         val chip = computeChipRects(codeNode.textLayoutResult(), density, bodyStyle).single()
         val codePixels = codeNode.captureToImage().toPixelMap()
-        assertTrue("Expected chip fill inside $chip", codePixels.hasColorInRect(codeFill, chip))
+        assertTrue("Expected chip fill inside $chip", codePixels.hasColorInRect(chipFill, chip))
         val prefixRight = chip.left.toInt().coerceAtLeast(0)
         assertTrue("Expected plain prefix before chip, chip=$chip", prefixRight > 4)
         assertFalse(
             "Chip fill leaked into plain prefix before x=$prefixRight",
-            codePixels.hasColor(codeFill, 0 until prefixRight, 0 until codePixels.height),
+            codePixels.hasColor(chipFill, 0 until prefixRight, 0 until codePixels.height),
         )
     }
 
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun wrappedInlineCodeChipDrawsDistinctNonOverlappingLineRects() {
-        var codeFill = Color.Unspecified
-        lateinit var bodyStyle: TextStyle
-        lateinit var density: Density
 
-        compose.setContent {
-            OkouTheme(dark = false) {
-                codeFill = LocalOkouColors.current.tokens.gray200
-                bodyStyle = MaterialTheme.typography.bodyLarge
-                density = LocalDensity.current
-                Box(Modifier.width(120.dp).background(Color.White)) {
-                    ConversationLinkText(
-                        markdownParagraph("See `alpha beta gamma delta epsilon`"),
-                        bodyStyle,
-                        "wrapped",
-                        actions = null,
-                        modifier = Modifier.testTag("wrapped_code"),
-                    )
-                }
+        renderChips { style ->
+            Box(Modifier.width(120.dp).background(Color.White)) {
+                ConversationLinkText(
+                    markdownParagraph("See `alpha beta gamma delta epsilon`"),
+                    style,
+                    "wrapped",
+                    actions = null,
+                    modifier = Modifier.testTag("wrapped_code"),
+                )
             }
         }
-        compose.waitForIdle()
 
         val node = compose.onNodeWithTag("wrapped_code")
         val rects = computeChipRects(node.textLayoutResult(), density, bodyStyle)
@@ -209,17 +190,15 @@ class ConversationInlineCodeChipsTest {
 
         val pixels = node.captureToImage().toPixelMap()
         for (rect in rects) {
-            assertTrue("Expected chip fill in $rect", pixels.hasColorInRect(codeFill, rect))
+            assertTrue("Expected chip fill in $rect", pixels.hasColorInRect(chipFill, rect))
         }
         for (index in 0 until rects.lastIndex) {
             val upper = rects[index]
             val lower = rects[index + 1]
             assertTrue("Wrapped chips must not touch: $upper vs $lower", upper.bottom < lower.top)
             val gapY = ((upper.bottom + lower.top) / 2f).toInt()
-            assertFalse(
-                "Chip fill leaked into line gap at y=$gapY",
-                pixels.hasColor(codeFill, 0 until pixels.width, gapY..gapY),
-            )
+            val diagnostic = "Chip fill leaked into line gap at y=$gapY"
+            assertFalse(diagnostic, pixels.hasColor(chipFill, 0 until pixels.width, gapY..gapY))
         }
     }
 
@@ -267,10 +246,8 @@ class ConversationInlineCodeChipsTest {
 
         compose.runOnIdle { overlayTick.intValue++ }
         val redrawnPixels = node.captureToImage().toPixelMap()
-        assertTrue(
-            "Expected draw-only invalidation to re-run draw pass",
-            overlayRedraws.get() > redrawsAfterInitial,
-        )
+        val diagnostic = "Expected draw-only invalidation to re-run draw pass"
+        assertTrue(diagnostic, overlayRedraws.get() > redrawsAfterInitial)
         assertEquals(
             "drawWithCache must not recompute chip geometry on draw-only invalidation",
             readsAfterInitial,
@@ -320,38 +297,29 @@ class ConversationInlineCodeChipsTest {
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun richTextWithLinkAndInlineCodeDrawsChipAndPreservesLinkClick() {
-        var codeFill = Color.Unspecified
-        lateinit var bodyStyle: TextStyle
-        lateinit var density: Density
         val opened = mutableListOf<ConversationLink>()
 
-        compose.setContent {
-            OkouTheme(dark = false) {
-                codeFill = LocalOkouColors.current.tokens.gray200
-                bodyStyle = MaterialTheme.typography.bodyLarge
-                density = LocalDensity.current
-                ConversationLinkText(
-                    markdownParagraph(
-                        "Open [docs](https://example.org) and run `okou status`",
-                        interactiveLinks = true,
+        renderChips { style ->
+            ConversationLinkText(
+                markdownParagraph(
+                    "Open [docs](https://example.org) and run `okou status`",
+                    interactiveLinks = true,
+                ),
+                style,
+                "rich-code",
+                actions =
+                    ConversationLinkActions(
+                        open = { link, _ -> opened += link },
+                        restoreKey = null,
+                        restored = {},
                     ),
-                    bodyStyle,
-                    "rich-code",
-                    actions =
-                        ConversationLinkActions(
-                            open = { link, _ -> opened += link },
-                            restoreKey = null,
-                            restored = {},
-                        ),
-                    modifier = Modifier.background(Color.White).testTag("rich_code"),
-                )
-            }
+                modifier = Modifier.background(Color.White).testTag("rich_code"),
+            )
         }
-        compose.waitForIdle()
 
         val node = compose.onNodeWithTag("rich_code")
         val rects = computeChipRects(node.textLayoutResult(), density, bodyStyle)
-        assertTrue(node.captureToImage().toPixelMap().hasColorInRect(codeFill, rects.single()))
+        assertTrue(node.captureToImage().toPixelMap().hasColorInRect(chipFill, rects.single()))
 
         node.performFirstLinkClick()
         val openedUrl = (opened.single() as ConversationLink.Web).url.toString()

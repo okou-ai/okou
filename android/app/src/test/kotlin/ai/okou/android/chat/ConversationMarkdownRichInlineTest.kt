@@ -7,6 +7,9 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ConversationMarkdownRichInlineTest {
+    private fun passages(source: String) =
+        conversationMarkdownFindPassages(source, false, emptyMap())
+
     private fun assertCopy(expected: String, source: String, format: MarkdownTimeFormat? = null) =
         assertEquals(
             source,
@@ -34,10 +37,7 @@ class ConversationMarkdownRichInlineTest {
         for (padding in listOf("", " ", "  ", "\t", " \t")) {
             val source = "<br>${padding}\n<BR />\r\nHello **world**"
             assertCopy("\n\nHello world", source)
-            assertEquals(
-                "\n\nHello world",
-                conversationMarkdownFindPassages(source, false, emptyMap()).single().text,
-            )
+            assertEquals("\n\nHello world", passages(source).single().text)
         }
         assertCopy("\n\nHello world", "<br>\\\nHello **world**")
         for ((markdown, expected) in
@@ -47,11 +47,7 @@ class ConversationMarkdownRichInlineTest {
                 "- <br>\n  Hello **world**" to "\nHello world",
                 "> <br>\n> Hello **world**" to "\nHello world",
             )) {
-            assertEquals(
-                markdown,
-                expected,
-                conversationMarkdownFindPassages(markdown, false, emptyMap()).last().text,
-            )
+            assertEquals(markdown, expected, passages(markdown).last().text)
         }
     }
 
@@ -151,28 +147,21 @@ class ConversationMarkdownRichInlineTest {
     @Test
     fun swatchesMatchOnlyCompleteProseTokensAndLeaveCopyAndFindTextClean() {
         val prose = "#123456 foo#666666 #999999_ #1010101 前#FFffff and (#000000)."
-        assertEquals(
-            listOf("#123456", "#FFffff", "#000000"),
-            findHexRgbColors(prose).map { it.value }.toList(),
-        )
+        val expectedList = listOf("#123456", "#FFffff", "#000000")
+        assertEquals(expectedList, findHexRgbColors(prose).map { it.value }.toList())
         assertTrue(isExactHexRgbColor("#aBcDeF"))
         val source = "$prose `#f0f0f0`"
         val expected = "$prose #f0f0f0"
         assertCopy(expected, source)
-        assertEquals(
-            expected,
-            conversationMarkdownFindPassages(source, false, emptyMap()).single().text,
-        )
+        assertEquals(expected, passages(source).single().text)
     }
 
     @Test
     fun mailtoValidationKeepsRecipientsAndEncodedQuery() {
         val mail =
             "mailto:user%2Btag@example.com,other@example.org?subject=Release%20notes&body=First%0D%0ASecond"
-        assertEquals(
-            ConversationLink.Mail(mail),
-            conversationLink(mail.replace("mailto:", "MAILTO:")),
-        )
+        val expectedMail = ConversationLink.Mail(mail)
+        assertEquals(expectedMail, conversationLink(mail.replace("mailto:", "MAILTO:")))
         for (invalid in
             listOf(
                 "mailto:",
@@ -195,10 +184,8 @@ class ConversationMarkdownRichInlineTest {
             childrenOf(parseConversationMarkdownWithLinks(source))
                 .filterIsInstance<BareConversationLink>()
                 .toList()
-        assertEquals(
-            listOf("WWW.example.org/release", "www.under_score.example.org"),
-            nodes.map { it.raw },
-        )
+        val expectedList = listOf("WWW.example.org/release", "www.under_score.example.org")
+        assertEquals(expectedList, nodes.map { it.raw })
         assertEquals(nodes.map { "https://${it.raw}" }, nodes.map { it.destination })
         assertCopy(
             "Site WWW.example.org/release; www.under_score.example.org, www.foo, and www.foo.",

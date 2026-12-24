@@ -64,9 +64,7 @@ class HistoryWorkflowRecapTest {
             message.replace("\"version\":1", "\"version\":1.0").replace("Notify", "Notify\\nreader")
         assertEquals("Notify\nreader", decodedRecap(escaped)?.steps?.last()?.title)
         val anonymous =
-            decodedRecap(
-                fence(Snapshot.replace(IdField, "").replace("\"Morning digest\"", "null")),
-            )
+            decodedRecap(fence(Snapshot.replace(IdField, "").replace("\"Morning digest\"", "null")))
         assertEquals("daily-digest", anonymous?.title)
         assertNull(anonymous?.subtitle)
         assertNull(anonymous?.workflowId)
@@ -115,14 +113,7 @@ class HistoryWorkflowRecapTest {
 
     @Test
     fun latestSaveWinsAcrossSteeringButNotAcrossWorkflowsRunsOrMissingIds() {
-        val steer =
-            testHistoryEvent(
-                "steer",
-                3,
-                type = "input.prompt",
-                payload =
-                    """{"userMessage":{"version":1,"parts":[{"type":"text","text":"Change the format"}]}}""",
-            )
+        val steer = HistoryEvent.decode(promptEventWire("steer", 3, "Change the format"))
         val anonymous = fence(Snapshot.replace(IdField, ""))
         val history =
             projectEvents(
@@ -136,13 +127,7 @@ class HistoryWorkflowRecapTest {
                 recapEvent(8, "Additional details"),
                 recapEvent(9, "Done"),
                 testHistoryEvent("end", 10, type = "run.completed", payload = "null"),
-                testHistoryEvent(
-                    "prior-end",
-                    11,
-                    type = "run.completed",
-                    run = "earlier",
-                    payload = "null",
-                ),
+                HistoryEvent.decode(completedEventWire("prior-end", 11, run = "earlier")),
             )
         assertTrue("save-2" in history.persistedIds)
         assertFalse(history.messages.any { it.id == "save-2" })
@@ -157,10 +142,8 @@ class HistoryWorkflowRecapTest {
         val picker = conversationShareRows(history)
         assertEquals(visible, picker.map { it.message.id })
         assertEquals(visible.size, picker.map { it.key }.distinct().size)
-        assertEquals(
-            visible.drop(1),
-            conversationShareRows(history, "save-9").map { it.message.id },
-        )
+        val expected = visible.drop(1)
+        assertEquals(expected, conversationShareRows(history, "save-9").map { it.message.id })
     }
 
     @Test

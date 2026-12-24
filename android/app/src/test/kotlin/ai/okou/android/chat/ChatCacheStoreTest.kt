@@ -49,11 +49,10 @@ class ChatCacheStoreTest : AppFilesFixture() {
         }
     }
 
-    private fun execSql(root: File, vararg statements: String) {
+    private fun execSql(root: File, vararg statements: String): Unit =
         BundledSQLiteDriver().open(root.resolve("chats.db").path).use { db ->
             statements.forEach { db.execSQL(it) }
         }
-    }
 
     private fun checkpoint(events: String = chatEventWire()): ChatCheckpoint {
         val page = json.decodeFromString<ChatEvents>("""{"events":[$events],"hasMore":false}""")
@@ -628,10 +627,8 @@ class ChatCacheStoreTest : AppFilesFixture() {
             )
         }
         store.withLease(identity.copy(workspaceId = "org-b")) {
-            assertEquals(
-                "Personal chat",
-                replayChats(checkNotNull(it.load()).checkpoint).single().title,
-            )
+            val actual = replayChats(checkNotNull(it.load()).checkpoint).single().title
+            assertEquals("Personal chat", actual)
         }
     }
 

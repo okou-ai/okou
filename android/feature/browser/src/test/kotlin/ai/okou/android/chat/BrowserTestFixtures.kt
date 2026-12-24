@@ -126,11 +126,10 @@ internal class FakeBrowserContinuation(
             },
         )
 
-    fun setReceipt(threadId: String, actionId: String, delivery: FollowupDelivery) {
+    fun setReceipt(threadId: String, actionId: String, delivery: FollowupDelivery) =
         receipts.update {
             it + ((threadId.lowercase(Locale.ROOT) to actionId.lowercase(Locale.ROOT)) to delivery)
         }
-    }
 
     fun clearReceipts() {
         receipts.value = emptyMap()

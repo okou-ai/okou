@@ -23,10 +23,8 @@ internal class DeveloperOptionsSettingsModelTest : WorkspaceSettingsModelTestFix
         val sha = "0123456789abcdef0123456789abcdef01234567"
         val packaged = parseBuildCommitSha("$sha\n")
         assertEquals(sha, packaged)
-        assertEquals(
-            "https://github.com/okou-ai/okou/commit/$sha",
-            githubCommitUrl(packaged).toString(),
-        )
+        val expectedText = "https://github.com/okou-ai/okou/commit/$sha"
+        assertEquals(expectedText, githubCommitUrl(packaged).toString())
         for (invalid in listOf("", "A".repeat(40), "x".repeat(40), "a".repeat(39))) {
             assertThrows(IllegalArgumentException::class.java) { parseBuildCommitSha(invalid) }
         }
@@ -136,13 +134,7 @@ internal class DeveloperOptionsSettingsModelTest : WorkspaceSettingsModelTestFix
             otherService,
             read ->
             val otherWorkspace = api.identity.copy(workspaceId = "org-other")
-            val second =
-                developerSettings(
-                    api,
-                    identity = otherWorkspace,
-                    cache = cache,
-                    service = otherService,
-                )
+            val second = developerSettings(api, otherWorkspace, cache, service = otherService)
             second.visible(SettingsDestination.Overview)
             read.started.await()
             assertNull(second.uiState.value.conversationOptions.value?.debug)

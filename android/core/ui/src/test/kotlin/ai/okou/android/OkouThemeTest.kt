@@ -97,13 +97,11 @@ class OkouThemeTest {
                 listOf(FontWeight.Normal, FontWeight.Medium, FontWeight.SemiBold, FontWeight.Bold)
             for (weight in weights) {
                 val geistFirst = loadTypeface(context, R.font.geist, weight)
-                val geistSecond = loadTypeface(context, R.font.geist, weight)
-                assertSame(geistFirst, geistSecond)
+                assertSame(geistFirst, loadTypeface(context, R.font.geist, weight))
                 assertEquals(weight.weight, geistFirst.weight)
 
                 val monoFirst = loadTypeface(context, R.font.geist_mono, weight)
-                val monoSecond = loadTypeface(context, R.font.geist_mono, weight)
-                assertSame(monoFirst, monoSecond)
+                assertSame(monoFirst, loadTypeface(context, R.font.geist_mono, weight))
                 assertEquals(weight.weight, monoFirst.weight)
                 assertNotSame(geistFirst, monoFirst)
             }

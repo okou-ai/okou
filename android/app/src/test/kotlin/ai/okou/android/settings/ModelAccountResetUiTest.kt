@@ -520,18 +520,8 @@ internal class ModelAccountResetUiTest : ActivityFileFixture() {
                         ),
                         open = {},
                     )
-                    SettingsRow(
-                        "Inline override",
-                        leading = {},
-                        value = "Inline",
-                        valueBelowTitle = false,
-                    )
-                    SettingsRow(
-                        "Stacked override",
-                        leading = {},
-                        value = "Below",
-                        valueBelowTitle = true,
-                    )
+                    SettingsRow("Inline override", {}, value = "Inline", valueBelowTitle = false)
+                    SettingsRow("Stacked override", {}, value = "Below", valueBelowTitle = true)
                 }
                 ModelAccounts("Test workspace", state, 560.dp, activateAccount = {})
             }
@@ -722,10 +712,7 @@ internal class ModelAccountResetUiTest : ActivityFileFixture() {
             CompositionLocalProvider(LocalDensity provides Density(base.density, fontScale = 2f)) {
                 OkouTheme {
                     Column(Modifier.width(320.dp).verticalScroll(rememberScrollState())) {
-                        DeveloperOptionsPage(
-                            remember { SnackbarHostState() },
-                            commitSha = sampleSha,
-                        )
+                        DeveloperOptionsPage(remember { SnackbarHostState() }, sampleSha)
                     }
                 }
             }
@@ -853,10 +840,8 @@ internal class ModelAccountResetUiTest : ActivityFileFixture() {
             assertTrue("$value belongs below $title", valueBounds.top >= titleBounds.bottom)
         } else {
             assertTrue("$value belongs beside $title", valueBounds.left >= titleBounds.right)
-            assertTrue(
-                "$value belongs on the same row as $title",
-                valueBounds.top < titleBounds.bottom,
-            )
+            val diagnostic = "$value belongs on the same row as $title"
+            assertTrue(diagnostic, valueBounds.top < titleBounds.bottom)
         }
     }
 
@@ -970,11 +955,7 @@ internal class ModelAccountResetUiTest : ActivityFileFixture() {
                                                 onOpenChat = {},
                                             )
                                         SettingsDestination.ModelUsage ->
-                                            ModelUsagePage(
-                                                workspaceName = "Acme",
-                                                model = model.modelUsage,
-                                                timezone = "UTC",
-                                            )
+                                            ModelUsagePage("Acme", model.modelUsage, "UTC")
                                         else -> Text(route.destination.name)
                                     }
                                 }

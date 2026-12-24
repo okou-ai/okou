@@ -112,10 +112,8 @@ internal class PersonalInstructionsSettingsTest : MainActivityFixture() {
                     checkNotNull(firstSession.uiState.value.ready).identity,
                 )
             }
-            assertEquals(
-                "Keep editing after the other Activity closes",
-                first.uiState.value.content,
-            )
+            val expectedText = "Keep editing after the other Activity closes"
+            assertEquals(expectedText, first.uiState.value.content)
             assertEquals(null, restored.draft)
         }
     }
@@ -138,8 +136,7 @@ internal class PersonalInstructionsSettingsTest : MainActivityFixture() {
             app.readGate.countDown()
             awaitState(editor) { !it.busy }
             assertEquals(InstructionsPhase.Ready, editor.uiState.value.phase)
-            val input = tag("instructions_editor")
-            input
+            tag("instructions_editor")
                 .performScrollTo()
                 .assertIsDisplayed()
                 .assertWidthIsEqualTo(editorWidth)
@@ -339,10 +336,8 @@ internal class PersonalInstructionsSettingsTest : MainActivityFixture() {
         val feedback = stringNode(SettingsR.string.instructions_refresh_failed)
         feedback.assertIsDisplayed()
         val snackbarBounds = feedback.bounds()
-        assertTrue(
-            "Refresh feedback $snackbarBounds stays above Save $initialSave",
-            snackbarBounds.bottom <= initialSave.top,
-        )
+        val diagnostic = "Refresh feedback $snackbarBounds stays above Save $initialSave"
+        assertTrue(diagnostic, snackbarBounds.bottom <= initialSave.top)
         input.assertTextEquals("Keep editing when the read fails")
         save.assertIsEnabled()
         assertEquals(initialEditor, input.bounds())

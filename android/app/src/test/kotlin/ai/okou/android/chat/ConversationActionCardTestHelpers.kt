@@ -159,10 +159,7 @@ internal fun ComposeContentTestRule.renderMarkdownActionCard(
             if (includeOverlayHost) ConversationCardOverlayHost(cards)
             if (showCard()) {
                 Column(Modifier.width(320.dp).verticalScroll(rememberScrollState())) {
-                    ActionCardMarkdown(
-                        source = markdown,
-                        actionContext = ConversationActionContext(threadId),
-                    )
+                    ActionCardMarkdown(markdown, ConversationActionContext(threadId))
                 }
             }
         }

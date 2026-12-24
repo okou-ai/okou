@@ -67,10 +67,7 @@ class BrowserSessionModelTest {
         dispatcher: Dispatcher? = null,
         block: suspend (MockWebServer, BrowserSessionService) -> Unit,
     ) =
-        withMockApiTransport(
-            tokens = { "token" },
-            dispatcher = dispatcher,
-        ) { server, transport ->
+        withMockApiTransport(tokens = { "token" }, dispatcher = dispatcher) { server, transport ->
             block(server, CanonicalBrowserSessionService(transport))
         }
 
@@ -180,20 +177,16 @@ class BrowserSessionModelTest {
                 service.read(BROWSER_TEST_THREAD),
             )
             server.enqueue(httpStatusResponse(404))
-            assertEquals(
-                BrowserSessionSummary(BrowserSessionStatus.Stopped),
-                service.read(BROWSER_TEST_THREAD),
-            )
+            val expected = BrowserSessionSummary(BrowserSessionStatus.Stopped)
+            assertEquals(expected, service.read(BROWSER_TEST_THREAD))
             server.enqueue(
                 httpStatusResponse(403)
                     .setBody(
                         """{"error":{"code":"BROWSER_AUTHORIZATION_REQUIRED","message":"Enable browser"}}""",
                     ),
             )
-            assertEquals(
-                BrowserSessionStatus.AuthorizationRequired,
-                service.read(BROWSER_TEST_THREAD).status,
-            )
+            val actualStatus = service.read(BROWSER_TEST_THREAD).status
+            assertEquals(BrowserSessionStatus.AuthorizationRequired, actualStatus)
             server.enqueue(
                 httpStatusResponse(403)
                     .setBody("""{"error":{"code":"FORBIDDEN","message":"No access"}}"""),
@@ -250,10 +243,8 @@ class BrowserSessionModelTest {
             model.awaitEntry { it.summary != null }
             changes.emit(ChatChanges(resync = true))
             model.awaitEntry { it.failed }
-            assertEquals(
-                BrowserSessionStatus.Live,
-                model.state.value[BROWSER_TEST_THREAD]?.summary?.status,
-            )
+            val actualStatus = model.state.value[BROWSER_TEST_THREAD]?.summary?.status
+            assertEquals(BrowserSessionStatus.Live, actualStatus)
             model.deactivate(BROWSER_TEST_THREAD)
             model.activate(BROWSER_TEST_THREAD)
             model.awaitEntry { it.summary?.status == BrowserSessionStatus.Stopped }
@@ -298,9 +289,7 @@ class BrowserSessionModelTest {
             status = 401,
             body = """{"error":{"code":"UNAUTHORIZED","message":"Expired"}}""",
         ) { failures ->
-            assertTrue(
-                (failures.single() as? ApiFailure.Http)?.status == 401,
-            )
+            assertTrue((failures.single() as? ApiFailure.Http)?.status == 401)
         }
 
     @Test
@@ -440,10 +429,8 @@ class BrowserSessionModelTest {
             ownerScope.launch { invalidations.collect(model::onChatChanges) }
             AuthEnv(this, model, invalidations, continuation).block()
             if (onSend == null) {
-                assertTrue(
-                    "Unexpected sendInput: ${continuation.sends}",
-                    continuation.sends.isEmpty(),
-                )
+                val diagnostic = "Unexpected sendInput: ${continuation.sends}"
+                assertTrue(diagnostic, continuation.sends.isEmpty())
             }
         }
     }

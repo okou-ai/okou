@@ -253,10 +253,8 @@ class ArtifactLinkAccessTest {
             editor.refresh()
             val changedServer = editor.state.first { !it.refreshing && reads.get() == 3 }
             assertEquals(ArtifactAudience.PRIVATE, changedServer.confirmed?.audience)
-            assertEquals(
-                ArtifactAccessDraft(ArtifactAudience.PUBLIC, ArtifactAudienceRole.VIEWER),
-                changedServer.draft,
-            )
+            val expected = ArtifactAccessDraft(ArtifactAudience.PUBLIC, ArtifactAudienceRole.VIEWER)
+            assertEquals(expected, changedServer.draft)
         }
     }
 
@@ -490,13 +488,8 @@ class ArtifactLinkAccessTest {
                         fileId = "file-att-1",
                     ),
             )
-        assertEquals(
-            ArtifactQuoteMetadata(
-                fileId = "file-att-1",
-                filenameSnapshot = "notes.txt",
-            ),
-            attachmentPreview.resolveQuoteMetadata(),
-        )
+        val expected = ArtifactQuoteMetadata(fileId = "file-att-1", filenameSnapshot = "notes.txt")
+        assertEquals(expected, attachmentPreview.resolveQuoteMetadata())
 
         val authFileLink =
             "https://app.okou.ai/api/web/file-url?file_id=file-auth-1&filename=report.json"
@@ -513,10 +506,7 @@ class ArtifactLinkAccessTest {
                     ),
             )
         assertEquals(
-            ArtifactQuoteMetadata(
-                fileId = "file-auth-1",
-                filenameSnapshot = "report.json",
-            ),
+            ArtifactQuoteMetadata(fileId = "file-auth-1", filenameSnapshot = "report.json"),
             authFilePreview.resolveQuoteMetadata(),
         )
     }

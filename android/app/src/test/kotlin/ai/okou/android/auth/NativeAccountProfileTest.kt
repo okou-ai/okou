@@ -203,11 +203,7 @@ internal class NativeAccountProfileTest : ActivityComposeFixture() {
                         (security.bottom + add.top) / 2,
                         end.bottom + 12.dp.toPx(),
                     )) {
-                    assertColorClose(
-                        pixels[8.dp.roundToPx(), y.toInt()],
-                        background,
-                        tolerance = 0.01f,
-                    )
+                    assertColorClose(pixels[8.dp.roundToPx(), y.toInt()], background, 0.01f)
                 }
             }
         }
@@ -254,10 +250,8 @@ internal class NativeAccountProfileTest : ActivityComposeFixture() {
                     "Clipped target at $bounds",
                     bounds.height >= with(compose.density) { 48.dp.toPx() },
                 )
-                assertTrue(
-                    "Target at $bounds overlaps keyboard at $keyboardTop",
-                    bounds.bottom <= keyboardTop,
-                )
+                val diagnostic = "Target at $bounds overlaps keyboard at $keyboardTop"
+                assertTrue(diagnostic, bounds.bottom <= keyboardTop)
             }
             field.assertIsFocused()
         }

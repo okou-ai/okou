@@ -68,10 +68,8 @@ internal class ConversationLinksTest : ConversationLinkFixture() {
                 "https://app.okou.ai/parent/../artifacts/j0cekeay38.png",
                 "https://app.okou.ai/parent/%2e%2E/api/web/file-url?file_id=file-1",
             )) {
-            assertEquals(
-                ConversationLink.Web(value.toHttpUrl(), hasParentTraversal = true),
-                conversationLink(value),
-            )
+            val expectedWeb = ConversationLink.Web(value.toHttpUrl(), hasParentTraversal = true)
+            assertEquals(expectedWeb, conversationLink(value))
         }
         for (value in
             listOf(
@@ -101,10 +99,8 @@ internal class ConversationLinksTest : ConversationLinkFixture() {
             )
         }
         val external = "https://example.org/a/../file?to=user@example.org#part"
-        assertEquals(
-            ConversationLink.Web(external.toHttpUrl(), hasParentTraversal = true),
-            conversationLink(external),
-        )
+        val expectedWeb = ConversationLink.Web(external.toHttpUrl(), hasParentTraversal = true)
+        assertEquals(expectedWeb, conversationLink(external))
         assertChat(
             "https://pr-42-app.vm7.ai/chats/$CHAT_IN_PROJECT#run-run-1",
             MessageLinkAnchor("run-1", true),
@@ -124,6 +120,10 @@ internal class ConversationLinksTest : ConversationLinkFixture() {
             "/computer-use/authorize/vm0_computer_use_authorization_request_${"A".repeat(43)}"
         val callback = "?threadId=$CHAT_IN_PROJECT&callbackPrompt=Resume+%2B+check"
         val context = ConversationActionContext(CHAT_IN_PROJECT)
+        fun assertRetired(url: String) {
+            val retired = ConversationActionBlock.Unavailable(url, retiredRemoteAccess = true)
+            assertEquals(retired, classifyConversationActionUrl(url, context))
+        }
         for (path in listOf(shellPath, computerUsePath)) {
             for (value in
                 listOf(
@@ -133,10 +133,7 @@ internal class ConversationLinksTest : ConversationLinkFixture() {
                     "$path?threadId=$otherThreadId&callbackPrompt=Resume",
                     "$path?callbackPrompt=Continue",
                 )) {
-                assertEquals(
-                    ConversationActionBlock.Unavailable(value, retiredRemoteAccess = true),
-                    classifyConversationActionUrl(value, context),
-                )
+                assertRetired(value)
                 assertNull(value, conversationLink(value))
             }
             val external = "https://app.okou.ai.example.org$path$callback"
@@ -144,10 +141,7 @@ internal class ConversationLinksTest : ConversationLinkFixture() {
             assertEquals(ConversationLink.Web(external.toHttpUrl()), conversationLink(external))
         }
         val malformed = "/computer-use/authorize/invalid-authorization"
-        assertEquals(
-            ConversationActionBlock.Unavailable(malformed, retiredRemoteAccess = true),
-            classifyConversationActionUrl(malformed, context),
-        )
+        assertRetired(malformed)
         assertNull(conversationLink(malformed))
         assertNull(conversationLink("/computer-use/authorize/../etc/passwd"))
         val traversed = "https://app.okou.ai/foo/../computer-use/authorize/token"
@@ -205,10 +199,8 @@ internal class ConversationLinksTest : ConversationLinkFixture() {
                 "/browsers/${threadId.uppercase()}/",
                 "https://app.okou.ai/browsers/$threadId?mode=view#screen",
             )) {
-            assertEquals(
-                ConversationActionBlock.BrowserSession(value, threadId),
-                classifyConversationActionUrl(value, context),
-            )
+            val expectedBrowserSession = ConversationActionBlock.BrowserSession(value, threadId)
+            assertEquals(expectedBrowserSession, classifyConversationActionUrl(value, context))
         }
         for (value in
             listOf(
@@ -247,10 +239,8 @@ internal class ConversationLinksTest : ConversationLinkFixture() {
         val context = ConversationActionContext(bankingRequest.threadId)
         assertEquals(bankingBlock, classifyConversationActionUrl(bankingBlock.originalUrl, context))
         val key = BankingCardKey.forCard(bankingRequest, "message", bankingBlock.originalUrl)
-        assertEquals(
-            key,
-            BankingCardKey.forCard(bankingRequest, "message", bankingBlock.originalUrl),
-        )
+        val actual = BankingCardKey.forCard(bankingRequest, "message", bankingBlock.originalUrl)
+        assertEquals(key, actual)
         assertNotEquals(key.clientEventId, key.sortEventId)
         assertNotEquals(
             key,

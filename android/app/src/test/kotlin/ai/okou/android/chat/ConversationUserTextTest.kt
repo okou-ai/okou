@@ -14,14 +14,10 @@ class ConversationUserTextTest {
     @Test
     fun typedWebAddressesLinkWithoutTheirSentencePunctuation() {
         assertEquals(listOf("https://example.org/a"), links("See https://example.org/a."))
-        assertEquals(
-            listOf("https://example.org/wiki/Okou_(cat)"),
-            links("(https://example.org/wiki/Okou_(cat))"),
-        )
-        assertEquals(
-            listOf("https://example.org/a", "http://example.com"),
-            links("看https://example.org/a，还有 http://example.com！"),
-        )
+        val expectedList = listOf("https://example.org/wiki/Okou_(cat)")
+        assertEquals(expectedList, links("(https://example.org/wiki/Okou_(cat))"))
+        val expected = listOf("https://example.org/a", "http://example.com")
+        assertEquals(expected, links("看https://example.org/a，还有 http://example.com！"))
         assertEquals(
             listOf("www.example.org", "https://example.com"),
             links("Visit www.example.org or <https://example.com>."),

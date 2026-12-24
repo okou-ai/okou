@@ -30,6 +30,10 @@ import org.robolectric.annotation.GraphicsMode
 class MarkdownLayoutTest {
     @get:Rule val compose = createComposeRule()
 
+    private fun tagBounds(tag: String) = compose.onNodeWithTag(tag).getUnclippedBoundsInRoot()
+
+    private fun textBounds(text: String) = compose.onNodeWithText(text).getUnclippedBoundsInRoot()
+
     @Test
     fun tableColumnsKeepTheirNaturalWidthUntilThePageIsTooNarrow() {
         val natural = listOf(80.dp, 120.dp)
@@ -71,17 +75,13 @@ class MarkdownLayoutTest {
 
         val urlText = "See https://example.com/a/very/long/path for v1.2.3"
         val urlRange = checkNotNull(longestUnbreakableToken(urlText))
-        assertEquals(
-            "https://example.com/a/very/long/path",
-            urlText.substring(urlRange.start, urlRange.end),
-        )
+        val expectedText = "https://example.com/a/very/long/path"
+        assertEquals(expectedText, urlText.substring(urlRange.start, urlRange.end))
 
         val punctuated = "性能（p99_latency=123.45ms）说明"
         val punctuatedRange = checkNotNull(longestUnbreakableToken(punctuated))
-        assertEquals(
-            "p99_latency=123.45ms",
-            punctuated.substring(punctuatedRange.start, punctuatedRange.end),
-        )
+        val actual = punctuated.substring(punctuatedRange.start, punctuatedRange.end)
+        assertEquals("p99_latency=123.45ms", actual)
 
         val emoji = "中文 😀 a"
         val emojiRange = checkNotNull(longestUnbreakableToken(emoji))
@@ -114,12 +114,10 @@ class MarkdownLayoutTest {
                 MarkdownBlocks(markdownBlocks(chineseMarkdown), body, "chinese-table")
             }
         }
-        val tableBounds = compose.onNodeWithTag("conversation_table").getUnclippedBoundsInRoot()
+        val tableBounds = tagBounds("conversation_table")
         val renderedWidth = tableBounds.right - tableBounds.left
-        assertTrue(
-            "Expected 3-column Chinese table to fit 320dp, was $renderedWidth",
-            renderedWidth <= 320.5.dp,
-        )
+        val diagnostic = "Expected 3-column Chinese table to fit 320dp, was $renderedWidth"
+        assertTrue(diagnostic, renderedWidth <= 320.5.dp)
         compose.onNodeWithText("修复方案").assertIsDisplayed()
 
         for (available in listOf(320.dp, 400.dp, 760.dp)) {
@@ -211,10 +209,8 @@ class MarkdownLayoutTest {
         val mediaWidths = metrics.widths(mediaRows, 320.dp, showCards = true)
         assertTrue("Expected image floor >= 170dp, was ${mediaWidths[0]}", mediaWidths[0] >= 170.dp)
         assertTrue("Expected card floor >= 240dp, was ${mediaWidths[1]}", mediaWidths[1] >= 240.dp)
-        assertTrue(
-            "Expected media table overflow > 320dp: $mediaWidths",
-            mediaWidths.totalDp() > 320.dp,
-        )
+        val diagnostic = "Expected media table overflow > 320dp: $mediaWidths"
+        assertTrue(diagnostic, mediaWidths.totalDp() > 320.dp)
     }
 
     @Test
@@ -268,42 +264,27 @@ class MarkdownLayoutTest {
         val wordMaxPx = with(density1x) { 160.dp.roundToPx() }
         val pageMaxPx = with(density1x) { 360.dp.roundToPx() }
 
+        fun Density.exceeds(text: String, limit: Int, font: TextStyle = style) =
+            exceedsWidthLowerBound(AnnotatedString(text), font, limit)
+
         with(density1x) {
-            assertTrue(
-                exceedsWidthLowerBound(
-                    AnnotatedString("https://example.com/" + "a".repeat(60)),
-                    style,
-                    wordMaxPx,
-                ),
-            )
-            assertFalse(exceedsWidthLowerBound(AnnotatedString("a".repeat(30)), style, wordMaxPx))
-            assertFalse(exceedsWidthLowerBound(AnnotatedString("i".repeat(20)), style, wordMaxPx))
-            assertTrue(exceedsWidthLowerBound(AnnotatedString("中".repeat(30)), style, pageMaxPx))
-            assertFalse(
-                exceedsWidthLowerBound(
-                    AnnotatedString("短句\n".repeat(30)),
-                    style,
-                    pageMaxPx,
-                ),
-            )
-            assertFalse(
-                exceedsWidthLowerBound(
-                    AnnotatedString("a".repeat(80)),
-                    style.copy(letterSpacing = (-1).sp),
-                    wordMaxPx,
-                ),
-            )
+            assertTrue(exceeds("https://example.com/" + "a".repeat(60), wordMaxPx))
+            assertFalse(exceeds("a".repeat(30), wordMaxPx))
+            assertFalse(exceeds("i".repeat(20), wordMaxPx))
+            assertTrue(exceeds("中".repeat(30), pageMaxPx))
+            assertFalse(exceeds("短句\n".repeat(30), pageMaxPx))
+            assertFalse(exceeds("a".repeat(80), wordMaxPx, style.copy(letterSpacing = (-1).sp)))
             val subscript = buildAnnotatedString {
                 pushStyle(SpanStyle(fontSize = 0.75.em))
                 append("a".repeat(50))
                 pop()
             }
-            assertTrue(exceedsWidthLowerBound(AnnotatedString("a".repeat(50)), style, wordMaxPx))
+            assertTrue(exceeds("a".repeat(50), wordMaxPx))
             assertFalse(exceedsWidthLowerBound(subscript, style, wordMaxPx))
         }
 
         with(density2x) {
-            assertTrue(exceedsWidthLowerBound(AnnotatedString("a".repeat(30)), style, wordMaxPx))
+            assertTrue(exceeds("a".repeat(30), wordMaxPx))
         }
     }
 
@@ -356,23 +337,20 @@ class MarkdownLayoutTest {
                 constraints = constraints,
                 density = density,
             )
-        val measuredInlineCode =
-            measurer.conversationTextWidth(inlineCodeAndSource, body, constraints, density, actions)
+        fun widthOf(text: AnnotatedString, links: ConversationLinkActions? = null) =
+            measurer.conversationTextWidth(text, body, constraints, density, links)
+        val measuredInlineCode = widthOf(inlineCodeAndSource, actions)
         assertEquals(directLayout.size.width, measuredInlineCode)
 
-        val plainColorWidth =
-            measurer.conversationTextWidth(colorPlain, body, constraints, density, actions = null)
-        val swatchColorWidth =
-            measurer.conversationTextWidth(colorAnnotated, body, constraints, density, null)
+        val plainColorWidth = widthOf(colorPlain)
+        val swatchColorWidth = widthOf(colorAnnotated)
         assertTrue(
             "Expected color swatch to add width ($swatchColorWidth vs $plainColorWidth)",
             swatchColorWidth > plainColorWidth,
         )
 
-        val readOnlyChatWidth =
-            measurer.conversationTextWidth(chatLinkText, body, constraints, density, actions = null)
-        val interactiveChatWidth =
-            measurer.conversationTextWidth(chatLinkText, body, constraints, density, actions)
+        val readOnlyChatWidth = widthOf(chatLinkText)
+        val interactiveChatWidth = widthOf(chatLinkText, actions)
         assertTrue(
             "Expected chat link icon to add width ($interactiveChatWidth vs $readOnlyChatWidth)",
             interactiveChatWidth > readOnlyChatWidth,
@@ -439,7 +417,7 @@ class MarkdownLayoutTest {
         }
         compose.waitForIdle()
         assertEquals(1, cache.size())
-        val firstBounds = compose.onNodeWithTag("conversation_table").getUnclippedBoundsInRoot()
+        val firstBounds = tagBounds("conversation_table")
 
         // Unmount, re-parse into a fresh MarkdownBlock.Table instance, and remount: hits cache.
         compose.runOnIdle { mounted.value = false }
@@ -450,7 +428,7 @@ class MarkdownLayoutTest {
         }
         compose.waitForIdle()
         assertEquals(1, cache.size())
-        val remountBounds = compose.onNodeWithTag("conversation_table").getUnclippedBoundsInRoot()
+        val remountBounds = tagBounds("conversation_table")
         assertEquals(
             (firstBounds.right - firstBounds.left).value,
             (remountBounds.right - remountBounds.left).value,
@@ -581,19 +559,16 @@ class MarkdownLayoutTest {
         for (layoutDirection in listOf(LayoutDirection.Ltr, LayoutDirection.Rtl)) {
             compose.runOnIdle { direction.value = layoutDirection }
             compose.waitForIdle()
-            val table = compose.onNodeWithTag("conversation_table").getUnclippedBoundsInRoot()
-            val code = compose.onNodeWithTag("conversation_code_card").getUnclippedBoundsInRoot()
-            val heading = compose.onNodeWithText("Heading").getUnclippedBoundsInRoot()
-            val paragraph = compose.onNodeWithText("Lead paragraph").getUnclippedBoundsInRoot()
-            val marker = compose.onNodeWithText("•").getUnclippedBoundsInRoot()
-            val bullet = compose.onNodeWithText("Bullet item").getUnclippedBoundsInRoot()
-            val quote =
-                compose.onNodeWithTag("conversation_markdown_quote").getUnclippedBoundsInRoot()
-            val quotedText = compose.onNodeWithText("Quoted line").getUnclippedBoundsInRoot()
-            val divider =
-                compose.onNodeWithTag("conversation_markdown_divider").getUnclippedBoundsInRoot()
-            val math =
-                compose.onNodeWithTag("conversation_math_fallback").getUnclippedBoundsInRoot()
+            val table = tagBounds("conversation_table")
+            val code = tagBounds("conversation_code_card")
+            val heading = textBounds("Heading")
+            val paragraph = textBounds("Lead paragraph")
+            val marker = textBounds("•")
+            val bullet = textBounds("Bullet item")
+            val quote = tagBounds("conversation_markdown_quote")
+            val quotedText = textBounds("Quoted line")
+            val divider = tagBounds("conversation_markdown_divider")
+            val math = tagBounds("conversation_math_fallback")
 
             assertEquals(pageInset.value, table.left.value, 1f)
             assertEquals((pageWidth - pageInset).value, table.right.value, 1f)
@@ -645,10 +620,7 @@ class MarkdownLayoutTest {
         val mediaInsert =
             MarkdownInsert.Image(12, 17, 0, "https://example.com/a.png", "Photo", null)
         val splitMediaContent =
-            MarkdownContent(
-                AnnotatedString("Before mediaPhotoAfter media"),
-                images = listOf(mediaInsert),
-            )
+            MarkdownContent(AnnotatedString("Before mediaPhotoAfter media"), listOf(mediaInsert))
         val quotedCardContent =
             MarkdownContent(
                 buildAnnotatedString {
@@ -754,20 +726,16 @@ class MarkdownLayoutTest {
         for (layoutDirection in listOf(LayoutDirection.Ltr, LayoutDirection.Rtl)) {
             compose.runOnIdle { direction.value = layoutDirection }
             compose.waitForIdle()
-            val beforeCard = compose.onNodeWithText("Before card").getUnclippedBoundsInRoot()
-            val card = compose.onNodeWithTag("embed_card_Report.pdf").getUnclippedBoundsInRoot()
-            val afterCard = compose.onNodeWithText("After card").getUnclippedBoundsInRoot()
-            val beforeMedia = compose.onNodeWithText("Before media").getUnclippedBoundsInRoot()
-            val gallery = compose.onNodeWithTag("embed_media").getUnclippedBoundsInRoot()
-            val afterMedia = compose.onNodeWithText("After media").getUnclippedBoundsInRoot()
-            val quotedCard =
-                compose.onNodeWithTag("embed_card_Quoted.pdf").getUnclippedBoundsInRoot()
-            val fallbackText =
-                compose.onNodeWithText("Unavailable mail link").getUnclippedBoundsInRoot()
-            val continuationHighlight =
-                compose.onNodeWithTag("continuation_highlight").getUnclippedBoundsInRoot()
-            val continuationText =
-                compose.onNodeWithText("Continuation caption").getUnclippedBoundsInRoot()
+            val beforeCard = textBounds("Before card")
+            val card = tagBounds("embed_card_Report.pdf")
+            val afterCard = textBounds("After card")
+            val beforeMedia = textBounds("Before media")
+            val gallery = tagBounds("embed_media")
+            val afterMedia = textBounds("After media")
+            val quotedCard = tagBounds("embed_card_Quoted.pdf")
+            val fallbackText = textBounds("Unavailable mail link")
+            val continuationHighlight = tagBounds("continuation_highlight")
+            val continuationText = textBounds("Continuation caption")
 
             for (surface in listOf(card, gallery, quotedCard)) {
                 assertEquals(pageInset.value, surface.left.value, 1f)

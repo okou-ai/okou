@@ -2,6 +2,7 @@ package ai.okou.android.chat
 
 import ai.okou.android.*
 import ai.okou.android.auth.WorkspaceIdentity
+import ai.okou.android.chat.ConversationActionContext as ActionContext
 import androidx.compose.runtime.*
 import androidx.test.core.app.ApplicationProvider
 import java.util.Locale
@@ -31,7 +32,7 @@ internal class ReplyMarkdownCacheTest : ContentComposeFixture() {
         text: String = "Settled **reply**",
         earlier: List<HistoryMessage> = emptyList(),
         requireUrlTerminator: Boolean = false,
-        actionContext: ConversationActionContext? = ConversationActionContext(CHAT_PERSONAL),
+        actionContext: ActionContext? = ActionContext(CHAT_PERSONAL),
         readOnlyOptions: OptionsText? = null,
     ) =
         ReplyMarkdownCache.Key(
@@ -81,7 +82,7 @@ internal class ReplyMarkdownCacheTest : ContentComposeFixture() {
         earlier: () -> List<HistoryMessage>,
         streaming: () -> Boolean = { false },
     ) {
-        val context = ConversationActionContext(CHAT_PERSONAL)
+        val context = ActionContext(CHAT_PERSONAL)
         val actions = artifactActions(CHAT_PERSONAL)
 
         compose.setContent {
@@ -135,13 +136,7 @@ internal class ReplyMarkdownCacheTest : ContentComposeFixture() {
             assertSame(firstLayout, currentLayout)
             assertEquals(true, isCurrent)
             earlier.value =
-                listOf(
-                    testReply(
-                        "Saved $firstArtifact and $secondArtifact",
-                        id = "work-1",
-                        runId = "r1",
-                    ),
-                )
+                listOf(testReply("Saved $firstArtifact and $secondArtifact", "work-1", "r1"))
         }
         compose.waitUntil(5_000) {
             compose.runOnIdle {
@@ -186,11 +181,7 @@ internal class ReplyMarkdownCacheTest : ContentComposeFixture() {
             assertSame(settledLayout, cache.get(settledKey))
             assertNull(
                 cache.get(
-                    key(
-                        messageId = "live",
-                        text = "Partial update",
-                        requireUrlTerminator = true,
-                    ),
+                    key(messageId = "live", text = "Partial update", requireUrlTerminator = true),
                 ),
             )
             // A settled latest reply with a still-streaming earlier step must not be cached either.
@@ -238,16 +229,11 @@ internal class ReplyMarkdownCacheTest : ContentComposeFixture() {
         assertNull(cache.get(base.copy(earlier = listOf(testReply("Work", id = "w1")))))
         assertNull(
             cache.get(
-                base.copy(
-                    actionContext =
-                        ConversationActionContext(CHAT_PERSONAL, htmlPreviewEnabled = true),
-                ),
+                base.copy(actionContext = ActionContext(CHAT_PERSONAL, htmlPreviewEnabled = true)),
             ),
         )
         assertNull(cache.get(base.copy(readOnlyImageLabel = "Image")))
-        assertNull(
-            cache.get(base.copy(timeFormat = MarkdownTimeFormat(Locale.US, "UTC", "HH:mm"))),
-        )
+        assertNull(cache.get(base.copy(timeFormat = MarkdownTimeFormat(Locale.US, "UTC", "HH:mm"))))
         assertNull(
             cache.get(
                 base.copy(readOnlyOptions = OptionsText(CHAT_PERSONAL, mapOf("r1" to "opt-a"))),
@@ -324,16 +310,14 @@ internal class ReplyMarkdownCacheTest : ContentComposeFixture() {
     @Test
     fun evictThreadsRemovesMatchingThreadsAndUnattributedEntries() {
         val cache = ReplyMarkdownCache()
-        val personalKey =
-            key(messageId = "m1", actionContext = ConversationActionContext(CHAT_PERSONAL))
+        val personalKey = key(messageId = "m1", actionContext = ActionContext(CHAT_PERSONAL))
         val personalOptionsKey =
             key(
                 messageId = "m2",
                 actionContext = null,
                 readOnlyOptions = OptionsText(CHAT_PERSONAL),
             )
-        val projectKey =
-            key(messageId = "m3", actionContext = ConversationActionContext(CHAT_IN_PROJECT))
+        val projectKey = key(messageId = "m3", actionContext = ActionContext(CHAT_IN_PROJECT))
         val unattributedKey = key(messageId = "m4", actionContext = null, readOnlyOptions = null)
         val blankThreadKey = key(messageId = "m5", actionContext = null, readOnlyOptions = null)
 
@@ -433,10 +417,8 @@ internal class ReplyMarkdownCacheTest : ContentComposeFixture() {
                 SideEffect { currentCache = cache }
             }
 
-            val personalKey =
-                key(messageId = "p1", actionContext = ConversationActionContext(CHAT_PERSONAL))
-            val projectKey =
-                key(messageId = "p2", actionContext = ConversationActionContext(CHAT_IN_PROJECT))
+            val personalKey = key(messageId = "p1", actionContext = ActionContext(CHAT_PERSONAL))
+            val projectKey = key(messageId = "p2", actionContext = ActionContext(CHAT_IN_PROJECT))
             val personalLayout = parsed(personalKey)
             val projectLayout = parsed(projectKey)
 
@@ -501,7 +483,7 @@ internal class ReplyMarkdownCacheTest : ContentComposeFixture() {
                                 interactiveLinks = true,
                                 showCode = false,
                                 requireUrlTerminator = false,
-                                actionContext = ConversationActionContext(threadId),
+                                actionContext = ActionContext(threadId),
                                 beforeParsedLayout = null,
                             )
                         SideEffect {

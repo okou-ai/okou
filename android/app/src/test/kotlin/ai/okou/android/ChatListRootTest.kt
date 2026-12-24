@@ -100,6 +100,12 @@ class AssistantRecoveryFirstReadApplication : ChatListApplication() {
 }
 
 internal class ChatRenameFormRootTest : ChatListRootTestFixture() {
+    private fun startRename(): SemanticsNodeInteraction {
+        startList()
+        chooseRowManagement("Rename")
+        return renameEditor()
+    }
+
     private fun renameEditor() = desc("Chat title")
 
     private fun interceptPersonalRename(handler: (RecordedRequest) -> MockResponse?) =
@@ -370,9 +376,7 @@ internal class ChatRenameFormRootTest : ChatListRootTestFixture() {
     @Test
     fun chatRenameUsesTheLatestConfirmedNameWhileKeepingEditsAndSelection() {
         val events = chatApp.fixture.rowEventTail()
-        startList()
-        chooseRowManagement("Rename")
-        val editor = renameEditor()
+        val editor = startRename()
         val save = text("Save")
         val saveBounds = save.bounds()
         assertMissing("Leading and trailing spaces are removed.")
@@ -411,9 +415,7 @@ internal class ChatRenameFormRootTest : ChatListRootTestFixture() {
     fun lateCanonicalChatTitleKeepsNewEditsOpen() {
         val events = chatApp.fixture.rowEventTail()
         interceptPersonalRename { httpStatusResponse(400) }
-        startList()
-        chooseRowManagement("Rename")
-        val editor = renameEditor()
+        val editor = startRename()
         editor.performTextReplacement("First title")
         text("Save").performClick()
         waitText(SAVE_FAILED)
@@ -492,9 +494,7 @@ internal class ChatRenameFormRootTest : ChatListRootTestFixture() {
                     null
                 }
             }
-        startList()
-        chooseRowManagement("Rename")
-        val editor = renameEditor()
+        val editor = startRename()
         editor.assertWidthIsEqualTo(608.dp)
         val bounds = editor.bounds()
         assertTrue(bounds.bottom - bounds.top >= 56.dp)
@@ -536,9 +536,7 @@ internal class ChatRenameFormRootTest : ChatListRootTestFixture() {
             gate.hold()
             null
         }
-        startList()
-        chooseRowManagement("Rename")
-        val editor = renameEditor()
+        val editor = startRename()
         val save = text("Save")
         editor.performTextReplacement("Submitted title")
         gate.holdWhile {
@@ -837,10 +835,7 @@ internal abstract class ChatListRootTestFixture : MainActivityComposeFixture {
     internal val chatApp: ChatListApplication
         get() = compose.activity.application as ChatListApplication
 
-    protected fun sessionReady() =
-        checkNotNull(
-            compose.activity.sessionModel().uiState.value.ready,
-        )
+    protected fun sessionReady() = checkNotNull(compose.activity.sessionModel().uiState.value.ready)
 
     internal fun readySession() = compose.runOnIdle { sessionReady() }
 
@@ -1192,7 +1187,7 @@ internal fun ChatListApiFixture.setInitialEvents(events: List<String>) =
     setInitialEvents(events.joinToString(","))
 
 internal fun ChatListApiFixture.setEmptyCatchUp() {
-    historyCatchUp = { jsonResponse("""{"events":{},"notFoundThreads":[]}""") }
+    historyCatchUp = { emptyCatchUpResponse() }
 }
 
 private fun ChatListApiFixture.gateHistoryReads(
@@ -1289,14 +1284,7 @@ private fun pinnedChatEvent(
     pinOrder: String,
     thread: String = CHAT_PERSONAL,
     id: String = "00000000-0000-4000-8000-${seq.toString().padStart(12, '0')}",
-) =
-    chatEventWire(
-        id = id,
-        seq = seq,
-        thread = thread,
-        kind = "pinned",
-        extra = ",\"pinOrder\":\"$pinOrder\"",
-    )
+) = chatEventWire(id, seq, thread, kind = "pinned", extra = ",\"pinOrder\":\"$pinOrder\"")
 
 private fun projectChatEvent(
     seq: Long = 23,
@@ -1320,17 +1308,8 @@ private fun unreadIndicatorsResponse(
     thread: String? = CHAT_IN_PROJECT,
     at: String = CHAT_DATE,
 ): MockResponse =
-    if (thread == null) jsonResponse("""{"threads":{},"unreadAt":{}}""")
+    if (thread == null) emptyIndicatorsResponse()
     else jsonResponse("""{"threads":{"$thread":"unread"},"unreadAt":{"$thread":"$at"}}""")
-
-private fun historyRowsResponse(
-    rows: String,
-    lastEventId: String = HISTORY_LAST_EVENT,
-    lastSeqId: Long = 37,
-): MockResponse =
-    jsonResponse(
-        """{"rows":[$rows],"cursor":{"lastEventId":"$lastEventId","lastSeqId":$lastSeqId},"hasMore":false}""",
-    )
 
 internal fun ChatListApiFixture.installArchiveCommands(
     threadId: String = CHAT_PERSONAL,
@@ -2317,16 +2296,14 @@ internal class ChatListRootTest : ChatListRootTestFixture() {
             )
             val status = tag("chat_list_first_read_status")
             assertTrue(status.bounds().top >= forYou.bottom)
-            assertEquals(
-                LiveRegionMode.Polite,
-                status.fetchSemanticsNode().config[SemanticsProperties.LiveRegion],
-            )
+            val actual = status.fetchSemanticsNode().config[SemanticsProperties.LiveRegion]
+            assertEquals(LiveRegionMode.Polite, actual)
             assertEquals(
                 15.sp,
                 unmergedText(loadFailure).textLayoutResult().layoutInput.style.fontSize,
             )
             assertEquals(toolbarBounds, filter.bounds())
-            app.fixture.indicators = { jsonResponse("""{"threads":{},"unreadAt":{}}""") }
+            app.fixture.indicators = { emptyIndicatorsResponse() }
             text("Retry").performClick()
             waitText("No unread chats")
             status.assertDoesNotExist()
@@ -3689,10 +3666,8 @@ internal class ChatListRowActionsRootTest : ChatListRootTestFixture() {
             row.longClickAction()
             assertExists(text("Mark as unread"), text("Mute chat"))
             assertFalse(indicatorsExited.get())
-            assertEquals(
-                listOf("mute", "mark-read", "mark-read", "unmute"),
-                commands.map { it.lastSegment() },
-            )
+            val expected = listOf("mute", "mark-read", "mark-read", "unmute")
+            assertEquals(expected, commands.map { it.lastSegment() })
             assertEquals(2, commands.mapNotNull { it.queryParam("eventId") }.distinct().size)
         }
         indicatorsUnavailable.set(false)
@@ -4369,10 +4344,8 @@ internal class ChatListFeedbackRootTest : ChatListRootTestFixture() {
                 model.renameThread(CHAT_PERSONAL, "   ")
                 model.renameThread(CHAT_PERSONAL, "Personal chat")
                 model.renameThread(CHAT_PERSONAL, "  Weekly brief  ")
-                assertEquals(
-                    ChatRowAction.Rename,
-                    model.uiState.value.pendingRowActions[CHAT_PERSONAL],
-                )
+                val actual = model.uiState.value.pendingRowActions[CHAT_PERSONAL]
+                assertEquals(ChatRowAction.Rename, actual)
             }
             waitIdle { renameEvent.get() != null }
             row.assert(hasText("Personal chat"))

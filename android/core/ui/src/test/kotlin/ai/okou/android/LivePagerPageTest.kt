@@ -100,10 +100,8 @@ class LivePagerPageTest : CoreUiContentFixture() {
             compose.mainClock.advanceTimeBy(16L)
 
             assertTrue("Expected pager to be mid-fling", pager.isScrollInProgress)
-            assertTrue(
-                "Expected non-zero offset mid-fling",
-                abs(pager.currentPageOffsetFraction) > 0.01f,
-            )
+            val diagnostic = "Expected non-zero offset mid-fling"
+            assertTrue(diagnostic, abs(pager.currentPageOffsetFraction) > 0.01f)
             assertFalse(
                 "Expected settlement to stay unsettled mid-fling",
                 latestSettlement.isSettled,
@@ -200,10 +198,8 @@ class LivePagerPageTest : CoreUiContentFixture() {
             compose.onNodeWithTag("test_pager").performTouchInput { up() }
             compose.mainClock.advanceTimeByFrame()
             assertEquals(1, pager.currentPage)
-            assertTrue(
-                "Expected non-zero offset during snap",
-                abs(pager.currentPageOffsetFraction) >= 0.005f,
-            )
+            val diagnostic = "Expected non-zero offset during snap"
+            assertTrue(diagnostic, abs(pager.currentPageOffsetFraction) >= 0.005f)
             assertEquals(0, latestSettlement.settledPage)
             assertFalse(latestSettlement.isSettled)
         }

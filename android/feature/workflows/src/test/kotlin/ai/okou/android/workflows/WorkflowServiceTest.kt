@@ -32,15 +32,11 @@ class WorkflowServiceTest {
             jsonResponse("""{"workflowIds":["$officialId","$workflowId"]}"""),
         ) { server, service ->
             val composer = service.composer
-            assertEquals(
-                listOf(ComposerWorkflow(workflowId, "review", null, "Review changes")),
-                composer.composerWorkflows(),
-            )
+            val expected = listOf(ComposerWorkflow(workflowId, "review", null, "Review changes"))
+            assertEquals(expected, composer.composerWorkflows())
             assertEquals(emptyList<String>(), composer.recentComposerWorkflows())
-            assertEquals(
-                listOf(officialId, workflowId),
-                composer.recordComposerWorkflowUse(listOf(workflowId)),
-            )
+            val expectedList = listOf(officialId, workflowId)
+            assertEquals(expectedList, composer.recordComposerWorkflowUse(listOf(workflowId)))
             server.assertRequest("GET", "/api/workflows/for-composer")
             server.assertRequest("GET", "/api/workflows/recent")
             val request = server.requireRequest("POST", "/api/workflows/recent/use")
@@ -96,9 +92,7 @@ class WorkflowServiceTest {
             val updated =
                 ops.updateWorkflow(
                     workflowId,
-                    UpdateWorkflowRequest(
-                        displayName = CanonicalOptional.Present("Updated title"),
-                    ),
+                    UpdateWorkflowRequest(displayName = CanonicalOptional.Present("Updated title")),
                 )
             assertEquals("Updated title", updated.displayName)
             val created =
@@ -419,10 +413,8 @@ class WorkflowServiceTest {
         assertNull(gap.once?.instant)
         val london =
             gap.copy(timezone = "Europe/London", date = LocalDate.of(2030, 10, 27), time = "01:15")
-        assertEquals(
-            listOf("UTC+1", "UTC+0"),
-            checkNotNull(london.once).offsets.map(::timezoneOffsetLabel),
-        )
+        val expectedList = listOf("UTC+1", "UTC+0")
+        assertEquals(expectedList, checkNotNull(london.once).offsets.map(::timezoneOffsetLabel))
         val shanghai = gap.copy(timezone = "asia/shanghai")
         assertEquals(Instant.parse("2030-03-09T18:15:00Z"), shanghai.once?.instant)
         assertNull(shanghai.copy(timezone = "Unknown/Region").once?.instant)

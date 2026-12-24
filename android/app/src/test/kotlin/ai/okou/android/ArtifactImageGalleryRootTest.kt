@@ -499,10 +499,8 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
             awaitText("Check the release notes", partial = true)
             val heading = tag("artifact_preview_title").assertTextEquals(fixture.checklist.title)
             waitIdle { requests.size >= 2 }
-            assertEquals(
-                setOf("/artifact-bytes/checklist", "/artifact-bytes/summary"),
-                requests.toSet(),
-            )
+            val expectedSet = setOf("/artifact-bytes/checklist", "/artifact-bytes/summary")
+            assertEquals(expectedSet, requests.toSet())
             val model = artifactModel
             val pager = tag("image_viewer_pager")
             pager.performTouchInput {

@@ -7,6 +7,7 @@ import ai.okou.android.api.generated.*
 import ai.okou.android.api.httpError
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.chat.*
+import ai.okou.android.foryou.ForYouAction as Action
 import androidx.lifecycle.ViewModelStore
 import androidx.test.core.app.ApplicationProvider
 import kotlinx.coroutines.*
@@ -98,7 +99,7 @@ class ForYouSingleShotReadRetryTest : AppFilesFixture() {
             ChatThreadMetadata(id, "Title for $id")
         }
         seedDeck(service, model, "live", "old", unread = 2L)
-        runStep { model.act("live", ForYouAction.OpenDirection) }
+        runStep { model.act("live", Action.OpenDirection) }
         val previous = checkNotNull(model.state.value.direction)
         service.cardsRead = { cards(suggestion("live", "new-"), suggestion("other")) }
         load(model)
@@ -113,10 +114,7 @@ class ForYouSingleShotReadRetryTest : AppFilesFixture() {
         val current = checkNotNull(state.direction)
         assertEquals("new-custom", current.chat?.id)
         for (editor in listOf(previous, current)) {
-            model.act(
-                "live",
-                ForYouAction.SendDirection(editor) { _, _ -> error("Unexpected send") },
-            )
+            model.act("live", Action.SendDirection(editor) { _, _ -> error("Unexpected send") })
             assertFalse(model.state.value.busy)
         }
     }
@@ -128,7 +126,7 @@ class ForYouSingleShotReadRetryTest : AppFilesFixture() {
             ChatThreadMetadata(id, "Original chat")
         }
         seedDeck(service, model, "live")
-        runStep { model.act("live", ForYouAction.OpenDirection) }
+        runStep { model.act("live", Action.OpenDirection) }
         service.cardsRead = { cards(suggestion("live", "new-")) }
         load(model)
         assertEquals("new-custom", model.state.value.unverifiedChatId)
@@ -176,7 +174,7 @@ class ForYouSingleShotReadRetryTest : AppFilesFixture() {
     private fun ForYouModel.respondLater(cardId: String, id: String? = null) {
         showFeedback(cardId, true)
         val kind = ForYouFeedbackRequestKind.LATER
-        act(cardId, if (id == null) ForYouAction.Respond(kind) else ForYouAction.Respond(kind, id))
+        act(cardId, if (id == null) Action.Respond(kind) else Action.Respond(kind, id))
     }
 
     private fun TestScope.load(model: ForYouModel) = runStep { model.load() }
@@ -414,7 +412,7 @@ class ForYouSingleShotReadRetryTest : AppFilesFixture() {
             // Active Choose action keeps retrying source(id) even if For You hides mid-retry.
             runStep { model.visible(true) }
             val suggestion = model.state.value.current as ForYouCard.Suggestion
-            model.act(suggestion.id, ForYouAction.Choose(suggestion.content.options.single()))
+            model.act(suggestion.id, Action.Choose(suggestion.content.options.single()))
             runCurrent()
             assertEquals(1, service.sourceAttempts[CHAT_PERSONAL])
             model.visible(false)
@@ -622,7 +620,7 @@ class ForYouSingleShotReadRetryTest : AppFilesFixture() {
                 cancelAll(heldSummary401, heldSource) {
                     withHeldDeck(service, model) {
                         shown(model, "live")
-                        runStep { model.act("live", ForYouAction.OpenDirection) }
+                        runStep { model.act("live", Action.OpenDirection) }
                         assertTrue(model.state.value.busy)
                         val transitions =
                             recordTransitions(model) {

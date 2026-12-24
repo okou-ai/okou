@@ -100,15 +100,11 @@ internal class PrimaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture() 
         val expanded = query.bounds()
         back.drag()
         val dragging = query.bounds()
-        assertTrue(
-            "Expected Search to contract from $expanded, saw $dragging",
-            dragging.width < expanded.width,
-        )
+        val diagnostic = "Expected Search to contract from $expanded, saw $dragging"
+        assertTrue(diagnostic, dragging.width < expanded.width)
         tag("chat_list").assertDoesNotExist()
-        assertEquals(
-            titleBounds,
-            unmergedTag("chat_$CHAT_PERSONAL").fetchSemanticsNode().boundsInRoot,
-        )
+        val actual = unmergedTag("chat_$CHAT_PERSONAL").fetchSemanticsNode().boundsInRoot
+        assertEquals(titleBounds, actual)
         val preview = compose.onRoot().pixels()
         assertEquals(
             "Home chat title during the drag",
@@ -201,10 +197,8 @@ internal class PrimaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture() 
         val before = find.bounds()
         back.drag()
         val dragged = find.bounds()
-        assertTrue(
-            "Expected Find results to slide right from $before, saw $dragged",
-            dragged.left > before.left + 5.dp,
-        )
+        val diagnostic = "Expected Find results to slide right from $before, saw $dragged"
+        assertTrue(diagnostic, dragged.left > before.left + 5.dp)
         assertEquals(before.width.value, dragged.width.value, 0.5f)
         val revealedUnderlay = unmergedTag("conversation").bounds()
         assertTrue(
@@ -513,12 +507,11 @@ internal class PrimaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture() 
         commit()
     }
 
-    private fun setPeerHistory(content: String) {
+    private fun setPeerHistory(content: String) =
         app.fixture.setChatHistory(
             replyEventWire(text = content, thread = CHAT_IN_PROJECT),
             thread = CHAT_IN_PROJECT,
         )
-    }
 
     private fun openLinkedPeerChat(
         linkLabel: String = "Project update",

@@ -2,6 +2,7 @@ package ai.okou.android.connectors
 
 import ai.okou.android.*
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.connectors.CustomConnectorAuthMode as AuthMode
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
@@ -120,7 +121,7 @@ internal class ConnectorAuthorizationRetryAndFencingTest : ConnectorModelTestFix
     }
 
     private suspend fun CustomConnectorAuthorization.startOAuthAndOpenBrowser() {
-        open(customConnector(CustomConnectorAuthMode.OAuth), null, null)
+        open(customConnector(AuthMode.OAuth), null, null)
         startOAuth()
         state.first {
             it?.busy == false && it.step is CustomConnectorAuthorizationStep.Browser
@@ -329,7 +330,7 @@ internal class ConnectorAuthorizationRetryAndFencingTest : ConnectorModelTestFix
                     }
                 },
             ) { server ->
-                val manual = customConnector(CustomConnectorAuthMode.Manual)
+                val manual = customConnector(AuthMode.Manual)
                 val values = mapOf("api_token" to "secret-value")
 
                 // 1. Unauthorized session prevents opening and clears on 401 session failure.
@@ -439,11 +440,7 @@ internal class ConnectorAuthorizationRetryAndFencingTest : ConnectorModelTestFix
                 assertNull(model.uiState.value.action)
                 assertEquals(0, fixture.oauthCompletionRequests.get())
 
-                model.customAuthorization.open(
-                    customConnector(CustomConnectorAuthMode.Manual),
-                    null,
-                    null,
-                )
+                model.customAuthorization.open(customConnector(AuthMode.Manual), null, null)
                 assertNull(model.customAuthorization.state.value)
             }
         }
@@ -493,7 +490,7 @@ internal class ConnectorAuthorizationRetryAndFencingTest : ConnectorModelTestFix
                     },
                     authorized = { customAuthorized },
                 ) { service, auth ->
-                    auth.open(customConnector(CustomConnectorAuthMode.Manual), null, null)
+                    auth.open(customConnector(AuthMode.Manual), null, null)
                     releaseLatches(valuesBarrier.release) {
                         auth.submitValues(mapOf("api_token" to "secret-value"))
                         runCurrent()
@@ -601,7 +598,7 @@ internal class ConnectorAuthorizationRetryAndFencingTest : ConnectorModelTestFix
             }
         }
 
-    private fun customConnector(mode: CustomConnectorAuthMode) =
+    private fun customConnector(mode: AuthMode) =
         CustomConnectorDefinition(
             id = customId,
             slug = "_crm",
@@ -609,7 +606,7 @@ internal class ConnectorAuthorizationRetryAndFencingTest : ConnectorModelTestFix
             iconDataUrl = null,
             authMode = mode,
             fields =
-                if (mode == CustomConnectorAuthMode.Manual) {
+                if (mode == AuthMode.Manual) {
                     listOf(
                         CustomConnectorField(
                             key = "api_token",

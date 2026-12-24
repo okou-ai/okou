@@ -99,8 +99,7 @@ internal class AuthenticatedWebRoutingTest : MainActivityFixture() {
         text("External guide").performFirstLinkClick()
         assertCustomTabLaunched(externalUrl)
         node(planCard).performScrollTo().performClick()
-        val comparePlans = hasText("Compare plans on Web") and hasAnyAncestor(isDialog())
-        awaitMatch(comparePlans).performClick()
+        awaitMatch(hasText("Compare plans on Web") and hasAnyAncestor(isDialog())).performClick()
         assertAuthenticatedWebLaunched(planUrl.toHttpUrl(), "Upgrade workspace")
     }
 

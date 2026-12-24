@@ -157,15 +157,9 @@ class ConversationCodeSourceTest {
     fun sqlStringsAndCommentsAndChangedDiffLinesHaveDistinctRoles() {
         val colors = lightColorScheme()
         val sql = codeHighlight("select '--from' -- limit", "sql", colors, colors.surface)
-        assertEquals(
-            listOf("select", "'--from'", "-- limit"),
-            sql.tokens(),
-        )
+        assertEquals(listOf("select", "'--from'", "-- limit"), sql.tokens())
         val diff = codeHighlight("@@ range\n unchanged\n-old\n+new", "diff", colors, colors.surface)
-        assertEquals(
-            listOf("@@ range", "-old", "+new"),
-            diff.tokens(),
-        )
+        assertEquals(listOf("@@ range", "-old", "+new"), diff.tokens())
         assertEquals(3, diff.spanStyles.map { it.item.color }.distinct().size)
     }
 
@@ -292,10 +286,8 @@ class ConversationCodeSourceTest {
         assertEquals(text, readable.text)
         assertEquals(3, readable.spanStyles.size)
         assertEquals(FontWeight.SemiBold, readable.spanStyles.first().item.fontWeight)
-        assertEquals(
-            readable.spanStyles.map { it.start to it.end },
-            moved.spanStyles.map { it.start to it.end },
-        )
+        val expectedPair = readable.spanStyles.map { it.start to it.end }
+        assertEquals(expectedPair, moved.spanStyles.map { it.start to it.end })
         for (span in moved.spanStyles) {
             val ink = span.item.color.luminance()
             assertTrue((gray.luminance() + 0.05f) / (ink + 0.05f) >= 4.5f)
@@ -333,17 +325,11 @@ class ConversationCodeSourceTest {
 
         val dockerSample = "from alpine:3.20\nWORKDIR /app\n# note"
         val docker = codeHighlight(dockerSample, "dockerfile", colors, colors.surfaceContainerLow)
-        assertEquals(
-            listOf("from", "3.20", "WORKDIR", "# note"),
-            docker.tokens(),
-        )
+        assertEquals(listOf("from", "3.20", "WORKDIR", "# note"), docker.tokens())
 
         val makeSample = ".PHONY: build\napp.o: app.c\nCC := clang\n\t\$CC main.c # build"
         val make = codeHighlight(makeSample, "makefile", colors, colors.surfaceContainerLow)
-        assertEquals(
-            listOf(".PHONY", "app.o", "CC", "\$CC", "# build"),
-            make.tokens(),
-        )
+        assertEquals(listOf(".PHONY", "app.o", "CC", "\$CC", "# build"), make.tokens())
 
         assertEquals("INI", codeLanguageName("ini"))
         assertEquals("Config", codeLanguageName("conf"))
@@ -368,16 +354,10 @@ class ConversationCodeSourceTest {
                     colors,
                     colors.surface,
                 )
-            assertEquals(
-                listOf("WORKDIR", "ENTRYPOINT", "\"/bin/app\""),
-                trDocker.tokens(),
-            )
+            assertEquals(listOf("WORKDIR", "ENTRYPOINT", "\"/bin/app\""), trDocker.tokens())
             val trSql =
                 codeHighlight("SELECT DISTINCT id FROM t LIMIT 5", "SQL", colors, colors.surface)
-            assertEquals(
-                listOf("SELECT", "DISTINCT", "FROM", "LIMIT", "5"),
-                trSql.tokens(),
-            )
+            assertEquals(listOf("SELECT", "DISTINCT", "FROM", "LIMIT", "5"), trSql.tokens())
         } finally {
             Locale.setDefault(previousLocale)
         }
@@ -562,10 +542,8 @@ class ConversationCodeSourceTest {
                 0xffededf9.toInt(),
             )
         val scene = LayoutScene(100.0, 100.0, labels).withColors(request)
-        assertEquals(
-            listOf(SceneColor("#d3d4d5"), custom),
-            scene.commands.filterIsInstance<DrawText>().map { it.style.color },
-        )
+        val expected = listOf(SceneColor("#d3d4d5"), custom)
+        assertEquals(expected, scene.commands.filterIsInstance<DrawText>().map { it.style.color })
     }
 
     private fun statements(line: (Int) -> String) = (1..201).joinToString("\n", transform = line)

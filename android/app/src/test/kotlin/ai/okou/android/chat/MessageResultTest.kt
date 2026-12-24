@@ -39,12 +39,7 @@ class MessageResultTest {
             Text(site.detail("lumina.okou.app"))
         }
         for (detail in
-            listOf(
-                "Slides · PPTX · 2.3 MB",
-                "PDF",
-                "Website · lumina.okou.app",
-                "Website",
-            )) {
+            listOf("Slides · PPTX · 2.3 MB", "PDF", "Website · lumina.okou.app", "Website")) {
             compose.onNodeWithText(detail).assertExists()
         }
     }

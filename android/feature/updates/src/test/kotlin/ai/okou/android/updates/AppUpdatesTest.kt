@@ -233,13 +233,7 @@ class AppUpdatesTest {
             }
         val store =
             MemoryUpdateStore(
-                UpdateRecord(
-                    "0.12.0",
-                    UpdateInfo(null, latest),
-                    true,
-                    "0.13.0",
-                    target = selected,
-                ),
+                UpdateRecord("0.12.0", UpdateInfo(null, latest), true, "0.13.0", target = selected),
             )
         withUpdates(recovery, store) { owner ->
             runCurrent()

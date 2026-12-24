@@ -134,10 +134,8 @@ class ChatSyncPerformanceTest {
                 "2026-11-13T00:00:00.001Z",
             )
         for (i in 0 until ordered.lastIndex) {
-            assertTrue(
-                "${ordered[i]} < ${ordered[i + 1]}",
-                chatTimestamp(ordered[i]) < chatTimestamp(ordered[i + 1]),
-            )
+            val diagnostic = "${ordered[i]} < ${ordered[i + 1]}"
+            assertTrue(diagnostic, chatTimestamp(ordered[i]) < chatTimestamp(ordered[i + 1]))
         }
     }
 

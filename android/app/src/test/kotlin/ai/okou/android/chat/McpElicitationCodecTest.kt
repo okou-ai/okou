@@ -3,6 +3,9 @@ package ai.okou.android.chat
 import ai.okou.android.CHAT_PERSONAL
 import ai.okou.android.api.generated.SendRequestVariant1UserMessagePartsItemVariant1
 import ai.okou.android.api.generated.SendRequestVariant1UserMessagePartsItemVariant7
+import ai.okou.android.chat.ConversationActionContext as ActionContext
+import ai.okou.android.chat.ElicitationIssueCode as IssueCode
+import ai.okou.android.chat.ElicitationResponse as Response
 import ai.okou.android.testHistoryEvent
 import java.util.Locale
 import java.util.TimeZone
@@ -39,7 +42,7 @@ private fun elicitationLink(payload: String, thread: String = CHAT_PERSONAL) =
 internal fun elicitationFixtureRequest(fields: String = "", required: String = "") =
     (classifyConversationActionUrl(
             elicitationFixtureLink(fields, required),
-            ConversationActionContext(CHAT_PERSONAL),
+            ActionContext(CHAT_PERSONAL),
         )
             as ConversationActionBlock.Elicitation)
         .request
@@ -55,13 +58,13 @@ internal fun memberConfirmationFixtureRequest(
 ): ElicitationActionRequest =
     (classifyConversationActionUrl(
             memberConfirmationFixtureLink(payload, thread),
-            ConversationActionContext(thread),
+            ActionContext(thread),
         )
             as ConversationActionBlock.Elicitation)
         .request
 
 class McpElicitationCodecTest {
-    private val context = ConversationActionContext(CHAT_PERSONAL)
+    private val context = ActionContext(CHAT_PERSONAL)
 
     private fun classify(link: String) = classifyConversationActionUrl(link, context)
 
@@ -112,12 +115,9 @@ class McpElicitationCodecTest {
             assertUnavailable(elicitationLink(invalid))
         }
         assertEquals(relative.request.resourceKey, duplicate.request.resourceKey)
-        assertNotEquals(
-            elicitationFixtureRequest().resourceKey,
-            relative.request.resourceKey,
-        )
+        assertNotEquals(elicitationFixtureRequest().resourceKey, relative.request.resourceKey)
         assertTrue(
-            classifyConversationActionUrl(linkA, ConversationActionContext(ElicitationTestId))
+            classifyConversationActionUrl(linkA, ActionContext(ElicitationTestId))
                 is ConversationActionBlock.Unavailable,
         )
     }
@@ -214,8 +214,7 @@ class McpElicitationCodecTest {
             """{"choice":"once","tags":["home","work"],"include":false,"limit":10,"reference":"urn:isbn:9780140327243","when":"2026-12-07T12:00:00+08:00"}""",
             result.content.toString(),
         )
-        val wire =
-            formatElicitationIntentMessage(request, ElicitationResponse.Accept(result.content))
+        val wire = formatElicitationIntentMessage(request, Response.Accept(result.content))
         assertTrue(
             wire.startsWith(
                 "Submitted response for \"Review request\": Access: Allow once; tags: Home, Work; include: false; limit: 10",
@@ -227,7 +226,7 @@ class McpElicitationCodecTest {
             ),
             json(wire.lines()[3]),
         )
-        val decline = formatElicitationIntentMessage(request, ElicitationResponse.Decline)
+        val decline = formatElicitationIntentMessage(request, Response.Decline)
         assertTrue(decline.startsWith("Declined \"Review request\"."))
         assertEquals(
             json("""{"elicitationId":"$ElicitationTestId","action":"decline"}"""),
@@ -256,28 +255,28 @@ class McpElicitationCodecTest {
             elicitationFixtureRequest(ElicitationFixtureFields, """"choice","tags"""")
                 .payload
                 .schema
-        fun expect(input: String, key: String, expected: ElicitationIssueCode) =
+        fun expect(input: String, key: String, expected: IssueCode) =
             assertEquals(
                 input,
                 expected,
                 validateElicitationDraft(schema, json(input)).issues[key]?.code,
             )
-        expect("""{"choice":"none"}""", "choice", ElicitationIssueCode.InvalidOption)
-        expect("""{"tags":["work","work"]}""", "tags", ElicitationIssueCode.DuplicateOptions)
-        expect("""{"tags":[]}""", "tags", ElicitationIssueCode.SelectAtLeastOne)
-        expect("""{"include":"false"}""", "include", ElicitationIssueCode.InvalidBoolean)
-        expect("""{"limit":"abc"}""", "limit", ElicitationIssueCode.InvalidNumber)
-        expect("""{"limit":"1.25"}""", "limit", ElicitationIssueCode.InvalidInteger)
-        expect("""{"limit":"-1"}""", "limit", ElicitationIssueCode.NumberTooSmall)
-        expect("""{"limit":"11"}""", "limit", ElicitationIssueCode.NumberTooLarge)
-        expect("""{"reference":"/not-absolute"}""", "reference", ElicitationIssueCode.InvalidFormat)
+        expect("""{"choice":"none"}""", "choice", IssueCode.InvalidOption)
+        expect("""{"tags":["work","work"]}""", "tags", IssueCode.DuplicateOptions)
+        expect("""{"tags":[]}""", "tags", IssueCode.SelectAtLeastOne)
+        expect("""{"include":"false"}""", "include", IssueCode.InvalidBoolean)
+        expect("""{"limit":"abc"}""", "limit", IssueCode.InvalidNumber)
+        expect("""{"limit":"1.25"}""", "limit", IssueCode.InvalidInteger)
+        expect("""{"limit":"-1"}""", "limit", IssueCode.NumberTooSmall)
+        expect("""{"limit":"11"}""", "limit", IssueCode.NumberTooLarge)
+        expect("""{"reference":"/not-absolute"}""", "reference", IssueCode.InvalidFormat)
         expect(
             """{"reference":"https://999.999.999.999/"}""",
             "reference",
-            ElicitationIssueCode.InvalidFormat,
+            IssueCode.InvalidFormat,
         )
-        expect("""{"when":"2026-01-01T12:00Z"}""", "when", ElicitationIssueCode.InvalidFormat)
-        expect("""{"when":"2026-02-29T12:00:00Z"}""", "when", ElicitationIssueCode.InvalidFormat)
+        expect("""{"when":"2026-01-01T12:00Z"}""", "when", IssueCode.InvalidFormat)
+        expect("""{"when":"2026-02-29T12:00:00Z"}""", "when", IssueCode.InvalidFormat)
     }
 
     @Test
@@ -295,8 +294,8 @@ class McpElicitationCodecTest {
         assertEquals(JsonPrimitive(" one "), accepted.content["required"])
         val invalid =
             validateElicitationDraft(schema, json("""{" label ":"😀😀","required":"  "}"""))
-        assertEquals(ElicitationIssueCode.StringTooLong, invalid.issues[" label "]?.code)
-        assertEquals(ElicitationIssueCode.Required, invalid.issues["required"]?.code)
+        assertEquals(IssueCode.StringTooLong, invalid.issues[" label "]?.code)
+        assertEquals(IssueCode.Required, invalid.issues["required"]?.code)
     }
 
     @Test
@@ -305,10 +304,8 @@ class McpElicitationCodecTest {
         val today = "2026-12-10"
         val winter = composeElicitationDateTime("", null, "09:30:00", today, zone)
         assertEquals("2026-12-10T09:30:00-05:00", winter)
-        assertEquals(
-            "2026-07-11T09:30:00-04:00",
-            composeElicitationDateTime(winter, "2026-07-11", null, today, zone),
-        )
+        val actual = composeElicitationDateTime(winter, "2026-07-11", null, today, zone)
+        assertEquals("2026-07-11T09:30:00-04:00", actual)
         val transition = composeElicitationDateTime("", "2026-03-08", "01:30:00", today, zone)
         assertEquals("2026-03-08T01:30:00-05:00", transition)
         assertEquals(
@@ -369,20 +366,20 @@ class McpElicitationCodecTest {
                     """{"email":"user'@example.com","day":"2026-02-29","code":"OK","tags":["a"]}""",
                 ),
             )
-        assertEquals(ElicitationIssueCode.InvalidFormat, invalid.issues["email"]?.code)
+        assertEquals(IssueCode.InvalidFormat, invalid.issues["email"]?.code)
         assertEquals(ElicitationStringFormat.Email, invalid.issues["email"]?.format)
-        assertEquals(ElicitationIssueCode.InvalidFormat, invalid.issues["day"]?.code)
+        assertEquals(IssueCode.InvalidFormat, invalid.issues["day"]?.code)
         assertEquals(ElicitationStringFormat.Date, invalid.issues["day"]?.format)
-        assertEquals(ElicitationIssueCode.StringTooShort, invalid.issues["code"]?.code)
+        assertEquals(IssueCode.StringTooShort, invalid.issues["code"]?.code)
         assertEquals("3", invalid.issues["code"]?.limit)
-        assertEquals(ElicitationIssueCode.TooFewOptions, invalid.issues["tags"]?.code)
+        assertEquals(IssueCode.TooFewOptions, invalid.issues["tags"]?.code)
         assertEquals("2", invalid.issues["tags"]?.limit)
         val tooMany =
             validateElicitationDraft(
                 schema,
                 json("""{"email":"a@b.co","code":"OKOU","tags":["a","b","c","d"]}"""),
             )
-        assertEquals(ElicitationIssueCode.TooManyOptions, tooMany.issues["tags"]?.code)
+        assertEquals(IssueCode.TooManyOptions, tooMany.issues["tags"]?.code)
         assertEquals("3", tooMany.issues["tags"]?.limit)
     }
 
@@ -395,7 +392,7 @@ class McpElicitationCodecTest {
         val wire =
             formatElicitationIntentMessage(
                 request,
-                ElicitationResponse.Accept(json("""{"snippet":"line1\n```js\nalert(1)\n```"}""")),
+                Response.Accept(json("""{"snippet":"line1\n```js\nalert(1)\n```"}""")),
             )
         assertTrue(
             wire.startsWith(
@@ -433,11 +430,7 @@ class McpElicitationCodecTest {
                 )) {
                 val result =
                     validateElicitationDraft(schema, mapOf("reference" to JsonPrimitive(invalid)))
-                assertEquals(
-                    invalid,
-                    ElicitationIssueCode.InvalidFormat,
-                    result.issues["reference"]?.code,
-                )
+                assertEquals(invalid, IssueCode.InvalidFormat, result.issues["reference"]?.code)
             }
         } finally {
             Locale.setDefault(previous)
@@ -490,13 +483,7 @@ class McpElicitationCodecTest {
         val content = json("""{"choice":"high","tags":["ops","dev"],"confirm":true,"count":3}""")
         val labels = ChatQuestionAnswerLabels(yes = "是", no = "否", skipped = "已跳过")
         val document =
-            checkNotNull(
-                buildChatQuestionAnswerDocument(
-                    request,
-                    ElicitationResponse.Accept(content),
-                    labels,
-                ),
-            )
+            checkNotNull(buildChatQuestionAnswerDocument(request, Response.Accept(content), labels))
         assertEquals(2, document.parts.size)
         val additional = document.parts[0] as SendRequestVariant1UserMessagePartsItemVariant7
         val text = document.parts[1] as SendRequestVariant1UserMessagePartsItemVariant1
@@ -542,7 +529,7 @@ class McpElicitationCodecTest {
             checkNotNull(
                 buildChatQuestionAnswerDocument(
                     request,
-                    ElicitationResponse.Decline,
+                    Response.Decline,
                     ChatQuestionAnswerLabels(skipped = "Skipped"),
                 ),
             )
@@ -553,11 +540,11 @@ class McpElicitationCodecTest {
         assertNull(envelope["content"])
         assertEquals("Proceed\nSkipped\n\nregion\nSkipped", text.text)
 
-        assertNull(buildChatQuestionAnswerDocument(request, ElicitationResponse.Cancel))
+        assertNull(buildChatQuestionAnswerDocument(request, Response.Cancel))
         assertNull(
             buildChatQuestionAnswerDocument(
                 elicitationFixtureRequest(),
-                ElicitationResponse.Accept(JsonObject(emptyMap())),
+                Response.Accept(JsonObject(emptyMap())),
             ),
         )
     }
@@ -655,10 +642,7 @@ class McpElicitationCodecTest {
         )
 
     private fun requestFromPayload(payload: String): ElicitationActionRequest =
-        (classifyConversationActionUrl(
-                elicitationLink(payload),
-                ConversationActionContext(CHAT_PERSONAL),
-            )
+        (classifyConversationActionUrl(elicitationLink(payload), ActionContext(CHAT_PERSONAL))
                 as ConversationActionBlock.Elicitation)
             .request
 }

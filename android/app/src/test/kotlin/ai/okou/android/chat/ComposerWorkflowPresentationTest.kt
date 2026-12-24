@@ -71,14 +71,14 @@ internal class ComposerWorkflowPresentationTest : ActivityFileFixture() {
         val rows = (1..5).map { ComposerSkill(skill.copy(name = "check-$it")) }
         compose.runOnIdle { skills = ComposerSkills.Loaded(rows) }
         assertDisplayed("/check-1")
-        val bounds = text("/check-1").getUnclippedBoundsInRoot()
+        val bounds = text("/check-1").bounds()
         compose.runOnIdle {
             state =
                 ComposerWorkflowState(
                     ComposerWorkflowCatalogSnapshot(listOf(alpha, beta), listOf(beta.id)),
                 )
         }
-        assertEquals(bounds, text("/check-1").getUnclippedBoundsInRoot())
+        assertEquals(bounds, text("/check-1").bounds())
         compose.runOnIdle {
             assertFalse(position.canScrollBackward)
             position.requestScrollToItem(1)
@@ -96,13 +96,13 @@ internal class ComposerWorkflowPresentationTest : ActivityFileFixture() {
     @Test
     fun labelsAndOrderingStayStableButRenamesAndDeletionsRetireVisibleChoices() =
         withPicker(alpha, beta) { picker ->
-            val alphaBounds = text("/deploy-alpha").getUnclippedBoundsInRoot()
-            val betaBounds = text("/deploy-beta").getUnclippedBoundsInRoot()
+            val alphaBounds = text("/deploy-alpha").bounds()
+            val betaBounds = text("/deploy-beta").bounds()
             val updated = alpha.copy(displayName = "New label")
             picker.refresh(listOf(updated, beta), listOf(beta.id))
             assertMissing("Recently used", "New label")
-            assertEquals(alphaBounds, text("/deploy-alpha").getUnclippedBoundsInRoot())
-            assertEquals(betaBounds, text("/deploy-beta").getUnclippedBoundsInRoot())
+            assertEquals(alphaBounds, text("/deploy-alpha").bounds())
+            assertEquals(betaBounds, text("/deploy-beta").bounds())
             text("/deploy-alpha").performClick()
             assertEquals(alpha, picker.selected)
             val search = tag("composer-workflow-search")
@@ -308,9 +308,9 @@ internal class ComposerWorkflowPresentationTest : ActivityFileFixture() {
         val input = tag("message_input")
         input.performClick().performTextInput("/")
         waitExists(hasText("/daily-digest"), 5_000)
-        input.performKeyInput { pressKey(Key.DirectionDown) }
+        input.press(Key.DirectionDown)
         promoteReview(repository)
-        input.performKeyInput { pressKey(Key.Enter) }
+        input.press(Key.Enter)
         input.assertTextContains("/daily-digest ")
     }
 
@@ -339,8 +339,7 @@ internal class ComposerWorkflowPresentationTest : ActivityFileFixture() {
             }
             input.performSemanticsAction(SemanticsActions.RequestFocus)
             waitTag(suggestionTag, 5_000)
-            fun selection() =
-                input.fetchSemanticsNode().config[SemanticsProperties.TextSelectionRange]
+            fun selection() = input.selectionRange()
             assertEquals(TextRange(3), selection())
             val binding = ComposerInlineMention(0, text.length, skill)
             drafts[path] = plainDraftDocument(text, mentions = listOf(binding))
@@ -352,10 +351,8 @@ internal class ComposerWorkflowPresentationTest : ActivityFileFixture() {
             input.performTextInput("Use ")
             input.assertTextContains("Skill", substring = true)
             input.assertRawDraft("Use $text")
-            assertEquals(
-                listOf(ComposerInlineMention(4, 4 + text.length, skill)),
-                model.uiState.value.mentions(target),
-            )
+            val expectedList = listOf(ComposerInlineMention(4, 4 + text.length, skill))
+            assertEquals(expectedList, model.uiState.value.mentions(target))
         }
     }
 
@@ -418,10 +415,7 @@ internal class ComposerWorkflowPresentationTest : ActivityFileFixture() {
             }
             tag("composer-workflow-popup").assertDoesNotExist()
             input.assertIsFocused()
-            assertEquals(
-                TextRange(0),
-                input.fetchSemanticsNode().config[SemanticsProperties.TextSelectionRange],
-            )
+            assertEquals(TextRange(0), input.selectionRange())
             input.performTextInput("Use ")
             input.assertTextContains("Skill", substring = true)
             input.assertRawDraft("Use $label")
@@ -436,7 +430,7 @@ internal class ComposerWorkflowPresentationTest : ActivityFileFixture() {
             val input = tag("message_input")
             input.performClick().performTextInput("/")
             waitExists(hasText("/daily-digest"), 5_000)
-            input.performKeyInput { pressKey(Key.DirectionUp) }
+            input.press(Key.DirectionUp)
             assertDisplayed("/weekly-plan")
             showNotice(model, feedback)
             tag("composer-workflow-popup").assertDoesNotExist()
@@ -444,7 +438,7 @@ internal class ComposerWorkflowPresentationTest : ActivityFileFixture() {
             compose.runOnIdle { feedback.currentSnackbarData?.dismiss() }
             assertDisplayed("Recently used")
             text("/weekly-plan").assertIsNotDisplayed()
-            input.performKeyInput { pressKey(Key.Enter) }
+            input.press(Key.Enter)
             assertEquals(
                 "/",
                 input.fetchSemanticsNode().config[SemanticsProperties.EditableText].text.trimEnd(),

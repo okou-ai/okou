@@ -2,6 +2,8 @@ package ai.okou.android.chat
 
 import ai.okou.android.*
 import ai.okou.android.api.generated.*
+import ai.okou.android.chat.ComposerEntry as Entry
+import ai.okou.android.chat.EditableComposerDraft as Draft
 import androidx.compose.ui.text.TextRange
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.encodeToJsonElement
@@ -53,10 +55,8 @@ internal class ComposerSkillTest {
         assertTrue(null.slashCandidates("url", skills).rows.isEmpty())
         val target = matches.last().target
         assertEquals(personal.copy(name = "audit"), target)
-        assertEquals(
-            setOf("type", "workspaceId", "name", "scope", "path"),
-            target.messagePart().keys,
-        )
+        val expectedSet = setOf("type", "workspaceId", "name", "scope", "path")
+        assertEquals(expectedSet, target.messagePart().keys)
     }
 
     @Test
@@ -102,35 +102,26 @@ internal class ComposerSkillTest {
             )
         val chat = ComposerTarget(CHAT_IN_PROJECT)
         val newChat = ComposerTarget(projectId = CHAT_PROJECT)
-        assertEquals(CHAT_PROJECT, state.skillWorkspace(chat, ComposerEntry())?.id)
-        assertEquals(CHAT_PROJECT, state.skillWorkspace(newChat, ComposerEntry())?.id)
-        assertNull(
-            state.skillWorkspace(newChat, ComposerEntry(sendDestination = DraftSendDestination())),
-        )
+        assertEquals(CHAT_PROJECT, state.skillWorkspace(chat, Entry())?.id)
+        assertEquals(CHAT_PROJECT, state.skillWorkspace(newChat, Entry())?.id)
+        assertNull(state.skillWorkspace(newChat, Entry(sendDestination = DraftSendDestination())))
         val cached = row.copy(connectionId = null, path = null)
-        assertEquals(
-            cached,
-            state
-                .withUpdates(projectList = ProjectListUiState(rows = listOf(cached)))
-                .skillWorkspace(chat, ComposerEntry()),
-        )
-        assertNull(
-            state
-                .withUpdates(projectList = ProjectListUiState())
-                .skillWorkspace(chat, ComposerEntry()),
-        )
+        val cachedState = state.withUpdates(projectList = ProjectListUiState(rows = listOf(cached)))
+        assertEquals(cached, cachedState.skillWorkspace(chat, Entry()))
+        val noProjects = state.withUpdates(projectList = ProjectListUiState())
+        assertNull(noProjects.skillWorkspace(chat, Entry()))
         val archived =
             state.withUpdates(
                 projectList = ProjectListUiState(rows = listOf(row.copy(archived = true))),
             )
-        assertEquals(CHAT_PROJECT, archived.skillWorkspace(chat, ComposerEntry())?.id)
-        assertNull(archived.skillWorkspace(newChat, ComposerEntry()))
+        assertEquals(CHAT_PROJECT, archived.skillWorkspace(chat, Entry())?.id)
+        assertNull(archived.skillWorkspace(newChat, Entry()))
     }
 
     @Test
     fun choosingInsideAGapAndNotePreservesOtherBindingsAndTypedCommandsAcrossRestore() {
         val initial =
-            EditableComposerDraft(
+            Draft(
                 feedbackBlocks = listOf(ComposerFeedbackBlock("note", "Quoted /ignore", "/re 后续")),
                 textGaps =
                     listOf(
@@ -153,10 +144,7 @@ internal class ComposerSkillTest {
         val at = checkNotNull(note.atSelection(TextRange(3)).workflowToken())
         val result =
             checkNotNull(edited.withEditedBlock("note", note.insertSkill(at, workspace).content))
-        val reopened =
-            checkNotNull(
-                DraftSyncSession().read(EditableComposerDraft(), result.draftDocument(), null),
-            )
+        val reopened = checkNotNull(DraftSyncSession().read(Draft(), result.draftDocument(), null))
         assertEquals(result.draftDocument(), reopened.draftDocument())
         assertEquals("/review 后续", reopened.feedbackBlocks.single().noteText)
         assertEquals("Done", reopened.textGaps.last().text)
@@ -168,10 +156,8 @@ internal class ComposerSkillTest {
             listOf(HistoryInlineReference.Skill(CHAT_PROJECT, personal.path, "personal"), expected),
             blocks.mapNotNull { it.inlineReference },
         )
-        assertEquals(
-            expected,
-            blocks.mapNotNull { it.feedback }.single().note.first().inlineReference,
-        )
+        val actual = blocks.mapNotNull { it.feedback }.single().note.first().inlineReference
+        assertEquals(expected, actual)
     }
 
     @Test
@@ -179,7 +165,7 @@ internal class ComposerSkillTest {
         fun remote(skill: ComposerMentionTarget.WorkspaceSkill) =
             plainDraftDocument("/review", mentions = listOf(ComposerInlineMention(0, 7, skill)))
         val session = DraftSyncSession()
-        val first = checkNotNull(session.read(EditableComposerDraft(), remote(personal), null))
+        val first = checkNotNull(session.read(Draft(), remote(personal), null))
         val current = checkNotNull(session.read(first, remote(workspace), null))
         assertEquals(first.text, current.text)
         assertEquals(listOf(workspace.messagePart()), current.sendMessageParts())

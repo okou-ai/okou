@@ -126,10 +126,8 @@ class ChatReadBindingsTest {
     @Test
     fun mapsRootArraysAndArchiveInputDefaultsCompileAndDecodeThroughRealSerializers() {
         val indicators = json.decodeFromJsonElement<Indicators>(fixture.wire("indicators"))
-        assertEquals(
-            JsonPrimitive("unread"),
-            json.encodeToJsonElement(indicators.threads.values.single()),
-        )
+        val expected = JsonPrimitive("unread")
+        assertEquals(expected, json.encodeToJsonElement(indicators.threads.values.single()))
         val map =
             json.decodeFromJsonElement<Map<String, IndicatorsThreadsValue>>(
                 fixture.wire("indicators").jsonObject.getValue("threads"),

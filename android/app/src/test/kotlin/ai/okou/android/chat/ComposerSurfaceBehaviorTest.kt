@@ -2,6 +2,7 @@ package ai.okou.android.chat
 
 import ai.okou.android.*
 import ai.okou.android.R
+import ai.okou.android.chat.OkouComposerSurfaceDefaults as SurfaceDefaults
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.runWithManualClock
 import android.graphics.Insets
@@ -30,11 +31,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Config(
-    sdk = [35],
-    qualifiers = "en-rUS-w400dp-h800dp",
-    application = TestOkouApplication::class,
-)
+@Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp", application = TestOkouApplication::class)
 class ComposerSurfaceBehaviorTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
     @get:Rule val temporary = TemporaryFolder()
@@ -166,16 +163,13 @@ class ComposerSurfaceBehaviorTest {
 
     @Test
     fun composerSurfaceReusesCachedShapesAcrossExpansionFrames() {
-        val compact = OkouComposerSurfaceDefaults.shape(0f)
-        val open = OkouComposerSurfaceDefaults.shape(1f)
-        assertEquals(RoundedCornerShape(OkouComposerSurfaceDefaults.CompactRadius), compact)
-        assertEquals(RoundedCornerShape(OkouComposerSurfaceDefaults.OpenRadius), open)
-        assertSame(compact, OkouComposerSurfaceDefaults.shape(-0.5f))
-        assertSame(open, OkouComposerSurfaceDefaults.shape(1.5f))
-        assertSame(
-            OkouComposerSurfaceDefaults.shape(0.5f),
-            OkouComposerSurfaceDefaults.shape(0.501f),
-        )
+        val compact = SurfaceDefaults.shape(0f)
+        val open = SurfaceDefaults.shape(1f)
+        assertEquals(RoundedCornerShape(SurfaceDefaults.CompactRadius), compact)
+        assertEquals(RoundedCornerShape(SurfaceDefaults.OpenRadius), open)
+        assertSame(compact, SurfaceDefaults.shape(-0.5f))
+        assertSame(open, SurfaceDefaults.shape(1.5f))
+        assertSame(SurfaceDefaults.shape(0.5f), SurfaceDefaults.shape(0.501f))
     }
 
     @Test
@@ -229,10 +223,8 @@ class ComposerSurfaceBehaviorTest {
         compose.runOnIdle { expansion.floatValue = 1f }
         compose.waitForIdle()
         val openHeight = surfaceHeight()
-        assertTrue(
-            "Expected open height $openHeight > $previousHeight",
-            openHeight > previousHeight,
-        )
+        val diagnostic = "Expected open height $openHeight > $previousHeight"
+        assertTrue(diagnostic, openHeight > previousHeight)
 
         compose.runOnIdle {
             open.value = false

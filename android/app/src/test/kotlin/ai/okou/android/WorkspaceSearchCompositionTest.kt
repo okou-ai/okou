@@ -39,7 +39,7 @@ internal class WorkspaceSearchCompositionTest : ActivityComposeFixture() {
     fun removedWorkflowDropsOutOfTheDirectoryWhileComposing() =
         checkWorkflowRemoval(WorkspaceSearchType.Workflows)
 
-    private fun checkWorkflowRemoval(type: WorkspaceSearchType) {
+    private fun checkWorkflowRemoval(type: WorkspaceSearchType): Unit =
         WorkflowApiFixture().use { fixture ->
             val model = compose.runOnUiThread {
                 compose.activity.viewModelStore
@@ -83,7 +83,6 @@ internal class WorkspaceSearchCompositionTest : ActivityComposeFixture() {
             text(fixture.sharedTitle).assertIsDisplayed()
             tag("chat_search_query").assertTextContains("eleasebu").assertIsFocused()
         }
-    }
 
     @Test
     fun withdrawnComputerLeavesAllWhileComposing() = checkComputerRemoval(WorkspaceSearchType.All)

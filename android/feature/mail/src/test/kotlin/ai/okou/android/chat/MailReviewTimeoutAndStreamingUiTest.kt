@@ -17,10 +17,7 @@ class MailReviewTimeoutAndStreamingUiTest : MailReviewPanelFixture() {
 
     @Test
     fun singleDraftTimeoutShowsDedicatedCardAndPanelStateAndSharesInFlightRetry() =
-        withMailFixture(
-            readFailure = gmailTimeout(),
-            standalone = true,
-        ) { fixture ->
+        withMailFixture(readFailure = gmailTimeout(), standalone = true) { fixture ->
             val retryGate = fixture.gate()
             val cardRetry = retryTag and !inPanel
             waitNode(cardRetry)
@@ -85,10 +82,7 @@ class MailReviewTimeoutAndStreamingUiTest : MailReviewPanelFixture() {
     @Test
     @Config(qualifiers = "en-rUS-w320dp-h640dp", fontScale = 2.0f)
     fun timeoutCardAndPanelWrapCleanlyAtNarrow200Percent() =
-        withMailFixture(
-            readFailure = gmailTimeout(),
-            standalone = true,
-        ) {
+        withMailFixture(readFailure = gmailTimeout(), standalone = true) {
             val cardRetry = retryTag and !inPanel
             waitNode(cardRetry)
             node(hasText("Couldn’t load draft") and !inPanel).assertIsDisplayed()

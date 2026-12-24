@@ -2,6 +2,8 @@ package ai.okou.android.chat
 
 import ai.okou.android.*
 import ai.okou.android.artifacts.*
+import ai.okou.android.chat.HistoryCheckpoint as Checkpoint
+import ai.okou.android.chat.HistoryCursor as Cursor
 import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.state.WorkspaceTarget
 import ai.okou.android.state.rememberWorkspaceNavigation
@@ -50,11 +52,7 @@ internal class SentAttachmentSharingTest {
             val input = sentFileEvent("""{"type":"text","text":"Review"},$file""")
             val history =
                 projectHistory(
-                    HistoryCheckpoint(
-                        CHAT_PERSONAL,
-                        listOf(input),
-                        HistoryCursor(input.id, input.seqId),
-                    ),
+                    Checkpoint(CHAT_PERSONAL, listOf(input), Cursor(input.id, input.seqId)),
                 )
             assertTrue(conversationShareRows(history).isEmpty())
         }
@@ -70,11 +68,7 @@ internal class SentAttachmentSharingTest {
         val ordinary = sentFileEvent(pdfPart("pdf"), id = "ordinary", seq = 2)
         val history =
             projectHistory(
-                HistoryCheckpoint(
-                    CHAT_PERSONAL,
-                    listOf(restricted, ordinary),
-                    HistoryCursor(ordinary.id, 2),
-                ),
+                Checkpoint(CHAT_PERSONAL, listOf(restricted, ordinary), Cursor(ordinary.id, 2)),
             )
         val file = history.messages.first().blocks.first()
         assertEquals("report.pdf", file.title)
@@ -100,11 +94,7 @@ internal class SentAttachmentTest : ActivityFileFixture() {
     private fun message(parts: String): HistoryMessage {
         val event = sentFileEvent(parts)
         return projectHistory(
-                HistoryCheckpoint(
-                    CHAT_PERSONAL,
-                    listOf(event),
-                    HistoryCursor(event.id, event.seqId),
-                ),
+                Checkpoint(CHAT_PERSONAL, listOf(event), Cursor(event.id, event.seqId)),
             )
             .messages
             .single()
@@ -563,10 +553,8 @@ internal class SentAttachmentTest : ActivityFileFixture() {
             node(hasText("private.png") and limited).assertIsDisplayed().assertHasNoClickAction()
             node(hasText("report.pdf") and hasClickAction()).performClick()
             val ordinary = ChatAttachmentReference("pdf", "report.pdf", "application/pdf")
-            assertEquals(
-                ordinary.attachmentPreviewId(),
-                checkNotNull(opened).entries.single().source,
-            )
+            val expected = ordinary.attachmentPreviewId()
+            assertEquals(expected, checkNotNull(opened).entries.single().source)
             assertTrue(requests.isEmpty())
         }
 }

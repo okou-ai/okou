@@ -74,12 +74,7 @@ internal class ChatCardSheetDesignConformanceTest : ActivityComposeFixture() {
                     },
                     failWithNetwork = {
                         canModify = true
-                        action =
-                            ConnectorAction(
-                                target,
-                                busy = false,
-                                problem = ConnectorProblem.Network,
-                            )
+                        action = ConnectorAction(target, problem = ConnectorProblem.Network)
                     },
                     verifyNoContinueWhileBusy = true,
                 )
@@ -126,11 +121,7 @@ internal class ChatCardSheetDesignConformanceTest : ActivityComposeFixture() {
                         CustomConnectorAuthorization(fixture.service, scope, { throw it })
                     }
                     OkouTheme(dark = false) {
-                        CustomConnectorAuthorizationSheet(
-                            authorization = authorization,
-                            state = state,
-                            cancel = {},
-                        )
+                        CustomConnectorAuthorizationSheet(authorization, state, cancel = {})
                     }
                 }
 
@@ -228,15 +219,12 @@ internal class ChatCardSheetDesignConformanceTest : ActivityComposeFixture() {
 
             // Active browser authorization step also remains intact even if accounts later fail.
             node(hasText("Continue to provider") and onSheet).performClick()
-            compose.waitUntilAtLeastOneExists(
-                hasText("Check authorization") and onSheet,
-                10_000,
-            )
+            compose.waitUntilAtLeastOneExists(hasText("Check authorization") and onSheet, 10_000)
             node(hasText("Couldn’t load connectors.") and onSheet).assertDoesNotExist()
         }
 
     @Test
-    fun builtinConnectorSheetSecuresSecretFieldsAndClearsSecretsOnDispose() {
+    fun builtinConnectorSheetSecuresSecretFieldsAndClearsSecretsOnDispose(): Unit =
         ConnectorApiFixture().use { fixture ->
             val oauth = oauthMethod()
             val manualPasswordMethod =
@@ -322,7 +310,6 @@ internal class ChatCardSheetDesignConformanceTest : ActivityComposeFixture() {
                 visible = it
             }
         }
-    }
 
     @Test
     fun bankingAccessSheetColorsRepairRowAsErrorAndDoesNotDuplicateFooterRepairNotice() {
@@ -370,10 +357,7 @@ internal class ChatCardSheetDesignConformanceTest : ActivityComposeFixture() {
             val openedArtifacts = mutableListOf<String>()
             var restored = 0
             val artifact =
-                ReplyArtifact(
-                    link = "https://files.example/report.pdf",
-                    title = "Quarterly report",
-                )
+                ReplyArtifact(link = "https://files.example/report.pdf", title = "Quarterly report")
             val turnKey = "turn-1"
             val actions =
                 ChatArtifactActions(
@@ -409,11 +393,7 @@ internal class ChatCardSheetDesignConformanceTest : ActivityComposeFixture() {
                                 Text("Deleted card")
                             }
                         }
-                        MessageArtifactCard(
-                            artifact = artifact,
-                            turnKey = turnKey,
-                            actions = actions,
-                        )
+                        MessageArtifactCard(artifact, turnKey, actions)
                     }
                 }
             }
@@ -446,12 +426,7 @@ internal class ChatCardSheetDesignConformanceTest : ActivityComposeFixture() {
     @Test
     fun mailBounceDetailsExpandsAndCollapsesUnderNormalAndReducedMotion() {
         val bounces =
-            listOf(
-                    "one@example.com",
-                    "two@example.com",
-                    "three@example.com",
-                    "four@example.com",
-                )
+            listOf("one@example.com", "two@example.com", "three@example.com", "four@example.com")
                 .map { recipient ->
                     MailDraftBounce(
                         recipient = recipient,
@@ -535,11 +510,7 @@ internal class ChatCardSheetDesignConformanceTest : ActivityComposeFixture() {
     }
 
     private fun oauthMethod() =
-        ConnectorAuthMethod(
-            id = "oauth",
-            label = "OAuth",
-            grantKind = ConnectorAuthGrantKind.AuthCode,
-        )
+        ConnectorAuthMethod("oauth", label = "OAuth", grantKind = ConnectorAuthGrantKind.AuthCode)
 
     private fun mountConnectorAuthorization(
         fixture: ConnectorApiFixture,
@@ -561,12 +532,7 @@ internal class ChatCardSheetDesignConformanceTest : ActivityComposeFixture() {
                         }
                 }
             OkouTheme(dark = false) {
-                ConnectorAccountAuthorizationHost(
-                    authorization = model,
-                    slug = CONNECTOR_CALENDAR,
-                    connectionId = connectionId,
-                    close = {},
-                )
+                ConnectorAccountAuthorizationHost(model, CONNECTOR_CALENDAR, connectionId, {})
             }
         }
         return model

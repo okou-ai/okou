@@ -4,6 +4,8 @@ import ai.okou.android.SettingsApiFixture
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.httpError
 import ai.okou.android.auth.WorkspaceSession
+import ai.okou.android.settings.QuotaPeriod as Period
+import ai.okou.android.settings.SettingsNotice as Notice
 import ai.okou.android.state.SettingsDestination
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.milliseconds
@@ -36,7 +38,7 @@ internal class ModelAccountResetModelTest : WorkspaceSettingsModelTestFixture() 
         }
 
     private suspend fun WorkspaceSettingsModel.awaitAndDismissNotice(
-        expected: SettingsNotice,
+        expected: Notice,
         dismiss: Boolean = true,
     ): WorkspaceSettingsState {
         val state = uiState.first { it.resetting.isEmpty() && it.actionFailures.isNotEmpty() }
@@ -155,7 +157,7 @@ internal class ModelAccountResetModelTest : WorkspaceSettingsModelTestFixture() 
             model.openAccounts()
 
             model.reset(primary)
-            val failed = model.awaitAndDismissNotice(SettingsNotice.ModelAccountResetFailed)
+            val failed = model.awaitAndDismissNotice(Notice.ModelAccountResetFailed)
             assertEquals(2L, failed.account(primary).subscriptionResetCredits)
             assertEquals(1, fixture.accountReads.get())
 
@@ -180,7 +182,7 @@ internal class ModelAccountResetModelTest : WorkspaceSettingsModelTestFixture() 
             fixture.resetStatus = 500
             fixture.resetBeforeError = true
             model.reset(primary)
-            model.awaitAndDismissNotice(SettingsNotice.ModelAccountResetFailed)
+            model.awaitAndDismissNotice(Notice.ModelAccountResetFailed)
 
             fixture.resetStatus = 200
             model.reopen(SettingsDestination.ModelAccounts)
@@ -205,8 +207,7 @@ internal class ModelAccountResetModelTest : WorkspaceSettingsModelTestFixture() 
 
             fixture.resetOutcome = "nothingToReset"
             model.reset(primary)
-            val nothing =
-                model.awaitAndDismissNotice(SettingsNotice.ModelAccountResetNothingToReset)
+            val nothing = model.awaitAndDismissNotice(Notice.ModelAccountResetNothingToReset)
             assertEquals(2L, nothing.account(primary).subscriptionResetCredits)
 
             fixture.resetOutcome = "noCredit"
@@ -214,10 +215,7 @@ internal class ModelAccountResetModelTest : WorkspaceSettingsModelTestFixture() 
             fixture.resetExpiryByAccount.remove(primary)
             model.reset(primary)
             val noCredit =
-                model.awaitAndDismissNotice(
-                    SettingsNotice.ModelAccountResetNoCredit,
-                    dismiss = false,
-                )
+                model.awaitAndDismissNotice(Notice.ModelAccountResetNoCredit, dismiss = false)
             val updated = noCredit.account(primary)
             assertEquals(0L, updated.subscriptionResetCredits)
             assertNull(updated.subscriptionResetCreditsNextExpiresAt)
@@ -233,7 +231,7 @@ internal class ModelAccountResetModelTest : WorkspaceSettingsModelTestFixture() 
 
             fixture.resetStatus = 404
             model.reset(primary)
-            model.awaitAndDismissNotice(SettingsNotice.ModelAccountResetFailed)
+            model.awaitAndDismissNotice(Notice.ModelAccountResetFailed)
 
             // A later attempt gets a fresh key because 404 cleared the unsettled key.
             fixture.resetStatus = 200
@@ -370,10 +368,10 @@ internal class ModelAccountResetModelTest : WorkspaceSettingsModelTestFixture() 
 
         assertEquals(
             listOf(
-                expectedQuota(QuotaPeriod.Short, 80.0, shortReset, 18_000.0),
-                expectedQuota(QuotaPeriod.Week, 60.0, weekReset),
-                expectedQuota(QuotaPeriod.ModelWeek, 45.0, fableReset, modelLabel = "Fable"),
-                expectedQuota(QuotaPeriod.ModelWeek, 70.0, sonnetReset, modelLabel = "Sonnet"),
+                expectedQuota(Period.Short, 80.0, shortReset, 18_000.0),
+                expectedQuota(Period.Week, 60.0, weekReset),
+                expectedQuota(Period.ModelWeek, 45.0, fableReset, modelLabel = "Fable"),
+                expectedQuota(Period.ModelWeek, 70.0, sonnetReset, modelLabel = "Sonnet"),
             ),
             quotas,
         )
@@ -389,15 +387,8 @@ internal class ModelAccountResetModelTest : WorkspaceSettingsModelTestFixture() 
                 modelWindow("Opus"),
             )
 
-        assertEquals(
-            listOf(
-                QuotaPeriod.Short,
-                QuotaPeriod.Week,
-                QuotaPeriod.ModelWeek,
-                QuotaPeriod.ModelWeek,
-            ),
-            quotas.map { it.period },
-        )
+        val expected = listOf(Period.Short, Period.Week, Period.ModelWeek, Period.ModelWeek)
+        assertEquals(expected, quotas.map { it.period })
         assertEquals(listOf(0.0, 0.0, 0.0, 0.0), quotas.map { it.remaining })
         assertEquals(Instant.parse(fableReset), quotas[2].resetAt)
         assertNull(quotas[3].resetAt)
@@ -445,10 +436,7 @@ internal class ModelAccountResetModelTest : WorkspaceSettingsModelTestFixture() 
                 modelWindow("  Fable  ", remaining = 65.0, resetAt = fableReset, key = " fable "),
             )
 
-        assertEquals(
-            listOf(QuotaPeriod.Short, QuotaPeriod.Week, QuotaPeriod.ModelWeek),
-            quotas.map { it.period },
-        )
+        assertEquals(listOf(Period.Short, Period.Week, Period.ModelWeek), quotas.map { it.period })
         assertEquals("Fable", quotas[2].modelLabel)
         assertEquals(65.0, quotas[2].remaining)
     }
@@ -463,7 +451,7 @@ internal class ModelAccountResetModelTest : WorkspaceSettingsModelTestFixture() 
                 )
                 .single()
 
-        assertEquals(QuotaPeriod.ModelWeek, quota.period)
+        assertEquals(Period.ModelWeek, quota.period)
         assertEquals("Fable", quota.modelLabel)
         assertEquals(45.0, quota.remaining)
         assertEquals(Instant.parse(fableReset), quota.resetAt)
@@ -488,19 +476,14 @@ internal class ModelAccountResetModelTest : WorkspaceSettingsModelTestFixture() 
             val claude = subscriptions.single { it.id == SettingsApiFixture.claudeAccount }
             val codex = subscriptions.single { it.id == primary }
 
-            assertEquals(
-                listOf(QuotaPeriod.Short, QuotaPeriod.Week, QuotaPeriod.ModelWeek),
-                claude.quotas().map { it.period },
-            )
+            val expected = listOf(Period.Short, Period.Week, Period.ModelWeek)
+            assertEquals(expected, claude.quotas().map { it.period })
             assertEquals("Fable", claude.quotas()[2].modelLabel)
             assertEquals(35.0, claude.quotas()[2].remaining)
             assertEquals(Instant.parse(fableReset), claude.quotas()[2].resetAt)
 
             assertNull(codex.subscriptionUsage?.modelWindows)
-            assertEquals(
-                listOf(QuotaPeriod.Short, QuotaPeriod.Week),
-                codex.quotas().map { it.period },
-            )
+            assertEquals(listOf(Period.Short, Period.Week), codex.quotas().map { it.period })
         }
 
     private fun claudeQuotas(
@@ -565,17 +548,10 @@ internal class ModelAccountResetModelTest : WorkspaceSettingsModelTestFixture() 
         )
 
     private fun expectedQuota(
-        period: QuotaPeriod,
+        period: Period,
         remaining: Double,
         resetAt: String,
         windowSeconds: Double = 604_800.0,
         modelLabel: String? = null,
-    ) =
-        ModelAccountQuota(
-            period = period,
-            remaining = remaining,
-            resetAt = Instant.parse(resetAt),
-            windowSeconds = windowSeconds,
-            modelLabel = modelLabel,
-        )
+    ) = ModelAccountQuota(period, remaining, Instant.parse(resetAt), windowSeconds, modelLabel)
 }

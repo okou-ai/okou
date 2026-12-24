@@ -4,6 +4,7 @@ import ai.okou.android.OkouTheme
 import ai.okou.android.feature.settings.R
 import ai.okou.android.formatShortDateTime
 import ai.okou.android.push.*
+import ai.okou.android.push.NotificationPostResult as PostResult
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.mutableStateOf
@@ -83,11 +84,7 @@ internal class ModelUsageLayoutTest : SettingsLayoutFixture() {
         compose.setScaledContent(widthDp = widthDp, fontScale = fontScale) {
             ModelUsageContent(
                 workspaceName = "Acme",
-                state =
-                    ModelUsageState(
-                        timezone = "UTC",
-                        data = SettingsRead(usage),
-                    ),
+                state = ModelUsageState(timezone = "UTC", data = SettingsRead(usage)),
                 onSelectRange = {},
             )
         }
@@ -126,11 +123,7 @@ internal class ModelUsageLayoutTest : SettingsLayoutFixture() {
                     } else emptyList(),
             )
         return ModelUsageSnapshot(
-            period =
-                ModelUsagePeriod(
-                    "2026-12-13T00:00:00Z",
-                    "2026-12-13T23:59:59Z",
-                ),
+            period = ModelUsagePeriod("2026-12-13T00:00:00Z", "2026-12-13T23:59:59Z"),
             granularity = ModelUsageGranularity.HOUR,
             timezone = "UTC",
             totals =
@@ -202,10 +195,7 @@ internal class ModelUsageLayoutTest : SettingsLayoutFixture() {
                     registration =
                         PushDiagnosticEvent(1_765_000_000_000L, PushRegistrationOutcome.Registered),
                     receipt =
-                        PushDiagnosticEvent(
-                            1_764_999_000_000L,
-                            NotificationPostResult.ForegroundSuppressed,
-                        ),
+                        PushDiagnosticEvent(1_764_999_000_000L, PostResult.ForegroundSuppressed),
                 )
         }
         text("Unavailable").assertExists()
@@ -226,17 +216,15 @@ internal class ModelUsageLayoutTest : SettingsLayoutFixture() {
         for ((outcome, label) in registrationLabels) {
             compose.runOnIdle {
                 events.value =
-                    PushDiagnosticSnapshot(
-                        registration = PushDiagnosticEvent(1_765_000_000_000L, outcome),
-                    )
+                    PushDiagnosticSnapshot(PushDiagnosticEvent(1_765_000_000_000L, outcome))
             }
             text(label).assertExists()
         }
         val receiptLabels =
             listOf(
-                NotificationPostResult.Posted to "Posted to notification tray",
-                NotificationPostResult.Blocked to "Blocked by system settings",
-                NotificationPostResult.SessionRejected to "Skipped for current session",
+                PostResult.Posted to "Posted to notification tray",
+                PostResult.Blocked to "Blocked by system settings",
+                PostResult.SessionRejected to "Skipped for current session",
             )
         for ((outcome, label) in receiptLabels) {
             compose.runOnIdle {
@@ -263,10 +251,7 @@ internal class ModelUsageLayoutTest : SettingsLayoutFixture() {
                 DevicePushStatus(true, false, R.string.settings_push_diagnostics_channel_missing),
                 PushDiagnosticSnapshot(
                     receipt =
-                        PushDiagnosticEvent(
-                            1_765_000_000_000L,
-                            NotificationPostResult.ForegroundSuppressed,
-                        ),
+                        PushDiagnosticEvent(1_765_000_000_000L, PostResult.ForegroundSuppressed),
                 ),
             )
         }

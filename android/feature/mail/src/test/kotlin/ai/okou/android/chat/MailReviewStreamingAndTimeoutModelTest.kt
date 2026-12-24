@@ -440,13 +440,7 @@ class MailReviewStreamingAndTimeoutModelTest {
         assertTrue(recovered.canDelete)
     }
 
-    private val attachment =
-        MailDraftAttachment(
-            filename = "summary.txt",
-            contentType = "text/plain",
-            size = 128L,
-            partId = "att-1",
-        )
+    private val attachment = MailDraftAttachment("summary.txt", "text/plain", 128L, "att-1")
     private val draftWithAttachment = mailDraft().copy(attachments = listOf(attachment))
 
     @Test

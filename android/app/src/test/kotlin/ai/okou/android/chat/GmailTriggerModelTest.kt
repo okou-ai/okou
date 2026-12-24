@@ -121,10 +121,8 @@ internal class GmailTriggerModelTest {
                 val post = server.requireRequest()
                 assertEquals(path, post.path)
                 assertEquals("POST", post.method)
-                assertEquals(
-                    confirmation(inbox, inbox),
-                    Json.parseToJsonElement(post.body.readUtf8()),
-                )
+                val expected = confirmation(inbox, inbox)
+                assertEquals(expected, Json.parseToJsonElement(post.body.readUtf8()))
                 val request = composer.writes.single()
                 assertEquals(thread, request.threadId)
                 assertEquals(id, request.clientEventId)

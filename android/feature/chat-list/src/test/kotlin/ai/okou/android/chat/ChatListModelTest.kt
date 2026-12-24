@@ -10,6 +10,7 @@ import ai.okou.android.api.generated.ProjectEventsEventsItemKind as ProjectEvent
 import ai.okou.android.chat.ChatListFilter as Filter
 import ai.okou.android.chat.ChatReadPhase as Phase
 import ai.okou.android.chat.ChatRowAction as Action
+import ai.okou.android.chat.ProjectCreatePhase as CreatePhase
 import androidx.lifecycle.ViewModelStore
 import java.io.IOException
 import java.net.ConnectException
@@ -293,10 +294,8 @@ internal class ChatListModelTest : ChatListTestFixture() {
                 assertEquals(ChatListSource.Cache, model.state.source)
                 assertEquals(1234L, model.state.confirmedAt)
                 assertEquals("Personal chat", model.singleThread.title)
-                assertEquals(
-                    "Personal chat",
-                    chatListGroups(model.state).last().threads.single().title,
-                )
+                val actual = chatListGroups(model.state).last().threads.single().title
+                assertEquals("Personal chat", actual)
                 reject(response, IOException("offline"), settle = true)
                 assertEquals(Phase.Failed, model.state.listPhase)
                 assertEquals(ChatListSource.Cache, model.state.source)
@@ -1911,12 +1910,7 @@ internal class ChatListProjectMetadataModelTest : ChatListTestFixture() {
         assertTrue(empty.isDeletedForDraft(CHAT_PROJECT))
         assertFalse(empty.copy(source = ChatListSource.Cache).isDeletedForDraft(CHAT_PROJECT))
         assertFalse(empty.copy(phase = Phase.Loading).isDeletedForDraft(CHAT_PROJECT))
-        for (phase in
-            listOf(
-                ProjectCreatePhase.Creating,
-                ProjectCreatePhase.Checking,
-                ProjectCreatePhase.Unconfirmed,
-            )) {
+        for (phase in listOf(CreatePhase.Creating, CreatePhase.Checking, CreatePhase.Unconfirmed)) {
             val creating = ProjectCreation(CHAT_PROJECT, "Research", phase, null)
             assertFalse(empty.copy(creation = creating).isDeletedForDraft(CHAT_PROJECT))
         }
@@ -1960,7 +1954,7 @@ internal class ChatListProjectMetadataModelTest : ChatListTestFixture() {
             runCurrent()
             runStep { model.createProject(" Research ", fromThreadId = CHAT_PERSONAL) }
             val creation = checkNotNull(model.state.projectList.creation)
-            assertEquals(ProjectCreatePhase.Checking, creation.phase)
+            assertEquals(CreatePhase.Checking, creation.phase)
             assertTrue(model.state.projects.isEmpty())
             runStep { model.createProject("Another project") }
             assertEquals(listOf("POST" to creation.id), calls)
@@ -1970,7 +1964,7 @@ internal class ChatListProjectMetadataModelTest : ChatListTestFixture() {
                 calls,
             )
             assertEquals(
-                creation.copy(phase = ProjectCreatePhase.Confirmed),
+                creation.copy(phase = CreatePhase.Confirmed),
                 model.state.projectList.creation,
             )
             assertEquals(creation.id, model.singleProject.id)
@@ -1996,7 +1990,7 @@ internal class ChatListProjectMetadataModelTest : ChatListTestFixture() {
         ) { _, model ->
             settleAfter { model.createProject("First name") }
             val first = checkNotNull(model.state.projectList.creation)
-            assertEquals(ProjectCreatePhase.Unconfirmed, first.phase)
+            assertEquals(CreatePhase.Unconfirmed, first.phase)
             settleAfter { model.createProject("New name") }
             val created = model.singleProject
             assertNotEquals(first.id, created.id)
@@ -2024,7 +2018,7 @@ internal class ChatListProjectMetadataModelTest : ChatListTestFixture() {
             settleAfter { model.createProject("Launch") }
             assertEquals(3, attempts)
             assertEquals(0, lookups)
-            assertEquals(ProjectCreatePhase.Rejected, model.state.projectList.creation?.phase)
+            assertEquals(CreatePhase.Rejected, model.state.projectList.creation?.phase)
         }
     }
 
@@ -2444,10 +2438,8 @@ internal class ChatListPinModelTest : ChatListTestFixture() {
             assertEquals(Phase.Loading, partial.listPhase)
             assertEquals(Action.MovePinDown, partial.failedRowAction?.action)
             assertEquals(listOf(submitted, rejected), requested)
-            assertEquals(
-                mapOf(moved to "a0", next to "a0", rejected to "a0", submitted to "a3"),
-                partial.threads.associate { it.id to it.pinOrder },
-            )
+            val expected = mapOf(moved to "a0", next to "a0", rejected to "a0", submitted to "a3")
+            assertEquals(expected, partial.threads.associate { it.id to it.pinOrder })
             events.add(pinEvent(HISTORY_LAST_EVENT, 26, submitted, pinOrder = "a4"))
             release(readback)
             assertTrue(model.state.pendingRowActions.isEmpty())
@@ -3497,12 +3489,7 @@ internal class ChatListRefreshModelTest : ChatListTestFixture() {
             refreshList(model)
             val clear = ConfirmedDraftMarker(hasContent = false)
             val event =
-                chatEventWire(
-                    id = AltEventId,
-                    seq = 18,
-                    kind = "sort_touched",
-                    extra = ",\"hasDraft\":true",
-                )
+                chatEventWire(AltEventId, 18, kind = "sort_touched", extra = ",\"hasDraft\":true")
             complete(read, page(listOf(event)))
             assertEquals(true, model.singleThread.hasDraft)
             assertTrue(model.markersAfter(clear).isEmpty())
@@ -3578,12 +3565,7 @@ internal class ChatListRefreshModelTest : ChatListTestFixture() {
             val clearedDuringRebase = ConfirmedDraftMarker(hasContent = false)
             val savedDuringRebase = ConfirmedDraftMarker(hasContent = true)
             service.chatArchiveRead = {
-                ChatArchive(
-                    listOf(
-                        personal.copy(hasDraft = true),
-                        second.copy(hasDraft = false),
-                    ),
-                )
+                ChatArchive(listOf(personal.copy(hasDraft = true), second.copy(hasDraft = false)))
             }
             service.listRead = { EmptyChatEvents }
             complete(rebaseSnapshot, chatSnapshot(eventId = seqId(120), seqId = 120))
@@ -3591,10 +3573,8 @@ internal class ChatListRefreshModelTest : ChatListTestFixture() {
             assertEquals(false, model.state.thread(CHAT_IN_PROJECT).hasDraft)
             assertEquals(setOf(CHAT_PERSONAL), model.markersAfter(sentAfterSyncStart))
             assertTrue(model.markersAfter(clearedDuringRebase).isEmpty())
-            assertEquals(
-                setOf(CHAT_PERSONAL, CHAT_IN_PROJECT),
-                model.markersAfter(savedDuringRebase, CHAT_IN_PROJECT),
-            )
+            val expected = setOf(CHAT_PERSONAL, CHAT_IN_PROJECT)
+            assertEquals(expected, model.markersAfter(savedDuringRebase, CHAT_IN_PROJECT))
         }
 
     @Test

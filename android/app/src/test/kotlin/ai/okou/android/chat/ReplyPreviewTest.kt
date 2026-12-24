@@ -22,7 +22,7 @@ internal class ReplyPreviewTest : ActivityComposeFixture() {
     private var linkRestoreKey by mutableStateOf<String?>(null)
 
     @Test
-    fun inlineReferencesOpenTheTappedPageWithItsOriginalDestination() {
+    fun inlineReferencesOpenTheTappedPageWithItsOriginalDestination(): Unit =
         ChatListApiFixture().use { api ->
             val fixture = InlineImageFixture(api).apply { install(earlier = false) }
             val image = "/artifacts/${fixture.readyReference}#detail"
@@ -39,10 +39,9 @@ internal class ReplyPreviewTest : ActivityComposeFixture() {
             text("Original").performFirstLinkClick()
             assertEquals(ViewerCountMode.Visible, awaitVisit(pages, 0).first.countMode)
         }
-    }
 
     @Test
-    fun galleryRestoresTheSelectedExplicitPreviewAfterTheViewerCloses() {
+    fun galleryRestoresTheSelectedExplicitPreviewAfterTheViewerCloses(): Unit =
         ChatListApiFixture().use { api ->
             val fixture = InlineImageFixture(api).apply { install(earlier = false) }
             val image = "/artifacts/${fixture.readyReference}"
@@ -73,7 +72,6 @@ internal class ReplyPreviewTest : ActivityComposeFixture() {
             text("Original").performFirstLinkClick()
             assertEquals(ViewerCountMode.Visible, awaitVisit(pages, 0).first.countMode)
         }
-    }
 
     @Test
     fun tableVideosBodyAndRepeatedFooterCardsOpenTheSameEightPagesAtTheTappedItem() {
@@ -160,10 +158,7 @@ internal class ReplyPreviewTest : ActivityComposeFixture() {
     fun returningAfterANewReplyFocusesTheSameLinkWhenTextAroundACardRejoins() {
         val clip = "/artifacts/recording1.mp4"
         compose.withKeyboardInput(recreate = true) {
-            withReply(
-                "Preparing",
-                "[Info](https://example.org) [Clip]($clip) [Replay]($clip)",
-            ) {
+            withReply("Preparing", "[Info](https://example.org) [Clip]($clip) [Replay]($clip)") {
                 partialText("Replay").performFirstLinkClick()
                 val (visit, key) = awaitVisit(listOf(clip), 0)
                 assertEquals("Replay", visit.entries.single().description)
@@ -284,10 +279,7 @@ internal class ReplyPreviewTest : ActivityComposeFixture() {
     fun escapedDestinationsKeepDistinctLinkLabelsAcrossCards() {
         val clip = "&#47;artifacts/recording1.mp4"
         val chart = "&#47;artifacts/frames0001.png"
-        withReply(
-            "Preparing",
-            "[Clip]($clip) [Replay]($clip) [Frames]($chart) [Again]($clip)",
-        ) {
+        withReply("Preparing", "[Clip]($clip) [Replay]($clip) [Frames]($chart) [Again]($clip)") {
             partialText("Again").performFirstLinkClick()
             val (visit, _) =
                 awaitVisit(listOf("/artifacts/recording1.mp4", "/artifacts/frames0001.png"), 0)

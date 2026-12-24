@@ -143,10 +143,8 @@ internal class GmailTriggerCardTest : ActivityComposeFixture() {
             compose.waitForCardText("Continue")
             assertMissing("Check status", "Create trigger")
             assertEquals(5, server.requestCount)
-            assertEquals(
-                listOf("GET", "POST", "GET", "POST", "GET"),
-                List(5) { server.requireRequest().method },
-            )
+            val expected = listOf("GET", "POST", "GET", "POST", "GET")
+            assertEquals(expected, List(5) { server.requireRequest().method })
             assertTrue(composer.writes.isEmpty())
         }
 

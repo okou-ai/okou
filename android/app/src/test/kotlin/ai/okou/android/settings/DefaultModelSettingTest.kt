@@ -88,9 +88,7 @@ internal class DefaultModelSettingTest : ComposeRuleFixture {
                 gptLabel = "GPT 6.2 Sol",
                 configureFixture = { gptFastMultiplier = null },
                 seedRecord =
-                    DefaultModelRecord(
-                        confirmed = DefaultModelPreference("gpt-6.2-sol", null, emptyMap()),
-                    ),
+                    DefaultModelRecord(DefaultModelPreference("gpt-6.2-sol", null, emptyMap())),
             ) {
                 awaitLoaded()
                 text("Default model").performClick()

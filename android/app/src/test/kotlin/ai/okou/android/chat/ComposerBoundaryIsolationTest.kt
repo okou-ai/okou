@@ -7,6 +7,7 @@ import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.*
 import ai.okou.android.api.generated.CreateThreadRequestReasoningEffort as ReasoningEffort
 import ai.okou.android.api.httpError
+import ai.okou.android.chat.RecoveryResetOutcome as ResetOutcome
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.Alignment
@@ -34,8 +35,8 @@ internal class ComposerBoundaryIsolationTest : ChatComposerModelTestFixture() {
         var generation: Long = 1L,
         var displayed: DisplayedRecoveryAccount? = DisplayedRecoveryAccount("acct-1", "acct-1"),
         var snapshot: ComposerRecoverySnapshot,
-        var onReset: suspend (String, String) -> RecoveryResetOutcome = { _, _ ->
-            RecoveryResetOutcome.RESET
+        var onReset: suspend (String, String) -> ResetOutcome = { _, _ ->
+            ResetOutcome.RESET
         },
         var newerMessage: Boolean = false,
     ) : ComposerRecoveryAccess {
@@ -65,7 +66,7 @@ internal class ComposerBoundaryIsolationTest : ChatComposerModelTestFixture() {
         override suspend fun resetAccount(
             accountId: String,
             idempotencyKey: String,
-        ): RecoveryResetOutcome {
+        ): ResetOutcome {
             resetCalls += accountId to idempotencyKey
             return onReset(accountId, idempotencyKey)
         }
@@ -202,10 +203,8 @@ internal class ComposerBoundaryIsolationTest : ChatComposerModelTestFixture() {
             val createdRequest =
                 ResolvedDraftModel("gpt-5", ReasoningEffort.HIGH, fast = true)
                     .applyTo(CreateThreadRequest())
-            assertEquals(
-                CanonicalOptional.Present(CreateThreadRequestServiceTier.PRIORITY),
-                createdRequest.serviceTier,
-            )
+            val expected = CanonicalOptional.Present(CreateThreadRequestServiceTier.PRIORITY)
+            assertEquals(expected, createdRequest.serviceTier)
         }
     }
 
@@ -300,7 +299,7 @@ internal class ComposerBoundaryIsolationTest : ChatComposerModelTestFixture() {
                 snapshot = snapshot,
                 onReset = { _, _ ->
                     if (failReset) throw ApiFailure.Network(IOException("reset timeout"))
-                    RecoveryResetOutcome.RESET
+                    ResetOutcome.RESET
                 },
             )
         withIsolatedComposer(recovery = recovery) { service, store, model, _ ->
@@ -317,10 +316,8 @@ internal class ComposerBoundaryIsolationTest : ChatComposerModelTestFixture() {
             assertNull(uncertain.outcome)
             assertEquals("acct-1", resetIntent.accountId)
             assertEquals(1, recovery.resetCalls.size)
-            assertEquals(
-                resetIntent,
-                store.load(identity).journal.entries[existing.key]?.recovery?.reset,
-            )
+            val actualReset = store.load(identity).journal.entries[existing.key]?.recovery?.reset
+            assertEquals(resetIntent, actualReset)
             assertTrue(service.requests.isEmpty())
 
             // Re-checking the uncertain reset reuses the exact same idempotency key and still keeps
@@ -332,10 +329,7 @@ internal class ComposerBoundaryIsolationTest : ChatComposerModelTestFixture() {
 
             assertEquals(2, recovery.resetCalls.size)
             assertEquals(resetIntent.idempotencyKey, recovery.resetCalls[1].second)
-            assertEquals(
-                RecoveryResetOutcome.RESET,
-                model.uiState.value.entry(existing).recovery?.outcome,
-            )
+            assertEquals(ResetOutcome.RESET, model.uiState.value.entry(existing).recovery?.outcome)
             assertEquals("continue", service.requests.single().prompt)
             assertEquals("Keep my ordinary unsent draft", model.uiState.value.entry(existing).text)
         }
@@ -345,22 +339,20 @@ internal class ComposerBoundaryIsolationTest : ChatComposerModelTestFixture() {
     fun recoveryResetOutcomeSerializesIdenticallyToSettingsWireValues() {
         val pairs =
             listOf(
-                RecoveryResetOutcome.RESET to "\"reset\"",
-                RecoveryResetOutcome.NOTHINGTORESET to "\"nothingToReset\"",
-                RecoveryResetOutcome.NOCREDIT to "\"noCredit\"",
-                RecoveryResetOutcome.ALREADYREDEEMED to "\"alreadyRedeemed\"",
+                ResetOutcome.RESET to "\"reset\"",
+                ResetOutcome.NOTHINGTORESET to "\"nothingToReset\"",
+                ResetOutcome.NOCREDIT to "\"noCredit\"",
+                ResetOutcome.ALREADYREDEEMED to "\"alreadyRedeemed\"",
             )
         for ((outcome, wire) in pairs) {
-            assertEquals(wire, Json.encodeToString(RecoveryResetOutcome.serializer(), outcome))
-            assertEquals(outcome, Json.decodeFromString<RecoveryResetOutcome>(wire))
+            assertEquals(wire, Json.encodeToString(ResetOutcome.serializer(), outcome))
+            assertEquals(outcome, Json.decodeFromString<ResetOutcome>(wire))
         }
         val persistedJson =
             """{"format":5,"entries":{"thread:$CHAT_PERSONAL":{"recovery":{"selection":{"threadId":"$CHAT_PERSONAL","failureId":"f1","model":"gpt-5","priority":false},"reset":{"accountId":"acct-1","idempotencyKey":"key-1","windows":[]},"outcome":"alreadyRedeemed","submitted":false}}}}"""
         val journal = Json.decodeFromString<ComposerJournal>(persistedJson)
-        assertEquals(
-            RecoveryResetOutcome.ALREADYREDEEMED,
-            journal.entries.getValue("thread:$CHAT_PERSONAL").recovery?.outcome,
-        )
+        val actualOutcome = journal.entries.getValue("thread:$CHAT_PERSONAL").recovery?.outcome
+        assertEquals(ResetOutcome.ALREADYREDEEMED, actualOutcome)
     }
 
     @Test
@@ -372,10 +364,8 @@ internal class ComposerBoundaryIsolationTest : ChatComposerModelTestFixture() {
             settleAfter { model.send(existing) }
 
             assertEquals("Send without optional integrations", service.requests.single().prompt)
-            assertEquals(
-                TextDisposition.Accepted,
-                model.uiState.value.entry(existing).receipt?.disposition,
-            )
+            val actualDisposition = model.uiState.value.entry(existing).receipt?.disposition
+            assertEquals(TextDisposition.Accepted, actualDisposition)
             assertNull(model.skillCatalog)
             assertNull(model.currentSkillWorkspace(existing))
         }
@@ -432,9 +422,9 @@ internal class ComposerBoundaryIsolationTest : ChatComposerModelTestFixture() {
                 override suspend fun resetAccount(
                     accountId: String,
                     idempotencyKey: String,
-                ): RecoveryResetOutcome {
+                ): ResetOutcome {
                     resetStarted.set(true)
-                    return RecoveryResetOutcome.RESET
+                    return ResetOutcome.RESET
                 }
 
                 override suspend fun hasNewerMessage(selection: RecoverySelection) = false
@@ -755,10 +745,8 @@ internal class ComposerMentionBoundaryUiTest : ActivityFileFixture() {
 
             // Local project mention still inserts even while remote integrations fail.
             desc("Research, Project").performClick()
-            assertEquals(
-                ComposerMentionTarget.Project(CHAT_PROJECT, "Research"),
-                model.uiState.value.mentions(target).single().target,
-            )
+            val expected = ComposerMentionTarget.Project(CHAT_PROJECT, "Research")
+            assertEquals(expected, model.uiState.value.mentions(target).single().target)
 
             // Reopen the mention popup, then retire workspace and verify invalidations stop reads.
             input.performTextInput("@Res")

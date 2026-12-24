@@ -3,6 +3,7 @@ package ai.okou.android.chat
 import ai.okou.android.api.MaxChatAttachmentBytes
 import ai.okou.android.api.generated.AcceptedInput
 import ai.okou.android.api.generated.CreateThreadRequest
+import ai.okou.android.chat.ComposerTarget as Target
 import ai.okou.android.runStep
 import ai.okou.android.settleAfter
 import android.content.ClipData
@@ -30,16 +31,16 @@ import org.robolectric.annotation.Config
 internal class ChatComposerShareTest : ChatComposerModelTestFixture() {
     @Test
     fun emptyDraftPopulatesSharedTextAndResetsStaleDestination() = check { service, _, model ->
-        val composer = openIdle(model, ComposerTarget())
-        composer.selectDestination(ComposerTarget(), DraftSendDestination(projectId = "proj-1"))
+        val composer = openIdle(model, Target())
+        composer.selectDestination(Target(), DraftSendDestination(projectId = "proj-1"))
         advanceUntilIdle()
 
         composer.receiveShare("Check this article\nhttps://example.com", emptyList())
         advanceUntilIdle()
 
         val state = composer.uiState.value
-        assertEquals("Check this article\nhttps://example.com", state.entry(ComposerTarget()).text)
-        assertNull(state.entry(ComposerTarget()).sendDestination)
+        assertEquals("Check this article\nhttps://example.com", state.entry(Target()).text)
+        assertNull(state.entry(Target()).sendDestination)
         assertEquals("Check this article\nhttps://example.com", service.saves.last().second)
     }
 
@@ -53,25 +54,25 @@ internal class ChatComposerShareTest : ChatComposerModelTestFixture() {
             resolver.registerInputStream(first, "old".byteInputStream())
             resolver.registerInputStream(second, "new".byteInputStream())
 
-            val composer = openIdle(model, ComposerTarget())
-            composer.selectDestination(ComposerTarget(), DraftSendDestination(projectId = "proj-1"))
-            composer.edit(ComposerTarget(), "Existing note")
+            val composer = openIdle(model, Target())
+            composer.selectDestination(Target(), DraftSendDestination(projectId = "proj-1"))
+            composer.edit(Target(), "Existing note")
             composer.addAttachments("new:", "new:", listOf(first))
             composer.uiState.first {
-                it.attachments(ComposerTarget()).singleOrNull()?.reference != null
+                it.attachments(Target()).singleOrNull()?.reference != null
             }
 
             composer.receiveShare("Shared context", listOf(second))
             val state =
                 composer.uiState.first {
-                    val attachments = it.attachments(ComposerTarget())
+                    val attachments = it.attachments(Target())
                     attachments.size == 2 &&
                         attachments.all { attachment -> attachment.reference != null }
                 }
-            val entry = state.entry(ComposerTarget())
+            val entry = state.entry(Target())
             assertEquals("Existing note\n\nShared context", entry.text)
             assertEquals("proj-1", entry.sendDestination?.projectId)
-            val attachments = state.attachments(ComposerTarget())
+            val attachments = state.attachments(Target())
             assertEquals(2, attachments.size)
             assertEquals(listOf("existing.txt", "shared.txt"), attachments.map { it.filename })
             assertTrue(attachments.all { it.reference != null })
@@ -94,12 +95,12 @@ internal class ChatComposerShareTest : ChatComposerModelTestFixture() {
             remoteReadGate.await()
             plainDraftDocument("Stale remote draft")
         }
-        val composer = openModel(model, ComposerTarget())
+        val composer = openModel(model, Target())
 
         settleAfter { composer.receiveShare("Fresh local share", emptyList()) }
         settleAfter { remoteReadGate.complete(Unit) }
 
-        assertEquals("Fresh local share", composer.uiState.value.entry(ComposerTarget()).text)
+        assertEquals("Fresh local share", composer.uiState.value.entry(Target()).text)
         assertEquals("Fresh local share", service.drafts[ServerDraftTarget()]?.plainText())
     }
 
@@ -115,42 +116,41 @@ internal class ChatComposerShareTest : ChatComposerModelTestFixture() {
                 AttachmentMetadataProvider("video/mp4", "video.mp4", MaxChatAttachmentBytes + 1),
             )
 
-            val composer = openIdle(model, ComposerTarget())
+            val composer = openIdle(model, Target())
             composer.receiveShare("", listOf(oversized, unreadable))
             val failedState =
                 composer.uiState.first {
-                    val items = it.attachments(ComposerTarget())
+                    val items = it.attachments(Target())
                     items.size == 2 && items.all { item -> item.failure != null }
                 }
             advanceUntilIdle()
 
-            val attachments = failedState.attachments(ComposerTarget())
+            val attachments = failedState.attachments(Target())
             assertEquals(2, attachments.size)
             assertEquals(AttachmentFailure.TooLarge, attachments[0].failure)
             assertEquals(AttachmentFailure.SourceUnavailable, attachments[1].failure)
-            assertFalse(failedState.canSend(ComposerTarget()))
+            assertFalse(failedState.canSend(Target()))
         }
 
     @Test
     fun clearsStaleCreatedThreadIdBeforeApplyingShare() = check { service, _, model ->
-        val composer = openIdle(model, ComposerTarget())
+        val composer = openIdle(model, Target())
 
-        settleAfter { composer.edit(ComposerTarget(), "First chat") }
-        settleAfter { composer.send(ComposerTarget()) }
-        val createdThreadId =
-            checkNotNull(composer.uiState.value.entry(ComposerTarget()).createdThreadId)
+        settleAfter { composer.edit(Target(), "First chat") }
+        settleAfter { composer.send(Target()) }
+        val createdThreadId = checkNotNull(composer.uiState.value.entry(Target()).createdThreadId)
 
         settleAfter { composer.receiveShare("Second shared chat", emptyList()) }
 
         val state = composer.uiState.value
-        assertNull(state.entry(ComposerTarget()).createdThreadId)
-        assertEquals("Second shared chat", state.entry(ComposerTarget()).text)
-        assertEquals("", state.entry(ComposerTarget(threadId = createdThreadId)).text)
+        assertNull(state.entry(Target()).createdThreadId)
+        assertEquals("Second shared chat", state.entry(Target()).text)
+        assertEquals("", state.entry(Target(threadId = createdThreadId)).text)
     }
 
     @Test
     fun ignoresShareWhenFirstSendIsInFlight() {
-        for (target in listOf(ComposerTarget(), ComposerTarget(projectId = "proj-1"))) {
+        for (target in listOf(Target(), Target(projectId = "proj-1"))) {
             check { service, _, model ->
                 val sendGate = service.gate()
                 service.firstWrite = { request ->
@@ -172,22 +172,16 @@ internal class ChatComposerShareTest : ChatComposerModelTestFixture() {
 
                 assertFalse(composer.uiState.value.canReceiveShare)
                 runStep { composer.receiveShare("Should wait", emptyList()) }
-                assertEquals("", composer.uiState.value.entry(ComposerTarget()).text)
+                assertEquals("", composer.uiState.value.entry(Target()).text)
 
                 settleAfter { sendGate.complete(Unit) }
                 val createdId = checkNotNull(composer.uiState.value.entry(target).createdThreadId)
-                assertEquals(
-                    "",
-                    composer.uiState.value.entry(ComposerTarget(threadId = createdId)).text,
-                )
+                assertEquals("", composer.uiState.value.entry(Target(threadId = createdId)).text)
                 assertTrue(composer.uiState.value.canReceiveShare)
 
                 if (target.projectId != null) {
                     settleAfter { composer.receiveShare("After project send", emptyList()) }
-                    assertEquals(
-                        "After project send",
-                        composer.uiState.value.entry(ComposerTarget()).text,
-                    )
+                    assertEquals("After project send", composer.uiState.value.entry(Target()).text)
                 }
             }
         }
@@ -228,17 +222,17 @@ internal class ChatComposerShareTest : ChatComposerModelTestFixture() {
                 assertTrue(enteredRead.await(5, TimeUnit.SECONDS))
 
                 val readyComposer = createComposer(readyOwner, service, store)
-                readyComposer.open(ComposerTarget())
+                readyComposer.open(Target())
                 releaseRead.countDown()
 
                 val uploadedState =
                     readyComposer.uiState.first {
-                        it.attachments(ComposerTarget()).singleOrNull()?.reference != null &&
+                        it.attachments(Target()).singleOrNull()?.reference != null &&
                             service.drafts[ServerDraftTarget()]?.editableContent()?.text ==
                                 "Retained across retirement"
                     }
                 advanceUntilIdle()
-                val uploaded = uploadedState.attachments(ComposerTarget()).single()
+                val uploaded = uploadedState.attachments(Target()).single()
                 assertNotNull(uploaded.reference)
                 assertNull(uploaded.failure)
                 assertEquals(payload.size.toLong(), uploaded.size)
@@ -508,10 +502,8 @@ internal class ChatComposerShareTest : ChatComposerModelTestFixture() {
             singleHint(clip(label, arrayOf(*types), ClipData.Item(uri)))
         assertNull(singleHint(ClipData.newRawUri("photo", uri)))
         assertEquals("image/png", hint("photo", "image/png", ClipDescription.MIMETYPE_TEXT_URILIST))
-        assertEquals(
-            "application/pdf",
-            hint("doc", ClipDescription.MIMETYPE_TEXT_INTENT, "application/pdf"),
-        )
+        val actual = hint("doc", ClipDescription.MIMETYPE_TEXT_INTENT, "application/pdf")
+        assertEquals("application/pdf", actual)
         val plain = ClipDescription.MIMETYPE_TEXT_PLAIN
         assertNull(singleHint(clip(plain, ClipData.Item(uri.toString(), null, uri))))
         assertEquals("text/plain", hint("clip", plain))

@@ -6,6 +6,11 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ChatDraftMarkersTest {
+    private val listed = setOf("chat-1")
+
+    private fun draftIds(ids: Set<String>, marker: ConfirmedDraftMarker, read: Long) =
+        resolveDraftThreadIds(ids, mapOf("chat-1" to marker), listReadOrder = read)
+
     @Test
     fun orderAdvancesMonotonicallyAcrossNextAndCurrent() {
         val before = ChatDraftOrder.current()
@@ -20,51 +25,23 @@ class ChatDraftMarkersTest {
     fun staleListReadStartedBeforeSendOrClearCannotResurrectDraft() {
         val staleListRead = ChatDraftOrder.current()
         val clearedAfterStart = ConfirmedDraftMarker(hasContent = false)
-        assertTrue(
-            resolveDraftThreadIds(
-                    confirmedIds = setOf("chat-1"),
-                    confirmedDrafts = mapOf("chat-1" to clearedAfterStart),
-                    listReadOrder = staleListRead,
-                )
-                .isEmpty(),
-        )
+        assertTrue(draftIds(listed, clearedAfterStart, staleListRead).isEmpty())
     }
 
     @Test
     fun newerListReadRevealsAnotherDevicesDraftEvenAfterAnEarlierClear() {
         val earlierClear = ConfirmedDraftMarker(hasContent = false)
         val newerListRead = ChatDraftOrder.current()
-        assertEquals(
-            setOf("chat-1"),
-            resolveDraftThreadIds(
-                confirmedIds = setOf("chat-1"),
-                confirmedDrafts = mapOf("chat-1" to earlierClear),
-                listReadOrder = newerListRead,
-            ),
-        )
+        assertEquals(listed, draftIds(listed, earlierClear, newerListRead))
     }
 
     @Test
     fun newerConfirmedDraftOverridesOlderListReadAndYieldsToNewerListRead() {
         val oldListRead = ChatDraftOrder.current()
         val replacement = ConfirmedDraftMarker(hasContent = true)
-        assertEquals(
-            setOf("chat-1"),
-            resolveDraftThreadIds(
-                confirmedIds = emptySet(),
-                confirmedDrafts = mapOf("chat-1" to replacement),
-                listReadOrder = oldListRead,
-            ),
-        )
+        assertEquals(listed, draftIds(emptySet(), replacement, oldListRead))
         val laterListRead = ChatDraftOrder.current()
-        assertTrue(
-            resolveDraftThreadIds(
-                    confirmedIds = emptySet(),
-                    confirmedDrafts = mapOf("chat-1" to replacement),
-                    listReadOrder = laterListRead,
-                )
-                .isEmpty(),
-        )
+        assertTrue(draftIds(emptySet(), replacement, laterListRead).isEmpty())
     }
 
     @Test

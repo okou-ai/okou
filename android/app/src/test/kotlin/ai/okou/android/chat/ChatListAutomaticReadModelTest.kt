@@ -231,10 +231,8 @@ internal class ChatListAutomaticReadModelTest : ChatListWorkspaceTestFixture() {
             assertTrue(model.isProjectChatUnread())
             service.statusRead = { nextIndicators.await() }
             completeRead(receipt)
-            assertEquals(
-                mapOf(CHAT_IN_PROJECT to newerReadAt),
-                model.uiState.value.indicators?.unreadAt,
-            )
+            val expected = mapOf(CHAT_IN_PROJECT to newerReadAt)
+            assertEquals(expected, model.uiState.value.indicators?.unreadAt)
             assertTrue(model.isProjectChatUnread())
             val _ = nextIndicators.complete(unreadIndicators(CHAT_IN_PROJECT, newerReadAt))
         }
@@ -518,10 +516,8 @@ internal class ChatListAutomaticReadModelTest : ChatListWorkspaceTestFixture() {
             assertEquals(1, service.submissions)
             active = false
             completeRead(receipt)
-            assertEquals(
-                mapOf(CHAT_IN_PROJECT to CHAT_DATE),
-                model.uiState.value.indicators?.unreadAt,
-            )
+            val expected = mapOf(CHAT_IN_PROJECT to CHAT_DATE)
+            assertEquals(expected, model.uiState.value.indicators?.unreadAt)
             assertRead(service, model, 1, unread = true)
         }
     }

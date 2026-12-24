@@ -195,10 +195,7 @@ class ModelUsageSettingsTest {
             runStep { todayGate.release.complete(Unit) }
             assertEquals(ModelUsageRange.Last7Days, model.state.value.selectedRange)
             assertEquals("Dec 11", model.state.value.data.value!!.buckets.first().label)
-            assertEquals(
-                listOf("7d" to "America/Los_Angeles"),
-                fixture.modelUsageReads.toList(),
-            )
+            assertEquals(listOf("7d" to "America/Los_Angeles"), fixture.modelUsageReads.toList())
         }
     }
 
@@ -212,10 +209,8 @@ class ModelUsageSettingsTest {
             model.setTimezone("America/New_York")
             val ny = model.state.first { it.data.value?.timezone == "America/New_York" }
             assertEquals("America/New_York", ny.timezone)
-            assertEquals(
-                listOf("today" to "Asia/Shanghai", "today" to "America/New_York"),
-                fixture.modelUsageReads.toList(),
-            )
+            val expected = listOf("today" to "Asia/Shanghai", "today" to "America/New_York")
+            assertEquals(expected, fixture.modelUsageReads.toList())
         }
     }
 
@@ -381,20 +376,16 @@ class ModelUsageSettingsTest {
             assertEquals(CreditUsageTab.Mine, mine.selectedTab)
             assertEquals(ModelUsageRange.Today, mine.myRange)
             assertEquals(ModelUsageRange.BillingPeriod, mine.teamRange)
-            assertEquals(
-                listOf(Triple("today", "Asia/Shanghai", 1)),
-                fixture.creditUsageRecordReads,
-            )
+            val expected = listOf(Triple("today", "Asia/Shanghai", 1))
+            assertEquals(expected, fixture.creditUsageRecordReads)
 
             // Switch to Team tab: defaults to BillingPeriod without changing My usage range.
             model.selectTab(CreditUsageTab.Team)
             val team = model.state.first { it.teamData.value != null }
             assertEquals(CreditUsageTab.Team, team.selectedTab)
             assertEquals(ModelUsageRange.BillingPeriod, team.selectedRange)
-            assertEquals(
-                listOf("billingPeriod" to "Asia/Shanghai"),
-                fixture.creditUsageMembersReads,
-            )
+            val expectedList = listOf("billingPeriod" to "Asia/Shanghai")
+            assertEquals(expectedList, fixture.creditUsageMembersReads)
 
             // Switching back within 10 minutes keeps cached My usage silently while refreshing.
             model.selectTab(CreditUsageTab.Mine)
@@ -452,10 +443,8 @@ class ModelUsageSettingsTest {
 
             model.loadMore()
             val page2 = model.state.first { it.myData.value?.rows?.size == 4 }
-            assertEquals(
-                listOf("t1", "t2", null, "t3"),
-                page2.myData.value!!.rows.map { it.threadId },
-            )
+            val expected = listOf("t1", "t2", null, "t3")
+            assertEquals(expected, page2.myData.value!!.rows.map { it.threadId })
             assertFalse(page2.myData.value!!.hasMore)
             assertFalse(page2.loadMoreFailed)
 
@@ -551,10 +540,8 @@ class ModelUsageSettingsTest {
             val latest =
                 model.state.first { it.myData.value?.totalCredits == 3.0 && !it.mySyncPending }
             assertEquals(listOf("t-1", "t-2"), latest.myData.value!!.rows.map { it.threadId })
-            assertEquals(
-                listOf(1, 2, 3, 1, 2, 1, 2),
-                fixture.creditUsageRecordReads.map { it.third },
-            )
+            val expected = listOf(1, 2, 3, 1, 2, 1, 2)
+            assertEquals(expected, fixture.creditUsageRecordReads.map { it.third })
         }
     }
 
