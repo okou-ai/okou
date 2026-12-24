@@ -29,7 +29,7 @@ export class CreatedTabFault extends CdpFault {
 interface CreationOptions {
   readonly native: OkouBrowserClient;
   readonly windowId: number;
-  readonly admission: object;
+  readonly admission: { onRevoked(listener: () => void): () => void };
   readonly assertCurrent$: Command<void, [object, AbortSignal]>;
 }
 interface CreationResources extends CreationOptions {
@@ -210,6 +210,8 @@ function createCreationEvidence(resources: CreationResources) {
           observeTarget(attempt, event);
         }),
         client.onDisconnected(attempt.wake),
+        // A revoked creation may never receive its marker from CDP.
+        resources.admission.onRevoked(attempt.wake),
       ];
       return () => {
         for (const release of releases) {

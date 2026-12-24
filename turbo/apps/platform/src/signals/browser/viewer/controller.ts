@@ -681,8 +681,6 @@ function createControllerAtoms(canvas: HTMLCanvasElement) {
   const extensionRevision$ = state(0);
   const readinessFailure$ = state<unknown>(null);
   const authorityRevoked$ = state(false);
-  // Concurrent tab actions share admission. Restoring control cannot revive old work.
-  const tabAdmission$ = state<object>({});
   // Keep the original left neighbors until either destruction or the close
   // reply removes the tab from discovery.
   const closingTargets$ = state<ReadonlyMap<string, ReadonlySet<string>>>(
@@ -724,7 +722,6 @@ function createControllerAtoms(canvas: HTMLCanvasElement) {
     extensionRevision$,
     readinessFailure$,
     authorityRevoked$,
-    tabAdmission$,
     closingTargets$,
     creationOwner$,
   };
@@ -779,10 +776,32 @@ interface ControllerOwner {
   readonly frameCleared$: Command<void, []>;
 }
 
-function createAdmissionChecks(
-  available$: Computed<boolean>,
-  tabAdmission$: State<object>,
-) {
+function createTabAdmission() {
+  const listeners = new Set<() => void>();
+  return {
+    onRevoked(listener: () => void) {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+    revoke() {
+      for (const listener of listeners) {
+        listener();
+      }
+      listeners.clear();
+    },
+  };
+}
+
+function createAdmissionChecks(available$: Computed<boolean>) {
+  // Concurrent tab actions share admission. Restoring control cannot revive old work.
+  const tabAdmission$ = state(createTabAdmission());
+  const revokeTabAdmission$ = command(({ get, set }) => {
+    const admission = get(tabAdmission$);
+    set(tabAdmission$, createTabAdmission());
+    admission.revoke();
+  });
   const assertAvailable$ = command(({ get }, signal: AbortSignal) => {
     signal.throwIfAborted();
     if (!get(available$)) {
@@ -797,7 +816,12 @@ function createAdmissionChecks(
       }
     },
   );
-  return { assertAvailable$, assertTabCurrent$ };
+  return {
+    assertAvailable$,
+    assertTabCurrent$,
+    tabAdmission$,
+    revokeTabAdmission$,
+  };
 }
 
 // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.clientState$
@@ -881,10 +905,7 @@ function createControllerState(
       signal.throwIfAborted();
     },
   );
-  const { assertAvailable$, assertTabCurrent$ } = createAdmissionChecks(
-    available$,
-    atoms.tabAdmission$,
-  );
+  const checks = createAdmissionChecks(available$);
   const directory$ = computed((get) => {
     const client = get(clientState$);
     const native = get(atoms.nativeState$);
@@ -900,8 +921,8 @@ function createControllerState(
       ? createTabCreation(client, directory, {
           native,
           windowId: connection.windowId,
-          admission: get(atoms.tabAdmission$),
-          assertCurrent$: assertTabCurrent$,
+          admission: get(checks.tabAdmission$),
+          assertCurrent$: checks.assertTabCurrent$,
         })
       : null;
   });
@@ -924,8 +945,7 @@ function createControllerState(
     capturePending$,
     wake$,
     waitEvent$,
-    assertAvailable$,
-    assertTabCurrent$,
+    ...checks,
     directory$,
     tabOpening: createTabOpeningGraph(model, creation$),
   };
@@ -4636,8 +4656,8 @@ type SelectionSettingsContext = ControllerContext<
   | "model"
   | "nativeHost"
   | "readinessFailure$"
+  | "revokeTabAdmission$"
   | "selectedOwner$"
-  | "tabAdmission$"
 >;
 type SelectionSettingsLinks = ControllerDependencies<
   | "cancelCapture$"
@@ -4776,7 +4796,7 @@ function createVisibilitySettingsGraph(
         return;
       }
       if (paused) {
-        set(context.tabAdmission$, {});
+        set(context.revokeTabAdmission$);
       }
       const retained = get(retainable$);
       if (!retained) {
@@ -4843,8 +4863,8 @@ type AuthoritySettingsContext = ControllerContext<
   | "nativeHost"
   | "readinessFailure$"
   | "resetCreate$"
+  | "revokeTabAdmission$"
   | "selectedOwner$"
-  | "tabAdmission$"
   | "wake$"
 >;
 
@@ -4892,7 +4912,7 @@ function createAuthoritySettingsGraph(
       return;
     }
     set(authorityRevoked$, true);
-    set(context.tabAdmission$, {});
+    set(context.revokeTabAdmission$);
     const retained = get(retainableSession$);
     if (retained) {
       set(resetCreate$);

@@ -57,12 +57,13 @@ function clock() {
 }
 async function online(
   targets: readonly BrowserTarget[] = [primary, sibling, foreign],
+  options?: { readonly announceNewTargets?: boolean },
 ) {
   const time = clock();
   const errors = context.mocks.sentry();
   const session = arrangeNativePage(
     context,
-    { targets, endpointAliases: [endpoint] },
+    { targets, endpointAliases: [endpoint], ...options },
     19,
   );
   await session.openPage();
@@ -581,16 +582,9 @@ test("A late native receipt after revalidation cleans up the marked replacement 
   expect(live.cdp.targets).toStrictEqual([primary, foreign]);
   expect(live.errors.reports).toStrictEqual([]);
 });
-test("A paused close releases Ledger when the replacement disappears before CDP identifies it", async () => {
-  const visibility = context.mocks.browser.visibilityState("visible");
-  const errors = context.mocks.sentry();
-  const { cdp, openPage } = arrangeNativePage(
-    context,
-    { targets: [primary], announceNewTargets: false },
-    primary.windowId,
-  );
-  await openPage();
-  await expectStreamingAt(primary.url);
+async function closeBeforeReplacementAnnouncement() {
+  const live = await online([primary], { announceNewTargets: false });
+  const { cdp } = live;
   initSentry();
   const scan = cdp.holdNext("Target.getTargets");
   click(screen.getByLabelText("Close Ledger"));
@@ -602,18 +596,49 @@ test("A paused close releases Ledger when the replacement disappears before CDP 
   if (!created) {
     throw new Error("Missing replacement tab");
   }
-  visibility.changeTo("hidden");
-  await screen.findByText("Viewing paused");
+  return { live, created };
+}
+async function restoreTabControl(
+  live: Live,
+  change: "resume" | "revalidation",
+) {
+  if (change === "resume") {
+    const visibility = context.mocks.browser.visibilityState("visible");
+    visibility.changeTo("hidden");
+    await screen.findByText("Viewing paused");
+    visibility.changeTo("visible");
+  } else {
+    const descriptor = await refreshWhileStreaming(live, "same");
+    await descriptor.release();
+  }
+  await expectStreamingAt(primary.url);
+  await write(live, "x");
+}
+test.each(["resume", "revalidation"] as const)(
+  "Ledger is usable after %s without waiting for the replacement announcement",
+  async (change) => {
+    const { live } = await closeBeforeReplacementAnnouncement();
+    await restoreTabControl(live, change);
+    await waitFor(() => {
+      expect(screen.getByLabelText("Close Ledger")).toBeEnabled();
+    });
+    expect(live.cdp.targets).toStrictEqual([primary]);
+    expect(live.errors.reports).toStrictEqual([]);
+  },
+);
+test("A close reports a replacement that disappears before CDP identifies it", async () => {
+  const {
+    live: { cdp, errors },
+    created,
+  } = await closeBeforeReplacementAnnouncement();
   await act(() => {
     cdp.event("Target.targetDestroyed", { targetId: created.targetId });
     cdp.nativeEvent("tab-removed", created);
   });
-  visibility.changeTo("visible");
+  await screen.findByText(/The browser action could not be completed/);
   await expectStreamingAt(primary.url);
-  await waitFor(() => {
-    expect(screen.getByLabelText("Close Ledger")).toBeEnabled();
-  });
-  expect(errors.reports).toStrictEqual([]);
+  expect(screen.getByLabelText("Close Ledger")).toBeEnabled();
+  expect(errors.reports).toMatchObject([{ type: "exception" }]);
   click(screen.getByLabelText("Close Ledger"));
   await expectStreamingAt("");
   expect(cdp.targets).toStrictEqual([
@@ -679,18 +704,8 @@ test("A temporary replacement lookup failure keeps the prepared blank usable", a
 test.each(["resume", "revalidation"] as const)(
   "A delayed replacement lookup cannot close Ledger after %s restores control",
   async (change) => {
-    const visibility = context.mocks.browser.visibilityState("visible");
     const { live, blank, lookup } = await holdReplacementRecheck();
-    if (change === "resume") {
-      visibility.changeTo("hidden");
-      await screen.findByText("Viewing paused");
-      visibility.changeTo("visible");
-    } else {
-      const descriptor = await refreshWhileStreaming(live, "same");
-      await descriptor.release();
-    }
-    await expectStreamingAt(primary.url);
-    await write(live, "x");
+    await restoreTabControl(live, change);
     await act(async () => {
       await lookup.release();
     });
