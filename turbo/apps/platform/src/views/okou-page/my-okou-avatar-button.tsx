@@ -24,21 +24,28 @@ function ModelAvatar({
   children: ReactNode;
 }) {
   const models = useLastResolved(userModels$);
+  if (models === undefined) {
+    return <span aria-hidden className={className} />;
+  }
   const type = userModelIconType(models, model);
-  return type && type !== "built-in" ? (
-    <span
-      role="img"
-      aria-label={userModelDisplayName(models, model)}
-      className={cn(
-        "flex items-center justify-center",
-        CHAT_THREAD_RESPONSE_LINE_HEIGHT_CLASS,
-        className,
+  return (
+    <AvatarButton>
+      {type && type !== "built-in" ? (
+        <span
+          role="img"
+          aria-label={userModelDisplayName(models, model)}
+          className={cn(
+            "flex items-center justify-center",
+            CHAT_THREAD_RESPONSE_LINE_HEIGHT_CLASS,
+            className,
+          )}
+        >
+          <ProviderIcon type={type} className="size-[1lh]" />
+        </span>
+      ) : (
+        children
       )}
-    >
-      <ProviderIcon type={type} className="size-[1lh]" />
-    </span>
-  ) : (
-    children
+    </AvatarButton>
   );
 }
 
@@ -53,9 +60,6 @@ export function MyOkouAvatarButton({
   animated?: boolean;
   className?: string;
 }) {
-  const { t } = useTranslation();
-  const openSettings = useSet(openSettingsDialogAt$);
-  const pageSignal = useGet(pageSignal$);
   const avatarClass = cn(
     "transition-opacity group-hover/avatar:opacity-80",
     className,
@@ -68,6 +72,19 @@ export function MyOkouAvatarButton({
     />
   );
 
+  return model ? (
+    <ModelAvatar model={model} className={avatarClass}>
+      {portrait}
+    </ModelAvatar>
+  ) : (
+    <AvatarButton>{portrait}</AvatarButton>
+  );
+}
+
+function AvatarButton({ children }: { children: ReactNode }) {
+  const { t } = useTranslation();
+  const openSettings = useSet(openSettingsDialogAt$);
+  const pageSignal = useGet(pageSignal$);
   return (
     <IconButton
       type="button"
@@ -81,13 +98,7 @@ export function MyOkouAvatarButton({
         detach(openSettings("my-okou", pageSignal), Reason.DomCallback);
       }}
     >
-      {model ? (
-        <ModelAvatar model={model} className={avatarClass}>
-          {portrait}
-        </ModelAvatar>
-      ) : (
-        portrait
-      )}
+      {children}
     </IconButton>
   );
 }
