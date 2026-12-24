@@ -99,9 +99,9 @@ function FormatOptions({
     { returnObjects: true },
   );
   const platform = useGet(create.imagePlatform$);
-  const selectPlatform = useSet(create.imagePlatform$);
+  const selectPlatform = useSet(create.selectImagePlatform$);
   const selected = useGet(create.imageSize$);
-  const select = useSet(create.imageSize$);
+  const select = useSet(create.selectImageSize$);
   const Close = mobile ? DrawerPrimitive.Close : PopoverClose;
   const item = (
     <PopoverItem className="min-h-11 text-sm aria-pressed:bg-state-selected" />
@@ -175,7 +175,7 @@ export function ComposerImageSize({
 }) {
   const { t } = useTranslation();
   const selected = useGet(create.imageSize$);
-  const selectPlatform = useSet(create.imagePlatform$);
+  const selectPlatform = useSet(create.selectImagePlatform$);
   const label = t(($) => {
     return $.chat.composer.create.imageSize;
   });
