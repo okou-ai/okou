@@ -1,5 +1,9 @@
 import { browserContract } from "@okouai/api-contracts/contracts/browser";
-import { fill, queryAllByRoleFast } from "../../../__tests__/page-helper.ts";
+import {
+  click,
+  fill,
+  queryAllByRoleFast,
+} from "../../../__tests__/page-helper.ts";
 import { openQualityMenu } from "./browser-settings-test-helpers.ts";
 import {
   act,
@@ -91,6 +95,83 @@ test("browser-session-page-003 The blank tab's guidance follows the selected rem
   await expect(screen.findByText(guidance)).resolves.toBeVisible();
   expect(screen.getByText("Nothing open yet")).toBeVisible();
   expect(address).toBeEnabled();
+});
+
+async function holdRestoredIcon() {
+  const first = {
+    targetId: "article",
+    title: "Article",
+    url: "https://article.example/",
+    faviconUrl: "https://article.example/favicon.ico",
+    windowId: 101,
+  };
+  const other = {
+    targetId: "notes",
+    title: "Notes",
+    url: "https://notes.example/",
+    faviconUrl: "https://notes.example/favicon.ico",
+    windowId: 101,
+  };
+  const { cdp, openPage } = arrangeNativePage(context, {
+    targets: [first, other],
+  });
+  await openPage();
+  await expectStreamingAt(first.url);
+  const tab = await control("tab", first.title);
+  await expect(within(tab).findByAltText("")).resolves.toHaveAttribute(
+    "src",
+    first.faviconUrl,
+  );
+  const session = cdp.pageSession(first.targetId);
+  const restored = cdp.holdNext("Runtime.evaluate", first.targetId);
+  cdp.event(
+    "Page.frameNavigated",
+    {
+      frame: { id: "example-frame", url: first.url, loaderId: "restored" },
+      type: "BackForwardCacheRestore",
+    },
+    session,
+  );
+  await restored.received;
+  await waitFor(() => {
+    expect(within(tab).queryByAltText("")).toBeNull();
+  });
+  return { cdp, session, restored, first, other };
+}
+
+test("A late restored icon cannot replace the next document's icon in the same tab", async () => {
+  const { cdp, session, restored } = await holdRestoredIcon();
+  const icon = "https://news.example/favicon.ico";
+  cdp.targets[0]!.faviconUrl = icon;
+  cdp.navigate(session, "https://news.example/");
+  const news = await control("tab", "news.example");
+  cdp.event("Page.domContentEventFired", { timestamp: 3 }, session);
+  await restored.release();
+  await waitFor(() => {
+    expect(within(news).getByAltText("")).toHaveAttribute("src", icon);
+  });
+});
+
+test("Switching tabs while an icon is pending gates input on the new frame and discards the old icon", async () => {
+  const { cdp, session, restored, first, other } = await holdRestoredIcon();
+  // Deliver the old reply before CDP cancels pending requests on detach.
+  const detached = cdp.holdNextDetach(session);
+  const frames = cdp.holdTargetFrames(other.targetId);
+  click(await control("tab", other.title));
+  await Promise.all([frames.received, detached.received]);
+  expect(screen.getByLabelText("Remote browser input")).toBeDisabled();
+  frames.release();
+  await expectStreamingAt(other.url);
+  await restored.release();
+  await detached.release();
+  const notes = await control("tab", other.title);
+  await expect(within(notes).findByAltText("")).resolves.toHaveAttribute(
+    "src",
+    other.faviconUrl,
+  );
+  expect(
+    within(await control("tab", first.title)).queryByAltText(""),
+  ).toBeNull();
 });
 
 const address = "https://example.com";

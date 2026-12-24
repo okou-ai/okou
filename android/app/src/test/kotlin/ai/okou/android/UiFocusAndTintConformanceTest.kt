@@ -387,7 +387,7 @@ internal class UiFocusAndTintConformanceTest : ComposeRuleFixture {
             projectExpansion = expansion,
             platformScale = animationScale,
         )
-        compose.waitUntil(10_000) { expansion.state.value.expandedIds != null }
+        waitMainIdle { expansion.state.value.expandedIds != null }
         val project = text("Research")
         assertEquals(LayoutDirection.Rtl, project.fetchSemanticsNode().layoutInfo.layoutDirection)
         val header = project.bounds()
@@ -596,7 +596,7 @@ internal class UiFocusAndTintConformanceTest : ComposeRuleFixture {
             platformScale = animationScale,
             layoutDirection = direction,
         )
-        compose.waitUntil(10_000) { expansion.state.value.expandedIds != null }
+        waitMainIdle { expansion.state.value.expandedIds != null }
         val project = text("Research")
         assertEquals(direction, project.fetchSemanticsNode().layoutInfo.layoutDirection)
         assertEquals(

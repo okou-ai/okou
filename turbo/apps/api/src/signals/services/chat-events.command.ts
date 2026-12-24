@@ -148,7 +148,7 @@ import {
   canonicalChatInputModelSelection,
 } from "./canonical-chat-event-read.service";
 import { chatEventTypeIn } from "./chat-event-type.service";
-import { reconcileRecurringSchedules$ } from "./workflow-schedule-recovery.service";
+import { reconcilePendingSchedules$ } from "./workflow-schedule-recovery.service";
 import { reportChatEventSideEffect } from "./chat-event-write-side-effects.service";
 import {
   prepareChatEvent,
@@ -3000,7 +3000,7 @@ export const appendRecallChatEvent$ = command(
         // by the schedule poller without replaying the user's request.
         const startedAt = performance.now();
         const result = await settleIncludingAbort(
-          set(reconcileRecurringSchedules$, target.id, signal),
+          set(reconcilePendingSchedules$, target.id, signal),
         );
         signal.throwIfAborted();
         reportChatEventSideEffect(
