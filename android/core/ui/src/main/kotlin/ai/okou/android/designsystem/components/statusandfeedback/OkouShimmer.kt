@@ -140,8 +140,8 @@ internal fun OkouShimmerClockDriver(clock: OkouShimmerClock) {
  * slanted 12°, crosses every block left to right every 1.6 s with a short rest, lifting the grey a
  * little without washing it out. The band is at least 96 dp wide and 40 % of the window, which
  * stands in for iOS's group. Every block reads the shared frame clock and draws the band in window
- * coordinates, so separate blocks shimmer as one. With reduced motion nothing animates: blocks
- * hold still with no frame loop.
+ * coordinates, so separate blocks shimmer as one. With reduced motion nothing animates: blocks hold
+ * still with no frame loop.
  */
 @Composable
 fun Modifier.okouShimmer(ground: Color = MaterialTheme.colorScheme.background): Modifier {
@@ -375,10 +375,9 @@ private class OkouShimmerNode(
             if (fallbackJob == null) {
                 val state = localPhaseState ?: mutableFloatStateOf(0f)
                 localPhaseState = state
-                fallbackJob =
-                    coroutineScope.launch {
-                        runShimmerFrameLoop { phase -> state.floatValue = phase }
-                    }
+                fallbackJob = coroutineScope.launch {
+                    runShimmerFrameLoop { phase -> state.floatValue = phase }
+                }
             }
         } else {
             fallbackJob?.cancel()
