@@ -1307,8 +1307,15 @@ test("Creating a workspace workflow opens the member’s chat composer", async (
   directory();
   createChatRunFixtures(context).installRunChat();
   await setupPage({ context, path: "/workflows" });
-  click(await findAction("button", "Create in chat"));
-  expect(screen.queryByRole("dialog")).toBeNull();
+  const create = await findAction("link", "Create in chat");
+  expect(create).toHaveAttribute(
+    "href",
+    "/?" +
+      new URLSearchParams({
+        prompt: CREATE_WORKFLOW_WITH_CHAT_PROMPT,
+      }).toString(),
+  );
+  click(create);
   const editor = await screen.findByLabelText("Message");
   expect(location.pathname).toBe("/");
   await waitFor(() => {
