@@ -262,13 +262,17 @@ function sameScope(scope: RecoveryScope, view: RecoveryView): boolean {
   );
 }
 
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.active$
-function createRecoveryState(ports: RecoveryPorts) {
-  const active$ = state<RecoveryOperation | null>(null);
-  const spent$ = state<SpentRecovery | null>(null);
-  const reported$ = state<RecoveryReports | null>(null);
-  const wake$ = state<DeferredPromise<void> | null>(null);
+interface RecoveryAtoms {
+  readonly active$: State<RecoveryOperation | null>;
+  readonly spent$: State<SpentRecovery | null>;
+  readonly reported$: State<RecoveryReports | null>;
+  readonly wake$: State<DeferredPromise<void> | null>;
+}
 
+function createRecoveryOutcome(
+  ports: RecoveryPorts,
+  { active$, spent$, reported$ }: RecoveryAtoms,
+) {
   // A terminal event stops further retries even when the pending attempt
   // is still unwinding and the viewer has moved on to another error.
   const progress$ = computed((get): RecoveryProgress => {
@@ -312,17 +316,9 @@ function createRecoveryState(ports: RecoveryPorts) {
       set(stop$, outcome);
     }
   });
-  return {
-    active$,
-    spent$,
-    reported$,
-    progress$,
-    wake$,
-    stop$,
-    finish$,
-  };
+  return { progress$, stop$, finish$ };
 }
-type RecoveryState = ReturnType<typeof createRecoveryState>;
+type RecoveryState = RecoveryAtoms & ReturnType<typeof createRecoveryOutcome>;
 
 function waitForRetry(interval: number, signal: AbortSignal): Promise<void> {
   const startAfter = monotonicNow() + interval;
@@ -672,7 +668,13 @@ function createRecoveryMount(
 
 /** One mounted owner serializes resource recovery; UI reads its actual operation. */
 export function createViewerRecovery(ports: RecoveryPorts) {
-  const graph = createRecoveryState(ports);
+  const atoms: RecoveryAtoms = {
+    active$: state(null),
+    spent$: state(null),
+    reported$: state(null),
+    wake$: state(null),
+  };
+  const graph = { ...atoms, ...createRecoveryOutcome(ports, atoms) };
   const execute$ = createRecoveryExecution(ports, graph);
   const start$ = createRecoveryStart(ports, graph, execute$);
   return {

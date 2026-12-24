@@ -1,4 +1,4 @@
-import { command, computed, state, type Computed } from "ccstate";
+import { command, computed, state, type Computed, type State } from "ccstate";
 import type { ViewerNavigation, NavigationReceipt } from "../viewer/types.ts";
 import type { ViewerIntent } from "../viewer/lifecycle.ts";
 
@@ -45,12 +45,21 @@ type AddressTarget =
   | { readonly kind: "target"; readonly id: string }
   | { readonly kind: "unselected" | "detached" };
 
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.editorState$
-function createAddressState(sources: AddressSources) {
-  const { selectedTabId$, navigation$, navigationScope$ } = sources;
-  const editorState$ = state<AddressEditor | null>(null);
-  const submissionState$ = state<SubmittedAddress | null>(null);
-  const targetState$ = state<AddressTarget>({ kind: "unselected" });
+interface AddressState extends AddressSources {
+  readonly editorState$: State<AddressEditor | null>;
+  readonly submissionState$: State<SubmittedAddress | null>;
+  readonly targetState$: State<AddressTarget>;
+}
+
+function createAddressValues(graph: AddressState) {
+  const {
+    selectedTabId$,
+    navigation$,
+    navigationScope$,
+    editorState$,
+    submissionState$,
+    targetState$,
+  } = graph;
   const pendingAddress$ = computed((get) => {
     const submitted = get(submissionState$);
     if (!submitted) {
@@ -99,17 +108,9 @@ function createAddressState(sources: AddressSources) {
       get(editTargetId$) === target
     );
   });
-  return {
-    ...sources,
-    editorState$,
-    submissionState$,
-    targetState$,
-    editTargetId$,
-    address$,
-    addressTargetMatches$,
-  };
+  return { editTargetId$, address$, addressTargetMatches$ };
 }
-type AddressGraph = ReturnType<typeof createAddressState>;
+type AddressGraph = AddressState & ReturnType<typeof createAddressValues>;
 
 function createTargetActions(graph: AddressGraph) {
   const { editorState$, submissionState$, targetState$, address$ } = graph;
@@ -331,7 +332,13 @@ function createSubmissionActions(graph: AddressGraph) {
 
 /** Local interaction and submitted native effects have independent lifetimes. */
 export function createAddressSignals(sources: AddressSources) {
-  const graph = createAddressState(sources);
+  const editor: AddressState = {
+    ...sources,
+    editorState$: state(null),
+    submissionState$: state(null),
+    targetState$: state({ kind: "unselected" }),
+  };
+  const graph = { ...editor, ...createAddressValues(editor) };
   const targets = createTargetActions(graph);
   const creation = createCreationActions(graph, targets.detachAddress$);
   return {

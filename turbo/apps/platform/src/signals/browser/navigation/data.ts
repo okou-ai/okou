@@ -1,4 +1,4 @@
-import { command, computed, state, type Computed } from "ccstate";
+import { command, computed, state, type Computed, type State } from "ccstate";
 import type { Protocol } from "devtools-protocol";
 import type { CdpClient, CdpEvent } from "../cdp/client.ts";
 import { isRecord } from "../cdp/errors.ts";
@@ -34,22 +34,14 @@ function createAttachment(
   };
 }
 
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.document$
-function createNavigationState(
-  sessionId: string,
-  admitted$: Computed<boolean>,
-) {
-  return {
-    sessionId,
-    admitted$,
-    scope: Object.freeze({}),
-    document$: state<ViewerNavigation | null>(null),
-    initialRevision$: state(0),
-    attachment$: state<ReturnType<typeof createAttachment> | null>(null),
-    historyVersion$: state(0),
-  };
+interface NavigationState {
+  readonly sessionId: string;
+  readonly admitted$: Computed<boolean>;
+  readonly document$: State<ViewerNavigation | null>;
+  readonly initialRevision$: State<number>;
+  readonly attachment$: State<ReturnType<typeof createAttachment> | null>;
+  readonly historyVersion$: State<number>;
 }
-type NavigationState = ReturnType<typeof createNavigationState>;
 
 function createNavigationReads(graph: NavigationState) {
   const { admitted$, document$, attachment$, historyVersion$ } = graph;
@@ -162,7 +154,14 @@ export function createNavigationData(
   sessionId: string,
   admitted$: Computed<boolean>,
 ) {
-  const graph = createNavigationState(sessionId, admitted$);
+  const graph: NavigationState = {
+    sessionId,
+    admitted$,
+    document$: state(null),
+    initialRevision$: state(0),
+    attachment$: state(null),
+    historyVersion$: state(0),
+  };
   const { observe$, ...observation } = createNavigationObservation(graph);
   const frameId$ = computed((get) => {
     return get(graph.document$)?.frameId ?? null;
@@ -202,7 +201,7 @@ export function createNavigationData(
     set(graph.document$, null);
   });
   return {
-    scope: graph.scope,
+    scope: Object.freeze({}),
     frameId$,
     start$,
     dispose$,

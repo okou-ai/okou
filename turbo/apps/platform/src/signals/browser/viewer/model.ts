@@ -1,10 +1,18 @@
 import { createAddressSignals } from "../navigation/address.ts";
-import { command, computed, state, type Command, type Computed } from "ccstate";
+import {
+  command,
+  computed,
+  state,
+  type Command,
+  type Computed,
+  type State,
+} from "ccstate";
 import {
   initialInventory,
   inventorySnapshot,
   transitionInventory,
   type InventoryEvent,
+  type TargetInventory,
 } from "./target-inventory.ts";
 import { layoutTabs, type TabSpace } from "./tab-layout.ts";
 import type {
@@ -20,7 +28,11 @@ import {
   type ImageEvent,
   type ImageRecovery,
 } from "./image-recovery.ts";
-import { initialIntent, transitionIntent } from "./lifecycle.ts";
+import {
+  initialIntent,
+  transitionIntent,
+  type ViewerIntent,
+} from "./lifecycle.ts";
 
 export type ViewerTransition =
   | { type: "reset" }
@@ -45,34 +57,21 @@ function initialLifecycle(): ViewerLifecycle {
     error: null,
   };
 }
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.lifecycleState$
-function createModelAtoms() {
-  const lifecycleState$ = state<ViewerLifecycle>(initialLifecycle());
-  const intentState$ = state(initialIntent());
-  const inventoryInternal$ = state(initialInventory());
-  const imageState$ = state<ImageRecovery | null>(null);
-  const loadingPreviewState$ = state(false);
-  const faviconState$ = state<
+
+interface ModelAtoms {
+  readonly lifecycleState$: State<ViewerLifecycle>;
+  readonly intentState$: State<ViewerIntent>;
+  readonly inventoryInternal$: State<TargetInventory>;
+  readonly imageState$: State<ImageRecovery | null>;
+  readonly loadingPreviewState$: State<boolean>;
+  readonly faviconState$: State<
     ReadonlyMap<string, { readonly url: string; readonly failed: boolean }>
-  >(new Map());
-  const spaceState$ = state<TabSpace | null>(null);
-  const captureState$ = state<ViewerCaptureOptions>({ format: "webp" });
-  const transportState$ = state<ViewerTransport>("shared");
-  const modeState$ = state<WindowSizeSync>("live");
-  return {
-    lifecycleState$,
-    intentState$,
-    inventoryInternal$,
-    imageState$,
-    loadingPreviewState$,
-    faviconState$,
-    spaceState$,
-    captureState$,
-    transportState$,
-    modeState$,
-  };
+  >;
+  readonly spaceState$: State<TabSpace | null>;
+  readonly captureState$: State<ViewerCaptureOptions>;
+  readonly transportState$: State<ViewerTransport>;
+  readonly modeState$: State<WindowSizeSync>;
 }
-type ModelAtoms = ReturnType<typeof createModelAtoms>;
 
 function createModelValues(
   atoms: ModelAtoms,
@@ -529,7 +528,18 @@ export function createViewerSignals(
   },
 ) {
   const { changed$, toolbarChanged$ = changed$ } = notifications;
-  const atoms = createModelAtoms();
+  const atoms: ModelAtoms = {
+    lifecycleState$: state(initialLifecycle()),
+    intentState$: state(initialIntent()),
+    inventoryInternal$: state(initialInventory()),
+    imageState$: state(null),
+    loadingPreviewState$: state(false),
+    faviconState$: state(new Map()),
+    spaceState$: state(null),
+    captureState$: state({ format: "webp" }),
+    transportState$: state("shared"),
+    modeState$: state("live"),
+  };
   const values = createModelValues(
     atoms,
     navigationSource$,
