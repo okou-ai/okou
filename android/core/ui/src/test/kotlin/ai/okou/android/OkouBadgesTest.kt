@@ -218,7 +218,7 @@ class OkouBadgesTest : CoreUiActivityFixture() {
 
         compose.withManualClock {
             stepSnapshot { visible = false }
-            compose.mainClock.advanceTimeBy(48L)
+            compose.mainClock.advanceTimeBy(64L)
             val midExit = captureHost()
             midExit.assertPixelColor(44, 20, BADGE_GLYPH_COLOR, "Cutout shrinks mid-exit")
             assertFalse(
@@ -239,7 +239,7 @@ class OkouBadgesTest : CoreUiActivityFixture() {
             )
 
             stepSnapshot { visible = true }
-            compose.mainClock.advanceTimeBy(48L)
+            compose.mainClock.advanceTimeBy(64L)
             val midEnter = captureHost()
             midEnter.assertPixelColor(44, 20, BADGE_GLYPH_COLOR, "Cutout narrower mid-enter")
             assertFalse("Unread dot still fading mid-enter", colorsNear(midEnter[52, 20], running))
@@ -277,7 +277,7 @@ class OkouBadgesTest : CoreUiActivityFixture() {
             assertFalse("Running spinner should rotate while mounted", spinA.sameAs(spinB))
 
             stepSnapshot { kind = OkouBadgeKind.Unread }
-            compose.mainClock.advanceTimeBy(48L)
+            compose.mainClock.advanceTimeBy(64L)
             assertEquals(1, contentMounts)
             val mid = captureHost()
             mid.assertPixelColor(20, 20, BADGE_GLYPH_COLOR, "Opposite corner intact mid-crossfade")

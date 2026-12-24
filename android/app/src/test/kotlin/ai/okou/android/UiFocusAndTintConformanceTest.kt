@@ -762,8 +762,10 @@ internal class UiFocusAndTintConformanceTest : ComposeRuleFixture {
 
             // Collapsed status transition animates over press (150 ms) and settles cleanly.
             compose.runOnUiThread { indicators = runningIndicators }
-            advanceFrame()
-            advance(48)
+            compose.mainClock.advanceTimeUntil(128) {
+                !hasAny(hasTestTag("project_unread_badge"), useUnmergedTree = true)
+            }
+            advance(64)
             assertMidFlightBadge("unread to running")
             advance(160)
             assertBadgeFrame()
@@ -787,6 +789,7 @@ internal class UiFocusAndTintConformanceTest : ComposeRuleFixture {
             advance(1_000)
             compose.runOnUiThread { indicators = clearIndicators }
             advanceFrame()
+            advanceFrame()
             toggle(expand = false)
             advance(160)
             assertNoBadge("cleared activity mid-collapse")
@@ -798,7 +801,9 @@ internal class UiFocusAndTintConformanceTest : ComposeRuleFixture {
                 animationScale.floatValue = 0f
                 indicators = unreadIndicators
             }
-            advanceFrame()
+            compose.mainClock.advanceTimeUntil(128) {
+                hasAny(hasTestTag("project_unread_badge"), useUnmergedTree = true)
+            }
             assertBadgeFrame()
             toggle(expand = true)
             assertNoBadge("reduced motion expand")

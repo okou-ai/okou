@@ -201,45 +201,44 @@ private fun Modifier.cornerCut(
     runningProgress: () -> Float,
     runningCutRadius: Dp,
     runningCutInset: Dp,
-): Modifier =
-    drawWithCache {
-        val unreadInsetPx = OkouSpace.two.toPx()
-        val unreadRadiusPx = UnreadCut.toPx()
-        val runningInsetPx = runningCutInset.toPx()
-        val runningRadiusPx = runningCutRadius.toPx()
-        val cutout = Path()
-        var cachedDirection: LayoutDirection? = null
-        var cachedUnreadRadius = -1f
-        var cachedRunningRadius = -1f
-        onDrawWithContent {
-            val uRadius = unreadRadiusPx * unreadProgress().coerceIn(0f, 1f)
-            val rRadius = runningRadiusPx * runningProgress().coerceIn(0f, 1f)
-            if (uRadius <= 0f && rRadius <= 0f) {
-                drawContent()
-                return@onDrawWithContent
-            }
-            if (
-                cachedDirection != layoutDirection ||
-                    cachedUnreadRadius != uRadius ||
-                    cachedRunningRadius != rRadius
-            ) {
-                cachedDirection = layoutDirection
-                cachedUnreadRadius = uRadius
-                cachedRunningRadius = rRadius
-                cutout.rewind()
-                if (uRadius > 0f) {
-                    val centerX =
-                        if (layoutDirection == LayoutDirection.Rtl) unreadInsetPx
-                        else size.width - unreadInsetPx
-                    cutout.addOval(Rect(Offset(centerX, unreadInsetPx), uRadius))
-                }
-                if (rRadius > 0f) {
-                    val centerX =
-                        if (layoutDirection == LayoutDirection.Rtl) runningInsetPx
-                        else size.width - runningInsetPx
-                    cutout.addOval(Rect(Offset(centerX, runningInsetPx), rRadius))
-                }
-            }
-            clipPath(cutout, clipOp = ClipOp.Difference) { this@onDrawWithContent.drawContent() }
+): Modifier = drawWithCache {
+    val unreadInsetPx = OkouSpace.two.toPx()
+    val unreadRadiusPx = UnreadCut.toPx()
+    val runningInsetPx = runningCutInset.toPx()
+    val runningRadiusPx = runningCutRadius.toPx()
+    val cutout = Path()
+    var cachedDirection: LayoutDirection? = null
+    var cachedUnreadRadius = -1f
+    var cachedRunningRadius = -1f
+    onDrawWithContent {
+        val uRadius = unreadRadiusPx * unreadProgress().coerceIn(0f, 1f)
+        val rRadius = runningRadiusPx * runningProgress().coerceIn(0f, 1f)
+        if (uRadius <= 0f && rRadius <= 0f) {
+            drawContent()
+            return@onDrawWithContent
         }
+        if (
+            cachedDirection != layoutDirection ||
+                cachedUnreadRadius != uRadius ||
+                cachedRunningRadius != rRadius
+        ) {
+            cachedDirection = layoutDirection
+            cachedUnreadRadius = uRadius
+            cachedRunningRadius = rRadius
+            cutout.rewind()
+            if (uRadius > 0f) {
+                val centerX =
+                    if (layoutDirection == LayoutDirection.Rtl) unreadInsetPx
+                    else size.width - unreadInsetPx
+                cutout.addOval(Rect(Offset(centerX, unreadInsetPx), uRadius))
+            }
+            if (rRadius > 0f) {
+                val centerX =
+                    if (layoutDirection == LayoutDirection.Rtl) runningInsetPx
+                    else size.width - runningInsetPx
+                cutout.addOval(Rect(Offset(centerX, runningInsetPx), rRadius))
+            }
+        }
+        clipPath(cutout, clipOp = ClipOp.Difference) { this@onDrawWithContent.drawContent() }
     }
+}
