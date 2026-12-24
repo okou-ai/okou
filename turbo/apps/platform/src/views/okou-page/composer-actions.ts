@@ -45,10 +45,11 @@ export function useComposerPrimaryAction(
   const sending = useLastResolved(signals.submission.sending$) ?? false;
   const availableAction =
     uploads.state === "hasData" ? action : sending ? "stop" : "disabled";
+  const threadPending = useGet(signals.threadActionsPending$);
   const selectedModelOauthAvailable =
     useLastResolved(signals.model.selectedModelOauthAvailable$) ?? true;
   return selectedModelOauthAvailable &&
-    (actions.pendingAction === null ||
+    ((!threadPending && actions.pendingAction === null) ||
       (availableAction === "stop" && actions.pendingAction !== "stop")) &&
     voiceDraft.state === "hasData" &&
     voiceDraft.data.status === "idle"

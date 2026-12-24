@@ -451,6 +451,9 @@ test("An early list confirmation cannot enable actions during creation, first se
     context.mocks.ably.trigger("threadListChanged");
     const list = within(await screen.findByTestId("chat-list-column"));
     await list.findByText("Early confirmation");
+    const editor = await screen.findByRole("textbox", { name: "Message" });
+    await fill(editor, "Next message");
+    await expect(findFastControl("button", "Send")).resolves.toBeDisabled();
     openThreadMenu("Early confirmation");
     await waitFor(() => {
       expect(menuItemByText("Delete")).toHaveAttribute("aria-disabled", "true");
@@ -459,6 +462,7 @@ test("An early list confirmation cannot enable actions during creation, first se
     await sending.promise;
     expect(menuItemByText("Archive")).toHaveAttribute("aria-disabled", "true");
     await userEvent.setup({ delay: null }).keyboard("{Escape}");
+    await expect(findFastControl("button", "Send")).resolves.toBeDisabled();
     for (const key of ["D", "X"]) {
       fireEvent.keyDown(document, {
         key,
@@ -475,6 +479,7 @@ test("An early list confirmation cannot enable actions during creation, first se
     await userEvent.setup({ delay: null }).keyboard("{Escape}");
     failSend.resolve();
     const retry = await findEnabledButton("Retry sending message");
+    await findEnabledButton("Send");
     openThreadMenu("Early confirmation");
     expect(menuItemByText("Pin")).not.toHaveAttribute("aria-disabled", "true");
     expect(menuItemByText("Delete")).not.toHaveAttribute(
@@ -485,6 +490,7 @@ test("An early list confirmation cannot enable actions during creation, first se
     const undo = await findFastControl("button", "Undo");
     click(retry);
     await retrying.promise;
+    await expect(findFastControl("button", "Send")).resolves.toBeDisabled();
     click(undo);
     openThreadMenu("Early confirmation");
     expect(menuItemByText("Unmute")).toHaveAttribute("aria-disabled", "true");
@@ -502,6 +508,11 @@ test("An early list confirmation cannot enable actions during creation, first se
       "true",
     );
   });
+  await userEvent.setup({ delay: null }).keyboard("{Escape}");
+  await findEnabledButton("Send");
+  expect(screen.getByRole("textbox", { name: "Message" })).toHaveTextContent(
+    "Next message",
+  );
 });
 
 test("A failed first input stays retryable after a rejected deletion", async () => {
@@ -553,10 +564,18 @@ test("A failed first input stays retryable after a rejected deletion", async () 
       expect(retry).toBeDisabled();
     });
     click(retry);
+    const editor = await screen.findByRole("textbox", { name: "Message" });
+    await fill(editor, "Keep this draft");
+    await expect(findFastControl("button", "Send")).resolves.toBeDisabled();
+    await userEvent.setup({ delay: null }).keyboard("{Enter}");
   } finally {
     finishDelete.resolve();
   }
   await screen.findByText("Chat thread not found");
+  await findEnabledButton("Send");
+  expect(screen.getByRole("textbox", { name: "Message" })).toHaveTextContent(
+    "Keep this draft",
+  );
   expect(inputs).toHaveLength(1);
   click(await findEnabledButton("Retry sending message"));
   await waitFor(() => {

@@ -2693,8 +2693,6 @@ function createThreadSubmitMessageSignal({
   sendEvent$,
   onOptimisticSend,
 }: MessageCommandsDeps) {
-  const optimisticCreateUnsettled$ =
-    optimisticChatThreadCreateUnsettled(threadId);
   return command(
     async (
       { get, set },
@@ -2707,14 +2705,6 @@ function createThreadSubmitMessageSignal({
           threadId,
           promptLen: submission.prompt.length,
         });
-      }
-      if (get(optimisticCreateUnsettled$)) {
-        if (action === "queue") {
-          L.debug("queueMessage$ optimistic thread create unsettled, abort", {
-            threadId,
-          });
-        }
-        return false;
       }
       const modelSelection = await set(modelSelectionForSend$, signal);
       signal.throwIfAborted();
@@ -2740,6 +2730,10 @@ function createThreadSubmitMessageSignal({
       signal.throwIfAborted();
       const features = runFeatures ?? (await get(featureSwitches$));
       signal.throwIfAborted();
+      // Check after async preparation, before clearing or posting the draft.
+      if (get(pendingChatThreadActions$).has(threadId)) {
+        return false;
+      }
       const document = submission.editorDocument.toMessageDocument({
         attachments: result.attachments,
       });
