@@ -60,15 +60,20 @@ final class ReplayContractTests: XCTestCase {
   }
 
   func testWebPinRanksAllowPrependingAndInsertionAtFractionalBoundaries() throws {
-    let boundaries: [(String?, String?, String)] = [
-      (nil, nil, "a0"), (nil, "a0", "Zz"), ("a0", nil, "a1"),
-      ("a0", "a1", "a0V"), ("a1", "a2", "a1V"), ("a0V", "a1", "a0l"),
-      ("Zz", "a0", "ZzV"), ("Zz", "a1", "a0"), ("bzz", nil, "c000"),
-      ("a0", "a0V", "a0G"), ("b125", "b129", "b127")
-    ]
-    for (left, right, expected) in boundaries {
-      XCTAssertEqual(try ChatPinOrder.key(between: left, and: right), expected)
+    func check(_ left: String?, _ right: String?, _ expected: String, line: UInt = #line) throws {
+      XCTAssertEqual(try ChatPinOrder.key(between: left, and: right), expected, line: line)
     }
+    try check(nil, nil, "a0")
+    try check(nil, "a0", "Zz")
+    try check("a0", nil, "a1")
+    try check("a0", "a1", "a0V")
+    try check("a1", "a2", "a1V")
+    try check("a0V", "a1", "a0l")
+    try check("Zz", "a0", "ZzV")
+    try check("Zz", "a1", "a0")
+    try check("bzz", nil, "c000")
+    try check("a0", "a0V", "a0G")
+    try check("b125", "b129", "b127")
     XCTAssertEqual(
       try ChatPinOrder.keys(between: "a0", and: "a1", count: 5), ["a08", "a0G", "a0V", "a0d", "a0l"]
     )

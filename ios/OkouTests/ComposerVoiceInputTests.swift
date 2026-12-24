@@ -366,7 +366,7 @@ final class VoiceAudioCaptureTests: XCTestCase {
 }
 
 @MainActor
-func mountVoiceEditor(_ composer: ComposerDraftStore) async throws -> UIWindow {
+private func mountVoiceEditor(_ composer: ComposerDraftStore) async throws -> UIWindow {
   // Voice needs a real, current native insertion target. Waveform rendering is independent.
   let initial = composer.currentPresentation
   let input = ChatFeedbackComposer(

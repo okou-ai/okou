@@ -103,28 +103,31 @@ extension WorkspaceStore {
 }
 
 struct MentionComposerHarness: View {
-  private let workspace: WorkspaceStore?
-  private let conversation: ConversationStore?
+  private var workspace: WorkspaceStore?
+  private var conversation: ConversationStore?
+  private var standalone: ComposerDraftStore?
   private var source: ComposerMentionSource?
   private var followup: String?
 
   init(workspace: WorkspaceStore) {
     self.workspace = workspace
-    conversation = nil
   }
 
   init(
     conversation: ConversationStore, source: ComposerMentionSource? = nil, followup: String? = nil
   ) {
-    workspace = nil
     self.conversation = conversation
     self.source = source
     self.followup = followup
   }
 
+  init(draft: ComposerDraftStore) {
+    standalone = draft
+  }
+
   var body: some View {
     Color.clear.safeAreaBar(edge: .bottom, spacing: 0) {
-      if let composer = workspace?.newComposer ?? conversation?.composer {
+      if let composer = workspace?.newComposer ?? conversation?.composer ?? standalone {
         // Production provides the session Store at the workspace root.
         StoreProvider(composer.store) {
           ChatComposerView(
