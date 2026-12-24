@@ -395,7 +395,7 @@ function openReviewedAutomations(base: string) {
   });
 }
 
-test("a disabled Gmail trigger asks for a specific inbox before it starts watching", async () => {
+test("enabling a Gmail trigger keeps its inbox separate from new rules and resets on cancel", async () => {
   const { sales, base } = directory();
   const mail: WorkflowAutomationSummary = {
     ...weekday(),
@@ -433,16 +433,106 @@ test("a disabled Gmail trigger asks for a specific inbox before it starts watchi
   click(
     await screen.findByRole("switch", { name: "Enable Gmail new message" }),
   );
-  const choice = await screen.findByRole("radio", { name: "work@example.com" });
+  const choice = await screen.findByLabelText("personal@example.com");
   const confirm = await findAction("button", "Enable for this inbox");
   expect(confirm).toBeDisabled();
-  expect(calls).toStrictEqual([]);
   click(choice);
-  click(confirm);
+  expect(confirm).toBeEnabled();
+
+  await chooseAutomation("Email", "Gmail new message");
+  const dialog = await screen.findByRole("dialog");
+  const work = await within(dialog).findByLabelText("work@example.com");
+  const add = await findAction("button", "Add Gmail automation", dialog);
+  expect(add).toBeDisabled();
+  click(work);
+  expect(add).toBeEnabled();
+  await userEvent.keyboard("{Escape}");
+  await waitFor(() => {
+    expect(dialog).not.toBeInTheDocument();
+  });
+  expect(choice).toBeChecked();
+  expect(confirm).toBeEnabled();
+
+  click(await findAction("button", "Cancel"));
+  await waitFor(() => {
+    expect(choice).not.toBeInTheDocument();
+  });
+
+  await chooseAutomation("Email", "Gmail new message");
+  await expect(
+    screen.findByLabelText("work@example.com"),
+  ).resolves.not.toBeChecked();
+  await userEvent.keyboard("{Escape}");
+
+  click(
+    await screen.findByRole("switch", { name: "Enable Gmail new message" }),
+  );
+  await expect(
+    screen.findByLabelText("personal@example.com"),
+  ).resolves.not.toBeChecked();
+  const enable = await findAction("button", "Enable for this inbox");
+  expect(enable).toBeDisabled();
+  expect(calls).toStrictEqual([]);
+  click(screen.getByLabelText("work@example.com"));
+  click(enable);
   await screen.findByRole("switch", { name: "Disable Gmail new message" });
   expect(calls).toStrictEqual([
     { gmailSourceId: second, gmailConnectionId: second },
   ]);
+});
+
+test("closing a Gmail rule aborts its inbox load and a late response leaves the next choice intact", async () => {
+  const { base } = directory();
+  const started = context.mocks.deferred<AbortSignal>();
+  const release = context.mocks.deferred<void>();
+  context.mocks.api(
+    workflowAutomationsContract.gmailMailboxes,
+    async ({ request, respond }) => {
+      if (!started.settled()) {
+        started.resolve(request.signal);
+        await release.promise;
+        return respond(200, {
+          mailboxes: [
+            {
+              id: crypto.randomUUID(),
+              email: "old@example.com",
+              action: "use",
+            },
+          ],
+        });
+      }
+      return respond(200, {
+        mailboxes: [
+          {
+            id: crypto.randomUUID(),
+            email: "sales@example.com",
+            action: "use",
+          },
+          { id: crypto.randomUUID(), email: "ops@example.com", action: "use" },
+        ],
+      });
+    },
+  );
+  await openReviewedAutomations(base);
+  await chooseAutomation("Email", "Gmail new message");
+  const request = await started.promise;
+  expect(request.aborted).toBeFalsy();
+  await expect(
+    findAction("button", "Add Gmail automation"),
+  ).resolves.toBeDisabled();
+  await userEvent.keyboard("{Escape}");
+  await waitFor(() => {
+    expect(request.aborted).toBeTruthy();
+  });
+  await chooseAutomation("Email", "Gmail label applied");
+  const mailbox = await screen.findByLabelText("ops@example.com");
+  const add = await findAction("button", "Add label automation");
+  expect(add).toBeDisabled();
+  click(mailbox);
+  release.resolve();
+  await fill(await screen.findByLabelText("Label name"), "Support");
+  expect(screen.getByLabelText("ops@example.com")).toBeChecked();
+  expect(add).toBeEnabled();
 });
 
 async function startGmailAuthorization(scenario: "add" | "reconnect") {
