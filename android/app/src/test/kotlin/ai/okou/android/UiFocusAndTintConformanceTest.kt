@@ -1,5 +1,7 @@
 package ai.okou.android
 
+import ai.okou.android.api.generated.Indicators
+import ai.okou.android.api.generated.IndicatorsThreadsValue
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.chat.ChatDraftAttachmentCount
 import ai.okou.android.chat.ChatListFilter
@@ -45,6 +47,7 @@ import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInputModeManager
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -70,6 +73,7 @@ import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -662,6 +666,123 @@ internal class UiFocusAndTintConformanceTest : ComposeRuleFixture {
         text("No chats yet").assertIsDisplayed()
     }
 
+    @Test
+    @Config(
+        qualifiers = "en-rUS-w400dp-h800dp-xhdpi",
+        instrumentedPackages = ["androidx.vectordrawable.graphics.drawable"],
+    )
+    fun collapsedAndClosingProjectBadgesAlignCutoutsInLtr() {
+        assertProjectBadgeCutouts(LayoutDirection.Ltr)
+    }
+
+    @Test
+    @Config(
+        qualifiers = "en-rUS-w400dp-h800dp-xhdpi",
+        instrumentedPackages = ["androidx.vectordrawable.graphics.drawable"],
+    )
+    fun collapsedAndClosingProjectBadgesAlignCutoutsInRtl() {
+        assertProjectBadgeCutouts(LayoutDirection.Rtl)
+    }
+
+    private fun assertProjectBadgeCutouts(direction: LayoutDirection) {
+        val child =
+            testConfirmedChat(
+                ACTION_COLOR_CHAT_A,
+                "Child",
+                projectId = ACTION_COLOR_PROJECT,
+                sortAt = ACTION_COLOR_DATE,
+            )
+        val unreadIndicators =
+            Indicators(
+                threads = mapOf(ACTION_COLOR_CHAT_A to IndicatorsThreadsValue.UNREAD),
+                unreadAt = mapOf(ACTION_COLOR_CHAT_A to ACTION_COLOR_DATE),
+            )
+        val runningIndicators =
+            Indicators(
+                threads = mapOf(ACTION_COLOR_CHAT_A to IndicatorsThreadsValue.ACTIVE),
+                unreadAt = emptyMap(),
+            )
+        var indicators by mutableStateOf(unreadIndicators)
+        val animationScale = mutableFloatStateOf(1f)
+        val expansion = compose.runOnUiThread {
+            val app = compose.activity.application as TestOkouApplication
+            val identity = WorkspaceIdentity("https://api.okou.ai/", "user", "session", "workspace")
+            val factory = viewModelFactory {
+                initializer { ProjectExpansionModel(app.projectExpansionStore, identity) }
+            }
+            ViewModelProvider(compose.activity, factory)[ProjectExpansionModel::class.java]
+        }
+        renderChatListScreen(
+            state = { projectList(child).copy(indicators = indicators) },
+            projectExpansion = expansion,
+            platformScale = animationScale,
+            layoutDirection = direction,
+        )
+        compose.waitUntil(10_000) { expansion.state.value.expandedIds != null }
+        val project = text("Research")
+        assertEquals(direction, project.fetchSemanticsNode().layoutInfo.layoutDirection)
+        assertEquals(
+            FontWeight.Normal,
+            unmergedText("Research").textLayoutResult().layoutInput.style.fontWeight,
+        )
+        val header = project.bounds()
+        val badgeBounds = unmergedTag("project_unread_badge").assertIsDisplayed().bounds()
+        val folderLeft = with(compose.density) { (badgeBounds.left - header.left).roundToPx() }
+        val folderTop = with(compose.density) { (badgeBounds.top - header.top).roundToPx() }
+        fun px(dp: Int) = with(compose.density) { dp.dp.roundToPx() }
+        val rtl = direction == LayoutDirection.Rtl
+        val badgeX =
+            if (rtl) (folderLeft - px(3))..(folderLeft + px(7))
+            else (folderLeft + px(13))..(folderLeft + px(22))
+        val badgeY = (folderTop - px(3))..(folderTop + px(7))
+        val cutoutX =
+            if (rtl) folderLeft..(folderLeft + px(3))
+            else (folderLeft + px(16))..(folderLeft + px(19))
+        val cutoutY = folderTop..(folderTop + px(5))
+        val oppositeX =
+            if (rtl) (folderLeft + px(15))..(folderLeft + px(19))
+            else (folderLeft + px(1))..(folderLeft + px(7))
+        val oppositeY =
+            if (rtl) (folderTop + px(4))..(folderTop + px(8))
+            else (folderTop + px(2))..(folderTop + px(6))
+        val okou = okouColors(dark = false)
+        val tint = okou.tokens.mutedForeground
+        val running = okou.running
+        fun assertBadgeFrame() {
+            val pixels = project.captureToImage().toPixelMap()
+            pixels.assertColor(running, present = true, xRange = badgeX, yRange = badgeY)
+            pixels.assertColor(tint, present = false, xRange = cutoutX, yRange = cutoutY)
+            pixels.assertColor(tint, present = true, xRange = oppositeX, yRange = oppositeY)
+            pixels.assertColor(running, present = false, xRange = oppositeX, yRange = oppositeY)
+        }
+        fun toggle(expand: Boolean) {
+            val action = if (expand) SemanticsActions.Expand else SemanticsActions.Collapse
+            val next = if (expand) SemanticsActions.Collapse else SemanticsActions.Expand
+            project.performSemanticsAction(action)
+            compose.mainClock.advanceTimeUntil(128) { next in project.fetchSemanticsNode().config }
+        }
+        assertBadgeFrame()
+        compose.runWithManualClock {
+            toggle(expand = true)
+            advance(1_000)
+            toggle(expand = false)
+            advance(80)
+            assertBadgeFrame()
+            advance(1_000)
+            compose.runOnUiThread { indicators = runningIndicators }
+            advanceFrame()
+            advanceFrame()
+            assertBadgeFrame()
+            toggle(expand = true)
+            advance(1_000)
+            toggle(expand = false)
+            advance(80)
+            assertBadgeFrame()
+            compose.runOnUiThread { animationScale.floatValue = 0f }
+            advanceFrame()
+        }
+    }
+
     private fun tintTestScheme() =
         lightColorScheme(
             surface = Color.White,
@@ -686,6 +807,7 @@ internal class UiFocusAndTintConformanceTest : ComposeRuleFixture {
         expandProjects: () -> Set<String> = { emptySet() },
         projectExpansion: ProjectExpansionModel? = null,
         platformScale: FloatState? = null,
+        layoutDirection: LayoutDirection? = null,
     ) = compose.setContent {
         val content: @Composable () -> Unit = {
             TestChatListScreen(
@@ -702,9 +824,13 @@ internal class UiFocusAndTintConformanceTest : ComposeRuleFixture {
                 expandProjects = expandProjects(),
             )
         }
+        val activeDirection = layoutDirection ?: LocalLayoutDirection.current
         if (colorScheme != null) {
             MaterialTheme(colorScheme = colorScheme) {
-                CompositionLocalProvider(LocalDestinationInteractive provides true) {
+                CompositionLocalProvider(
+                    LocalDestinationInteractive provides true,
+                    LocalLayoutDirection provides activeDirection,
+                ) {
                     Box(Modifier.fillMaxSize().background(Color.White)) { content() }
                 }
             }
@@ -713,6 +839,7 @@ internal class UiFocusAndTintConformanceTest : ComposeRuleFixture {
                 CompositionLocalProvider(
                     LocalPlatformAnimationScale provides
                         (platformScale ?: LocalPlatformAnimationScale.current),
+                    LocalLayoutDirection provides activeDirection,
                 ) {
                     // The workspace's list pane paints this ground.
                     val ground = LocalOkouColors.current.tokens.sidebar
