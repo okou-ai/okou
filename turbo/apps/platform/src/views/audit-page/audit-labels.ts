@@ -7,7 +7,10 @@ import type {
 import { computerAccessDurationSchema } from "@okouai/api-contracts/validators/computer-access";
 import { computerDurationLabel } from "../computer-access-duration.ts";
 import { i18n } from "../../i18n/index.ts";
-import type { AuditTimeRange } from "../../signals/audit-page/audit-page-model.ts";
+import type {
+  AuditResourceOption,
+  AuditTimeRange,
+} from "../../signals/audit-page/audit-page-model.ts";
 import type { AuditFormatters } from "../../signals/locale-formatters.ts";
 
 // Keep every i18n.t selector static so i18next-cli extracts all keys.
@@ -252,6 +255,18 @@ export function auditFilterActionLabel(action: AuditAction): string {
       return auditActionFilterLabel(action);
     }
   }
+}
+
+export function auditFilterResourceLabel(option: AuditResourceOption): string {
+  if (!option.deleted) {
+    return option.label;
+  }
+  return i18n.t(
+    ($) => {
+      return $.auditHistory.filters.deletedResourceOption;
+    },
+    { name: option.label },
+  );
 }
 
 export function verificationLabel(operation: string | undefined) {

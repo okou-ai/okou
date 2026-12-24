@@ -455,8 +455,13 @@ test("shows saved device names and kinds in rows and marks deleted devices in th
       };
     }),
   ];
-  context.mocks.api(auditEventsContract.list, ({ respond }) => {
-    return respond(200, { events, nextCursor: null });
+  context.mocks.api(auditEventsContract.list, ({ query, respond }) => {
+    return respond(200, {
+      events: events.filter((event) => {
+        return !query.deviceId || event.deviceId === query.deviceId;
+      }),
+      nextCursor: null,
+    });
   });
 
   const dialog = await openAccessHistory();
@@ -481,22 +486,16 @@ test("shows saved device names and kinds in rows and marks deleted devices in th
   ).toBeInTheDocument();
 
   const user = userEvent.setup();
-  await user.click(
-    within(dialog).getByRole("combobox", { name: "Connector or device" }),
-  );
-  const options = await screen.findAllByRole("option");
-  expect(
-    options.map((option) => {
-      return option.textContent;
-    }),
-  ).toStrictEqual(
-    expect.arrayContaining([
-      "Renamed phone",
-      "Build server (Deleted)",
-      "Yuma Mac",
-      "Yuma Mac (Deleted)",
-    ]),
-  );
+  const filter = within(dialog).getByRole("combobox", {
+    name: "Connector or device",
+  });
+  await user.click(filter);
+  const options = within(await screen.findByRole("listbox"));
+  for (const name of ["Renamed phone", "Build server (Deleted)", "Yuma Mac"]) {
+    expect(options.getByRole("option", { name })).toBeInTheDocument();
+  }
+  await user.click(options.getByRole("option", { name: "Yuma Mac (Deleted)" }));
+  expect(filter).toHaveTextContent("Yuma Mac (Deleted)");
 });
 
 test("names account and computer events by what they changed", async () => {
