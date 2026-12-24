@@ -47,6 +47,7 @@ R_REF_RE = re.compile(
     rf"\s*\.\s*({RESOURCE_TYPE_PATTERN})\s*\.\s*([A-Za-z0-9_]+)\b"
 )
 IDENT_RE = re.compile(r"\b([A-Za-z_][A-Za-z0-9_]*)\b")
+GET_IDENTIFIER_RE = re.compile(r"(?:\bgetIdentifier\s*\(|::\s*getIdentifier\b)")
 Key = tuple[str, str]
 
 
@@ -223,10 +224,20 @@ def is_local_r_package(package: str, namespaces: set[str]) -> bool:
 
 
 def extract_code_refs(
-    source: str, namespaces: set[str], declared: dict[Key, dict[Path, Path]]
+    source: str,
+    namespaces: set[str],
+    declared: dict[Key, dict[Path, Path]],
+    relative: Path,
+    errors: list[str],
 ) -> set[Key]:
     """Extract local R.* resource references from Kotlin/Java source after stripping comments/strings."""
     code = code_only(source)
+    for match in GET_IDENTIFIER_RE.finditer(code):
+        line = code.count("\n", 0, match.start()) + 1
+        errors.append(
+            f"{relative}:{line}: do not use Resources.getIdentifier; reference resources "
+            "statically via R.* so unused-resource checks and R8 shrinking stay accurate"
+        )
     bare_r_local = True
     r_aliases: set[str] = set()
     type_aliases: dict[str, str] = {}
@@ -299,6 +310,7 @@ def collect_root_refs(
     modules: list[Path],
     namespaces: set[str],
     declared: dict[Key, dict[Path, Path]],
+    errors: list[str],
     parse_errors: list[str],
 ) -> set[Key]:
     refs: set[Key] = set()
@@ -315,7 +327,13 @@ def collect_root_refs(
             for ext in ("*.kt", "*.java"):
                 for path in sorted(source_dir.rglob(ext)):
                     refs.update(
-                        extract_code_refs(path.read_text(encoding="utf-8"), namespaces, declared)
+                        extract_code_refs(
+                            path.read_text(encoding="utf-8"),
+                            namespaces,
+                            declared,
+                            path.relative_to(root),
+                            errors,
+                        )
                     )
     return refs
 
@@ -417,7 +435,7 @@ def violations(root: Path) -> list[str]:
                 errors.append(f"{path}: duplicate {kind}/{name} already defined in {owner}")
 
     namespaces = module_namespaces(modules)
-    root_refs = collect_root_refs(root, modules, namespaces, owners, parse_errors)
+    root_refs = collect_root_refs(root, modules, namespaces, owners, errors, parse_errors)
     errors.extend(parse_errors)
     if not parse_errors:
         reachable = reachable_resources(root_refs, owners, edges)

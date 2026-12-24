@@ -426,6 +426,39 @@ class ResourcePolicyTest(unittest.TestCase):
         self.assertEqual(1, len(errors), errors)
         self.assertIn("AndroidManifest.xml", errors[0])
 
+    def test_rejects_dynamic_get_identifier_in_production_sources(self):
+        self.write(
+            "app/src/main/kotlin/DynamicLookup.kt",
+            "import android.content.res.Resources\n"
+            "// resources.getIdentifier(\"in_comment\", \"string\", pkg)\n"
+            'val literal = "resources.getIdentifier(\'in_string\', \'string\', pkg)"\n'
+            "fun lookup(res: Resources, name: String, pkg: String) {\n"
+            '    val a = res.getIdentifier(name, "string", pkg)\n'
+            '    val b = with(res) { `getIdentifier`(name, "drawable", pkg) }\n'
+            "    val c = Resources::getIdentifier\n"
+            '    val d = "${res?.getIdentifier(name, "color", pkg)}"\n'
+            "    val ok = getIdentifierForTest()\n"
+            "}\n",
+        )
+        self.write(
+            "app/src/play/kotlin/PlayDynamicLookup.kt",
+            'fun playLookup(res: android.content.res.Resources) = res.getIdentifier("x", "string", "p")\n',
+        )
+        self.write(
+            "app/src/test/kotlin/DynamicLookupTest.kt",
+            'fun testLookup(res: android.content.res.Resources) = res.getIdentifier("x", "string", "p")\n',
+        )
+        errors = audit.violations(self.root)
+        self.assertEqual(5, len(errors), errors)
+        for expected in (
+            "app/src/main/kotlin/DynamicLookup.kt:5:",
+            "app/src/main/kotlin/DynamicLookup.kt:6:",
+            "app/src/main/kotlin/DynamicLookup.kt:7:",
+            "app/src/main/kotlin/DynamicLookup.kt:8:",
+            "app/src/play/kotlin/PlayDynamicLookup.kt:1:",
+        ):
+            self.assertTrue(any(error.startswith(expected) and "getIdentifier" in error for error in errors), errors)
+
 
 if __name__ == "__main__":
     unittest.main()
