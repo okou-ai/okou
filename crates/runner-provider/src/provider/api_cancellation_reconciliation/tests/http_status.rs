@@ -149,7 +149,7 @@ async fn delayed_first_receipt_keeps_dispatch_cadence_and_delivers_cancellation(
     let registration = bounded(observe(&controller, &registry, run_id)).await;
     let accepted_at = bounded(first_accepted).await.unwrap();
     assert!(accepted_at - first_dispatch < Duration::from_secs(5));
-    let receipt_delay = Duration::from_secs(1);
+    let receipt_delay = Duration::from_secs(5);
     advance_timer_phase(receipt_delay).await;
     release.send(()).unwrap();
     let first = server.next().await;

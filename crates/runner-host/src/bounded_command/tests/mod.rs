@@ -233,12 +233,25 @@ async fn semantic_stdout_overflow_terminates_and_reaps_child() -> io::Result<()>
             return Err(error);
         }
     };
-    if let Err(error) = tokio::fs::write(&release_path, b"go\n").await {
-        task.abort();
-        let _ = task.await;
-        wait_for_child_reap(pid, starttime).await?;
-        return Err(error);
-    }
+    // Open read+write so writing never blocks indefinitely if the child exited
+    // before opening the FIFO reader; keep the fd alive until the child finishes.
+    let _release_gate = match std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(&release_path)
+        .and_then(|mut gate| {
+            use std::io::Write as _;
+            gate.write_all(b"go\n")?;
+            Ok(gate)
+        }) {
+        Ok(gate) => gate,
+        Err(error) => {
+            task.abort();
+            let _ = task.await;
+            wait_for_child_reap(pid, starttime).await?;
+            return Err(error);
+        }
+    };
 
     let error = match tokio::time::timeout(PROCESS_OBSERVATION_TIMEOUT, &mut task).await {
         Ok(result) => result.unwrap().unwrap_err(),

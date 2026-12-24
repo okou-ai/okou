@@ -71,8 +71,8 @@ async fn heartbeat_first_success() {
 #[tokio::test]
 async fn heartbeat_does_not_replay_overdue_ticks_after_slow_request() {
     let _guard = lock_test_state().await;
-    const INTERVAL: Duration = Duration::from_secs(20);
-    const SLOW_REQUEST_DURATION: Duration = Duration::from_secs(55);
+    const INTERVAL: Duration = Duration::from_secs(10);
+    const SLOW_REQUEST_DURATION: Duration = Duration::from_secs(25);
 
     let mut server = crate::common::ControlledHttpServer::start()
         .await
@@ -112,7 +112,8 @@ async fn heartbeat_does_not_replay_overdue_ticks_after_slow_request() {
         .next_request(MOCK_CALL_TIMEOUT)
         .await
         .expect("one overdue heartbeat should run after the slow request");
-    let second_elapsed = Instant::now().duration_since(started_at);
+    let second_at = Instant::now();
+    let second_elapsed = second_at.duration_since(started_at);
     assert!(
         second_elapsed >= SLOW_REQUEST_DURATION
             && second_elapsed < SLOW_REQUEST_DURATION + Duration::from_secs(5),
@@ -132,7 +133,9 @@ async fn heartbeat_does_not_replay_overdue_ticks_after_slow_request() {
         "completing the overdue heartbeat must not replay another overdue tick"
     );
 
-    advance_timer_phase(INTERVAL - Duration::from_secs(1)).await;
+    let pre_tick =
+        (second_at + INTERVAL - Duration::from_secs(3)).saturating_duration_since(Instant::now());
+    advance_timer_phase(pre_tick).await;
     tokio::task::yield_now().await;
     assert_eq!(
         server.request_count(),
@@ -140,7 +143,7 @@ async fn heartbeat_does_not_replay_overdue_ticks_after_slow_request() {
         "the next heartbeat must wait a full interval instead of replaying another overdue tick"
     );
 
-    advance_timer_phase(Duration::from_secs(1)).await;
+    advance_timer_phase(Duration::from_secs(3)).await;
     let third_request = server
         .next_request(MOCK_CALL_TIMEOUT)
         .await

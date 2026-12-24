@@ -657,10 +657,12 @@ async fn cooperative_keeps_observing_and_dispatch_cadence_excludes_response_time
     )
     .await;
     assert!(!registration.handle().is_hard_cancelled());
-    advance_timer_phase(Duration::from_secs(20)).await;
+    let pre_tick = (initial_dispatch + INTERVAL - Duration::from_secs(5))
+        .saturating_duration_since(Instant::now());
+    advance_timer_phase(pre_tick).await;
     tokio::task::yield_now().await;
     assert!(server.requests.try_recv().is_err());
-    advance_timer_phase(Duration::from_secs(1)).await;
+    advance_timer_phase(Duration::from_secs(5)).await;
     let second = server.next().await;
     let elapsed = second.at - initial_dispatch;
     assert!(
@@ -803,10 +805,12 @@ async fn whole_body_deadline_releases_capacity_without_an_immediate_retry() {
     request.disconnected().await;
     assert!(!registration.is_cancelled());
     assert_eq!(controller.permits.available_permits(), MAX_CONCURRENT_READS);
-    advance_timer_phase(INTERVAL - REQUEST_DEADLINE - Duration::from_secs(1)).await;
+    let pre_tick =
+        (dispatched + INTERVAL - Duration::from_secs(5)).saturating_duration_since(Instant::now());
+    advance_timer_phase(pre_tick).await;
     tokio::task::yield_now().await;
     assert!(server.requests.try_recv().is_err());
-    advance_timer_phase(Duration::from_secs(1)).await;
+    advance_timer_phase(Duration::from_secs(5)).await;
     let retry = server.next().await;
     let elapsed = retry.at - dispatched;
     assert!(

@@ -185,9 +185,9 @@ trap 'if [ -n "$sleep_pid" ]; then kill "$sleep_pid" 2>/dev/null || true; fi; pr
 printf 'websocket handshake still pending: %s\n' "$*" >&2
 printf 'TUNNEL_SERVICE_TOKEN_ID=%s TUNNEL_SERVICE_TOKEN_SECRET=%s\n' \
   "$TUNNEL_SERVICE_TOKEN_ID" "$TUNNEL_SERVICE_TOKEN_SECRET" >&2
-printf '%s\n' "$$" > "$FAKE_READY_FIFO"
 sleep 60 &
 sleep_pid=$!
+printf '%s\n' "$$" > "$FAKE_READY_FIFO"
 wait "$sleep_pid"
 EOF
 chmod +x "$hup_cloudflared"
