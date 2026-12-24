@@ -5,62 +5,38 @@ struct TerminalWorkspace: View {
   let session: ViewerSession
   let terminal: RemoteTerminal
   let console: TerminalConsole
+  @ObservedObject var directory: ComputersModel
   @State private var ending: String?
 
   var body: some View {
     VStack(spacing: 0) {
-      if let current = terminal.current {
-        HStack {
-          ScrollViewReader { reader in
-            ScrollView(.horizontal) {
-              HStack {
-                ForEach(terminal.ids, id: \.self) { id in
-                  Button {
-                    if id == current { console.focus() } else { terminal.attach(id) }
-                  } label: {
-                    Label(title(id), systemImage: "terminal")
-                      .lineLimit(1).frame(maxWidth: 190).padding(.horizontal, 10).padding(
-                        .vertical, 5
-                      )
-                      .background(
-                        current == id ? Color.accentColor.opacity(0.16) : Color.clear,
-                        in: RoundedRectangle(cornerRadius: 6))
-                  }.buttonStyle(.plain).id(id)
-                }
-              }
-            }.scrollIndicators(.hidden)
-              .onChange(of: current, initial: true) { reader.scrollTo(current) }
-          }
-          Button("New session", systemImage: "plus") { terminal.create() }
-            .labelStyle(.iconOnly).help("New session").disabled(terminal.ids.count >= 16)
-          Divider().frame(height: 16)
-          if !terminal.controlling {
-            Button("Take control") { terminal.takeControl() }
-          }
-          Button("End session…", role: .destructive) { ending = current }
-        }
-        .buttonStyle(.borderless).disabled(terminal.busy)
-        .padding(.horizontal, 12).frame(height: 39)
-        Divider()
+      HStack(spacing: 12) {
+        if directory.fullScreen { Text(session.computer.name).lineLimit(1).fontWeight(.medium) }
+        tabs
+        FullScreenButton(directory: directory)
       }
+      .buttonStyle(.borderless).padding(.horizontal, 18).frame(height: 46)
+      Divider()
       ZStack {
         TerminalCanvas(console: console)
           .frame(maxWidth: .infinity, maxHeight: .infinity)
         if !terminal.ready || terminal.busy {
           ProgressView().controlSize(.small).padding().background(.regularMaterial, in: Capsule())
-        } else if terminal.current == nil {
-          list
+        } else if terminal.unavailable {
+          ContentUnavailableView(
+            "Session unavailable", systemImage: "terminal",
+            description: Text("Select another session or start a new one.")
+          ).background(.background)
+        } else if !terminal.controlling {
+          Text("Select this tab to resume typing.")
+            .padding(10).background(.regularMaterial, in: Capsule())
         }
       }
       Divider()
-      HStack {
-        Label(
-          terminal.current == nil ? "Sessions" : terminal.controlling ? "Controlling" : "View only",
-          systemImage: "terminal")
-        if let id = terminal.current { Text(title(id)).lineLimit(1) }
-        Spacer()
-        ConnectionReadout(session: session)
-      }.font(.caption).foregroundStyle(.secondary).padding(.horizontal, 14).frame(height: 36)
+      ViewerFooter(session: session)
+    }
+    .onChange(of: terminal.finished, initial: true) {
+      if terminal.finished && directory.viewer === session { directory.disconnect() }
     }
     .alert(
       "End this session?",
@@ -70,36 +46,48 @@ struct TerminalWorkspace: View {
       Button("End session", role: .destructive) { terminal.end(id) }
       Button("Cancel", role: .cancel) {}
     } message: { id in
-      Text("This stops the shell and its tasks in \(title(id)). Use Detach to keep them running.")
+      Text("This stops \(title(id)) and its tasks for everyone. Switch tabs to leave it running.")
     }
   }
 
-  private var list: some View {
-    ScrollView {
-      VStack(alignment: .leading, spacing: 14) {
-        Text("Terminal sessions").font(.title2.bold())
-        Text("Detached sessions keep running on \(session.computer.name).")
-          .foregroundStyle(.secondary)
-        if terminal.unavailable {
-          Text("Session unavailable. Choose another session.").foregroundStyle(.orange)
-        }
-        if terminal.ids.isEmpty {
-          Button("New session", systemImage: "plus") { terminal.create() }.buttonStyle(
-            .borderedProminent)
-        }
-        ForEach(terminal.ids, id: \.self) { id in
-          Divider()
-          HStack {
-            Label(title(id), systemImage: "terminal").lineLimit(1)
-            Spacer()
-            Button("Resume") { terminal.attach(id) }.accessibilityHint(title(id))
+  private var tabs: some View {
+    ScrollViewReader { reader in
+      ScrollView(.horizontal) {
+        HStack(spacing: 6) {
+          ForEach(terminal.ids, id: \.self) { id in
+            let active = id == terminal.current
+            HStack(spacing: 8) {
+              Button {
+                if active {
+                  if terminal.controlling { console.focus() } else { terminal.takeControl() }
+                } else {
+                  terminal.attach(id)
+                }
+              } label: {
+                Label(title(id), systemImage: "terminal").lineLimit(1).frame(maxWidth: 190)
+                  .padding(.vertical, 7).contentShape(Rectangle())
+              }.buttonStyle(.plain).accessibilityAddTraits(active ? .isSelected : [])
+              if active {
+                Button("End session", systemImage: "xmark") { ending = id }
+                  .labelStyle(.iconOnly).font(.caption).help("End session (⌘D)")
+                  .disabled(!terminal.controlling)
+              }
+            }
+            .padding(.horizontal, 10)
+            .background(.primary.opacity(active ? 0.08 : 0), in: RoundedRectangle(cornerRadius: 7))
+            .id(id)
           }
+          Button("New session", systemImage: "plus") { terminal.create() }
+            .labelStyle(.iconOnly).padding(.horizontal, 6)
+            .help(terminal.ids.count >= 16 ? "All 16 sessions are in use" : "New session")
+            .disabled(terminal.ids.count >= 16)
         }
-        if terminal.ids.count >= 16 {
-          Text("All 16 sessions are in use. End a session to start another.").font(.caption)
-        }
-      }.padding(24).frame(maxWidth: 460, alignment: .leading)
-    }.frame(maxWidth: .infinity, maxHeight: .infinity).background(.background)
+      }
+      .scrollIndicators(.hidden)
+      .onChange(of: terminal.current, initial: true) {
+        if let id = terminal.current { reader.scrollTo(id) }
+      }
+    }.disabled(!terminal.ready || terminal.busy)
   }
 
   private func title(_ id: String) -> String {

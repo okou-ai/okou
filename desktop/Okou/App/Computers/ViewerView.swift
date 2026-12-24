@@ -4,11 +4,11 @@ import SwiftUI
 
 struct ViewerView: View {
   @Bindable var session: ViewerSession
-  let fullScreen: () -> Void
+  @ObservedObject var directory: ComputersModel
   @State private var center = false
   @State private var pasteboard: ViewerPasteboard?
   @State private var clipboard = false
-  @State private var confirmDisconnect = false
+  @State private var showingShortcuts = false
   @AppStorage("viewer.shortcutTarget") private var target: ViewerShortcutRouting.Target = .remote
   @AppStorage("viewer.sendAppSwitch") private var sendTab = true
   @AppStorage("viewer.sendSpotlight") private var sendSpace = true
@@ -18,95 +18,72 @@ struct ViewerView: View {
   }
 
   var body: some View {
-    VStack(spacing: 0) {
-      toolbar
-      Divider()
+    Group {
       if let error = session.error {
         ContentUnavailableView {
           Label("Disconnected", systemImage: "wifi.slash")
         } description: {
           Text(error)
         } actions: {
-          Button(session.mode == .desktop ? "Reconnect in view-only mode" : "Reconnect") {
-            session.start(session.mode)
-          }
+          Button("Reconnect") { session.start() }
+          Button("Dashboard") { directory.disconnect() }
         }
       } else if session.mode == .desktop {
-        desktop
+        VStack(spacing: 0) {
+          toolbar
+          Divider()
+          desktop
+        }
       } else if let terminal = session.terminal, let console = session.console {
-        TerminalWorkspace(session: session, terminal: terminal, console: console)
-          .id(ObjectIdentifier(terminal))
+        TerminalWorkspace(
+          session: session, terminal: terminal, console: console, directory: directory
+        )
+        .id(ObjectIdentifier(terminal))
       } else {
-        ProgressView("Connecting…").frame(maxWidth: .infinity, maxHeight: .infinity)
+        ProgressView("Connecting…")
       }
-    }
-    .alert("Disconnect from \(session.computer.name)?", isPresented: $confirmDisconnect) {
-      Button("Disconnect", role: .destructive) {
-        session.stop()
-        session.error = "Terminal sessions keep running on the remote computer."
-      }
-      Button("Cancel", role: .cancel) {}
-    } message: {
-      Text("This releases control. Terminal sessions will keep running.")
-    }
+    }.frame(maxWidth: .infinity, maxHeight: .infinity)
   }
 
   private var toolbar: some View {
-    HStack(spacing: 14) {
-      Picker(
-        "Mode",
-        selection: Binding(
-          get: { session.mode },
-          set: { if $0 != session.mode { session.start($0) } }
-        )
-      ) {
-        if session.computer.supportsDesktop {
-          Label("Desktop", systemImage: "display").tag(ViewerSession.Mode.desktop)
-        }
-        if session.computer.supportsTerminal {
-          Label("Terminal", systemImage: "terminal").tag(ViewerSession.Mode.terminal)
-        }
-      }.pickerStyle(.segmented).labelsHidden().fixedSize()
-      Spacer()
-      if session.mode == .desktop {
-        let input = session.input
-        let control = input?.controlling == true
-        Button(
-          control ? "Stop control" : "Take control", systemImage: control ? "stop" : "cursorarrow"
-        ) {
+    let input = session.input
+    let control = input?.controlling == true
+    return HStack(spacing: 14) {
+      if directory.fullScreen { Text(session.computer.name).lineLimit(1).fontWeight(.medium) }
+      Menu {
+        Button(control ? "Switch to view only" : "Take control") {
           session.hand = false
           input?.control(!control)
           session.surface?.focus()
         }
-        .buttonStyle(.borderedProminent)
-        .disabled(input?.hasVideo != true)
-        Button("Clipboard", systemImage: "clipboard") { clipboard.toggle() }
-          .labelStyle(.iconOnly).help("Clipboard").disabled(input?.hasVideo != true)
-          .popover(isPresented: $clipboard) {
-            if let input {
-              ClipboardPanel(input: input, name: session.computer.name, board: pasteboard)
-            }
-          }
-        Button("Control Center", systemImage: "slider.horizontal.3") { center.toggle() }
-          .labelStyle(.iconOnly).help("Control Center")
-          .popover(isPresented: $center) { controlCenter }
-      } else if let terminal = session.terminal, terminal.ready {
-        if terminal.current == nil {
-          Button("New session", systemImage: "plus") { terminal.create() }
-            .buttonStyle(.borderedProminent).disabled(terminal.busy || terminal.ids.count >= 16)
-        } else {
-          Button("Detach", systemImage: "rectangle.portrait.and.arrow.right") {
-            session.start(.terminal)
-          }.help("Leave this session running and return to the list")
+      } label: {
+        HStack(spacing: 6) {
+          Circle().fill(control ? Color.green : .secondary).frame(width: 7, height: 7)
+          Text(input?.hasVideo == true ? (control ? "In control" : "View only") : "Connecting…")
         }
-      }
-      Button("Full screen", systemImage: "arrow.up.left.and.arrow.down.right", action: fullScreen)
-        .labelStyle(.iconOnly).help("Full screen")
+      }.menuStyle(.borderlessButton).fixedSize().disabled(input?.hasVideo != true)
+      Spacer()
+      Button("Shortcut exceptions", systemImage: "keyboard") { showingShortcuts.toggle() }
+        .popover(isPresented: $showingShortcuts) { ShortcutExceptions() }
+      Button("Clipboard", systemImage: "clipboard") { clipboard.toggle() }
+        .labelStyle(.iconOnly).help("Clipboard").disabled(input?.hasVideo != true)
+        .popover(isPresented: $clipboard) {
+          if let input {
+            ClipboardPanel(input: input, name: session.computer.name, board: pasteboard)
+          }
+        }
+      Button("Control Center", systemImage: "slider.horizontal.3") { center.toggle() }
+        .labelStyle(.iconOnly).help("Control Center")
+        .popover(isPresented: $center) { controlCenter }
+      FullScreenButton(directory: directory)
       Divider().frame(height: 18)
-      Button("Disconnect", systemImage: "power", role: .destructive) { confirmDisconnect = true }
-        .disabled(session.error != nil).labelStyle(.iconOnly).help("Disconnect")
+      Button("Disconnect", systemImage: "rectangle.portrait.and.arrow.right") {
+        session.stop()
+        session.error = "You’ve released control of \(session.computer.name)."
+        if directory.fullScreen { directory.toggleFullScreen() }
+      }
     }
-    .buttonStyle(.borderless).padding(.horizontal, 16).frame(height: 50)
+    .buttonStyle(.borderless).padding(.horizontal, 18).frame(height: 46)
   }
 
   private var desktop: some View {
@@ -124,26 +101,9 @@ struct ViewerView: View {
           ViewportMap(session: session, format: input.format)
         }
       }.clipped()
-      HStack(spacing: 10) {
-        if let input, input.hasVideo {
-          Label(
-            controlling ? (session.hand ? "Panning" : "Controlling") : "View only",
-            systemImage: controlling ? "cursorarrow" : "eye")
-          Button("\(input.format.width) × \(input.format.height)") { center = true }
-            .buttonStyle(.plain).help("Change display or quality")
-          if controlling && shortcuts.requiresCapture && session.captureUnavailable {
-            Image(systemName: "exclamationmark.triangle").foregroundStyle(.orange)
-              .help("System shortcuts stay on this Mac. Check Accessibility permission for Okou.")
-          }
-          Spacer()
-          ZoomControls(session: session, controlling: controlling)
-        }
-        Spacer()
-        ConnectionReadout(session: session)
-      }
-      .font(.caption).foregroundStyle(.secondary).padding(.horizontal, 14).frame(height: 36)
+      ViewerFooter(session: session)
     }
-    .onChange(of: controlling) {
+    .onChange(of: controlling, initial: true) {
       pasteboard = controlling && input?.clipboard != nil ? ViewerPasteboard() : nil
       if !controlling {
         session.hand = false
@@ -151,6 +111,7 @@ struct ViewerView: View {
       }
     }
     .onChange(of: clipboard) { if !clipboard { session.surface?.focus() } }
+    .onChange(of: showingShortcuts) { if !showingShortcuts { session.surface?.focus() } }
     .onChange(of: center) { if !center { session.surface?.focus() } }
   }
 
@@ -191,21 +152,81 @@ struct ViewerView: View {
       Text("Changing quality reconnects in view-only mode.").font(.caption).foregroundStyle(
         .secondary)
       Divider()
+      if let input, input.hasVideo {
+        Text("Zoom").fontWeight(.medium)
+        ZoomControls(session: session, controlling: input.controlling)
+        Divider()
+      }
       Text("Keyboard shortcuts").fontWeight(.medium)
       Picker("Shortcut target", selection: $target) {
         Text("This Mac").tag(ViewerShortcutRouting.Target.local)
         Text("Remote computer").tag(ViewerShortcutRouting.Target.remote)
       }.pickerStyle(.segmented).labelsHidden()
-      if target == .remote {
-        Toggle("Send ⌘ Tab", isOn: $sendTab)
-        Toggle("Send ⌘ Space", isOn: $sendSpace)
-      }
       if session.captureUnavailable && shortcuts.requiresCapture && input?.controlling == true {
         Text("Shortcut forwarding needs Accessibility permission.").foregroundStyle(.orange)
       }
-      Text("Press Esc to stop control.").font(.caption).foregroundStyle(.secondary)
+      Text(directory.fullScreen ? "Press Esc to exit full screen." : "Press Esc to stop control.")
+        .font(.caption).foregroundStyle(.secondary)
       Divider()
       ConnectionReadout(session: session)
     }.padding().frame(width: 328).toggleStyle(.switch)
+  }
+}
+
+struct FullScreenButton: View {
+  @ObservedObject var directory: ComputersModel
+
+  var body: some View {
+    let title = directory.fullScreen ? "Exit full screen" : "Full screen"
+    Button(
+      title,
+      systemImage: directory.fullScreen
+        ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",
+      action: directory.toggleFullScreen
+    )
+    .labelStyle(.iconOnly).help(title)
+  }
+}
+
+struct ViewerFooter: View {
+  let session: ViewerSession
+
+  var body: some View {
+    HStack(spacing: 10) {
+      Label(
+        session.mode == .terminal
+          ? "Anyone with access to this computer can see this terminal."
+          : "Anyone with access to this computer can see this desktop.", systemImage: "person.2"
+      )
+      .fixedSize(horizontal: false, vertical: true)
+      Spacer(minLength: 0)
+      if let input = session.input, input.hasVideo {
+        if input.controlling && session.captureUnavailable {
+          Image(systemName: "exclamationmark.triangle").foregroundStyle(.orange)
+            .help("System shortcuts stay on this Mac. Check Accessibility permission for Okou.")
+        }
+        Text("\(input.format.width) × \(input.format.height)").fixedSize()
+      }
+      ConnectionReadout(session: session).fixedSize()
+    }
+    .font(.caption).foregroundStyle(.secondary).padding(.horizontal, 16)
+    .padding(.vertical, 6).frame(minHeight: 36)
+  }
+}
+
+private struct ShortcutExceptions: View {
+  @AppStorage("viewer.sendAppSwitch") private var sendTab = true
+  @AppStorage("viewer.sendSpotlight") private var sendSpace = true
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 12) {
+      Text("Keep on this Mac").font(.headline)
+      Toggle("⌘ Tab · Switch apps", isOn: Binding(get: { !sendTab }, set: { sendTab = !$0 }))
+      Toggle("⌘ Space · Spotlight", isOn: Binding(get: { !sendSpace }, set: { sendSpace = !$0 }))
+      Text(
+        "These exceptions apply to all computers in Remote mode. ⌘W and ⌘Q always stay on this Mac."
+      )
+      .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+    }.padding(16).frame(width: 290)
   }
 }

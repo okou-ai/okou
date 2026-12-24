@@ -6,6 +6,7 @@ struct ComputerDashboard: View {
   let client: ComputerClient
   let visible: Bool
   let revision: UUID
+  let identify: (ComputerResources) -> Void
 
   private enum StateOfLoad {
     case loading
@@ -32,24 +33,9 @@ struct ComputerDashboard: View {
       case .ready(let sample):
         ScrollView {
           VStack(spacing: 16) {
-            HStack {
-              let host: String? = sample.host.flatMap { $0 == computer.name ? nil : $0 }
-              Text([sample.os, host].compactMap { $0 }.joined(separator: " · ")).lineLimit(1)
-              Spacer()
-              if let ms = network?.rttMs {
-                Label(
-                  "\(ms, format: .number.precision(.fractionLength(0))) ms", systemImage: "timer"
-                )
-                .help("Round-trip latency")
-              }
-              Label("\(sample.cpu)%", systemImage: "cpu").help("CPU usage")
-              if let memory = sample.memory {
-                Label("\(memory.percent)%", systemImage: "memorychip").help("Memory usage")
-              }
-            }.foregroundStyle(.secondary).font(.callout)
             resources(sample)
             networkPanel
-          }.monospacedDigit().padding(1)
+          }.monospacedDigit().padding(24)
         }
       }
     }
@@ -70,6 +56,7 @@ struct ComputerDashboard: View {
         },
         receive: { sample in
           guard !Task.isCancelled else { return }
+          if traffic.points.isEmpty { identify(sample) }
           traffic.append(sample)
           state = .ready(sample)
         })
@@ -84,57 +71,72 @@ struct ComputerDashboard: View {
   }
 
   private func resources(_ sample: ComputerResources) -> some View {
-    VStack(spacing: 18) {
+    HStack(spacing: 14) {
       meter(
-        "CPU", symbol: "cpu", color: .green, value: sample.cpu,
+        "CPU", symbol: "cpu", color: .teal, value: sample.cpu,
         detail: "\(sample.cores) cores · Load \(number(sample.load))")
-      if let memory = sample.memory {
-        meter(
-          "Memory", symbol: "memorychip", color: .blue, value: memory.percent,
-          detail: "\(size(memory.used)) / \(size(memory.total))")
-      }
-      if let disk = sample.disk {
-        meter(
-          "Disk", symbol: "internaldrive", color: .secondary, value: disk.percent,
-          detail: "\(size(disk.used)) / \(size(disk.total))")
-      }
+      meter(
+        "Memory", symbol: "memorychip", color: .blue, value: sample.memory?.percent,
+        detail: capacity(sample.memory))
+      meter(
+        "Disk", symbol: "internaldrive", color: .purple, value: sample.disk?.percent,
+        detail: capacity(sample.disk))
     }
-    .dashboardPanel()
+  }
+
+  private func capacity(_ value: ComputerResources.Capacity?) -> String {
+    guard let value else { return "Unavailable" }
+    return "\(size(value.used)) / \(size(value.total))"
   }
 
   private func meter(
-    _ label: String, symbol: String, color: Color, value: Int, detail: String
+    _ label: String, symbol: String, color: Color, value: Int?, detail: String
   ) -> some View {
-    VStack(spacing: 7) {
-      HStack(spacing: 12) {
-        Label(label, systemImage: symbol).fontWeight(.medium)
-        Spacer()
-        Text(detail).foregroundStyle(.secondary)
-        Text("\(value)%").fontWeight(.medium).frame(minWidth: 40, alignment: .trailing)
-      }
-      ProgressView(value: Double(value), total: 100).tint(color)
-        .accessibilityLabel(label).accessibilityValue("\(value)%")
+    VStack(alignment: .leading, spacing: 10) {
+      Label(label, systemImage: symbol).fontWeight(.medium).foregroundStyle(.secondary)
+      Text(value.map { "\($0)%" } ?? "—").font(.system(size: 27, weight: .semibold))
+      Canvas { context, bounds in
+        let step = bounds.width / 40
+        for index in 0..<40 {
+          let segment = CGRect(x: CGFloat(index) * step, y: 0, width: max(1, step - 2), height: 8)
+          let filled = Double(index) < Double(value ?? 0) * 0.4
+          context.fill(Path(segment), with: .color(filled ? color : .secondary.opacity(0.18)))
+        }
+      }.frame(height: 8).accessibilityHidden(true)
+      Text(detail).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+        .minimumScaleFactor(0.8).help(detail)
     }
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .dashboardPanel().accessibilityElement(children: .combine)
   }
 
   private var networkPanel: some View {
-    VStack(spacing: 16) {
+    VStack(spacing: 14) {
       HStack {
-        Label("Network", systemImage: "network").fontWeight(.medium)
+        Label("Network", systemImage: "network").font(.headline)
         Spacer()
         Text("Last 30 seconds").foregroundStyle(.secondary).font(.callout)
       }
+      HStack(spacing: 22) {
+        rate("Download", symbol: "arrow.down", color: .blue, value: traffic.points.last?.download)
+        rate("Upload", symbol: "arrow.up", color: .teal, value: traffic.points.last?.upload)
+        Spacer(minLength: 0)
+      }
+      chart
+      Divider()
       HStack(spacing: 10) {
         Label("This Mac", systemImage: "laptopcomputer").fixedSize()
         rule
         Text(network?.route ?? "—").fixedSize()
         rule
         Label(computer.name, systemImage: "display").lineLimit(1).layoutPriority(1)
+        if let ms = network?.rttMs {
+          Divider().frame(height: 16)
+          Image(systemName: "cellularbars").foregroundStyle(ms > 120 ? Color.orange : .green)
+          Text("\(ms, format: .number.precision(.fractionLength(0))) ms")
+            .fixedSize().help("Round-trip latency")
+        }
       }.font(.callout)
-      HStack(spacing: 24) {
-        rate("Upload", symbol: "arrow.up", color: .green, values: \.upload)
-        rate("Download", symbol: "arrow.down", color: .blue, values: \.download)
-      }
     }.dashboardPanel()
   }
 
@@ -145,56 +147,79 @@ struct ComputerDashboard: View {
       line.addLine(to: CGPoint(x: bounds.width, y: 1))
       context.stroke(
         line, with: .color(.secondary.opacity(0.5)),
-        style: StrokeStyle(lineWidth: 1.5, dash: [2, 3]))
+        style: StrokeStyle(lineWidth: 1, dash: [2, 3]))
     }.frame(minWidth: 8, maxWidth: .infinity).frame(height: 2)
   }
 
-  private func rate(
-    _ title: String, symbol: String, color: Color, values: KeyPath<ComputerTraffic.Point, Double>
-  ) -> some View {
+  private func rate(_ title: String, symbol: String, color: Color, value: Double?) -> some View {
+    HStack(spacing: 6) {
+      Image(systemName: symbol).foregroundStyle(color)
+      Text(title).foregroundStyle(.secondary)
+      Text(value.map { "\(size($0))/s" } ?? "—").fontWeight(.semibold)
+    }.font(.callout)
+  }
+
+  private var chart: some View {
     let points = traffic.points
-    let speeds = points.map { $0[keyPath: values] }
-    return VStack(spacing: 8) {
-      HStack {
-        Label(title, systemImage: symbol).foregroundStyle(.secondary)
+    let peak = max(1, points.map { max($0.upload, $0.download) }.max() ?? 0)
+    return HStack(alignment: .top, spacing: 8) {
+      VStack(alignment: .trailing, spacing: 0) {
+        Text("\(size(peak))/s")
         Spacer()
-        if let current = speeds.last { Text("\(size(current))/s").fontWeight(.medium) }
-      }.font(.callout)
-      Canvas { context, bounds in
-        guard let end = points.last?.time, let peak = speeds.max() else { return }
-        let height = max(0, bounds.height - 8)
-        for y in [4.0, 4 + height / 2, 4 + height] {
-          var line = Path()
-          line.move(to: CGPoint(x: 0, y: y))
-          line.addLine(to: CGPoint(x: bounds.width, y: y))
-          context.stroke(
-            line, with: .color(.secondary.opacity(0.24)),
-            style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
-        }
-        var curve = Path()
-        var first = CGPoint.zero
-        var last = CGPoint.zero
-        for (index, point) in points.enumerated() {
-          let age = point.time.duration(to: end) / .seconds(30)
-          last = CGPoint(
-            x: 3 + max(0, bounds.width - 6) * (1 - age),
-            y: 4 + height * (1 - speeds[index] / max(1, peak)))
-          if index == 0 {
-            curve.move(to: last)
-            first = last
-          } else {
-            curve.addLine(to: last)
+        Text("\(size(peak / 2))/s")
+        Spacer()
+        Text("0")
+      }.frame(height: 106)
+      VStack(spacing: 6) {
+        Canvas { context, bounds in
+          guard let end = points.last?.time else { return }
+          let height = bounds.height - 12
+          for y in [6.0, 6 + height / 2, 6 + height] {
+            var line = Path()
+            line.move(to: CGPoint(x: 0, y: y))
+            line.addLine(to: CGPoint(x: bounds.width, y: y))
+            context.stroke(
+              line, with: .color(.secondary.opacity(0.24)),
+              style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
           }
+          for download in [true, false] {
+            let color: Color = download ? .blue : .teal
+            var curve = Path()
+            var first = CGPoint.zero
+            var last = CGPoint.zero
+            for (index, point) in points.enumerated() {
+              let age = point.time.duration(to: end) / .seconds(30)
+              let speed = download ? point.download : point.upload
+              last = CGPoint(
+                x: 3 + max(0, bounds.width - 6) * (1 - age),
+                y: 6 + height * (1 - speed / peak))
+              if index == 0 {
+                curve.move(to: last)
+                first = last
+              } else {
+                curve.addLine(to: last)
+              }
+            }
+            context.stroke(curve, with: .color(color), lineWidth: 1.75)
+            curve.addLine(to: CGPoint(x: last.x, y: 6 + height))
+            curve.addLine(to: CGPoint(x: first.x, y: 6 + height))
+            context.fill(curve, with: .color(color.opacity(0.09)))
+            context.fill(
+              Path(ellipseIn: CGRect(x: last.x - 3, y: last.y - 3, width: 6, height: 6)),
+              with: .color(color))
+          }
+        }.frame(height: 106)
+        HStack {
+          Text("30s ago")
+          Spacer()
+          Text("20s")
+          Spacer()
+          Text("10s")
+          Spacer()
+          Text("Now")
         }
-        context.stroke(curve, with: .color(color), lineWidth: 1.75)
-        curve.addLine(to: CGPoint(x: last.x, y: 4 + height))
-        curve.addLine(to: CGPoint(x: first.x, y: 4 + height))
-        context.fill(curve, with: .color(color.opacity(0.1)))
-        context.fill(
-          Path(ellipseIn: CGRect(x: last.x - 3, y: last.y - 3, width: 6, height: 6)),
-          with: .color(color))
-      }.frame(height: 56).accessibilityHidden(true)
-    }.frame(maxWidth: .infinity)
+      }
+    }.font(.caption2).foregroundStyle(.secondary).accessibilityHidden(true)
   }
 
   private func number(_ value: Double) -> String {
@@ -214,6 +239,6 @@ struct ComputerDashboard: View {
 
 extension View {
   fileprivate func dashboardPanel() -> some View {
-    padding(18).overlay { RoundedRectangle(cornerRadius: 12).stroke(.quaternary) }
+    padding(16).overlay { RoundedRectangle(cornerRadius: 12).stroke(.quaternary) }
   }
 }

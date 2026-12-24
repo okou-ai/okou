@@ -3,51 +3,14 @@ import AppKit
 import OkouCore
 import SwiftUI
 
-@MainActor
-final class ViewerWindow: NSWindowController, NSWindowDelegate {
-  let session: ViewerSession
-  var onClose: (() -> Void)?
-
-  init(computer: RemoteComputer, client: ComputerClient, control: Bool, mode: ViewerSession.Mode) {
-    session = ViewerSession(computer: computer, client: client)
-    let window = NSWindow(
-      contentRect: NSRect(x: 0, y: 0, width: 1120, height: 690),
-      styleMask: [.titled, .resizable, .closable, .miniaturizable],
-      backing: .buffered, defer: false)
-    super.init(window: window)
-    window.title = computer.name
-    window.isReleasedWhenClosed = false
-    window.isRestorable = false
-    window.acceptsMouseMovedEvents = true
-    window.delegate = self
-    window.contentView = NSHostingView(
-      rootView: ViewerView(session: session) { [weak window] in window?.toggleFullScreen(nil) })
-    window.contentMinSize = NSSize(width: 720, height: 420)
-    window.center()
-    session.start(mode, control: control)
-  }
-
-  @available(*, unavailable)
-  required init?(coder: NSCoder) { fatalError() }
-
-  func windowDidBecomeKey(_ notification: Notification) {
-    session.surface?.focus()
-    session.console?.focus()
-  }
-  func windowDidResignKey(_ notification: Notification) { session.surface?.suspend() }
-  func windowWillClose(_ notification: Notification) {
-    session.stop()
-    onClose?()
-  }
-}
-
 @MainActor @Observable
 final class ViewerSession {
   enum Mode { case desktop, terminal }
-  private(set) var mode = Mode.desktop
+  let mode: Mode
+  private(set) var recent: [String]
   var quality = DesktopQuality.fullHD {
     didSet {
-      if oldValue != quality { start(.desktop) }
+      if oldValue != quality { start(control: false) }
     }
   }
   private(set) var terminal: RemoteTerminal?
@@ -65,23 +28,25 @@ final class ViewerSession {
   @ObservationIgnored private var decoder = ComputerVideoDecoder()
   @ObservationIgnored private(set) var last: ComputerVideoDecoder.Picture?
 
-  init(computer: RemoteComputer, client: ComputerClient) {
+  init(computer: RemoteComputer, client: ComputerClient, mode: Mode, recent: [String]) {
+    self.mode = mode
+    self.recent = recent
     self.computer = computer
     self.client = client
   }
 
-  func start(_ mode: Mode, control: Bool = false) {
+  func start(control: Bool = true) {
     stop()
-    self.mode = mode
     error = nil
     let network: @MainActor @Sendable (ComputerNetwork) -> Void = { [weak self] sample in
       guard let self, !Task.isCancelled else { return }
       self.performance.record(sample, video: self.input?.hasVideo == true)
     }
-    task = Task { [weak self, client, computer, quality] in
+    task = Task { [weak self, client, computer, mode, recent, quality] in
       do {
         if mode == .terminal {
-          try await client.terminal(computer, network: network) { [weak self] terminal in
+          try await client.terminal(computer, recent: recent, network: network) {
+            [weak self] terminal in
             try Task.checkCancellation()
             self?.console = TerminalConsole(terminal: terminal)
             self?.terminal = terminal
@@ -134,6 +99,7 @@ final class ViewerSession {
     surface?.suspend()
     input?.close()
     input = nil
+    if let terminal { recent = terminal.recent }
     terminal?.close()
     terminal = nil
     console = nil

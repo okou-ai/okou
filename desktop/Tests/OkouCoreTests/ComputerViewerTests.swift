@@ -367,6 +367,76 @@ extension ComputerViewerTests {
     XCTAssertEqual(writes.dropFirst().reduce(Data(), +), packet)
   }
 
+  func testEmptyDirectoryCreatesOnceAndLastExitDoesNotReopenShell() async throws {
+    let wire = Wire()
+    let term = RemoteTerminal(channel: wire.channel, disconnected: {})
+    func receive(_ json: String) throws { try term.receive(Data(json.utf8)) }
+    try receive(#"{"type":"list","ids":[]}"#)
+    try receive(#"{"type":"list","ids":[]}"#)
+    try receive(#"{"type":"snapshot","id":"\#(host)","cols":80,"rows":24}"#)
+    try receive(#"{"type":"control","control":true}"#)
+    XCTAssertEqual(term.ids, [host])
+    try receive(#"{"type":"list","ids":[]}"#)
+    try receive(#"{"type":"detached"}"#)
+    try receive(#"{"type":"list","ids":[]}"#)
+    try receive(#"{"type":"list","ids":[]}"#)
+    await term.flush()
+    XCTAssertTrue(term.finished)
+    XCTAssertNil(term.current)
+    let commands = try await wire.output.map {
+      try JSONDecoder().decode(JSONValue.self, from: $0.dropFirst(4))
+    }
+    XCTAssertEqual(commands.compactMap { $0["type"].string }, ["create", "list"])
+  }
+
+  func testEndReturnsToMostRecentLiveShellAndIgnoresDuplicateDetach() async throws {
+    let wire = Wire()
+    let third = "60000000-0000-0000-0000-000000000003"
+    let term = RemoteTerminal(channel: wire.channel, recent: [session, third], disconnected: {})
+    func receive(_ json: String) throws { try term.receive(Data(json.utf8)) }
+    try receive(#"{"type":"list","ids":["\#(host)","\#(session)","\#(third)"]}"#)
+    try receive(#"{"type":"snapshot","id":"\#(third)","cols":80,"rows":24}"#)
+    try receive(#"{"type":"control","control":true}"#)
+    XCTAssertEqual(term.current, third)
+    term.end(third)
+    term.input(Data("blocked".utf8))
+    try receive(#"{"type":"ended","id":"\#(third)"}"#)
+    try receive(#"{"type":"detached"}"#)
+    try receive(#"{"type":"list","ids":["\#(host)","\#(session)"]}"#)
+    try receive(#"{"type":"snapshot","id":"\#(session)","cols":80,"rows":24}"#)
+    try receive(#"{"type":"control","control":true}"#)
+    await term.flush()
+    XCTAssertEqual(term.recent, [session])
+    XCTAssertEqual(term.current, session)
+    XCTAssertTrue(term.controlling)
+    let commands = try await wire.output.map {
+      try JSONDecoder().decode(JSONValue.self, from: $0.dropFirst(4))
+    }
+    XCTAssertEqual(commands.compactMap { $0["type"].string }, ["attach", "end", "list", "attach"])
+    XCTAssertEqual(commands.compactMap { $0["id"].string }, [third, third, session])
+  }
+
+  func testRevocationAndReplayedSnapshotsDoNotStealControl() async throws {
+    let wire = Wire()
+    let term = RemoteTerminal(channel: wire.channel, disconnected: {})
+    func receive(_ json: String) throws { try term.receive(Data(json.utf8)) }
+    try receive(#"{"type":"list","ids":["\#(host)"]}"#)
+    try receive(#"{"type":"snapshot","id":"\#(host)","cols":80,"rows":24}"#)
+    try receive(#"{"type":"control","control":false}"#)
+    try receive(#"{"type":"control","control":true}"#)
+    try receive(#"{"type":"control","control":false}"#)
+    try receive(#"{"type":"snapshot","id":"\#(host)","cols":80,"rows":24}"#)
+    try receive(#"{"type":"control","control":false}"#)
+    term.input(Data("blocked".utf8))
+    term.end(host)
+    await term.flush()
+    XCTAssertFalse(term.controlling)
+    let commands = try await wire.output.map {
+      try JSONDecoder().decode(JSONValue.self, from: $0.dropFirst(4))
+    }
+    XCTAssertEqual(commands.compactMap { $0["type"].string }, ["attach", "take"])
+  }
+
   func testShellSwitchRevokesQueuedInputAndRestoresSnapshotBeforeControl() async throws {
     let wire = try Wire(ComputerChannel.packet(["type": "opened"]))
     try await wire.channel.open(
@@ -384,7 +454,6 @@ extension ComputerViewerTests {
     }
     func receive(_ json: String) throws { try term.receive(Data(json.utf8)) }
     try receive(#"{"type":"list","ids":["\#(host)","\#(session)"]}"#)
-    term.attach(host)
     try receive(#"{"type":"snapshot","id":"\#(host)","cols":80,"rows":24}"#)
     try receive(#"{"type":"output","data":"QQ=="}"#)
     XCTAssertTrue(screen.isEmpty)
@@ -397,7 +466,6 @@ extension ComputerViewerTests {
     try receive(#"{"type":"snapshot","id":"\#(session)","cols":80,"rows":24}"#)
     try receive(#"{"type":"control","control":false}"#)
     term.input(Data("blocked".utf8))
-    term.takeControl()
     try receive(#"{"type":"control","control":true}"#)
     term.input(Data("new".utf8))
     await term.flush()

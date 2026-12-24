@@ -24,27 +24,36 @@ The View menu numbers shortcuts in toolbar order. With Computers visible,
 ⌘1–⌘4 open Status, Computers, Logs and Settings. With Computers hidden,
 ⌘2 opens Logs and ⌘3 opens Settings.
 
-After signing in and selecting a workspace, open **Computers** (⌘2) and
-select an owned or shared computer. Its dashboard shows live metrics when
-the computer supports monitoring. **Terminal**, **View only** and **Take control**
-open a separate native window, leaving the dashboard visible. Use **Show window**
-to return to that viewer. Switch between Desktop and Terminal in the viewer.
-**Detach** leaves the shell and its tasks running on the host. Use **Resume**
-to reattach and **Take control** to type. **End session** stops the shell.
+**Status** manages this Mac. Open **Computers** (⌘2) after signing in and
+selecting a workspace to browse other computers. Search and filters only
+change the sidebar. Select a computer to see its resource usage, network
+traffic and connection route in **Dashboard**. Shared computers check access
+when you connect. You can connect without going online as a host or enabling
+Screen Recording on this Mac.
 
-You can connect without going online as a host or enabling Screen Recording
-on this Mac. **View only** sends no input. **Take control** enables the mouse
-and keyboard after the first decoded frame. Press Escape to return to
-view-only mode. Disconnect or close the viewer to end the stream. Starting
-a remote desktop session on a different computer replaces the current one.
+**Terminal** and **Desktop** open in the same window. Use the full-screen
+button to hide navigation and Escape to show it again. Switching computers,
+leaving the tab or closing the window releases the connection. People with
+access to the computer can see the terminal or desktop.
 
-In the viewer’s **Control Center**, choose **This Mac** to keep ⌘Tab and
-⌘Space local or **Remote computer** to forward them while controlling a
-focused screen. Forwarding requires Accessibility permission on this Mac.
-Use **Computers → Shortcut exceptions** to keep either shortcut local in
-remote mode. These preferences apply across computers and survive mode
-changes. ⌘W and ⌘Q stay local. Input is released on focus loss, changes to
-shortcut routing, or display changes.
+**Terminal** resumes the last active shell, attaches to the first available
+one or creates a shell if none exist. Typing starts only after the host
+grants control. If another viewer takes over, select the tab to resume.
+Use **+** for another shell. Switching tabs leaves tasks running. Click **×**
+and confirm, or press ⌘D in a focused terminal, to end the shell and its
+tasks for everyone. You return to the most recently used remaining shell
+or to Dashboard when the last shell ends.
+
+**Desktop** starts control after the first decoded frame. Press Escape in
+windowed mode or choose **Switch to view only** to stop sending input.
+Use **Take control** to resume. **Disconnect** releases the stream.
+In **Control Center**, choose **This Mac** to keep ⌘Tab and ⌘Space local
+or **Remote computer** to forward them while controlling a focused screen.
+Forwarding requires Accessibility permission on this Mac. Use **Desktop →
+Shortcut exceptions** to keep either shortcut local in remote mode. These
+preferences apply across computers and survive mode changes. ⌘W and ⌘Q stay
+local. Input is released on focus loss, changes to shortcut routing, or
+display changes.
 These actions do not change agent grants or pause or resume a running task.
 
 The viewer uses the bundled node's private iroh mux. Desktop and Terminal
