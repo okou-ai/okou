@@ -106,6 +106,7 @@ import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.AndroidComposeTestRule
@@ -114,6 +115,7 @@ import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -442,18 +444,15 @@ internal class WorkspaceChromeAndSkeletonTest : ActivityFileFixture() {
                 )
             var remountGeneration by mutableIntStateOf(0)
             compose.setOkouContent {
-                // The sheet supplies the viewport for both the workflow and the skill row.
-                SettingsSheet("Workflows and skills", onDismiss = {}, alwaysFullScreen = true) {
-                    InterceptPlatformTextInput(ime.interceptor) {
-                        val pickerState = rememberComposerSuggestionPickerState()
-                        key(remountGeneration) {
-                            ComposerWorkflowPickerContent(
-                                catalog = catalog,
-                                pickerState = pickerState,
-                                skills = SkillSuggestions(project, skills),
-                                select = {},
-                            )
-                        }
+                InterceptPlatformTextInput(ime.interceptor) {
+                    val pickerState = rememberComposerSuggestionPickerState()
+                    key(remountGeneration) {
+                        ComposerWorkflowPickerContent(
+                            catalog = catalog,
+                            pickerState = pickerState,
+                            skills = SkillSuggestions(project, skills),
+                            select = {},
+                        )
                     }
                 }
             }
@@ -481,7 +480,12 @@ internal class WorkspaceChromeAndSkeletonTest : ActivityFileFixture() {
             awaitCatalogIdle { catalog.state.value.snapshot?.workflows == listOf(updated) }
             assertDisplayed("/deploy-alpha", "Alpha workflow")
             assertMissing("Updated workflow")
+            // Outside a sheet, only one row fits. Check the second row in the viewport.
+            val results = node(hasScrollToIndexAction())
+            results.performScrollToIndex(1)
+            assertDisplayed("Loading skills")
             assertMissing("/deploy-now")
+            results.performScrollToIndex(0)
             compose.runOnIdle { remountGeneration++ }
             awaitCatalogIdle {
                 nodeCount(hasText("Updated workflow")) == 1
@@ -504,10 +508,12 @@ internal class WorkspaceChromeAndSkeletonTest : ActivityFileFixture() {
             }
             assertDisplayed("Updated workflow")
             assertMissing("Latest workflow")
+            results.performScrollToIndex(1)
             assertDisplayed("/deploy-now")
             assertMissing("New detail")
             compose.runOnIdle { assertTrue(remountedConnection.commitText("deploy-", 1)) }
             waitExists(hasText("Latest workflow"), 5_000)
+            results.performScrollToIndex(1)
             assertDisplayed("New detail")
         } finally {
             scope.cancel()
