@@ -29,7 +29,6 @@ import ai.okou.android.chat.HistoryPhase
 import ai.okou.android.chat.SkillProject
 import ai.okou.android.chat.SkillSuggestions
 import ai.okou.android.chat.WorkspaceSearchScreen
-import ai.okou.android.chat.composerWorkflows
 import ai.okou.android.chat.projectEvents
 import ai.okou.android.chat.rememberComposerSuggestionPickerState
 import ai.okou.android.connectors.ConnectorDetails
@@ -443,14 +442,13 @@ internal class WorkspaceChromeAndSkeletonTest : ActivityFileFixture() {
                     authorized = { true },
                     report = { throw it },
                 )
-            val workflows = catalog.composerWorkflows()
             var remountGeneration by mutableIntStateOf(0)
             compose.setOkouContent {
                 InterceptPlatformTextInput(ime.interceptor) {
                     val pickerState = rememberComposerSuggestionPickerState()
                     key(remountGeneration) {
                         ComposerWorkflowPickerContent(
-                            catalog = workflows,
+                            catalog = catalog,
                             pickerState = pickerState,
                             skills = SkillSuggestions(project, skills),
                             select = {},

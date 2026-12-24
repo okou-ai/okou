@@ -1,13 +1,10 @@
 package ai.okou.android.chat
 
-import ai.okou.android.api.generated.SendRequestVariant1UserMessage
 import ai.okou.android.artifacts.ArtifactService
 import ai.okou.android.auth.WorkspaceFeatureSwitches
 import ai.okou.android.remotedevices.ChromeProfile
 import ai.okou.android.remotedevices.RemoteDeviceDirectoryService
 import ai.okou.android.settings.SubscriptionResetOutcome
-import ai.okou.android.workflows.WorkflowDirectoryState
-import ai.okou.android.workflows.WorkflowRepository
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -123,53 +120,6 @@ private fun SubscriptionResetOutcome.toComposerOutcome(): RecoveryResetOutcome =
         SubscriptionResetOutcome.ALREADYREDEEMED -> RecoveryResetOutcome.ALREADYREDEEMED
     }
 
-internal fun WorkflowRepository.accepted(message: SendRequestVariant1UserMessage) =
-    recordUse(sentWorkflowNames(message))
-
-internal fun WorkflowRepository.composerWorkflows(): ComposerWorkflows =
-    object : ComposerWorkflows {
-        @Volatile
-        private var cached: Pair<WorkflowDirectoryState, ComposerWorkflowDirectory>? = null
-
-        private fun convert(source: WorkflowDirectoryState): ComposerWorkflowDirectory {
-            cached?.let { (previous, converted) -> if (previous === source) return converted }
-            val converted = source.toComposerDirectory()
-            cached = source to converted
-            return converted
-        }
-
-        override val current: ComposerWorkflowDirectory
-            get() = convert(state.value)
-
-        override val states: Flow<ComposerWorkflowDirectory> = state.map(::convert)
-
-        override suspend fun showSuggestions(threadId: String?) =
-            this@composerWorkflows.showSuggestions(threadId)
-
-        override fun recordUse(names: Set<String>) = this@composerWorkflows.recordUse(names)
-    }
-
-private fun WorkflowDirectoryState.toComposerDirectory(): ComposerWorkflowDirectory =
-    ComposerWorkflowDirectory(
-        snapshot =
-            snapshot?.let { current ->
-                ComposerWorkflowCatalog(
-                    workflows =
-                        current.workflows.map {
-                            ComposerWorkflowChoice(
-                                id = it.id,
-                                name = it.name,
-                                displayName = it.displayName,
-                                description = it.description,
-                            )
-                        },
-                    recent = current.recent,
-                )
-            },
-        failed = failed,
-        accessGeneration = accessGeneration,
-    )
-
 internal fun composerMentionSource(
     projects: List<ConfirmedProject>,
     chats: List<ConfirmedChat>,
@@ -240,6 +190,37 @@ internal fun StateFlow<ChatListUiState>.composerMentionDirectory(): ComposerMent
             val state = value
             return composerMentionCatalog(state.projects, state.confirmedThreads, destination)
         }
+    }
+
+internal fun ConfirmedProject.skillProject() = SkillProject(id, connectionId, path)
+
+// A cached Project may lack folder metadata. The skills endpoint determines availability.
+internal fun ChatListUiState.skillWorkspace(
+    target: ComposerTarget,
+    entry: ComposerEntry,
+): ConfirmedProject? = skillWorkspace(entry.mentionDestination(target))
+
+private fun ChatListUiState.skillWorkspace(destination: MentionDestination): ConfirmedProject? {
+    if (destination.unavailable) return null
+    val threadId = destination.threadId
+    val projectId =
+        if (threadId == null) destination.destination.projectId
+        else {
+            if (threadId in inFlightProjectMoves) return null
+            confirmedThreads.firstOrNull { it.id == threadId }?.projectId
+        }
+    if (projectId == null || projectList.isDeleting(projectId)) return null
+    // Archiving removes a new chat destination, but keeps existing conversations accessible.
+    return projects.firstOrNull { it.id == projectId && (threadId != null || it.archived != true) }
+}
+
+internal fun StateFlow<ChatListUiState>.composerSkillWorkspaces(): ComposerSkillWorkspaces =
+    object : ComposerSkillWorkspaces {
+        override fun observe(destination: MentionDestination): Flow<SkillProject?> =
+            map { it.skillWorkspace(destination)?.skillProject() }.distinctUntilChanged()
+
+        override fun current(destination: MentionDestination): SkillProject? =
+            value.skillWorkspace(destination)?.skillProject()
     }
 
 internal fun Flow<ChatChanges>.composerMentionInvalidations(): Flow<ComposerMentionInvalidation> {

@@ -5,6 +5,8 @@ import ai.okou.android.CHAT_IN_PROJECT
 import ai.okou.android.CHAT_PERSONAL
 import ai.okou.android.CHAT_PROJECT
 import ai.okou.android.testConfirmedChat
+import ai.okou.android.workflows.ComposerWorkflow
+import ai.okou.android.workflows.ComposerWorkflowSnapshot
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.text.TextRange
@@ -325,7 +327,7 @@ internal class ComposerMentionMatchingTest {
                 workflowItem("other", "Release documentation"),
             )
         val snapshot =
-            ComposerWorkflowCatalog(
+            ComposerWorkflowSnapshot(
                 items,
                 listOf("gone", "v1-x23", "pre-release", "other", "release"),
             )
@@ -368,10 +370,5 @@ internal class ComposerMentionMatchingTest {
     }
 
     private fun workflowItem(name: String, description: String? = null) =
-        ComposerWorkflowChoice(
-            id = name,
-            name = name,
-            displayName = null,
-            description = description,
-        )
+        ComposerWorkflow(id = name, name = name, displayName = null, description = description)
 }

@@ -63,26 +63,6 @@ import org.robolectric.annotation.Config
 internal class ComposerBoundaryIsolationTest : ChatComposerModelTestFixture() {
     private val homeTarget = ComposerTarget()
 
-    private class FakeWorkflows(initial: ComposerWorkflowDirectory = ComposerWorkflowDirectory()) :
-        ComposerWorkflows {
-        val stateFlow = MutableStateFlow(initial)
-        val recordedUses = mutableListOf<Set<String>>()
-        val suggestionThreads = mutableListOf<String?>()
-
-        override val current: ComposerWorkflowDirectory
-            get() = stateFlow.value
-
-        override val states: Flow<ComposerWorkflowDirectory> = stateFlow
-
-        override suspend fun showSuggestions(threadId: String?) {
-            suggestionThreads += threadId
-        }
-
-        override fun recordUse(names: Set<String>) {
-            recordedUses += names
-        }
-    }
-
     private class FakeRecoveryAccess(
         var selection: RecoverySelection?,
         var generation: Long = 1L,
@@ -132,7 +112,9 @@ internal class ComposerBoundaryIsolationTest : ChatComposerModelTestFixture() {
         recovery: ComposerRecoveryAccess? = null,
         history: MutableStateFlow<ComposerHistoryEvidence>? = null,
         sendActions: ComposerSendActions? = null,
-        workflows: ComposerWorkflows? = null,
+        onWorkflowsAccepted: (Set<String>) -> Unit = {},
+        skillWorkspaces: ComposerSkillWorkspaces? = null,
+        skillInvalidations: Flow<ChatChanges> = emptyFlow(),
         accepted: (String) -> Unit = {},
         block:
             suspend TestScope.(
@@ -167,7 +149,9 @@ internal class ComposerBoundaryIsolationTest : ChatComposerModelTestFixture() {
                     recovery = recovery,
                     history = composerHistory,
                     sendActions = sendActions,
-                    workflows = workflows,
+                    onWorkflowsAccepted = onWorkflowsAccepted,
+                    skillWorkspaces = skillWorkspaces,
+                    skillInvalidations = skillInvalidations,
                 )
             }
             model.viewModelScope.coroutineContext[Job]?.let(scopeJobs::add)
@@ -192,7 +176,7 @@ internal class ComposerBoundaryIsolationTest : ChatComposerModelTestFixture() {
     fun firstSendUsesNarrowModelPolicyAndNotifiesAcceptedWorkflows() {
         val retained = mutableListOf<ProvisionalChat>()
         val acceptedThreads = mutableListOf<String>()
-        val workflows = FakeWorkflows()
+        val recordedUses = mutableListOf<Set<String>>()
         val sendActions =
             ComposerSendActions(
                 showOutgoingActivity = { _, _ -> },
@@ -212,7 +196,7 @@ internal class ComposerBoundaryIsolationTest : ChatComposerModelTestFixture() {
         }
         withIsolatedComposer(
             sendActions = sendActions,
-            workflows = workflows,
+            onWorkflowsAccepted = { recordedUses += it },
             accepted = { acceptedThreads += it },
         ) { service, _, model, _ ->
             model.open(homeTarget)
@@ -234,7 +218,7 @@ internal class ComposerBoundaryIsolationTest : ChatComposerModelTestFixture() {
             )
             assertEquals(listOf(ProvisionalChat(request.clientThreadId, null)), retained)
             assertEquals(listOf(request.clientThreadId), acceptedThreads)
-            assertEquals(listOf(setOf("release-check")), workflows.recordedUses)
+            assertEquals(listOf(setOf("release-check")), recordedUses)
 
             val createdRequest =
                 ResolvedDraftModel("gpt-5", ReasoningEffort.HIGH, fast = true)
@@ -447,18 +431,23 @@ internal class ComposerBoundaryIsolationTest : ChatComposerModelTestFixture() {
                 TextDisposition.Accepted,
                 model.uiState.value.entry(existing).receipt?.disposition,
             )
-
-            // Workflow presentation degrades cleanly on composer-owned failed directory state.
-            val presentation = WorkflowSuggestionPresentation()
-            val failed = ComposerWorkflowDirectory(failed = true, accessGeneration = 1L)
-            assertEquals(failed, presentation.display(failed))
+            assertNull(model.skillCatalog)
+            assertNull(model.currentSkillWorkspace(existing))
         }
     }
 
     @Test
     fun workspaceRetirementHaltsHistoryReconciliationRecoveryAndWorkflowRecording() {
         val authorized = AtomicBoolean(true)
-        val workflows = FakeWorkflows()
+        val recordedUses = mutableListOf<Set<String>>()
+        val skillProject = SkillProject(CHAT_PROJECT, "conn-1", "/repo")
+        val skillWorkspaces =
+            object : ComposerSkillWorkspaces {
+                override fun observe(destination: MentionDestination): Flow<SkillProject?> =
+                    MutableStateFlow(skillProject)
+
+                override fun current(destination: MentionDestination): SkillProject? = skillProject
+            }
         val history = MutableStateFlow(ComposerHistoryEvidence(threadId = CHAT_PERSONAL))
         val recoveryTarget = ComposerTarget(threadId = CHAT_IN_PROJECT)
         val selection = RecoverySelection(CHAT_IN_PROJECT, "fail-retire", "gpt-5", priority = false)
@@ -510,11 +499,13 @@ internal class ComposerBoundaryIsolationTest : ChatComposerModelTestFixture() {
             authorized = authorized::get,
             recovery = recovery,
             history = history,
-            workflows = workflows,
+            onWorkflowsAccepted = { recordedUses += it },
+            skillWorkspaces = skillWorkspaces,
         ) { service, _, model, owner ->
             model.open(existing)
             model.open(recoveryTarget)
             advanceUntilIdle()
+            assertEquals(skillProject, model.currentSkillWorkspace(existing))
 
             val sendGate = service.gate()
             service.write = { request ->
@@ -530,6 +521,7 @@ internal class ComposerBoundaryIsolationTest : ChatComposerModelTestFixture() {
 
             // Retire workspace before history confirmation, recovery validation, or send finishes.
             authorized.set(false)
+            assertNull(model.currentSkillWorkspace(existing))
             runStep {
                 history.value =
                     ComposerHistoryEvidence(
@@ -545,7 +537,7 @@ internal class ComposerBoundaryIsolationTest : ChatComposerModelTestFixture() {
             sendGate.complete(Unit)
             validateGate.complete(Unit)
             advanceUntilIdle()
-            assertTrue(workflows.recordedUses.isEmpty())
+            assertTrue(recordedUses.isEmpty())
             assertFalse(recovery.resetStarted.get())
             assertEquals(1, service.requests.size)
 

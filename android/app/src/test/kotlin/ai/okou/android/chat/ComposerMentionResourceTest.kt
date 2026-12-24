@@ -244,4 +244,77 @@ internal class ComposerMentionResourceTest {
             job.cancel()
         }
     }
+
+    @Test
+    fun composerSkillWorkspacesTracksDestinationAndIgnoresUnrelatedListChanges() = runTest {
+        val project =
+            ConfirmedProject(
+                CHAT_PROJECT,
+                "Research",
+                CHAT_DATE,
+                CHAT_DATE,
+                connectionId = "conn-1",
+                path = "/repo",
+            )
+        val thread = testConfirmedChat(CHAT_IN_PROJECT, title = "Chat", projectId = CHAT_PROJECT)
+        val listState =
+            MutableStateFlow(
+                ChatListUiState(
+                    projectList = ProjectListUiState(rows = listOf(project)),
+                    confirmedThreads = listOf(thread),
+                ),
+            )
+        val workspaces = listState.composerSkillWorkspaces()
+        val existingDest = MentionDestination(CHAT_IN_PROJECT, DraftSendDestination(), false)
+        val newChatDest = MentionDestination(null, DraftSendDestination(CHAT_PROJECT), false)
+        val observed = mutableListOf<SkillProject?>()
+        val job =
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+                workspaces.observe(existingDest).collect { observed += it }
+            }
+        try {
+            val expected = SkillProject(CHAT_PROJECT, "conn-1", "/repo")
+            assertEquals(listOf(expected), observed)
+            assertEquals(expected, workspaces.current(existingDest))
+            assertEquals(expected, workspaces.current(newChatDest))
+            assertNull(workspaces.current(newChatDest.copy(unavailable = true)))
+
+            // Unrelated filter changes do not re-emit the skill workspace.
+            listState.value = listState.value.copy(filter = ChatListFilter.Archived)
+            assertEquals(1, observed.size)
+
+            // An in-flight move hides the existing chat's skill workspace until confirmed.
+            listState.value =
+                listState.value.copy(
+                    inFlightProjectMoves = mapOf(CHAT_IN_PROJECT to setOf(CHAT_PROJECT)),
+                )
+            assertEquals(listOf(expected, null), observed)
+            assertNull(workspaces.current(existingDest))
+
+            // Deleting the project also clears availability.
+            listState.value =
+                listState.value.copy(
+                    inFlightProjectMoves = emptyMap(),
+                    projectList =
+                        ProjectListUiState(
+                            rows = listOf(project),
+                            pendingDeletes = mapOf(CHAT_PROJECT to "op-1"),
+                        ),
+                )
+            assertEquals(2, observed.size)
+            assertNull(workspaces.current(existingDest))
+            assertNull(workspaces.current(newChatDest))
+
+            // Archiving blocks new-chat skills while keeping existing chats accessible.
+            listState.value =
+                listState.value.copy(
+                    projectList = ProjectListUiState(rows = listOf(project.copy(archived = true))),
+                )
+            assertEquals(listOf(expected, null, expected), observed)
+            assertEquals(expected, workspaces.current(existingDest))
+            assertNull(workspaces.current(newChatDest))
+        } finally {
+            job.cancel()
+        }
+    }
 }

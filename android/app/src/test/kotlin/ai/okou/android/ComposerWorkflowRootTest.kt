@@ -80,7 +80,7 @@ internal class ComposerWorkflowRootTest : ChatComposerRootTestFixture() {
     private fun awaitRecentLoaded() {
         captureOwners()
         awaitConversation {
-            editor?.workflows?.current?.snapshot?.recent?.isNotEmpty() == true
+            editor?.workflowCatalog?.state?.value?.snapshot?.recent?.isNotEmpty() == true
         }
     }
 

@@ -33,7 +33,7 @@ import ai.okou.android.chat.composerHistory
 import ai.okou.android.chat.composerMentions
 import ai.okou.android.chat.composerRecovery
 import ai.okou.android.chat.composerSendActions
-import ai.okou.android.chat.composerWorkflows
+import ai.okou.android.chat.composerSkillWorkspaces
 import ai.okou.android.chat.composerWorkspaceFiles
 import ai.okou.android.chat.reconcileWorkspaceProjectChildren
 import ai.okou.android.connectors.ConnectorModel
@@ -1178,7 +1178,7 @@ class SessionModel(
                                             ChromeProfileSource(featureSwitches, it)
                                         },
                                 ),
-                            workflows = entries.workflows?.repository?.composerWorkflows(),
+                            workflowCatalog = entries.workflows?.repository,
                             workspaceFiles =
                                 owner.workspaceFileSearch?.let { search ->
                                     composerWorkspaceFiles(
@@ -1189,6 +1189,8 @@ class SessionModel(
                                         onFailure = { workspaceFailure(ticket, snapshot, it) },
                                     )
                                 },
+                            skillWorkspaces = chats.uiState.composerSkillWorkspaces(),
+                            skillInvalidations = entries.realtime.changes,
                             templateImageCategories = {
                                 "composerImageCategories" in featureSwitches.read()
                             },

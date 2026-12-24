@@ -6,6 +6,7 @@ import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.auth.scopeHash
 import ai.okou.android.auth.workspaceStorageKey
+import ai.okou.android.workflows.WorkflowRepository
 import android.net.Uri
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -14,6 +15,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import java.io.File
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
 
@@ -66,8 +68,11 @@ internal constructor(
     sendActions: ComposerSendActions? = null,
     onMessageAccepted: () -> Unit = {},
     internal val mentionSource: ComposerMentions? = null,
-    internal val workflows: ComposerWorkflows? = null,
+    internal val workflowCatalog: WorkflowRepository? = null,
+    onWorkflowsAccepted: (Set<String>) -> Unit = workflowCatalog?.let { it::recordUse } ?: {},
     internal val workspaceFiles: ComposerWorkspaceFiles? = null,
+    internal val skillWorkspaces: ComposerSkillWorkspaces? = null,
+    skillInvalidations: Flow<ChatChanges> = emptyFlow(),
     templateImageCategories: suspend () -> Boolean = { false },
 ) : ViewModel() {
     internal val acceptsAttachments = service?.attachmentService != null
@@ -88,7 +93,7 @@ internal constructor(
             recovery,
             history,
             sendActions,
-            onWorkflowsAccepted = workflows?.let { it::recordUse } ?: {},
+            onWorkflowsAccepted = onWorkflowsAccepted,
             onMessageAccepted = onMessageAccepted,
         )
     internal val voiceService: VoiceService? =
@@ -124,24 +129,18 @@ internal constructor(
 
     internal fun sentVoiceSeconds(fileId: String): Int? = owner.sentVoiceSeconds(fileId)
 
-    internal val skillContext
-        get() = mentionSource?.chats
-
     internal fun currentSkillWorkspace(target: ComposerTarget): SkillProject? {
         if (!connection.canUseRemote()) return null
-        return skillContext
-            ?.value
-            ?.skillWorkspace(target, uiState.value.entry(target))
-            ?.skillProject()
+        return skillWorkspaces?.current(uiState.value.entry(target).mentionDestination(target))
     }
 
     internal val skillCatalog =
-        if (service == null || mentionSource == null) null
+        if (service == null || skillWorkspaces == null) null
         else
             ComposerSkillCatalog(
                 viewModelScope,
                 service::projectSkills,
-                mentionSource.invalidations,
+                skillInvalidations,
                 connection::current,
                 connection.onFailure,
             )
