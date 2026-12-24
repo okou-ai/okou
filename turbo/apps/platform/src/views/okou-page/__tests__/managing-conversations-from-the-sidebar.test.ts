@@ -8,14 +8,17 @@ import userEvent from "@testing-library/user-event";
 import { test, expect } from "vitest";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import {
+  chatEventsContract,
   chatThreadArchiveContract,
   chatThreadByIdContract,
+  chatThreadModelSelectionContract,
   chatThreadMuteContract,
   chatThreadsContract,
   type ChatThreadEvent,
 } from "@okouai/api-contracts/contracts/chat-threads";
 import {
   click,
+  fill,
   setupPage,
   startPage,
   queryAllByRoleFast,
@@ -28,6 +31,7 @@ import {
   sidebarThreadTitles,
 } from "./chat-list-test-helpers.ts";
 import { installContinuityWorkspace } from "./chat-continuity-test-helpers.ts";
+import { findEnabledButton, sendText } from "./chat-run-test-fixtures.ts";
 
 import {
   mockSidebarThreadStory,
@@ -149,6 +153,47 @@ test.each([
     await expect(findComposer()).resolves.toBeVisible();
   },
 );
+test("A send waiting for Auto skips the deleted chat and another chat can still send", async () => {
+  const switching = context.mocks.deferred<string | null>();
+  const finish = context.mocks.deferred<void>();
+  const sent: string[] = [];
+  const original = { ...release, selectedModel: "retired-model" };
+  await workspace([original, incident], route(original.id), () => {
+    context.mocks.api(
+      chatThreadModelSelectionContract.update,
+      async ({ body, respond }) => {
+        switching.resolve(body.model);
+        await finish.promise;
+        return respond(204);
+      },
+    );
+    context.mocks.api(chatEventsContract.send, ({ body, respond }) => {
+      sent.push(body.threadId!);
+      return respond(201, { threadId: body.threadId! });
+    });
+  });
+  await fill(await findComposer(), "Check the release");
+  click(await findEnabledButton("Send"));
+  try {
+    await expect(switching.promise).resolves.toBeNull();
+    await confirm(await deletion("Release plan"));
+    await titles("Incident notes");
+    await waitFor(() => {
+      expect(location.pathname).toBe("/");
+    });
+  } finally {
+    finish.resolve();
+  }
+  click(await findFastControl("link", "Incident notes"));
+  await waitFor(() => {
+    expect(location.pathname).toBe(route(incident.id));
+  });
+  await sendText("Check the incident");
+  await waitFor(() => {
+    expect(sent).toStrictEqual([incident.id]);
+  });
+});
+
 test("Switching chats during deletion keeps the new destination and removes the confirmed chat", async () => {
   const received = context.mocks.deferred<void>();
   const complete = context.mocks.deferred<void>();

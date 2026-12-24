@@ -189,7 +189,11 @@ import {
 import { createForwardChatComposerSignals } from "../okou-page/workspace-composer-signals.ts";
 import { markChatThreadRead$ } from "./chat-thread-mark-read.ts";
 import { createChatThreadPinSignals } from "./chat-thread-pin.ts";
-import { pendingChatThreadActions$ } from "./chat-thread-submission.ts";
+import {
+  chatThreadActionTarget$,
+  pendingChatThreadActions$,
+  showMissingChat,
+} from "./chat-thread-submission.ts";
 import {
   createDraftSync,
   patchChatThreadModelSelection$,
@@ -386,11 +390,11 @@ function createModelSelection(
 
   const setModelSelection$ = command(
     async (
-      { get, set },
+      { set },
       value: ModelProviderSelection | null,
       signal: AbortSignal,
     ) => {
-      if (get(pendingChatThreadActions$).has(threadId)) {
+      if (!set(chatThreadActionTarget$, threadId)) {
         return;
       }
       await set(
@@ -2730,8 +2734,16 @@ function createThreadSubmitMessageSignal({
       signal.throwIfAborted();
       const features = runFeatures ?? (await get(featureSwitches$));
       signal.throwIfAborted();
-      // Check after async preparation, before clearing or posting the draft.
-      if (get(pendingChatThreadActions$).has(threadId)) {
+      // A delete can finish while the model change or attachments are pending.
+      const suggestionDirection = get(draft.suggestionDirection$);
+      if (!set(chatThreadActionTarget$, threadId)) {
+        // An inline For you editor stays open even after its chat disappears.
+        if (
+          suggestionDirection?.direction_type === "custom" &&
+          !get(pendingChatThreadActions$).has(threadId)
+        ) {
+          showMissingChat();
+        }
         return false;
       }
       const document = submission.editorDocument.toMessageDocument({
@@ -2741,7 +2753,6 @@ function createThreadSubmitMessageSignal({
       if (!userMessage) {
         throw new Error("Failed to serialize user message");
       }
-      const suggestionDirection = get(draft.suggestionDirection$);
       set(cancelDraftSync$);
       set(draft.clear$);
       const runOptions = runOptionsFromModelProviderSelection(

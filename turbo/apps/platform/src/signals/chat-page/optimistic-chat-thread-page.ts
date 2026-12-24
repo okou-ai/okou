@@ -43,7 +43,10 @@ import {
 } from "../okou-page/user-message-document-codec.ts";
 import { createNewThreadRecord, sendRawEvent$ } from "./send-raw-event.ts";
 import { sendChatEvent } from "./chat-event-api.ts";
-import { withFirstSubmission } from "./chat-thread-submission.ts";
+import {
+  showMissingChat,
+  withFirstSubmission,
+} from "./chat-thread-submission.ts";
 import type { ChatForwardContext } from "./chat-forward.ts";
 import {
   hasNewThreadTarget$,
@@ -542,11 +545,7 @@ const submitNewThread$ = withFirstSubmission(
         set(draft.confirmThreadIdentity$, threadId);
         if (!set(hasNewThreadTarget$, threadId)) {
           // Keep the original workspace or suggestion draft for the user.
-          toast.error(
-            i18n.t(($) => {
-              return $.chat.thread.notFound;
-            }),
-          );
+          showMissingChat();
           return false;
         }
       }

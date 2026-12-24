@@ -857,6 +857,21 @@ async function checkPendingDirection() {
   await userEvent.setup({ delay: null }).keyboard("{Escape}");
 }
 
+async function openCustomDirection(item: SuggestionCard) {
+  click(
+    await findFastControl(
+      "button",
+      "What do you have in mind?",
+      await activeCard(item),
+    ),
+  );
+  const box = await screen.findByRole("region", {
+    name: "What do you have in mind?",
+  });
+  const editor = await within(box).findByRole("textbox", { name: /message/i });
+  return { box, editor };
+}
+
 async function sendCustomDirection(
   confirmation:
     "event" | "snapshot" | "deleted" | "deleted-before-create-response",
@@ -961,21 +976,9 @@ async function sendCustomDirection(
         ? cachedChatListEvents(943, [peer])
         : cachedChatListAtRefreshThreshold(943, peer),
   });
-  click(
-    await findFastControl(
-      "button",
-      "What do you have in mind?",
-      await activeCard(launch),
-    ),
-  );
-  const box = await screen.findByRole("region", {
-    name: "What do you have in mind?",
-  });
+  const { box, editor } = await openCustomDirection(launch);
   const direction = "Summarize the open budget question first";
-  await appendDirection(
-    await within(box).findByRole("textbox", { name: /message/i }),
-    direction,
-  );
+  await appendDirection(editor, direction);
   click(
     await waitFor(() => {
       const send = queryFastControl("button", "Send", box);
@@ -1043,6 +1046,38 @@ async function deleteLaunchPlan() {
   const dialog = await screen.findByRole("dialog", { name: "Delete chat?" });
   click(await findFastControl("button", "Delete", dialog));
 }
+
+test("A custom reply keeps its text when the existing chat is deleted with the editor open", async () => {
+  const target = chatListThread(2, "Launch plan", { id: RUN_THREAD_ID });
+  const item = proposal("Review budget");
+  item.content.customOption.threadId = target.id;
+  feed([item]);
+  let sends = 0;
+  createChatRunFixtures(context).installRunChat({
+    threadId: target.id,
+    onSendRequest: () => {
+      sends++;
+    },
+  });
+  installChatListStream(context, { caseId: 946, snapshot: [target] });
+  context.mocks.api(chatThreadByIdContract.delete, ({ respond }) => {
+    return respond(204);
+  });
+  await setupPage({
+    context,
+    path: "/for-you",
+    cachedChatThreadEvents: cachedChatListEvents(946, [target]),
+  });
+  const { box, editor } = await openCustomDirection(item);
+  await appendDirection(editor, "Compare the forecast");
+  await deleteLaunchPlan();
+  await screen.findByText("Chat deleted");
+  click(await findFastControl("button", "Send", box));
+  await screen.findByText("Chat thread not found");
+  expect(editor).toBeVisible();
+  expect(editor).toHaveTextContent("Compare the forecast");
+  expect(sends).toBe(0);
+});
 
 test("A custom follow-up cannot resubmit during deletion and can retry after rejection", async () => {
   const deleting = context.mocks.deferred<string>();

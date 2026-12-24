@@ -47,7 +47,15 @@ export const pendingChatThreadActions$ = computed(
   },
 );
 
-// An Undo toast or a recovery request can outlive the chat itself.
+export function showMissingChat() {
+  toast.error(
+    i18n.t(($) => {
+      return $.chat.thread.notFound;
+    }),
+  );
+}
+
+// An Undo toast, composer or recovery request can outlive the chat itself.
 export const chatThreadActionTarget$ = command(({ get }, threadId: string) => {
   return get(pendingChatThreadActions$).has(threadId)
     ? undefined
