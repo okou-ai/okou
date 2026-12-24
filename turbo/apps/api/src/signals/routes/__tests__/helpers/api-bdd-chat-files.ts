@@ -1,5 +1,6 @@
 import { chatThreadDraftSchema } from "@okouai/api-contracts/validators/chat-threads";
 import { randomUUID } from "node:crypto";
+import { gunzipSync } from "node:zlib";
 import {
   chatEventsContract,
   chatSearchContract,
@@ -647,8 +648,11 @@ export function createChatFilesBddApi(context: TestContext) {
       if (!archiveResponse.ok) {
         throw new Error("Failed to download chat thread snapshot");
       }
+      // The test storage serves the original gzip bytes at signed URLs.
       const archive = chatThreadSnapshotArchiveSchema.parse(
-        await archiveResponse.json(),
+        JSON.parse(
+          gunzipSync(await archiveResponse.arrayBuffer()).toString("utf8"),
+        ),
       );
       return {
         chatThreads: archive.chatThreads,
