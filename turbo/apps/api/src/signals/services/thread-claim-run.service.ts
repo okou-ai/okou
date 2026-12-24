@@ -202,6 +202,7 @@ import {
 } from "@okouai/db/schema/chat-event";
 
 import { workflowAutomations } from "@okouai/db/runtime/workflow-automation";
+import { onceScheduleInputCondition } from "./workflow-automation-enqueue.service";
 import type { PersistedStorageMount } from "@okouai/db/types";
 import { command, type Command, computed, type Computed, state } from "ccstate";
 import {
@@ -2487,7 +2488,9 @@ export function createThreadClaimRunObjects(
               ? { lastRunId: pending.admittedLaunch.run.id }
               : {}),
             ...(launched.recordLastRunAt ? { lastRunAt: nowDate() } : {}),
-            ...(launched.disableClaimedOnceSchedule ? { enabled: false } : {}),
+            ...(launched.disableClaimedOnceSchedule
+              ? { enabled: false, pendingScheduleEventId: null }
+              : {}),
             updatedAt: nowDate(),
           };
         };
@@ -2503,7 +2506,14 @@ export function createThreadClaimRunObjects(
           await database
             .update(workflowAutomations)
             .set(lastRunFields())
-            .where(eq(workflowAutomations.id, launched.automationId));
+            .where(
+              and(
+                eq(workflowAutomations.id, launched.automationId),
+                launched.disableClaimedOnceSchedule
+                  ? onceScheduleInputCondition(pending.head.id)
+                  : undefined,
+              ),
+            );
         }
         signal.throwIfAborted();
       }

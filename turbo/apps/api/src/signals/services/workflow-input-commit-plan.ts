@@ -17,7 +17,7 @@ import {
   pendingWorkflowAutomationInputCondition,
   pendingWorkflowScheduleContextCondition,
   type workflowAutomationQueueEventPlan,
-  type WorkflowRecurringScheduleClaim,
+  type WorkflowScheduleClaim,
 } from "./workflow-automation-enqueue.service";
 import { priorGoogleEventCreditNotice } from "./workflow-automation-queue-revocation.service";
 import type {
@@ -26,7 +26,7 @@ import type {
 } from "./workflow-input-queue.service";
 
 import { workflowScheduleHasCredits } from "./workflow-schedule-credit";
-import { consumeRecurringWorkflowScheduleCtes } from "./workflow-schedule-queue.service";
+import { consumeWorkflowScheduleCtes } from "./workflow-schedule-queue.service";
 
 export const workflowInputCommitRowSchema = object({
   eventId: uuid().nullable(),
@@ -109,9 +109,9 @@ export function workflowInputCommitSql(args: {
   readonly replacePendingTicks: boolean;
   readonly automationId: string;
   readonly currentTime: Date;
-  readonly recurringScheduleClaim?: {
+  readonly scheduleClaim?: {
     readonly binding: WorkflowAutomationBinding;
-    readonly claim: WorkflowRecurringScheduleClaim;
+    readonly claim: WorkflowScheduleClaim;
   };
   readonly queueStatement: SQL;
   readonly replacement?: SQL;
@@ -169,13 +169,15 @@ export function workflowInputCommitSql(args: {
   const guards = [
     sql`WHEN EXISTS (SELECT 1 FROM input) AND NOT (${accepted}) THEN '__TX0333_V1_DUPLICATE__'`,
   ];
-  if (args.recurringScheduleClaim) {
-    const { binding, claim } = args.recurringScheduleClaim;
+  if (args.scheduleClaim) {
+    const { binding, claim } = args.scheduleClaim;
     ctes.push(
-      ...consumeRecurringWorkflowScheduleCtes(
+      ...consumeWorkflowScheduleCtes(
         binding,
         claim,
-        isAutoSelectedModel(plan.row.modelSelection?.selectedModel)
+        // One-time inputs retain their admission-time credit rejection.
+        binding.automation.scheduleType !== "once" &&
+          isAutoSelectedModel(plan.row.modelSelection?.selectedModel)
           ? sql`${accepted} AND ${workflowScheduleHasCredits(currentTime)}`
           : accepted,
       ),

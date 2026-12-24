@@ -3,7 +3,13 @@ import { confirmedGmailAccount$ } from "./gmail-trigger-mailbox.service";
 import { lastScheduleOccurrence } from "./workflow-schedule-occurrence";
 import { chatThreadMutation } from "@okouai/db/operations/chat-thread-mutation";
 import { isLegacyProactiveWorkflow } from "./proactive-workflow-definitions";
-import { revokeDeletedWorkflowAutomationInputs$ } from "./workflow-automation-queue-revocation.service";
+import {
+  isScheduleRevocationConflict,
+  revokeDeletedWorkflowAutomationInputs$,
+  scheduleEditRevocationCtes,
+  scheduleEditTarget$,
+} from "./workflow-automation-queue-revocation.service";
+import { publishChatThreadMessageCreated$ } from "./chat-event-publication.service";
 import { db$, writeDb$, type Db } from "../external/db";
 import { reconcileAutomationEventWatches$ } from "./automation-event-watch-lifecycle.service";
 import {
@@ -899,7 +905,7 @@ function automationWithChatThreadColumns(owner: {
   readonly workflowId: string;
 }) {
   return {
-    ...workflowAutomationColumns(),
+    ...observedAutomationColumns(),
     chatThreadId: automationChatThreadSubquery(owner),
   };
 }
@@ -3395,6 +3401,13 @@ const updateEventAutomationForWorkflow$ = command(
   },
 );
 
+function scheduleChanged(): AutomationActionFailure {
+  return {
+    kind: "conflict",
+    message: "The schedule changed. Refresh it and try again.",
+  };
+}
+
 export const updateWorkflowAutomation$ = command(
   async (
     { set },
@@ -3402,15 +3415,7 @@ export const updateWorkflowAutomation$ = command(
     signal: AbortSignal,
   ): Promise<AutomationResult> => {
     const writeDb = set(writeDb$);
-    const owned = await set(
-      loadOwnedAutomation$,
-      {
-        orgId: args.orgId,
-        member: args.member,
-        automationId: args.automationId,
-      },
-      signal,
-    );
+    const owned = await set(loadOwnedAutomation$, args, signal);
     signal.throwIfAborted();
     if ("kind" in owned) {
       return owned;
@@ -3454,15 +3459,22 @@ export const updateWorkflowAutomation$ = command(
       now,
       automation.lastRunAt,
     );
-
-    const [row] = await writeDb
+    const target =
+      automation.scheduleType === "once" || cols.scheduleType === "once"
+        ? await set(scheduleEditTarget$, owned, signal)
+        : undefined;
+    signal.throwIfAborted();
+    if (target === "claimed") {
+      return {
+        kind: "conflict",
+        message:
+          "The scheduled run has already started. Retry after it finishes.",
+      };
+    }
+    const edit = writeDb
       .update(workflowAutomations)
       .set({
-        scheduleType: cols.scheduleType,
-        cronExpression: cols.cronExpression,
-        intervalSeconds: cols.intervalSeconds,
-        atTime: cols.atTime,
-        timezone: cols.timezone,
+        ...cols,
         pendingScheduleEventId: null,
         nextRunAt,
         ...(cols.scheduleType !== "cron"
@@ -3470,7 +3482,7 @@ export const updateWorkflowAutomation$ = command(
           : {}),
         updatedAt: now,
       })
-      .where(eq(workflowAutomations.id, automation.id))
+      .where(observedWorkflowAutomationCondition(automation))
       .returning(
         automationWithChatThreadColumns({
           orgId: automation.orgId,
@@ -3478,9 +3490,40 @@ export const updateWorkflowAutomation$ = command(
           workflowId: automation.workflowId,
         }),
       );
+    const saved = writeDb.$with("edited_schedule").as(edit);
+    const result = await settle(
+      target
+        ? writeDb
+            .with(
+              saved,
+              ...scheduleEditRevocationCtes(writeDb, saved, target, now),
+            )
+            .select()
+            .from(saved)
+        : edit,
+      signal,
+    );
+    if (!result.ok) {
+      if (target && isScheduleRevocationConflict(result.error)) {
+        return scheduleChanged();
+      }
+      throw result.error;
+    }
+    const [row] = result.value;
+    if (row && target) {
+      await set(
+        publishChatThreadMessageCreated$,
+        {
+          orgId: automation.orgId,
+          userId: automation.ownerUserId,
+          threadId: target.chatThreadId,
+        },
+        signal,
+      );
+    }
     signal.throwIfAborted();
     if (!row) {
-      throw new Error("Failed to update workflow automation");
+      return scheduleChanged();
     }
     return {
       kind: "ok",
