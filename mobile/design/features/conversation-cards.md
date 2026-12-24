@@ -55,8 +55,9 @@ Within one reply, leave `8` units between adjacent cards and `12` between a
 card and text (applying the same spacing across Markdown content, collapsed-work
 deliverables, and Android saved workflow cards).
 
-Artifact, mail draft, and preview cards share a borderless `CardFill` surface
-with `16`-unit corners and `0` elevation at full reply width.
+Artifact, mail draft, and preview cards share the platform card surface
+(borderless `CardFill` on Android; `Card` with `0.5pt` `Border` hairline on
+iOS) with `16`-unit corners and `0` elevation at full reply width.
 
 - **Android:**
   - **Open target:** When the entire card opens, all four corners follow the
@@ -77,7 +78,7 @@ with `16`-unit corners and `0` elevation at full reply width.
   - **Cold-start cached history:** Reserve valid standalone mail and Cloud
     Browser card slots with the `250ms` skeleton (no open action) until
     workspace access settles.
-- **iOS:** Uses the shared `CardFill` card surface (`16pt` corners) with
+- **iOS:** Uses `Card` with `0.5pt` `Border` hairline (`16pt` corners) with
   leading icon, title, supporting subtitle/status line, and trailing disclosure
   chevron or link indicator.
 

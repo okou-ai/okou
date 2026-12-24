@@ -23,7 +23,7 @@ duplicate links.
     sheet expansion so the footer stays visible). Options stay readable while
     submitting.
   - **Confirmed URL & action slot:** Display the confirmed URL in a wrapping
-    `bodyMedium` borderless `GroupedRow` card (`26dp` corners, `16 × 12dp`
+    `bodyMedium` borderless `GroupedRow` card (`26dp` corners, `16 × 15dp`
     padding) separately from editable draft choices. Scope edits take
     effect only after server confirmation. Use a filled `>= 88dp` primary action
     button measured across all localized resting/pending labels (`Creating

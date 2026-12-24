@@ -473,17 +473,18 @@ completion footer as soon as the next send, queued trigger, or turn starts.
 
 ## Failed replies and recovery
 
-Place one `CardFill` failure card (`16`-unit corners) at the end of a failed
-turn (`8` below turn content), leading with `clock` when the run hit a time,
-length, or autonomy
+Place one failure card (`16`-unit corners; borderless `CardFill` on Android,
+`Card` with `0.5pt` `Border` hairline on iOS) at the end of a failed turn (`8`
+below turn content), leading with `clock` when the run hit a time, length, or
+autonomy
 limit and can continue, or `circle-alert` otherwise. Expose recovery actions
 only on the latest unretired failure turn while keeping historical reasons
 readable. Format account, usage, and balance facts using the
 [shared read-only detail card](../shared/components.md#read-only-detail-cards)
 stacking rule.
 
-`Retry` / `Try again` and `Continue` send one continuation through ordinary
-send/queue while preserving the user's draft. Codex usage reset confirms the
+`Try again` and `Continue` send one continuation through ordinary send/queue
+while preserving the user's draft. Codex usage reset confirms the
 account and single-credit consumption, uses an idempotent per-account key (never
 consuming more than one allowance), and continues only when no newer message
 superseded the turn.
@@ -498,7 +499,8 @@ superseded the turn.
     description `2dp` below. Uses a `250ms` skeleton (`Loading recovery
     options…`) on cold server-backed recovery reads, refreshing in place on
     return. Every action is a secondary tonal button (`12dp` row / `8dp` stacked
-    gaps) in order: `Switch model`, `Retry` or `Continue`, then the usage reset.
+    gaps) in order: `Switch model`, `Try again` or `Continue`, then the usage
+    reset.
   - **Google Play billing suppression:** On Google Play installs, an
     insufficient-credit failure shows the reason and keeps read-only balance
     access while omitting purchase instructions and checkout addresses from
@@ -508,11 +510,11 @@ superseded the turn.
     | Confirmed failure                                      | Guidance and available actions                                                                                                                                                              |
     | ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
     | Execution timeout / Reply length limit                 | Explain limit; keep produced content and offer `Continue`.                                                                                                                                  |
-    | Run storage full / Run out of memory                   | Explain interruption; keep content and offer `Retry`.                                                                                                                                       |
-    | Sandbox DNS readiness failed                           | Offer `Retry` in the same chat. Keep the selected model.                                                                                                                                    |
-    | Codex temporarily unavailable                          | Explain temporary issue; `Retry` in the same chat.                                                                                                                                          |
-    | Model rate limit, timeout, provider error, interrupted | Explain condition; offer `Retry` or `Switch model`.                                                                                                                                         |
-    | Selected model unavailable or restricted               | Offer `Switch model`; expose `Retry` once an eligible replacement saves.                                                                                                                    |
+    | Run storage full / Run out of memory                   | Explain interruption; keep content and offer `Try again`.                                                                                                                                   |
+    | Sandbox DNS readiness failed                           | Offer `Try again` in the same chat. Keep the selected model.                                                                                                                                |
+    | Codex temporarily unavailable                          | Explain temporary issue; `Try again` in the same chat.                                                                                                                                      |
+    | Model rate limit, timeout, provider error, interrupted | Explain condition; offer `Try again` or `Switch model`.                                                                                                                                     |
+    | Selected model unavailable or restricted               | Offer `Switch model`; expose `Try again` once an eligible replacement saves.                                                                                                                |
     | Usage limit on model account                           | Show affected account, known renewal times, and eligible reset count; offer `Switch model` or (Codex-eligible) `Reset usage and continue` (Google AI offers `Continue` without paid reset). |
     | Provider out of quota / Credential expired             | Explain condition; show `Open Subscriptions` (returns directly to the chat and preserved draft on Back).                                                                                    |
     | Okou credits insufficient                              | Show known balance and offer `Open Credit balance`.                                                                                                                                         |
@@ -527,8 +529,8 @@ superseded the turn.
     request…`; if superseded by a newer message shows `Usage reset. Sent
     messages will continue as usual.`.
 - **iOS:**
-  - **Action copy & billing:** Uses the same failure families and latest-turn
-    action gating with platform copy: `Try again` (instead of `Retry`),
+  - **Action copy & billing:** Uses the same failure families, `Try again` /
+    `Continue` labels, and latest-turn action gating with platform copy:
     `Reset · N left` (for Codex usage resets), `Open model settings` (for model
     switching / provider settings), and `Out of credits` with `Check credits`
     (without App Store billing suppression).

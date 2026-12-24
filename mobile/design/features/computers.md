@@ -11,8 +11,9 @@ above `Shared with me`, probe live online/offline presence only for owned
 computers while the directory or detail is visible and resumed (never probing
 owner host presence for `Shared with me` computers, and isolating per-host
 failures so rows degrade cleanly to their last-seen timestamp), and render one
-borderless `CardFill` card per computer (`20`-unit radius, `10` apart, `12`
-padding and spacing):
+card per computer (borderless `CardFill` on Android; `Card` on
+`GroupedBackground` on iOS; `20`-unit radius, `10` apart, `12` padding and
+spacing):
 
 - **Header row (opens detail):** A `56`-wide computer illustration without a
   tile (a display for shared computers and unknown software, a Mac illustration

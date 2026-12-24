@@ -652,7 +652,7 @@ cold starts.
 ## Send and queue
 
 Only the active editor can start a send, including retrying a rejected message
-or triggering `Retry` / `Try again` / `Continue` on a failed reply. On `Send`,
+or triggering `Try again` / `Continue` on a failed reply. On `Send`,
 freeze target, body, and attachments into a pending end-aligned user bubble
 while freeing the composer immediately for the next draft. Reconcile unknown
 outcomes with

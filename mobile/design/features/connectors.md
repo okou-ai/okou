@@ -79,14 +79,15 @@ Feishu) are excluded from the catalog, search, and detail views.
 
 ### Catalog cards
 
-Both platforms render connector discovery cards on borderless `CardFill`
-surfaces at `20`-unit corners (`8`-unit gap, `16`-unit leading, `6`-unit
-trailing, and `12`-unit vertical padding, `12`-unit internal gaps) with a
-`44`-unit logo tile (`FieldFill`, corners at `27%` of the tile, `24`-unit mark,
-dark-mode inversion only when flagged by metadata, `plug` fallback for built-in
-services or `puzzle` for custom connectors), the single-line medium name, and up
-to two muted supporting lines (description, custom protocol · target, or
-connected/attention status).
+Both platforms render connector discovery cards on the platform card surface
+(borderless `CardFill` on Android; `Card` with `0.5pt` `Border` hairline on
+iOS) at `20`-unit corners (`8`-unit gap, `16`-unit leading, `6`-unit trailing,
+and `12`-unit vertical padding, `12`-unit internal gaps) with a `44`-unit logo
+tile (`FieldFill` on Android, `state-hover` with `0.5pt` `Border` hairline on
+iOS; corners at `27%` of the tile, `24`-unit mark, dark-mode inversion only
+when flagged by metadata, `plug` fallback for built-in services or `puzzle` for
+custom connectors), the single-line medium name, and up to two muted supporting
+lines (description, custom protocol · target, or connected/attention status).
 
 - **Android:** Each connector is a borderless Material 3 `Card` on the `16dp`
   page edge. The whole card opens the connector; a two-pane layout marks the
@@ -127,9 +128,9 @@ connectors).
 
 | Region                 | Specification                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Service mark and title | Catalog: `44 × 44` logo tile with a `24` mark. Detail: `64 × 64` logo tile with a `36` mark. Both tiles use `FieldFill` with corners at `27%` of the tile. Invert only brand marks designated for dark inversion; reserve slot on error (`150ms` fade on first load on Android; `plug` / `puzzle` fallback on iOS). Custom connector marks see [Custom connectors](custom-connectors.md#catalog-and-detail-presentation).                      |
-| Hero card              | Borderless `CardFill` card (`20` corners, `20` padding, centered, `12` between groups). Inside: the `64` tile; the name in `Title 3` (`20` SemiBold) over the muted description (`4` gap; text-selectable on iOS); then the actions `8` below (`Connect` primary amber or `Add account` secondary, plus secondary `Permissions` when applicable), each with a `16` glyph (`plug`, `plus`, `shield-check`).                                    |
-| Facts card             | Borderless `CardFill` card listing `Status` (`Connected` / `Not connected`), the full `Category` name, and `Sign in with`: label leading, value trailing.                                                                                                                                                                                                                                                                               |
+| Service mark and title | Catalog: `44 × 44` logo tile with a `24` mark. Detail: `64 × 64` logo tile with a `36` mark. Both tiles use `FieldFill` on Android (or `state-hover` with `0.5pt` `Border` hairline on iOS) with corners at `27%` of the tile. Invert only brand marks designated for dark inversion; reserve slot on error (`150ms` fade on first load on Android; `plug` / `puzzle` fallback on iOS). Custom connector marks see [Custom connectors](custom-connectors.md#catalog-and-detail-presentation). |
+| Hero card              | Platform card surface (borderless `CardFill` on Android; `Card` with `0.5pt` `Border` hairline on iOS; `20` corners, `20` padding, centered, `12` between groups). Inside: the `64` tile; the name in `Title 3` (`20` SemiBold) over the muted description (`4` gap; text-selectable on iOS); then the actions `8` below (`Connect` primary amber or `Add account` secondary, plus secondary `Permissions` when applicable), each with a `16` glyph (`plug`, `plus`, `shield-check`). |
+| Facts card             | Platform card surface (borderless `CardFill` on Android; `Card` with `0.5pt` `Border` hairline on iOS) listing `Status` (`Connected` / `Not connected`), the full `Category` name, and `Sign in with`: label leading, value trailing.                                                                                                                                                                                                                        |
 | Account management     | Supports `Reconnect`, `Rename` (trimmed nonblank `<= 255` characters; blank clears custom display name on iOS), destructive disconnect with confirmation showing explicit chat-selection count when positive, and workspace-wide member access policies (`Allow for 1 hour`, `Allow for 24 hours`, `Allow for 7 days`, `Allow always`, `Deny`). Removing the last account leaves service detail open.                                        |
 
 ### Platform differences (Service detail and accounts)
