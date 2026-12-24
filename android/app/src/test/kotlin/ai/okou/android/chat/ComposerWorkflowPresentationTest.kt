@@ -1,7 +1,6 @@
 package ai.okou.android.chat
 
 import ai.okou.android.*
-import ai.okou.android.api.httpError
 import ai.okou.android.workflows.*
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -24,6 +23,7 @@ import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewModelScope
 import java.io.File
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.serialization.json.Json
 import org.junit.Assert.*
 import org.junit.Test
@@ -41,7 +41,7 @@ internal class ComposerWorkflowPresentationTest : ActivityFileFixture() {
             "workspace",
         )
 
-    private fun withPicker(vararg commands: ComposerWorkflow, block: (Picker) -> Unit) =
+    private fun withPicker(vararg commands: ComposerWorkflowChoice, block: (Picker) -> Unit) =
         Picker(commands.toList()).use { picker ->
             picker.mount()
             picker.awaitIdle()
@@ -52,7 +52,7 @@ internal class ComposerWorkflowPresentationTest : ActivityFileFixture() {
     fun lateWorkflowRowsFollowVisibleSkillsAndRetainTheReadersAnchor() {
         val position = LazyListState()
         val presentation = WorkflowSuggestionPresentation("")
-        var state by mutableStateOf(WorkflowDirectoryState())
+        var state by mutableStateOf(ComposerWorkflowState())
         var skills by mutableStateOf<ComposerSkills>(ComposerSkills.Loading)
         compose.setOkouContent {
             val displayed = presentation.display(state, skills)
@@ -74,8 +74,8 @@ internal class ComposerWorkflowPresentationTest : ActivityFileFixture() {
         val bounds = text("/check-1").getUnclippedBoundsInRoot()
         compose.runOnIdle {
             state =
-                WorkflowDirectoryState(
-                    ComposerWorkflowSnapshot(listOf(alpha, beta), listOf(beta.id)),
+                ComposerWorkflowState(
+                    ComposerWorkflowCatalogSnapshot(listOf(alpha, beta), listOf(beta.id)),
                 )
         }
         assertEquals(bounds, text("/check-1").getUnclippedBoundsInRoot())
@@ -165,13 +165,10 @@ internal class ComposerWorkflowPresentationTest : ActivityFileFixture() {
 
     @Test
     fun firstResponsePopulatesLoadingWithoutAnotherKeystroke(): Unit =
-        Picker(emptyList()).use { picker ->
-            val response = CompletableDeferred<List<ComposerWorkflow>>()
-            picker.read = { response.await() }
+        Picker(null).use { picker ->
             picker.mount()
             assertDisplayed("Loading workflows")
-            compose.runOnIdle { response.complete(listOf(alpha)) }
-            picker.awaitIdle()
+            picker.publish(listOf(alpha))
             assertDisplayed("/deploy-alpha")
         }
 
@@ -189,23 +186,13 @@ internal class ComposerWorkflowPresentationTest : ActivityFileFixture() {
     fun resumingAfterDenialAndRecoveryUsesOnlyTheNewlyAuthorizedRows() =
         withPicker(alpha) { picker ->
             assertDisplayed("/deploy-alpha")
-            val response = CompletableDeferred<List<ComposerWorkflow>>()
-            compose.runOnIdle {
-                picker.read = { response.await() }
-                picker.catalog.refresh()
-            }
             val scenario = compose.activityRule.scenario
             scenario.moveToState(Lifecycle.State.CREATED)
-            response.completeExceptionally(httpError(403))
-            picker.awaitCatalogIdle()
-            assertNull(picker.catalog.state.value.snapshot)
+            compose.runOnUiThread { picker.catalog.deny() }
+            assertNull(picker.catalog.current().snapshot)
             // A pending send can repopulate the catalog before UI collection resumes.
-            compose.runOnUiThread {
-                picker.read = { listOf(beta) }
-                picker.catalog.accepted(wireMessage(listOf(textDraftPart("/deploy-beta"))))
-            }
-            picker.awaitCatalogIdle()
-            assertEquals(listOf(beta), picker.catalog.state.value.snapshot?.workflows)
+            compose.runOnUiThread { picker.catalog.publish(listOf(beta)) }
+            assertEquals(listOf(beta), picker.catalog.current().snapshot?.workflows)
             scenario.moveToState(Lifecycle.State.RESUMED)
             waitExists(hasText("/deploy-beta"), 5_000)
             assertMissing("/deploy-alpha")
@@ -216,27 +203,14 @@ internal class ComposerWorkflowPresentationTest : ActivityFileFixture() {
     @Test
     fun denialClearsTheRetainedPresentationAndReplacementOwnerUsesItsOwnData() =
         withPicker(alpha) { picker ->
-            compose.runOnIdle {
-                picker.read = { throw httpError(403) }
-                picker.catalog.refresh()
-            }
-            picker.awaitIdle()
+            picker.deny()
             assertMissing("/deploy-alpha")
             assertDisplayed("Workflows are temporarily unavailable")
-            compose.runOnIdle {
-                picker.rows = listOf(beta)
-                picker.read = { picker.rows }
-                picker.catalog = picker.newCatalog()
-            }
-            picker.awaitIdle()
+            picker.replaceCatalog(listOf(beta))
             assertDisplayedWithout("/deploy-beta", "/deploy-alpha")
             // Replace a usable owner too: the current query must not retain beta.
-            compose.runOnIdle {
-                picker.rows = listOf(alpha)
-                picker.catalog = picker.newCatalog()
-            }
-            picker.awaitIdle()
-            assertEquals(listOf(alpha), picker.catalog.state.value.snapshot?.workflows)
+            picker.replaceCatalog(listOf(alpha))
+            assertEquals(listOf(alpha), picker.catalog.current().snapshot?.workflows)
             assertDisplayedWithout("/deploy-alpha", "/deploy-beta")
         }
 
@@ -246,7 +220,11 @@ internal class ComposerWorkflowPresentationTest : ActivityFileFixture() {
         withComposer(
             prepare = { fixture, workflows, file ->
                 val _ = file.parentFile?.mkdirs()
-                val cached = ComposerWorkflowSnapshot(listOf(alpha), emptyList())
+                val cached =
+                    ComposerWorkflowSnapshot(
+                        listOf(ComposerWorkflow(alpha.id, alpha.name, alpha.displayName, null)),
+                        emptyList(),
+                    )
                 file.writeText(Json.encodeToString(cached))
                 fixture.chats.searchWorkflows = {
                     runBlocking { response.await() }
@@ -257,7 +235,7 @@ internal class ComposerWorkflowPresentationTest : ActivityFileFixture() {
                     workflows.searchVisibilityChanged(true)
                 }
             },
-        ) { _, _ ->
+        ) { _, _, _ ->
             try {
                 tag("message_input").performClick().performTextInput("/")
                 waitExists(hasText("/deploy-alpha"), 5_000)
@@ -297,12 +275,12 @@ internal class ComposerWorkflowPresentationTest : ActivityFileFixture() {
                 assertEquals(listOf(id), saved.recent)
                 assertEquals("After", saved.workflows.single().displayName)
             },
-        ) { model, _ ->
+        ) { model, _, _ ->
             tag("message_input").performClick().performTextInput("/")
             waitExists(hasText("After"), 5_000)
             // The ordinary background refresh must not change the first visible query.
             waitMainIdle(5_000) {
-                model.workflowCatalog?.state?.value?.snapshot?.workflows?.any {
+                model.workflowCatalog?.current()?.snapshot?.workflows?.any {
                     it.displayName == "Review changes"
                 } == true
             }
@@ -314,24 +292,24 @@ internal class ComposerWorkflowPresentationTest : ActivityFileFixture() {
 
     @Test
     fun firstVisibleSuggestionsUseUpdatesReceivedWhileSnackbarSuppressedThem() =
-        withComposer { model, feedback ->
+        withComposer { model, feedback, repository ->
             showNotice(model, feedback)
             tag("message_input").performClick().performTextInput("/")
-            waitMainIdle(5_000) { model.workflowCatalog?.state?.value?.snapshot != null }
+            waitMainIdle(5_000) { model.workflowCatalog?.current()?.snapshot != null }
             tag("composer-workflow-popup").assertDoesNotExist()
-            promoteReview(model)
+            promoteReview(repository)
             compose.runOnIdle { feedback.currentSnackbarData?.dismiss() }
             waitTag("composer-workflow-popup", 5_000)
             assertDisplayed("Recently used", "/review-changes")
         }
 
     @Test
-    fun enterKeepsTheHighlightedTargetDuringAVisibleRefresh() = withComposer { model, _ ->
+    fun enterKeepsTheHighlightedTargetDuringAVisibleRefresh() = withComposer { _, _, repository ->
         val input = tag("message_input")
         input.performClick().performTextInput("/")
         waitExists(hasText("/daily-digest"), 5_000)
         input.performKeyInput { pressKey(Key.DirectionDown) }
-        promoteReview(model)
+        promoteReview(repository)
         input.performKeyInput { pressKey(Key.Enter) }
         input.assertTextContains("/daily-digest ")
     }
@@ -348,7 +326,7 @@ internal class ComposerWorkflowPresentationTest : ActivityFileFixture() {
     }
 
     private fun verifySkillRefresh(suggestionTag: String) {
-        withComposer { model, _ ->
+        withComposer { model, _, _ ->
             val target = ComposerTarget()
             val path = "/api/chat-drafts/composer"
             val text = skill.displayToken()
@@ -384,7 +362,7 @@ internal class ComposerWorkflowPresentationTest : ActivityFileFixture() {
     @Test
     @Config(qualifiers = "en-rUS-w600dp-h180dp")
     fun replacingTheQuotedPassageClosesItsPickerEvenWithAnIdenticalNote() {
-        withComposer { model, _ ->
+        withComposer { model, _, _ ->
             val target = ComposerTarget()
             val path = "/api/chat-drafts/composer"
             fun openQuote(quote: String): ComposerFeedbackBlock {
@@ -410,7 +388,7 @@ internal class ComposerWorkflowPresentationTest : ActivityFileFixture() {
 
     @Test
     fun bindingAnExistingSkillLabelInAQuoteKeepsTheFocusedNoteAndSurroundingEditors() {
-        withComposer { model, _ ->
+        withComposer { model, _, _ ->
             val target = ComposerTarget()
             val path = "/api/chat-drafts/composer"
             val label = skill.displayToken()
@@ -454,7 +432,7 @@ internal class ComposerWorkflowPresentationTest : ActivityFileFixture() {
 
     @Test
     fun enterCannotSelectAnOffscreenHighlightFromThePreviousPopup() =
-        withComposer { model, feedback ->
+        withComposer { model, feedback, repository ->
             val input = tag("message_input")
             input.performClick().performTextInput("/")
             waitExists(hasText("/daily-digest"), 5_000)
@@ -462,7 +440,7 @@ internal class ComposerWorkflowPresentationTest : ActivityFileFixture() {
             assertDisplayed("/weekly-plan")
             showNotice(model, feedback)
             tag("composer-workflow-popup").assertDoesNotExist()
-            promoteReview(model)
+            promoteReview(repository)
             compose.runOnIdle { feedback.currentSnackbarData?.dismiss() }
             assertDisplayed("Recently used")
             text("/weekly-plan").assertIsNotDisplayed()
@@ -482,21 +460,22 @@ internal class ComposerWorkflowPresentationTest : ActivityFileFixture() {
         waitMainIdle(5_000) { feedback.currentSnackbarData != null }
     }
 
-    private fun promoteReview(model: ChatComposerModel) {
+    private fun promoteReview(repository: WorkflowRepository) {
         // An earlier accepted send can change the recent ordering during this visit.
-        val catalog = checkNotNull(model.workflowCatalog)
         onIdle {
-            catalog.accepted(wireMessage(listOf(textDraftPart("/review-changes"))))
+            repository.recordUse(
+                sentWorkflowNames(wireMessage(listOf(textDraftPart("/review-changes")))),
+            )
         }
         waitMainIdle(5_000) {
-            catalog.state.value.snapshot?.recent?.firstOrNull() ==
+            repository.state.value.snapshot?.recent?.firstOrNull() ==
                 ComposerWorkflowApiFixture.ReviewId
         }
     }
 
     private fun withComposer(
         prepare: (ComposerApiFixture, WorkflowModel, File) -> Unit = { _, _, _ -> },
-        test: ComposerApiFixture.(ChatComposerModel, SnackbarHostState) -> Unit,
+        test: ComposerApiFixture.(ChatComposerModel, SnackbarHostState, WorkflowRepository) -> Unit,
     ) {
         ComposerApiFixture().use { fixture ->
             ComposerWorkflowApiFixture(fixture).apply { recent = emptyList() }
@@ -526,7 +505,8 @@ internal class ComposerWorkflowPresentationTest : ActivityFileFixture() {
                                 { true },
                                 {},
                                 {},
-                                workflowCatalog = workflows.repository,
+                                workflowCatalog = workflows.repository.composerWorkflowCatalog(),
+                                onWorkflowsAccepted = workflows.repository::recordUse,
                             )
                         }
                         .also { modelJob = it.viewModelScope.coroutineContext[Job] }
@@ -540,7 +520,7 @@ internal class ComposerWorkflowPresentationTest : ActivityFileFixture() {
                     }
                 }
                 waitMainIdle(5_000) { model.uiState.value.journal != null }
-                fixture.test(model, feedback)
+                fixture.test(model, feedback, workflows.repository)
             } finally {
                 try {
                     compose.activityRule.scenario.close()
@@ -556,30 +536,46 @@ internal class ComposerWorkflowPresentationTest : ActivityFileFixture() {
         }
     }
 
-    private inner class Picker(initial: List<ComposerWorkflow>) : AutoCloseable {
-        private val job = SupervisorJob()
-        private val scope = CoroutineScope(job + Dispatchers.Main.immediate)
-        var rows = initial
-        var recent = emptyList<String>()
-        var read: suspend () -> List<ComposerWorkflow> = { rows }
-        var visible by mutableStateOf(true)
-        var catalog by mutableStateOf(newCatalog())
-        var selected: ComposerWorkflow? = null
-
-        fun newCatalog() =
-            WorkflowRepository(
-                object : ComposerWorkflowService {
-                    override suspend fun composerWorkflows() = read()
-
-                    override suspend fun recentComposerWorkflows() = recent
-
-                    override suspend fun recordComposerWorkflowUse(ids: List<String>) = ids
-                },
-                temporary.newFile(),
-                scope,
-                { true },
-                { throw it },
+    private class FakeCatalog(
+        initial: List<ComposerWorkflowChoice>?,
+    ) : ComposerWorkflowCatalog {
+        private val state =
+            MutableStateFlow(
+                ComposerWorkflowState(
+                    snapshot = initial?.let { ComposerWorkflowCatalogSnapshot(it, emptyList()) },
+                ),
             )
+        override val updates = state
+
+        override fun current() = state.value
+
+        override suspend fun showSuggestions(threadId: String?) = awaitCancellation()
+
+        fun publish(
+            workflows: List<ComposerWorkflowChoice>,
+            recent: List<String> = emptyList(),
+        ) {
+            state.value =
+                state.value.copy(
+                    snapshot = ComposerWorkflowCatalogSnapshot(workflows, recent),
+                    failed = false,
+                )
+        }
+
+        fun deny() {
+            state.value =
+                ComposerWorkflowState(
+                    snapshot = null,
+                    failed = true,
+                    accessGeneration = state.value.accessGeneration + 1,
+                )
+        }
+    }
+
+    private inner class Picker(initial: List<ComposerWorkflowChoice>?) : AutoCloseable {
+        var visible by mutableStateOf(true)
+        var catalog by mutableStateOf(FakeCatalog(initial))
+        var selected: ComposerWorkflowChoice? = null
 
         fun mount() = compose.setOkouContent {
             val state = rememberComposerSuggestionPickerState()
@@ -596,27 +592,33 @@ internal class ComposerWorkflowPresentationTest : ActivityFileFixture() {
             }
         }
 
-        fun refresh(updated: List<ComposerWorkflow>, recentIds: List<String>) {
-            compose.runOnIdle {
-                rows = updated
-                recent = recentIds
-                catalog.refresh()
-            }
+        fun publish(
+            updated: List<ComposerWorkflowChoice>,
+            recentIds: List<String> = emptyList(),
+        ) {
+            compose.runOnIdle { catalog.publish(updated, recentIds) }
             awaitIdle()
-            assertEquals(updated, catalog.state.value.snapshot?.workflows)
-            assertEquals(recentIds, catalog.state.value.snapshot?.recent)
+            assertEquals(updated, catalog.current().snapshot?.workflows)
+            assertEquals(recentIds, catalog.current().snapshot?.recent)
         }
 
-        fun awaitIdle() {
-            compose.waitForIdle()
-            awaitCatalogIdle()
-            compose.waitForIdle()
+        fun refresh(updated: List<ComposerWorkflowChoice>, recentIds: List<String>) =
+            publish(updated, recentIds)
+
+        fun deny() {
+            compose.runOnIdle { catalog.deny() }
+            awaitIdle()
         }
 
-        fun awaitCatalogIdle() = waitMainIdle(5_000) { job.children.none { it.isActive } }
+        fun replaceCatalog(rows: List<ComposerWorkflowChoice>) {
+            compose.runOnIdle { catalog = FakeCatalog(rows) }
+            awaitIdle()
+        }
 
-        override fun close() = scope.cancel()
+        fun awaitIdle() = compose.waitForIdle()
+
+        override fun close() = Unit
     }
 
-    private fun item(id: String) = ComposerWorkflow(id, "deploy-$id", null, null)
+    private fun item(id: String) = ComposerWorkflowChoice(id, "deploy-$id", null, null)
 }
