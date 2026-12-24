@@ -38,6 +38,7 @@ struct MessageBodyView: View, Equatable {
   let artifactGroup: MessageArtifactGroup?
   let loadsActions: Bool
   let loadsDiagrams: Bool
+  let leadingProseInset: CGFloat
   @Environment(\.openURL) private var openURL
   @Environment(\.messageUnitMeasurement) private var unitMeasurement
   private struct Request: Hashable {
@@ -53,7 +54,7 @@ struct MessageBodyView: View, Equatable {
     actionContext: MessageActionContext? = nil, connectorActions: ConnectorActionStore? = nil,
     permissionActions: PermissionActionRegistry? = nil, approvals: ApprovalCardRegistry? = nil,
     artifacts: MessageArtifactStore? = nil, artifactGroup: MessageArtifactGroup? = nil,
-    loadsActions: Bool = false, loadsDiagrams: Bool = true
+    loadsActions: Bool = false, loadsDiagrams: Bool = true, leadingProseInset: CGFloat = 0
   ) {
     self.text = text
     self.baseURL = baseURL
@@ -66,6 +67,7 @@ struct MessageBodyView: View, Equatable {
     self.artifactGroup = artifactGroup
     self.loadsActions = loadsActions
     self.loadsDiagrams = loadsDiagrams
+    self.leadingProseInset = leadingProseInset
     let context = MessageRenderPlan.Context(
       webURL: baseURL, action: connectorActions == nil ? nil : actionContext,
       permissionMember: permissionActions?.member, artifacts: artifacts)
@@ -84,6 +86,7 @@ struct MessageBodyView: View, Equatable {
       && lhs.artifacts === rhs.artifacts && lhs.artifactGroup == rhs.artifactGroup
       && lhs.loadsActions == rhs.loadsActions
       && lhs.loadsDiagrams == rhs.loadsDiagrams
+      && lhs.leadingProseInset == rhs.leadingProseInset
   }
 
   var body: some View {
@@ -103,7 +106,9 @@ struct MessageBodyView: View, Equatable {
       } else if preview {
         MessageHTMLPlaceholder()
       } else {
-        Text(text).textSelection(.enabled)
+        Text(text)
+          .textSelection(.enabled)
+          .padding(.leading, leadingProseInset)
       }
     }
     // Keep overrides closest to the content; the bundled style sets the same environment keys.
@@ -186,6 +191,8 @@ private struct MessageRenderUnitView: View {
       .id(fragment)
       .id(voiceOver)
       .id(timeFormat)
+      .padding(.leading, message.leadingProseInset)
+      .environment(\.assistantProseLeadingInset, message.leadingProseInset)
     case .connector(let action):
       if let store = message.connectorActions {
         ConnectorActionCard(action: action, store: store, loadsState: message.loadsActions)
@@ -285,7 +292,7 @@ private struct MessageRenderUnitView: View {
           loadsContent: message.loadsActions)
       }
     case .table(let table):
-      MessageTableView(table: table)
+      MessageTableView(table: table).equatable()
     case .htmlPreview(let code, let original):
       if let code, message.loadsDiagrams {
         MessageHTMLPreview(code: code, original: original, artifacts: message.artifacts)
