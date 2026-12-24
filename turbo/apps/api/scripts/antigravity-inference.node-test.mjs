@@ -33,7 +33,8 @@ const availableModels = {
 
 const inferencePath = "/v1internal:streamGenerateContent";
 const cloudCodePost = `POST https://${cloudCode}/v1internal:`;
-const quota = `${cloudCodePost}retrieveUserQuotaSummary`;
+const quotaPath = "/v1internal:retrieveUserQuotaSummary";
+const quota = `POST https://${cloudCode}${quotaPath}`;
 const startupResponses = new Map([
   ...CLI_PREREQUISITE_RESPONSES,
   ...Array.from(PARITY_STATIC_RESPONSES).filter(([key]) => {
@@ -61,7 +62,7 @@ const reconnect = {
 async function prompt(
   signal,
   firstResponse,
-  { redirectFirst = false, startup = startupResponses } = {},
+  { redirect, startup = startupResponses } = {},
 ) {
   const attempts = [];
   const redirected = new Set();
@@ -72,11 +73,12 @@ async function prompt(
       if (body === undefined) {
         return;
       }
-      if (redirectFirst && !redirected.has(key)) {
+      const location = redirect?.(pathname);
+      if (location && !redirected.has(key)) {
         redirected.add(key);
         return {
           status: 307,
-          headers: { location: pathname },
+          headers: { location },
           contentType: "text/plain",
           rawBody: "",
         };
@@ -128,7 +130,9 @@ test(
   { timeout: 30_000 },
   async ({ signal }) => {
     const result = await prompt(signal, emptyUnavailable, {
-      redirectFirst: true,
+      redirect(pathname) {
+        return pathname;
+      },
     });
     // AGY needs both answers at startup: it has no model without the first and
     // ignores the tool policy without the second.
@@ -178,6 +182,24 @@ test(
     await assert.rejects(prompt(signal, reconnect, { startup }), {
       message: `Unhandled CLI requests: ${quota}`,
     });
+  },
+);
+
+test(
+  "AGY capture fails when a background redirect leaves the HTTPS tunnel",
+  { timeout: 30_000 },
+  async ({ signal }) => {
+    const target = "http://quota.invalid/summary";
+    await assert.rejects(
+      prompt(signal, reconnect, {
+        redirect(pathname) {
+          if (pathname === quotaPath) {
+            return `${target}?ignored=1`;
+          }
+        },
+      }),
+      { message: `Unhandled CLI requests: POST ${target}` },
+    );
   },
 );
 

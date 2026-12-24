@@ -344,17 +344,32 @@ function mockUsageResponse({ host, method, pathname }) {
   };
 }
 
-async function withCliProxy(signal, respond, capture) {
+function rejectPlainHttp(req, res) {
+  req.resume();
+  const payload = JSON.stringify({
+    error: "method_not_allowed",
+    method: req.method ?? "GET",
+    url: req.url ?? "/",
+  });
+  res.writeHead(405, {
+    "content-type": "application/json",
+    "content-length": Buffer.byteLength(payload, "utf8"),
+  });
+  res.end(payload);
+}
+
+async function withCliProxy(options, capture) {
   const dir = await mkdtemp(join(tmpdir(), "usage-cli-parity-"));
   try {
     const tls = await createLoopbackTlsMaterial(dir);
-    return await withConnectMitmProxy(tls, signal, respond, capture);
+    return await withConnectMitmProxy(tls, options, capture);
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
 }
 
-async function withConnectMitmProxy(tlsMaterial, signal, respond, capture) {
+async function withConnectMitmProxy(tlsMaterial, options, capture) {
+  const { signal, respond, strict } = options;
   const captured = [];
   const unhandled = new Set();
   const sockets = new Set();
@@ -406,17 +421,12 @@ async function withConnectMitmProxy(tlsMaterial, signal, respond, capture) {
   });
 
   const proxyServer = createHttpServer((req, res) => {
-    req.resume();
-    const payload = JSON.stringify({
-      error: "method_not_allowed",
-      method: req.method ?? "GET",
-      url: req.url ?? "/",
-    });
-    res.writeHead(405, {
-      "content-type": "application/json",
-      "content-length": Buffer.byteLength(payload, "utf8"),
-    });
-    res.end(payload);
+    // Plain HTTP redirects reach the proxy directly, outside the CONNECT tunnel.
+    if (strict) {
+      const url = new URL(req.url, `http://${req.headers.host}`);
+      unhandled.add(`${req.method} ${url.origin}${url.pathname}`);
+    }
+    rejectPlainHttp(req, res);
   });
 
   proxyServer.on("connection", (socket) => {
@@ -827,7 +837,8 @@ async function captureAntigravityCliRequests(proxy, tlsMaterial, signal) {
 }
 
 export function captureAntigravityInference(signal, respond, model, text) {
-  return withCliProxy(signal, respond, async (proxy, tls) => {
+  const options = { signal, respond, strict: true };
+  return withCliProxy(options, async (proxy, tls) => {
     const home = await mkdtemp(join(tls.dir, "inference-agy-"));
     const env = await antigravityEnv(home, proxy, tls);
     const cwd = join(home, "workspace");
@@ -882,7 +893,8 @@ export function captureAntigravityInference(signal, respond, model, text) {
 
 export async function captureShippedCliUsageRequests(signal) {
   const pinned = await readBuildTemplateCliVersions();
-  return withCliProxy(signal, mockUsageResponse, async (proxy, tlsMaterial) => {
+  const options = { signal, respond: mockUsageResponse, strict: false };
+  return withCliProxy(options, async (proxy, tlsMaterial) => {
     const codexCliRaw = await captureCodexCliRequests(
       proxy,
       tlsMaterial,
