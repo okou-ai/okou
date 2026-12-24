@@ -12,6 +12,7 @@ import XCTest
 final class AccountAccessTests: XCTestCase {
   private typealias API = ConnectorHTTPFixtures
   private typealias Service = ConnectorAccessHTTPFixture
+  private typealias Settings = ComposerConnectorStore
   private func settings(_ server: Service) async -> ComposerConnectorStore {
     let client = server.http.client
     let commands = ChatCommands(client: client, sync: ChatSync(client: client))
@@ -24,12 +25,10 @@ final class AccountAccessTests: XCTestCase {
     return root
   }
   private func fixture() -> Service { Service(onUnhandledRequest: { XCTFail($0) }) }
-  private func editor(_ root: ComposerConnectorStore) throws -> ComposerConnectorPermissionResources
-  {
+  private func editor(_ root: Settings) throws -> ComposerConnectorPermissionResources {
     try XCTUnwrap(root.openPermissions(slug: "slack", label: "Slack"))
   }
-  private func accounts(_ root: ComposerConnectorStore) throws -> ComposerConnectorAccountResources
-  {
+  private func accounts(_ root: Settings) throws -> ComposerConnectorAccountResources {
     try XCTUnwrap(root.openAccounts(try XCTUnwrap(root.connectors.first)))
   }
 

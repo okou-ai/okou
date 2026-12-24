@@ -177,7 +177,7 @@ final class ResultJourneyTests: XCTestCase {
     XCTAssertEqual(list.entries.map(\.path), ["Reports/May.txt"])
     let found = try XCTUnwrap(list.files(matching: "  MAY  ").first)
     let bytes = try await reader.extract(found, from: list)
-    XCTAssertEqual(String(decoding: bytes, as: UTF8.self), "Sales 17")
+    XCTAssertEqual(try XCTUnwrap(String(bytes: bytes, encoding: .utf8)), "Sales 17")
   }
 
   private func render(_ source: String, streaming: Bool, allowed: Bool = true) async throws

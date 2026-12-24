@@ -14,11 +14,11 @@ final class RemoteSessionTests: XCTestCase {
   private let logs = UUID().uuidString
 
   @MainActor private final class Console {
-    let output = Mutex<[Data]>([])
+    nonisolated let output = Mutex<[Data]>([])
     var frame = ComputerFrame()
     var screen = Data()
     lazy var session = ComputerTerminalSession(
-      resume: resume, write: { [output] data in output.withLock { $0.append(data) } },
+      resume: resume, write: { [weak self] data in self?.output.withLock { $0.append(data) } },
       update: { [weak self] in self?.frame = $0 },
       display: { [weak self] event in
         switch event {

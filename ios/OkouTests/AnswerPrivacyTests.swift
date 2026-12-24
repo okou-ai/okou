@@ -145,7 +145,7 @@ final class AnswerPrivacyTests: XCTestCase {
     let message = try XCTUnwrap(server.log.withLock { $0.chat.first })
     XCTAssertTrue(try XCTUnwrap(message["prompt"]?.string).contains(#""action":"decline""#))
     XCTAssertFalse(
-      String(decoding: try JSONEncoder().encode(message), as: UTF8.self).contains(
+      try XCTUnwrap(String(bytes: JSONEncoder().encode(message), encoding: .utf8)).contains(
         "Private destination"))
   }
 
@@ -194,7 +194,8 @@ final class AnswerPrivacyTests: XCTestCase {
     let event = try XCTUnwrap(log.chat.first)
     XCTAssertEqual(event["prompt"], .string("File decision saved"))
     XCTAssertFalse(
-      String(decoding: try JSONEncoder().encode(event), as: UTF8.self).contains(server.token))
+      try XCTUnwrap(String(bytes: JSONEncoder().encode(event), encoding: .utf8)).contains(
+        server.token))
   }
 
   func testRecoveringASavedMemberDecisionOnlyForwardsTheCallback() async throws {

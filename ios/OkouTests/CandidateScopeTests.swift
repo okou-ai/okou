@@ -9,8 +9,7 @@ import XCTest
 
 @MainActor
 final class CandidateScopeTests: XCTestCase {
-  func testPreviouslyArchivedConversationsRemainReferencableWithoutExposingHiddenRows() async throws
-  {
+  func testArchivedChatsStayInSearchWhileHiddenChatsStayOut() async throws {
     let fixture = MentionNavigationFixture()
     let workspace = try await fixture.workspace()
     defer { workspace.close() }

@@ -9,7 +9,7 @@ private func inbox(
   if request.url?.path == "/api/chat-threads/snapshot" {
     try requireListSnapshotRead(request)
     return .threadSnapshot(
-      archive: "{\"chatThreads\":[\(rows.joined(separator:","))]}", cursor: (eventIdentity(2), 2))
+      archive: "{\"chatThreads\":[\(rows.joined(separator: ","))]}", cursor: (eventIdentity(2), 2))
   }
   return try listEventsResponse(request, path: listPath, events: changes, pageSize: 1)
 }

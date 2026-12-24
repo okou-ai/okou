@@ -93,7 +93,8 @@ final class LiveWorkspaceTests: XCTestCase {
       var response = try ModelHTTPFixtures.response(request)
       if request.url?.path == "/api/v2/models" {
         response.body = response.body.replacingOccurrences(
-          of: #""selectedModel":"codex-model""#, with: #""selectedModel":"\#(choice.withLock{$0})""#
+          of: #""selectedModel":"codex-model""#,
+          with: #""selectedModel":"\#(choice.withLock { $0 })""#
         )
       }
       return response
