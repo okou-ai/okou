@@ -3102,7 +3102,6 @@ function publicChatThreadScrollSignals(scroll: ChatThreadScrollSignals) {
   };
 }
 
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.responseFeedback.draft$
 export function createChatPanelSignals(
   threadId: string,
   draft: DraftSignals,
