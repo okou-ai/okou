@@ -92,31 +92,28 @@ function assertEdgeQuery(result, dataset, maxTime) {
   assert.ok(apl.includes(`['${dataset}']`));
 }
 
-test("ordinary runs require traffic evidence and reject request details or incomplete reads", () => {
-  const summary = { op_type: "sandbox_network_summary", conn_count: 2 };
-  const check = (...replies) =>
-    runWithAxiom(
-      replies,
-      "runner_e2e_assert_ordinary_run_traffic",
-      "run-id",
-      "3",
-    );
-  const success = check(batch(), batch(summary), {
-    status: { rowsMatched: 0 },
-  });
-  assertEdgeQuery(success, "vm0-sandbox-op-log-dev", "3");
-  assert.match(success.output[3], /vm0-sandbox-telemetry-network-dev/);
+test("ordinary runs reject network details and unreadable telemetry", () => {
+  const check = (reply) =>
+    runWithAxiom([reply], "runner_e2e_assert_no_network_logs", "run-id");
+  assertEdgeQuery(
+    check({ status: { rowsMatched: 0 } }),
+    "vm0-sandbox-telemetry-network-dev",
+    "10",
+  );
+
+  const leaked = check(batch({ url: "private-path" }));
+  assert.equal(leaked.status, 1);
+  assert.equal(leaked.stdout, "");
+  assert.match(leaked.stderr, /Unexpected network details/);
+
   for (const result of [
-    check(batch(), batch()),
-    check(batch(summary, summary)),
-    check(batch({ ...summary, conn_count: 0 })),
-    check(batch(summary, { op_type: "model_provider_request" })),
-    check(batch(summary), batch({ url: "private-path" })),
-    check(batch(summary), { status: { isPartial: true }, matches: [] }),
-    check(batch(summary), "timeout"),
+    check({ status: { isPartial: true }, matches: [] }),
+    check("private-invalid-json"),
+    check("timeout"),
   ]) {
     assert.equal(result.status, 1);
     assert.equal(result.stdout, "");
+    assert.match(result.stderr, /Network telemetry read failed/);
   }
 });
 

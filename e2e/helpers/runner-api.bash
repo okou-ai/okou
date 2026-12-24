@@ -481,36 +481,17 @@ runner_e2e_network_logs() {
     _runner_axiom_query "$apl" "${2:-}"
 }
 
-runner_e2e_assert_ordinary_run_traffic() {
-    local run_id="$1" dataset apl operations logs remaining
-    local deadline=$((SECONDS + ${2:-30}))
-    dataset="$(_runner_axiom_dataset_name "sandbox-op-log")"
-    apl="['${dataset}'] | where run_id == \"${run_id}\" | where op_type in (\"sandbox_network_summary\", \"model_provider_request\") | project op_type, conn_count | limit 2"
-    # An empty network dataset alone cannot distinguish an ordinary Run from
-    # missing telemetry. Require a positive traffic summary and never print rows.
-    while (( (remaining = deadline - SECONDS) > 0 )); do
-        if operations="$(_runner_axiom_query "$apl" "$remaining" 2>/dev/null)" &&
-            jq -e 'length > 0' <<<"$operations" >/dev/null; then
-            if ! jq -e 'length == 1 and .[0].op_type == "sandbox_network_summary" and
-                (.[0].conn_count | type == "number" and . > 0)' <<<"$operations" >/dev/null; then
-                echo "Expected only a traffic summary for ordinary run $run_id" >&2
-                return 1
-            fi
-            remaining=$((deadline - SECONDS))
-            if (( remaining <= 0 )) || ! logs="$(runner_e2e_network_logs "$run_id" "$remaining" 2>/dev/null)"; then
-                echo "Cannot verify network telemetry for ordinary run $run_id" >&2
-                return 1
-            fi
-            if ! jq -e 'length == 0' <<<"$logs" >/dev/null; then
-                echo "Unexpected network details for ordinary run $run_id" >&2
-                return 1
-            fi
-            return 0
-        fi
-        sleep 2
-    done
-    echo "Missing traffic summary for ordinary run $run_id" >&2
-    return 1
+runner_e2e_assert_no_network_logs() {
+    local run_id="$1" logs
+    # Never print a leaked row or a failed query's response body.
+    logs=$(runner_e2e_network_logs "$run_id" 10 2>/dev/null) || {
+        echo "Network telemetry read failed for run $run_id (exit $?)" >&2
+        return 1
+    }
+    if ! jq -e 'length == 0' <<<"$logs" >/dev/null; then
+        echo "Unexpected network details for ordinary run $run_id" >&2
+        return 1
+    fi
 }
 
 runner_e2e_assert_network_content_omitted() {

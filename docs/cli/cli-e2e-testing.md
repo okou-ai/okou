@@ -303,8 +303,10 @@ output and continuation. Only model route assertions query the private Axiom
 `run-completion` snapshot. The mock native and ordinary real Auto test accounts
 enable a one-hour Debug window through their member sessions before sharding.
 These accounts can assert per-request network telemetry. The billing account
-leaves Debug Run off. After reconciliation, verify that its completed Run has
-a traffic summary with connections and no network or provider request rows.
+leaves Debug Run off. After verifying a billable request through settled
+usage, check that its Run has no network rows. Failed or incomplete reads
+cannot establish absence. Runner transport tests verify the independent
+traffic summary and the Debug Run restriction on provider request rows.
 Native Runner API integration tests verify exact launch
 configuration and preset selection for initial and continued Runs. Settled
 usage belongs in billing coverage after that test's public reconciliation:
