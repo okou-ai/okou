@@ -296,6 +296,36 @@ test("A rejected deletion keeps the still-visible chat accessible", async () => 
   expect(menuItemByText("Delete")).not.toHaveAttribute("aria-disabled", "true");
 });
 
+test("A failed list refresh after a missing chat response reports failure and allows retry", async () => {
+  let attempts = 0;
+  await workspace([release, incident], route(release.id), () => {
+    context.mocks.api(chatThreadByIdContract.delete, ({ respond }) => {
+      attempts++;
+      if (attempts > 1) {
+        return respond(204);
+      }
+      return respond(404, {
+        error: { code: "NOT_FOUND", message: "Chat thread not found" },
+      });
+    });
+    context.mocks.api(chatThreadsContract.events, ({ respond }) => {
+      if (attempts === 1) {
+        return respond(403, {
+          error: { code: "FORBIDDEN", message: "Access denied" },
+        });
+      }
+      return respond(200, { events: [], hasMore: false });
+    });
+  });
+  const dialog = await deletion("Release plan");
+  click(await findFastControl("button", "Delete", dialog));
+  await screen.findByText("Request failed");
+  await titles("Release plan", "Incident notes");
+  expect(location.pathname).toBe(route(release.id));
+  await confirm(await deletion("Release plan"));
+  await titles("Incident notes");
+});
+
 test("sidebar-chat-history-012 Undoing a mute restores the unread marker after explaining notification behavior", async () => {
   await workspace([release, quiet], route(release.id), unreadThread(quiet.id));
   await findFastControl("link", /Quiet task Unread/);

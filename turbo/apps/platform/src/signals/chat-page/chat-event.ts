@@ -27,7 +27,8 @@ import type {
 } from "@okouai/api-contracts/contracts/chat-threads";
 import { accept } from "../../lib/accept.ts";
 import { apiClient$ } from "../api-client.ts";
-import { settle } from "../utils.ts";
+import { settle, throwIfAbort } from "../utils.ts";
+import { ChatDatabaseHttpError } from "../chat-database/http-error.ts";
 import { i18n } from "../../i18n/index.ts";
 import { firstChatThreadPinOrder } from "@okouai/core/chat-thread-pin-order";
 import { sideChatId$ } from "./panel-location.ts";
@@ -138,6 +139,31 @@ export interface ChatEventGroup {
 // Delete thread
 // ---------------------------------------------------------------------------
 
+const confirmChatAbsent$ = command(
+  async ({ get, set }, threadId: string, signal: AbortSignal) => {
+    const [sync] = await Promise.allSettled([
+      set(catchUpChatThreadEventSource$, signal),
+    ]);
+    signal.throwIfAborted();
+    if (sync.status === "rejected") {
+      // The list read reports diagnostics only. The dialog has already closed.
+      const error: unknown = sync.reason;
+      throwIfAbort(error);
+      if (!(error instanceof ChatDatabaseHttpError && error.status === 401)) {
+        toast.error(
+          i18n.t(($) => {
+            return $.global.errors.requestFailed;
+          }),
+        );
+      }
+      throw error;
+    }
+    return !get(canonicalProjectChatThreads$).some((thread) => {
+      return thread.id === threadId;
+    });
+  },
+);
+
 const requestChatThreadDeletion$ = command(
   async ({ get, set }, threadId: string, signal: AbortSignal) => {
     signal.throwIfAborted();
@@ -156,17 +182,11 @@ const requestChatThreadDeletion$ = command(
 
     if (response.status === 404) {
       // A protected task can also return NOT_FOUND while remaining visible.
-      if (response.body.error.code === "NOT_FOUND") {
-        await set(catchUpChatThreadEventSource$, signal);
-        signal.throwIfAborted();
-        const stillVisible = get(canonicalProjectChatThreads$).some(
-          (thread) => {
-            return thread.id === threadId;
-          },
-        );
-        if (!stillVisible) {
-          return;
-        }
+      if (
+        response.body.error.code === "NOT_FOUND" &&
+        (await set(confirmChatAbsent$, threadId, signal))
+      ) {
+        return;
       }
       await accept(Promise.resolve(response), [204], signal);
       return;
