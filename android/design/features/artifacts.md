@@ -150,8 +150,11 @@ WebView](../shared/layout-and-navigation.md#authenticated-first-party-in-app-web
 - **Details:** The shared sheet with the filename and
   [read-only detail cards](../shared/components.md#read-only-detail-cards):
   kind, creation time, `Preview only` when restricted, and the source
-  conversation. Local files and archive entries show their kind and size. It is
-  absent while a file is read, after a refusal, and for a locked entry.
+  conversation (images show `Preview only` in `Image details`). Keep restricted
+  `Preview only` status in `Details` / `Image details` with no on-canvas
+  overlay across all preview types. Local files and archive entries show their
+  kind and size. It is absent while a file is read, after a refusal, and for a
+  locked entry.
 - **Page actions:** An unsupported file offers a centered `Open with` below the
   status copy when permitted, or `Open in browser` when it lives on the web.
   These are compact tonal buttons: a `14dp` corner
@@ -183,8 +186,7 @@ navigation.
 
 - **Count:** More than one item shows `2 / 5` in a `12sp` tabular
   caption inside a flat floating capsule (`12dp` by `4dp` padding) `8dp` above the
-  bottom inset, or above video controls, the diff bar, and the image
-  preview-only footer. It takes no touches,
+  bottom inset, or above video controls and the diff bar. It takes no touches,
   and feedback pills stay above it. When opened from a
   [reply gallery](conversation-content.md#inline-images-and-video), omit the
   capsule and expose the settled position to accessibility services on the

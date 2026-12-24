@@ -5,6 +5,7 @@ import android.content.ClipboardManager
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
+import androidx.activity.ComponentDialog
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertHeightIsEqualTo
@@ -41,6 +42,7 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadow.api.Shadow
+import org.robolectric.shadows.ShadowDialog
 
 internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
     @Test
@@ -73,22 +75,21 @@ internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
             desc("Back to artifacts").performClick()
             clickAfter(fixture.image.title)
             waitDesc("Image actions")
-            awaitText("Preview only")
+            text("Preview only").assertDoesNotExist()
             desc("Share image").assertDoesNotExist()
-            val surface = tag("artifact_preview_surface").bounds()
-            val bar = tag("artifact_preview_only_bar").bounds()
-            val notice = text("Preview only").bounds()
-            assertTrue(
-                "Preview-only bar must sit below the image viewport",
-                surface.bottom <= bar.top,
-            )
-            assertTrue(
-                "Preview-only text must stay inside its reserved bar",
-                bar.top <= notice.top && notice.bottom <= bar.bottom,
-            )
             desc("Image actions").performClick()
             awaitText("Copy link")
             assertMissing("Open with", "Save image", "Share link")
+            text("Image details").performClick()
+            awaitText("Access")
+            awaitText("Preview only")
+            compose.runOnIdle {
+                val sheet = checkNotNull(ShadowDialog.getLatestDialog())
+                (sheet as ComponentDialog).onBackPressedDispatcher.onBackPressed()
+            }
+            waitGone(hasText("Preview only"))
+            desc("Image actions").performClick()
+            awaitText("Copy link")
             text("Copy link").performClick()
             val clipboard = testClipboard()
             compose.waitUntil(5_000) { clipboard.primaryClip != null }
@@ -98,10 +99,10 @@ internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
                 waitExists(hasText(confirmation), 5_000)
                 val feedback = tag("artifact_action_feedback").bounds()
                 val count = tag("artifact_preview_count").bounds()
-                val currentBar = tag("artifact_preview_only_bar").bounds()
+                text("Preview only").assertDoesNotExist()
                 assertTrue(
-                    "Snackbar $feedback must stay above count $count and bar $currentBar",
-                    feedback.bottom < count.top && count.bottom < currentBar.top,
+                    "Snackbar $feedback must stay above count $count",
+                    feedback.bottom < count.top,
                 )
             } else text(confirmation).assertDoesNotExist()
         }

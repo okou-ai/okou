@@ -708,6 +708,30 @@ internal class ArtifactPdfViewerTest : ArtifactPreviewFixture() {
         card.assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.LiveRegion))
     }
 
+    @Test
+    fun previewOnlyPdfRendersWithoutOnCanvasStatusOverlay() {
+        val (cachedFile, handle) = pdfHandle("restricted.pdf")
+        val item = pdfItem("pdf-preview-only-1", "Restricted.pdf")
+        val preview =
+            pdfPreview(item, cachedFile, "k-preview-only").copy(
+                access =
+                    ArtifactAccess(
+                        url = null,
+                        type = "application/pdf",
+                        name = item.title,
+                        previewOnly = true,
+                    ),
+            )
+        showPdf(
+            { ViewerMediaSource.Artifact(preview, model = null) },
+            item.title,
+            opener = { _, _ -> handle.document },
+        )
+
+        waitForSurface()
+        assertNoText("Preview only")
+    }
+
     private fun readFastScrollTextColor(view: PdfView): Int? {
         val scroller = view.fastScroller ?: return null
         val drawer = readField(scroller) { it.name == "fastScrollDrawer" } ?: return null

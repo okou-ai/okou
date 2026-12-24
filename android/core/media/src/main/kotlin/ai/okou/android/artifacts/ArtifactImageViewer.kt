@@ -68,7 +68,6 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -343,7 +342,8 @@ fun ImageViewerPage(
             else -> null
         }
     val previewOnlyDetails =
-        image != null && (source.svgPreview || (source.hasCatalog && problem != null))
+        image != null &&
+            (source.previewOnly || source.svgPreview || (source.hasCatalog && problem != null))
     if (
         !adjacent &&
             !unavailable &&
@@ -359,6 +359,7 @@ fun ImageViewerPage(
                 file = data,
                 knownSize = source.originalSize,
                 svgPreview = source.svgPreview,
+                previewOnly = source.previewOnly,
             )
         }
     }
@@ -397,8 +398,6 @@ fun ImageViewerPage(
         skeletonRatio = ratio,
         skeletonAnimationScale = if (adjacent) 0f else animationScale,
         loadingLabel = loading,
-        previewOnly = source.previewOnly,
-        active = !adjacent,
         saveResult = chrome.saveResult,
         shareSnackbar = chrome.shareSnackbar,
         sharing = chrome.sharing,
@@ -867,8 +866,6 @@ private fun ImageViewport(
     skeletonRatio: Float,
     skeletonAnimationScale: Float,
     loadingLabel: Boolean,
-    previewOnly: Boolean,
-    active: Boolean,
     saveResult: ArtifactSaveResult?,
     shareSnackbar: SnackbarHostState?,
     sharing: Boolean,
@@ -877,75 +874,47 @@ private fun ImageViewport(
     modifier: Modifier,
     content: @Composable BoxWithConstraintsScope.() -> Unit,
 ) {
-    Column(modifier.fillMaxSize().pageBottomInset()) {
-        BoxWithConstraints(
-            Modifier.weight(1f).fillMaxWidth().clipToBounds().testTag("artifact_preview_surface"),
-            contentAlignment = Alignment.Center,
-        ) {
-            content()
-            val retryAction: (@Composable () -> Unit)? =
-                if (retry == null) null
-                else {
-                    {
-                        OkouActionButton(
-                            stringResource(UiR.string.okou_retry),
-                            retry,
-                            treatment = OkouActionTreatment.Text,
-                        )
-                    }
-                }
-            if (!hasImage && problem != null) {
-                ViewerReadFailure(
-                    problem,
-                    if (retry == null) recovery else recovery.copy(retry = retry),
-                    Modifier.fillMaxSize(),
-                )
-            } else if (!hasImage && skeleton) {
-                ViewerLoadingSkeleton(skeletonRatio, skeletonAnimationScale, loadingLabel)
-            }
-            val feedback =
-                resolveViewerActionFeedback(
-                    sharing = sharing,
-                    saveResult = saveResult,
-                    fallbackMessage = if (hasImage) problem else null,
-                    opening = opening,
-                )
-            ViewerActionFeedbackOverlay(
-                feedback = feedback,
-                snackbar = shareSnackbar,
-                modifier = Modifier.align(Alignment.BottomCenter),
-                action = retryAction.takeIf { hasImage && feedback == problem },
-            )
-        }
-        if (hasImage && previewOnly) {
-            PreviewOnlyFooter(active = active)
-        }
-    }
-}
-
-@Composable
-private fun PreviewOnlyFooter(active: Boolean) {
-    var heightPx by remember { mutableIntStateOf(0) }
-    val announce = active && LocalDestinationInteractive.current && LocalPagerSettled.current
-    if (active) {
-        ViewerBottomControls(with(LocalDensity.current) { heightPx.toDp() })
-    }
-    Box(
-        Modifier.fillMaxWidth()
-            .background(MaterialTheme.colorScheme.surface)
-            .onSizeChanged { heightPx = it.height }
-            .testTag("artifact_preview_only_bar")
-            .padding(horizontal = OkouSpace.lg, vertical = OkouSpace.sm),
+    BoxWithConstraints(
+        modifier
+            .fillMaxWidth()
+            .pageBottomInset()
+            .clipToBounds()
+            .testTag("artifact_preview_surface"),
         contentAlignment = Alignment.Center,
     ) {
-        Text(
-            stringResource(R.string.artifact_preview_only),
-            modifier =
-                if (announce) Modifier.semantics { liveRegion = LiveRegionMode.Polite }
-                else Modifier,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center,
-            style = MaterialTheme.typography.bodySmall,
+        content()
+        val retryAction: (@Composable () -> Unit)? =
+            if (retry == null) null
+            else {
+                {
+                    OkouActionButton(
+                        stringResource(UiR.string.okou_retry),
+                        retry,
+                        treatment = OkouActionTreatment.Text,
+                    )
+                }
+            }
+        if (!hasImage && problem != null) {
+            ViewerReadFailure(
+                problem,
+                if (retry == null) recovery else recovery.copy(retry = retry),
+                Modifier.fillMaxSize(),
+            )
+        } else if (!hasImage && skeleton) {
+            ViewerLoadingSkeleton(skeletonRatio, skeletonAnimationScale, loadingLabel)
+        }
+        val feedback =
+            resolveViewerActionFeedback(
+                sharing = sharing,
+                saveResult = saveResult,
+                fallbackMessage = if (hasImage) problem else null,
+                opening = opening,
+            )
+        ViewerActionFeedbackOverlay(
+            feedback = feedback,
+            snackbar = shareSnackbar,
+            modifier = Modifier.align(Alignment.BottomCenter),
+            action = retryAction.takeIf { hasImage && feedback == problem },
         )
     }
 }

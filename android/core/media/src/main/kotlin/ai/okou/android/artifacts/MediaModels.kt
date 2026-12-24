@@ -343,7 +343,6 @@ data class MediaVideoSource(
     val thumbnail: Bitmap? = null,
     val problem: ArtifactProblem? = null,
     val unsupported: Boolean = false,
-    val previewOnly: Boolean = false,
     val isAvatar: Boolean = false,
     val readStartedAt: TimeMark? = null,
     val onRenewMediaAccess: (suspend () -> HttpUrl?)? = null,
