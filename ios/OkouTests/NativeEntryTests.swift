@@ -21,8 +21,8 @@ final class NativeEntryTests: XCTestCase {
   private func sendKey(_ key: String, to view: ComposerTextView) throws {
     let command = try XCTUnwrap(
       view.keyCommands?.first { $0.input == key && $0.modifierFlags.isEmpty })
-    XCTAssertTrue(
-      UIApplication.shared.sendAction(command.action, to: view, from: command, for: nil))
+    let action = try XCTUnwrap(command.action)
+    XCTAssertTrue(UIApplication.shared.sendAction(action, to: view, from: command, for: nil))
   }
 
   private func row(_ id: String, name: String) -> ChatThread {
