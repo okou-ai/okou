@@ -1,5 +1,4 @@
 use super::{HostSink, Job};
-use chrono::Utc;
 use runner_network::axiom_ingest::IngestFailure;
 use runner_network::network_log_transport::{
     NetworkLogHttpClient, NetworkLogRequestContext, NetworkLogSendError,
@@ -46,14 +45,16 @@ impl PreparedNetworkLogRequest for Upload {
     }
 
     async fn send(self: Box<Self>) -> Result<reqwest::StatusCode, NetworkLogSendError> {
-        let mut traffic = Traffic::default();
+        let mut provider_requests = Vec::new();
         let mut rows = Vec::new();
         for entry in self.payload.entries {
             let row = network_row(entry, &self.job).ok_or_else(|| NetworkLogSendError {
                 message: "invalid network log entry".into(),
                 transport: None,
             })?;
-            traffic.observe(&row, &self.job);
+            if let Some(request) = provider_request(&row, &self.job) {
+                provider_requests.push(request);
+            }
             rows.push(row);
         }
         let response = self
@@ -65,7 +66,7 @@ impl PreparedNetworkLogRequest for Upload {
             .map_err(send_error)?;
         // Derived operations are best effort. Their failure
         // must not prevent delivery of subsequent raw network batches.
-        for batch in traffic.finish(&self.job).chunks(4096) {
+        for batch in provider_requests.chunks(4096) {
             self.destination.0.operations.ingest_confirmed(batch).await;
         }
         Ok(response)
@@ -234,85 +235,38 @@ fn openrouter(value: &mut Value) -> bool {
     true
 }
 
-// Same per-upload aggregation as recordTelemetryNetworkOperations in the API.
-#[derive(Default)]
-struct Traffic {
-    operations: Vec<Value>,
-    tx: f64,
-    rx: f64,
-    longest: f64,
-    connections: usize,
-    has_sizes: bool,
-}
-
 fn measurement(row: &Value, key: &str) -> Option<f64> {
     row.get(key)?.as_f64().filter(|v| *v >= 0.0)
 }
 
-impl Traffic {
-    fn observe(&mut self, row: &Value, job: &Job) {
-        let kind = row.get("type").and_then(Value::as_str);
-        if kind == Some("dns") {
-            return;
-        }
-        for (key, sum) in [
-            ("request_size", &mut self.tx),
-            ("response_size", &mut self.rx),
-        ] {
-            if let Some(size) = measurement(row, key) {
-                *sum = (*sum + size).min(9_007_199_254_740_991.0);
-                self.has_sizes = true;
-            }
-        }
-        if !matches!(kind, Some("http" | "tcp")) {
-            return;
-        }
-        self.connections += 1;
-        let Some(latency) = measurement(row, "latency_ms") else {
-            return;
-        };
-        self.longest = self.longest.max(latency);
-        let Some(firewall) = row.get("firewall_name").and_then(Value::as_str) else {
-            return;
-        };
-        if kind != Some("http") || !firewall.starts_with("model-provider:") {
-            return;
-        }
-        let status = row.get("status");
-        let success = row.get("error").is_none()
-            && status
-                .and_then(Value::as_f64)
-                .is_some_and(|s| (200.0..400.0).contains(&s));
-        let mut op = Map::new();
-        job.stamp(&mut op);
-        op.insert("_time".into(), json!(row.get("_time")));
-        op.insert("op_type".into(), "model_provider_request".into());
-        op.insert("success".into(), success.into());
-        op.insert("duration_ms".into(), json!(row.get("latency_ms")));
-        op.insert("firewall_name".into(), firewall.into());
-        if let Some(status) = status {
-            op.insert("http_status".into(), status.clone());
-        }
-        for key in ["request_size", "response_size"] {
-            if measurement(row, key).is_some() {
-                op.insert(key.into(), json!(row.get(key)));
-            }
-        }
-        self.operations.push(Value::Object(op));
+fn provider_request(row: &Value, job: &Job) -> Option<Value> {
+    if row.get("type")?.as_str()? != "http" {
+        return None;
     }
-
-    fn finish(mut self, job: &Job) -> Vec<Value> {
-        if self.has_sizes || self.connections > 0 {
-            let mut summary = json!({
-                "_time": Utc::now(), "op_type": "sandbox_network_summary", "success": true,
-                "duration_ms": self.longest, "max_conn_duration_ms": self.longest,
-                "net_tx_bytes": self.tx, "net_rx_bytes": self.rx, "conn_count": self.connections,
-            });
-            if let Some(fields) = summary.as_object_mut() {
-                job.stamp(fields);
-            }
-            self.operations.push(summary);
-        }
-        self.operations
+    let firewall = row.get("firewall_name")?.as_str()?;
+    if !firewall.starts_with("model-provider:") {
+        return None;
     }
+    measurement(row, "latency_ms")?;
+    let status = row.get("status");
+    let success = row.get("error").is_none()
+        && status
+            .and_then(Value::as_f64)
+            .is_some_and(|s| (200.0..400.0).contains(&s));
+    let mut op = Map::new();
+    job.stamp(&mut op);
+    op.insert("_time".into(), json!(row.get("_time")));
+    op.insert("op_type".into(), "model_provider_request".into());
+    op.insert("success".into(), success.into());
+    op.insert("duration_ms".into(), json!(row.get("latency_ms")));
+    op.insert("firewall_name".into(), firewall.into());
+    if let Some(status) = status {
+        op.insert("http_status".into(), status.clone());
+    }
+    for key in ["request_size", "response_size"] {
+        if measurement(row, key).is_some() {
+            op.insert(key.into(), json!(row.get(key)));
+        }
+    }
+    Some(Value::Object(op))
 }

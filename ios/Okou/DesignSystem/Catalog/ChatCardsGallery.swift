@@ -23,7 +23,7 @@
                 if preview.mediaGallery {
                   Toggle(isOn: $loadPreviews) { Text(verbatim: "Load previews") }
                     .accessibilityIdentifier("gallery-load-previews")
-                } else {
+                } else if !preview.gmailDrafts {
                   StoreProvider(preview.workspace.graph) {
                     ChatCardSearchPreview(workspace: preview.workspace)
                   }
@@ -113,7 +113,8 @@
     let markdown: MessageMarkdownCache
     let tailMessages: [String]
     let cardsMessage: String
-    let mediaGallery = ProcessInfo.processInfo.arguments.contains("--media-gallery")
+    let gmailDrafts = ProcessInfo.processInfo.arguments.contains("--gmail-drafts")
+    let mediaGallery: Bool
     private let remoteDevices: RemoteDeviceResources
     private let remoteLifetime = CCState.State(true)
     private let lifecycleTasks = LifecycleTasks()
@@ -121,6 +122,7 @@
     private let host: String
 
     init() throws {
+      mediaGallery = !gmailDrafts && ProcessInfo.processInfo.arguments.contains("--media-gallery")
       host = UUID().uuidString.lowercased() + ".chat-cards.invalid"
       guard let origin = URL(string: "https://" + host) else { throw APIClientError.invalidURL }
       self.origin = origin
@@ -153,8 +155,12 @@
       remoteDevices = RemoteDeviceResources(
         client: client, graph: graph, lifetime: remoteLifetime,
         lifecycleTasks: lifecycleTasks, sleep: { _ in })
+      let reviewed =
+        gmailDrafts && !ProcessInfo.processInfo.arguments.contains("--gmail-review-off")
+      let switches = SidebarFeatureSwitches(enabled: reviewed ? ["_googleOAuthRemediation"] : [])
       approvals = ApprovalCardRegistry(
         thread: thread, commands: commands, sync: sync, graph: graph,
+        featureSwitches: Computed { _ in .init(switches: switches, revision: 1) },
         remoteDevices: remoteDevices, didFail: { _ in },
         didContinue: {})
       connectors = ConnectorActionStore(
@@ -166,7 +172,12 @@
       artifacts = MessageArtifactStore(
         service: commands.artifacts, webURL: origin, markdown: markdown, graph: graph,
         didFail: { _ in })
-      if mediaGallery {
+      if gmailDrafts {
+        tailMessages = []
+        cardsMessage = ChatCardsPreviewTransport.gmailDraftIDs.map {
+          "\(origin.absoluteString)/mail/drafts/\($0)"
+        }.joined(separator: "\n\n")
+      } else if mediaGallery {
         tailMessages = []
         cardsMessage = Self.mediaMessage(host: host)
       } else {

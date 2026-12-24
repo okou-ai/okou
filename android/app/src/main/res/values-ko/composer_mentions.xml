@@ -18,4 +18,9 @@
     <string name="inline_reference_folder">폴더</string>
     <string name="inline_reference_skill">스킬</string>
     <string name="composer_suggestions_dismiss">제안 닫기</string>
+    <string name="composer_chrome_profiles">Chrome 프로필</string>
+    <string name="composer_chrome_apply">적용</string>
+    <string name="composer_chrome_unavailable">컴퓨터 제어 권한을 확인하고 Okou Desktop에서 Chrome 프로필을 연결하세요.</string>
+    <string name="composer_chrome_missing">%1$s · 사용할 수 없음</string>
+    <string name="composer_chrome_changed">초안이 변경되었습니다. 채팅에 추가를 다시 여세요.</string>
 </resources>

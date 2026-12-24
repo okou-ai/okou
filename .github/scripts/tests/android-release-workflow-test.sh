@@ -297,7 +297,7 @@ with tempfile.TemporaryDirectory() as temp:
     sdk = work / 'sdk'
     (sdk / 'emulator').mkdir(parents=True)
     (sdk / 'emulator/stale').write_text('old')
-    sdkmanager = sdk / 'cmdline-tools/13114758/bin/sdkmanager'
+    sdkmanager = sdk / 'cmdline-tools/17093898/bin/sdkmanager'
     sdkmanager.parent.mkdir(parents=True)
     sdkmanager.write_text('''#!/usr/bin/env bash
 set -eu
@@ -455,6 +455,19 @@ for consumer in [android[name] for name in validation_jobs] + [android['instrume
         assert writer['env']['GRADLE_INPUTS'] == '${{ steps.gradle-r2.outputs.inputs }}'
     else:
         assert not writers
+    test_writers = [s for s in steps if s.get('id') == 'publish-gradle-test']
+    if consumer is android['build']:
+        test_writer, = test_writers
+        assert test_writer['if'] == "github.event_name == 'push' && github.ref == 'refs/heads/main'"
+        assert not test_writer.get('continue-on-error', False)
+        assert credentials.items() <= test_writer['env'].items()
+        assert test_writer['env']['GRADLE_INPUTS'] == '${{ steps.gradle-r2.outputs.test-inputs }}'
+        assert test_writer['env']['GRADLE_TEST_REFRESH'] == '${{ steps.gradle-r2.outputs.test-refresh }}'
+        assert test_writer['env']['ROBOLECTRIC_REFRESH'] == '${{ steps.gradle-r2.outputs.robolectric-refresh }}'
+        assert test_writer['run'] == 'python3 -I android/scripts/gradle-cache.py publish-test'
+    else:
+        assert not test_writers
+        assert all('gradle-cache.py publish-test' not in str(s) for s in steps)
     r2_gradle_proxies = [s for s in steps if s.get('id') == 'r2-gradle-cache']
     if consumer in [android[name] for name in validation_jobs] + [capture_job]:
         assert len(r2_gradle_proxies) == 1
@@ -468,6 +481,7 @@ for consumer in [android[name] for name in validation_jobs] + [android['instrume
             and step is not capture_authorize_gmd
             and step is not publish_gmd_avd
             and step not in writers
+            and step not in test_writers
             and step not in r2_gradle_proxies
         ):
             assert 'secrets.R2_' not in str(step)
@@ -1811,7 +1825,7 @@ for mode in ('restore-retry', 'no-url', 'fail-cleanup'):
         (sdk / 'platform-tools').mkdir()
         (sdk / 'emulator').mkdir(parents=True)
         (sdk / 'emulator/stale').write_text('old')
-        sdkmanager = sdk / 'cmdline-tools/13114758/bin/sdkmanager'
+        sdkmanager = sdk / 'cmdline-tools/17093898/bin/sdkmanager'
         sdkmanager.parent.mkdir(parents=True)
         sdkmanager.write_text('''#!/usr/bin/env bash
 set -eu
@@ -1984,7 +1998,7 @@ for failure, expected in [
         (work / 'keytool').symlink_to('/bin/true')
         (sdk / 'licenses').mkdir(parents=True)
         (sdk / 'platform-tools').mkdir()
-        for tool in (work / 'android/gradlew', sdk / 'cmdline-tools/13114758/bin/sdkmanager'):
+        for tool in (work / 'android/gradlew', sdk / 'cmdline-tools/17093898/bin/sdkmanager'):
             tool.parent.mkdir(parents=True, exist_ok=True)
             tool.write_text('''#!/usr/bin/env bash
 set -eu
@@ -2068,7 +2082,7 @@ for failure, expected in [
         (sdk / 'licenses').mkdir(parents=True)
         (sdk / 'platform-tools').mkdir()
         (sdk / 'platform-tools/adb').symlink_to('/bin/true')
-        for tool in (work / 'android/gradlew', sdk / 'cmdline-tools/13114758/bin/sdkmanager'):
+        for tool in (work / 'android/gradlew', sdk / 'cmdline-tools/17093898/bin/sdkmanager'):
             tool.parent.mkdir(parents=True, exist_ok=True)
             tool.write_text('''#!/usr/bin/env bash
 set -eu
@@ -2162,7 +2176,7 @@ if sys.argv[1:] == ["--check-gmd-refresh"]:
             (sdk / 'platform-tools/adb').symlink_to('/bin/true')
             (sdk / 'emulator').mkdir(parents=True)
             (sdk / 'emulator/stale-preinstalled').write_text('old')
-            sdkmanager = sdk / 'cmdline-tools/13114758/bin/sdkmanager'
+            sdkmanager = sdk / 'cmdline-tools/17093898/bin/sdkmanager'
             sdkmanager.parent.mkdir(parents=True)
             sdkmanager.write_text('''#!/usr/bin/env bash
 set -eu
@@ -2522,8 +2536,8 @@ print(os.environ['QUEUED_BRANCH'])
     failed = execute(classify, {'EVENT_NAME': 'merge_group', 'MQ_HEAD_REF': 'unexpected-ref'})
     assert failed.returncode != 0, failed.stderr
 
-    gate_env = dict(IS_RELEASE='false', DETECT='success',
-                    NEEDED='true', BUILD='success', LINT='success', JVM='success', NODE='success',
+    gate_env = dict(EVENT_NAME='pull_request', IS_RELEASE='false', DETECT='success',
+                    NEEDED='true', BYPASS_ANDROID_TEST='false', BUILD='success', LINT='success', JVM='success', NODE='success',
                     INSTRUMENTATION='success', RELEASE_SMOKE='success', PLAY_NEEDED='false', PLAY_BUNDLE='skipped')
     skipped = dict(BUILD='skipped', LINT='skipped', JVM='skipped', NODE='skipped',
                    INSTRUMENTATION='skipped', RELEASE_SMOKE='skipped')
@@ -2531,6 +2545,13 @@ print(os.environ['QUEUED_BRANCH'])
         ({}, True),
         (skipped | {'IS_RELEASE': 'true', 'NEEDED': '', 'PLAY_NEEDED': ''}, True),
         (skipped | {'NEEDED': 'false'}, True),
+        (skipped | {'EVENT_NAME': 'merge_group', 'BYPASS_ANDROID_TEST': 'true', 'PLAY_NEEDED': 'true', 'PLAY_BUNDLE': 'skipped'}, True),
+        (skipped | {'EVENT_NAME': 'merge_group', 'BYPASS_ANDROID_TEST': 'true', 'PLAY_NEEDED': 'false', 'PLAY_BUNDLE': 'skipped'}, True),
+        (skipped | {'EVENT_NAME': 'pull_request', 'BYPASS_ANDROID_TEST': 'true'}, False),
+        (skipped | {'EVENT_NAME': 'merge_group', 'BYPASS_ANDROID_TEST': 'true', 'RELEASE_SMOKE': 'failure'}, False),
+        (skipped | {'EVENT_NAME': 'merge_group', 'BYPASS_ANDROID_TEST': 'true', 'BUILD': 'success'}, False),
+        ({'BYPASS_ANDROID_TEST': ''}, False),
+        ({'BYPASS_ANDROID_TEST': 'unknown'}, False),
         ({'DETECT': 'failure', 'IS_RELEASE': 'true'}, False),
         ({'IS_RELEASE': ''}, False),
         ({'IS_RELEASE': 'unknown'}, False),

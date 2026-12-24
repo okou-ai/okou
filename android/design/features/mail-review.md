@@ -1,7 +1,7 @@
 # Mail review
 
 Single email drafts and enabled mail batches open from conversation links into
-the [shared adaptive panel](../shared/components.md#menus-panels-and-confirmation-dialogs)
+the [shared adaptive panel](../../../mobile/design/shared/components.md#menus-panels-and-confirmation-dialogs)
 (an action-confirmation flow rather than a full-screen content viewer).
 
 ## Conversation card and link routing
@@ -69,6 +69,21 @@ row when the draft is more than a draft (`Sent` with a check, `Bounced` in
 under a `Message` heading, then the attachments, and last `Open in Gmail` /
 `Open in Outlook` as an external link row. A batch lists its drafts as rows of
 one section below the `Select all ready` section.
+
+### iOS
+
+For a single Gmail draft with reviewed sending enabled, open the large sheet.
+Show the subject as a heading, group the sender and nonempty recipient lines
+above the selectable message, and use the sheet title for the draft status.
+Follow the message with the available file names and the Gmail link. Omit the
+attachment area for an empty list. Show `Attachment list unavailable.` when
+the list is unknown and `File details unavailable` for an unnamed file with
+no type.
+
+At accessibility text sizes, stack the review actions to keep both labels
+readable. The first `Send` replaces them with `Send this email?`, `Send`
+and `Cancel`. Keep the message scrollable. Cancel returns to the same draft.
+Closing the sheet or changing the reviewed draft drops the confirmation.
 
 ## Reviewed Gmail sends
 
@@ -146,7 +161,7 @@ left` when `Drafts` has no remaining unsent items, `No matching emails`
   before filled `Send` / `Send N` (enabled when `>= 1` ready draft is selected
   and idle).
 - **Bulk Send:** Confirms in the [shared confirmation
-  dialog](../shared/components.md#menus-panels-and-confirmation-dialogs)
+  dialog](../../../mobile/design/shared/components.md#menus-panels-and-confirmation-dialogs)
   previewing up to 3 emails + remaining count
   (`Each email will be sent separately.` for multiple drafts). Re-verifies
   batch-send availability before submitting (closing without sending if
@@ -179,7 +194,7 @@ visible; Back returns to the batch at the same scroll position and row focus
   in Android's native text-selection menu immediately after `Copy`—ahead of
   `Select all` and third-party text-processing actions—closing review into the
   focused composer note with mail quote metadata. Open HTTP(S) links via
-  [External links](../shared/layout-and-navigation.md#external-links) (routing
+  [External links](../../../mobile/design/shared/layout-and-navigation.md#external-links) (routing
   first-party Okou web URLs to the authenticated WebView when supported),
   `mailto:` in email, `tel:` in dialer (keeping embedded-credential or
   other-scheme links plain text). Give failed launches
@@ -197,7 +212,7 @@ visible; Back returns to the batch at the same scroll position and row focus
   the adaptive panel (`Save` and `Open with`, reserving `Preview unavailable`
   for unreadable files). Offer
   `Open in Gmail` / `Open in Outlook` via
-  [External links](../shared/layout-and-navigation.md#external-links) when
+  [External links](../../../mobile/design/shared/layout-and-navigation.md#external-links) when
   available. Cancel pending downloads when leaving.
 - **Reconnect:** When the provider account requires reconnection, open the
   connector reconnect panel exclusively (keeping verification alive if
@@ -226,6 +241,9 @@ before taking further action.`.
 
 ## Verification
 
+- On iOS, check short and long Gmail drafts with large text, known empty,
+  named and missing attachment details. Verify that canceling leaves the
+  draft unsent and that sending requires a fresh confirmation.
 - Verify standalone and inline batch routing across enabled, disabled, failed,
   and unavailable states, plus queued/bounced card and panel summaries.
 - Verify that a timed-out draft opens from the entire header while `Try again`

@@ -8,7 +8,7 @@ import XCTest
 final class ChromeSetupPanelTests: XCTestCase {
   func testGuideCopiesAddressAndWaitsForACompatibleProfile() throws {
     _ = NSApplication.shared
-    let board = NSPasteboard.withUniqueName()
+    let board = NSPasteboard(name: NSPasteboard.Name("ai.okou.test.\(UUID().uuidString)"))
     defer { board.releaseGlobally() }
     let panel = ChromeSetupPanel(profiles: [], pasteboard: board) {}
     panel.present()

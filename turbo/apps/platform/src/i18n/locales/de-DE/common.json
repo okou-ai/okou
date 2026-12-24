@@ -1983,6 +1983,7 @@
       },
       "cardPrompt": "Hilf mir, dieses Weihnachtsmotiv anzupassen. Frag mich zuerst, was ich ändern möchte. {{url}}",
       "cards": "Karte gestalten",
+      "christmas": "Weihnachten",
       "fill": "Beispiel einfügen",
       "fireworks": {
         "description": "Lass Fotos und Wünsche am Himmel erstrahlen.",
@@ -1990,6 +1991,27 @@
         "title": "Wunschfeuerwerk"
       },
       "hint": "Was möchtest du ändern?",
+      "holidayTitle": "Festtagswerkstatt",
+      "newYear": "Neujahr",
+      "newYearCardPrompt": "Hilf mir, dieses Neujahrsmotiv anzupassen. Frag mich zuerst, was ich ändern möchte. {{url}}",
+      "newYearSites": {
+        "fortune": {
+          "description": "Dreh für deine 2027-Glückskapsel",
+          "sample": "Passe diese Glücksmaschine für unsere Teamfeier mit Insider-Witzen und eigener 2027-Goldkarte an.",
+          "title": "Golden Fortune 2027"
+        },
+        "maison": {
+          "description": "Wisch das Glas für Pariser Feuerwerk",
+          "sample": "Verwandle dieses Pariser Kristallschaufenster in einen Neujahrs-Geschenkshop für mein Studio.",
+          "title": "Maison Verre 2027"
+        },
+        "pinball": {
+          "description": "Triff 2-0-2-7 für Multiball",
+          "sample": "Erstelle einen Neujahrs-Flipper für meine Freunde mit unseren Namen auf den Bumpern und Highscore-Ticket.",
+          "title": "Midnight Pinball 2027"
+        }
+      },
+      "newYearTitle": "Neujahrswerkstatt",
       "open": "Website öffnen",
       "reference": "Erstelle eine Website nach dem Vorbild von {{title}} ({{url}}).",
       "request": "Deine Wünsche",
@@ -5259,6 +5281,9 @@
     "failedHint": "Schließe dieses Panel und öffne es erneut.",
     "file": "Datei",
     "folderHint": "Für dieses Projekt ist kein verbundener Ordner verfügbar.",
+    "harnessAntigravity": "Antigravity",
+    "harnessClaude": "Claude Code",
+    "harnessCodex": "Codex",
     "hooksMissing": "Hooks nicht installiert",
     "largeHint": "Überprüfe die Änderungen auf deinem Computer.",
     "noAgents": "Keine aktiven Agents",
@@ -5301,7 +5326,6 @@
     "deleteTitle": "Projekt löschen?",
     "deletingThreads": "Wird gelöscht…",
     "description": "Bündle zusammengehörige Chats.",
-    "empty": "Noch keine Chats",
     "expand": "Ausklappen",
     "fromChat": "Projekt aus diesem Chat erstellen",
     "hidePath": "Pfad ausblenden",
@@ -6945,9 +6969,6 @@
       "workflow": "Workflow",
       "workflows": "Workflows"
     },
-    "createDialog": {
-      "createWorkflow": "Workflow erstellen"
-    },
     "detail": {
       "access": {
         "editorHelp": "Mitglieder können Inhalte und Dateien bearbeiten",
@@ -7076,7 +7097,6 @@
     "workspace": {
       "copyDescription": "Erstelle deinen eigenen privaten Workflow in diesem Workspace. Nur deine Automatisierungen werden kopiert.",
       "copyExists": "Du hast bereits einen privaten Workflow mit diesem Namen. Öffne ihn, um weiterzuarbeiten.",
-      "createDescription": "Erstelle einen Workflow mit deinem persönlichen Okou in diesem Workspace.",
       "descriptionHelp": "Sag Okou, wann dieser Workflow verwendet werden soll.",
       "makePrivateCopy": "Private Kopie erstellen",
       "openPrivateCopy": "Private Kopie öffnen",

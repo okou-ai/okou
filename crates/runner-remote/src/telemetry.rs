@@ -50,6 +50,11 @@ pub(crate) struct RunSink {
 }
 
 impl Sink {
+    #[cfg(feature = "test-support")]
+    pub fn for_test(origin: &str) -> Result<Self, reqwest::Error> {
+        Self::new(origin, "host-only", "dev", "session".into())
+    }
+
     pub fn from_env(session_id: String) -> Option<Self> {
         let token = std::env::var("AXIOM_TOKEN_TELEMETRY").unwrap_or_default();
         let suffix = std::env::var("AXIOM_DATASET_SUFFIX").unwrap_or_default();

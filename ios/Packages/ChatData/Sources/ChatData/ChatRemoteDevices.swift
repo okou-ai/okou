@@ -34,6 +34,7 @@ public struct ChatRemoteDevice: Decodable, Sendable, Identifiable, Equatable {
   public struct Sharing: Decodable, Sendable, Equatable { public let scope: String }
   public let software: Software?
   public let sharedWithMe: Bool?
+  public let lastAccessedAt: Date?
   public let sharing: Sharing?
   public let supportsTunnelV3: Bool?
   public let supportsResources: Bool?

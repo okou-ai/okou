@@ -12,6 +12,31 @@ struct MailSendTarget: Equatable {
   }
 }
 
+/// A sheet-local decision. A canceled or consumed action cannot dispatch a queued tap.
+@MainActor
+struct GmailDraftConfirmation {
+  private(set) var pending: MailSendTarget?
+
+  mutating func begin(_ target: MailSendTarget) {
+    pending = target
+  }
+
+  mutating func cancel() {
+    pending = nil
+  }
+
+  @discardableResult
+  mutating func send(
+    _ target: MailSendTarget, using card: MailDraftCardStore
+  ) -> Task<Void, Never>? {
+    guard pending == target else { return nil }
+    pending = nil
+    return Task {
+      await card.send(reviewed: target, admission: { card.reviewsGmail })
+    }
+  }
+}
+
 struct GmailSendReview: Equatable {
   let id = UUID()
   let draftID: String

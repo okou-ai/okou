@@ -40,6 +40,7 @@ final class MailDraftBatchHTTPFixture: Sendable {
     var sendResult = "sent"
     var gmailMessageID: String?
     var gmailReview: String?
+    var gmailAttachmentMetadata: [[String: String]]?
     var approvals: [String] = []
     var dropSendResponseOnce = false
     var sendErrorOnce: Int?
@@ -415,6 +416,7 @@ final class MailDraftBatchHTTPFixture: Sendable {
         mail["gmailReview"] = review
         mail["detailAvailable"] = review == "ready"
       }
+      mail["gmailAttachmentMetadata"] = draft.gmailAttachmentMetadata
       mail["gmailDraftId"] = "provider-" + id
       mail["gmailMessageId"] = draft.gmailMessageID ?? "message-" + id
       mail["gmailThreadId"] = "thread-" + id

@@ -39,14 +39,16 @@ async function openPage(
   path: string,
   smoothExpansion = false,
 ): Promise<HTMLElement> {
+  const fixture = batchMailPageFixture();
   await setupPage({
     context,
     path,
+    host: "app.okou.ai",
+    ...fixture,
     featureSwitches: {
+      ...fixture.featureSwitches,
       [FeatureSwitchKey.SmoothMailDraftExpansion]: smoothExpansion,
     },
-    host: "app.okou.ai",
-    ...batchMailPageFixture(),
   });
   return await screen.findByTestId("mail-draft-batch-panel");
 }

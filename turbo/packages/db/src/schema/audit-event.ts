@@ -1,4 +1,4 @@
-import { sql } from "drizzle-orm";
+import { sql, type SQLWrapper } from "drizzle-orm";
 import {
   bigint,
   check,
@@ -17,6 +17,20 @@ import type {
   AuditEvent,
   AuditType,
 } from "@okouai/api-contracts/contracts/audit-events";
+
+// Keep the predicate literal so even generic plans can use the partial index.
+export function successfulComputerAccess(event: {
+  type: SQLWrapper;
+  action: SQLWrapper;
+  outcome: SQLWrapper;
+  actorType: SQLWrapper;
+  runId: SQLWrapper;
+  details: SQLWrapper;
+}) {
+  return sql`${event.type} = 'remote_device' AND ${event.action} = 'connection.accessed'
+    AND ${event.outcome} = 'success' AND ${event.actorType} = 'user' AND ${event.runId} IS NULL
+    AND ${event.details}->>'operation' IN ('terminal', 'remote_desktop')`;
+}
 
 // Identities are historical references, intentionally without cascading foreign keys.
 export const auditEvents = pgTable(
@@ -78,6 +92,9 @@ export const auditEvents = pgTable(
         t.deviceId,
         t.sequence,
       ),
+      index("idx_audit_events_computer_access")
+        .on(t.orgId, t.userId, t.deviceId, t.occurredAt.desc())
+        .where(successfulComputerAccess(t)),
       index("idx_audit_events_thread").on(
         t.orgId,
         t.userId,

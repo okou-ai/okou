@@ -813,13 +813,16 @@ test("resumes a Gmail preview without a second GET or a MIME part preload", asyn
   ]);
 });
 
-test.each(["revision", "mode"])(
-  "a click on a retained Gmail preview cannot trash a replacement after a %s change",
+test.each(["revision", "mode", "outlook"] as const)(
+  "a retained draft stays readable without acting on a replacement during a refresh (%s)",
   async (change) => {
     const refresh = context.mocks.deferred<void>();
     const started = context.mocks.deferred<void>();
     const writes: string[] = [];
-    let current = gmailDraft({ gmailReview: "ready" });
+    let current =
+      change === "outlook"
+        ? outlookDraft()
+        : gmailDraft({ gmailReview: "ready" });
     context.mocks.api(mailContract.getDraft, async ({ respond }) => {
       if (current.subject === "Replacement") {
         started.resolve();
@@ -843,13 +846,21 @@ test.each(["revision", "mode"])(
       return respond(204);
     });
     await openDraftPage();
-    const move = await findEnabledButton("Move to Trash");
-    current = gmailDraft({
-      subject: "Replacement",
-      ...(change === "revision"
-        ? { gmailMessageId: "replacement-id", gmailReview: "ready" as const }
-        : {}),
-    });
+    const move = await findEnabledButton(
+      change === "outlook" ? "Delete" : "Move to Trash",
+    );
+    current =
+      change === "outlook"
+        ? outlookDraft({ subject: "Replacement", to: [] })
+        : gmailDraft({
+            subject: "Replacement",
+            ...(change === "revision"
+              ? {
+                  gmailMessageId: "replacement-id",
+                  gmailReview: "ready" as const,
+                }
+              : {}),
+          });
     context.mocks.ably.triggerOnChannel(
       "user-org:test-user-123:org_default",
       `mailDraftChanged:${DRAFT_ID}`,
@@ -857,6 +868,8 @@ test.each(["revision", "mode"])(
     await started.promise;
     try {
       expect(screen.getByText("Budget review")).toBeInTheDocument();
+      expect(move).toBeDisabled();
+      expect(button("Send")).toBeDisabled();
       click(move);
     } finally {
       refresh.resolve();
@@ -864,7 +877,7 @@ test.each(["revision", "mode"])(
     await screen.findByText("Replacement");
     await findEnabledButton(change === "revision" ? "Move to Trash" : "Delete");
     expect(writes).toStrictEqual([]);
-    if (change === "mode") {
+    if (change !== "revision") {
       return;
     }
     click(await findEnabledButton("Move to Trash"));

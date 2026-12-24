@@ -60,9 +60,6 @@ private data class ActiveSuggestionTokens(
     val mention: MentionToken? = null,
     val workflow: WorkflowToken? = null,
 ) {
-    val isEmpty: Boolean
-        get() = mention == null && workflow == null
-
     companion object {
         val None = ActiveSuggestionTokens()
     }
@@ -201,28 +198,43 @@ internal fun ComposerSuggestionsHost(
             }
         }
     val mentionToken = tokens.mention
-    val workflowToken = tokens.workflow
+    val liveWorkflowToken = tokens.workflow
+    val workflowToken =
+        if (canSuggest && hasWorkflowCatalog && mentionToken == null)
+            key(activeController) {
+                val composing by remember { derivedStateOf { activeInput.composition != null } }
+                retainSearchResultsWhileComposing(
+                    liveWorkflowToken.takeUnless { composing },
+                    composing,
+                )
+            }
+        else null
     val suggestionDismissed by
-        remember(activeController, suggestions, tokens) {
+        remember(activeController, suggestions, mentionToken, workflowToken) {
             derivedStateOf {
                 val dismissed = suggestions.dismissedInput
-                if (dismissed == null || tokens.isEmpty) false
+                if (dismissed == null || (mentionToken == null && workflowToken == null)) false
                 else activeInput.draftPosition() == dismissed
             }
         }
     val workflowQuery = workflowToken?.query.orEmpty()
+    val workflowStart = workflowToken?.takeUnless { suggestionDismissed }?.range?.start
+    val skills = workflowStart?.let { rememberComposerSkills(model, activeController, entry, it) }
+    val suggestionsAvailable =
+        !suggestionDismissed && visit == null && conversationSnackbar?.currentSnackbarData == null
     val workflowPresentation =
-        if (workflowToken == null || suggestionDismissed) null
+        if (workflowToken == null || !suggestionsAvailable) null
         else
-            remember(workflowCatalog, activeController, workflowToken) {
-                WorkflowSuggestionPresentation()
+            remember(workflowCatalog, activeController, workflowToken, skills?.project) {
+                WorkflowSuggestionPresentation(workflowQuery)
             }
-    val displayedWorkflowState = workflowPresentation?.display(workflowState) ?: workflowState
-    val workflowCandidates =
-        remember(displayedWorkflowState.snapshot, workflowQuery, workflowToken != null) {
-            if (workflowToken == null) WorkflowCandidates()
-            else displayedWorkflowState.snapshot?.candidates(workflowQuery) ?: WorkflowCandidates()
+    // A keyboard can mark an already committed word to show suggestions without editing it.
+    val pendingInput = liveWorkflowToken != workflowToken
+    val displayed =
+        remember(workflowPresentation, workflowState, skills, pendingInput) {
+            workflowPresentation?.display(workflowState, skills?.state, pendingInput)
         }
+    val workflowCandidates = displayed?.candidates ?: WorkflowCandidates()
     val workflowHeight =
         if (workflowToken != null) {
             workflowPanelHeight(
@@ -231,25 +243,20 @@ internal fun ComposerSuggestionsHost(
                 workflowCandidates.recent.isNotEmpty(),
             )
         } else null
-    val suggestionsAvailable =
-        !suggestionDismissed && visit == null && conversationSnackbar?.currentSnackbarData == null
     val mentionHeight =
         if (mentionToken != null) mentionPanelHeight(workflowAnchor.value, appBarHeight) else null
     val workflowOpen = suggestionsAvailable && workflowToken != null && workflowHeight != null
-    if (workflowPresentation != null) {
-        SideEffect { workflowPresentation.commit(displayedWorkflowState, visible = workflowOpen) }
-    }
+    if (workflowPresentation != null && displayed != null)
+        SideEffect { workflowPresentation.commit(displayed, visible = workflowOpen && resumed) }
     val workflowPosition = rememberLazyListState()
-    var highlightedWorkflow by
-        remember(
-            workflowOpen,
-            workflowPresentation,
-            workflowState.accessGeneration,
-            displayedWorkflowState.snapshot,
-        ) {
-            mutableStateOf<String?>(null)
+    // A source can lose access while the highlighted choice from the other source stays valid.
+    var highlightedSlash by
+        remember(workflowOpen, workflowPresentation) {
+            mutableStateOf<SlashMatch?>(null)
         }
-    LaunchedEffect(workflowOpen, workflowPresentation, workflowState.accessGeneration) {
+    val highlightedId = highlightedSlash?.takeIf { it in workflowCandidates.rows }?.id
+    if (highlightedId == null && highlightedSlash != null) SideEffect { highlightedSlash = null }
+    LaunchedEffect(workflowOpen, workflowPresentation) {
         if (workflowOpen) workflowPosition.requestScrollToItem(0)
     }
     val mentionOpen = suggestionsAvailable && mentionToken != null && mentionHeight != null
@@ -315,6 +322,24 @@ internal fun ComposerSuggestionsHost(
             current.insertWorkflow(item.name, token)
         }
     }
+    fun chooseSlash(match: SlashMatch, token: WorkflowToken) {
+        when (match) {
+            is WorkflowMatch -> chooseWorkflow(match.workflow, token)
+            is SkillMatch ->
+                suggestions.editFromPicker(latestEditingEnabled, latestActiveController.value) {
+                    current ->
+                    val skill = match.target
+                    val project = skills?.project ?: return@editFromPicker null
+                    if (
+                        current.workflowToken() != token ||
+                            project != model.currentSkillWorkspace(target) ||
+                            model.skillCatalog?.contains(project, skill) != true
+                    )
+                        return@editFromPicker null
+                    current.content.insertSkill(token, skill)
+                }
+        }
+    }
     fun chooseMention(item: ComposerMentionTarget, token: MentionToken) {
         suggestions.editFromPicker(latestEditingEnabled, latestActiveController.value) { current ->
             if (current.mentionToken() != token) null
@@ -360,11 +385,10 @@ internal fun ComposerSuggestionsHost(
     }
     if (suggestionOpen && inputMode.inputMode == InputMode.Touch) {
         LaunchedEffect(Unit) {
-            highlightedWorkflow = null
+            highlightedSlash = null
             highlightedMention = null
         }
     }
-    val workflowStart = workflowToken?.takeUnless { suggestionDismissed }?.range?.start
     LaunchedWhileInteractive(target.key, workflowStart, workflowCatalog) {
         if (workflowStart != null) workflowCatalog?.showSuggestions(target.threadId)
     }
@@ -388,21 +412,21 @@ internal fun ComposerSuggestionsHost(
             workflowCandidates = workflowCandidates,
             workflowPosition = workflowPosition,
             workflowToken = workflowToken,
-            highlightedWorkflow = highlightedWorkflow,
-            onHighlightWorkflow = { highlightedWorkflow = it },
-            onChooseWorkflow = ::chooseWorkflow,
+            highlightedSlash = highlightedSlash,
+            onHighlightSlash = { highlightedSlash = it },
+            onChooseSlash = ::chooseSlash,
             onDismiss = ::dismissSuggestions,
         )
     }
     val activeSuggestion =
         when {
-            workflowOpen ->
+            workflowOpen && displayed != null ->
                 ActiveComposerSuggestion.Workflow(
                     heightLimit = workflowHeight,
-                    state = displayedWorkflowState,
+                    state = displayed.directory,
                     candidates = workflowCandidates,
                     position = workflowPosition,
-                    highlighted = highlightedWorkflow,
+                    highlighted = highlightedId,
                     token = workflowToken,
                 )
             mentionOpen && mentionSource != null && mentionPosition != null ->
@@ -423,7 +447,7 @@ internal fun ComposerSuggestionsHost(
         workflowAnchor = workflowAnchor,
         mentionChoices = mentionChoices,
         onDismiss = ::dismissSuggestions,
-        onChooseWorkflow = ::chooseWorkflow,
+        onChooseSlash = ::chooseSlash,
         onChooseMention = ::chooseMention,
     )
     if (visit != null) {
@@ -435,6 +459,7 @@ internal fun ComposerSuggestionsHost(
             mentionToken = mentionToken,
             activeController = activeController,
             workflowCatalog = workflowCatalog,
+            skills = skills,
             workspaceProject = workspaceProject,
             mentionDestination = mentionDestination,
             conversationSnackbar = conversationSnackbar,
@@ -447,7 +472,7 @@ internal fun ComposerSuggestionsHost(
                     suggestions.restoreKeyboard = visit.keyboardVisible
                 }
             },
-            onChooseWorkflow = ::chooseWorkflow,
+            onChooseSlash = ::chooseSlash,
             onChooseMention = ::chooseMention,
         )
     }
@@ -466,9 +491,9 @@ private fun handleSuggestionKeyEvent(
     workflowCandidates: WorkflowCandidates,
     workflowPosition: LazyListState,
     workflowToken: WorkflowToken?,
-    highlightedWorkflow: String?,
-    onHighlightWorkflow: (String?) -> Unit,
-    onChooseWorkflow: (ComposerWorkflow, WorkflowToken?) -> Unit,
+    highlightedSlash: SlashMatch?,
+    onHighlightSlash: (SlashMatch?) -> Unit,
+    onChooseSlash: (SlashMatch, WorkflowToken) -> Unit,
     onDismiss: () -> Unit,
 ): Boolean {
     if (event.key == Key.Escape) {
@@ -495,18 +520,18 @@ private fun handleSuggestionKeyEvent(
         return true
     }
     val rows = workflowCandidates.rows
-    val index = rows.indexOfFirst { it.workflow.id == highlightedWorkflow }
+    val index = rows.indexOfFirst { it == highlightedSlash }
     when (event.key) {
         Key.Enter,
         Key.NumPadEnter -> {
             val item = rows.getOrNull(index) ?: return false
-            onChooseWorkflow(item.workflow, workflowToken)
+            onChooseSlash(item, workflowToken ?: return false)
         }
         Key.DirectionDown,
         Key.DirectionUp -> {
             if (rows.isEmpty()) return false
             val next = nextCandidate(index, rows.size, event.key)
-            onHighlightWorkflow(rows[next].workflow.id)
+            onHighlightSlash(rows[next])
             val headings =
                 if (workflowCandidates.recent.isEmpty()) 0
                 else if (next < workflowCandidates.recent.size) 1 else 2
@@ -524,7 +549,7 @@ private fun ComposerSuggestionPopupOverlay(
     workflowAnchor: State<IntRect>,
     mentionChoices: MentionChoices?,
     onDismiss: () -> Unit,
-    onChooseWorkflow: (ComposerWorkflow, WorkflowToken?) -> Unit,
+    onChooseSlash: (SlashMatch, WorkflowToken) -> Unit,
     onChooseMention: (ComposerMentionTarget, MentionToken) -> Unit,
 ) {
     key(activeController) {
@@ -546,7 +571,7 @@ private fun ComposerSuggestionPopupOverlay(
                         focusableRows = false,
                         interactive = interactive,
                     ) {
-                        onChooseWorkflow(it, suggestion.token)
+                        onChooseSlash(it, suggestion.token)
                     }
                 is ActiveComposerSuggestion.Mention ->
                     ComposerMentionRows(
@@ -575,12 +600,13 @@ private fun ComposerSuggestionCompactSheets(
     mentionToken: MentionToken?,
     activeController: ComposerTextController,
     workflowCatalog: WorkflowRepository?,
+    skills: SkillSuggestions?,
     workspaceProject: String?,
     mentionDestination: MentionDestination,
     conversationSnackbar: SnackbarHostState?,
     onOptionsFeedbackInOverlay: (Boolean) -> Unit,
     onClose: () -> Unit,
-    onChooseWorkflow: (ComposerWorkflow, WorkflowToken?) -> Unit,
+    onChooseSlash: (SlashMatch, WorkflowToken) -> Unit,
     onChooseMention: (ComposerMentionTarget, MentionToken) -> Unit,
 ) {
     val currentDraftPosition = activeController.editor.draftPosition()
@@ -590,7 +616,11 @@ private fun ComposerSuggestionCompactSheets(
             mentionVisit?.token != mentionToken -> LaunchedEffect(visit) { onClose() }
         workflowVisit != null ->
             ComposerSuggestionSheet(
-                title = stringResource(R.string.composer_workflow_title),
+                title =
+                    stringResource(
+                        if (skills?.state == null) R.string.composer_workflow_title
+                        else R.string.composer_slash_title,
+                    ),
                 query = workflowVisit.token.query,
                 snackbar = conversationSnackbar,
                 onFeedbackInOverlay = onOptionsFeedbackInOverlay,
@@ -600,8 +630,9 @@ private fun ComposerSuggestionCompactSheets(
                     checkNotNull(workflowCatalog),
                     picker,
                     refreshOnOpen = false,
+                    skills = skills,
                 ) {
-                    onChooseWorkflow(it, workflowVisit.token)
+                    onChooseSlash(it, workflowVisit.token)
                     onClose()
                 }
             }
@@ -670,13 +701,17 @@ private fun ComposerSuggestionSheet(
     }
 }
 
-/** iOS: the empty query invites a search, and a query names the list it searches. */
+/** Use the existing header for a refresh error so the bottom-anchored popup cannot grow. */
 @Composable
 private fun suggestionPanelTitle(suggestion: ActiveComposerSuggestion): String =
     stringResource(
         when (suggestion) {
             is ActiveComposerSuggestion.Workflow ->
-                if (suggestion.token.query.isEmpty()) R.string.composer_workflow_search
+                if (suggestion.candidates.skillRefreshFailed) R.string.composer_skills_failed
+                else if (suggestion.candidates.skills != null) {
+                    if (suggestion.token.query.isEmpty()) R.string.composer_slash_search
+                    else R.string.composer_slash_title
+                } else if (suggestion.token.query.isEmpty()) R.string.composer_workflow_search
                 else R.string.composer_workflow_title
             is ActiveComposerSuggestion.Mention ->
                 when {

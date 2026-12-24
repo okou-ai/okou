@@ -2,6 +2,7 @@ package ai.okou.android.chat
 
 import ai.okou.android.artifacts.label
 import ai.okou.android.rememberDestinationResumed
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -17,6 +18,8 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.flow.first
 import org.commonmark.ext.gfm.tables.TableBlock
 import org.commonmark.node.AbstractVisitor
@@ -291,6 +294,7 @@ internal class ReplyMarkdown(
         compactReply: Boolean,
         code: ConversationCodeBody?,
         restoreLinkReply: (() -> Unit)?,
+        proseStartInset: Dp = 0.dp,
     ) =
         key(messageId) {
             val blocks = parsed[index]
@@ -314,7 +318,7 @@ internal class ReplyMarkdown(
                 renderedArtifacts,
                 messageId,
                 artifactTurnKey,
-                Modifier.conversationFindHighlight(whole),
+                Modifier,
                 hit.takeIf { findImage == null },
                 highlight,
                 renderedLinks,
@@ -322,6 +326,8 @@ internal class ReplyMarkdown(
                 findImage,
                 code = code,
                 parentHighlighted = whole?.target?.highlighted == true,
+                proseStartInset = proseStartInset,
+                wholeHighlight = whole,
             )
         }
 }
@@ -575,6 +581,7 @@ internal fun HistoryMarkdown(
     onHighlightedContainer: Boolean = false,
     readOnlyOptions: OptionsText? = null,
     readOnlyHtmlPreview: Boolean = false,
+    proseStartInset: Dp = 0.dp,
 ) {
     val readOnlyImageLabel = if (readOnlyLabels) artifactImageLabel() else null
     val (layout, current) =
@@ -604,6 +611,7 @@ internal fun HistoryMarkdown(
         compactReply,
         code,
         restoreLinkReply,
+        proseStartInset,
     )
 }
 
@@ -685,6 +693,8 @@ internal fun HistoryMarkdownBlocks(
     code: ConversationCodeBody? = null,
     parentHighlighted: Boolean = false,
     htmlBlockScope: String = focusPrefix,
+    proseStartInset: Dp = 0.dp,
+    wholeHighlight: ConversationFindHighlight? = null,
 ) {
     val embeds =
         conversationMarkdownEmbeds(
@@ -712,11 +722,19 @@ internal fun HistoryMarkdownBlocks(
                 base.conversationFindHighlight(highlight.takeIf { path == hit }, padding)
             },
         )
+    val wholeHighlightPadding =
+        if (
+            wholeHighlight != null &&
+                proseStartInset > 0.dp &&
+                !blocks.hasTopLevelFramedSurface(embeds, compactReply)
+        ) {
+            PaddingValues(start = proseStartInset)
+        } else null
     MarkdownBlocks(
         blocks = blocks,
         style = style,
         focusPrefix = focusPrefix,
-        modifier = modifier,
+        modifier = modifier.conversationFindHighlight(wholeHighlight, wholeHighlightPadding),
         embeds = embeds,
         highlights = highlights,
         links = links,
@@ -724,6 +742,7 @@ internal fun HistoryMarkdownBlocks(
         code = code,
         parentHighlighted = parentHighlighted,
         htmlBlockScope = htmlBlockScope,
+        proseStartInset = proseStartInset,
     )
 }
 

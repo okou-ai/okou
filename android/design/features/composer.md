@@ -41,7 +41,7 @@ and pane widths.
 
 | Area               | Specification                                                                                                                                                                                                                                                                                               |
 | ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Outer insets       | `24dp` sides so the surface lines up with the transcript (`12dp` in a short window); `6dp` bottom on phone (`16dp` in two panes, `8dp` in a short window) above safe and IME insets.                                                                                                                        |
+| Outer insets       | `24dp` sides to match the iOS composer page inset (`12dp` in a short window); `6dp` bottom on phone (`16dp` in two panes, `8dp` in a short window) above safe and IME insets.                                                                                                                               |
 | Single & multiline | At one line the text region is at least `max(48dp, 1 line + 22dp)`, vertically centred, `8dp` after `+` and `4dp` before the trailing action. Open, it is at least two lines.                                                                                                                               |
 | Height cap         | The editor grows to six lines, then scrolls; the text area is also capped at `30%` of pre-IME window height (`48–160dp` at default scale), measuring attachments separately.                                                                                                                                |
 | Actions            | Leading `+` (`20dp` `OnSurface` glyph, `48dp` target, always kept in place and disabled when locked or unready), then the chosen model's mark while open. Trailing: the plain ink mic, then the primary action in a `48dp` circle. Both always show; `Send` is neutral grey while there is nothing to send. |
@@ -160,8 +160,8 @@ quotes exist, and `Send`), keeping the shared composer card frame.
 - Adding a quote focuses and scrolls its note into view; removing a quote
   merges adjacent text gaps (preserving inline mention offsets) and returns to
   the single editor when the last quote is removed. Quote-only drafts are
-  sendable. Mentions, workflows, templates, attachments and dictation target the
-  active editor.
+  sendable. Mentions, workflows, skills, templates, attachments and dictation
+  target the active editor.
 
 ## Draft persistence
 
@@ -194,7 +194,7 @@ Back, and returns.
   if Android cannot edit any part of it, including unknown attachment details
   or malformed references in the body or quote notes. A saved message with
   nonempty parts keeps its marker even when the editor cannot restore it,
-  such as a computer with Chrome profiles in the body or a quote note.
+  such as a computer with an invalid Chrome profile in the body or a quote note.
   This also applies when it replaces a message still being sent. An empty list
   of parts in a saved message is invalid. Each uploaded file needs an ID, filename and
   content type. File parts and attachment rows must agree on these fields
@@ -263,7 +263,7 @@ is already in flight, hold the share until it settles, then open a fresh draft.
 ## Reply forks
 
 Opens the [shared adaptive
-panel](../shared/components.md#menus-panels-and-confirmation-dialogs) titled
+panel](../../../mobile/design/shared/components.md#menus-panels-and-confirmation-dialogs) titled
 `Fork chat` over the source conversation (`git-branch` + `Forked from
 <chat title>`, original Project if any, full-width shared composer with
 separate temporary draft/model/attachments/voice, prefilled with a quote when
@@ -412,15 +412,67 @@ precedence over a known rejection.
 
 ## Slash workflow suggestions
 
+Use the same authorized skill list as Web. Look up the confirmed Project
+by ID even if its cached row lacks connection or folder details.
+The server returns one skill per case-insensitive name. A workspace skill
+overrides a personal skill with the same name. Keep workflows separate.
+Use the selected active Project for New Chat. For replies, use the chat’s
+current Project, including one in the archive.
+
+Use the [ten-minute catalog memory cache](../../../mobile/design/shared/state-and-feedback.md#catalog-memory-cache)
+for the skill list, scoped to the signed-in workspace, Project and connected
+folder. Show confirmed results (including an empty list) on entry and refresh
+silently. Filter locally. Refresh open lists on skill changes and reconnect.
+A skill change also invalidates closed lists because personal skills can be
+shared across Projects. A denied or unavailable Project loses its skill rows
+and cache immediately. Keep workflows available. Show `Loading skills` only
+for a known connection. After a 404, show only workflows until the next
+query or reopen. Keep the type labels on visible rows so their tap targets
+do not shrink. For other failures, keep any still-authorized choices and show
+`Couldn’t load skills` in the picker, since a Snackbar would dismiss the
+popup. Report a failed background refresh in the popup header so the rows
+stay in place.
+
+Both the popup and full-screen picker keep the displayed labels, hints,
+grouping and order for the current query. Background updates populate the
+cache. Apply new matches and ranking when the user commits a changed query
+(including deleting text) or reopens the picker. Scrolling, highlighting and
+uncommitted IME edits do not adopt new matches. If a source has no snapshot
+yet, show its first results for committed input even if the keyboard marks
+the same word again without editing it. Append them after
+any matches already shown. Reserve the popup height as soon as a mixed
+search shows a result, even when both lists came from cache. Removing
+later rows, reporting a failure or recovering a source must not move the
+first result. Keep the highlighted choice and reading position.
+Never keep a revoked or removed
+target. A skill changing path or scope loses its old row immediately.
+Recheck its exact binding before insertion. Changing workspace, Project,
+editor or visit starts a new presentation. Keep `+` actions separate.
+
+Use the same popup and short-window search for all slash results. When a
+workflow and both skill scopes share `/review`, offer the workflow and the
+workspace skill. Show the slash name in `bodyLarge` above `Workflow`,
+`Personal skill` or `Workspace skill` in `bodySmall`. Let names wrap. Match
+skill descriptions after name matches. Show the optional argument hint and
+description on one secondary line with end ellipsis. Keep these hints out of
+the draft and the sent message. Group each action, type and detail in a
+single accessibility stop.
+
+On tap or keyboard selection, recheck the live target and query. A skill
+replaces only that slash token in the body, a gap or a quote note. Bind its
+workspace, name, scope and path with the [shared inline style](../../../mobile/design/shared/foundations.md#inline-references).
+Keep the destination, surrounding content and editor focus. Workflow selection
+inserts plain text. Opening, selecting and reading never send, run or grant
+access. A typed or pasted command remains text. Keep a saved binding even
+when a later project list hides it behind a different skill of the same name.
+
 Trigger on a single caret inside an ASCII `/` token at start of text or after
 whitespace (ignoring full-width `／`, URLs/paths, or selections). Rank exact →
 prefix → contiguous → fuzzy (`>= 3` chars) matches case-insensitively with
 recent use tie-breaking (bare `/` shows up to 3 recent uses, then remaining
-workflows, with private commands taking precedence over shared ones). Keep
-labels and order stable until the query changes or reopens. Retire a suggestion
-as soon as its command is renamed, removed or assigned to another ID. During
-IME composition keep other matches for the last committed query visible and
-defer unrelated additions until the query changes or reopens. Clear the list
+workflows, with private commands taking precedence over shared ones). Retire
+a suggestion as soon as its command is renamed, removed or assigned to another
+ID, including during IME composition. Clear the list
 on access loss. Recheck the name and ID on tap or Enter before
 inserting text. After an accepted send, record only complete, valid command
 tokens in the user's text and quote notes. Ignore quoted passages and bound
@@ -428,13 +480,14 @@ references, including a skill with the same name as a workflow. A path such
 as `/tmp/build.log` must never trigger a lookup.
 
 - **Popup presentation:** Floating suggestion panel (a title of
-  `Search workflows` or `Workflows` with a `Dismiss suggestions` close button,
+  `Search workflows` or `Workflows`, extended to `Search workflows and skills`
+  or `Workflows and skills` for connected projects, with a `Dismiss suggestions` close button,
   `FloatingControl` fill with no edge, `20dp` card corners, flat with no
   shadow, max `264dp` high, `8dp` above composer / below app bar,
-  [150ms popup motion](../../../mobile/design/shared/motion.md#in-place-transitions)) with `>= 56dp`
-  rows at the `16dp` chat radius (`20dp` workflow icon, `labelLarge` command
-  with SemiBold matches,
-  `bodySmall` `name · purpose`). Status copy: `Loading workflows`, `No
+  [150ms popup motion](../../../mobile/design/shared/motion.md#in-place-transitions)) with `>= 48dp`
+  rows. Workflow rows have a `bodyLarge` title and monospaced `labelMedium`
+  command with SemiBold matches. Show the type in a mixed list and the
+  available description in `bodySmall`. Status copy: `Loading workflows`, `No
 workflows available`, `No matching workflows`, `Workflows are temporarily
 unavailable`. If a full row cannot fit above the composer, open the
   full-screen Workflow picker after IME commit. Tapping replaces the command
@@ -449,6 +502,27 @@ Keep its device ID and name snapshot through editing, saved drafts, sends and
 failed-send recovery. Reuse inline mention styling and deletion. Preserve
 existing text, references, quotes, files and project selection. Opening the
 composer neither sends a message nor grants access.
+
+With Chrome profiles enabled, open `+` in the body, a gap or a quote note
+containing a computer. Each `Chrome profiles` row uses the `computer` glyph
+and identifies one computer in reading order. Number repeated occurrences.
+Opening that row requests
+compatible profiles from that computer under existing Computer Control.
+Keep ordinary mentions usable without connecting.
+
+In the [adaptive panel](../shared/components.md#menus-panels-and-confirmation-dialogs),
+show the computer name and a grouped list of checkboxes. Identify same-name
+profiles by their IDs. Keep saved choices checked, including those no longer
+offered. Mark these unavailable and allow explicit removal. Apply updates
+only that occurrence and returns to the editor. Back discards pending choices.
+If the computer or access is unavailable, explain how to retry and preserve
+the draft. Never apply choices to a changed draft.
+
+Show saved profile names after the computer name, separated by middle dots,
+using the same inline type and size. Keep the computer and its profiles one
+selection and deletion unit. Reopening the draft on another device, editing
+surrounding text and retrying a failed send preserve all choices without
+connecting to the computer.
 
 Trigger on a single caret inside an ASCII `@` token at the start or after
 whitespace (ignoring emails and full-width `＠`). Show either `@` or `/`
@@ -659,6 +733,9 @@ trigger removes it optimistically (`Couldn’t skip the automation.` on failure)
   result, a delayed result after changing Projects, revoked access, and
   a replacement with the same title. Verify the chosen identity on reopen,
   remote refresh, rejection and retry.
+- Check two occurrences of the same computer and two profiles with identical
+  names. Verify labels in narrow windows and large text. Revoke access while
+  loading, close the panel, and verify that a late reply cannot change the draft.
 
 - Select, cancel and replace same-name templates in text and quote notes.
   Check that settings survive reopening and retry, and that a missing choice
@@ -678,6 +755,16 @@ trigger removes it optimistically (`Couldn’t skip the automation.` on failure)
   a rejected message. Verify that neither sends until you dismiss the panel
   and tap again. Reverse the order and verify that the continuation finishes
   while the unsent draft stays in the editor.
+
+- With both skill scopes and a workflow named `/review`, check that the
+  workflow and workspace skill remain separately selectable. Check a
+  personal skill without an override and a saved personal reference after
+  an override. Exercise touch, keyboard, the short-window picker, Back,
+  project and editor changes during a read, access loss and failed-send retry.
+  Delay each source in turn and check that the first hit stays under the
+  finger. Reopen with cached skills and verify that changed hints, additions
+  and ranking wait for a new query while withdrawn bindings disappear.
+
 - Check chart-only, multiple charts, edit, clear, switching and reopen.
   Verify no shared draft write for choices alone and no choices in body
   saves, including during a late read or write. Check accepted and rejected

@@ -439,8 +439,6 @@ export default [
   {
     files: ["src/**/*.ts"],
     ignores: [
-      // A request owns one Store, including its background commands.
-      "src/signals/context/route.ts",
       "src/**/__tests__/**",
       "src/**/__benches__/**",
       "src/**/test/**",
@@ -457,6 +455,19 @@ export default [
       "ccstate/no-create-store": "error",
     },
   },
+  // Only the invocation entry points may construct a Store. Their other
+  // helpers and all forwarding of the factory remain subject to the ban.
+  ...[
+    ["src/signals/context/route.ts", "honoSignalHandler"],
+    ["src/worker.ts", "tail"],
+  ].map(([file, entryPoint]) => {
+    return {
+      files: [file],
+      rules: {
+        "ccstate/no-create-store": ["error", { entryPoint }],
+      },
+    };
+  }),
   {
     files: ["src/signals/services/telegram-data.service.ts"],
     rules: {

@@ -1338,6 +1338,7 @@ describe("node tunnel routes", () => {
   it("gates svc:local-agent on node.local-agent.v1 without breaking older nodes", async () => {
     setupOkouRelayEnv();
     const owner = member();
+    await publicPlanLifecycle(context, owner).update("active");
     const hosts = createComputerUseBddApi(context);
     const oldInstall = randomUUID();
     const newInstall = randomUUID();

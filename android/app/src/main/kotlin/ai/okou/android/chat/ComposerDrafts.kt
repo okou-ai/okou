@@ -3,7 +3,6 @@ package ai.okou.android.chat
 import ai.okou.android.api.ApiClient
 import ai.okou.android.api.generated.ComposerDraft
 import ai.okou.android.api.generated.SendRequestVariant1UserMessage
-import java.util.concurrent.atomic.AtomicLong
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -257,11 +256,14 @@ internal fun ComposerDraft.messageParts(): List<JsonObject>? {
 // both use the original structured message, including mentions inside quoted notes.
 private fun JsonObject.restoreComputerMention(): JsonObject? {
     if (stringField("type") != "text" || "remoteDeviceId" !in this) return this
-    if (keys != setOf("type", "text", "remoteDeviceId")) return null
+    if (size != (if ("chromeProfiles" in this) 4 else 3)) return null
     val text = stringField("text")?.takeIf { it.startsWith('@') } ?: return null
-    val target =
-        ComposerMentionTarget.Computer(stringField("remoteDeviceId") ?: return null, text.drop(1))
-    return target.takeIf(ComposerMentionTarget::isValidMention)?.messagePart()
+    return buildJsonObject {
+        put("type", JsonPrimitive("remote_device"))
+        put("deviceId", this@restoreComputerMention.getValue("remoteDeviceId"))
+        put("nameSnapshot", JsonPrimitive(text.drop(1)))
+        this@restoreComputerMention["chromeProfiles"]?.let { put("chromeProfiles", it) }
+    }
 }
 
 internal fun ComposerDraft.structuredContent(): EditableDraftContent? {
@@ -312,18 +314,10 @@ internal fun String.isBlankWebDraft() = all(Char::isWebWhitespace)
 
 // Compare reads when they start and writes when they are confirmed.
 internal class SavedDraftMarker(
-    val hasContent: Boolean,
-    val order: Long = nextOrder(),
+    override val hasContent: Boolean,
+    override val order: Long = ChatDraftOrder.next(),
     val readOnly: Boolean = false,
-) {
-    companion object {
-        private val sequence = AtomicLong()
-
-        fun nextOrder(): Long = sequence.incrementAndGet()
-
-        fun currentOrder(): Long = sequence.get()
-    }
-}
+) : OrderedDraftMarker
 
 internal data class ThreadDraftFlags(
     // Per thread, true shows a draft, false hides it, and absence follows the latest confirmation.
@@ -376,24 +370,17 @@ internal fun threadDraftFlags(
     return ThreadDraftFlags(overrides, savedMarkers)
 }
 
-internal fun List<ConfirmedChat>.confirmedDraftIds(): Set<String> =
-    mapNotNullTo(mutableSetOf()) { if (it.hasDraft == true) it.id else null }
-
 internal fun draftThreadIdsFromFlags(
     confirmedIds: Set<String>,
     flags: ThreadDraftFlags,
     listReadOrder: Long = 0,
-): Set<String> = buildSet {
-    addAll(confirmedIds)
-    for ((id, saved) in flags.saved) {
-        if (saved.order <= listReadOrder) continue
-        if (saved.hasContent) add(id) else remove(id)
-    }
-    // Edits and submitted drafts take precedence over both sources of confirmed state.
-    for ((id, hasContent) in flags.overrides) {
-        if (hasContent) add(id) else remove(id)
-    }
-}
+): Set<String> =
+    resolveDraftThreadIds(
+        confirmedIds = confirmedIds,
+        confirmedDrafts = flags.saved,
+        localOverrides = flags.overrides,
+        listReadOrder = listReadOrder,
+    )
 
 internal fun plainDraftDocument(
     text: String,

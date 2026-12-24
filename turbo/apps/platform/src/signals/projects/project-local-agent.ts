@@ -211,6 +211,10 @@ async function* parseSseEvents<T>(
   }
 }
 
+// Rollout fallback (surface: new App -> older installed okou-node).
+// Treats node-side refusal/404 for svc:local-agent as an explicit upgrade
+// prompt instead of a retry loop until the node minimum version floor requires
+// node.local-agent.v1. Follow-up: agency-deployment-compatibility-cleanup.
 function isUnsupportedServiceError(error: unknown): boolean {
   if (error instanceof ControlRefused) {
     return error.response.status === 409;

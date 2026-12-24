@@ -48,6 +48,8 @@ import ai.okou.android.state.ComputersDirectoryScope
 import ai.okou.android.visibleSearchRows
 import ai.okou.android.workspaceHubListBottomPadding
 import ai.okou.android.workspaceSearchEmptyBottomPadding
+import android.icu.text.Collator
+import android.icu.text.RuleBasedCollator
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -143,19 +145,34 @@ data class ComputersCatalogSections(
     fun containsId(id: String): Boolean = mine.any { it.id == id } || shared.any { it.id == id }
 }
 
+private val computerNames by lazy {
+    (Collator.getInstance() as RuleBasedCollator).apply {
+        numericCollation = true
+        freeze()
+    }
+}
+
 fun computersCatalogSections(
     state: RemoteDeviceDirectoryUiState,
     scope: ComputersDirectoryScope,
     query: String,
 ): ComputersCatalogSections? {
     val devices = state.devices ?: return null
+    val order =
+        compareByDescending<RemoteDeviceItem> { state.recentAccess[it.id] }
+            .thenByDescending { it.lastAccessedAt }
+            .thenComparator { a, b -> computerNames.compare(a.displayName, b.displayName) }
+            .thenBy { it.id }
     val mine =
         if (scope == ComputersDirectoryScope.SharedWithMe) emptyList()
         else devices.filter { !it.sharedWithMe && it.matchesSearch(query) }
     val shared =
         if (scope == ComputersDirectoryScope.Mine) emptyList()
         else devices.filter { it.sharedWithMe && it.matchesSearch(query) }
-    return ComputersCatalogSections(mine = mine, shared = shared)
+    return ComputersCatalogSections(
+        mine = mine.sortedWith(order),
+        shared = shared.sortedWith(order),
+    )
 }
 
 internal fun computersReturnRowPosition(
@@ -254,7 +271,7 @@ fun ComputersCatalogBody(
     var browserUnavailable by remember(scope, query) { mutableStateOf<FeedbackReceipt<Int>?>(null) }
     val directory = rememberComputersCatalogState(state, scope, query, hasPendingInput)
     val sections =
-        remember(directory.devices, scope, query) {
+        remember(directory.devices, directory.recentAccess, scope, query) {
             computersCatalogSections(directory, scope, query)
         }
     val showCloudCard =

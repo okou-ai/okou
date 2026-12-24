@@ -18,7 +18,6 @@
     <string name="chat_has_draft">Entwurf vorhanden</string>
     <string name="chat_archived">Archiviert</string>
     <string name="chat_muted">Stumm</string>
-    <string name="chat_project_empty">Noch keine Chats</string>
     <string name="chat_empty">Ihre Chats werden hier angezeigt.</string>
     <string name="chat_empty_unread">Keine ungelesenen Chats</string>
     <string name="chat_empty_archived">Keine archivierten Chats</string>

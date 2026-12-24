@@ -72,7 +72,7 @@ subsequent mentions. Keep unmatched markers, escaped syntax and code literal.
   and the note independently accessible.
 - Show a raised `[1]` using the existing superscript style and native inline
   link treatment. Open just that note in the [shared adaptive
-  panel](../shared/components.md#menus-panels-and-confirmation-dialogs) with a
+  panel](../../../mobile/design/shared/components.md#menus-panels-and-confirmation-dialogs) with a
   `Footnote 1` title and selectable, scrollable `bodyMedium` content. Dismiss
   back to the same reading position. Show inline images and video posters as
   read-only media with the same access rules as the document. Show HTML examples
@@ -141,13 +141,18 @@ Personal Instructions, and workflow editors.
   height throughout each group. Limit portraits and squares to `400dp` wide
   and landscapes to `480dp`. Panoramas at least twice as wide as tall can use
   the available width, with a minimum frame height of one eighth of its width.
-  Fit the picture inside its rounded corners without a surrounding border.
-  For pages taller than a `9:16` preview, show the top and open the full page
+  Align the picture to the start of the frame and round the picture corners
+  without a surrounding border. Fit phone screenshots up to `9:20` in full.
+  For taller pages, show the top of a `9:20` preview and open the full page
   on tap. Apply these height limits before comparing previews.
   Use a small preview while the selected image loads. A single item has no
   thumbnail row or extra space. When a second distinct item joins the group,
   add one `56dp` row `8dp` below the frame. Loading, failure and page changes
   keep the frame, row and surrounding text in place.
+- **Gallery preloading.** While the main frame is visible, prepare the adjacent
+  image on each side at the same size as the selected preview. Reuse ready
+  images and pending transfers during swipes and thumbnail taps. Keep videos
+  on their posters until selected. Only the selected page can open the viewer.
 - **Gallery interaction.** For multiple items, swipe the main preview or tap
   a thumbnail. Keep the horizontal thumbnail row visible across the full frame
   width. Use a `2dp` Primary border to mark the selected item. Keep the entire
@@ -303,8 +308,10 @@ contrast).
   that a 10% height difference stays together and a larger difference starts
   a new group before loading. Check long-page crops, stable paging, both strip
   fades, rapid toggles, reduced motion, selection, viewer order and return
-  focus. Verify that page positions are accessible without visible counters
-  in the gallery and its viewer. Check individual tiles with galleries disabled.
+  focus. Swipe to a prepared image and tap back. Both pictures should stay
+  sharp, including during the drag. Verify that page positions are accessible
+  without visible counters in the gallery and its viewer. Check individual
+  tiles with galleries disabled.
 - Verify 12-line code truncation, Full Code expand/collapse and Back focus,
   Mermaid rendering/PNG export/error fallback, and `html-preview` lazy loading
   with immediate code fallback when disabled. Verify Copy reply preserves

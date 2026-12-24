@@ -16,24 +16,29 @@ interface MediaSource {
 }
 
 interface Display {
-  readonly url: string;
+  readonly src: string;
   readonly status: "ready" | "failed";
   readonly ratio?: number;
 }
 
+// Fit a full 20:9 phone capture before cropping a longer page from the top.
+export const minimumGalleryRatio = 9 / 20;
+
 // Bound long screenshots and panoramas before comparing their heights at a
 // common width. The uncapped ratio still determines how to draw the image.
 export function galleryFrameRatio(ratio: number) {
-  return Math.min(8, Math.max(9 / 16, ratio));
+  return Math.min(8, Math.max(minimumGalleryRatio, ratio));
 }
 
 // Allow for rounding both aspect ratios at the inclusive 10% boundary.
 const maximumHeightRatio = 1.1 + 2 * Number.EPSILON;
 
 function createSelection() {
-  const selectedUrl$ = state<string | undefined>(undefined);
-  const display$ = state<Display | undefined>(undefined);
-  const outgoing$ = state<{ url: string; full: boolean } | null>(null);
+  const pages$ = state<{ selected: string; previous: string } | undefined>(
+    undefined,
+  );
+  const displays$ = state<ReadonlyMap<string, Display>>(new Map());
+  const thumbnailRatios$ = state<ReadonlyMap<string, number>>(new Map());
   const start$ = state<{ x: number; y: number } | null>(null);
   const drag$ = state(0);
   const select$ = command(
@@ -41,25 +46,19 @@ function createSelection() {
       const target = row.items[index];
       const previous = row.items[row.index];
       if (target && previous && target !== previous) {
-        set(selectedUrl$, target.url);
-        const loaded = get(display$);
-        // Revisiting a failed item starts a fresh load, even after a video
-        // whose metadata no longer updates the gallery state.
-        if (loaded?.status === "failed") {
-          set(display$, undefined);
+        set(pages$, { selected: target.url, previous: previous.url });
+        // Keep the last page for a return tap after a distant jump. A failed
+        // preload gets a fresh attempt when the reader selects that page.
+        const displays = get(displays$);
+        const retained = new Map<string, Display>();
+        const nearby = row.items.slice(Math.max(0, index - 1), index + 2);
+        for (const item of [previous, ...nearby]) {
+          const display = displays.get(item.url);
+          if (display && (item !== target || display.status === "ready")) {
+            retained.set(item.url, display);
+          }
         }
-        const immediate = window.matchMedia(
-          "(prefers-reduced-motion: reduce)",
-        ).matches;
-        set(
-          outgoing$,
-          immediate
-            ? null
-            : {
-                url: previous.url,
-                full: loaded?.url === previous.url && loaded.status === "ready",
-              },
-        );
+        set(displays$, retained);
       }
       set(start$, null);
       set(drag$, 0);
@@ -67,23 +66,27 @@ function createSelection() {
   );
   return {
     selectedUrl$: computed((get) => {
-      return get(selectedUrl$);
+      return get(pages$)?.selected;
     }),
-    display$: computed((get) => {
-      return get(display$);
+    thumbnailRatios$: computed((get) => {
+      return get(thumbnailRatios$);
     }),
-    setDisplay$: command(({ set }, display: Display) => {
-      set(display$, display);
-    }),
-    outgoing$: computed((get) => {
-      return get(outgoing$);
-    }),
-    select$,
-    exited$: command(({ get, set }, url: string) => {
-      if (get(outgoing$)?.url === url) {
-        set(outgoing$, null);
+    measureThumbnail$: command(({ get, set }, url: string, ratio: number) => {
+      const current = get(thumbnailRatios$);
+      if (current.get(url) !== ratio) {
+        set(thumbnailRatios$, new Map(current).set(url, ratio));
       }
     }),
+    displays$: computed((get) => {
+      return get(displays$);
+    }),
+    setDisplay$: command(({ get, set }, url: string, display: Display) => {
+      set(displays$, new Map(get(displays$)).set(url, display));
+    }),
+    previousUrl$: computed((get) => {
+      return get(pages$)?.previous;
+    }),
+    select$,
     drag$: computed((get) => {
       return get(drag$);
     }),

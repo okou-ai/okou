@@ -18,4 +18,9 @@
     <string name="inline_reference_folder">Cartella</string>
     <string name="inline_reference_skill">Abilità</string>
     <string name="composer_suggestions_dismiss">Chiudi suggerimenti</string>
+    <string name="composer_chrome_profiles">Profili Chrome</string>
+    <string name="composer_chrome_apply">Applica</string>
+    <string name="composer_chrome_unavailable">Verifica il controllo del computer e collega un profilo Chrome in Okou Desktop.</string>
+    <string name="composer_chrome_missing">%1$s · Non disponibile</string>
+    <string name="composer_chrome_changed">La bozza è cambiata. Riapri Aggiungi alla chat.</string>
 </resources>

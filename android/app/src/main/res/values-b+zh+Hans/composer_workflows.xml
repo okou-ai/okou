@@ -8,4 +8,12 @@
     <string name="composer_workflow_empty">暂无可用工作流</string>
     <string name="composer_workflow_no_match">没有匹配的工作流</string>
     <string name="composer_workflow_read_failed">暂时无法加载工作流</string>
+    <string name="composer_slash_title">工作流和技能</string>
+    <string name="composer_slash_search">搜索工作流和技能</string>
+    <string name="composer_slash_workflow">工作流</string>
+    <string name="composer_personal_skill">个人技能</string>
+    <string name="composer_workspace_skill">工作区技能</string>
+    <string name="composer_skills_loading">正在加载技能</string>
+    <string name="composer_skills_failed">无法加载技能</string>
+    <string name="composer_slash_no_match">没有匹配的工作流或技能</string>
 </resources>

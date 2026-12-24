@@ -24,7 +24,7 @@ confirmed access loss).
   gaps, pill outer caps, omitted at zero balance) using the registered
   [12-color categorical palette](../../../mobile/design/shared/foundations.md#color-exceptions), and
   breakdown rows with `10dp` circular swatches and end-aligned tabular credits
-  using [read-only detail cards](../shared/components.md#read-only-detail-cards)
+  using [read-only detail cards](../../../mobile/design/shared/components.md#read-only-detail-cards)
   (showing zero only when confirmed).
   - _Personal usage pack:_ Show `Purchased credits` and `Bonus credits` with the
     earliest expiration date beneath each category when active grants exist.
@@ -119,7 +119,7 @@ Back previews and returns to Settings Overview.
     from the shared categorical palette using the same FNV-1a hash as custom
     connector monograms.
 - **Breakdown detail panel:** Tapping any thread or member row opens the [shared
-  adaptive panel](../shared/components.md#menus-panels-and-confirmation-dialogs)
+  adaptive panel](../../../mobile/design/shared/components.md#menus-panels-and-confirmation-dialogs)
   displaying a `Total credits` card, then one card of provider rows per category
   under the category's name and total, using the same formatting rules as
   [conversation credit usage](conversation.md#credit-usage). Navigable threads

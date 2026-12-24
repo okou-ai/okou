@@ -1883,3 +1883,141 @@ async fn local_agent_service_streams_sessions_and_resolves_approvals() {
     assert!(conflict.starts_with("HTTP/1.1 409"), "{conflict}");
     assert!(conflict.contains("already_resolved"), "{conflict}");
 }
+
+#[tokio::test]
+async fn fs_and_git_endpoints_expand_tilde_paths() {
+    let node = start_node().await;
+    let mut client = Client::connect(&node).await;
+    client.hello(&ticket(&["svc:fs"]), "web").await;
+
+    let temp = tempfile::tempdir_in(std::env::temp_dir()).unwrap();
+    let dir_name = temp.path().file_name().unwrap().to_str().unwrap();
+    let repo = temp.path().join("project");
+    std::fs::create_dir(&repo).unwrap();
+    let git = |args: &[&str]| {
+        assert!(
+            std::process::Command::new("git")
+                .current_dir(&repo)
+                .args(args)
+                .status()
+                .unwrap()
+                .success()
+        );
+    };
+    git(&["init", "-b", "main"]);
+    std::fs::write(repo.join("notes.txt"), "hello\n").unwrap();
+
+    let tilde_repo = format!("~/{dir_name}/project");
+    let decode = |response: String| {
+        assert!(response.starts_with("HTTP/1.1 200 OK"), "{response}");
+        serde_json::from_str::<Value>(response.split_once("\r\n\r\n").unwrap().1).unwrap()
+    };
+
+    let summary = decode(
+        client
+            .http(
+                "svc:fs",
+                format!("GET /v1/fs/git/summary?path={tilde_repo} HTTP/1.1\r\n\r\n"),
+            )
+            .await,
+    );
+    assert_eq!(
+        summary,
+        json!({"branch":"main","oid":null,"count":1,"lines":{"additions":1,"deletions":0}})
+    );
+
+    let status = decode(
+        client
+            .http(
+                "svc:fs",
+                format!("GET /v1/fs/git/status?path={tilde_repo} HTTP/1.1\r\n\r\n"),
+            )
+            .await,
+    );
+    assert_eq!(status["files"], json!([{"path":"notes.txt","xy":"??"}]));
+
+    let file = decode(
+        client
+            .http(
+                "svc:fs",
+                format!("GET /v1/fs/git/file?path={tilde_repo}&file=notes.txt HTTP/1.1\r\n\r\n"),
+            )
+            .await,
+    );
+    assert_eq!(file["text"], "hello\n");
+
+    let search = decode(
+        client
+            .http(
+                "svc:fs",
+                format!("GET /v1/fs/search?workspace={tilde_repo}&q=notes HTTP/1.1\r\n\r\n"),
+            )
+            .await,
+    );
+    assert_eq!(search["items"][0]["path"], "notes.txt", "{search}");
+
+    let tilde_file = format!("{tilde_repo}/written.txt");
+    let wrote = client
+        .http(
+            "svc:fs",
+            format!(
+                "PUT /v1/fs/write?path={tilde_file} HTTP/1.1\r\nContent-Length: 5\r\n\r\nworld"
+            ),
+        )
+        .await;
+    assert!(wrote.starts_with("HTTP/1.1 204"), "{wrote}");
+
+    let read = client
+        .http(
+            "svc:fs",
+            format!("GET /v1/fs/read?path={tilde_file} HTTP/1.1\r\n\r\n"),
+        )
+        .await;
+    assert!(read.starts_with("HTTP/1.1 200 OK"), "{read}");
+    assert_eq!(read.split_once("\r\n\r\n").unwrap().1, "world");
+
+    let rejected_git = client
+        .http(
+            "svc:fs",
+            "GET /v1/fs/git/status?path=~other/project HTTP/1.1\r\n\r\n".to_string(),
+        )
+        .await;
+    assert!(rejected_git.starts_with("HTTP/1.1 422"), "{rejected_git}");
+    assert!(rejected_git.contains("invalid_path"), "{rejected_git}");
+
+    let rejected_read = client
+        .http(
+            "svc:fs",
+            "GET /v1/fs/read?path=~other/project/notes.txt HTTP/1.1\r\n\r\n".to_string(),
+        )
+        .await;
+    assert!(rejected_read.starts_with("HTTP/1.1 400"), "{rejected_read}");
+}
+
+#[tokio::test]
+async fn exec_expands_tilde_cwd() {
+    let node = start_node().await;
+    let temp = tempfile::tempdir_in(std::env::temp_dir()).unwrap();
+    let dir_name = temp.path().file_name().unwrap().to_str().unwrap();
+    let project = temp.path().join("project");
+    std::fs::create_dir(&project).unwrap();
+    let expected = project.canonicalize().unwrap();
+
+    let mut client = Client::connect(&node).await;
+    client.hello(&ticket(&["svc:exec"]), "cli").await;
+    let rest = start_exec(
+        &mut client,
+        json!({ "script": "pwd -P", "cwd": format!("~/{dir_name}/project") }),
+    )
+    .await;
+    let messages = read_exec_messages(&mut client, rest).await;
+    let stdout: Vec<u8> = messages
+        .iter()
+        .filter(|(t, _)| *t == exec_codec::STDOUT)
+        .flat_map(|(_, p)| p.clone())
+        .collect();
+    assert_eq!(
+        String::from_utf8(stdout).unwrap().trim(),
+        expected.to_string_lossy()
+    );
+}

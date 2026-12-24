@@ -77,9 +77,10 @@ and feature screens:
 ## Foundations
 
 Tokens every component is built from, in `DesignSystem/Foundations/`. Normative
-cross-platform visual, accessibility, and motion rules live in
-[Foundations](../../mobile/design/shared/foundations.md) and
-[Motion](../../mobile/design/shared/motion.md).
+cross-platform visual, layout, navigation, accessibility, and motion rules live
+in [Foundations](../../mobile/design/shared/foundations.md),
+[Layout and navigation](../../mobile/design/shared/layout-and-navigation.md),
+and [Motion](../../mobile/design/shared/motion.md).
 
 ### Color
 
@@ -294,7 +295,10 @@ appearance. A 24-unit SVG viewBox is a drawing coordinate system, not a required
 ## Components
 
 Reusable views, grouped by what they do. Each group is a folder in
-`DesignSystem/Components/` and a page in the catalog.
+`DesignSystem/Components/` and a page in the catalog. Normative cross-platform
+component contracts live in
+[Components](../../mobile/design/shared/components.md); the sections and index
+below document iOS SwiftUI/UIKit APIs, materials, and catalog mappings.
 
 ### Actions
 
@@ -320,7 +324,7 @@ Reusable views, grouped by what they do. Each group is a folder in
 ### Selection and input
 
 - **Value pickers** (Thinking effort, Appearance, Allow for, Category, Method) use
-  `okouValuePicker()`: menu style with the value and chevron in `muted-foreground`.
+  `okouValuePicker()`: menu style with the value and chevron in `trailingValue` (`gray-700`).
   The app's global `foreground` tint otherwise drew the value as heavy as its label.
 - **Directory controls** (`OkouSegmentControl`, `OkouChip`, `OkouLogoTile`,
   `OkouAddIndicator`) keep iOS sizes and shapes and take
@@ -344,6 +348,10 @@ Reusable views, grouped by what they do. Each group is a folder in
   use `OkouColor.placeholder` (gray-600), lighter than supporting text.
 
 ### Lists and rows
+
+Normative cross-platform inbox-row, inset-grouped-row, and uncarded search-row
+contracts live in
+[Components — List rows and segmented lists](../../mobile/design/shared/components.md#list-rows-and-segmented-lists).
 
 - **Section headers** use `okouSectionHeader()`: 15 pt medium `foreground`, sentence
   case; a provider header adds its logo before the same text. Never the inherited
@@ -382,11 +390,6 @@ Reusable views, grouped by what they do. Each group is a folder in
   (send, a card's `.primary` action), never for list text. The model sheet's Set as default
   is a commit of its own with no icon: medium-weight `foreground` in a card of its own, so it
   reads apart from the options above it.
-- **Rows** share one layout: optional status column, title (body, one line), trailing
-  state. The status column holds the web's title status emoji (✅ Done, ⏳ Waiting, …);
-  it appears in a section only when one of that section's chats has a status, and
-  rows without one show a quiet `message-circle` glyph so titles stay on one edge.
-  The emoji stays in the title so web and iOS agree; archive is a separate flag.
 - **Working** takes the trailing slot with `OkouRunningSpinner`: a `running` arc turning on a
   faint track of the same blue. Its shape sets it apart from the unread dot, so working and
   finished differ in a still frame. A working chat's draft or pin returns once the run ends.
@@ -406,6 +409,10 @@ Reusable views, grouped by what they do. Each group is a folder in
   shrink or truncate allowance text to fit beside a brand name.
 
 ### Navigation and search
+
+Normative cross-platform navigation, search bar, and filter-chip contracts live
+in [Layout and navigation](../../mobile/design/shared/layout-and-navigation.md)
+and [Components — Search bars and filters](../../mobile/design/shared/components.md#search-bars-and-filters).
 
 - **One icon set, system buttons included.** The system back button keeps its native
   behaviour but draws Lucide `chevron-left` (`OkouNavigationBar.applyBackIndicator()`, set

@@ -435,6 +435,7 @@ private struct MailDraftBatchRow: View {
   @Binding var expanded: Bool
   @Binding var confirmation: MailDraftBatchConfirmation?
   let commandsDisabled: Bool
+  @LoadableValue private var reviewsGmail: Loadable<Bool>
   @LoadableValue private var hasDetailDemand: Loadable<Bool>
 
   init(
@@ -449,6 +450,7 @@ private struct MailDraftBatchRow: View {
     _expanded = expanded
     _confirmation = confirmation
     self.commandsDisabled = commandsDisabled
+    _reviewsGmail = LoadableValue(card.gmailReviewEnabled)
     _hasDetailDemand = LoadableValue(card.requested)
   }
 
@@ -538,7 +540,7 @@ private struct MailDraftBatchRow: View {
           .disabled(commandsDisabled || item.attempt.isWorking)
         }
         if draft.detailAvailable {
-          GmailAttachmentNotice(draft: draft)
+          GmailAttachmentNotice(draft: draft, reviewsGmail: reviewsGmail.data == true)
           Text(verbatim: draft.body)
             .font(.okou(.body))
             .textSelection(.enabled)

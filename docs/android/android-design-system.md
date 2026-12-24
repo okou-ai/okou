@@ -161,7 +161,7 @@ rows):
 | Spacing      | `OkouSpace`: `hairline` 0.5, `one` 1, `two` 2, `three` 3, `xs` 4, `six` 6, `sm` 8, `ten` 10, `md` 12, `lg` 16, `xl` 20, `xxl` 24, `xxxl` 32, `section` 40, `hero` 48                                                                                                     |
 | Radius       | `OkouRadius`: `inline` 4, `thumbnail` 6, `small` 8, `control` 14, `chat` 16, `card` 20, `groupedCard` 26, `sheet` 28. `OkouShapes` maps extraSmall 14, small 8, medium 16, large 20, extraLarge 28; capsules use `CircleShape`                                           |
 | Controls     | `OkouControl`: `minimumTarget` 48, one-line composer 48, `largeHeight` 52, `listRow` 48, grouped row 56, status column 22, row leading slot 28, `chipHeight` 36, segment 48, logo tile 44/64 (32 add control), unread dot 8, media tile 200 × 180, result width 400 (16:9) |
-| Layout       | `pageInset` 16 (`pageInsetWide` 24 at `>= 600dp`), readable width 440; pane and cap rules in [Layout and navigation](../../android/design/shared/layout-and-navigation.md)                                                                                                |
+| Layout       | `pageInset` 16 (`pageInsetWide` 24 at `>= 600dp`), readable width 440; pane and cap rules in [Layout and navigation](../../mobile/design/shared/layout-and-navigation.md)                                                                                                |
 | Motion       | `OkouMotion`: `press` 150 ms, `transition` 250 ms, `disclosure()` no-bounce spring, `dock()` spring (0.38 s / 0.86), `composer()` 220 ms, `send()` 200 ms, `page()` 360 ms, `chromeMillis` 200 ms, `pressedScale` 95 %, `runningSpinMillis` 1000 ms, shimmer 1.6 s; reduced motion via `rememberReducedMotion()` |
 | Elevation    | Controls, cards, chips, fields, composer, and floating controls draw zero elevation. Only floating layers (menus, sheets, dialogs) use Material elevation. `OkouElevation` holds reference constants; nothing draws control shadows                                      |
 | Haptics      | `rememberOkouHaptics()` (`OkouHaptics.kt`) for committed actions (send, stop, selection, success, error, record start); long press and swipe thresholds stay Android's                                                                                                   |
@@ -242,7 +242,7 @@ Android renders opaque, borderless, flat tonal surfaces instead of blur or glass
 ## Components
 
 Behavioral contracts for shared components live in
-[Components](../../android/design/shared/components.md). Each composable's KDoc records
+[Components](../../mobile/design/shared/components.md). Each composable's KDoc records
 exact parameters and states; the index below maps each design-system building block to
 its Android implementation, Material/Okou base, and cross-platform iOS counterpart.
 

@@ -48,11 +48,13 @@ internal constructor(
         host: String,
         mode: ComputerMode,
         checkOwner: suspend () -> Unit,
+        onAuthorized: suspend () -> Unit,
         interact: suspend (ComputerStream, ComputerWelcome) -> Unit,
     ) =
         withControl(host, checkOwner, interactive = true) { connection, welcome ->
             val grant = authorize(host, mode, welcome.sessionId)
             checkOwner()
+            onAuthorized()
             connection.withStream { stream ->
                 handshake { stream.openOperation(mode, grant.ticket) }
                 checkOwner()
@@ -79,6 +81,21 @@ internal constructor(
                 checkOwner()
                 readResourceEvents(stream::readChunk, sample)
             }
+        }
+
+    suspend fun chromeProfiles(
+        context: Context,
+        host: String,
+        checkOwner: suspend () -> Unit,
+    ): List<ChromeProfile> =
+        withControl(
+            host,
+            checkOwner,
+            interactive = false,
+            services = listOf(ConnectComputerRequestServicesItem.SVC_CHROME_PROFILES),
+            context = context,
+        ) { connection, _ ->
+            connection.withStream { stream -> handshake { stream.readChromeProfiles() } }
         }
 
     suspend fun searchWorkspaceFiles(

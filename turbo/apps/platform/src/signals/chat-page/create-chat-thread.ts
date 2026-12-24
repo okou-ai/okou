@@ -23,10 +23,7 @@ import {
   sameSelectedModel,
 } from "@okouai/core/auto-run-model";
 import { isChatRunTerminalEventType } from "@okouai/api-contracts/contracts/chat-events";
-import type {
-  ChatThreadDraft,
-  UserMessageDocument,
-} from "@okouai/api-contracts/contracts/chat-threads";
+import type { UserMessageDocument } from "@okouai/api-contracts/contracts/chat-threads";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import {
   command,
@@ -194,7 +191,6 @@ import { markChatThreadRead$ } from "./chat-thread-mark-read.ts";
 import { createChatThreadPinSignals } from "./chat-thread-pin.ts";
 import {
   createDraftSync,
-  createRemoteChatThreadDraft,
   patchChatThreadModelSelection$,
   subscribeChatThreadRealtime$,
 } from "./chat-thread-remote-signals.ts";
@@ -1897,11 +1893,13 @@ function createEventChangeEffects({
 function createChatEventPresentationLifecycle({
   chatEvents,
   eventChangeHandler,
+  subscribeEstimates$,
   syncVisibleEventTrees$,
   initialEventsReady$,
 }: {
   readonly chatEvents: ChatEventSignals;
   readonly eventChangeHandler: ChatEventChangeHandler;
+  readonly subscribeEstimates$: Command<void, [AbortSignal]>;
   readonly syncVisibleEventTrees$: Command<
     Promise<void>,
     [boolean, AbortSignal]
@@ -1916,6 +1914,7 @@ function createChatEventPresentationLifecycle({
         eventChangeHandler,
         signal,
       );
+      set(subscribeEstimates$, signal);
       await set(syncVisibleEventTrees$, false, signal);
       // eslint-disable-next-line ccstate/no-settle -- Legacy 20261029: existing settle only; do not add new usages.
       const result = await settle(set(chatEvents.setup$, signal), signal);
@@ -2000,10 +1999,7 @@ function createChatThreadMessagePipeline({
     chatEvents,
     prefillComposer$,
   });
-  const usage = createChatRunUsageSignals(
-    threadId,
-    chatEvents.terminatedRunIds$,
-  );
+  const usage = createChatRunUsageSignals(chatEvents);
   const projections = createPagedEventProjections({
     chatEvents,
     thinkingSources: {
@@ -2061,6 +2057,7 @@ function createChatThreadMessagePipeline({
   const lifecycle = createChatEventPresentationLifecycle({
     chatEvents,
     eventChangeHandler: effects.eventChangeHandler,
+    subscribeEstimates$: usage.subscribeEstimates$,
     syncVisibleEventTrees$: renderWindow.ensureVisibleEventTrees$,
     initialEventsReady$,
   });
@@ -2109,16 +2106,12 @@ export interface ThreadDraftOwner {
   readonly persistence$: Computed<ThreadDraftPersistence>;
 }
 
-function createThreadDraftPersistence(
-  threadId: string,
-  draft: DraftSignals,
-  threadDraft$: Computed<Promise<ChatThreadDraft | null>>,
-) {
+function createThreadDraftPersistence(threadId: string, draft: DraftSignals) {
   const sync = createDraftSync(draft, threadId);
   return {
     ...sync,
     loadDraft$: sync.withRealtime(
-      createThreadDraftLoad(threadDraft$, draft, sync.queueDraftSync$),
+      createThreadDraftLoad(sync.readInitial$, draft, sync.queueDraftSync$),
     ),
   };
 }
@@ -2126,11 +2119,7 @@ function createThreadDraftPersistence(
 function createThreadDraftOwner(threadId: string): ThreadDraftOwner {
   const draft = createDraftSignals();
   const persistence$ = computed(() => {
-    return createThreadDraftPersistence(
-      threadId,
-      draft,
-      createRemoteChatThreadDraft(threadId),
-    );
+    return createThreadDraftPersistence(threadId, draft);
   });
   return { draft, persistence$ };
 }

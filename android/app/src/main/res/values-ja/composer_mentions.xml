@@ -18,4 +18,9 @@
     <string name="inline_reference_folder">フォルダ</string>
     <string name="inline_reference_skill">スキル</string>
     <string name="composer_suggestions_dismiss">候補を閉じる</string>
+    <string name="composer_chrome_profiles">Chrome プロフィール</string>
+    <string name="composer_chrome_apply">適用</string>
+    <string name="composer_chrome_unavailable">コンピュータの操作権限を確認し、Okou Desktop で Chrome プロフィールを接続してください。</string>
+    <string name="composer_chrome_missing">%1$s · 利用できません</string>
+    <string name="composer_chrome_changed">下書きが変更されました。「チャットに追加」を開き直してください。</string>
 </resources>

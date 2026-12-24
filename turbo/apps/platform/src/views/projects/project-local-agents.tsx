@@ -33,16 +33,23 @@ import {
 
 const HOOKS_FIX_COMMAND = "okou-node doctor --fix";
 
-function harnessLabel(harness: Harness): string {
+function useHarnessLabel(harness: Harness): string {
+  const { t } = useTranslation();
   switch (harness) {
     case "claude": {
-      return "Claude Code";
+      return t(($) => {
+        return $.projectGit.harnessClaude;
+      });
     }
     case "codex": {
-      return "Codex";
+      return t(($) => {
+        return $.projectGit.harnessCodex;
+      });
     }
     case "antigravity": {
-      return "Antigravity";
+      return t(($) => {
+        return $.projectGit.harnessAntigravity;
+      });
     }
   }
 }
@@ -295,6 +302,7 @@ function ApprovalCard({
   readonly extraCount: number;
 }) {
   const { t } = useTranslation();
+  const harnessName = useHarnessLabel(approval.harness);
   const expandedId = useGet(localApprovalExpandedId$);
   const denyDraft = useGet(localApprovalDenyDraft$);
   const toggleExpanded = useSet(toggleApprovalExpanded$);
@@ -306,7 +314,7 @@ function ApprovalCard({
 
   return (
     <section
-      aria-label={`${harnessLabel(approval.harness)} ${approval.toolName}`}
+      aria-label={`${harnessName} ${approval.toolName}`}
       data-testid="local-agent-approval-slot"
       className="mx-3 mb-2 shrink-0 rounded-2xl border border-amber-500/30 bg-gray-50 p-3 dark:bg-muted/40"
     >
@@ -316,7 +324,7 @@ function ApprovalCard({
           className="size-2 shrink-0 rounded-full bg-amber-500"
         />
         <span className="truncate font-medium text-foreground">
-          {harnessLabel(approval.harness)}
+          {harnessName}
         </span>
         <span className="shrink-0 rounded-md bg-background px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground">
           {approval.toolName}
@@ -392,6 +400,7 @@ function SessionCard({
   readonly session: LocalAgentSession;
   readonly currentMs: number;
 }) {
+  const harnessName = useHarnessLabel(session.harness);
   return (
     <article
       data-agent-session={session.key}
@@ -406,7 +415,7 @@ function SessionCard({
           )}
         />
         <span className="truncate font-medium text-foreground">
-          {harnessLabel(session.harness)}
+          {harnessName}
         </span>
         <span className="ml-auto shrink-0 font-mono text-[11px] tabular-nums text-muted-foreground">
           {formatElapsed(session.updatedAtMs, currentMs)}

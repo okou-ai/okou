@@ -5,12 +5,14 @@ import turboPlugin from "eslint-plugin-turbo";
 import tseslint from "typescript-eslint";
 
 import { noAbortSignalInObjectParams } from "./no-abort-signal-in-object-params.js";
+import { noFetchRedirectError } from "./no-fetch-redirect-error.js";
 
 export { oxlint };
 
 const okouPlugin = {
   rules: {
     "no-abort-signal-in-object-params": noAbortSignalInObjectParams,
+    "no-fetch-redirect-error": noFetchRedirectError,
     "no-msw-bypass": {
       meta: {
         type: "problem",
@@ -154,6 +156,7 @@ export const config = [
       "turbo/no-undeclared-env-vars": "error",
       "arrow-body-style": ["error", "always"],
       complexity: ["error", { max: 20 }],
+      "okou/no-fetch-redirect-error": "error",
       "okou/no-msw-bypass": "error",
       "okou/no-re-export": "error",
       "@typescript-eslint/no-unused-vars": [

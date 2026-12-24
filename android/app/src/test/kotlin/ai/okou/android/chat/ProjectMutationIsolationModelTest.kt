@@ -17,7 +17,7 @@ import org.junit.Assert.*
 import org.junit.Test
 
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
-internal class ProjectMutationIsolationModelTest : ChatListModelTestFixture() {
+internal class ProjectMutationIsolationModelTest : ChatListTestFixture() {
     private val projectB = "22222222-2222-4222-8222-222222222222"
     private val projectC = "33333333-3333-4333-8333-333333333333"
 
@@ -71,7 +71,7 @@ internal class ProjectMutationIsolationModelTest : ChatListModelTestFixture() {
 
     private fun projectTest(
         service: ProjectService = ProjectService(),
-        wrapped: TestChatBackend = service,
+        wrapped: ChatListService = service,
         block: suspend Env.() -> Unit,
     ) = runTest { withRefreshedModel(wrapped) { Env(this, service, it).block() } }
 
@@ -300,7 +300,7 @@ internal class ProjectMutationIsolationModelTest : ChatListModelTestFixture() {
         val children = gate()
         val startedMoves = mutableListOf<Pair<String, String?>>()
         val wrapped =
-            object : TestChatBackend by service {
+            object : ChatListService by service {
                 override suspend fun moveThreadToProject(
                     threadId: String,
                     projectId: String?,
@@ -456,35 +456,6 @@ internal class ProjectMutationIsolationModelTest : ChatListModelTestFixture() {
         assertTrue(list().deleteFeedback.isEmpty())
     }
 
-    @Test
-    fun projectPersistenceAndHistoryWarmingUseInjectedWallClock() = runTest {
-        var wallNow = 1_700_000_000_000L
-        val service =
-            object : ProjectService() {
-                override suspend fun historyCatchUp(
-                    cursors: Map<String, HistoryCursor>,
-                ): HistoryBatch =
-                    HistoryBatch(
-                        mapOf(
-                            CHAT_IN_PROJECT to
-                                listOf(testHistoryEvent(thread = CHAT_IN_PROJECT, seq = 42)),
-                        ),
-                        emptyList(),
-                    )
-            }
-        withCatchUpModel(service, wallMillis = { wallNow }) { model ->
-            runStep { model.refresh() }
-            assertEquals(1_700_000_000_000L, workspaceCache.loadProjects()?.confirmedAt)
-
-            wallNow = 1_700_000_123_000L
-            warming.warmThread(CHAT_IN_PROJECT)
-            assertEquals(
-                1_700_000_123_000L,
-                workspaceCache.loadHistory(CHAT_IN_PROJECT)?.confirmedAt,
-            )
-        }
-    }
-
     private fun modelEditTest(
         write: suspend (SetThreadModelRequest) -> Unit = {},
         block: suspend TestScope.(ModelService, ChatListModel) -> Unit,
@@ -545,7 +516,7 @@ internal class ProjectMutationIsolationModelTest : ChatListModelTestFixture() {
             assertEquals("New title", model.confirmedChat.title)
             assertEquals(model.confirmedChat, model.uiState.value.threadsByRecency.single())
             assertNull(
-                replayChats(checkNotNull(workspaceCache.load()).checkpoint).single().selectedModel,
+                replayChats(checkNotNull(listCache.load()).checkpoint).single().selectedModel,
             )
 
             val receipt = service.requests.single()

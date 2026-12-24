@@ -126,7 +126,10 @@ import { webhooksAgentEventsRoutes } from "../webhooks-agent-events";
 import { webhooksAgentHealthUsageRoutes } from "../webhooks-agent-health-usage";
 import { webhooksClerkRoutes } from "../webhooks-clerk";
 import { webhooksNotionRoutes } from "../webhooks-notion";
-import { captureAblyBatchPublications } from "./helpers/ably-publications";
+import {
+  captureAblyBatchPublications,
+  captureAblyPublications,
+} from "./helpers/ably-publications";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
 import { createChatCallbacksApi } from "./helpers/api-bdd-chat-callbacks";
 import { createChatFilesBddApi } from "./helpers/api-bdd-chat-files";
@@ -3919,6 +3922,7 @@ describe("mail bounce checks", () => {
     mockGmail,
     gmailJson,
     connectGmail,
+    gmailMember,
     linked,
     draftOf,
     send,
@@ -3940,9 +3944,7 @@ describe("mail bounce checks", () => {
     };
     const start = Date.parse("2026-12-09T10:00:00.000Z");
     mockNow(start);
-    const actor = bdd.user({ orgId: createUniqueStaffOrgIdFixture() });
-    const gmail = await connectGmail(actor);
-    const thread = await chats.createThread(actor, { model: null });
+    const { actor, gmail, thread } = await gmailMember();
     let sends = 0;
     mockGmail(
       gmail.token,
@@ -4261,9 +4263,13 @@ describe("user export publication", () => {
       configureDiscordApp();
       const exportsApi = app(userExportContract);
       const cron = app(cronProcessUserExportsContract);
-      context.mocks.resend.send.mockResolvedValue({
-        data: { id: `email-${randomUUID()}` },
-        error: null,
+      const emails: unknown[] = [];
+      context.mocks.resend.send.mockImplementation((email) => {
+        emails.push(email);
+        return Promise.resolve({
+          data: { id: `email-${randomUUID()}` },
+          error: null,
+        });
       });
 
       const memory = createPublicRunnerMemory(context, {
@@ -4334,6 +4340,13 @@ describe("user export publication", () => {
         const own = await createDiscordExportHistory(context, owner);
         const other = await createDiscordExportHistory(context, peer);
 
+        context.mocks.clerk.users.getUser.mockResolvedValue({
+          id: owner.userId,
+          primaryEmailAddressId: "primary",
+          emailAddresses: [{ id: "primary", emailAddress: owner.email }],
+        });
+        // A missed UI hint cannot roll back the ZIP or its email handoff.
+        const publications = captureAblyPublications(context, { reject: true });
         const headers = signIn(owner);
         const [first, second] = await Promise.all([
           accept(exportsApi.post({ headers, body: undefined }), [202]),
@@ -4346,6 +4359,16 @@ describe("user export publication", () => {
           }),
           [200],
         );
+        expect(
+          publications.filter(({ name }) => {
+            return name === "userExportChanged";
+          }),
+        ).toStrictEqual([
+          { channel: `user:${owner.userId}`, name: "userExportChanged" },
+        ]);
+        expect(emails).toMatchObject([
+          { subject: "Your data export is ready" },
+        ]);
 
         const status = await accept(
           exportsApi.get({ headers: signIn(owner) }),

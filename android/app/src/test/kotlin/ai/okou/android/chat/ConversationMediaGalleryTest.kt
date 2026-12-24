@@ -7,6 +7,8 @@ import ai.okou.android.InlineImageFixture
 import ai.okou.android.OkouTheme
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.artifacts.ArtifactCatalogModel
+import ai.okou.android.artifacts.InlineImageRequest
+import ai.okou.android.artifacts.InlineImageStatus
 import ai.okou.android.testPngBytes
 import ai.okou.android.withViewModel
 import androidx.compose.foundation.layout.Column
@@ -63,6 +65,29 @@ internal class ConversationMediaGalleryTest : ActivityComposeFixture() {
                 waitDesc("Media thumbnails, 2 of 2")
                 node(hasContentDescription("Lake") and frame).assertHeightIsEqualTo(135.dp)
                 desc("Letter").assertHeightIsEqualTo(320.dp)
+            }
+        }
+    }
+
+    @Test
+    fun tallPhoneScreenshotsFitAndLongerPagesStopAtTheSameHeight() {
+        ChatListApiFixture().use { api ->
+            api.interceptCommand { MockResponse().setResponseCode(404) }
+            val source =
+                """
+                ![Phone](/artifacts/aaaaaaaaaa.png "1080x2160")
+                ![Page](/artifacts/bbbbbbbbbb.png "1080x15040")
+                ![Screen](/artifacts/cccccccccc.png "1080x2400")
+                """
+                    .trimIndent()
+            withGallery(api, { source }, width = { 117.dp }) {
+                waitDesc("Media thumbnails, 1 of 2")
+                val frame = SemanticsMatcher.keyNotDefined(SemanticsProperties.Selected)
+                desc("Phone").assertHeightIsEqualTo(234.dp)
+                node(hasContentDescription("Page") and frame).assertHeightIsEqualTo(260.dp)
+                node(hasContentDescription("Screen") and isNotSelected()).performClick()
+                waitDesc("Media thumbnails, 2 of 2")
+                node(hasContentDescription("Screen") and frame).assertHeightIsEqualTo(260.dp)
             }
         }
     }
@@ -272,8 +297,13 @@ internal class ConversationMediaGalleryTest : ActivityComposeFixture() {
                     assertStable("Wide")
                     fun release(source: String, gate: TestGate) {
                         gate.open()
+                        // The 128px strip can finish first. The main preview must be ready
+                        // even if the other page is still selected and blocked on its gate.
+                        val frameRequest =
+                            InlineImageRequest(CHAT_PERSONAL, source, 240, height = 2048)
                         waitIdle(5_000) {
-                            catalog.inlineImages.thumbnail(CHAT_PERSONAL, source) != null
+                            catalog.inlineImages.get(frameRequest)?.status ==
+                                InlineImageStatus.Ready
                         }
                     }
                     if (landscapeFirst) release(landscape, wideGate)
@@ -296,6 +326,10 @@ internal class ConversationMediaGalleryTest : ActivityComposeFixture() {
                     assertEquals(square, link)
                     desc("Wide").performClick()
                     waitDesc("Media thumbnails, 1 of 2")
+                    node(hasContentDescription("Wide") and page)
+                        .assert(
+                            SemanticsMatcher.keyNotDefined(SemanticsProperties.StateDescription),
+                        )
                     compose.runOnIdle { restore = key }
                     waitDesc("Media thumbnails, 2 of 2")
                     assertStable("Square")

@@ -238,15 +238,26 @@ verification rejects a missing DSN so error reporting cannot silently disappear.
 `--package zip` creates only a ZIP; bare `--package` creates both ZIP and DMG for
 distribution. Omitting `--package` still builds and verifies the app and symbols.
 
-Ordinary CI runs native checks and app construction on separate macOS runners.
-Merge groups confined to `ios/` and Markdown in `docs/ios/` skip both jobs
-unless they touch the shared `ios/scripts/build-cache.py` helper. Other
-unrelated groups run the App, ZIP and symbol tests without DMG fixtures.
-Desktop or packaging changes, path-filtered builds and release candidates run
-the full symbol suite with real DMGs.
+The Desktop workflow reports `ci-gate-desktop` on every PR and merge group.
+The [native selector](../.github/scripts/checks/classify-native-changes.sh)
+checks both sides of moves across the entire change. Desktop sources, the
+bundled Chrome extension, the Node helper and its Rust dependencies, and
+shared build or cache tooling select two parallel macOS jobs. Unrelated
+changes only run detection and the gate. Manual builds always validate.
+
+Pure Desktop Swift and Android native changes skip Turbo TypeScript checks.
+Generated API bindings, generated Android preview URLs, mixed changes,
+scripts and unknown inputs keep them.
+Desktop previews still need the web deployment. API compatibility and security
+checks use their own selection rules.
+
+The gate requires both native tests and app construction for selected changes.
+A version bump in the merge queue instead requires the canonical release
+artifact. Failed detection, cancellations and unexpected skips fail the gate.
+Queue jobs for cache tooling alone omit DMG fixtures.
 Production configuration is built and validated without distribution archives.
-PRs additionally create a Preview ZIP and matching symbols. After both jobs
-succeed, `build-macos-arm64` publishes them as
+Selected PRs additionally create a Preview ZIP and matching symbols. After
+both jobs succeed, `ci-gate-desktop` publishes them as
 `okou-desktop-macos-arm64-preview-unsigned`, retained for seven days. The PR-only
 `okou-desktop-macos-arm64-staging` handoff contains the same Preview files and is
 retained for one day. Non-PR validation does not upload GitHub Actions artifacts;

@@ -242,6 +242,11 @@ function hasDisallowedBrowserServices(
   );
 }
 
+// Rollout fallback (surface: new App/API -> older installed okou-node).
+// Pre-node.local-agent.v1 nodes reject unknown operations in Control tickets,
+// so strip svc:local-agent from mixed browser requests until the node minimum
+// supported version floor requires node.local-agent.v1.
+// Follow-up: agency-deployment-compatibility-cleanup once the floor advances.
 function filterSupportedServices(
   services: readonly NodeTunnelService[],
   supportsLocalAgent: boolean,

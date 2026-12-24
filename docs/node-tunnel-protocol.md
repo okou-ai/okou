@@ -654,18 +654,18 @@ and home relay updates from the control stream.
 - `GET /v1/fs/list?path=` → the directory listing shape of the legacy
   `/directories` endpoint.
 - `GET /v1/fs/search?workspace=&q=&limit=` → the result shape of the legacy
-  `/files/search` endpoint. `workspace` is the absolute workspace root path (a
-  chat thread workspace is `{connectionId, path}`), so search works on nodes
-  without a workspace mapping. Ignore rules and ranking match the Desktop `@`
-  search.
-- `GET /v1/fs/read?path=` → streamed file body; supports a single
-  `Range: bytes=a-b` (`206`).
+  `/files/search` endpoint. `workspace` is the workspace root path (absolute or
+  `~` / `~/...`, expanded against the node's home directory; a chat thread
+  workspace is `{connectionId, path}`), so search works on nodes without a
+  workspace mapping. Ignore rules and ranking match the Desktop `@` search.
+- `GET /v1/fs/read?path=` → streamed file body (absolute or `~` / `~/...`);
+  supports a single `Range: bytes=a-b` (`206`).
 - `PUT /v1/fs/write?path=` → streams the body to a temporary file in the target
-  directory and atomically renames it; `204`.
+  directory (absolute or `~` / `~/...`) and atomically renames it; `204`.
 
 Desktop nodes also expose read-only Git review under the same FS grant.
-`path` is the project's absolute directory. File paths are relative to that
-directory, even for a project inside a larger repository.
+`path` is the project's directory (absolute or `~` / `~/...`). File paths are
+relative to that directory, even for a project inside a larger repository.
 
 - `GET /v1/fs/git/summary?path=` → `{branch, oid, count}`. Counts changed
   paths once each, including untracked files, without sending their names.

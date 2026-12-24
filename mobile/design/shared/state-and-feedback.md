@@ -103,7 +103,7 @@ background: live remote-host tunnels and streams ([Remote
 sessions](../../../android/design/features/remote-sessions.md#recovery-and-back),
 [System usage](../../../android/design/features/computers.md#new-chat-and-system-usage)),
 [authenticated in-app
-WebView](../../../android/design/shared/layout-and-navigation.md#authenticated-first-party-in-app-webview)
+WebView](layout-and-navigation.md#authenticated-first-party-in-app-webview)
 page reloads, expired provider sign-in restarts ([Model
 accounts](../../../android/design/features/models.md#subscriptions-and-limits)),
 and explicit setup checks ([Connect a
@@ -189,8 +189,9 @@ entry or pager settle. Adjacent pager placeholders stay static and silent.
 - **Shimmer (shared):** Every skeleton block on screen shimmers as one: a soft
   band of the page's `Background` (`40%` width, `60%` lift), slanted `12°`,
   crosses all blocks together every `1.6s`, aligned so separate blocks share
-  one band. With reduced motion nothing travels: the blocks breathe between
-  `100%` and `70%` opacity over `2s`.
+  one band. With reduced motion nothing travels: on Android blocks stay static
+  with no shimmer band or opacity pulse (on iOS they breathe between `100%` and
+  `70%` opacity over `2s`).
 - **Platform differences (Loading and progress):**
   - **Android:** First-read skeletons reveal after `250ms`. Refresh progress
     overlays a full-width indeterminate Material 3 `LinearProgressIndicator`

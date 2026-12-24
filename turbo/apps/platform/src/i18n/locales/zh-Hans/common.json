@@ -1978,6 +1978,7 @@
       },
       "cardPrompt": "请帮我定制这款圣诞设计，先问我想改哪些地方，再开始制作。{{url}}",
       "cards": "制作贺卡",
+      "christmas": "圣诞",
       "fill": "填入示例",
       "fireworks": {
         "description": "轻点夜空，让照片和心愿随烟花绽放。",
@@ -1985,6 +1986,27 @@
         "title": "许愿烟花"
       },
       "hint": "想把这个网站改成什么样？",
+      "holidayTitle": "节日创作工厂",
+      "newYear": "新年",
+      "newYearCardPrompt": "请帮我定制这款新年设计，先问我想改哪些地方，再开始制作。{{url}}",
+      "newYearSites": {
+        "fortune": {
+          "description": "转出你的 2027 金色好运胶囊",
+          "sample": "把这台扭蛋机改成我们团队的新年派对版，放进团队热梗和专属 2027 金箔签卡。",
+          "title": "金色幸运扭蛋 2027"
+        },
+        "maison": {
+          "description": "擦亮巴黎水晶窗，看午夜烟火",
+          "sample": "把这座巴黎水晶橱窗改成我们工作室的新年礼物馆，放上定制展品和火漆贺卡。",
+          "title": "Maison Verre 2027"
+        },
+        "pinball": {
+          "description": "击亮 2-0-2-7 触发午夜多球",
+          "sample": "给朋友们做一台新年弹球机，把大家的名字写在弹珠台撞柱上，结束时生成高分票根。",
+          "title": "午夜弹球 2027"
+        }
+      },
+      "newYearTitle": "新年创作工厂",
       "open": "打开此网站",
       "reference": "参考《{{title}}》制作网站（{{url}}）。",
       "request": "你的需求",
@@ -5234,6 +5256,9 @@
     "failedHint": "请关闭面板后重新打开。",
     "file": "文件",
     "folderHint": "这个项目没有可用的关联文件夹。",
+    "harnessAntigravity": "Antigravity",
+    "harnessClaude": "Claude Code",
+    "harnessCodex": "Codex",
     "hooksMissing": "未安装 Hooks",
     "largeHint": "请在电脑上查看改动。",
     "noAgents": "暂无活跃 Agent",
@@ -5274,7 +5299,6 @@
     "deleteTitle": "删除项目？",
     "deletingThreads": "正在删除…",
     "description": "将相关聊天归入同一项目。",
-    "empty": "暂无聊天",
     "expand": "展开",
     "fromChat": "从当前聊天创建项目",
     "hidePath": "隐藏路径",
@@ -6915,9 +6939,6 @@
       "workflow": "工作流",
       "workflows": "工作流"
     },
-    "createDialog": {
-      "createWorkflow": "创建工作流"
-    },
     "detail": {
       "access": {
         "editorHelp": "成员可以修改内容和文件",
@@ -7046,7 +7067,6 @@
     "workspace": {
       "copyDescription": "在此工作区创建你自己的私有工作流。只会复制你自己的自动化。",
       "copyExists": "你已有同名私有工作流，可打开它继续编辑。",
-      "createDescription": "在此工作区与个人 Okou 一起创建工作流。",
       "descriptionHelp": "告诉 Okou 何时使用这个工作流。",
       "makePrivateCopy": "创建私有副本",
       "openPrivateCopy": "打开私有副本",

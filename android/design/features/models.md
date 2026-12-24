@@ -88,7 +88,7 @@ in `OnSurfaceVariant` (`8dp` gap, merged accessibility heading).
 - **Authorization:** Open one adaptive panel titled by action and provider,
   explaining that signing in with a different account replaces the selected
   connection and launching the sign-in URL via
-  [External links](../shared/layout-and-navigation.md#external-links):
+  [External links](../../../mobile/design/shared/layout-and-navigation.md#external-links):
   - _ChatGPT:_ Selectable monospace `titleLarge` verification code polled at the
     supplied interval; if a new sign-in replaces or expires the session, stop
     polling, remove the old code, and offer `Try again` (per [interactive
@@ -118,7 +118,7 @@ in `OnSurfaceVariant` (`8dp` gap, merged accessibility heading).
     observation time once below measured windows, before the separate credit and
     reset details. Settings reads the latest snapshot, and each window drops out
     at its reset on the next read. Display provider credits using
-    [read-only detail cards](../shared/components.md#read-only-detail-cards).
+    [read-only detail cards](../../../mobile/design/shared/components.md#read-only-detail-cards).
 - **Usage resets:** For eligible healthy accounts with `>= 1` remaining reset
   credit, separate the action area with an inset divider and show
   `Resets available`, aligned count, tabular expiration time
@@ -155,7 +155,7 @@ loaded usage.` on refresh failure; clear refresh failure Snackbars on pause
   total tokens and cache hit rate (`headlineSmall` Medium tabular figures with
   `bodySmall` `In · Out · Cache` and cache ratio lines, formatted to 1 decimal
   place or `—` at zero input, stacking vertically via
-  [read-only detail cards](../shared/components.md#read-only-detail-cards))
+  [read-only detail cards](../../../mobile/design/shared/components.md#read-only-detail-cards))
   above a native stacked bar chart using the registered
   [12-color categorical palette](../../../mobile/design/shared/foundations.md#color-exceptions)
   (`3dp` top-segment radius, `2dp` minimum bar height for tiny non-zero values,

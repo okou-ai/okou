@@ -18,7 +18,6 @@
     <string name="chat_has_draft">Ada draf</string>
     <string name="chat_archived">Diarsipkan</string>
     <string name="chat_muted">Dibisukan</string>
-    <string name="chat_project_empty">Belum ada chat</string>
     <string name="chat_empty">Chat Anda akan muncul di sini.</string>
     <string name="chat_empty_unread">Tidak ada chat yang belum dibaca</string>
     <string name="chat_empty_archived">Tidak ada chat yang diarsipkan</string>

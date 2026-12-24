@@ -1,5 +1,6 @@
 package ai.okou.android.chat
 
+import ai.okou.android.remotedevices.ChromeProfile
 import androidx.compose.ui.text.TextRange
 
 /** A programmatic edit updates the text, bindings and selection together. */
@@ -42,6 +43,28 @@ internal fun ComposerInlineContent.insertMention(
 internal fun ComposerTextEdit.insertTemplate(
     target: ComposerMentionTarget.Template,
 ): ComposerTextEdit = content.insertToken(selection, target.displayToken(), target)
+
+internal fun ComposerInlineContent.insertSkill(
+    token: WorkflowToken,
+    skill: ComposerMentionTarget.WorkspaceSkill,
+): ComposerTextEdit = insertToken(token.range, skill.displayToken(), skill)
+
+internal fun ComposerTextEdit.selectProfiles(
+    mention: ComposerInlineMention,
+    profiles: List<ChromeProfile>,
+): ComposerTextEdit {
+    val computer = mention.target as ComposerMentionTarget.Computer
+    val replacement = mention.copy(target = computer.copy(chromeProfiles = profiles))
+    return copy(
+        content =
+            content.copy(
+                mentions =
+                    content.mentions.map {
+                        if (it == mention) replacement else it
+                    },
+            ),
+    )
+}
 
 private fun ComposerInlineContent.plainWhitespaceAt(index: Int) =
     text.getOrNull(index)?.takeIf { it.isWhitespace() && !mentions.overlaps(index, index + 1) }

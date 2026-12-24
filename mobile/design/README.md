@@ -44,11 +44,11 @@ and remain authoritative for Android until unified across Android and iOS in
 
 | Chapter                                                                       | Status              | Scope                                                                                      |
 | ----------------------------------------------------------------------------- | ------------------- | ------------------------------------------------------------------------------------------ |
-| [Foundations](shared/foundations.md)                                          | Unified             | Value sources, typography, spacing, accessibility, color roles & exceptions, core icons    |
-| [Layout and navigation](../../android/design/shared/layout-and-navigation.md) | Pending unification | Panes, insets, app bars, full-screen entry screens, external/in-app links, Back, stability |
-| [Components](../../android/design/shared/components.md)                       | Pending unification | Platform component selections and Okou overrides for lists, search, forms, and panels      |
-| [Motion](shared/motion.md)                                                    | Unified             | Timing curves, page slide-over, predictive Back, in-place transitions, and reduced motion  |
-| [State and feedback](shared/state-and-feedback.md)                            | Unified             | Data patterns, caches, retries, loading/empty/error states, saving, feedback, and copy     |
+| [Foundations](shared/foundations.md)                  | Unified | Value sources, typography, spacing, accessibility, color roles & exceptions, core icons    |
+| [Layout and navigation](shared/layout-and-navigation.md) | Unified | Panes, insets, app bars, full-screen entry screens, external/in-app links, Back, stability |
+| [Components](shared/components.md)                    | Unified | Platform component selections and Okou overrides for lists, search, forms, and panels      |
+| [Motion](shared/motion.md)                            | Unified | Timing curves, page slide-over, predictive Back, in-place transitions, and reduced motion  |
+| [State and feedback](shared/state-and-feedback.md)    | Unified | Data patterns, caches, retries, loading/empty/error states, saving, feedback, and copy     |
 
 ### 3. Feature specifications
 

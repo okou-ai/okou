@@ -18,12 +18,13 @@ import {
 
 const context = testContext();
 
-async function start(enabled: boolean, templatePages = false) {
+async function start(enabled: boolean, templatePages = false, newYear = false) {
   await setupPage({
     context,
     path: "/",
     featureSwitches: {
       [FeatureSwitchKey.HolidayTemplates]: enabled,
+      [FeatureSwitchKey.NewYear]: newYear,
       [FeatureSwitchKey.PresentationTemplatePage]: templatePages,
       [FeatureSwitchKey.ComposerWebsiteCategories]: templatePages,
     },
@@ -34,6 +35,8 @@ async function start(enabled: boolean, templatePages = false) {
 test("Create still opens the regular Website shelf with holiday templates off", async () => {
   const card = await start(false);
   expect(queryAction("button", "Christmas Studio")).toBeNull();
+  expect(queryAction("button", "New Year Studio")).toBeNull();
+  expect(queryAction("button", "Holiday Studio")).toBeNull();
   click(await findAction("button", "Website", card));
   await findAction("button", "Use template Blueprint Grid");
 });
@@ -53,6 +56,10 @@ test("the studio shows its featured sites and opens a single card editor without
   ).toBeTruthy();
   click(entry);
   const page = await screen.findByRole("region", { name: "Christmas Studio" });
+  expect(within(page).queryByRole("radiogroup")).toBeNull();
+  expect(
+    queryAction("button", "Make a card · A Team Bouquet", page),
+  ).toBeNull();
   await findAction("button", "Christmas photo booth", page);
   await findAction("button", "Snow together", page);
   await findAction("button", "Aurora mirrors", page);
@@ -339,4 +346,131 @@ test("each website keeps its own request and adds the selected reference to the 
   expect(editor).toHaveTextContent("For the team.");
   expect(editor).toHaveTextContent("Christmas photo booth");
   expect(editor).toHaveTextContent("booth/index.html");
+});
+
+test("New Year alone opens its sites and cards with no season selector or Christmas catalog", async () => {
+  serveHolidayWebsite();
+  await start(false, false, true);
+  expect(queryAction("button", "Christmas Studio")).toBeNull();
+  click(await findAction("button", "New Year Studio"));
+  const page = await screen.findByRole("region", { name: "New Year Studio" });
+  expect(within(page).queryByRole("radiogroup")).toBeNull();
+  const siteButtons = [
+    await findAction("button", "Golden Fortune 2027", page),
+    await findAction("button", "Wish fireworks", page),
+    await findAction("button", "The last train of 2026", page),
+    await findAction("button", "Midnight Pinball 2027", page),
+    await findAction("button", "Maison Verre 2027", page),
+    await findAction("button", "Snow together", page),
+  ];
+  for (let i = 1; i < siteButtons.length; i++) {
+    expect(
+      siteButtons[i - 1].compareDocumentPosition(siteButtons[i]) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  }
+  expect(
+    siteButtons[0].querySelector("video[data-preview-url]"),
+  ).toHaveAttribute(
+    "data-preview-url",
+    expect.stringContaining("/fortune.mp4"),
+  );
+  expect(queryAction("button", "Starlit tree", page)).toBeNull();
+  expect(queryAction("button", "Christmas photo booth", page)).toBeNull();
+  expect(queryAction("button", "Dinner invitation", page)).toBeNull();
+  const gallery = within(page).getByRole("region", { name: "Make a card" });
+  expect(queryAllByRoleFast("button", gallery)).toHaveLength(42);
+  click(await findAction("button", "Make a card · A Team Bouquet", page));
+  const dialog = await screen.findByRole("dialog");
+  const frame = within(dialog).getByTitle("A Team Bouquet");
+  expect(frame).toHaveAttribute(
+    "src",
+    expect.stringContaining("/index.html#C26"),
+  );
+  expect(frame).toHaveAttribute(
+    "data-card-prompt",
+    expect.stringContaining("New Year"),
+  );
+  expect(frame).toHaveAttribute(
+    "data-card-prompt",
+    expect.stringContaining("/C26.webp"),
+  );
+});
+
+test("one Holiday Studio defaults to New Year and switches sites, cards and search together", async () => {
+  await start(true, false, true);
+  expect(queryAction("button", "Christmas Studio")).toBeNull();
+  expect(queryAction("button", "New Year Studio")).toBeNull();
+  click(await findAction("button", "Holiday Studio"));
+  const page = await screen.findByRole("region", { name: "Holiday Studio" });
+  const group = within(page).getByRole("radiogroup", {
+    name: "Holiday Studio",
+  });
+  const ny = within(group).getByRole("radio", { name: "New Year" });
+  const xmas = within(group).getByRole("radio", { name: "Christmas" });
+  expect(ny).toBeChecked();
+  await findAction("button", "Golden Fortune 2027", page);
+  const search = await within(page).findByLabelText("Search templates");
+  await fill(search, "bouquet");
+  await findAction("button", "Make a card · A Team Bouquet", page);
+  expect(queryAction("button", "Golden Fortune 2027", page)).toBeNull();
+  expect(queryAction("button", "Make a card · The Sequel", page)).toBeNull();
+  click(xmas);
+  await findAction("button", "Christmas photo booth", page);
+  expect(search).toHaveValue("");
+  expect(xmas).toBeChecked();
+  await findAction("button", "Make a card · Elf of the year", page);
+  expect(
+    queryAction("button", "Make a card · A Team Bouquet", page),
+  ).toBeNull();
+  click(ny);
+  await findAction("button", "Make a card · Midnight Club", page);
+  expect(queryAction("button", "Christmas photo booth", page)).toBeNull();
+  click(await findAction("button", "Golden Fortune 2027", page));
+  const dialog = await screen.findByRole("dialog");
+  expect(within(dialog).getByTitle("Golden Fortune 2027")).toHaveAttribute(
+    "src",
+    expect.stringContaining("/fortune/index.html"),
+  );
+});
+
+test("the New Year gallery lists each design once and opens its matching editor", async () => {
+  await start(false, false, true);
+  click(await findAction("button", "New Year Studio"));
+  const page = await screen.findByRole("region", { name: "New Year Studio" });
+  const gallery = within(page).getByRole("region", { name: "Make a card" });
+  const cards = queryAllByRoleFast("button", gallery);
+  expect(cards[0]).toHaveAccessibleName("Make a card · Fortune cookie");
+  await findAction("button", "Make a card · Midnight Club", page);
+  await findAction("button", "Make a card · Midnight Club · Cat DJ", page);
+  await findAction("button", "Make a card · Player Two", page);
+  await findAction("button", "Make a card · Player Two · Pixel Cats", page);
+  await findAction("button", "Make a card · Las doce uvas", page);
+  await findAction("button", "Make a card · Doce deseos", page);
+  await findAction("button", "Make a card · La vuelta con la maleta", page);
+  await fill(
+    await within(page).findByLabelText("Search templates"),
+    "group chat awards",
+  );
+  expect(queryAllByRoleFast("button", gallery)).toHaveLength(1);
+  const mvp = await findAction(
+    "button",
+    "Make a card · Group chat awards",
+    page,
+  );
+  expect(mvp.querySelector("img")).toHaveAttribute(
+    "src",
+    expect.stringContaining("/C30.webp"),
+  );
+  click(mvp);
+  const dialog = await screen.findByRole("dialog");
+  const frame = within(dialog).getByTitle("Group chat awards");
+  expect(frame).toHaveAttribute(
+    "src",
+    expect.stringContaining("/celebrate/index.html#C30"),
+  );
+  expect(frame).toHaveAttribute(
+    "data-card-prompt",
+    expect.stringContaining("/C30.webp"),
+  );
 });

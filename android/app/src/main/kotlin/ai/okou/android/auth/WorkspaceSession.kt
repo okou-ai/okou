@@ -50,6 +50,7 @@ import ai.okou.android.chat.ChatAttachmentService
 import ai.okou.android.chat.ChatComposerService
 import ai.okou.android.chat.ChatHistoryWarmingService
 import ai.okou.android.chat.ChatListService
+import ai.okou.android.chat.ChromeProfileDiscovery
 import ai.okou.android.chat.ComposerTemplateService
 import ai.okou.android.chat.ConversationFollowup
 import ai.okou.android.chat.ConversationFollowupKind
@@ -176,6 +177,9 @@ interface WorkspaceSession :
         get() = null
 
     val workspaceFileSearch: WorkspaceFileSearch?
+        get() = null
+
+    val chromeProfileDiscovery: ChromeProfileDiscovery?
         get() = null
 
     val androidNodeHost: AndroidNodeHostController?
@@ -385,6 +389,10 @@ private constructor(
         checkNotNull(remoteDeviceDirectory.sessions)
             .searchWorkspaceFiles(imageContext(), host, root, query, checkOwner)
     }
+    override val chromeProfileDiscovery = ChromeProfileDiscovery { host, checkOwner ->
+        checkNotNull(remoteDeviceDirectory.sessions)
+            .chromeProfiles(imageContext(), host, checkOwner)
+    }
 
     override val androidNodeHost: AndroidNodeHostController =
         AndroidNodeHostController.create(
@@ -542,6 +550,10 @@ private constructor(
     override suspend fun createThread(request: CreateThreadRequest) = api.createThread(request)
 
     override suspend fun composerDraft(target: ServerDraftTarget) = api.composerDraft(target)
+
+    override suspend fun projectSkills(projectId: String) = api.read {
+        projectSkills(it, projectId)
+    }
 
     override suspend fun saveComposerDraft(target: ServerDraftTarget, text: String) =
         api.saveComposerDraft(target, text)

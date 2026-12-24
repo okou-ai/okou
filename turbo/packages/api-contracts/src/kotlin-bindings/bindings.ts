@@ -1572,6 +1572,11 @@ export const kotlinRouteBindings: readonly KotlinRouteBinding[] = [
     route: projectsContract.get,
   },
   {
+    name: "projectSkills",
+    response: "ProjectSkills",
+    route: projectsContract.skills,
+  },
+  {
     name: "renameProject",
     request: "RenameProjectRequest",
     response: "ProjectRecord",
@@ -2686,6 +2691,11 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
   {
     name: "ProjectRecord",
     schema: projectsContract.update.responses[200],
+    direction: "output",
+  },
+  {
+    name: "ProjectSkills",
+    schema: projectsContract.skills.responses[200],
     direction: "output",
   },
   {

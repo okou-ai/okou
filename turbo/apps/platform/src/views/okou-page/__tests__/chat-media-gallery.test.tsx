@@ -42,7 +42,7 @@ test("adjacent image and video links switch in place without moving across prose
     "src",
     expect.stringContaining("/run/two.jpg"),
   );
-  expect(first).not.toBeInTheDocument();
+  expect(screen.queryByRole("img", { name: "01" })).toBeNull();
   expect(
     fireEvent.keyDown(second, { key: "ArrowLeft", altKey: true }),
   ).toBeTruthy();
@@ -143,14 +143,56 @@ test("a horizontal swipe switches the gallery while vertical scrolling leaves th
   );
 });
 
+test("a prepared neighbour stays sharp on a swipe and a return tap, even when other images finish late", async () => {
+  await reply(
+    `[A](${prefix}a.png) · [B](${prefix}b.png) · [C](${prefix}c.png)`,
+  );
+  const first = await screen.findByRole("img", { name: "A" });
+  const next = await screen.findByAltText("B");
+  expect(next).toHaveAttribute("src", expect.stringContaining("width=1080"));
+  expect(screen.queryByAltText("C")).toBeNull();
+  loaded(next, 1080, 720);
+  loaded(first, 1080, 810);
+  expect(screen.queryByRole("img", { name: "B" })).toBeNull();
+  fireEvent.touchStart(first, { touches: [{ clientX: 160, clientY: 110 }] });
+  fireEvent.touchEnd(first, {
+    changedTouches: [{ clientX: 60, clientY: 110 }],
+  });
+  loaded(await screen.findByAltText("C"), 1080, 900);
+  const selected = screen.getByRole("img", { name: "B" });
+  expect(
+    selected.closest("a")?.querySelector('img[aria-hidden="true"]'),
+  ).toBeNull();
+  click(getAction("button", "1 / 3 · A"));
+  const again = screen.getByRole("img", { name: "A" });
+  expect(
+    again.closest("a")?.querySelector('img[aria-hidden="true"]'),
+  ).toBeNull();
+});
+
+test("a failed neighbour can retry on selection without obscuring the active image", async () => {
+  await reply(`[A](${prefix}a.png) · [B](${prefix}b.png)`);
+  const first = await screen.findByRole("img", { name: "A" });
+  loaded(first, 1080, 720);
+  fireEvent.error(await screen.findByAltText("B"));
+  expect(screen.getByRole("img", { name: "A" })).toBeVisible();
+  click(getAction("button", "2 / 2 · B"));
+  const retry = await screen.findByRole("img", { name: "B" });
+  loaded(retry, 1080, 810);
+  expect(retry).toBeVisible();
+});
+
 test("the gallery reuses a tall attachment preview while the selected image loads", async () => {
   await reply(`[01](${prefix}one.png) · [02](${prefix}two.jpg)`);
   const second = await findAction("button", "2 / 2 · 02");
+  loaded(getAction("button", "1 / 2 · 01").querySelector("img"), 128, 278);
   click(second);
   const selected = await screen.findByRole("img", { name: "02" });
   const frame = selected.closest("a");
   const placeholder = frame?.querySelector('img[aria-hidden="true"]');
   const thumbnail = second.querySelector("img");
+  loaded(thumbnail, 128, 1782);
+  expect(second).toHaveAttribute("aria-pressed", "true");
   expect(thumbnail).toHaveAttribute(
     "src",
     expect.stringContaining("width=128,height=2048,fit=scale-down"),
@@ -243,7 +285,7 @@ test("a wide cover and eight squares stay together in message and viewer order",
       })
       .join(" · "),
   );
-  await screen.findByRole("img", { name: "Train" });
+  loaded(await screen.findByRole("img", { name: "Train" }), 1080, 432);
   for (const name of labels.slice(1)) {
     const button = await findAction(
       "button",
@@ -262,6 +304,9 @@ test("a wide cover and eight squares stay together in message and viewer order",
   ).resolves.toBeVisible();
   click(getAction("button", "1 / 9 · Train"));
   const train = await screen.findByRole("img", { name: "Train" });
+  expect(
+    train.closest("a")?.querySelector('img[aria-hidden="true"]'),
+  ).toBeNull();
   click(train);
   const viewer = await screen.findByTestId("artifact-sidebar");
   click(await findAction("button", "Next image artifact", viewer));
@@ -365,14 +410,16 @@ test("includes exactly 10% across the entire row and keeps long previews togethe
       `<img alt="A" src="${prefix}a.png" width="480" height="700">`,
       `![B](${prefix}b.png "480x770")`,
       `![C](${prefix}c.png "480x771")`,
+      `![Phone](${prefix}phone.png "1080x2160")`,
       `![D](${prefix}d.png "1080x15040")`,
-      `![E](${prefix}e.png "600x1800")`,
+      `![E](${prefix}e.png "1080x2400")`,
     ].join(" · "),
   );
   await screen.findByRole("img", { name: "A" });
   click(getAction("button", "2 / 2 · B"));
   await expect(screen.findByRole("img", { name: "B" })).resolves.toBeVisible();
   expect(screen.getByRole("img", { name: "C" })).toBeVisible();
+  expect(screen.getByRole("img", { name: "Phone" })).toBeVisible();
   await expect(
     screen.findByRole("img", { name: "D" }),
   ).resolves.toHaveAttribute(

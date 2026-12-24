@@ -6,8 +6,6 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
@@ -44,13 +42,32 @@ data class MessageArtifactCover(
 
 /**
  * One result card's read. [hasPicture] is false for a result whose card is its heading alone, which
- * then reads only its name and size.
+ * then reads only its name and size. When [hasPicture] is true, [maxWidth] bounds the cover width
+ * in pixels and [maxHeight] optionally bounds its height (used for fitted slides; null keeps full
+ * width for top-cropped pages and documents).
  */
 data class MessageCoverRequest(
     val threadId: String,
     val link: String,
     val hasPicture: Boolean = true,
-)
+    val maxWidth: Int = DefaultCoverWidth,
+    val maxHeight: Int? = null,
+) {
+    companion object {
+        /** The 400 dp card at 2x density, matching Web and iOS standard covers. */
+        const val DefaultCoverWidth = 800
+        const val MaxCoverWidth = 800
+        const val MinCoverWidth = 256
+        const val CoverWidthStep = 64
+
+        /** Quantizes a rendered card width in pixels into bounded cache-friendly steps. */
+        fun coverWidthBucket(widthPx: Int): Int {
+            val bounded = widthPx.coerceIn(MinCoverWidth, MaxCoverWidth)
+            return (((bounded + CoverWidthStep - 1) / CoverWidthStep) * CoverWidthStep)
+                .coerceAtMost(MaxCoverWidth)
+        }
+    }
+}
 
 /**
  * The covers of the transcript's result cards, read through the same references and thumbnails as
@@ -138,7 +155,7 @@ internal constructor(
                     val previous = slots[request]?.value
                     val entry =
                         try {
-                            read(request) { put(request, it) }
+                            read(request)
                         } catch (cancelled: CancellationException) {
                             throw cancelled
                         } catch (error: Exception) {
@@ -154,35 +171,38 @@ internal constructor(
         job.start()
     }
 
-    private suspend fun read(request: MessageCoverRequest, publish: (Entry) -> Unit): Entry =
-        coroutineScope {
-            val info = service.info(request.link)
-            val file = info.resource as? ArtifactResource.File
-            val known =
-                MessageArtifactCover(
-                    MessageCoverStatus.Missing,
-                    filename = file?.name ?: info.item.title,
-                    contentType = file?.type,
-                    sizeBytes = file?.sizeBytes ?: info.resolvedAccess?.sizeBytes,
-                )
-            // A reference names the file but not its size; its catalog entry has both.
-            val catalogId = info.resolvedAccess?.artifactId?.takeIf { known.sizeBytes == null }
-            val size = catalogId?.let { async { catalogSize(it) } }
-            val image =
-                if (request.hasPicture) {
-                    service.thumbnail(coverUrl(info, file), CoverEdge)?.image
-                } else null
-            val entry =
-                if (image == null) Entry(known)
-                else
-                    Entry(
-                        known.copy(status = MessageCoverStatus.Ready, bitmap = image.bitmap),
-                        image.memoryKey,
+    private suspend fun read(request: MessageCoverRequest): Entry {
+        val info = service.info(request.link)
+        val file = info.resource as? ArtifactResource.File
+        val known =
+            MessageArtifactCover(
+                MessageCoverStatus.Missing,
+                filename = file?.name ?: info.item.title,
+                contentType = file?.type,
+                sizeBytes = file?.sizeBytes ?: info.resolvedAccess?.sizeBytes,
+            )
+        val image =
+            if (request.hasPicture) {
+                val width = request.maxWidth.coerceIn(1, MessageCoverRequest.MaxCoverWidth)
+                val decodeHeight =
+                    request.maxHeight?.coerceAtLeast(1)
+                        ?: (width * 2).coerceAtMost(MaxDocumentCoverHeight)
+                service
+                    .thumbnail(
+                        coverUrl(info, file),
+                        edge = width,
+                        height = decodeHeight,
+                        widthOnlyResize = request.maxHeight == null,
                     )
-            if (size == null) return@coroutineScope entry
-            if (!size.isCompleted) publish(entry)
-            entry.copy(cover = entry.cover.copy(sizeBytes = size.await()))
-        }
+                    ?.image
+            } else null
+        return if (image == null) Entry(known)
+        else
+            Entry(
+                known.copy(status = MessageCoverStatus.Ready, bitmap = image.bitmap),
+                image.memoryKey,
+            )
+    }
 
     private suspend fun coverUrl(info: ArtifactInfo, file: ArtifactResource.File?): String? =
         when (val resource = info.resource) {
@@ -191,16 +211,6 @@ internal constructor(
             else ->
                 if (file != null) service.independentThumbnailUrl(info, info.resolvedAccess?.url)
                 else info.item.thumbnail
-        }
-
-    /** The size is a detail of the card: it never turns a readable result into a failed one. */
-    private suspend fun catalogSize(id: String): Long? =
-        try {
-            (service.info(id).resource as? ArtifactResource.File)?.sizeBytes
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (_: Exception) {
-            null
         }
 
     private fun failure(error: Exception, previous: Entry?): Entry =
@@ -247,7 +257,6 @@ internal constructor(
 
     private companion object {
         const val MaxRecentCovers = 128
-        /** The 400 dp card at three pixels a dp. */
-        const val CoverEdge = 1200
+        const val MaxDocumentCoverHeight = 2048
     }
 }
