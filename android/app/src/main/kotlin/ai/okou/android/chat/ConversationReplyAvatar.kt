@@ -55,7 +55,6 @@ import kotlinx.coroutines.flow.collectLatest
 internal val ReplyAvatarSize = OkouAvatarSize.message
 
 internal const val AvatarIdleCycleNanos = 8_000_000_000L
-internal const val AvatarFrameIntervalNanos = 33_000_000L
 
 // The activity and its first reply occupy different lazy items. The conversation owns
 // playback so replacing the visible host does not restart the eight-second animation.
@@ -67,14 +66,13 @@ internal class ReplyAvatarPlayback(
     private val visibleHosts = HashSet<Any>(2)
     private var hasVisibleHost by mutableStateOf(false)
     private var elapsedNanosState by mutableLongStateOf(0L)
-    private var accumulatedNanos = 0L
 
-    // Read strictly inside the Canvas draw phase so 30fps ticks trigger zero recompositions.
+    // Read strictly inside the Canvas draw phase so frame ticks trigger zero recompositions.
     internal val elapsedNanos: Long
         get() = elapsedNanosState
 
     internal val progress: Float
-        get() = (elapsedNanosState % AvatarIdleCycleNanos).toFloat() / AvatarIdleCycleNanos
+        get() = elapsedNanosState.toFloat() / AvatarIdleCycleNanos
 
     fun visibility(host: Any, visible: Boolean) {
         val changed = if (visible) visibleHosts.add(host) else visibleHosts.remove(host)
@@ -91,25 +89,16 @@ internal class ReplyAvatarPlayback(
         }
             .collectLatest { mode ->
                 when (mode) {
-                    PlaybackMode.ReducedMotion -> {
-                        accumulatedNanos = 0L
-                        elapsedNanosState = 0L
-                    }
+                    PlaybackMode.ReducedMotion -> elapsedNanosState = 0L
                     PlaybackMode.Paused -> Unit
                     PlaybackMode.Playing -> {
                         var lastFrameNanos = Long.MIN_VALUE
-                        var pendingDeltaNanos = 0L
                         while (true) {
                             withInfiniteAnimationFrameNanos { frameNanos ->
                                 if (lastFrameNanos != Long.MIN_VALUE) {
                                     val delta = (frameNanos - lastFrameNanos).coerceAtLeast(0L)
-                                    accumulatedNanos =
-                                        (accumulatedNanos + delta) % AvatarIdleCycleNanos
-                                    pendingDeltaNanos += delta
-                                    if (pendingDeltaNanos >= AvatarFrameIntervalNanos) {
-                                        elapsedNanosState = accumulatedNanos
-                                        pendingDeltaNanos = 0L
-                                    }
+                                    elapsedNanosState =
+                                        (elapsedNanosState + delta) % AvatarIdleCycleNanos
                                 }
                                 lastFrameNanos = frameNanos
                             }

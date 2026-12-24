@@ -303,7 +303,7 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
     }
 
     @Test
-    fun replyAvatarPlaybackThrottlesTo30FpsAndPausesOnScrollOffscreenLifecycleAndReducedMotion() {
+    fun replyAvatarPlaybackFollowsFramesAndPausesOnScrollOffscreenLifecycleAndReducedMotion() {
         val scrolling = mutableStateOf(false)
         val reduced = mutableStateOf(false)
         val interactive = mutableStateOf(true)
@@ -354,17 +354,18 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
                 playback.elapsedNanos > 0L && greetingPlayback.elapsedNanos > 0L
             }
             val baseline = playback.elapsedNanos
-            // 16ms and 32ms remain below the 33ms (~30fps) throttle interval.
-            advanceAndSettle(16)
-            assertEquals(baseline, playback.elapsedNanos)
-            advanceAndSettle(16)
-            assertEquals(baseline, playback.elapsedNanos)
-            // Crossing 33ms publishes one throttled draw tick.
-            advanceAndSettle(16)
-            val afterTick = playback.elapsedNanos
+            // Playback advances on every frame without an artificial frame-rate cap.
+            nextFrameAndSettle()
+            val afterFirstFrame = playback.elapsedNanos
             assertTrue(
-                "Expected tick delta >= 33ms, got ${afterTick - baseline}",
-                afterTick - baseline >= AvatarFrameIntervalNanos,
+                "Expected frame 1 to advance playback: $baseline -> $afterFirstFrame",
+                afterFirstFrame > baseline,
+            )
+            nextFrameAndSettle()
+            val afterSecondFrame = playback.elapsedNanos
+            assertTrue(
+                "Expected frame 2 to advance playback: $afterFirstFrame -> $afterSecondFrame",
+                afterSecondFrame > afterFirstFrame,
             )
             assertAvatarAnimates(tag("avatar_primary"))
 
