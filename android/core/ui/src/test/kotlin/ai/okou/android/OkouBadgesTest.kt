@@ -30,7 +30,9 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import kotlin.math.abs
+import kotlin.math.roundToInt
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -156,26 +158,40 @@ class OkouBadgesTest : CoreUiActivityFixture() {
             }
         }
         val running = OkouLightColors.running
-        // At density=2f and fontScale=2f, the 32dp (64px) glyph occupies [16, 80)x[16, 80) and the
-        // scaled 20dp (40px) spinner centers at inset 7dp (14px) with a 12dp (24px) cut radius:
-        // (66, 30) in LTR and (30, 30) in RTL.
+        // Android 14+ nonlinear font scaling maps 17sp at fontScale=2f to ~29dp (~1.71x), so
+        // derive the scaled spinner geometry from the same Density conversion as scaledWithBody.
+        val bodyScale = with(scaledDensity) { 17.sp.toDp().value / 17f }
+        val scaledSide = OkouIconSize.runningBadge * bodyScale
+        assertTrue("Expected large font scale to grow spinner ($scaledSide)", scaledSide > 15.dp)
+        val halfSidePx = with(scaledDensity) { (scaledSide / 2).toPx() }
+        val offsetPx = with(scaledDensity) { (scaledSide / 2 - 3.dp).toPx() }
+        val gapDistPx = halfSidePx + with(scaledDensity) { 1.dp.toPx() }
+        val outsideCutPx = halfSidePx + with(scaledDensity) { 3.5.dp.toPx() }
+        val topArcRadius = halfSidePx.roundToInt()
+        val cutCenterY = 16f + offsetPx
+        val centerY = (cutCenterY - 0.5f).roundToInt()
+        val gapY = (cutCenterY + gapDistPx - 0.5f).roundToInt()
         for (current in listOf(LayoutDirection.Ltr, LayoutDirection.Rtl)) {
             compose.runOnIdle { direction = current }
             val pixels = captureHost(expectedSize = 96)
             val rtl = current == LayoutDirection.Rtl
-            val centerX = if (rtl) 30 else 66
-            val inwardGapX = if (rtl) 52 else 44
+            val dir = if (rtl) 1f else -1f
+            val cutCenterX = if (rtl) 16f + offsetPx else 80f - offsetPx
+            val centerX = (cutCenterX - 0.5f).roundToInt()
+            val gapX = (cutCenterX + dir * gapDistPx - 0.5f).roundToInt()
+            val outsideX = (cutCenterX + dir * outsideCutPx - 0.5f).roundToInt()
             val oppositeX = if (rtl) 76 else 20
-            pixels.assertPixelColor(centerX, 30, BADGE_HOST_COLOR, "Scaled center ($current)")
+            pixels.assertPixelColor(centerX, centerY, BADGE_HOST_COLOR, "Scaled center ($current)")
             pixels.assertRegionHasColor(
                 running,
-                xRange = (centerX - 20)..(centerX + 20),
+                xRange = (centerX - topArcRadius)..(centerX + topArcRadius),
                 yRange = 10..15,
                 present = true,
                 label = "Scaled spinner top arc ($current)",
             )
-            pixels.assertPixelColor(inwardGapX, 30, BADGE_HOST_COLOR, "Scaled X gap ($current)")
-            pixels.assertPixelColor(centerX, 52, BADGE_HOST_COLOR, "Scaled Y gap ($current)")
+            pixels.assertPixelColor(gapX, centerY, BADGE_HOST_COLOR, "Scaled X gap ($current)")
+            pixels.assertPixelColor(centerX, gapY, BADGE_HOST_COLOR, "Scaled Y gap ($current)")
+            pixels.assertPixelColor(outsideX, centerY, BADGE_GLYPH_COLOR, "Past cut ($current)")
             pixels.assertPixelColor(oppositeX, 20, BADGE_GLYPH_COLOR, "Opposite intact ($current)")
         }
     }
