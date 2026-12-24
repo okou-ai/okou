@@ -63,7 +63,11 @@ export type ConnectorAccountActionStatus =
     };
 
 export interface ConnectorAccountActionSignals {
-  readonly duration$: ReturnType<typeof state<UserPermissionGrantExpiresIn>>;
+  readonly duration$: Computed<UserPermissionGrantExpiresIn>;
+  readonly selectDuration$: Command<
+    void,
+    [duration: UserPermissionGrantExpiresIn]
+  >;
   readonly status$: Computed<Promise<ConnectorAccountActionStatus>>;
   readonly connector$: Computed<Promise<ConnectorAccountActionConnector>>;
   readonly followup$: Computed<CardReceipt | null>;
@@ -169,7 +173,6 @@ function customActionConnector(
   });
 }
 
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.duration$
 export function createConnectorAccountActionSignals(
   descriptor: ConnectorAccountActionDescriptor,
   shared: ThreadConnectorSignals,
@@ -190,6 +193,11 @@ export function createConnectorAccountActionSignals(
         });
   const receipt = createCardReceipt(threadId, requestId, receipts$);
   const duration$ = state<UserPermissionGrantExpiresIn>("1h");
+  const selectDuration$ = command(
+    ({ set }, duration: UserPermissionGrantExpiresIn) => {
+      set(duration$, duration);
+    },
+  );
   const localContinued$ = state(false);
   const followup$ = computed((get) => {
     return get(receipt.status$) ?? (get(localContinued$) ? "sent" : null);
@@ -257,7 +265,10 @@ export function createConnectorAccountActionSignals(
     },
   );
   return {
-    duration$,
+    duration$: computed((get) => {
+      return get(duration$);
+    }),
+    selectDuration$,
     status$,
     connector$,
     confirm$,
@@ -265,14 +276,12 @@ export function createConnectorAccountActionSignals(
   };
 }
 
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.register$.result.duration$
 export function createConnectorAccountActionCardSignalsRegistry(
   shared: ThreadConnectorSignals,
   receipts$: CardInputReceipts,
 ): ConnectorAccountActionCardSignalsRegistry {
   return createCardSignalsRegistry(
     connectorAccountActionResourceKey,
-    // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.duration$
     (descriptor) => {
       return createConnectorAccountActionSignals(descriptor, shared, receipts$);
     },

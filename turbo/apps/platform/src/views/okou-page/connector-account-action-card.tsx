@@ -215,7 +215,7 @@ function ReadyConnectorAccountActionCard({
 }) {
   const { t } = useTranslation();
   const duration = useGet(signals.duration$);
-  const select = useSet(signals.duration$);
+  const select = useSet(signals.selectDuration$);
   const viewSignal = useViewSignal();
   const [operation, confirm] = useLoadableSet(signals.confirm$);
   const connectorLoadable = useLastLoadable(signals.connector$);
