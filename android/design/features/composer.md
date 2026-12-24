@@ -327,8 +327,9 @@ empty result or give up a saved position while another source or the switch
 can still add templates. Restore a visible match as soon as it arrives.
 Keep the other source usable if one fails. At the top
 of the list, show workspace results as they arrive. After scrolling, keep the
-visible template and its offset through a reload. A new search or a manual
-scroll takes precedence. Keep the query and the first visible row while
+visible template and its offset through a reload. A new search or scrolling
+by touch, keyboard, or accessibility action takes precedence.
+Keep the query and the first visible row while
 configuring a template. After rotation, Back returns to that row even if
 the catalogs are still loading or new rows arrive above it. Rotation also
 preserves the settings and original editor selection.
@@ -642,6 +643,8 @@ failure).
   row, ordinary choices, and the empty result when the switch stays off.
   Recreate the settings page after scrolling, then go Back before the
   catalog finishes loading. Check the first row again after both reads.
+  Scroll with an accessibility action during a reload and check that late
+  results preserve the new position.
 
 - Check chart-only, multiple charts, edit, clear, switching and reopen.
   Verify no shared draft write for choices alone and no choices in body

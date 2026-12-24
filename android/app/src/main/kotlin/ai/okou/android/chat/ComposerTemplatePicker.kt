@@ -8,7 +8,6 @@ import ai.okou.android.SettingsDivider
 import ai.okou.android.SettingsGroup
 import ai.okou.android.SettingsIcon
 import ai.okou.android.SettingsSection
-import ai.okou.android.awaitUserDrag
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.components.listsandrows.OkouListDefaults
 import ai.okou.android.designsystem.components.listsandrows.OkouValueRow
@@ -28,13 +27,15 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.MutableState
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.retain.retain
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -45,17 +46,31 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 
 internal data class TemplateAnchor(val key: String, val offset: Int)
 
+internal class TemplateScrollRestoration : NestedScrollConnection {
+    var pending: TemplateAnchor? = null
+
+    // Keyboard and accessibility scrolling move the list without starting a drag.
+    override fun onPostScroll(
+        consumed: Offset,
+        available: Offset,
+        source: NestedScrollSource,
+    ): Offset {
+        if (source == NestedScrollSource.UserInput && consumed.y != 0f) pending = null
+        return Offset.Zero
+    }
+}
+
 internal class TemplatePickerState(
     val search: ComposerSuggestionPickerState,
-    val pending: MutableState<TemplateAnchor?>,
+    val restoration: TemplateScrollRestoration,
 )
 
 @Composable
 internal fun rememberTemplatePickerState(catalog: ComposerTemplateCatalog): TemplatePickerState {
     val search = rememberComposerSuggestionPickerState()
     // The list leaves composition during configuration. Its row key must live with the search.
-    val pending = retain(catalog, search.committedQuery) { mutableStateOf<TemplateAnchor?>(null) }
-    return remember(search, pending) { TemplatePickerState(search, pending) }
+    val restoration = retain(catalog, search.committedQuery) { TemplateScrollRestoration() }
+    return remember(search, restoration) { TemplatePickerState(search, restoration) }
 }
 
 @Composable
@@ -79,7 +94,10 @@ internal fun ComposerTemplatePicker(
         minimumRowHeight = 72.dp,
     ) {
         SettingsGroup {
-            LazyColumn(Modifier.fillMaxSize(), state = search.position) {
+            LazyColumn(
+                Modifier.fillMaxSize().nestedScroll(picker.restoration),
+                state = search.position,
+            ) {
                 if (state.workspace.failed)
                     item("workspace-error") {
                         TemplateStatus(R.string.composer_template_workspace_failed)
@@ -161,27 +179,21 @@ private fun KeepTemplatePosition(
     state: TemplateCatalogState,
 ) {
     val position = picker.search.position
-    val pending = picker.pending
-    LifecycleResumeEffect(position, pending) {
+    val restoration = picker.restoration
+    LifecycleResumeEffect(position, restoration) {
         onPauseOrDispose {
             val first = position.layoutInfo.visibleItemsInfo.firstOrNull()
             val key = first?.key as? String
-            if (key != null && position.canScrollBackward && pending.value == null) {
-                pending.value = TemplateAnchor(key, position.firstVisibleItemScrollOffset)
+            if (key != null && position.canScrollBackward && restoration.pending == null) {
+                restoration.pending = TemplateAnchor(key, position.firstVisibleItemScrollOffset)
             }
-        }
-    }
-    val anchor = pending.value
-    if (anchor != null) {
-        LaunchedWhenInteractive(anchor) {
-            position.awaitUserDrag()
-            pending.value = null
         }
     }
     // LazyColumn follows the old first key even at the top when workspace results arrive late.
     val atStart = !position.canScrollBackward
-    LaunchedWhenInteractive(state, pending) {
+    LaunchedWhenInteractive(state, restoration) {
         if (position.isScrollInProgress) return@LaunchedWhenInteractive
+        val anchor = restoration.pending
         if (anchor == null) {
             if (atStart) position.requestScrollToItem(0)
         } else {
@@ -190,7 +202,7 @@ private fun KeepTemplatePosition(
                 position.requestScrollToItem(index + state.failureCount, anchor.offset)
             }
             // A partial result can put the anchor at index zero until earlier rows arrive.
-            if (state.complete) pending.value = null
+            if (state.complete) restoration.pending = null
         }
     }
 }

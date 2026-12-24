@@ -5,6 +5,7 @@ import ai.okou.android.chat.ChatChanges
 import ai.okou.android.chat.ComposerInlineContent
 import ai.okou.android.chat.ComposerTarget
 import ai.okou.android.chat.messageParts
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.text.TextRange
@@ -185,6 +186,38 @@ internal class ComposerTemplateRootTest : ChatComposerRootTestFixture() {
             awaitConversation { checkNotNull(editor).templates?.state?.complete == true }
             assertEquals(first, text("Deck 1").assertIsDisplayed().displayedBounds())
             text("周报").assertIsNotDisplayed()
+        }
+    }
+
+    @Test
+    fun accessibilityScrollDuringReloadTakesPrecedenceOverTheSavedPosition() {
+        val fixture = start()
+        openDecks(fixture)
+        val list = hasScrollToIndexAction() and hasAnyAncestor(sheet)
+        node(list).performScrollToIndex(8)
+        val saved = text("Deck 8").displayedBounds()
+        val reload = LatchGate()
+        releaseLatches(reload.release) {
+            fixture.chats.interceptCommandPath("/api/user-templates", "GET") {
+                reload.hold()
+                jsonResponse(ComposerTemplateFixture.Workspace)
+            }
+            recreate()
+            val restored = awaitMatch(hasText("Deck 8") and isEnabled())
+            awaitConversation { reload.started.count == 0L }
+            assertEquals(saved, restored.displayedBounds())
+            val next = text("Deck 9")
+            val before = next.displayedBounds()
+            val distance = next.fetchSemanticsNode().boundsInRoot.height / 2f
+            node(list).performSemanticsAction(SemanticsActions.ScrollBy) {
+                assertTrue(it(0f, distance))
+            }
+            val moved = next.displayedBounds()
+            assertTrue(moved.top < before.top)
+            reload.release.countDown()
+            awaitConversation { checkNotNull(editor).templates?.state?.complete == true }
+            assertEquals(moved, next.displayedBounds())
+            assertTrue(fixture.inputs.isEmpty())
         }
     }
 
