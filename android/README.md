@@ -1136,8 +1136,8 @@ and `puts`.
 `android/scripts/r2-ci-cache.py` runs under the same runner trust boundary as
 `setup-r2-sccache` (trusted same-repo non-Dependabot PRs, `merge_group`, and
 `main`) and writes entries immutably with `If-None-Match: *`. For Android Capture,
-`GH_TOKEN` is unset before spawning the detached proxy daemon, `r2-ci-cache.py` is
-fetched from the trusted driver revision, and Gradle disables client-side remote
+`GH_TOKEN` is unset before spawning the detached proxy daemon, `r2-ci-cache.py` and
+`.github/scripts/r2_cache_core.py` are fetched from the trusted driver revision, and Gradle disables client-side remote
 cache pushes (`OKOU_GRADLE_REMOTE_CACHE_PUSH=false`, appended after
 `start-gradle-proxy`; the proxy itself stays unchanged). Both the proxy and
 `gmd-avd-v1` snapshot authorization start only when `commit_sha` is verified as

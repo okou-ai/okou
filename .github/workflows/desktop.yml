@@ -276,6 +276,7 @@ jobs:
         uses: ./.github/actions/setup-r2-sccache
         with:
           architecture: macos-arm64
+          seed-family: desktop
           r2-access-key-id: ${{ secrets.R2_ACCESS_KEY_ID }}
           r2-secret-access-key: ${{ secrets.R2_SECRET_ACCESS_KEY }}
           r2-account-id: ${{ vars.R2_ACCOUNT_ID }}
@@ -383,6 +384,8 @@ jobs:
 
       - name: Report sccache statistics
         if: always() && steps.sccache.outputs.started == 'true'
+        env:
+          JOB_STATUS: ${{ job.status }}
         run: .github/scripts/report-sccache-stats.sh
 
       - name: Save locked Xcode packages
@@ -560,6 +563,7 @@ jobs:
         uses: ./.github/actions/setup-r2-sccache
         with:
           architecture: macos-arm64
+          seed-family: desktop
           r2-access-key-id: ${{ secrets.R2_ACCESS_KEY_ID }}
           r2-secret-access-key: ${{ secrets.R2_SECRET_ACCESS_KEY }}
           r2-account-id: ${{ vars.R2_ACCOUNT_ID }}
@@ -678,4 +682,6 @@ jobs:
 
       - name: Report sccache statistics
         if: always() && steps.sccache.outputs.started == 'true'
+        env:
+          JOB_STATUS: ${{ job.status }}
         run: .github/scripts/report-sccache-stats.sh
