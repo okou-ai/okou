@@ -12,14 +12,7 @@ import type {
   BrowserUserActionPrepareFileUploadRequest,
   BrowserUserActionResponse,
 } from "@okouai/api-contracts/contracts/browser-user-actions";
-import {
-  command,
-  computed,
-  state,
-  type Command,
-  type Computed,
-  type State,
-} from "ccstate";
+import { command, computed, state, type Command, type Computed } from "ccstate";
 
 import { accept } from "../../lib/accept.ts";
 import { ApiError } from "../../lib/api-error.ts";
@@ -313,7 +306,7 @@ async function readBrowserUserAction(
 
 function createRequestSignals(
   descriptor: BrowserUserActionDescriptor,
-  sharedRevision$?: State<number>,
+  sharedRevision$?: Computed<number>,
 ) {
   const revision$ = state(0);
   const request$ = computed(
@@ -1121,7 +1114,7 @@ function createMutationSignals({
 
 export function createBrowserUserActionSignals(
   descriptor: BrowserUserActionDescriptor,
-  sharedRevision$?: State<number>,
+  sharedRevision$?: Computed<number>,
 ): BrowserUserActionSignals {
   const requestSignals = createRequestSignals(descriptor, sharedRevision$);
   const subscriptionSignals = createSubscriptionSignals(
@@ -1152,11 +1145,12 @@ export function createBrowserUserActionCardSignalsRegistry(): BrowserUserActionC
     (threadId: string) => {
       return threadId;
     },
-    // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.revision$
     (threadId: string) => {
       const revision$ = state(0);
       return {
-        revision$,
+        revision$: computed((get) => {
+          return get(revision$);
+        }),
         ...createSubscriptionSignals(
           threadId,
           command(({ set }) => {
@@ -1171,7 +1165,7 @@ export function createBrowserUserActionCardSignalsRegistry(): BrowserUserActionC
       return entry.subscribe$;
     },
   );
-  const revisions = new Map<string, State<number>>();
+  const revisions = new Map<string, Computed<number>>();
   const registry = createCardSignalsRegistry(
     browserUserActionResourceKey,
     (descriptor) => {

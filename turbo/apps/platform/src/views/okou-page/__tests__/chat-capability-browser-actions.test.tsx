@@ -4,7 +4,10 @@ import {
   type BrowserSession,
 } from "@okouai/api-contracts/contracts/browser";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { arrangeNativePage } from "../../browser-session/__tests__/browser-native-page-fixture.ts";
+import {
+  arrangeNativePage,
+  expectStreamingAt,
+} from "../../browser-session/__tests__/browser-native-page-fixture.ts";
 import { browserUserActionsContract } from "@okouai/api-contracts/contracts/browser-user-actions";
 import { HttpResponse } from "msw";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
@@ -231,6 +234,81 @@ test("Two cards for the same input request expose one modal editor at a time", a
   expect(second.getByLabelText("Invoice code")).toHaveValue("");
 });
 
+test("Retrying cancellation notifies the chat and leaves the other input card's draft intact", async () => {
+  const otherToken = "vm0_browser_user_action_" + "d".repeat(43);
+  const otherUrl = new URL(path, "https://app.okou.ai");
+  otherUrl.pathname = "/browser/actions/" + otherToken;
+  let cancellationAvailable = false;
+  const request = await openConversation(loginFields(), [path, otherUrl.href], {
+    arrange(primary) {
+      const other = { ...primary.record, requestToken: otherToken };
+      function record(token: string) {
+        return token === otherToken ? other : primary.record;
+      }
+      context.mocks.api(
+        browserUserActionsContract.get,
+        ({ params, respond }) => {
+          return respond(200, record(params.requestToken));
+        },
+      );
+      context.mocks.api(
+        browserUserActionsContract.preflight,
+        ({ params, respond }) => {
+          return respond(200, record(params.requestToken));
+        },
+      );
+      context.mocks.api(
+        browserUserActionsContract.cancel,
+        ({ params, respond }) => {
+          if (
+            !cancellationAvailable ||
+            params.requestToken !== primary.record.requestToken
+          ) {
+            return respond(503, {
+              error: { code: "UNAVAILABLE", message: "Cancel unavailable" },
+            });
+          }
+          return respond(200, primary.transition("cancelled"));
+        },
+      );
+    },
+  });
+  const triggers = await waitFor(() => {
+    const buttons = screen.getAllByText("Enter information", {
+      selector: "button",
+    });
+    expect(buttons).toHaveLength(2);
+    return buttons;
+  });
+  click(triggers[1]!);
+  const other = await screen.findByRole("dialog");
+  await fill(
+    within(other).getByLabelText("Billing email"),
+    "draft@example.test",
+  );
+  click(await findEnabledButton("Close", other));
+  await waitFor(() => {
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+  click(triggers[0]!);
+  const primary = await screen.findByRole("dialog");
+  expect(within(primary).getByLabelText("Billing email")).toHaveValue("");
+  click(await findEnabledButton("Cancel", primary));
+  await within(primary).findByText("Couldn't cancel this request.");
+  cancellationAvailable = true;
+  click(await findEnabledButton("Cancel", primary));
+  await screen.findByText("Agent notified");
+  await expect(request.callback.promise).resolves.toStrictEqual({
+    state: "cancelled",
+    threadId,
+    prompt: "The user cancelled the browser input request.",
+  });
+  const reopened = within(await openForm());
+  expect(reopened.getByLabelText("Billing email")).toHaveValue(
+    "draft@example.test",
+  );
+});
+
 test("chat-capability-browser-actions-013 confirming already checked consent continues the conversation", async () => {
   const consent: Field = {
     key: "consent",
@@ -424,6 +502,8 @@ function managedBrowser(initial: "active" | "suspended" = "active") {
   return {
     tid,
     cdp,
+    viewer,
+    acquisition,
     get openRequests() {
       return openRequests;
     },
@@ -501,6 +581,71 @@ test("chat-capability-browser-actions-002 notifications after attachment and rec
     );
   });
 });
+test("Retrying Start in a different chat's browser panel keeps the Research card independent", async () => {
+  const research = managedBrowser();
+  const browser = {
+    ...research.viewer.browser,
+    threadId,
+    viewerUrl: "https://app.okou.ai/browsers/" + threadId,
+  };
+  let failedOperationId: string | undefined;
+  context.mocks.api(browserContract.get, ({ params, respond }) => {
+    if (params.threadId === research.tid) {
+      return respond(200, research.acquisition());
+    }
+    return respond(404, {
+      error: { code: "NOT_FOUND", message: "No browser" },
+    });
+  });
+  context.mocks.api(browserContract.open, ({ params, body, respond }) => {
+    if (params.threadId !== threadId || !body.operationId) {
+      return respond(400, {
+        error: {
+          code: "BAD_REQUEST",
+          message: "Expected a viewer start for the panel",
+        },
+      });
+    }
+    if (!failedOperationId || body.operationId === failedOperationId) {
+      failedOperationId = body.operationId;
+      return respond(503, {
+        error: { code: "UNAVAILABLE", message: "Start unavailable" },
+      });
+    }
+    context.mocks.ably.trigger("browserSessionChanged", {
+      threadId: params.threadId,
+      operationId: body.operationId,
+    });
+    return respond(200, { browser, viewer: { ...research.viewer, browser } });
+  });
+  context.mocks.api(browserContract.leaseByThread, ({ respond }) => {
+    return respond(200, { browser });
+  });
+  await setupPage({
+    context,
+    host: "app.okou.ai",
+    path:
+      "/chats/" + research.tid + "?pnl_type=browser&pnl_threadId=" + threadId,
+    featureSwitches: { [FeatureSwitchKey.CloudBrowserPanel]: true },
+  });
+  await checkPreview("Live", "research-first.png");
+  const start = await findEnabledButton("Start browser");
+  click(start);
+  await screen.findByText(/Start unavailable/);
+  research.pause();
+  research.announce();
+  await checkPreview("Stopped", "research-paused.png");
+  click(await findEnabledButton("Start browser"));
+  await expectStreamingAt("https://example.com");
+  const card = await checkPreview("Stopped", "research-paused.png");
+  click(card);
+  await screen.findByText("Browser not live");
+  expect(screen.getByLabelText("Remote browser input")).toBeDisabled();
+  expect(new URLSearchParams(location.search).get("pnl_threadId")).toBe(
+    research.tid,
+  );
+});
+
 test("chat-capability-browser-actions-003 the paused Research panel offers a restart and preserves its signed preview", async () => {
   const browser = managedBrowser("suspended");
   await browser.open(false);
