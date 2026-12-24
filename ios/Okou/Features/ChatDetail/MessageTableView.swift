@@ -12,6 +12,7 @@ import UIKit
 /// an inline code chip stays an `InlineText`, because chips are attachments that only it draws.
 struct MessageTableView: View, Equatable {
   let table: MessageTable
+  @Environment(\.font) private var font
   @Environment(\.dynamicTypeSize) private var dynamicTypeSize
   @Environment(\.legibilityWeight) private var legibilityWeight
   /// VoiceOver reads inline code as text; the drawn chips are for sighted reading.
@@ -29,9 +30,9 @@ struct MessageTableView: View, Equatable {
       for: table, dynamicTypeSize: dynamicTypeSize, voiceOver: voiceOver)
     Overflow { state in
       MessageTableLayout(
-        table: table, dynamicTypeSize: dynamicTypeSize, legibilityWeight: legibilityWeight,
-        voiceOver: voiceOver, columns: columns, minimums: metrics.minimums, chips: metrics.chips,
-        containerWidth: state.containerWidth
+        table: table, font: font, dynamicTypeSize: dynamicTypeSize,
+        legibilityWeight: legibilityWeight, voiceOver: voiceOver, columns: columns,
+        minimums: metrics.minimums, chips: metrics.chips, containerWidth: state.containerWidth
       ) {
         ForEach(table.rows.indices, id: \.self) { row in
           Rectangle().fill(background(row))
@@ -247,6 +248,7 @@ struct MessageTableLayout: Layout {
 
   struct Signature: Equatable {
     let table: MessageTable
+    let font: Font?
     let dynamicTypeSize: DynamicTypeSize
     let legibilityWeight: LegibilityWeight?
     let voiceOver: Bool
@@ -257,6 +259,7 @@ struct MessageTableLayout: Layout {
   }
 
   let table: MessageTable
+  let font: Font?
   let dynamicTypeSize: DynamicTypeSize
   let legibilityWeight: LegibilityWeight?
   let voiceOver: Bool
@@ -324,9 +327,9 @@ struct MessageTableLayout: Layout {
 
   private func currentSignature(subviewCount: Int) -> Signature {
     Signature(
-      table: table, dynamicTypeSize: dynamicTypeSize, legibilityWeight: legibilityWeight,
-      voiceOver: voiceOver, columns: columns, minimums: minimums, chips: chips,
-      subviewCount: subviewCount)
+      table: table, font: font, dynamicTypeSize: dynamicTypeSize,
+      legibilityWeight: legibilityWeight, voiceOver: voiceOver, columns: columns,
+      minimums: minimums, chips: chips, subviewCount: subviewCount)
   }
 
   private func measuredChipCellSizes(_ subviews: Subviews) -> [Int: CGSize] {

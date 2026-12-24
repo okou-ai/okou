@@ -150,21 +150,26 @@ final class MessageTableLayoutTests: XCTestCase {
     XCTAssertNotEqual(MessageTableView(table: first), MessageTableView(table: second))
 
     let baseSignature = MessageTableLayout.Signature(
-      table: first, dynamicTypeSize: .large, legibilityWeight: .regular, voiceOver: false,
-      columns: 2, minimums: [80, 80], chips: [0, 0], subviewCount: 6)
+      table: first, font: .okou(.body), dynamicTypeSize: .large, legibilityWeight: .regular,
+      voiceOver: false, columns: 2, minimums: [80, 80], chips: [0, 0], subviewCount: 6)
     let sameSignature = MessageTableLayout.Signature(
-      table: first, dynamicTypeSize: .large, legibilityWeight: .regular, voiceOver: false,
-      columns: 2, minimums: [80, 80], chips: [0, 0], subviewCount: 6)
+      table: first, font: .okou(.body), dynamicTypeSize: .large, legibilityWeight: .regular,
+      voiceOver: false, columns: 2, minimums: [80, 80], chips: [0, 0], subviewCount: 6)
+    let changedFont = MessageTableLayout.Signature(
+      table: first, font: .okou(.body).scaled(by: 0.85), dynamicTypeSize: .large,
+      legibilityWeight: .regular, voiceOver: false, columns: 2, minimums: [80, 80], chips: [0, 0],
+      subviewCount: 6)
     let changedDynamicType = MessageTableLayout.Signature(
-      table: first, dynamicTypeSize: .xxLarge, legibilityWeight: .regular, voiceOver: false,
-      columns: 2, minimums: [80, 80], chips: [0, 0], subviewCount: 6)
+      table: first, font: .okou(.body), dynamicTypeSize: .xxLarge, legibilityWeight: .regular,
+      voiceOver: false, columns: 2, minimums: [80, 80], chips: [0, 0], subviewCount: 6)
     let changedLegibility = MessageTableLayout.Signature(
-      table: first, dynamicTypeSize: .large, legibilityWeight: .bold, voiceOver: false,
-      columns: 2, minimums: [80, 80], chips: [0, 0], subviewCount: 6)
+      table: first, font: .okou(.body), dynamicTypeSize: .large, legibilityWeight: .bold,
+      voiceOver: false, columns: 2, minimums: [80, 80], chips: [0, 0], subviewCount: 6)
     let changedTable = MessageTableLayout.Signature(
-      table: second, dynamicTypeSize: .large, legibilityWeight: .regular, voiceOver: false,
-      columns: 2, minimums: [80, 80], chips: [0, 0], subviewCount: 6)
+      table: second, font: .okou(.body), dynamicTypeSize: .large, legibilityWeight: .regular,
+      voiceOver: false, columns: 2, minimums: [80, 80], chips: [0, 0], subviewCount: 6)
     XCTAssertEqual(baseSignature, sameSignature)
+    XCTAssertNotEqual(baseSignature, changedFont)
     XCTAssertNotEqual(baseSignature, changedDynamicType)
     XCTAssertNotEqual(baseSignature, changedLegibility)
     XCTAssertNotEqual(baseSignature, changedTable)
