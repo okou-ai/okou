@@ -1,3 +1,4 @@
+// Preview QA marker for 2026-12-24.
 import { tracing } from "cloudflare:workers";
 import type {
   ExecutionContext,
