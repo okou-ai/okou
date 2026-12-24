@@ -206,7 +206,7 @@ async function showEstimate(
   });
   return service;
 }
-test("a late estimate appears on the next update even if the system clock went back", async () => {
+test("a late estimate waits for the refresh interval even if the system clock went back", async () => {
   const start = now();
   mockNow(start, context.signal);
   mockMonotonicNow(0, context.signal);
@@ -221,9 +221,10 @@ test("a late estimate appears on the next update even if the system clock went b
     activeRunIds: [runId],
   });
   const firstRead = context.mocks.deferred<void>();
-  let ready = false;
+  let reads = 0;
   context.mocks.api(chatThreadEstimatesContract.read, ({ respond }) => {
-    if (!ready) {
+    reads++;
+    if (reads === 1) {
       firstRead.resolve();
       return respond(200, { runs: [] });
     }
@@ -248,13 +249,24 @@ test("a late estimate appears on the next update even if the system clock went b
   });
   await firstRead.promise;
   await screen.findByText(/^Working for /u);
-  ready = true;
   mockNow(start - 60_000, context.signal);
-  mockMonotonicNow(5000, context.signal);
+  mockMonotonicNow(4999, context.signal);
   events.push(
     output(
       runId,
       3,
+      "Choosing illustrations",
+      new Date(start + 4999).toISOString(),
+    ),
+  );
+  publishRunUpdate();
+  await screen.findByText("Choosing illustrations");
+  expect(reads).toBe(1);
+  mockMonotonicNow(5000, context.signal);
+  events.push(
+    output(
+      runId,
+      4,
       "Drawing three illustrations",
       new Date(start + 5000).toISOString(),
     ),
@@ -264,6 +276,7 @@ test("a late estimate appears on the next update even if the system clock went b
   await expect(
     screen.findByText("Est. 8–10 min · 420 credits"),
   ).resolves.toBeVisible();
+  expect(reads).toBe(2);
 });
 test("an estimate without steps gives way to settled usage on completion", async () => {
   const service = await showEstimate("image", 150, 115);

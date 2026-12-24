@@ -1,4 +1,4 @@
-import { command, computed, state, type Computed, type State } from "ccstate";
+import { command, computed, state, type Command, type Computed } from "ccstate";
 import {
   chatThreadEstimatesContract,
   chatThreadUsageContract,
@@ -41,10 +41,9 @@ export interface ChatRunUsageSignals {
 }
 
 interface InternalChatRunUsageSignals extends ChatRunUsageSignals {
-  readonly estimateRefresh$: State<{ count: number; at: number }>;
+  readonly refreshEstimateIfDue$: Command<void, [number]>;
 }
 
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.estimateRefresh$
 function createRunUsageSignals(
   threadId: string,
   runId: string,
@@ -72,6 +71,18 @@ function createRunUsageSignals(
     })?.usage;
   });
   const estimateRefresh$ = state({ count: 0, at: monotonicNow() });
+  const refreshEstimateIfDue$ = command(({ get, set }, current: number) => {
+    if (get(isTerminated$)) {
+      return;
+    }
+    const { count, at } = get(estimateRefresh$);
+    if (
+      count < ESTIMATE_REFRESH_LIMIT &&
+      current - at >= ESTIMATE_REFRESH_INTERVAL_MS
+    ) {
+      set(estimateRefresh$, { count: count + 1, at: current });
+    }
+  });
   const estimate$ = computed(async (get) => {
     get(estimateRefresh$);
     if (get(isTerminated$)) {
@@ -93,7 +104,7 @@ function createRunUsageSignals(
       return run.runId === runId;
     });
   });
-  return { runId, usage$, estimate$, estimateRefresh$ };
+  return { runId, usage$, estimate$, refreshEstimateIfDue$ };
 }
 
 /** Only visible runs own usage graphs; responses stay in their async computeds. */
@@ -132,7 +143,6 @@ export function createChatRunUsageSignals(
           }),
       );
       const previous = get(internalVisibleRuns$);
-      // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.estimateRefresh$
       const next = [...runIds].map((runId) => {
         return (
           previous.find((run) => {
@@ -156,19 +166,9 @@ export function createChatRunUsageSignals(
       }
       // A transcript update for an already visible active run may follow
       // its estimate write; newly visible runs read it on first use.
-      const terminated = get(terminatedRunIds$);
       const current = monotonicNow();
       for (const run of next) {
-        if (terminated.has(run.runId)) {
-          continue;
-        }
-        const { count, at } = get(run.estimateRefresh$);
-        if (
-          count < ESTIMATE_REFRESH_LIMIT &&
-          current - at >= ESTIMATE_REFRESH_INTERVAL_MS
-        ) {
-          set(run.estimateRefresh$, { count: count + 1, at: current });
-        }
+        set(run.refreshEstimateIfDue$, current);
       }
     },
   );

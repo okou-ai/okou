@@ -289,6 +289,23 @@ test("sidebar-virtualization-006 Reopening before the first collapse frame keeps
   click(await shown("History 1"));
   await current("History 1");
 });
+test("Cancelling a collapse with the wheel leaves the project ready to expand again", async () => {
+  await openHistory({ projects: 1 });
+  await toggle();
+  await stableHeight(27);
+  await toggle();
+  await waitFor(() => {
+    expect(list()).toHaveAttribute("data-project-fold-state", "prepared");
+  });
+  fireEvent.wheel(viewport(), { deltaY: 36 });
+  await stableHeight(25);
+  expect(list()).not.toHaveAttribute("data-project-fold-state");
+  expect(within(list()).queryByText("History 1")).toBeNull();
+  await toggle();
+  await stableHeight(27);
+  click(row("History 1"));
+  await current("History 1");
+});
 test("sidebar-virtualization-011 A touch movement before the reveal frame ends mobile motion at the full height", async () => {
   await openHistory({ projects: 1, mobile: true });
   await stableHeight(25, 60);
