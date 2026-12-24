@@ -258,6 +258,10 @@ internal fun ChatComposerRootTestFixture.chooseValue(tag: String, option: String
     waitGone(item)
 }
 
+private fun ChatComposerRootTestFixture.clickQueueBack(
+    content: SemanticsMatcher = hasTestTag("conversation_queue"),
+) = node(hasContentDescription("Back") and hasAnyAncestor(hasAnyDescendant(content))).performClick()
+
 private fun SemanticsNodeInteraction.shown() = assertIsDisplayed()
 
 private fun SemanticsNode.isShown() = layoutInfo.isPlaced && !boundsInRoot.isEmpty
@@ -329,6 +333,45 @@ internal class ComposerDraftResyncRootTest : ChatComposerRootTestFixture() {
         (app.realtimeService as TestRealtimeService).invalidate()
         waitExists(hasTestTag("message_input") and hasText("Edited elsewhere"))
         input().assertIsFocused().assertTextContains("Edited elsewhere")
+    }
+}
+
+@Config(
+    sdk = [35],
+    qualifiers = "en-rUS-w540dp-h320dp",
+    application = ComposerRootApplication::class,
+)
+internal class ConversationQueueSendRootTest : ChatComposerRootTestFixture() {
+    @Test
+    fun openingTheQueueBlocksTheOldSendUntilTheUserReturns() {
+        val app = compose.activity.application as ComposerRootApplication
+        val id = UUID.randomUUID().toString()
+        val queued = userEvent(id, 1, "input.automation", """{"type":"text","text":"Brief"}""")
+        app.fixture.chats.interceptPersonalRows { historyPage(listOf(queued), it, id) }
+        openPersonalChat()
+        val queue = awaitTagNode("open_conversation_queue")
+        awaitConversation { editor?.uiState?.value?.journal != null }
+        val draft = "Send after leaving the queue"
+        input().performTextInput(draft)
+        val openQueue = queue.clickAction()
+        val oldSend = sendButton().clickAction()
+        compose.runOnIdle {
+            assertTrue(openQueue())
+            assertTrue(oldSend())
+        }
+        waitTag("conversation_queue")
+        clickQueueBack()
+        waitGone(hasTestTag("conversation_queue"))
+        input().assertTextContains(draft)
+        assertTrue(app.fixture.requests.none { it.path == "/api/chat/events" })
+
+        app.sendGate.countDown()
+        sendButton().assertIsEnabled().performClick()
+        val target = ComposerTarget(CHAT_PERSONAL)
+        awaitConversation { editor?.uiState?.value?.entry(target)?.receipt != null }
+        val accepted = app.fixture.inputs.values.single()
+        assertEquals(CHAT_PERSONAL, accepted.str("threadId"))
+        assertEquals(draft, accepted.str("prompt"))
     }
 }
 
@@ -410,10 +453,6 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
     private fun assertSending(eventId: String, shown: Boolean = true) {
         if (shown) assertSlowSendShown(eventId) else messageDelivery(eventId, "Sending…").gone()
     }
-
-    private fun clickQueueBack(content: SemanticsMatcher = hasTestTag("conversation_queue")) =
-        node(hasContentDescription("Back") and hasAnyAncestor(hasAnyDescendant(content)))
-            .performClick()
 
     private fun closeActivityAndJournal(
         app: ComposerRootApplication,

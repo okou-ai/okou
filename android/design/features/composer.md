@@ -630,10 +630,11 @@ height across edits, `clock` icon, up to two-line summary, trailing `x`
 skip button (`Skip this automation`) in one grouped card with inset dividers,
 `No queued items` when empty). While Queue is open, show the conversation
 Snackbar in the panel. Opening or closing Queue preserves the current message
-and its remaining time. Skipping a trigger removes it
-optimistically (`Couldn’t skip the automation.` on failure); `Stop` takes the
-send position in the [composer](#input-layout) (`Couldn’t stop the task.` on
-failure).
+and its remaining time. While the panel covers the conversation, ignore late
+Send and Retry taps and keep the draft for the user's return. Skipping a
+trigger removes it optimistically (`Couldn’t skip the automation.` on failure).
+`Stop` takes the send position in the [composer](#input-layout)
+(`Couldn’t stop the task.` on failure).
 
 ## Verification
 

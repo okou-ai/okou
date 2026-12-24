@@ -982,7 +982,9 @@ internal fun ColumnScope.WorkspaceMainDetailHost(
         horizontalAlignment = Alignment.CenterHorizontally,
     ) detail@{
         val resumed by rememberUpdatedState(rememberDestinationResumed())
-        val isCurrentDestination = { resumed && currentMain && state.isInputVisible(page.target) }
+        val isCurrentDestination = {
+            resumed && currentMain && !queue.open && state.isInputVisible(page.target)
+        }
         if (page.target == WorkspaceTarget.ForYou) {
             val forYou = models.forYou
             val forYouState = models.forYouState

@@ -222,9 +222,6 @@ internal abstract class ForYouRootFixture : MainActivityFixture() {
         awaitLabel(text).assertIsDisplayed()
     }
 
-    protected fun SemanticsNodeInteraction.clickAction() =
-        checkNotNull(assertIsEnabled().fetchSemanticsNode().config[SemanticsActions.OnClick].action)
-
     protected fun SemanticsNodeInteraction.fetchSemanticsNodeOrNull() =
         try {
             fetchSemanticsNode()

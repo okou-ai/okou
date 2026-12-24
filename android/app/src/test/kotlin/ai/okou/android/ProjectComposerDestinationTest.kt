@@ -385,10 +385,7 @@ internal class ProjectComposerDestinationTest : ChatComposerRootTestFixture() {
     fun aSendTapFromTheDeletedProjectCannotSendOutsideBeforeRecomposition() {
         val draft = "Project notes"
         selectProjectForHomeDraft(draft)
-        val tap =
-            checkNotNull(
-                send.assertIsEnabled().fetchSemanticsNode().config[SemanticsActions.OnClick].action,
-            )
+        val tap = send.clickAction()
         val composer = checkNotNull(editor)
         compose.runOnIdle {
             assertTrue(composer.recoverDeletedProjectDraft(ComposerTarget()) { it == CHAT_PROJECT })

@@ -60,6 +60,7 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
@@ -498,6 +499,10 @@ internal fun SemanticsNodeInteraction.assertTypography(
         if (lineHeight != null) assertEquals(lineHeight, style.lineHeight)
         if (fontWeight != null) assertEquals(fontWeight, style.fontWeight)
     }
+
+/** Capture an enabled action for delivery after another UI event, before the next frame. */
+internal fun SemanticsNodeInteraction.clickAction() =
+    checkNotNull(assertIsEnabled().fetchSemanticsNode().config[SemanticsActions.OnClick].action)
 
 internal fun SemanticsNodeInteraction.textLayoutResult(): TextLayoutResult {
     val layouts = mutableListOf<TextLayoutResult>()

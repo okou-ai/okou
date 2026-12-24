@@ -225,14 +225,7 @@ internal class OkouLiveTransitionTest : OkouLiveTransitionFixture() {
                 waitMainIdle { composer.uiState.value.journal != null }
                 tag("message_input").performTextInput("Keep this draft")
                 val send = desc(compose.activity.getString(UiR.string.composer_send))
-                val click =
-                    checkNotNull(
-                        send
-                            .assertIsEnabled()
-                            .fetchSemanticsNode()
-                            .config[SemanticsActions.OnClick]
-                            .action,
-                    )
+                val click = send.clickAction()
 
                 updateAndSettle { interactive = false }
                 compose.runOnIdle { assertTrue(click()) }

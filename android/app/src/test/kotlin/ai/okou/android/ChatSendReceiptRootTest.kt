@@ -15,7 +15,6 @@ import android.net.Uri
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertCountEquals
@@ -120,18 +119,8 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
     }
 
     private fun openSettingsBefore(action: SemanticsNodeInteraction) {
-        val openSettings =
-            checkNotNull(
-                desc("Settings").fetchSemanticsNode().config[SemanticsActions.OnClick].action,
-            )
-        val click =
-            checkNotNull(
-                action
-                    .assertIsEnabled()
-                    .fetchSemanticsNode()
-                    .config[SemanticsActions.OnClick]
-                    .action,
-            )
+        val openSettings = desc("Settings").clickAction()
+        val click = action.clickAction()
 
         compose.runOnIdle {
             assertTrue(openSettings())
