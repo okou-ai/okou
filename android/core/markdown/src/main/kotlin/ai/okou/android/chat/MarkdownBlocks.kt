@@ -232,6 +232,7 @@ fun MarkdownBlocks(
     code: ConversationCodeBody? = null,
     parentHighlighted: Boolean = false,
     htmlBlockScope: String = focusPrefix,
+    proseStartInset: Dp = 0.dp,
 ) {
     val notes = (blocks.lastOrNull() as? MarkdownBlock.ListItems)?.items
     MarkdownFootnoteHost(notes, htmlBlockScope, links != null, embeds.renderImage) {
@@ -248,7 +249,47 @@ fun MarkdownBlocks(
             code,
             parentHighlighted,
             htmlBlockScope,
+            proseStartInset,
         )
+    }
+}
+
+private fun MarkdownContent.hasVisibleEmbeds(
+    showCards: Boolean,
+    showImages: Boolean,
+    showActions: Boolean,
+    spans: List<MarkdownMediaSpan>?,
+): Boolean =
+    !spans.isNullOrEmpty() ||
+        (showCards && cards.isNotEmpty()) ||
+        (showImages && images.isNotEmpty()) ||
+        (showActions && actions.isNotEmpty())
+
+fun List<MarkdownBlock>.hasTopLevelFramedSurface(
+    embeds: MarkdownEmbedSlots,
+    compactReply: Boolean,
+): Boolean {
+    val showCards = embeds.renderCard != null && !compactReply
+    val showImages = embeds.renderImage != null
+    val showActions = embeds.renderAction != null
+    return withIndex().any { (index, block) ->
+        when (block) {
+            is MarkdownBlock.Table,
+            is MarkdownBlock.Code -> true
+            is MarkdownBlock.Quote ->
+                block.isStandaloneCardOnly(showCards, showImages) &&
+                    block.blocks.hasTopLevelFramedSurface(embeds, compactReply)
+            is MarkdownBlock.Paragraph ->
+                block.content.hasVisibleEmbeds(
+                    showCards = showCards,
+                    showImages = showImages,
+                    showActions = showActions,
+                    spans = embeds.media["$index"],
+                )
+            is MarkdownBlock.Math,
+            is MarkdownBlock.Divider,
+            is MarkdownBlock.ListItems -> false
+        }
     }
 }
 
@@ -272,9 +313,11 @@ private fun MarkdownBlockColumn(
     code: ConversationCodeBody?,
     parentHighlighted: Boolean,
     htmlBlockScope: String,
+    proseStartInset: Dp = 0.dp,
 ) {
     val showCards = embeds.renderCard != null && !compactReply
     val showInlineImages = embeds.renderImage != null
+    val showActions = embeds.renderAction != null
     val colors = MaterialTheme.colorScheme
     val okouColors = LocalOkouColors.current
     val density = LocalDensity.current
@@ -296,12 +339,34 @@ private fun MarkdownBlockColumn(
                     else -> MarkdownBlockSpacing
                 }
             val blockPath = "$path$index"
-            val blockModifier =
-                highlights.applyModifier(
-                    if (index == 0) Modifier else Modifier.padding(top = spacing),
-                    blockPath,
-                    null,
-                )
+            val topSpacing = if (index == 0) 0.dp else spacing
+            val paragraphHasEmbeds =
+                block is MarkdownBlock.Paragraph &&
+                    block.content.hasVisibleEmbeds(
+                        showCards = showCards,
+                        showImages = showInlineImages,
+                        showActions = showActions,
+                        spans = embeds.media[blockPath],
+                    )
+            val insetBlock =
+                proseStartInset > 0.dp &&
+                    when (block) {
+                        is MarkdownBlock.Table,
+                        is MarkdownBlock.Code -> false
+                        is MarkdownBlock.Quote ->
+                            !block.isStandaloneCardOnly(showCards, showInlineImages)
+                        is MarkdownBlock.Paragraph -> !paragraphHasEmbeds
+                        is MarkdownBlock.Math,
+                        is MarkdownBlock.Divider,
+                        is MarkdownBlock.ListItems -> true
+                    }
+            val blockPadding =
+                when {
+                    insetBlock -> Modifier.padding(start = proseStartInset, top = topSpacing)
+                    topSpacing > 0.dp -> Modifier.padding(top = topSpacing)
+                    else -> Modifier
+                }
+            val blockModifier = highlights.applyModifier(blockPadding, blockPath, null)
             val highlighted = highlights.isHighlighted(blockPath)
             val blockHighlighted = parentHighlighted || highlighted
             val contentStyle =
@@ -359,6 +424,7 @@ private fun MarkdownBlockColumn(
                             code,
                             blockHighlighted,
                             htmlBlockScope,
+                            proseStartInset,
                         )
                     } else {
                         // Web: a 3dp gray-300 rule, 10dp from muted-foreground text.
@@ -546,6 +612,7 @@ private fun MarkdownBlockColumn(
                         embeds,
                         showCards,
                         blockPath,
+                        proseStartInset = if (paragraphHasEmbeds) proseStartInset else 0.dp,
                     )
                 }
             }
@@ -564,6 +631,7 @@ private fun MarkdownContentView(
     showCards: Boolean,
     path: String,
     alignment: TextAlign? = null,
+    proseStartInset: Dp = 0.dp,
 ) {
     val text = content.text
     val showImages = embeds.renderImage != null
@@ -605,6 +673,8 @@ private fun MarkdownContentView(
                 text.text.substring(0, inserts[0].start),
                 text.text.substring(inserts[0].end),
             )
+    val proseModifier =
+        if (proseStartInset > 0.dp) Modifier.padding(start = proseStartInset) else Modifier
     Column(modifier) {
         var start = 0
         var previous: MarkdownInsert? = null
@@ -632,6 +702,7 @@ private fun MarkdownContentView(
                     style,
                     focusPrefix,
                     links,
+                    modifier = proseModifier,
                     alignment = alignment,
                     findPath = "$path/$start",
                 )
@@ -656,6 +727,7 @@ private fun MarkdownContentView(
                                 style,
                                 focusPrefix,
                                 links,
+                                modifier = proseModifier,
                                 alignment = alignment,
                             )
                         }
@@ -674,6 +746,7 @@ private fun MarkdownContentView(
                 style,
                 focusPrefix,
                 links,
+                modifier = proseModifier,
                 alignment = alignment,
                 findPath = "$path/$start",
             )
