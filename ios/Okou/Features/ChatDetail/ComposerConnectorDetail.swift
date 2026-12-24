@@ -186,9 +186,7 @@ struct ComposerConnectorDetail: View {
           VStack(alignment: .leading, spacing: OkouSpace.two) {
             Text(method.label).font(.okou(.subheadline).weight(.medium))
             if let description = method.description, !description.isEmpty {
-              Text(description)
-                .font(.okou(.footnote))
-                .foregroundStyle(OkouColor.mutedForeground)
+              ConnectorHelpText(source: description)
             }
           }
           .padding(.vertical, OkouSpace.md)
