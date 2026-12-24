@@ -92,9 +92,8 @@ private struct OkouMarkdownTableStyle: StructuredText.TableStyle {
 /// description, so a selection copies the text. The size follows `OkouMarkdownStyle`'s code
 /// font (body Geist Mono × 0.85) at the reader's Dynamic Type size.
 struct OkouInlineCodeChip: Attachment {
-  /// Keep 20-character and longer identifiers as selectable, wrapping text. A chip turns
-  /// the entire span into one attachment in the selection document.
-  static let maximumLength = 19
+  /// Longer spans (paths, commands) stay text so they can wrap across lines.
+  static let maximumLength = 40
   /// A table column keeps at most 160 pt for its widest word. At the default text size a chip of
   /// up to 17 characters fits within that, so it does not widen its column; longer spans in a
   /// cell stay text and wrap.
