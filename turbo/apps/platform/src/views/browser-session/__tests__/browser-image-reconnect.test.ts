@@ -17,6 +17,105 @@ import { browserRecoveryClock } from "../../../__tests__/browser-recovery-clock.
 
 const context = testContext();
 
+function installFrameDelay(cdp: ReturnType<typeof scopedViewer>["cdp"]) {
+  const decoding = context.mocks.deferred<void>();
+  const resume = context.mocks.deferred<void>();
+  const closed = context.mocks.deferred<void>();
+  const decode = globalThis.createImageBitmap.bind(globalThis);
+  let holdNext = false;
+  vi.spyOn(globalThis, "createImageBitmap").mockImplementation(
+    async (source: ImageBitmapSource) => {
+      if (!holdNext) {
+        return decode(source);
+      }
+      holdNext = false;
+      const image = await decode(source);
+      decoding.resolve();
+      await resume.promise;
+      return {
+        width: image.width,
+        height: image.height,
+        close() {
+          image.close();
+          closed.resolve();
+        },
+      };
+    },
+  );
+  return {
+    async holdFrame() {
+      const session = cdp.requests
+        .filter((request) => {
+          return request.method === "Page.startScreencast";
+        })
+        .at(-1)?.sessionId;
+      if (!session) {
+        throw new Error("Missing image session");
+      }
+      holdNext = true;
+      cdp.frame("AQID", session, 1491, 2);
+      await decoding.promise;
+    },
+    async release() {
+      resume.resolve();
+      await closed.promise;
+    },
+  };
+}
+
+test("Switching tabs discards the old image and keeps the new address when the initial frame tree arrives late", async () => {
+  const view = scopedViewer(context);
+  const delay = installFrameDelay(view.cdp);
+  await view.start(false);
+  const { cdp } = view;
+  const canvas = screen.getByLabelText("Live browser view");
+  await delay.holdFrame();
+  const tree = cdp.holdNext("Page.getFrameTree", view.other);
+  const fresh = cdp.holdTargetFrames(view.other);
+  click(browserTab("Other")!);
+  await Promise.all([tree.received, fresh.received]);
+  const destination = "https://other.example/notes";
+  cdp.navigate(cdp.pageSession(view.other), destination);
+  await waitFor(() => {
+    expect(screen.getByLabelText("Address")).toHaveValue(destination);
+  });
+  await tree.release();
+  await delay.release();
+  expect(canvas).not.toHaveAttribute("width", "1491");
+  expect(input()).toBeDisabled();
+  fresh.release("AAAA", 1, 1467);
+  await expectStreamingAt(destination);
+  expect(screen.getByLabelText("Live browser view")).toHaveAttribute(
+    "width",
+    "1467",
+  );
+  expect(browserTab("other.example")).toHaveAttribute("aria-selected", "true");
+});
+
+test("A pre-navigation frame cannot unlock input on a replacement image connection", async () => {
+  const view = scopedViewer(context);
+  const delay = installFrameDelay(view.cdp);
+  await view.start(true);
+  const { cdp } = view;
+  const canvas = screen.getByLabelText("Live browser view");
+  await delay.holdFrame();
+  const destination = "https://example.com/report";
+  cdp.navigate(cdp.pageSession(view.first), destination);
+  await expectStreamingAt(destination);
+  const fresh = cdp.holdTargetFrames(view.first);
+  view.disconnectImage();
+  await fresh.received;
+  await delay.release();
+  expect(canvas).not.toHaveAttribute("width", "1491");
+  expect(input()).toBeDisabled();
+  fresh.release("AAAA", 1, 1467);
+  await expectStreamingAt(destination);
+  expect(screen.getByLabelText("Live browser view")).toHaveAttribute(
+    "width",
+    "1467",
+  );
+});
+
 test("browser-frames-recovery-001 Each scoped image loss waits for fresh imagery while the same window retains its address, Other tab and duplicate", async () => {
   const view = scopedViewer(context);
   await view.start(true);

@@ -1,4 +1,11 @@
-import { command, computed, state, type Command, type Computed } from "ccstate";
+import {
+  command,
+  computed,
+  state,
+  type Command,
+  type Computed,
+  type State,
+} from "ccstate";
 import { createDeferredPromise } from "../../utils.ts";
 import { CdpFault, isRecord, isRecoverableReadFailure } from "../cdp/errors.ts";
 import { pageTarget, type TargetDirectory } from "../cdp/targets.ts";
@@ -30,21 +37,47 @@ interface DiscoveryOptions {
 
 type RefreshScope = "all" | "members";
 
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.dirty$
-function createDiscoveryState(model: DiscoveryModel) {
-  const dirty$ = state<ReadonlySet<string>>(new Set());
-  const fullWanted$ = state(false);
-  const refreshScope$ = state<RefreshScope>("all");
-  const running$ = state(false);
-  const started$ = state(false);
-  const closed$ = state(false);
-  const initialized$ = state(false);
-  const validating$ = state(true);
-  const epoch$ = state<number | null>(null);
-  const unwatchAbort$ = state<(() => void) | null>(null);
-  const listeners$ = state<
+interface DiscoveryAtoms {
+  readonly dirty$: State<ReadonlySet<string>>;
+  readonly fullWanted$: State<boolean>;
+  readonly refreshScope$: State<RefreshScope>;
+  readonly running$: State<boolean>;
+  readonly started$: State<boolean>;
+  readonly closed$: State<boolean>;
+  readonly validating$: State<boolean>;
+  readonly epoch$: State<number | null>;
+  readonly unwatchAbort$: State<(() => void) | null>;
+  readonly listeners$: State<
     ReadonlySet<(result: PromiseSettledResult<void>) => void>
-  >(new Set());
+  >;
+}
+
+interface DiscoveryState extends DiscoveryAtoms {
+  readonly active$: Computed<boolean>;
+  readonly readable$: Computed<boolean>;
+  readonly admitted$: Computed<boolean>;
+  readonly selectedTargetId$: Computed<string | null>;
+}
+
+/** One cold snapshot, owning target events, and bounded native invalidations. */
+export function createTargetDiscovery(
+  directory: TargetDirectory,
+  model: DiscoveryModel,
+  options: DiscoveryOptions,
+) {
+  const atoms: DiscoveryAtoms = {
+    dirty$: state(new Set()),
+    fullWanted$: state(false),
+    refreshScope$: state("all"),
+    running$: state(false),
+    started$: state(false),
+    closed$: state(false),
+    validating$: state(true),
+    epoch$: state(null),
+    unwatchAbort$: state(null),
+    listeners$: state(new Set()),
+  };
+  const { started$, closed$, epoch$, validating$ } = atoms;
   const active$ = computed((get) => {
     return (
       get(started$) &&
@@ -73,25 +106,14 @@ function createDiscoveryState(model: DiscoveryModel) {
       ? id
       : null;
   });
-  return {
-    dirty$,
-    fullWanted$,
-    refreshScope$,
-    running$,
-    started$,
-    closed$,
-    initialized$,
-    validating$,
-    epoch$,
-    unwatchAbort$,
-    listeners$,
+  return createDiscoveryGraph(directory, model, options, {
+    ...atoms,
     active$,
     readable$,
     admitted$,
     selectedTargetId$,
-  };
+  });
 }
-type DiscoveryState = ReturnType<typeof createDiscoveryState>;
 
 function createDiscoveryLifecycle(
   nodes: DiscoveryState,
@@ -277,7 +299,8 @@ function createMembershipReads(
   options: DiscoveryOptions,
 ) {
   const readMembership$ = createMembershipReader(directory, model, lifecycle);
-  const { initialized$, validating$ } = nodes;
+  const initialized$ = state(false);
+  const { validating$ } = nodes;
   const { roundCurrent$, continueRound$, commit$ } = lifecycle;
   const readRound$ = command(
     async (
@@ -679,13 +702,12 @@ function createDiscoveryEvents(
   return { event$, refreshTarget$ };
 }
 
-/** One cold snapshot, owning target events, and bounded native invalidations. */
-export function createTargetDiscovery(
+function createDiscoveryGraph(
   directory: TargetDirectory,
   model: DiscoveryModel,
   options: DiscoveryOptions,
+  nodes: DiscoveryState,
 ) {
-  const nodes = createDiscoveryState(model);
   const lifecycle = createDiscoveryLifecycle(nodes, model, options);
   const { readMembership$, readFull$ } = createMembershipReads(
     directory,
