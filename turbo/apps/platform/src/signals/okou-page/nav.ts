@@ -1,6 +1,7 @@
 import { command, computed, state } from "ccstate";
 import { keepPanelOnNavigation$ } from "../external/feature-switch.ts";
 import { activeRoute$ } from "../active-route.ts";
+import { sideChatId } from "../chat-page/panel-location.ts";
 import { pageLayout$ } from "../react-router.ts";
 import {
   detachedNavigateTo$,
@@ -129,19 +130,41 @@ export const recordLastVisitedChatPage$ = command(({ get, set }) => {
   }
 });
 
+function withoutRailPanel<T extends ChatRailDestination>(destination: T) {
+  return {
+    ...destination,
+    options: { ...destination.options, panel: new URLSearchParams() },
+  };
+}
+
+// A sidebar delete can finish after leaving chat. The rail and keyboard
+// shortcut share this return destination even when no chat is on screen.
+export const forgetDeletedChat$ = command(({ get, set }, threadId: string) => {
+  const last = get(internalLastVisitedChatPage$);
+  const page =
+    last.options && sideChatId(last.options.panel) === threadId
+      ? withoutRailPanel(last)
+      : last;
+  if (
+    page.pathname === ROUTES.chat &&
+    page.options.pathParams.threadId === threadId
+  ) {
+    set(internalLastVisitedChatPage$, {
+      pathname: ROUTES.home,
+      options: { panel: page.options.panel },
+    });
+  } else if (page !== last) {
+    set(internalLastVisitedChatPage$, page);
+  }
+});
+
 export const chatRailNavigation$ = computed((get) => {
   const active = isChatRoute(get(activeRoute$));
   const destination: ChatRailDestination = active
     ? { pathname: ROUTES.home, options: { panel: new URLSearchParams() } }
     : get(internalLastVisitedChatPage$);
   if (!active && !get(keepPanelOnNavigation$)) {
-    return {
-      active,
-      destination: {
-        ...destination,
-        options: { ...destination.options, panel: new URLSearchParams() },
-      },
-    };
+    return { active, destination: withoutRailPanel(destination) };
   }
   return { active, destination };
 });

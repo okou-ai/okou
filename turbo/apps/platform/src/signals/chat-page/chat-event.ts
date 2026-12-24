@@ -5,7 +5,7 @@ import type { ChatQuestionAnswer } from "./chat-question-answer.ts";
 import type { ElicitationActionSignals } from "./elicitation-action-block.ts";
 import { command } from "ccstate";
 import { toast } from "@okouai/ui/components/ui/sonner";
-import { navigateToNewChat$ } from "../okou-page/nav.ts";
+import { forgetDeletedChat$, navigateToNewChat$ } from "../okou-page/nav.ts";
 import {
   pendingDeleteThreadId$,
   setPendingDeleteThreadId$,
@@ -233,6 +233,7 @@ export const confirmPendingDeleteChatThread$ = command(
     }
     await set(deleteChatThread$, threadId, signal);
     signal.throwIfAborted();
+    set(forgetDeletedChat$, threadId);
     if (get(currentChatThreadId$) === threadId) {
       await set(navigateToNewChat$, signal);
     } else if (get(sideChatId$) === threadId) {

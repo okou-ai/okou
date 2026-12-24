@@ -1,10 +1,12 @@
 import {
   findComposer,
   findFastControl,
+  queryFastControl,
 } from "./chat-message-experience-test-helpers.ts";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { test, expect } from "vitest";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import {
   chatThreadByIdContract,
   chatThreadsContract,
@@ -42,6 +44,7 @@ async function workspace(
   threads: ReturnType<typeof chatListThread>[],
   path: string,
   configure?: () => void,
+  keepPanel = false,
 ) {
   context.mocks.browser.matchMedia((q) => {
     return q.includes("min-width");
@@ -52,7 +55,14 @@ async function workspace(
   });
   mockSidebarThreadStory(context, threads);
   configure?.();
-  await setupPage({ context, ...pageOptions, path });
+  await setupPage({
+    context,
+    ...pageOptions,
+    path,
+    featureSwitches: keepPanel
+      ? { [FeatureSwitchKey.KeepPanelOnNavigation]: true }
+      : undefined,
+  });
   await waitFor(() => {
     return expect(sidebarThreadTitles()).toContain(threads[0]!.title);
   });
@@ -165,6 +175,68 @@ test("Switching chats during deletion keeps the new destination and removes the 
   await titles("Incident notes");
   expect(location.pathname).toBe(route(incident.id));
 });
+
+test.each([
+  { pane: "main", path: route(release.id), destination: "/", status: 204 },
+  {
+    pane: "side",
+    path: route(incident.id) + "?pnl_type=chat&pnl_threadId=" + release.id,
+    destination: route(incident.id),
+    status: 404,
+  },
+])(
+  "Returning from Workflows skips a $pane chat deleted while away ($status)",
+  async ({ path, destination, status }) => {
+    const received = context.mocks.deferred<void>();
+    const complete = context.mocks.deferred<void>();
+    const threads = [release, incident];
+    function configure() {
+      const stream = installChatListStream(context, {
+        caseId: 864,
+        snapshot: threads,
+      });
+      context.mocks.api(chatThreadByIdContract.delete, async ({ respond }) => {
+        received.resolve();
+        await complete.promise;
+        if (status === 204) {
+          return respond(204);
+        }
+        stream.setEvents([chatListEvent(864, 2, "deleted", release.id)]);
+        return respond(404, {
+          error: { code: "NOT_FOUND", message: "Chat thread not found" },
+        });
+      });
+    }
+    await workspace(threads, path, configure, true);
+    await screen.findByText("Release plan", {
+      selector: '[data-testid="chat-thread-header-title"]',
+    });
+    const dialog = await deletion("Release plan");
+    click(await findFastControl("button", "Delete", dialog));
+    await received.promise;
+    function rail() {
+      return screen.getByTestId("labeled-nav-rail");
+    }
+    function returnLink() {
+      return queryFastControl("link", "Okou", rail());
+    }
+    try {
+      click(await findFastControl("link", "Workflows", rail()));
+      await screen.findByRole("heading", { name: "Workflows" });
+      expect(returnLink()).toHaveAttribute("href", path);
+    } finally {
+      complete.resolve();
+    }
+    await waitFor(() => {
+      expect(returnLink()).toHaveAttribute("href", destination);
+    });
+    expect(location.pathname).toBe("/workflows");
+    click(await findFastControl("link", "Okou", rail()));
+    await waitFor(() => {
+      expect(location.pathname + location.search).toBe(destination);
+    });
+  },
+);
 
 async function workspaceWithMissingChat(
   path: string,
