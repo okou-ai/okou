@@ -39,7 +39,6 @@ describe("isFeatureEnabled", () => {
     FeatureSwitchKey.RunEstimate,
     FeatureSwitchKey.ArtifactUploadFormat,
     FeatureSwitchKey.ImageModelGuidance,
-    FeatureSwitchKey.HolidayTemplates,
     FeatureSwitchKey.ComposerWebsiteCategories,
     FeatureSwitchKey.DesktopComputers,
   ])("defaults %s to staff and honors Lab overrides", (key) => {
@@ -70,10 +69,11 @@ describe("isFeatureEnabled", () => {
   });
 
   it.each([
-    FeatureSwitchKey.ArtifactThreePointTiming,
-    FeatureSwitchKey.TemplateUsage,
-  ])("enables %s for everyone and honors overrides", (key) => {
-    expect(getFeatureSwitchMetadata()[key].rolloutStage).toBe("internal");
+    [FeatureSwitchKey.ArtifactThreePointTiming, "internal"],
+    [FeatureSwitchKey.TemplateUsage, "internal"],
+    [FeatureSwitchKey.HolidayTemplates, "released"],
+  ] as const)("enables %s for everyone and honors overrides", (key, stage) => {
+    expect(getFeatureSwitchMetadata()[key].rolloutStage).toBe(stage);
     for (const identity of [
       {},
       { orgId: "external-org" },
