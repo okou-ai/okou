@@ -72,6 +72,7 @@ internal fun composerChromeProfiles(
             isRequestCurrent: () -> Boolean,
         ): Flow<ComposerChromeProfileRead> = channelFlow {
             val active = AtomicBoolean(true)
+            val retiredByRequest = AtomicBoolean(false)
             val publishLock = Any()
             val stop = CompletableDeferred<Unit>()
             val grantExpiry = CompletableDeferred<Instant>()
@@ -88,6 +89,9 @@ internal fun composerChromeProfiles(
                 val deadline = verifiedGrant.get()?.expiresAt ?: return true
                 return now() < deadline
             }
+
+            suspend fun requestIsCurrent(): Boolean =
+                withContext(Dispatchers.Main.immediate) { isRequestCurrent() }
 
             fun invalidate() {
                 val stopped =
@@ -155,8 +159,16 @@ internal fun composerChromeProfiles(
 
             val workJob = launch {
                 try {
+                    if (!requestIsCurrent()) {
+                        retireWithoutUnavailable()
+                        return@launch
+                    }
                     val directory = computers.listDevices()
                     currentCoroutineContext().ensureActive()
+                    if (!requestIsCurrent()) {
+                        retireWithoutUnavailable()
+                        return@launch
+                    }
                     val grant =
                         directory.firstOrNull { it.id == deviceId }?.chromeProfileGrant(now())
                     if (grant == null) {
@@ -172,7 +184,11 @@ internal fun composerChromeProfiles(
                     val profiles =
                         discovery.list(grant.host) {
                             withContext(Dispatchers.Main.immediate) {
-                                if (!current() || !isRequestCurrent()) {
+                                if (!current()) {
+                                    throw CancellationException("Chrome picker retired")
+                                }
+                                if (!isRequestCurrent()) {
+                                    retiredByRequest.set(true)
                                     throw CancellationException("Chrome picker retired")
                                 }
                             }
@@ -185,9 +201,7 @@ internal fun composerChromeProfiles(
                         invalidate()
                         return@launch
                     }
-                    val requestCurrent =
-                        withContext(Dispatchers.Main.immediate) { isRequestCurrent() }
-                    if (!requestCurrent) {
+                    if (!requestIsCurrent()) {
                         retireWithoutUnavailable()
                         return@launch
                     }
@@ -203,7 +217,11 @@ internal fun composerChromeProfiles(
                     if (!published) invalidate()
                 } catch (cancelled: CancellationException) {
                     if (currentCoroutineContext().isActive) {
-                        if (!current()) invalidate() else retireWithoutUnavailable()
+                        if (retiredByRequest.get() && current()) {
+                            retireWithoutUnavailable()
+                        } else {
+                            invalidate()
+                        }
                     }
                     throw cancelled
                 } catch (error: Exception) {

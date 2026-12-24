@@ -25,6 +25,7 @@ import java.util.concurrent.atomic.AtomicInteger
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.NonCancellable
@@ -376,16 +377,30 @@ internal class ComposerChromeProfileAdapterTest {
     @Test
     fun workspaceRetirementMidDiscoveryBlocksLatePublicationAndSessionFailureReporting() {
         val authorized = AtomicBoolean(true)
-        val gate = CompletableDeferred<Unit>()
+        var gate = CompletableDeferred<Unit>()
+        var failWithUnauthorized = false
         withAdapter(
             authorized = authorized,
             discover = { _, checkOwner ->
                 gate.await()
+                if (failWithUnauthorized) throw httpError(401)
                 checkOwner()
                 listOf(work)
             },
         ) { adapter, _, _, reportedFailures ->
             adapter.ensureEnabled()
+
+            // An authorized workspace session failure surfaces to sessionFailure.
+            failWithUnauthorized = true
+            gate.complete(Unit)
+            val authorizedFailureStates = mutableListOf<ComposerChromeProfileRead>()
+            adapter.observeProfiles(MentionDeviceId).collect(authorizedFailureStates::add)
+            assertEquals(ComposerChromeProfileRead.Unavailable, authorizedFailureStates.last())
+            assertEquals(1, reportedFailures.size)
+
+            // Retiring mid-discovery blocks late publication via checkOwner.
+            failWithUnauthorized = false
+            gate = CompletableDeferred()
             val states = mutableListOf<ComposerChromeProfileRead>()
             val job = launch { adapter.observeProfiles(MentionDeviceId).collect(states::add) }
             try {
@@ -395,21 +410,52 @@ internal class ComposerChromeProfileAdapterTest {
                 runCurrent()
 
                 assertEquals(ComposerChromeProfileRead.Unavailable, states.last())
-                assertTrue(reportedFailures.isEmpty())
+                assertEquals(1, reportedFailures.size)
             } finally {
                 gate.complete(Unit)
                 job.cancel()
+            }
+
+            // A 401 completing after workspace retirement suppresses sessionFailure reporting.
+            authorized.set(true)
+            failWithUnauthorized = true
+            gate = CompletableDeferred()
+            val retired401States = mutableListOf<ComposerChromeProfileRead>()
+            val retired401Job = launch {
+                adapter.observeProfiles(MentionDeviceId).collect(retired401States::add)
+            }
+            try {
+                runCurrent()
+                authorized.set(false)
+                gate.complete(Unit)
+                runCurrent()
+
+                assertEquals(ComposerChromeProfileRead.Unavailable, retired401States.last())
+                assertEquals(1, reportedFailures.size)
+            } finally {
+                gate.complete(Unit)
+                retired401Job.cancel()
             }
         }
     }
 
     @Test
     fun invalidationUponLoadingAndRetiredRequestStopObservationCleanly() {
-        val directoryGate = CompletableDeferred<Unit>()
+        val directoryCalls = AtomicInteger()
+        val discoveryCalls = AtomicInteger()
+        var directoryGate = CompletableDeferred<Unit>()
+        var throwUnexpectedCancellation = false
         withAdapter(
             devices = {
+                directoryCalls.incrementAndGet()
                 directoryGate.await()
                 listOf(allowedDevice())
+            },
+            discover = { _, checkOwner ->
+                discoveryCalls.incrementAndGet()
+                if (throwUnexpectedCancellation) throw CancellationException("Remote stream closed")
+                checkOwner()
+                listOf(work)
             },
         ) { adapter, _, invalidations, _ ->
             adapter.ensureEnabled()
@@ -432,16 +478,58 @@ internal class ComposerChromeProfileAdapterTest {
                     earlyStates,
                 )
                 assertTrue(earlyJob.isCompleted)
+                assertEquals(0, discoveryCalls.get())
             } finally {
                 earlyJob.cancel()
             }
 
+            // A request already retired at entry starts neither directory nor discovery work.
+            val callsBeforeRetiredEntry = directoryCalls.get()
             directoryGate.complete(Unit)
             val retiredStates = mutableListOf<ComposerChromeProfileRead>()
             adapter
                 .observeProfiles(MentionDeviceId, isRequestCurrent = { false })
                 .collect(retiredStates::add)
             assertEquals(listOf(ComposerChromeProfileRead.Loading), retiredStates)
+            assertEquals(callsBeforeRetiredEntry, directoryCalls.get())
+            assertEquals(0, discoveryCalls.get())
+
+            // Retiring mid-directory prevents dialing discovery and completes without Unavailable.
+            val requestCurrent = AtomicBoolean(true)
+            directoryGate = CompletableDeferred()
+            val midDirectoryStates = mutableListOf<ComposerChromeProfileRead>()
+            val midDirectoryJob = launch {
+                adapter
+                    .observeProfiles(MentionDeviceId, isRequestCurrent = requestCurrent::get)
+                    .collect(midDirectoryStates::add)
+            }
+            try {
+                runCurrent()
+                assertEquals(callsBeforeRetiredEntry + 1, directoryCalls.get())
+                requestCurrent.set(false)
+                directoryGate.complete(Unit)
+                runCurrent()
+
+                assertEquals(listOf(ComposerChromeProfileRead.Loading), midDirectoryStates)
+                assertTrue(midDirectoryJob.isCompleted)
+                assertEquals(0, discoveryCalls.get())
+            } finally {
+                directoryGate.complete(Unit)
+                midDirectoryJob.cancel()
+            }
+
+            // An unexpected callee CancellationException fails closed to Unavailable.
+            throwUnexpectedCancellation = true
+            val cancelledStates = mutableListOf<ComposerChromeProfileRead>()
+            adapter.observeProfiles(MentionDeviceId).collect(cancelledStates::add)
+            assertEquals(
+                listOf(
+                    ComposerChromeProfileRead.Loading,
+                    ComposerChromeProfileRead.Unavailable,
+                ),
+                cancelledStates,
+            )
+            assertEquals(1, discoveryCalls.get())
         }
     }
 }
