@@ -23,6 +23,7 @@ public struct DesktopFormat: Sendable {
   public let height: Int
   public let codec: Int
   public let pixelScroll: Bool
+  let localCursor: Bool
 }
 
 public struct ComputerDisplays: Sendable, Equatable {
@@ -213,7 +214,9 @@ struct ComputerChannel: Sendable {
     else { throw ComputerFailure.invalidVideo }
     // A zero-length offer selects the reliable in-stream video channel.
     try await write(Data(repeating: 0, count: 4))
-    return DesktopFormat(width: width, height: height, codec: codec, pixelScroll: pixelScroll)
+    return DesktopFormat(
+      width: width, height: height, codec: codec, pixelScroll: pixelScroll,
+      localCursor: header[5] == 1)
   }
 
   /// A configuration is an ordered boundary between pictures.
@@ -223,6 +226,7 @@ struct ComputerChannel: Sendable {
     first: Bool,
     displaySwitch: Bool,
     quality: DesktopQuality = .fullHD,
+    cursor: @Sendable (Data) async -> Void,
     display: @Sendable (Data, Bool) async throws -> Void,
     acknowledge: @Sendable () async throws -> Void
   ) async throws -> ComputerDisplays? {
@@ -235,7 +239,9 @@ struct ComputerChannel: Sendable {
       case 0 where length == 0:
         try await acknowledge()
       case 3 where (1...65_536).contains(length):
-        _ = try await read(length)
+        let shape = try await read(length)
+        try Task.checkCancellation()
+        await cursor(shape)
       case 4 where displaySwitch && ComputerDisplays.validLength(length):
         return try await ComputerDisplays(read(length), quality: quality)
       case 1, 2:
