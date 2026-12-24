@@ -65,8 +65,14 @@ export function documentAction(op, a) {
       const submit = ["submit", "image"].includes(field.type)
         ? field
         : a.key === "Enter" && field.localName === "input"
-          ? Array.from(form.elements).find((button) =>
-              ["submit", "image"].includes(button.type),
+          ? Array.from(
+              field
+                .getRootNode()
+                .querySelectorAll("button:default,input:default"),
+            ).find(
+              (button) =>
+                button.form === form &&
+                ["submit", "image"].includes(button.type),
             )
           : null;
       if (
@@ -142,10 +148,21 @@ export function documentAction(op, a) {
       editing(this)
     )
       return skipEdit();
-    // A virtual focus cannot deliver the browser's implicit form submission.
-    // Refuse before keydown since page handlers can submit on their own.
-    if (a.key === "Enter" && this.localName === "input" && this.form)
-      return { dispatched: false, skipped: "form-enter" };
+    if (a.key === "Enter" && this.localName === "input" && this.form) {
+      if (
+        !a.formEnter ||
+        !activity?.written.has(this) ||
+        !document.hidden ||
+        this.readOnly ||
+        !["text", "search", "url", "tel", "email", "number"].includes(
+          this.type,
+        ) ||
+        navigation(this)
+      )
+        return { dispatched: false, skipped: "form-enter" };
+      activity.enterFocus = this;
+      return { nativeEnter: true };
+    }
     if ((a.key === "Enter" || a.key === " ") && navigation(this)) return null;
     const dispatch = (type) =>
       this.dispatchEvent(

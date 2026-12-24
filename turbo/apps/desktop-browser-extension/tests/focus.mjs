@@ -13,6 +13,37 @@ import { prepareProfile } from "./profile.mjs";
 
 const documents = {
   "/writer": "<textarea autofocus>unfinished draft</textarea>",
+  "/compose": `
+    <title>Draft</title>
+    <label>Title<input form="post"></label>
+    <form id="post">
+      <input type="image" alt="Preview" width="80" height="24">
+      <button>Publish</button>
+    </form>
+    <form><input type="search"><button>Send</button></form>
+    <script>
+      const title = document.querySelector("input");
+      const other = document.querySelector("input[type=search]");
+      title.onkeydown = e => {
+        if (!e.isTrusted || e.keyCode !== 13 || document.activeElement !== title)
+          document.title += " wrong key";
+        if (title.value === "redirect") other.focus();
+        if (title.value === "replace") document.querySelector("input[type=image]").remove();
+      };
+      title.onbeforeinput = e => {
+        if (e.inputType === "insertLineBreak" && title.value === "cancel") {
+          e.preventDefault();
+          document.title += " cancelled";
+        }
+      };
+      window.addEventListener("keypress", e => {
+        if (e.target === other) document.title += " sent";
+      }, true);
+      document.onsubmit = e => {
+        e.preventDefault();
+        document.title += " " + (e.submitter?.alt || "wrong") + "-" + title.value;
+      };
+    </script>`,
   "/amount": `
     <form><label>Amount<input type="number" name="amount" step="any" value="7"></label><button>Save</button></form>
     <script>
@@ -226,6 +257,35 @@ function connectHost(base) {
     await rejected(() => replace("999"), "NUMBER_CHANGED");
     await rejected(() => fill("999"), "Number changed");
   }
+  async function pressEnter(cdp) {
+    for (const type of ["keyDown", "keyUp"])
+      await cdp("Input.dispatchKeyEvent", { type, key: "Enter" });
+  }
+  async function formEnter(cdp) {
+    const compose = () => cdp("Page.navigate", { url: base + "/compose" });
+    await compose();
+    const tab = (await request("tabs")).tabs.find((t) => t.busy).id;
+    const enter = async (value) => {
+      await replaceField(cdp, "textbox", value);
+      await pressEnter(cdp);
+    };
+    await enter("first");
+    await enter("cancel");
+    await enter("second");
+    if (
+      (await action("page.read", { tab })).title !==
+      "Draft Preview-first cancelled Preview-second"
+    )
+      throw Error("Chrome did not handle repeated Enter on the preview form");
+
+    for (const change of ["redirect", "replace"]) {
+      await compose();
+      await rejected(() => enter(change), "ENTER_UNCONFIRMED");
+      const current = (await request("tabs")).tabs.find((t) => t.busy).id;
+      if ((await action("page.read", { tab: current })).title !== "Draft")
+        throw Error("A changed target received the submission");
+    }
+  }
   async function search(cdp) {
     await cdp("Page.navigate", { url: base + "/search" });
     const tab = (await request("tabs")).tabs.find((t) => t.busy).id;
@@ -293,6 +353,19 @@ function connectHost(base) {
     await billing(cdp);
     await numbers(cdp);
     await search(cdp);
+    await formEnter(cdp);
+    const [compose] = await chrome.tabs.query({ url: base + "/compose" });
+    if (compose.active || !(await chrome.tabs.get(editor.id)).active)
+      throw Error("Form Enter activated its tab");
+    // User takeover is permanent for this binding, including after a new
+    // navigation and even after the tab is back in the background.
+    await chrome.tabs.update(compose.id, { active: true });
+    await chrome.tabs.update(editor.id, { active: true });
+    await cdp("Page.navigate", { url: base + "/compose" });
+    await replaceField(cdp, "textbox", "review");
+    await rejected(() => pressEnter(cdp), "FORM_ENTER_UNSUPPORTED");
+    if ((await chrome.tabs.get(compose.id)).title !== "Draft")
+      throw Error("A previously active tab submitted a form");
     await cdp("Page.navigate", { url: base + "/source" });
     const tab = (await request("tabs")).tabs.find((t) => t.busy).id;
     const source = (await chrome.tabs.query({ url: base + "/source" }))[0];

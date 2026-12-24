@@ -388,7 +388,10 @@ export function installActivity(key) {
   const written = new WeakSet();
   const clicks = new WeakMap();
   function editing(field, allowWritten) {
-    if (field.matches(":focus") || edited.has(field)) return true;
+    const ownFocus =
+      allowWritten && document.hidden && activity.enterFocus === field;
+    if ((!ownFocus && field.matches(":focus")) || edited.has(field))
+      return true;
     // Submitting a form sets :user-valid / :user-invalid even for untouched
     // fields. Keep that pre-bind signal unless we wrote this exact control.
     if (allowWritten && written.has(field)) return false;
@@ -397,6 +400,15 @@ export function installActivity(key) {
   function remember(event) {
     const { isTrusted, target, type } = event;
     if (!isTrusted || !(target instanceof Element)) return;
+    // A native Enter on a single-line input generates a trusted beforeinput
+    // without editing the value. All actual edits still belong to the user.
+    if (
+      type === "beforeinput" &&
+      event.inputType === "insertLineBreak" &&
+      document.hidden &&
+      target === activity.enterFocus
+    )
+      return;
     if (type === "click" && event.button === 0) {
       for (const el of event.composedPath()) {
         const click = clicks.get(el);
@@ -421,7 +433,8 @@ export function installActivity(key) {
     captures = Math.max(0, captures + (hide ? 1 : -1));
     layer.hidden = captures > 0;
   }
-  globalThis.okouActivity = {
+  const activity = {
+    enterFocus: undefined,
     key,
     stop,
     show,
@@ -431,6 +444,21 @@ export function installActivity(key) {
     capture,
     host,
   };
+  globalThis.okouActivity = activity;
+  document.addEventListener(
+    "visibilitychange",
+    () => {
+      activity.enterFocus = undefined;
+    },
+    { signal },
+  );
+  window.addEventListener(
+    "blur",
+    (event) => {
+      if (event.target === activity.enterFocus) activity.enterFocus = undefined;
+    },
+    { capture: true, signal },
+  );
   channel.onMessage.addListener(show);
   channel.onDisconnect.addListener(stop);
   for (const type of [

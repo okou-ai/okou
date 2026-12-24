@@ -3,6 +3,7 @@ import { installActivity } from "./activity.js";
 import { ActionError, check, safeName, webOrigin } from "./common.js";
 import { observeBindings, releasePolicy, resetRules } from "./pages.js";
 import { controller } from "./driver.js";
+import { installFormEnter } from "./enter.js";
 
 const host =
   chrome.runtime.id === "hhgdkphkgelbkkpkmhipademihjdgfcd"
@@ -419,9 +420,18 @@ async function blankTab(id) {
     throw new Error("Tab changed");
   return tab;
 }
+// Any activation during creation disqualifies the new tab. Once bound, only
+// activation of this tab matters, even if the user switches right back.
+let activations = 0;
+chrome.tabs.onActivated.addListener(({ tabId }) => {
+  activations++;
+  const binding = bindings.get(owned.get(tabId));
+  if (binding) binding.enterWorld = undefined;
+});
 async function bind({ binding: id, tab: reference, group, run, title }) {
   if (bindings.has(id)) throw new Error("Already bound");
   if (run) actions.register(run, group);
+  const initialActivations = activations;
   const b = { run, group, title };
   bindings.set(id, b);
   const current = () => bindings.get(id) === b;
@@ -491,11 +501,19 @@ async function bind({ binding: id, tab: reference, group, run, title }) {
         const ctx = context(run, guard, (owner) => check(owner === b));
         return ctx.capture(handle(target), page.documentId, false, full);
       },
+      () => b.enterWorld,
     );
     await chrome.debugger.sendCommand({ tabId: tab.id }, "Page.enable");
     if (!current()) throw new Error("Tab released");
     await chrome.debugger.sendCommand({ tabId: tab.id }, "Log.enable");
     if (!current()) throw new Error("Tab released");
+    if (!reference && !actual.active && activations === initialActivations) {
+      // Failure to install the early guard leaves the binding usable for
+      // explicit actions with the same restrictions as an existing tab.
+      const world = await installFormEnter(tab.id).catch(() => undefined);
+      if (!current()) throw new Error("Tab released");
+      if (activations === initialActivations) b.enterWorld = world;
+    }
     if (webOrigin(actual.url)) void showActivity(b);
     status();
     return {
@@ -566,7 +584,9 @@ async function receive(source, m) {
       (m.method === "Input.insertText" ||
         m.method === "Input.dispatchMouseEvent" ||
         (m.method === "Input.dispatchKeyEvent" &&
-          error.message === "FORM_ENTER_UNSUPPORTED"))
+          ["FORM_ENTER_UNSUPPORTED", "ENTER_UNCONFIRMED"].includes(
+            error.message,
+          )))
     )
       body = { error: error.message };
     else

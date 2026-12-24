@@ -8,6 +8,7 @@ import {
   probe,
 } from "./agent-browser.js";
 import { documentAction } from "./pages.js";
+import { pressEnter } from "./enter.js";
 
 // Chrome's debugger is privileged. Reconstruct every request locally. In
 // particular, never evaluate script supplied by the agent or the native host.
@@ -155,11 +156,19 @@ function pageNode(node) {
   };
 }
 
-export function controller(tabId, current, show, openBackground, capture) {
+export function controller(
+  tabId,
+  current,
+  show,
+  openBackground,
+  capture,
+  enterWorld,
+) {
   let documentVersion = 0;
   const nodes = new Map();
   const objects = new Map();
   const worlds = new Map();
+  const enterContexts = new Map();
   let frameId;
   let candidate;
   let pressed;
@@ -178,18 +187,19 @@ export function controller(tabId, current, show, openBackground, capture) {
   // extension context reported by Chrome for the snapshot's frame.
   function observe(method, params) {
     if (method === "Runtime.executionContextCreated") {
-      const { id, origin, auxData } = params.context;
-      if (
-        auxData?.type === "isolated" &&
-        auxData.frameId &&
-        origin === `chrome-extension://${chrome.runtime.id}`
-      )
+      const { id, origin, name, auxData } = params.context;
+      if (auxData?.type !== "isolated" || !auxData.frameId) return;
+      if (name && name === enterWorld?.())
+        enterContexts.set(auxData.frameId, id);
+      else if (origin === `chrome-extension://${chrome.runtime.id}`)
         worlds.set(auxData.frameId, id);
     }
-    if (method === "Runtime.executionContextsCleared") worlds.clear();
-    if (method === "Runtime.executionContextDestroyed") {
-      for (const [frame, id] of worlds)
-        if (id === params.executionContextId) worlds.delete(frame);
+    for (const contexts of [worlds, enterContexts]) {
+      if (method === "Runtime.executionContextsCleared") contexts.clear();
+      if (method === "Runtime.executionContextDestroyed") {
+        for (const [frame, id] of contexts)
+          if (id === params.executionContextId) contexts.delete(frame);
+      }
     }
   }
 
@@ -631,11 +641,19 @@ export function controller(tabId, current, show, openBackground, capture) {
           pending.id !== keyboardTarget
         )
           break;
-        const { objectId } = await resolve(keyboardTarget);
+        const { objectId } = await resolve(pending.id);
+        const context = enterContexts.get(frameId);
+        const eligible = () =>
+          !!enterWorld?.() &&
+          context !== undefined &&
+          enterContexts.get(frameId) === context &&
+          keyboardTarget === pending.id;
         const outcome = await call(objectId, documentAction, [
           "driver.key",
-          { key, isolated: isolated(objectId) },
+          { key, isolated: isolated(objectId), formEnter: eligible() },
         ]);
+        if (outcome.result.value?.nativeEnter)
+          return pressEnter(tabId, send, pending.id, context, eligible);
         if (outcome.result.value?.skipped === "form-enter")
           throw new ActionError("FORM_ENTER_UNSUPPORTED");
         if (outcome.result.value?.dispatched) return {};
