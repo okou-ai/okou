@@ -521,7 +521,6 @@ function firstRunIdForGroup(group: ChatEventGroup): string | undefined {
 // While a run is active or a prompt is being sent, a conversation that ends
 // with the user turn gets an empty assistant turn whose status row shows the
 // thinking indicator. Queued automation groups trail the active groups.
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return[].question.grant.duration$
 function withPendingAssistantGroup(
   groups: ChatEventGroup[],
   activeCount: number,
@@ -552,12 +551,10 @@ interface ChatEventRenderResources {
   readonly userMessageDocuments: ReadonlyMap<string, UserMessageRenderDocument>;
 }
 
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return[].question.grant.duration$
 function renderChatGroups(
   groups: readonly ChatEventGroup[],
   resources: ChatEventRenderResources,
 ): ChatEventGroup[] {
-  // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.question.grant.duration$
   return groups.map((group) => {
     return {
       ...group,
@@ -576,13 +573,11 @@ function renderChatGroups(
   });
 }
 
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.allSemanticChatGroups$.result[].question.grant.duration$
 function createRenderedChatGroups(
   semanticGroups$: ChatEventSignals["semanticGroups$"],
   runActive$: Computed<boolean>,
   eventRenderResources$: Computed<ChatEventRenderResources>,
 ) {
-  // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return[].question.grant.duration$
   const allSemanticChatGroups$ = computed((get): ChatEventGroup[] => {
     // Storage has already reconciled optimistic and persisted rows by ID.
     // Keep the same turns as the status and follow-up projections.
@@ -605,7 +600,6 @@ function createRenderedChatGroups(
 
   // Full-transcript consumers keep access to resources already prepared by
   // the window without creating resources for the rest of the transcript.
-  // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return[].question.grant.duration$
   const allChatGroups$ = computed((get): ChatEventGroup[] => {
     return renderChatGroups(
       get(allSemanticChatGroups$),
@@ -1710,7 +1704,6 @@ interface ThinkingIndicatorSources {
   readonly thinkingSummaries$: Computed<Promise<ThinkingSummaries | null>>;
 }
 
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.allSemanticChatGroups$.result[].question.grant.duration$
 function createPagedEventProjections({
   chatEvents,
   thinkingSources,
@@ -2076,7 +2069,6 @@ function createChatThreadMessagePipeline({
   const assistantErrorRecovery = createAssistantErrorRecoverySignals({
     threadId,
     chatEvents,
-    // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return<Promise>[].question.grant.duration$
     visibleRenderedChatGroups$: computed((get) => {
       return Promise.resolve(get(projections.allSemanticChatGroups$));
     }),
@@ -2461,7 +2453,6 @@ function createEnsureVisibleEventTrees({
   );
 }
 
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.groupForEvent$.result.question.grant.duration$
 function createChatRenderWindow({
   threadId,
   syncRun$,
@@ -2497,7 +2488,6 @@ function createChatRenderWindow({
     const target = scrollTargetStartIndex(groups, get(threadScrollPosition$));
     return target === null ? start : Math.min(start, target);
   });
-  // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return[].question.grant.duration$
   const visibleChatGroups$ = computed((get): ChatEventGroup[] => {
     const groups = get(allSemanticChatGroups$);
     const range = get(transcriptWindow.range$);
@@ -2507,7 +2497,6 @@ function createChatRenderWindow({
     const start = get(windowStart$);
     return start === 0 ? groups : groups.slice(start);
   });
-  // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return[].question.grant.duration$
   const renderedVisibleChatGroups$ = computed((get) => {
     return renderChatGroups(
       // Semantic grouping separates the queue before the window is sliced.
@@ -2888,7 +2877,6 @@ function createThinkingIndicatorSignals() {
 // Factory: createChatPanelSignals
 // ---------------------------------------------------------------------------
 
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.visibleRows$.result[].model$.result.group.question.grant.duration$
 function publicChatThreadEventSignals(events: MessageListSignals) {
   return {
     agentActivity: events.agentActivity,

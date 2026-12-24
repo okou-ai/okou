@@ -34,6 +34,12 @@ import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import { verifySession } from "../../../test/mocks/clerk-react.ts";
 import { mockAuthorizationCallbackThread } from "./authorization-callback-test-helpers.ts";
 import {
+  continuityEventRow,
+  continuityThread,
+  installContinuityWorkspace,
+} from "./chat-continuity-test-helpers.ts";
+import { requiredElement } from "./chat-conversation-locator-test-helpers.ts";
+import {
   assistantEvent,
   completedEvent,
   createChatRunFixtures,
@@ -289,9 +295,11 @@ test("cancel request omits the draft, bypasses validation and uses the original 
   });
   const card = await screen.findByTestId("elicitation-action-card");
   const view = within(card);
-  const cancel = await findEnabledButton("Cancel request", card);
   await fill(view.getByLabelText("Optional note"), "unfinished draft");
-  click(cancel);
+  click(await findEnabledButton("Submit", card));
+  await view.findByText("This field is required");
+  click(await findEnabledButton("Cancel request", card));
+  expect(view.queryByText("This field is required")).toBeNull();
   const receipt = await sent.promise;
   expect(receipt.clientEventId).toBe(requestId);
   expect(receipt.prompt).toContain(
@@ -909,6 +917,16 @@ function grantPayload(): ToolConfirmation["payload"] {
   };
 }
 
+function mockPendingGrant() {
+  context.mocks.api(mcpConnectorsContract.toolForm, ({ respond }) => {
+    return respond(200, {
+      token: crypto.randomUUID(),
+      source: "okou",
+      payload: grantPayload(),
+    });
+  });
+}
+
 function memberConfirmationUrl(
   requestId: string,
   threadId: string,
@@ -1129,6 +1147,72 @@ test("a tool grant appears before verification and a mismatched tool cannot be a
   await view.findByText("Action unavailable");
   expect(queryButton("Allow and continue", card)).toBeNull();
   expect(screen.getByTestId("elicitation-action-card")).toBe(card);
+});
+
+test("changing a tool grant duration updates only copies of that request until explicit approval", async () => {
+  const requestId = crypto.randomUUID();
+  const target = grantTarget();
+  const url = memberConfirmationUrl(requestId, RUN_THREAD_ID, target);
+  const other = memberConfirmationUrl(
+    crypto.randomUUID(),
+    RUN_THREAD_ID,
+    target,
+  );
+  const answers: ToolAnswer[] = [];
+  const messages: CallbackReceipt[] = [];
+  context.mocks.api(orgContract.reverification, ({ respond }) => {
+    return respond(200, { enabled: false, required: false });
+  });
+  mockPendingGrant();
+  context.mocks.api(
+    mcpConnectorsContract.answerToolForm,
+    ({ body, respond }) => {
+      answers.push(body);
+      return respond(200, {
+        message: "Resume filter creation",
+        refused: false,
+      });
+    },
+  );
+  await openChatWithAssistantText([url, other, url].join("\n\n"), (body) => {
+    messages.push(body);
+  });
+  const cards = await screen.findAllByTestId("elicitation-action-card");
+  expect(cards).toHaveLength(3);
+  const first = within(cards[0]!);
+  const sibling = within(cards[1]!);
+  const copy = within(cards[2]!);
+  await findEnabledButton("Allow and continue", cards[0]!);
+  await findEnabledButton("Allow and continue", cards[1]!);
+  click(first.getByLabelText("Permission duration"));
+  click(await screen.findByRole("option", { name: "24 hours" }));
+  expect(copy.getByLabelText("Permission duration")).toHaveTextContent(
+    "24 hours",
+  );
+  click(copy.getByLabelText("Permission duration"));
+  click(await screen.findByRole("option", { name: "7 days" }));
+  expect(first.getByLabelText("Permission duration")).toHaveTextContent(
+    "7 days",
+  );
+  expect(sibling.getByLabelText("Permission duration")).toHaveTextContent(
+    "1 hour",
+  );
+  expect(answers).toStrictEqual([]);
+  expect(messages).toStrictEqual([]);
+
+  click(await findEnabledButton("Allow and continue", cards[0]!));
+  await copy.findByText("Permissions updated");
+  expect(answers).toMatchObject([
+    {
+      threadId: RUN_THREAD_ID,
+      requestId,
+      grant: target,
+      answer: { action: "accept", content: { duration: "7d" } },
+    },
+  ]);
+  expect(messages).toMatchObject([
+    { clientEventId: requestId, prompt: "Resume filter creation" },
+  ]);
 });
 
 test("a Gmail draft request shows its scope, saves the selected duration and reports the active grant", async () => {
@@ -1402,6 +1486,68 @@ test("Gmail scopes are selected in place and Deny still refuses a selected persi
   ).toBeNull();
   expect(answers).toStrictEqual([
     { action: "accept", content: { approval_choice: "DENY_ONCE" } },
+  ]);
+});
+
+test("retrying an unconfirmed grant keeps its duration without locking the other chat", async () => {
+  const requestId = crypto.randomUUID();
+  const main = continuityThread(918, 1, "Main chat");
+  const side = continuityThread(918, 2, "Side chat");
+  const threads = [main, side];
+  const { pageOptions } = installContinuityWorkspace(context, {
+    caseId: 918,
+    threads,
+    chatEventRows: threads.map(({ id }) => {
+      const content = memberConfirmationUrl(requestId, id, grantTarget());
+      return continuityEventRow(918, 1, id, "output.message", {
+        payload: { content },
+        runId: crypto.randomUUID(),
+      });
+    }),
+  });
+  const answers: ToolAnswer[] = [];
+  mockPendingGrant();
+  context.mocks.api(
+    mcpConnectorsContract.answerToolForm,
+    ({ body, respond }) => {
+      answers.push(body);
+      return respond(503, {
+        error: { code: "SERVICE_UNAVAILABLE", message: "Response unavailable" },
+      });
+    },
+  );
+  await setupPage({
+    context,
+    ...pageOptions,
+    host: "app.okou.ai",
+    path: `/chats/${main.id}?pnl_type=chat&pnl_threadId=${side.id}`,
+  });
+  function cardForThread(threadId: string) {
+    return waitFor(() => {
+      const pane = requiredElement(
+        `[data-chat-thread-container-id="${threadId}"]`,
+      );
+      return within(pane).getByTestId("elicitation-action-card");
+    });
+  }
+  const mainCard = await cardForThread(main.id);
+  const sideCard = await cardForThread(side.id);
+  click(within(mainCard).getByLabelText("Permission duration"));
+  click(await screen.findByRole("option", { name: "24 hours" }));
+  click(await findEnabledButton("Deny", mainCard));
+  await within(mainCard).findByRole("alert");
+  await findEnabledButton("Allow and continue", sideCard);
+  expect(
+    within(sideCard).getByLabelText("Permission duration"),
+  ).toHaveTextContent("1 hour");
+
+  click(await findEnabledButton("Retry", mainCard));
+  await findEnabledButton("Allow and continue", mainCard);
+  expect(
+    within(mainCard).getByLabelText("Permission duration"),
+  ).toHaveTextContent("24 hours");
+  expect(answers).toMatchObject([
+    { requestId, threadId: main.id, answer: { action: "decline" } },
   ]);
 });
 
