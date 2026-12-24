@@ -168,13 +168,28 @@ function ComposerTemplateCover({
   );
 }
 
+interface TemplateShelfProps {
+  readonly page?: TemplatePage;
+  readonly signals: ComposerSignals;
+}
+
+function ComposerImageShelf(props: TemplateShelfProps) {
+  const templates = useCustomTemplateRecommendations(
+    props.signals,
+    "illustration",
+  );
+  return (
+    <ComposerTemplateShelf {...props} task="image" templates={templates} />
+  );
+}
+
 function ComposerTemplateShelf({
   page,
   signals,
   task,
-}: {
-  readonly page?: TemplatePage;
-  readonly signals: ComposerSignals;
+  templates = [],
+}: TemplateShelfProps & {
+  readonly templates?: readonly UserTemplateCatalogEntry[];
   readonly task: ComposerTemplateTask;
 }) {
   const { t } = useTranslation();
@@ -182,7 +197,6 @@ function ComposerTemplateShelf({
   const { catalog: builtinCatalog, isLoading: builtinLoading } =
     useBuiltinTemplateCatalog();
   const previews = composerTemplatePreviews(category, builtinCatalog);
-  const custom = useCustomTemplateRecommendations(signals, "illustration");
   // Named one key at a time: the extractor only keeps keys it can see.
   const labels = {
     image: t(($) => {
@@ -198,7 +212,7 @@ function ComposerTemplateShelf({
       page={!!page}
       signals={signals}
       task={task}
-      templates={task === "image" ? custom : []}
+      templates={templates}
       previews={previews}
       isLoading={builtinLoading}
     />
@@ -854,6 +868,9 @@ export function ComposerTaskTemplates({
 }) {
   if (selected === "visualization") {
     return <ComposerVisualizationOptions page={!!page} signals={signals} />;
+  }
+  if (selected === "image") {
+    return <ComposerImageShelf page={page} signals={signals} />;
   }
   return (
     <ComposerTemplateShelf page={page} signals={signals} task={selected} />

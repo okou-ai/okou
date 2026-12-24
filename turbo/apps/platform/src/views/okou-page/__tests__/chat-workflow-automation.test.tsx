@@ -27,11 +27,16 @@ import type { MockChatEventInput } from "./chat-event-test-helpers.ts";
 import { uploadsContract } from "@okouai/api-contracts/contracts/uploads";
 import {
   chatThreadDraftContract,
+  type ChatThreadDraft,
   type UserMessageDocument,
 } from "@okouai/api-contracts/contracts/chat-threads";
 import userEvent from "@testing-library/user-event";
 import { findAction } from "./connector-integrations-test-helpers.ts";
-import { workflowOptions, slashChoice } from "./workflow-composer-boundary.ts";
+import {
+  workflowOptions,
+  slashChoice,
+  slashRows,
+} from "./workflow-composer-boundary.ts";
 
 const context = testContext();
 
@@ -481,7 +486,9 @@ function deck(title: string, id: string) {
   };
 }
 
-function restore(parts: ReturnType<typeof deck>[]) {
+function restore(
+  parts: NonNullable<ChatThreadDraft["draftUserMessage"]>["parts"],
+) {
   context.mocks.api(chatThreadDraftContract.get, ({ respond }) => {
     return respond(200, {
       draftUserMessage: { version: 1, parts },
@@ -589,41 +596,74 @@ test("chat-composer-workflows-010 a URL after a workflow remains literal and cre
   expect(screen.queryByTestId("slash-workflow-menu")).not.toBeInTheDocument();
 });
 
-test("chat-composer-workflows-003 the first draft text loads workflows and their recent order once across searches", async () => {
+test("a restored workflow is highlighted and promoted on send without opening suggestions", async () => {
   createChatRunFixtures(context).installRunChat();
+  workflowOptions(context, ["pr-auto", "pr-review"]);
+  restore([{ type: "text", text: "Run /pr-review today" }]);
+  const recorded = context.mocks.deferred<void>();
+  context.mocks.api(
+    workflowsCollectionContract.recordRecentUse,
+    ({ body, respond }) => {
+      recorded.resolve();
+      return respond(200, { workflowIds: body.workflowIds });
+    },
+  );
+  await setupPage({ context, path: RUN_PATH });
+  const editor = await screen.findByLabelText("Message");
+  await waitFor(() => {
+    expect(editor.querySelector(".text-brand-text")).toHaveTextContent(
+      "/pr-review",
+    );
+  });
+  click(await findEnabledButton("Send"));
+  await recorded.promise;
+  await fill(editor, "/pr");
+  await slashChoice("pr-review");
+  expect(slashRows()[0]).toHaveTextContent("/pr-review");
+});
+
+test("chat-composer-workflows-003 the first slash search sees workflows added while drafting and keeps them across searches", async () => {
+  createChatRunFixtures(context).installRunChat();
+  restore([{ type: "text", text: "Saved draft" }]);
   const first = context.mocks.deferred<void>();
-  const requests: string[] = [];
   const entry = {
     id: crypto.randomUUID(),
     name: "pr-review",
     description: null,
     displayName: null,
   };
-  let available = true;
+  const other = { ...entry, id: crypto.randomUUID(), name: "pr-auto" };
+  let available = false;
   context.mocks.api(
     workflowsCollectionContract.composer,
     async ({ respond }) => {
-      requests.push("for-composer");
-      const result = available ? [entry] : [];
+      if (!available) {
+        return respond(200, []);
+      }
       await first.promise;
-      return respond(200, result);
+      return respond(200, [other, entry]);
     },
   );
   context.mocks.api(workflowsCollectionContract.recent, ({ respond }) => {
-    requests.push("recent");
-    return respond(200, { workflowIds: [entry.id] });
+    return respond(200, { workflowIds: available ? [entry.id] : [] });
   });
   await setupPage({ context, path: RUN_PATH });
   const editor = await screen.findByLabelText("Message");
-  expect(requests).toStrictEqual([]);
-  await fill(editor, "Draft");
   await waitFor(() => {
-    expect([...requests].sort()).toStrictEqual(["for-composer", "recent"]);
+    expect(editor).toHaveTextContent("Saved draft");
   });
+  await fill(editor, "Draft https://example.com/path");
+  await fill(editor, "Draft @");
+  await screen.findByTestId("chat-thread-suggestion-menu");
+  await fill(editor, "Draft");
+  available = true;
+  await fill(editor, "Draft /pr");
+  await screen.findByTestId("slash-workflow-menu");
   await fill(editor, "");
   await fill(editor, "/pr");
   first.resolve();
   await slashChoice("pr-review");
+  expect(slashRows()[0]).toHaveTextContent("/pr-review");
   await fill(editor, "");
   available = false;
   await fill(editor, "/pr");
@@ -633,7 +673,6 @@ test("chat-composer-workflows-003 the first draft text loads workflows and their
       "/pr-review",
     );
   });
-  expect([...requests].sort()).toStrictEqual(["for-composer", "recent"]);
 });
 
 test.each([

@@ -45,6 +45,8 @@ import { createComposerFeedbackModel } from "./chat-feedback.ts";
 import { createComposerArtifactSuggestions } from "./composer-artifact-suggestions.ts";
 import { createComposerWorkspaceFileSuggestions } from "./composer-workspace-file-suggestions.ts";
 import type { Project } from "@okouai/api-contracts/validators/projects";
+import { composerWorkflows$ } from "./composer-workflows.ts";
+import type { ComposerWorkflow } from "@okouai/api-contracts/contracts/workflows";
 import type { WorkspaceSkill } from "@okouai/api-contracts/contracts/workspaces";
 import { eventDrivenChatThreads$ } from "../chat-page/chat-thread-event-sourcing.ts";
 import {
@@ -115,11 +117,10 @@ export interface ComposerWorkspaceSkillsContext {
 
 type ComposerWorkflowEditorSignals = Pick<
   WorkflowComposerSignals,
-  "workflows$" | "reloadWorkflows$" | "insertWorkflow$"
+  "reloadWorkflows$" | "insertWorkflow$"
 > & {
-  readonly workspaceSkills$: Computed<
-    Promise<ComposerWorkspaceSkillsContext | null>
-  >;
+  readonly workflows$: Computed<Promise<readonly ComposerWorkflow[]> | null>;
+  readonly workspaceSkills$: Computed<Promise<ComposerWorkspaceSkillsContext | null> | null>;
 };
 
 type ComposerSuggestionSignals = Pick<
@@ -402,6 +403,9 @@ function composerWorkflowSignals(
   composer: WorkflowComposerSignals,
   localProject$: Computed<Project | null>,
 ): ComposerWorkflowEditorSignals {
+  const slashActive$ = computed((get) => {
+    return get(composer.activeSlashRange$) !== null;
+  });
   const workspaceSkills$ = computed(
     async (get): Promise<ComposerWorkspaceSkillsContext | null> => {
       const project = get(localProject$);
@@ -416,8 +420,13 @@ function composerWorkflowSignals(
     },
   );
   return {
-    workflows$: composer.workflows$,
-    workspaceSkills$,
+    // The @ menu shares the suggestion session, but neither slash resource.
+    workflows$: computed((get) => {
+      return get(slashActive$) ? get(composerWorkflows$) : null;
+    }),
+    workspaceSkills$: computed((get) => {
+      return get(slashActive$) ? get(workspaceSkills$) : null;
+    }),
     reloadWorkflows$: composer.reloadWorkflows$,
     insertWorkflow$: composer.insertWorkflow$,
   };
@@ -1009,7 +1018,6 @@ function createSubmitCurrentInput({
       const workflowUse = await set(
         prepareRecentWorkflowUse$,
         visiblePrompt,
-        workflowComposer.workflows$,
         signal,
       );
       const recencySignal = get(rootSignal$);

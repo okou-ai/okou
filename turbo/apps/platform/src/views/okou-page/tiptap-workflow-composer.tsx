@@ -554,8 +554,7 @@ function useComposerWorkflowSuggestions(
   const workspaceSkills = useLastResolved(composer.workflow.workspaceSkills$);
   const recency = useLoadable(composer.suggestion.recentWorkflowIds$);
   const recentIds = recency.state === "hasData" ? recency.data : [];
-  // Empty drafts do not need the list; the last loadable can retain that
-  // null while a request is in flight.
+  // Switching from @ to / can retain the inactive null during the first read.
   const requested =
     workflowsLoadable.state === "hasData" ? workflowsLoadable.data : undefined;
   const workflows = buildComposerSlashWorkflows(

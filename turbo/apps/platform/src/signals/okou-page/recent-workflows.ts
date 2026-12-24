@@ -1,5 +1,4 @@
 import { workflowsCollectionContract } from "@okouai/api-contracts/client/workflows";
-import type { ComposerWorkflow } from "@okouai/api-contracts/contracts/workflows";
 import { command, computed, state, type Computed } from "ccstate";
 import { array, string, uuid } from "zod";
 import { accept } from "../../lib/accept.ts";
@@ -14,7 +13,9 @@ import {
 import { localStorageSignals } from "../external/local-storage.ts";
 import { rootVersion$ } from "../root-signal.ts";
 import { jsonParseOr } from "../utils.ts";
+import { composerWorkflows$ } from "./composer-workflows.ts";
 import {
+  hasWorkflowTokenCandidate,
   workflowTokenPattern,
   type SlashWorkflowRange,
 } from "./workflow-composer-domain.ts";
@@ -283,15 +284,14 @@ export const prepareRecentWorkflowUse$ = command(
   async (
     { get, set },
     prompt: string,
-    workflows$: Computed<Promise<readonly ComposerWorkflow[]> | null>,
     signal: AbortSignal,
   ): Promise<RecentWorkflowUse | null> => {
-    if (!prompt.includes("/")) {
+    if (!hasWorkflowTokenCandidate(prompt)) {
       return null;
     }
-    const workflows = await get(workflows$);
+    const workflows = await get(composerWorkflows$);
     signal.throwIfAborted();
-    const workflowIds = (workflows ?? [])
+    const workflowIds = workflows
       .filter((workflow) => {
         return workflowTokenPattern([workflow.name])?.test(prompt);
       })
