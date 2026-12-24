@@ -130,7 +130,7 @@ export function ColorThemeSettings() {
               <span
                 aria-hidden="true"
                 data-color-theme={value}
-                className="bg-palette-anchor bg-palette-gradient h-8 w-8 shrink-0 rounded-full border border-black/5 bg-origin-border"
+                className="bg-palette-anchor bg-palette-gradient h-8 w-8 shrink-0 rounded-full border border-foreground/5 bg-origin-border"
               />
               <span className="min-w-0 flex-1 truncate text-xs font-medium text-foreground">
                 {label}
