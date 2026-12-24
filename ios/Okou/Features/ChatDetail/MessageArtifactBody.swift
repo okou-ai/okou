@@ -5,6 +5,37 @@ import Textual
 enum MessageImageRatio: AttributedStringKey {
   typealias Value = CGFloat
   static let name = "ai.okou.image-ratio"
+
+  // An image run's source position can cover just the alt text. Locate the
+  // numeric title in the source and only annotate matching, parsed images.
+  static func apply(to content: inout AttributedString, source: String, baseURL: URL) {
+    let preview =
+      #/!\[(?:\\.|[^\]\\\n])*\]\(\s*<?([^<>\s]+)>?\s+"([1-9][0-9]{0,6})x([1-9][0-9]{0,6})"\s*\)/#
+    var hints: [String: [(range: Range<String.Index>, ratio: CGFloat)]] = [:]
+    for match in source.matches(of: preview) {
+      guard let url = URL(string: String(match.1), relativeTo: baseURL),
+        let width = Double(match.2), let height = Double(match.3)
+      else { continue }
+      hints[url.absoluteString, default: []].append((match.range, CGFloat(width / height)))
+    }
+    guard !hints.isEmpty else { return }
+    for run in content.runs {
+      guard let image = run.imageURL,
+        let url = URL(string: image.absoluteString, relativeTo: baseURL),
+        let candidates = hints[url.absoluteString]
+      else { continue }
+      if let position = run.markdownSourcePosition, let range = Range(position, in: source),
+        !range.isEmpty
+      {
+        guard let hint = candidates.first(where: { $0.range.overlaps(range) }) else { continue }
+        content[run.range][Self.self] = hint.ratio
+      } else {
+        let label = String(content[run.range].characters)
+        let matching = candidates.filter { source[$0.range].hasPrefix("![\(label)](") }
+        if matching.count == 1 { content[run.range][Self.self] = matching[0].ratio }
+      }
+    }
+  }
 }
 
 /// Markdown links keep their label and location. Image nodes reserve native preview/card slots.

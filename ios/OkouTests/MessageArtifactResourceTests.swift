@@ -57,6 +57,19 @@ final class MessageArtifactResourceTests: XCTestCase {
     XCTAssertEqual(rows.compactMap(\.ratio), [16.0 / 9, 0.75, 9.0 / 16])
   }
 
+  func testOnlyParsedImagesInheritPreviewDimensions() async throws {
+    let fixture = try await ArtifactReadFixture.make(owner: self)
+    let cache = MessageMarkdownCache(baseURL: fixture.viewer.webURL)
+    let content = await cache.content(
+      for: """
+        `![Code](</artifacts/image00001.png> "100x100")`
+        ![Portrait](</artifacts/image00001.png> "300x400")
+        ![Plain](/artifacts/image00002.png "300x0")
+        [Link](/artifacts/image00003.png "100x100")
+        """)
+    XCTAssertEqual(content.runs.compactMap { $0[MessageImageRatio.self] }, [0.75])
+  }
+
   func testInlineGalleryPreservesProseAndSeparatesMediaOnlyAtTextBoundaries() async throws {
     let fixture = try await ArtifactReadFixture.make(owner: self)
     let viewer = fixture.viewer
