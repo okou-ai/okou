@@ -1956,10 +1956,13 @@
       "unavailable": "파일을 가져오지 못했습니다. Gmail 계정, 보낸 사람, 파일 이름과 크기(총 25MB 이하)를 확인하세요."
     },
     "gmailTrigger": {
-      "authorize": "연결 후 만들기",
-      "create": "트리거 만들기",
-      "created": "Gmail 트리거를 만들었습니다",
+      "authorize": "연결 및 모니터링",
+      "create": "이 받은편지함 모니터링",
+      "created": "받은편지함 모니터링 설정 완료",
       "followup": "Gmail 트리거가 활성화되어 있는지 확인하고 계속하세요.",
+      "inbox": "받은편지함",
+      "inboxAddress": "이 받은편지함 주소",
+      "runOnMatch": "일치하는 메일이 있으면 “{{workflow}}” 실행",
       "wrongMailbox": "표시된 Gmail 계정을 선택하고 다시 시도하세요."
     },
     "holidayTemplates": {

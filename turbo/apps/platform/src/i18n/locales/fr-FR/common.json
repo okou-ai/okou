@@ -1978,10 +1978,13 @@
       "unavailable": "Téléchargement impossible. Vérifiez le compte Gmail, l’expéditeur, les noms et la taille des fichiers (25 Mo au total)."
     },
     "gmailTrigger": {
-      "authorize": "Connecter et créer",
-      "create": "Créer le déclencheur",
-      "created": "Déclencheur Gmail créé",
+      "authorize": "Connecter et surveiller",
+      "create": "Surveiller cette boîte",
+      "created": "Surveillance configurée",
       "followup": "Le déclencheur Gmail a été créé. Vérifie qu’il est actif et continue.",
+      "inbox": "Boîte de réception",
+      "inboxAddress": "l’adresse de cette boîte",
+      "runOnMatch": "Exécuter « {{workflow}} » pour les e-mails correspondants",
       "wrongMailbox": "Sélectionnez le compte Gmail indiqué et réessayez."
     },
     "holidayTemplates": {

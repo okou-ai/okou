@@ -1978,10 +1978,13 @@
       "unavailable": "Download non riuscito. Verifica l’account Gmail, il mittente, i nomi dei file e le dimensioni (25 MB in totale)."
     },
     "gmailTrigger": {
-      "authorize": "Collega e crea",
-      "create": "Crea attivatore",
-      "created": "Attivatore Gmail creato",
+      "authorize": "Collega e monitora",
+      "create": "Monitora questa casella",
+      "created": "Monitoraggio configurato",
       "followup": "L’attivatore Gmail è stato creato. Verifica che sia attivo e continua.",
+      "inbox": "Posta in arrivo",
+      "inboxAddress": "l’indirizzo di questa casella",
+      "runOnMatch": "Esegui “{{workflow}}” per le email corrispondenti",
       "wrongMailbox": "Scegli l’account Gmail indicato e riprova."
     },
     "holidayTemplates": {

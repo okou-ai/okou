@@ -1978,10 +1978,13 @@
       "unavailable": "Não foi possível baixar os arquivos. Confira a conta do Gmail, o remetente, os nomes e o tamanho (25 MB no total)."
     },
     "gmailTrigger": {
-      "authorize": "Conectar e criar",
-      "create": "Criar gatilho",
-      "created": "Gatilho do Gmail criado",
+      "authorize": "Conectar e monitorar",
+      "create": "Monitorar esta caixa",
+      "created": "Monitoramento configurado",
       "followup": "O gatilho do Gmail foi criado. Confira se está ativo e continue.",
+      "inbox": "Caixa de entrada",
+      "inboxAddress": "o endereço desta caixa",
+      "runOnMatch": "Executar “{{workflow}}” para e-mails correspondentes",
       "wrongMailbox": "Escolha a conta do Gmail indicada e tente novamente."
     },
     "holidayTemplates": {
