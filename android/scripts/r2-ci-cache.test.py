@@ -1346,27 +1346,68 @@ class R2CiCacheTest(unittest.TestCase):
                 t1.start()
                 self.assertTrue(entered.wait(timeout=5))
                 t2 = threading.Thread(target=worker)
+                t3 = threading.Thread(target=worker)
                 t2.start()
-                # Wait until t2 is queued behind t1's per-key lock.
+                t3.start()
+                # Wait until both waiters are queued behind t1's per-key lock.
+                queued = False
                 deadline = time.monotonic() + 5.0
                 while time.monotonic() < deadline:
                     with proxy._maven_locks_guard:
-                        if proxy._maven_inflight.get(rel, (None, 0))[1] >= 2:
+                        if proxy._maven_inflight.get(rel, (None, 0))[1] >= 3:
+                            queued = True
                             break
                     time.sleep(0.01)
+                self.assertTrue(queued)
                 release.set()
                 t1.join(timeout=5)
                 t2.join(timeout=5)
+                t3.join(timeout=5)
 
                 self.assertEqual(errors, [])
-                self.assertEqual(results, [(200, payload), (200, payload)])
+                self.assertEqual(results, [(200, payload), (200, payload), (200, payload)])
                 self.assertEqual(len(upstream.requests), 1)
                 stats = proxy.snapshot_stats()
                 self.assertEqual(stats["maven_upstream_hits"], 1)
                 self.assertEqual(stats["maven_puts"], 1)
-                self.assertEqual(stats["maven_r2_hits"], 1)
+                self.assertEqual(stats["maven_r2_hits"], 2)
+                self.assertEqual(stats["maven_bytes_read"], 3 * len(payload))
                 with proxy._maven_locks_guard:
                     self.assertEqual(proxy._maven_inflight, {})
+
+    def test_maven_mirror_serves_empty_artifacts_with_immediate_stats_and_r2_reuse(self) -> None:
+        token = "c" * 32
+        rel_local = "org/example/empty-local/1.0/empty-local-1.0.jar"
+        rel_r2 = "org/example/empty-r2/1.0/empty-r2-1.0.jar"
+        self.mock_r2.objects[f"/{BUCKET}/{MOD.MAVEN_PREFIX}/{rel_r2}"] = b""
+
+        with tempfile.TemporaryDirectory() as tmp, self.maven_server() as (_, upstream_url):
+            ghome = Path(tmp)
+            local_empty = ghome / "caches/modules-2/files-2.1/org.example/empty-local/1.0/abcd1234/empty-local-1.0.jar"
+            local_empty.parent.mkdir(parents=True)
+            local_empty.write_bytes(b"")
+
+            with self.proxy(
+                self.client, token, gradle_user_home=ghome, maven_upstreams=(upstream_url,)
+            ) as (proxy, port, _):
+                with closing(http.client.HTTPConnection("127.0.0.1", port, timeout=5)) as conn:
+                    self.assert_request(conn, 200, "GET", f"/{token}/maven-central/{rel_local}", expected=b"")
+                stats = proxy.snapshot_stats()
+                self.assertEqual(stats["maven_local_hits"], 1)
+                self.assertEqual(stats["maven_bytes_read"], 0)
+
+                with closing(http.client.HTTPConnection("127.0.0.1", port, timeout=5)) as conn:
+                    self.assert_request(conn, 200, "GET", f"/{token}/maven-central/{rel_r2}", expected=b"")
+                stats = proxy.snapshot_stats()
+                self.assertEqual(stats["maven_r2_hits"], 1)
+                self.assertEqual(stats["maven_bytes_read"], 0)
+                conns_after_first = self.mock_r2.accepted_connections
+
+                with closing(http.client.HTTPConnection("127.0.0.1", port, timeout=5)) as conn:
+                    self.assert_request(conn, 200, "GET", f"/{token}/maven-central/{rel_r2}", expected=b"")
+                stats = proxy.snapshot_stats()
+                self.assertEqual(stats["maven_r2_hits"], 2)
+                self.assertEqual(self.mock_r2.accepted_connections, conns_after_first)
 
     def test_maven_mirror_survives_open_r2_circuit_breaker_and_r2_truncation(self) -> None:
         token = "a" * 32
@@ -1387,7 +1428,10 @@ class R2CiCacheTest(unittest.TestCase):
                     resp = conn.getresponse()
                     with self.assertRaises(http.client.IncompleteRead):
                         resp.read()
-                self.assertEqual(proxy.snapshot_stats()["errors"], 1)
+                trunc_stats = proxy.snapshot_stats()
+                self.assertEqual(trunc_stats["errors"], 1)
+                self.assertEqual(trunc_stats["maven_r2_hits"], 0)
+                self.assertEqual(trunc_stats["maven_bytes_read"], 0)
 
                 # R2 403 trips the R2 circuit breaker, yet Maven mirror still falls back cleanly to upstream.
                 self.mock_r2.force_status = 403
