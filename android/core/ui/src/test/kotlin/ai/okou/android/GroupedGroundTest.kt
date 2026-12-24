@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
@@ -121,13 +122,23 @@ class GroupedGroundTest {
     @Test
     fun rowsPassBehindFloatingBarsAndDissolveThere() {
         compose.setContent {
+            val list = rememberLazyListState()
             // A 64 dp bar, 104 dp of rows and a 64 dp composer, with nothing of the bars drawn.
             Column(Modifier.size(100.dp, 232.dp).testTag("page").background(Color.White)) {
                 Box(Modifier.size(100.dp, 64.dp))
                 LazyColumn(
                     Modifier.size(100.dp, 104.dp)
                         .testTag("rows")
-                        .underFloatingBars(Color.White, title = 24.dp, below = { Int.MAX_VALUE }),
+                        .underFloatingBars(
+                            Color.White,
+                            title = 24.dp,
+                            above = {
+                                if (list.firstVisibleItemIndex > 0) Int.MAX_VALUE
+                                else list.firstVisibleItemScrollOffset
+                            },
+                            below = { Int.MAX_VALUE },
+                        ),
+                    state = list,
                     contentPadding = PaddingValues(vertical = ScrollUnderBar),
                 ) {
                     items(20) { Box(Modifier.size(100.dp, 40.dp).background(Color.Black)) }
@@ -138,8 +149,9 @@ class GroupedGroundTest {
         val place = rows.getBoundsInRoot()
         assertEquals(64f, place.top.value, 0.5f)
         assertEquals(168f, place.bottom.value, 0.5f)
-        // At rest the first row starts under the bar.
+        // At rest the first row starts under the bar, and nothing veils it.
         assertColor(Color.White, pixels("page")[50, 62])
+        assertColor(Color.Black, pixels("page")[50, 66])
 
         rows.performSemanticsAction(SemanticsActions.ScrollBy) { assertTrue(it(0f, 100f)) }
 

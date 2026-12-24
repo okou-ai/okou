@@ -44,6 +44,8 @@ internal class ConversationMediaGalleryTest : ActivityComposeFixture() {
 
     @Test fun secondPictureLoadsFirst() = verifyDelayedPreviews(earlierFirst = false)
 
+    // Both frames fit on the screen, as they would in the scrolling transcript.
+    @Config(qualifiers = "en-rUS-w320dp-h960dp-mdpi")
     @Test
     fun aMeasuredPictureTakesItsOwnShapeAndAnUnlikeNeighbourItsOwnFrame() {
         ChatListApiFixture().use { api ->

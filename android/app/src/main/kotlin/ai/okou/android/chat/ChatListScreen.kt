@@ -791,6 +791,10 @@ internal fun ChatListScreen(
                         with(LocalDensity.current) {
                             MaterialTheme.typography.titleMedium.lineHeight.toDp()
                         },
+                    above = {
+                        if (listState.firstVisibleItemIndex > 0) Int.MAX_VALUE
+                        else listState.firstVisibleItemScrollOffset
+                    },
                 ),
             contentPadding =
                 PaddingValues(
@@ -1276,10 +1280,9 @@ private fun visibleSlotHeight(
 
 private class SwipeAnchor(private val list: LazyListState, active: Boolean) {
     private val offsets =
-        if (active) list.layoutInfo.visibleItemsInfo.associate { it.key to it.offset }
-        else emptyMap()
+        if (active) list.shownItems().associate { it.key to it.offset } else emptyMap()
     private val clippedKey: Any? =
-        if (active) list.firstShownItem()?.takeIf { it.offset < 0 }?.key else null
+        if (active) list.shownItems().firstOrNull()?.takeIf { it.offset < 0 }?.key else null
     private val clippedOffset: Int = clippedKey?.let { -(offsets[it] ?: 0) } ?: 0
     private var clippedFraction: (() -> Float)? = null
     private var userScrolled = false
@@ -1299,7 +1302,7 @@ private class SwipeAnchor(private val list: LazyListState, active: Boolean) {
     fun isAnchored(key: String?) =
         remember(this, key) {
             derivedStateOf(structuralEqualityPolicy()) {
-                key != null && (key == clippedKey || list.firstShownItem()?.key == key)
+                key != null && (key == clippedKey || list.shownItems().firstOrNull()?.key == key)
             }
         }
 
@@ -1335,7 +1338,7 @@ private class SwipeAnchor(private val list: LazyListState, active: Boolean) {
             if (list.isScrollInProgress) markUserScrolled()
             return
         }
-        val visible = list.layoutInfo.visibleItemsInfo
+        val visible = list.shownItems()
         val clipped = clippedKey
         val fraction = clippedFraction
         if (clipped != null && fraction != null) {
@@ -1389,7 +1392,7 @@ private class SwipeAnchor(private val list: LazyListState, active: Boolean) {
             requestedKey = null
         }
         if (!returning || list.canScrollForward) return
-        for (item in list.layoutInfo.visibleItemsInfo) {
+        for (item in list.shownItems()) {
             val target = targetOffset(item.key) ?: continue
             if (item.offset <= target) return
             val index =
@@ -1634,12 +1637,11 @@ private fun ChatListFilter.emptyMessage(): Int =
 
 private data class ChatListScrollAnchor(val index: Int, val offset: Int)
 
-/** The first row below the header. Rows before it may still pass behind the header. */
-private fun LazyListState.firstShownItem(): LazyListItemInfo? =
-    layoutInfo.visibleItemsInfo.firstOrNull { it.index >= firstVisibleItemIndex }
+/** The rows below the header. Those before them may still pass behind the header. */
+private fun LazyListState.shownItems(): List<LazyListItemInfo> =
+    layoutInfo.visibleItemsInfo.filter { it.index >= firstVisibleItemIndex }
 
-private fun LazyListState.shows(key: Any): Boolean =
-    layoutInfo.visibleItemsInfo.any { it.key == key && it.index >= firstVisibleItemIndex }
+private fun LazyListState.shows(key: Any): Boolean = shownItems().any { it.key == key }
 
 private suspend fun LazyListState.revealMovedProject(key: String, index: Int, previousSize: Int) {
     val layout = layoutInfo

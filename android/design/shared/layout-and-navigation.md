@@ -54,8 +54,9 @@ panes).
   have no ground of their own. The list runs on for `32dp` behind them and
   dissolves into the page's ground on a smooth curve (`underFloatingBars`): full
   where the bar's title ends, clear `16dp` past the bar. At rest its ends stand
-  clear of the bar. This stands in for iOS's soft scroll edge, without a blur;
-  the platform could draw one from Android 12 on, but not below it.
+  clear of the bar and nothing veils them. This stands in for iOS's soft scroll
+  edge, without a blur; the platform could draw one from Android 12 on, but not
+  below it.
 - **Grouped pages:** Settings' top bar takes the `GroupedBackground` page
   ground and draws no divider.
 

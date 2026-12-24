@@ -69,12 +69,13 @@ private fun DrawScope.drawScrollEdge(ground: Color, hidden: Int, edge: Float, in
  * at each end that has a bar.
  *
  * A bar of 64 dp or more stands over the top, with a title [title] high in its middle; the rows are
- * gone where that text ends. A composer or another opaque control stands under the foot, with
- * [below] pixels of content past it: at rest nothing there is veiled.
+ * gone where that text ends. A composer or another opaque control stands under the foot. [above]
+ * and [below] are the pixels of content past each bar: at rest nothing clear of a bar is veiled.
  */
 fun Modifier.underFloatingBars(
     ground: Color,
     title: Dp? = null,
+    above: () -> Int = { Int.MAX_VALUE },
     below: (() -> Int)? = null,
 ): Modifier {
     if (title == null && below == null) return this
@@ -89,7 +90,8 @@ fun Modifier.underFloatingBars(
             drawContent()
             if (title != null) {
                 val clear = minOf(title / 2, OkouSpace.xxl).toPx()
-                drawSoftFade(ground, 0f, (under + ScrollEdgeDepth).toPx(), solid = clear)
+                val reach = under.toPx() + above().coerceIn(0, ScrollEdgeDepth.roundToPx())
+                drawSoftFade(ground, 0f, reach, solid = clear)
             }
             if (below != null) {
                 val shown = (below() / ScrollEdgeDepth.toPx()).coerceIn(0f, 1f)
