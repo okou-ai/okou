@@ -55,7 +55,7 @@ internal data class WorkspaceMentions(
 
 private class WorkspaceFolder(val host: String, val root: String)
 
-private val resolvingProject = WorkspaceMentions(status = R.string.chat_search_loading)
+private val pendingSearch = WorkspaceMentions(status = R.string.chat_search_loading)
 private val searching = WorkspaceMentions(status = R.string.composer_paths_searching)
 
 internal fun ComposerEntry.workspaceProject(target: ComposerTarget): String? =
@@ -79,14 +79,14 @@ internal fun workspaceMentions(
     // A cached inline snapshot can predate support for the Project's connection and root.
     // Resolve once for this token, independently of subsequent keystrokes.
     val visit = remember(editor, projectId, start) { mutableStateOf<WorkspaceFolder?>(null) }
-    var discovery by remember(visit) { mutableStateOf(resolvingProject) }
+    var discovery by remember(visit) { mutableStateOf(pendingSearch) }
     LaunchedWhileInteractive(visit) {
         source.changes
             .filter { it.remoteDevices || it.resync }
             .onStart { emit(ChatChanges()) }
             .collectLatest {
                 visit.value = null
-                discovery = resolvingProject
+                discovery = pendingSearch
                 try {
                     val project =
                         readWithBoundedRetry(source.authorized) { source.projectDetail(projectId) }
@@ -112,7 +112,7 @@ internal fun workspaceMentions(
             }
     }
     val folder = visit.value ?: return discovery
-    if (query == null) return WorkspaceMentions()
+    if (query == null) return pendingSearch
     val latestQuery by rememberUpdatedState(query)
     var rows by remember(folder, query) { mutableStateOf(searching) }
     fun current(): Boolean =

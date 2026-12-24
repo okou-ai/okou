@@ -24,6 +24,7 @@ import ai.okou.android.rememberDestinationResumed
 import ai.okou.android.rememberOkouHaptics
 import ai.okou.android.rememberReducedMotion
 import ai.okou.android.retainLivePageContent
+import ai.okou.android.retainSearchResultsWhileComposing
 import ai.okou.android.settings.DefaultModelSettings
 import ai.okou.android.showFeedbackFailure
 import ai.okou.android.state.ComposerDestinationPanel
@@ -770,7 +771,16 @@ internal fun ChatComposerField(
     val workspaceProject = entry.workspaceProject(target)
     val mentionQuery = mentionToken?.query.orEmpty()
     val mentionSource =
-        if (mentionOpen)
+        if (mentionOpen) {
+            // An IME can mark a committed word again without changing the token.
+            val pathQuery =
+                key(activeController, workspaceProject, mentionToken) {
+                    val composing = activeInput.composition != null
+                    retainSearchResultsWhileComposing(
+                        mentionQuery.takeUnless { composing },
+                        composing,
+                    )
+                }
             currentComposerMentionSource(model)
                 .copy(
                     workspace =
@@ -778,10 +788,10 @@ internal fun ChatComposerField(
                             activeController,
                             workspaceProject,
                             mentionToken.range.start,
-                            mentionQuery.takeIf { activeInput.composition == null },
+                            pathQuery,
                         ),
                 )
-        else null
+        } else null
     val mentionCandidates =
         remember(mentionSource, mentionQuery) {
             mentionSource?.candidates(mentionQuery).orEmpty()

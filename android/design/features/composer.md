@@ -402,12 +402,16 @@ the selected `Send to` destination. Show the localized type, a `20dp` file
 or open-folder icon and the complete relative path in `bodyLarge`, wrapping
 across lines as needed. Announce the type and path together once.
 
-Keep local suggestions available while searching. Show `Searching…` while
-checking the Project connection. Report file search progress, no matches
-or an unavailable search only after that check. A Project without a connected
-folder keeps the ordinary local results. Changing the query,
-editor, Project or connection retires earlier paths. Dismissing the panel
-or losing access keeps the draft, selection and editor focus. Choosing a
+Keep local suggestions available during search. Show `Searching…` while
+checking the Project connection or waiting for the keyboard to commit a
+changed query. Send only committed queries to the computer. Report file
+search progress, no matches or an unavailable search after the Project
+check. A Project without a connected folder keeps the ordinary local results.
+
+Keep path results when the keyboard marks an already committed word without
+changing the query. Changing the query, editor, Project or connection
+retires earlier paths. Dismissing the panel or losing access keeps the
+draft, selection and editor focus. Choosing a
 path replaces the current token in the message, a gap or a quote note.
 It never uploads, grants access or sends. `+` → `Files` still picks phone
 attachments.
@@ -534,7 +538,8 @@ failure).
 
 ## Verification
 
-- Search connected and disconnected Projects. Change destination and note
+- Search connected and disconnected Projects. Check keyboard suggestions
+  on committed words and edits before IME commit. Change destination and note
   while waiting. Check equal filenames in different folders, long paths,
   keyboard selection, a folder alone and cross-device edits before retry.
 

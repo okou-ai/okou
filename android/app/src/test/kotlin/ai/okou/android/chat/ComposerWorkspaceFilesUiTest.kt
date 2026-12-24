@@ -4,6 +4,7 @@ import ai.okou.android.ActivityFileFixture
 import ai.okou.android.CHAT_DATE
 import ai.okou.android.CHAT_IN_PROJECT
 import ai.okou.android.CHAT_PROJECT
+import ai.okou.android.TestImeController
 import ai.okou.android.remotedevices.WorkspaceFileMatch
 import ai.okou.android.selectionRange
 import ai.okou.android.setOkouContent
@@ -12,9 +13,11 @@ import ai.okou.android.withKeyboardInput
 import androidx.activity.ComponentDialog
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.platform.InterceptPlatformTextInput
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotSelected
@@ -52,6 +55,7 @@ internal class ComposerWorkspaceFilesUiTest : ActivityFileFixture() {
     private fun render(
         draft: EditableComposerDraft = EditableComposerDraft(),
         projectReady: CompletableDeferred<Unit>? = null,
+        ime: TestImeController? = null,
         search: suspend (String, String) -> List<WorkspaceFileMatch>,
         test: (ChatComposerModel) -> Unit,
     ) {
@@ -82,9 +86,12 @@ internal class ComposerWorkspaceFilesUiTest : ActivityFileFixture() {
             ->
             compose.runOnUiThread { model.open(target) }
             compose.setOkouContent {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
-                    ChatComposerField(model, target)
+                val content: @Composable () -> Unit = {
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
+                        ChatComposerField(model, target)
+                    }
                 }
+                if (ime != null) InterceptPlatformTextInput(ime.interceptor, content) else content()
             }
             waitMainIdle { model.uiState.value.journal != null }
             compose.waitForIdle()
@@ -113,6 +120,42 @@ internal class ComposerWorkspaceFilesUiTest : ActivityFileFixture() {
             } finally {
                 ready.complete(Unit)
             }
+        }
+    }
+
+    @Test
+    fun imeMarkingACommittedWordKeepsPathsButNewTextWaitsForCommit() {
+        val ime = TestImeController()
+        val queries = mutableListOf<String>()
+        render(
+            ime = ime,
+            search = { _, query ->
+                queries += query
+                if (query == "docs") listOf(folder) else listOf(file)
+            },
+        ) {
+            input.performClick().assertIsFocused()
+            compose.waitUntil(5_000) { ime.connection != null }
+            compose.runOnIdle { assertTrue(checkNotNull(ime.connection).commitText("@docs", 1)) }
+            waitDesc("Folder, ${folder.path}")
+
+            compose.runOnIdle { assertTrue(checkNotNull(ime.connection).setComposingRegion(1, 5)) }
+            desc("Folder, ${folder.path}").assertIsDisplayed()
+            assertMissing("Searching…", "No chats or Projects available")
+
+            compose.runOnIdle {
+                assertTrue(checkNotNull(ime.connection).setComposingText("src", 1))
+            }
+            advance(300)
+            input.assertIsFocused().assertTextContains("@src")
+            desc("Folder, ${folder.path}").assertDoesNotExist()
+            assertDisplayed("Searching…")
+            assertEquals(listOf("docs"), queries)
+
+            compose.runOnIdle { assertTrue(checkNotNull(ime.connection).finishComposingText()) }
+            waitDesc("File, ${file.path}")
+            assertEquals(listOf("docs", "src"), queries)
+            input.assertIsFocused().assertTextContains("@src")
         }
     }
 
