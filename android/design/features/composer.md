@@ -41,7 +41,7 @@ and pane widths.
 
 | Area               | Specification                                                                                                                                                                                                                                                                                               |
 | ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Outer insets       | `24dp` sides so the surface lines up with the transcript (`12dp` in a short window); `6dp` bottom on phone (`16dp` in two panes, `8dp` in a short window) above safe and IME insets.                                                                                                                        |
+| Outer insets       | `24dp` sides to match the iOS composer page inset (`12dp` in a short window); `6dp` bottom on phone (`16dp` in two panes, `8dp` in a short window) above safe and IME insets.                                                                                                                               |
 | Single & multiline | At one line the text region is at least `max(48dp, 1 line + 22dp)`, vertically centred, `8dp` after `+` and `4dp` before the trailing action. Open, it is at least two lines.                                                                                                                               |
 | Height cap         | The editor grows to six lines, then scrolls; the text area is also capped at `30%` of pre-IME window height (`48–160dp` at default scale), measuring attachments separately.                                                                                                                                |
 | Actions            | Leading `+` (`20dp` `OnSurface` glyph, `48dp` target, always kept in place and disabled when locked or unready), then the chosen model's mark while open. Trailing: the plain ink mic, then the primary action in a `48dp` circle. Both always show; `Send` is neutral grey while there is nothing to send. |
@@ -263,7 +263,7 @@ is already in flight, hold the share until it settles, then open a fresh draft.
 ## Reply forks
 
 Opens the [shared adaptive
-panel](../shared/components.md#menus-panels-and-confirmation-dialogs) titled
+panel](../../../mobile/design/shared/components.md#menus-panels-and-confirmation-dialogs) titled
 `Fork chat` over the source conversation (`git-branch` + `Forked from
 <chat title>`, original Project if any, full-width shared composer with
 separate temporary draft/model/attachments/voice, prefilled with a quote when

@@ -10,7 +10,7 @@ live in [Conversation cards](conversation-cards.md), email review in
 ## Transcript and app bar
 
 Use a small Material 3 `TopAppBar` on the page colour with no divider: Back as a
-round [floating control](../shared/components.md#floating-controls) at the
+round [floating control](../../../mobile/design/shared/components.md#floating-controls) at the
 start, the title and an optional subtitle, and end actions (Queue when
 non-empty, then the round floating `⋮` overflow, `ellipsis-vertical`, in the
 shared chat-menu order: pin, `Share chat` when the chat has something to
@@ -18,12 +18,12 @@ share, read state, the shared [`Manage chat` panel](inbox.md#manage-chat), then
 the open chat's own tools—`Find messages`, `Chat resources`, `Automations` and
 `Open browser`, opening the chat’s Cloud Browser session via the
 [authenticated in-app
-WebView](../shared/layout-and-navigation.md#authenticated-first-party-in-app-webview)
+WebView](../../../mobile/design/shared/layout-and-navigation.md#authenticated-first-party-in-app-webview)
 or Custom Tabs fallback—then `Archive`). Back
 and `⋮` stand on the page's `20dp` side margin, and the title starts `12dp`
 after Back. The bar has no ground of its own: the transcript runs on behind it
 and behind the composer and [dissolves
-there](../shared/layout-and-navigation.md#app-bars), with no blur. Share mode's
+there](../../../mobile/design/shared/layout-and-navigation.md#app-bars), with no blur. Share mode's
 bars are opaque.
 
 - **Title typography:** Use `titleMedium` (`17/22sp` SemiBold,
@@ -262,7 +262,7 @@ extends below:
 
 Icon-only `Back to latest` is a `48dp` circle (`20dp` `arrow-down`);
 labelled pills are `>= 48dp` tall (`labelMedium`, `16dp` icon). Both use the
-flat, borderless [floating surface](../shared/components.md#floating-controls)
+flat, borderless [floating surface](../../../mobile/design/shared/components.md#floating-controls)
 (`FloatingControl` fill, no edge or shadow), like the chat's
 floating Back and `⋮` controls. Fade in/out over `150ms`,
 dropping action/semantics immediately on exit. The jump
@@ -331,7 +331,7 @@ keeping the prior turn's summary above it.
   failure card border, reply actions, or completion footer to the composer
   frame. Stop stands only in the composer's send position; see [Stop
   outcomes](composer.md#queue-and-stop).
-- When a stop cannot be confirmed, a [banner](../shared/components.md) over the
+- When a stop cannot be confirmed, a [banner](../../../mobile/design/shared/components.md) over the
   composer reads `Stopping has not been confirmed.` with `Check status` and
   `Stop again`, and leaves once the run settles.
 
@@ -343,7 +343,7 @@ Count saved workflow cards and their confirmation as one reply.
 | ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Zero                      | Omit; use activity, pending, or failure feedback.                                                                                                     |
 | One                       | Static `>= 32dp` summary beside the avatar, above the reply (`Working` / `Completed` or elapsed duration).                                            |
-| Two or more               | Expandable [inline text action](../shared/components.md#inline-text-actions) showing duration + step count (collapsed by default, restored per turn). |
+| Two or more               | Expandable [inline text action](../../../mobile/design/shared/components.md#inline-text-actions) showing duration + step count (collapsed by default, restored per turn). |
 
 Format execution duration excluding pre-start queue wait
 (`Working for 1 min · 1 step`, `Worked for 1 min 24 sec · 2 steps`; omit step
@@ -392,7 +392,7 @@ and can go on, the title in `bodyLarge` Medium and the description in `bodyMediu
 `OnSurfaceVariant` `2dp` below. Place it at the end of
 the turn, exposing actions only on the latest recoverable turn while
 keeping historical reasons readable. Format account, usage, and balance facts
-with the [shared read-only detail card](../shared/components.md#read-only-detail-cards)
+with the [shared read-only detail card](../../../mobile/design/shared/components.md#read-only-detail-cards)
 stacking rule (`< 312dp` or `> 1.3×` font scale). Use a `250ms` static skeleton
 (`Loading recovery options…`) on cold server-backed recovery reads, refreshing
 details in place when returning to the chat. Every action is a neutral
@@ -414,7 +414,7 @@ from system errors, including past failures. Keep agent replies intact.
 | Usage limit on model account                           | Show affected account, known renewal times, and eligible reset count; offer `Switch model` or (Codex-eligible) `Reset usage and continue` (Google AI offers `Continue` without paid reset). |
 | Provider out of quota / Credential expired             | Explain condition; show `Open Subscriptions` (returns directly to the chat and preserved draft on Back).                                                                                    |
 | Okou credits insufficient                              | Show known balance and offer `Open Credit balance`.                                                                                                                                         |
-| Claude terms required                                  | Offer `Open Claude` via [External links](../shared/layout-and-navigation.md#external-links).                                                                                                |
+| Claude terms required                                  | Offer `Open Claude` via [External links](../../../mobile/design/shared/layout-and-navigation.md#external-links).                                                                                                |
 | Conversation/context length limit                      | Explain limit and offer `New chat`.                                                                                                                                                         |
 | Oversized input or image / Safety refusal              | Explain constraint; keep composer available for revision.                                                                                                                                   |
 | Claude or Google account verification required         | Explain required provider verification (Google instructs opening Antigravity with the same account; no automatic retry).                                                                    |
@@ -459,7 +459,7 @@ Only conversation-wide Share selection hides the whole row for sharing.
   above after content (`0dp` directly under a synthesized Okou header) and
   `24dp` optical clearance below to activity, completion, or composer.
 - **View run logs:** Opens the run debugger URL via
-  [External links](../shared/layout-and-navigation.md#external-links), updating
+  [External links](../../../mobile/design/shared/layout-and-navigation.md#external-links), updating
   immediately when debug visibility toggles in
   [Developer options](developer-options.md).
 - **Copy reply** copies the rendered reply, including tables, image
@@ -529,7 +529,7 @@ Only a pending submission freezes the form.
   every confirmed rating while the controls are disabled, including on other
   replies. If the action fails, keep the last confirmed selection and show
   `Couldn’t save feedback.` in a Snackbar.
-- `Bad response` opens the [shared mixed form](../shared/components.md#mixed-form-sheets)
+- `Bad response` opens the [shared mixed form](../../../mobile/design/shared/components.md#mixed-form-sheets)
   titled `What could be better?`. Wrap multi-select chips under `Reasons (optional)`
   in this order: `Inaccurate result`, `Didn’t follow instructions`, `Incomplete content`,
   `Poor formatting`, `Too slow or stuck`, `Other`. Follow with the multiline
@@ -551,7 +551,7 @@ actions remain). Reuse cached totals immediately from
 [process memory](../../../mobile/design/shared/state-and-feedback.md#data-patterns). Tapping opens
 the shared adaptive panel titled `Credit usage` with `Total credits` and
 grouped breakdowns (grouping default/preset model keys under `Okou`, using
-[read-only stacking](../shared/components.md#read-only-detail-cards)).
+[read-only stacking](../../../mobile/design/shared/components.md#read-only-detail-cards)).
 
 ## Find messages
 
@@ -560,9 +560,9 @@ slide-over](../../../mobile/design/shared/motion.md#page-transitions-and-predict
 to the detail pane on wide windows; predictive Back returns to the chat while
 keeping Workspace Search priority on wide windows when both are open). Uses the
 `56dp`-minimum integrated [Find search
-pill](../shared/components.md#search-bars-and-filters) (`720dp` cap) above
+pill](../../../mobile/design/shared/components.md#search-bars-and-filters) (`720dp` cap) above
 `16dp`-inset [segmented list
-rows](../shared/components.md#list-rows-and-segmented-lists).
+rows](../../../mobile/design/shared/components.md#list-rows-and-segmented-lists).
 
 - Searches the loaded chat snapshot (user and Okou text, displayed quotes,
   suggestion summaries, notes, inline reference titles, earlier replies, alt
@@ -582,7 +582,7 @@ rows](../shared/components.md#list-rows-and-segmented-lists).
 Opens from the `⋮` overflow via [250ms
 slide-over](../../../mobile/design/shared/motion.md#page-transitions-and-predictive-back) (`768dp`
 cap) using [segmented list
-groups](../shared/components.md#list-rows-and-segmented-lists) (`40dp` leading
+groups](../../../mobile/design/shared/components.md#list-rows-and-segmented-lists) (`40dp` leading
 tile, `24dp` trailing icon) in section order: `Artifacts` (newest-first with
 tail pagination and the same [live updates](artifacts.md#artifact-catalog) and
 [artifact actions](artifacts.md#favorites-and-deletion) as the directory), `Origin`,

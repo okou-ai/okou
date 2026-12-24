@@ -274,6 +274,13 @@ case "${1:-}" in
       "abcdeabcdeabcdeabcdeabcdeabcdeabcdeabcde")
         [ "${4:-}" = origin/main ] || [ "${MOCK_THREAD_NODES_GA_API_VALID:-1}" = "1" ]
         ;;
+      "a0d1a0d1a0d1a0d1a0d1a0d1a0d1a0d1a0d1a0d1")
+        case "${4:-}" in
+          origin/main) exit 0 ;;
+          "$TARGET_COMMIT") [ "${MOCK_REMOTE_AUDIT_API_VALID:-1}" = "1" ] ;;
+          *) exit 1 ;;
+        esac
+        ;;
       "$MOCK_SANDBOX_LEASE_FLOOR")
         case "${4:-}" in
           origin/main) [ "${MOCK_SANDBOX_LEASE_ON_MAIN:-1}" = "1" ] ;;
@@ -939,6 +946,9 @@ case "${1:-}" in
         ;;
       *rollback-floors/thread-nodes-ga-api*)
         printf '%s\n' "${MOCK_THREAD_NODES_GA_COMMIT-abcdeabcdeabcdeabcdeabcdeabcdeabcdeabcde}"
+        ;;
+      *rollback-floors/remote-audit-host-kinds-api*)
+        printf '%s\n' "${MOCK_REMOTE_AUDIT_API_COMMIT-a0d1a0d1a0d1a0d1a0d1a0d1a0d1a0d1a0d1a0d1}"
         ;;
       *rollback-floors/workflow-task-fact-reader-api*)
         printf '%s\n' "${MOCK_WORKFLOW_TASK_FACT_READER_COMMIT-facefeedfacefeedfacefeedfacefeedfacefeed}"
@@ -2050,6 +2060,10 @@ queue_rejection "Cannot resolve the Thread nodes GA API floor" '^(curl|ssh) ' ''
   MOCK_THREAD_NODES_GA_COMMIT=
 queue_rejection "Rollback target predates Thread nodes GA" '^(curl|ssh) ' '' '' \
   MOCK_THREAD_NODES_GA_API_VALID=0
+queue_rejection "Cannot resolve the remote audit API floor" '^(curl|ssh) ' '' '' \
+  MOCK_REMOTE_AUDIT_API_COMMIT=
+queue_rejection "Rollback target predates the remote audit App minimum" '^(curl|ssh) ' '' '' \
+  MOCK_REMOTE_AUDIT_API_VALID=0
 queue_rejection "Cannot resolve the sandbox lease independent API floor" '^(curl|ssh) ' '' '' \
   MOCK_SANDBOX_LEASE_FLOOR=invalid
 queue_rejection "Cannot resolve the sandbox lease independent API floor" '^(curl|ssh) ' '' '' \

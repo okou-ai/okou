@@ -65,8 +65,24 @@ a current Run retain the official Runner attribution.
 The Runner uploads network logs after completion using the existing file,
 batch and time limits. Its field allowlist excludes HTTP headers and bodies.
 After Axiom confirms a raw batch, the Runner emits the corresponding
-`model_provider_request` and `sandbox_network_summary` operations on a
-best-effort basis. DNS rows contribute only to raw logs.
+`model_provider_request` operations on a best-effort basis.
+
+At final job flush the Runner emits at most one `sandbox_network_summary`
+for a Run with observed traffic, independently of the network file, batch
+boundaries and receipts. The [private addon snapshot](mitm-addon-contracts.md#per-run-network-observations)
+supplies request and response bytes for finished HTTP requests and TCP flows,
+including interruptions. Each contributes one to `conn_count`. Both
+`duration_ms` and `max_conn_duration_ms` report the longest observation.
+Rate-limited outbound non-TCP packets from the kernel add only to
+`net_tx_bytes`. DNS log rows contribute nothing. Sampling and proxy-level
+accounting limit coverage of bytes on the wire.
+
+If the addon snapshot is unavailable or the kernel reader fails to acknowledge
+the drain, the Runner marks surviving observations with `success=false` and
+`outcome=partial`. It emits no summary without evidence. Delivery is best
+effort. While older Runners still emit per-batch summaries, group by Run,
+sum `net_tx_bytes`, `net_rx_bytes` and `conn_count`, and take the maximum
+of `max_conn_duration_ms`. Counting summary rows does not count Runs.
 
 Missing or invalid Axiom configuration disables remote delivery. Missing
 assignment identity disables run-scoped delivery. Neither condition nor an

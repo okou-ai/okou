@@ -18,8 +18,7 @@ import { detach, Reason } from "../../signals/utils.ts";
 import { shouldUseNativeAnchorNavigation } from "./attachment-preview.tsx";
 import { attachmentFilenameFromUrl } from "./attachment-url.ts";
 
-// Keep the top crop sharp on tall pages. The strip and the uncropped swipe
-// preview share one width-limited image, capped at the delivery size limit.
+// The strip also supplies a placeholder while an image is still in flight.
 const thumbnailSize = { width: 128, height: 2048 } as const;
 
 function frameSize({ ratio }: ChatMedia) {
@@ -136,8 +135,8 @@ function GalleryImage({
         draggable={false}
         onLoad={({ currentTarget }) => {
           const { naturalWidth, naturalHeight } = currentTarget;
-          setDisplay({
-            url: item.url,
+          setDisplay(item.url, {
+            src,
             status: "ready",
             ratio:
               naturalWidth > 0 && naturalHeight > 0
@@ -146,7 +145,7 @@ function GalleryImage({
           });
         }}
         onError={() => {
-          setDisplay({ url: item.url, status: "failed" });
+          setDisplay(item.url, { src, status: "failed" });
         }}
         className={cn(
           galleryImageClass,
@@ -173,11 +172,10 @@ function galleryImageInput(item: ChatMedia) {
 // file can have a different actual size from its reserved slide.
 function imageLayout(
   item: ChatMedia,
-  display: { url: string; ratio?: number } | undefined,
+  display: { ratio?: number } | undefined,
   failed: boolean,
 ) {
-  const ratio =
-    (display?.url === item.url ? display.ratio : undefined) ?? item.ratio;
+  const ratio = display?.ratio ?? item.ratio;
   if (!ratio || failed) {
     return { crop: false };
   }
@@ -205,14 +203,13 @@ function MediaFrame({
 }) {
   const { t } = useTranslation();
   const setDisplay = useSet(selection.setDisplay$);
-  const display = useGet(selection.display$);
-  const failed =
-    unavailable || (display?.url === item.url && display.status === "failed");
+  const last = useGet(selection.displays$).get(item.url);
+  const display = last?.src === src ? last : undefined;
+  const failed = unavailable || display?.status === "failed";
   const { crop, style } = imageLayout(item, display, failed);
   // A new full-size request may take much longer than a swipe. Keep the
   // already requested strip image in flow until the new image has dimensions.
-  const placeholder =
-    display?.url !== item.url && thumbnail !== src ? thumbnail : undefined;
+  const placeholder = !display && thumbnail !== src ? thumbnail : undefined;
   const open = useSet(openMarkdownArtifact$);
   const openImage = useSet(openAttachmentLightbox$);
   const signal = useGet(pageSignal$);
@@ -297,7 +294,7 @@ function MediaFrame({
           playsInline
           preload="metadata"
           onError={() => {
-            setDisplay({ url: item.url, status: "failed" });
+            setDisplay(item.url, { src, status: "failed" });
           }}
           className="block size-full bg-black object-contain"
         />
@@ -377,8 +374,7 @@ function GalleryFrame({
 
 function GallerySlides({ gallery }: { gallery: ChatMediaRow }) {
   const { items, selection, index } = gallery;
-  const outgoing = useGet(selection.outgoing$);
-  const exited = useSet(selection.exited$);
+  const previousUrl = useGet(selection.previousUrl$);
   const drag = useGet(selection.drag$);
   const multiple = items.length > 1;
   return (
@@ -387,24 +383,15 @@ function GallerySlides({ gallery }: { gallery: ChatMediaRow }) {
         const active = position === index;
         const direction = Math.sign(position - index);
         const neighbour = drag !== 0 && position === index - Math.sign(drag);
-        // Let a decoded image slide out without swapping it for a blurry thumbnail.
-        // Players always unmount immediately, including when switching mid-playback.
-        const previous = outgoing?.url === media.url;
-        const leaving = media.kind === "image" && previous && outgoing.full;
+        // Keep the same image mounted through a drag, selection and reversal.
+        // Only the active page may mount a video player.
+        const adjacent = Math.abs(position - index) === 1;
+        const retained = adjacent || previousUrl === media.url;
         // Reveal the incoming slide before its first transform frame. Delaying
         // visibility even one frame leaves a gap on non-adjacent jumps.
         return (
           <div
             key={media.url}
-            onTransitionEnd={(event) => {
-              if (
-                event.target === event.currentTarget &&
-                event.propertyName === "transform" &&
-                previous
-              ) {
-                exited(media.url);
-              }
-            }}
             inert={!active}
             aria-hidden={!active}
             className={cn(
@@ -420,13 +407,13 @@ function GallerySlides({ gallery }: { gallery: ChatMediaRow }) {
               transform: `translate3d(calc(${direction * 100}% + ${drag}px),0,0)`,
             }}
           >
-            {active || leaving ? (
+            {active || (retained && media.kind === "image") ? (
               <GalleryFrame
                 item={media}
                 selection={selection}
-                hasStrip={active && multiple}
+                hasStrip={multiple}
               />
-            ) : Math.abs(position - index) === 1 || previous ? (
+            ) : retained ? (
               <Thumbnail item={media} />
             ) : null}
           </div>

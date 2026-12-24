@@ -307,7 +307,7 @@ internal class ChatRecompositionTest : ContentComposeFixture() {
     fun draftMarkersFollowConfirmedChangesAndStayStableWhileTyping() {
         val marked = testConfirmedChat(id = CHAT_IN_PROJECT).copy(hasDraft = true)
         val threads = listOf(chat, marked)
-        val listReadOrder = mutableLongStateOf(SavedDraftMarker.currentOrder())
+        val listReadOrder = mutableLongStateOf(ChatDraftOrder.current())
         val composer = mutableStateOf(ComposerState())
         lateinit var markers: Set<String>
         compose.setContent {

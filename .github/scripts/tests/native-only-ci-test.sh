@@ -52,7 +52,7 @@ with tempfile.TemporaryDirectory() as temp:
             return
         assert result.returncode == 0, result.stderr
         return dict(line.split('=', 1) for line in result.stdout.splitlines())
-    def expect(ios_only, ts_needed, codeql_needed, *, scripts=True, desktop=True, **args):
+    def expect(ios_only, ts_needed, codeql_needed, *, scripts=True, desktop=False, **args):
         actual = detect(**args)
         assert actual == {'ios-only': str(ios_only).lower(),
                           'turbo-ts-checks-needed': str(ts_needed).lower(),
@@ -60,14 +60,14 @@ with tempfile.TemporaryDirectory() as temp:
                           'workflow-script-tests-needed': str(scripts).lower(),
                           'desktop-needed': str(desktop).lower()}, actual
 
-    expect(False, True, True)  # Empty diffs are not an exemption.
+    expect(False, True, True, desktop=True)  # Empty diffs are not an exemption.
     branch('ios')
     write('ios/App.swift', 'changed')
     write('ios/name\nwith-newline.swift', 'changed')
     ios_head = commit('ios')
     expect(True, False, False, scripts=False, desktop=False)
     expect(True, False, False, scripts=False, desktop=False, event='merge_group')
-    expect(False, True, True, event='push')
+    expect(False, True, True, desktop=True, event='push')
     git('rm', '--quiet', 'ios/App.swift')
     commit('delete ios')
     expect(True, False, False, scripts=False, desktop=False, ref=ios_head)
@@ -94,7 +94,7 @@ with tempfile.TemporaryDirectory() as temp:
     mobile_docs_head = commit('mobile design specs')
     for event in ['pull_request', 'merge_group']:
         expect(False, False, False, scripts=False, desktop=False, event=event)
-    expect(False, True, True, event='push')
+    expect(False, True, True, desktop=True, event='push')
     write('mobile/design/example.js', 'example()\n')
     commit('non-markdown input under mobile/design')
     expect(False, True, True)
@@ -112,10 +112,10 @@ with tempfile.TemporaryDirectory() as temp:
     commit('cache input')
     write('ios/App.swift', 'unrelated head')
     commit('app')
-    expect(True, False, False, event='merge_group')
+    expect(True, False, False, desktop=True, event='merge_group')
     git('mv', 'ios/scripts/build-cache.py', 'ios/cache.swift')
     commit('move cache helper')
-    expect(True, False, False, ref='HEAD^')
+    expect(True, False, False, desktop=True, ref='HEAD^')
 
     branch('ios-mjs')
     write('ios/scripts/testflight.mjs', 'console.log(1)\n')
@@ -152,12 +152,46 @@ with tempfile.TemporaryDirectory() as temp:
     write('docs/testing.md', '# Testing\n')
     write('README.md', '# Repo\n')
     commit('non-js native and docs')
-    expect(False, True, False)
+    expect(False, True, False, desktop=True)
 
     branch('desktop-mjs')
     write('desktop/scripts/update-manifest.mjs', 'export {}\n')
     commit('desktop js script')
-    expect(False, True, True)
+    expect(False, True, True, desktop=True)
+
+    for name, path, ts, codeql, desktop in [
+        ('desktop', 'desktop/Okou/App/Window.swift', False, False, True),
+        ('android', 'android/app/src/main/Main.kt', False, False, False),
+        ('android-ui', 'android/core/ui/src/main/res/drawable/item.xml', False, True, False),
+        ('android-js', 'android/scripts/validate.mjs', True, True, False),
+        ('android-contract', 'android/core/api/src/main/kotlin/ai/okou/android/api/generated/Models.kt', True, False, False),
+        ('android-history', 'android/core/api/src/test/kotlin/ai/okou/android/api/historyfixtures/ApiModels.kt', True, False, False),
+        ('android-previews', 'android/feature/artifacts/src/main/kotlin/ai/okou/android/artifacts/OfficialArtifactPreviews.kt', True, False, False),
+        ('desktop-contract', 'desktop/Okou/Core/Generated/ApiRoutes.swift', True, False, True),
+        ('web', 'turbo/apps/platform/src/main.ts', True, True, False),
+        ('api', 'turbo/apps/api/src/signals/routes/test.ts', True, True, False),
+        ('chrome', 'turbo/apps/desktop-browser-extension/src/worker.js', True, True, True),
+        ('node', 'crates/okou-node/src/main.rs', False, False, True),
+        ('node-transport', 'crates/ably-subscriber/src/lib.rs', False, False, True),
+        ('rust-deps', 'crates/Cargo.lock', False, False, True),
+        ('desktop-cache', '.github/actions/restore-desktop-cache/action.yml', True, True, True),
+        ('classifier', '.github/scripts/checks/classify-native-changes.sh', True, True, True),
+    ]:
+        branch('change-' + name)
+        write(path, 'changed')
+        commit(name)
+        for event in ['pull_request', 'merge_group']:
+            expect(False, ts, codeql, desktop=desktop, event=event)
+
+    branch('desktop-mixed')
+    write('desktop/Okou/Screen\nView.swift', 'struct View {}')
+    commit('earlier desktop change')
+    write('turbo/app.ts', 'last web change')
+    commit('web')
+    expect(False, True, True, desktop=True, event='merge_group')
+    git('mv', 'desktop/Okou/Screen\nView.swift', 'turbo/Screen.swift')
+    commit('move away from Desktop')
+    expect(False, True, True, desktop=True, ref='HEAD^')
 
     branch('rename-out')
     git('mv', 'ios/App.swift', 'turbo/App.swift')

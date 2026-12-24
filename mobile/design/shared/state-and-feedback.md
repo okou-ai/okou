@@ -103,7 +103,7 @@ background: live remote-host tunnels and streams ([Remote
 sessions](../../../android/design/features/remote-sessions.md#recovery-and-back),
 [System usage](../../../android/design/features/computers.md#new-chat-and-system-usage)),
 [authenticated in-app
-WebView](../../../android/design/shared/layout-and-navigation.md#authenticated-first-party-in-app-webview)
+WebView](layout-and-navigation.md#authenticated-first-party-in-app-webview)
 page reloads, expired provider sign-in restarts ([Model
 accounts](../../../android/design/features/models.md#subscriptions-and-limits)),
 and explicit setup checks ([Connect a

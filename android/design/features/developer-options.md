@@ -20,12 +20,12 @@ explanatory footer:
    - `Build commit` row (no leading icon or reserved icon slot, trailing
      `arrow-up-right`, 40-character lowercase monospace commit SHA wrapping without
      truncation at `320dp` / `200%`), opening the GitHub commit via
-     [External links](../shared/layout-and-navigation.md#external-links).
+     [External links](../../../mobile/design/shared/layout-and-navigation.md#external-links).
    - `Feature switches` navigation row (no leading icon, standard chevron)
      opening the child [Feature switches](#feature-switches) page.
 2. **[Run debug logs](#run-debug-logs)** for the current workspace member.
 3. **`Push diagnostics` group:** Uses the
-   [shared read-only detail card](../shared/components.md#read-only-detail-cards)
+   [shared read-only detail card](../../../mobile/design/shared/components.md#read-only-detail-cards)
    for Google Play services, app notification permission, and the chat-run
    notification channel (keeping labels visible while checking; refreshing
    local checks on entry and foreground return without triggering registration

@@ -1,7 +1,7 @@
 # Workspace entry and access
 
 Use the [full-screen entry
-layout](../shared/layout-and-navigation.md#full-screen-entry-screens) for
+layout](../../../mobile/design/shared/layout-and-navigation.md#full-screen-entry-screens) for
 branded sign-in, workspace preparation/selection, empty-access, access recovery,
 and sign-out screens: one layout, with the wordmark at the top leading edge and
 the content leading-aligned at the readable width. The Inbox header, with its
@@ -103,7 +103,7 @@ workspace):
   diameter for wide glyphs, `50%` otherwise, SemiBold `0sp` tracking).
 - The Inbox header switcher clips the `28dp` logo to a circle, concentric in a
   `48dp` flat
-  [floating circle](../shared/components.md#floating-controls) beside the
+  [floating circle](../../../mobile/design/shared/components.md#floating-controls) beside the
   `titleMedium` workspace name, as one control with a full-pill `2dp` focus
   outline offset `2dp` outward and a ripple clipped to the pill (accessible
   name `Switch workspace, <name>`).
@@ -137,7 +137,7 @@ initiating controls to idle without stalling. Revocation stays available.
 
 Confirm `Sign out` from the Settings overview or workspace entry using the
 [shared confirmation
-dialog](../shared/components.md#menus-panels-and-confirmation-dialogs). Cancel
+dialog](../../../mobile/design/shared/components.md#menus-panels-and-confirmation-dialogs). Cancel
 restores focus to the trigger. Confirming signs out only the current account on
 this device. Show progress in the entry layout and block duplicates. Keep drafts
 scoped to their original account. Open the remaining account's workspace flow if

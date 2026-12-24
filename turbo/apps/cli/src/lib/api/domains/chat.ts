@@ -130,10 +130,12 @@ export async function listChatThreadEvents(options: {
   handleError(result, "Failed to list chat thread events");
 }
 
-export async function getChatIndicators(): Promise<Indicators> {
+export async function getChatIndicators(
+  projectId?: string,
+): Promise<Indicators> {
   const config = await getClientConfig();
   const client = initClient(chatThreadsContract, config);
-  const result = await client.indicators();
+  const result = await client.indicators({ query: { projectId } });
   if (result.status === 200) {
     return result.body;
   }

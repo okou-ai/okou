@@ -2351,7 +2351,6 @@ pub(super) async fn run_in_sandbox_with_process_cancel_timeouts(
         ..
     } = bootstrap;
     let observations = config.registry.run_usage(context.run_id);
-    let run_usage = observations.clone();
     let pre_spawn_start = &start;
     let pre_spawn_telemetry = &mut *telemetry;
     let prepared_agent = model_catalog_prefetch
@@ -2447,7 +2446,7 @@ pub(super) async fn run_in_sandbox_with_process_cancel_timeouts(
                         timing.shell_started_at,
                         timing.ready_at,
                     );
-                    telemetry.track_first_llm_request(run_usage, spawn_ms, context.api_start_time);
+                    telemetry.track_first_llm_request(spawn_ms, context.api_start_time);
                     telemetry.record_sandbox_startup(
                         start.sandbox_startup_path,
                         start.reuse_result,

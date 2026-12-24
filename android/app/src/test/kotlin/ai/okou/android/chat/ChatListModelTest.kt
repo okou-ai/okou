@@ -2,7 +2,6 @@
 
 package ai.okou.android.chat
 
-import ai.okou.android.AppFilesFixture
 import ai.okou.android.CHAT_DATE
 import ai.okou.android.CHAT_EVENT
 import ai.okou.android.CHAT_IN_PROJECT
@@ -11,9 +10,6 @@ import ai.okou.android.CHAT_PROJECT
 import ai.okou.android.ContentReadFreshnessMillis
 import ai.okou.android.HISTORY_LAST_EVENT
 import ai.okou.android.SuspendGate
-import ai.okou.android.TestChatBackend
-import ai.okou.android.TestChatService
-import ai.okou.android.TestRealtimeService
 import ai.okou.android.advanceAndRun
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.RequiredUpdate
@@ -21,1207 +17,42 @@ import ai.okou.android.api.SignedTransferHttpException
 import ai.okou.android.api.generated.ChatArchive
 import ai.okou.android.api.generated.ChatEvents
 import ai.okou.android.api.generated.ChatSnapshot
-import ai.okou.android.api.generated.ChatSnapshotVariant1
-import ai.okou.android.api.generated.HistorySnapshot
 import ai.okou.android.api.generated.Indicators
 import ai.okou.android.api.generated.IndicatorsThreadsValue as IndicatorValue
-import ai.okou.android.api.generated.ProjectArchive
-import ai.okou.android.api.generated.ProjectEvents
-import ai.okou.android.api.generated.ProjectEventsEventsItem
 import ai.okou.android.api.generated.ProjectEventsEventsItemKind as ProjectEventKind
 import ai.okou.android.api.generated.ProjectSnapshot
 import ai.okou.android.api.generated.ProjectSnapshotVariant1
-import ai.okou.android.api.generated.ProjectSnapshotVariant1ProjectsItem
 import ai.okou.android.api.generated.ReadState
 import ai.okou.android.api.generated.ThreadDetail
 import ai.okou.android.api.httpError
-import ai.okou.android.auth.WorkspaceChatModels
-import ai.okou.android.auth.WorkspaceIdentity
-import ai.okou.android.auth.WorkspaceRealtime
-import ai.okou.android.auth.workspaceChats
 import ai.okou.android.chat.ChatListFilter as Filter
 import ai.okou.android.chat.ChatReadPhase as Phase
 import ai.okou.android.chat.ChatRowAction as Action
 import ai.okou.android.chatEventWire
 import ai.okou.android.completeOnExit
-import ai.okou.android.historyEventWire
-import ai.okou.android.push.AndroidNotificationReconciler
 import ai.okou.android.runStep
 import ai.okou.android.settleAfter
-import ai.okou.android.testConfirmedChat
-import ai.okou.android.testHistoryEvent
-import ai.okou.android.testModel
-import ai.okou.android.withTestMain
-import android.database.SQLException
 import androidx.lifecycle.ViewModelStore
-import androidx.lifecycle.viewModelScope
-import androidx.sqlite.driver.bundled.BundledSQLiteDriver
-import androidx.test.core.app.ApplicationProvider
-import java.io.File
 import java.io.IOException
 import java.net.ConnectException
 import java.util.UUID
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.CoroutineDispatcher
-import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.StandardTestDispatcher
-import kotlinx.coroutines.test.TestDispatcher
 import kotlinx.coroutines.test.TestScope
-import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.json.Json
-import org.junit.After
 import org.junit.Assert.*
 import org.junit.Test
 
-private val ChatListUiState.failedRowAction
-    get() = rowActionFailures.lastOrNull()
-private const val AltEventId = "77777777-7777-4777-8777-777777777777"
-private const val SortEventId = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
-private val bothChats = listOf(CHAT_PERSONAL, CHAT_IN_PROJECT)
-private val TestJson = Json { ignoreUnknownKeys = true }
-private val EmptyIndicators = Indicators(emptyMap(), emptyMap())
-private val EmptyChatEvents = ChatEvents(emptyList(), false)
-private val EmptyProjectEvents = ProjectEvents(emptyList(), false)
-private val EmptyChatSnapshot =
-    TestJson.decodeFromString<ChatSnapshot>(
-        """{"chatThreads":[],"latestEventId":null,"latestSeqId":null}""",
-    )
-
-private fun unreadOnly() = Indicators(emptyMap(), mapOf(CHAT_PERSONAL to CHAT_DATE))
-
-private fun activeIndicators(thread: String = CHAT_PERSONAL) =
-    Indicators(mapOf(thread to IndicatorValue.ACTIVE), emptyMap())
-
-private fun confirmedProject(
-    name: String = "Research",
-    id: String = CHAT_PROJECT,
-    sortOrder: String? = null,
-) = ConfirmedProject(id, name, CHAT_DATE, CHAT_DATE, sortOrder)
-
-private fun confirmedChat(
-    id: String = CHAT_PERSONAL,
-    title: String = "Personal",
-    pinnedAt: String? = null,
-    pinOrder: String? = null,
-) = testConfirmedChat(id = id, title = title, pinnedAt = pinnedAt, pinOrder = pinOrder)
-
-private fun chatSnapshot(
-    url: String = "https://fixture.test/archive",
-    eventId: String? = HISTORY_LAST_EVENT,
-    seqId: Long? = 18,
-) = ChatSnapshotVariant1(url, 60, eventId, seqId)
-
-private fun lostResponse(message: String = "Response lost") =
-    ApiFailure.Network(IOException(message))
-
-private fun connectFailure(message: String? = null) =
-    ApiFailure.Network(if (message == null) ConnectException() else ConnectException(message))
-
-private fun seqId(seq: Long) = "${seq.toString().padStart(8, '0')}-0000-4000-8000-000000000000"
-
-private fun renamedEvent(
-    seq: Long,
-    title: String,
-    id: String = seqId(seq),
-    thread: String = CHAT_PERSONAL,
-) = chatEventWire(id = id, seq = seq, thread = thread, kind = "renamed", title = title)
-
-private fun mutedEvent(
-    seq: Long,
-    muted: Boolean,
-    id: String = seqId(seq),
-    thread: String = CHAT_PERSONAL,
-) =
-    chatEventWire(
-        id = id,
-        seq = seq,
-        thread = thread,
-        kind = "sort_touched",
-        extra = ",\"muted\":$muted",
-    )
-
-private fun deletedEvent(seq: Long, id: String = seqId(seq), thread: String = CHAT_PERSONAL) =
-    chatEventWire(id = id, seq = seq, thread = thread, kind = "deleted")
-
-private fun archiveEvent(
-    seq: Long,
-    archived: Boolean = true,
-    id: String = seqId(seq),
-    thread: String = CHAT_PERSONAL,
-) = chatEventWire(id, seq, thread, if (archived) "archived" else "unarchived")
-
-private fun pinEvent(
-    id: String,
-    seq: Long,
-    thread: String = CHAT_PERSONAL,
-    kind: String = "sort_touched",
-    pinOrder: String? = null,
-) =
-    chatEventWire(
-        id = id,
-        seq = seq,
-        thread = thread,
-        kind = kind,
-        extra = if (pinOrder == null) "" else ""","pinOrder":"$pinOrder"""",
-    )
-
-private fun failWriteTrigger(name: String, table: String) =
-    "CREATE TRIGGER $name BEFORE INSERT ON $table BEGIN SELECT RAISE(ABORT, 'disk failure fixture'); END"
-
-private fun projectMemberEvent(
-    seq: Long,
-    thread: String = CHAT_IN_PROJECT,
-    projectId: String? = CHAT_PROJECT,
-    id: String = seqId(seq),
-    kind: String = "created",
-) =
-    chatEventWire(
-        id = id,
-        seq = seq,
-        thread = thread,
-        kind = kind,
-        extra = ",\"projectId\":${projectId?.let { "\"$it\"" } ?: "null"}",
-    )
-
-private fun checkpointOf(events: ChatEvents) =
-    ChatCheckpoint(
-        ChatArchive(emptyList()),
-        ChatCursor(),
-        events.events,
-        events.events.last().cursor(),
-    )
-
-private fun projectItem(name: String = "Research", id: String = CHAT_PROJECT) =
-    ProjectSnapshotVariant1ProjectsItem(id, name, CHAT_DATE, CHAT_DATE)
-
-private fun projectEvents(vararg items: ProjectEventsEventsItem) =
-    ProjectEvents(items.toList(), false)
-
-private fun singleProjectSnapshot(
-    name: String = "Research",
-) = ProjectSnapshotVariant1(listOf(projectItem(name)), null, 0)
-
-private fun laterChatEvent(id: String = AltEventId) =
-    chatEventWire(id = id, seq = 18, thread = CHAT_IN_PROJECT)
-        .replace(CHAT_DATE, "2026-11-14T00:00:00.000Z")
-
-private fun TestScope.step(settle: Boolean) = if (settle) advanceUntilIdle() else runCurrent()
-
-private fun gate() = CompletableDeferred<Unit>()
-
-private fun <T> deferred() = CompletableDeferred<T>()
-
-private class RequestQueue<T> {
-    private val started = ArrayDeque<CompletableDeferred<Unit>>()
-    private val responses = ArrayDeque<CompletableDeferred<T>>()
-
-    fun enqueue(): Pair<CompletableDeferred<Unit>, CompletableDeferred<T>> =
-        (gate() to deferred<T>()).also {
-            started.addLast(it.first)
-            responses.addLast(it.second)
-        }
-
-    suspend fun next(): T {
-        started.removeFirst().complete(Unit)
-        return responses.removeFirst().await()
-    }
-}
-
-private fun TestScope.release(gate: CompletableDeferred<Unit>, settle: Boolean = false) =
-    gate.complete(Unit).also { step(settle) }
-
-private fun <T> TestScope.complete(
-    deferred: CompletableDeferred<T>,
-    value: T,
-    settle: Boolean = false,
-) = deferred.complete(value).also { step(settle) }
-
-private fun TestScope.reject(
-    deferred: CompletableDeferred<*>,
-    error: Throwable,
-    settle: Boolean = false,
-) = deferred.completeExceptionally(error).also { step(settle) }
-
-private fun TestScope.refreshAll(model: ChatListModel, settle: Boolean = false) =
-    model.refresh().also { step(settle) }
-
-private fun TestScope.deleteProject(
-    model: ChatListModel,
-    projectId: String = CHAT_PROJECT,
-    settle: Boolean = false,
-) = model.deleteProject(projectId).also { step(settle) }
-
-private fun TestScope.renameThread(model: ChatListModel, title: String) =
-    model.renameThread(CHAT_PERSONAL, title).also { runCurrent() }
-
-private fun TestScope.renameProject(
-    model: ChatListModel,
-    name: String,
-    projectId: String = CHAT_PROJECT,
-    settle: Boolean = false,
-) = model.renameProject(projectId, name).also { step(settle) }
-
-private fun TestScope.moveThread(model: ChatListModel, threadId: String, projectId: String?) =
-    assertTrue(model.moveThreadToProject(threadId, projectId)).also { runCurrent() }
-
-private fun TestScope.undoRow(
-    model: ChatListModel,
-    undo: ChatRowUndo = checkNotNull(model.state.rowUndo),
-    settle: Boolean = false,
-) = assertTrue(model.undoRowAction(undo)).also { step(settle) }
-
-private val ChatListModel.state
-    get() = uiState.value
-private val ChatListModel.singleThread
-    get() = state.threads.single()
-private val ChatListModel.singleConfirmed
-    get() = state.confirmedThreads.single()
-private val ChatListModel.singleProject
-    get() = state.projects.single()
-
-private fun ChatListModel.isUnread(threadId: String = CHAT_PERSONAL) = state.isUnread(threadId)
-
-private suspend fun ConversationHistoryModel.restoreAnchor() = restoreReadingAnchor(CHAT_PERSONAL)
-
-private fun ChatListModel.assertPhases(
-    list: Phase? = null,
-    indicators: Phase? = null,
-    projects: Phase? = null,
-) {
-    if (list != null) assertEquals(list, state.listPhase)
-    if (indicators != null) assertEquals(indicators, state.indicatorsPhase)
-    if (projects != null) assertEquals(projects, state.projectsPhase)
-}
-
-private fun ChatListUiState.thread(id: String) = threads.single { it.id == id }
-
-private fun ChatListUiState.confirmedThread(id: String) = confirmedThreads.single { it.id == id }
-
-private fun ChatListUiState.threadIds() = threads.map { it.id }
-
-private val ChatListUiState.projectIds
-    get() = projects.map { it.id }
-
-private fun ChatListUiState.indicatorOf(threadId: String = CHAT_PERSONAL) =
-    indicators?.threads?.get(threadId)
-
-private fun ChatListUiState.group(projectId: String? = null) =
-    chatListGroups(this).single { it.projectId == projectId }
-
-private fun ChatListUiState.groupThreadIds(filter: Filter = this.filter) =
-    chatListGroups(this, filter).flatMap { it.threads }.map { it.id }
-
-private fun ChatListUiState.singleGroupIds(filter: Filter? = null) =
-    (if (filter == null) chatListGroups(this) else chatListGroups(this, filter))
-        .single()
-        .threads
-        .map { it.id }
-
-private fun ChatListUiState.archivedProjectIds() =
-    chatListGroups(this, Filter.Archived).mapNotNull { it.project?.id }
-
-private fun ChatListUiState.assertRowIdle(
-    checkUndo: Boolean = false,
-    checkFailed: Boolean = true,
-    checkReadIntents: Boolean = false,
-) {
-    assertTrue(pendingRowActions.isEmpty())
-    if (checkFailed) assertNull(failedRowAction)
-    if (checkUndo) assertNull(rowUndo)
-    if (checkReadIntents) assertTrue(readIntents.isEmpty())
-}
-
-private fun ChatListUiState.assertProjectRenameRejected(eventId: String) =
-    assertEquals(ProjectRenameRejection(CHAT_PROJECT, eventId), projectRenameRejection)
-
-private suspend fun ChatCacheStore.Lease.savedChatTitle() =
-    replayChats(checkNotNull(load()).checkpoint).single().title
-
-private suspend fun ChatCacheStore.Lease.savedProjectName() =
-    replayProjects(checkNotNull(loadProjects()).checkpoint).single().name
-
-private fun ChatListUiState.actionsFor(threadId: String, projectId: String? = null) =
-    group(projectId).let { g ->
-        val row = g.threads.single { it.id == threadId }
-        rowActions(row, g, g.threads.indexOf(row))
-    }
-
-internal abstract class ChatListModelTestFixture : AppFilesFixture() {
-    private val caches = mutableListOf<ChatCacheStore>()
-    protected lateinit var chatModels: WorkspaceChatModels
-        private set
-
-    protected val workspaceHistory
-        get() = chatModels.history
-
-    protected lateinit var workspaceCache: ChatCacheStore.Lease
-        private set
-
-    protected lateinit var warming: ChatHistoryWarming
-        private set
-
-    protected lateinit var updates: ChatUpdatesModel
-        private set
-
-    protected fun cache(directory: File, dispatcher: CoroutineDispatcher = Dispatchers.IO) =
-        ChatCacheStore(ApplicationProvider.getApplicationContext(), directory, dispatcher).also {
-            caches += it
-        }
-
-    @After fun closeCaches() = runBlocking { caches.forEach { it.close() } }
-
-    protected fun execute(root: File, sql: String) {
-        BundledSQLiteDriver().open(root.resolve("chats.db").path).use { connection ->
-            connection.prepare(sql).use { it.step() }
-        }
-    }
-
-    protected val identity =
-        WorkspaceIdentity("https://api.okou.ai/", "user-a", "session-a", "org-a", "member")
-    protected val json = TestJson
-
-    protected fun historyCheckpoint(id: String) =
-        HistoryCheckpoint(
-            id,
-            listOf(testHistoryEvent(thread = id)),
-            HistoryCursor(HISTORY_LAST_EVENT, 37),
-        )
-
-    protected fun page(seq: Long = 17) =
-        json.decodeFromString<ChatEvents>(
-            """{"events":[${chatEventWire(seq = seq)}],"hasMore":false}""",
-        )
-
-    protected fun page(events: List<String>) =
-        json.decodeFromString<ChatEvents>(
-            """{"events":[${events.joinToString(",")}],"hasMore":false}""",
-        )
-
-    protected fun page(first: String, vararg rest: String) = page(listOf(first) + rest)
-
-    protected open inner class Service : TestChatService() {
-        var listRead: suspend () -> ChatEvents = { page() }
-        var statusRead: suspend () -> Indicators = {
-            Indicators(mapOf(CHAT_PERSONAL to IndicatorValue.UNREAD), emptyMap())
-        }
-        var eventsRead: (suspend (Long?) -> ChatEvents)? = null
-        var detailRead: (suspend (String) -> ThreadDetail)? = null
-        var chatSnapshotRead: (suspend () -> ChatSnapshot)? = null
-        var chatArchiveRead: (suspend (String) -> ChatArchive)? = null
-        var historySnapshotRead: (suspend (String) -> HistorySnapshot)? = null
-        var historyRowsRead: (suspend (String, HistoryCursor) -> HistoryPage)? = null
-        var readWrite: (suspend (String, String?) -> ReadState)? = null
-        var unreadWrite: (suspend (String) -> ReadState)? = null
-        var markAllReadWrite: (suspend () -> Unit)? = null
-        var renameWrite: (suspend (String, String, String) -> Unit)? = null
-        var deleteWrite: (suspend (String, String) -> Unit)? = null
-        var archiveWrite: (suspend (String, Boolean, String) -> Unit)? = null
-        var muteWrite: (suspend (String, Boolean, String) -> Unit)? = null
-        var pinWrite: (suspend (String, String?, String) -> Unit)? = null
-        var pinReorderWrite: (suspend (String, String, String) -> Unit)? = null
-        var projectSnapshotRead: (suspend () -> ProjectSnapshot)? = null
-        var projectEventsRead: (suspend (Long) -> ProjectEvents)? = null
-        var createProjectWrite: (suspend (String, String, String?) -> ConfirmedProject)? = null
-        var projectDetailRead: (suspend (String) -> ConfirmedProject)? = null
-        var deleteProjectWrite: (suspend (String, String) -> Unit)? = null
-
-        override suspend fun chatSnapshot() = chatSnapshotRead?.invoke() ?: EmptyChatSnapshot
-
-        override suspend fun chatArchive(url: String) =
-            chatArchiveRead?.invoke(url) ?: super.chatArchive(url)
-
-        override suspend fun chatEvents(since: Long?) = eventsRead?.invoke(since) ?: listRead()
-
-        override suspend fun indicators() = statusRead()
-
-        override suspend fun threadDetail(threadId: String) =
-            detailRead?.invoke(threadId) ?: super.threadDetail(threadId)
-
-        override suspend fun historySnapshot(threadId: String) =
-            historySnapshotRead?.invoke(threadId) ?: super.historySnapshot(threadId)
-
-        override suspend fun historyRows(threadId: String, cursor: HistoryCursor) =
-            historyRowsRead?.invoke(threadId, cursor) ?: super.historyRows(threadId, cursor)
-
-        override suspend fun markRead(threadId: String, throughEventId: String?) =
-            readWrite?.invoke(threadId, throughEventId) ?: super.markRead(threadId, throughEventId)
-
-        override suspend fun markUnread(threadId: String) =
-            unreadWrite?.invoke(threadId) ?: super.markUnread(threadId)
-
-        override suspend fun markAllRead() = markAllReadWrite?.invoke() ?: super.markAllRead()
-
-        override suspend fun renameThread(threadId: String, title: String, eventId: String) =
-            renameWrite?.invoke(threadId, title, eventId)
-                ?: super.renameThread(threadId, title, eventId)
-
-        override suspend fun deleteThread(threadId: String, eventId: String) =
-            deleteWrite?.invoke(threadId, eventId) ?: super.deleteThread(threadId, eventId)
-
-        override suspend fun setArchived(threadId: String, archived: Boolean, eventId: String) =
-            archiveWrite?.invoke(threadId, archived, eventId)
-                ?: super.setArchived(threadId, archived, eventId)
-
-        override suspend fun setMuted(threadId: String, muted: Boolean, eventId: String) =
-            muteWrite?.invoke(threadId, muted, eventId) ?: super.setMuted(threadId, muted, eventId)
-
-        override suspend fun setPinned(threadId: String, pinOrder: String?, eventId: String) =
-            pinWrite?.invoke(threadId, pinOrder, eventId)
-                ?: super.setPinned(threadId, pinOrder, eventId)
-
-        override suspend fun reorderPinnedThread(
-            threadId: String,
-            pinOrder: String,
-            eventId: String,
-        ) =
-            pinReorderWrite?.invoke(threadId, pinOrder, eventId)
-                ?: super.reorderPinnedThread(threadId, pinOrder, eventId)
-
-        override suspend fun projectSnapshot() =
-            projectSnapshotRead?.invoke() ?: super.projectSnapshot()
-
-        override suspend fun projectEvents(since: Long) =
-            projectEventsRead?.invoke(since) ?: super.projectEvents(since)
-
-        override suspend fun createProject(projectId: String, name: String, fromThreadId: String?) =
-            createProjectWrite?.invoke(projectId, name, fromThreadId)
-                ?: super.createProject(projectId, name, fromThreadId)
-
-        override suspend fun projectDetail(projectId: String) =
-            projectDetailRead?.invoke(projectId) ?: super.projectDetail(projectId)
-
-        override suspend fun deleteProject(projectId: String, eventId: String) =
-            deleteProjectWrite?.invoke(projectId, eventId)
-                ?: super.deleteProject(projectId, eventId)
-    }
-
-    protected val readIndicators = EmptyIndicators
-    protected val newerReadAt = "2026-11-13T00:00:01.000Z"
-    protected val nextTerminalId = "88888888-8888-4888-8888-888888888889"
-
-    protected fun TestScope.assertAtBoundary(
-        ms: Long,
-        before: Int,
-        after: Int? = null,
-        count: () -> Int,
-    ) {
-        advanceAndRun(ms - 1)
-        assertEquals(before, count())
-        advanceAndRun(1)
-        if (after != null) assertEquals(after, count())
-    }
-
-    protected inner class HistoryService(gateHistoryRows: Boolean = false) : Service() {
-        val readBoundaries = mutableListOf<String?>()
-        val submissions
-            get() = readBoundaries.size
-
-        val syncGate = CompletableDeferred<Unit>()
-        var mark: suspend () -> ReadState = { ReadState(CHAT_DATE) }
-        var markExplicitlyUnread: suspend () -> ReadState = { ReadState(null) }
-        var firstEventType = "run.completed"
-        var followingTerminal: String? = null
-        var beforeHistoryRows: suspend () -> Unit =
-            if (gateHistoryRows) ({ syncGate.await() }) else ({})
-
-        init {
-            listRead = { page(chatEventWire(), projectMemberEvent(23, id = AltEventId)) }
-            statusRead = { unreadIndicators(CHAT_IN_PROJECT, CHAT_DATE) }
-        }
-
-        fun succeedRead(at: String = CHAT_DATE) {
-            mark = {
-                statusRead = { EmptyIndicators }
-                ReadState(at)
-            }
-        }
-
-        override suspend fun historySnapshot(threadId: String): Nothing =
-            throw httpError(404, "CHAT_EVENT_SNAPSHOT_NOT_FOUND")
-
-        override suspend fun historyRows(threadId: String, cursor: HistoryCursor): HistoryPage {
-            beforeHistoryRows()
-            val first = historyEventWire(thread = threadId, type = firstEventType)
-            val following = followingTerminal?.let { at ->
-                historyEventWire(
-                    id = nextTerminalId,
-                    seq = 38,
-                    thread = threadId,
-                    type = "run.completed",
-                    run = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
-                    createdAt = at,
-                )
-            }
-            val events = listOfNotNull(first, following).map { HistoryEvent.decode(it) }
-            val last = events.last()
-            return HistoryPage(
-                events.filter { it.seqId > cursor.seqId },
-                HistoryCursor(last.id, last.seqId),
-                false,
-            )
-        }
-
-        override suspend fun threadDetail(threadId: String) = ThreadDetail(null)
-
-        override suspend fun markRead(threadId: String, throughEventId: String?): ReadState {
-            readBoundaries += throughEventId
-            return mark()
-        }
-
-        override suspend fun markUnread(threadId: String) = markExplicitlyUnread()
-    }
-
-    protected inner class ArchiveService : Service() {
-        private val events =
-            mutableListOf(
-                17L to chatEventWire(),
-                18L to
-                    chatEventWire(
-                        id = AltEventId,
-                        seq = 18,
-                        thread = CHAT_IN_PROJECT,
-                        title = "Second chat",
-                    ),
-            )
-        var beforeArchive: suspend (String) -> Unit = {}
-        var beforeUnarchive: suspend () -> Unit = {}
-        var afterUnarchive: () -> Unit = {}
-        var beforeEvents: suspend () -> Unit = {}
-
-        override suspend fun chatEvents(since: Long?): ChatEvents {
-            beforeEvents()
-            return page(events.filter { it.first > (since ?: 0) }.map { it.second })
-        }
-
-        override suspend fun setArchived(threadId: String, archived: Boolean, eventId: String) {
-            if (archived) beforeArchive(threadId) else beforeUnarchive()
-            val seq = events.last().first + 1
-            events.add(seq to archiveEvent(seq, archived, eventId, threadId))
-            if (!archived) afterUnarchive()
-        }
-    }
-
-    internal suspend fun <T> ChatCacheStore.withLease(
-        block: suspend (ChatCacheStore.Lease) -> T,
-    ): T = open(identity) { true }.use { block(it) }
-
-    internal fun unreadIndicators(thread: String = CHAT_PERSONAL, at: String = CHAT_DATE) =
-        Indicators(mapOf(thread to IndicatorValue.UNREAD), mapOf(thread to at))
-
-    internal fun projectEvent(
-        kind: ProjectEventKind = ProjectEventKind.RENAMED,
-        name: String? = null,
-        id: String = CHAT_EVENT,
-        seqId: Long = 1,
-        projectId: String = CHAT_PROJECT,
-        archived: Boolean? = null,
-        lastArchivedAt: String? = null,
-        sortOrder: String? = null,
-    ) =
-        ProjectEventsEventsItem(
-            id = id,
-            seqId = seqId,
-            projectId = projectId,
-            kind = kind,
-            name = name,
-            archived = archived,
-            lastArchivedAt = lastArchivedAt,
-            createdAt = CHAT_DATE,
-            sortOrder = sortOrder,
-        )
-
-    internal fun createModel(
-        store: ViewModelStore,
-        service: TestChatBackend,
-        chatCache: ChatCacheStore,
-        dispatcher: CoroutineDispatcher,
-        workspace: WorkspaceIdentity = identity,
-        authorized: () -> Boolean = { true },
-        wallMillis: () -> Long = System::currentTimeMillis,
-    ): ChatListModel {
-        val lease = store.openChatCache(chatCache, workspace, authorized)
-        return store.testModel {
-            listOnlyModel(
-                service,
-                lease,
-                workspace,
-                dispatcher,
-                service::threadDetail,
-                authorized,
-                wallMillis,
-            )
-        }
-    }
-
-    internal suspend fun TestScope.withMainDispatcher(
-        vararg stores: ViewModelStore,
-        onFinally: suspend () -> Unit = {},
-        afterClear: suspend () -> Unit = {},
-        block: suspend (TestDispatcher) -> Unit,
-    ) {
-        val dispatcher = StandardTestDispatcher(testScheduler)
-        withTestMain(dispatcher) {
-            try {
-                block(dispatcher)
-            } finally {
-                try {
-                    withContext(NonCancellable) { onFinally() }
-                } finally {
-                    try {
-                        stores.forEach { it.clear() }
-                    } finally {
-                        try {
-                            withContext(NonCancellable) { afterClear() }
-                        } finally {
-                            runCurrent()
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    protected suspend fun TestScope.withCatchUpModel(
-        service: TestChatBackend,
-        realtime: TestRealtimeService? = null,
-        authorized: () -> Boolean = { true },
-        chatCache: ChatCacheStore? = null,
-        wallMillis: () -> Long = System::currentTimeMillis,
-        onNotificationsMayBeRead: ((Long) -> Unit)? = null,
-        onFailure: (Exception) -> Unit = {},
-        exercise: suspend (ChatListModel) -> Unit,
-    ) {
-        val store = ViewModelStore()
-        withMainDispatcher(store) { dispatcher ->
-            workspaceCache =
-                store.openChatCache(
-                    chatCache ?: cache(temporary.newFolder(), dispatcher),
-                    identity,
-                    authorized,
-                )
-            chatModels =
-                store.workspaceChats(
-                    service = service,
-                    historyService = service,
-                    cache = workspaceCache,
-                    identity = identity,
-                    authorized = authorized,
-                    onFailure = onFailure,
-                    dispatcher = dispatcher,
-                    monotonicMillis = { testScheduler.currentTime },
-                    wallMillis = wallMillis,
-                    onNotificationsMayBeRead = onNotificationsMayBeRead,
-                )
-            val model = chatModels.list
-            warming =
-                store.openHistoryWarming(
-                    service,
-                    workspaceCache,
-                    model,
-                    workspaceHistory,
-                    authorized,
-                    onFailure,
-                    dispatcher,
-                    wallMillis,
-                )
-            if (realtime != null) {
-                val workspace = WorkspaceRealtime()
-                store.put("realtime", workspace)
-                updates =
-                    workspace.attach(
-                        realtime,
-                        model,
-                        workspaceHistory,
-                        warming,
-                        authorized,
-                        onFailure,
-                        onDraftChanged = {},
-                        onNotificationsMayBeRead = { onNotificationsMayBeRead?.invoke(it) },
-                    )
-            }
-            exercise(model)
-        }
-    }
-
-    internal suspend fun TestScope.withRefreshedModel(
-        service: TestChatBackend,
-        settle: Boolean = false,
-        realtime: TestRealtimeService? = null,
-        authorized: () -> Boolean = { true },
-        chatCache: ChatCacheStore? = null,
-        wallMillis: () -> Long = System::currentTimeMillis,
-        onNotificationsMayBeRead: ((Long) -> Unit)? = null,
-        onFailure: (Exception) -> Unit = {},
-        exercise: suspend (ChatListModel) -> Unit,
-    ) =
-        withCatchUpModel(
-            service,
-            realtime,
-            authorized,
-            chatCache,
-            wallMillis,
-            onNotificationsMayBeRead,
-            onFailure,
-        ) { model ->
-            model.refresh()
-            if (settle) advanceUntilIdle() else runCurrent()
-            exercise(model)
-        }
-
-    protected fun <S : TestChatBackend> refreshedModelTest(
-        service: S,
-        settle: Boolean = false,
-        realtime: TestRealtimeService? = null,
-        authorized: () -> Boolean = { true },
-        wallMillis: () -> Long = System::currentTimeMillis,
-        onNotificationsMayBeRead: ((Long) -> Unit)? = null,
-        onFailure: (Exception) -> Unit = {},
-        exercise: suspend TestScope.(S, ChatListModel) -> Unit,
-    ) = runTest {
-        withRefreshedModel(
-            service,
-            settle = settle,
-            realtime = realtime,
-            authorized = authorized,
-            wallMillis = wallMillis,
-            onNotificationsMayBeRead = onNotificationsMayBeRead,
-            onFailure = onFailure,
-        ) { model ->
-            exercise(service, model)
-        }
-    }
-
-    protected fun refreshedModelTest(
-        settle: Boolean = false,
-        realtime: TestRealtimeService? = null,
-        authorized: () -> Boolean = { true },
-        wallMillis: () -> Long = System::currentTimeMillis,
-        onNotificationsMayBeRead: ((Long) -> Unit)? = null,
-        onFailure: (Exception) -> Unit = {},
-        setup: Service.() -> Unit = {},
-        exercise: suspend TestScope.(Service, ChatListModel) -> Unit,
-    ) =
-        refreshedModelTest(
-            Service().apply(setup),
-            settle = settle,
-            realtime = realtime,
-            authorized = authorized,
-            wallMillis = wallMillis,
-            onNotificationsMayBeRead = onNotificationsMayBeRead,
-            onFailure = onFailure,
-            exercise = exercise,
-        )
-
-    protected fun catchUpModelTest(
-        wallMillis: () -> Long = System::currentTimeMillis,
-        setup: Service.() -> Unit = {},
-        exercise: suspend TestScope.(Service, ChatListModel) -> Unit,
-    ) = runTest {
-        val service = Service().apply(setup)
-        withCatchUpModel(service, wallMillis = wallMillis) { model -> exercise(service, model) }
-    }
-
-    protected fun foregroundModelTest(
-        settle: Boolean = true,
-        setup: Service.() -> Unit = {},
-        exercise: suspend TestScope.(Service, TestRealtimeService, ChatListModel) -> Unit,
-    ) = runTest {
-        val realtime = TestRealtimeService()
-        val service = Service().apply(setup)
-        withCatchUpModel(service, realtime) { model ->
-            model.refresh()
-            updates.foreground(true)
-            if (settle) advanceUntilIdle() else runCurrent()
-            exercise(service, realtime, model)
-        }
-    }
-
-    protected fun TestScope.testCache(root: File = temporary.newFolder()) =
-        cache(root, StandardTestDispatcher(testScheduler))
-
-    protected suspend fun TestScope.withInterceptedCache(
-        onPrepare: (String) -> Unit,
-        block: suspend (ChatCacheStore) -> Unit,
-    ) {
-        chatCacheStoreWithDriver(
-                temporary.newFolder(),
-                interceptingSqliteDriver { connection, sql ->
-                    onPrepare(sql)
-                    connection.prepare(sql)
-                },
-                StandardTestDispatcher(testScheduler),
-            )
-            .useCache { cache ->
-                block(cache)
-            }
-    }
-
-    protected suspend fun ChatCacheStore.saveProjectCheckpoint(
-        project: ConfirmedProject,
-        confirmedAt: Long = 100,
-        eventId: String? = null,
-        seqId: Long = 0,
-    ) {
-        withLease {
-            assertTrue(
-                it.saveProjects(
-                    ProjectCheckpoint(ProjectArchive(listOf(project), eventId, seqId)),
-                    confirmedAt,
-                ),
-            )
-        }
-    }
-
-    protected fun TestScope.runRowAction(
-        model: ChatListModel,
-        action: Action,
-        threadId: String = CHAT_PERSONAL,
-        settle: Boolean = false,
-    ) {
-        assertTrue(model.performRowAction(threadId, action))
-        step(settle)
-    }
-
-    protected fun TestScope.refreshList(model: ChatListModel, settle: Boolean = false) {
-        model.refreshList()
-        step(settle)
-    }
-
-    protected fun TestScope.refreshMetadata(model: ChatListModel, settle: Boolean = false) {
-        model.refreshMetadata()
-        step(settle)
-    }
-
-    protected fun TestScope.refreshIndicators(model: ChatListModel, settle: Boolean = false) {
-        model.refreshIndicators()
-        step(settle)
-    }
-
-    protected fun unreadModel(
-        store: ViewModelStore,
-        cache: ChatCacheStore,
-        service: Service,
-        dispatcher: CoroutineDispatcher,
-        wallMillis: () -> Long,
-    ) = createModel(store, service, cache, dispatcher, wallMillis = wallMillis)
-
-    protected fun pinnedEvents(
-        vararg threads: String,
-        pinOrder: (Int) -> String = { "a0" },
-    ): List<String> = threads.flatMapIndexed { index, thread ->
-        val created = 17L + 2 * index
-        val pinned = created + 1
-        listOf(
-            chatEventWire(id = seqId(created), seq = created, thread = thread),
-            pinEvent(seqId(pinned), pinned, thread, "pinned", pinOrder(index)),
-        )
-    }
-
-    protected inner class MuteService(
-        initiallyMuted: Boolean = false,
-        initialUnread: Indicators = unreadOnly(),
-    ) : Service() {
-        val events = mutableListOf(chatEventWire())
-        val commands = mutableListOf<String>()
-        var acknowledgeRead: suspend () -> ReadState = { ReadState(CHAT_DATE) }
-
-        init {
-            if (initiallyMuted) events.add(mutedEvent(18, true, HISTORY_LAST_EVENT))
-            listRead = { page(events) }
-            statusRead = { initialUnread }
-        }
-
-        override suspend fun markRead(threadId: String, throughEventId: String?): ReadState {
-            commands.add("mark-read")
-            return acknowledgeRead()
-        }
-
-        override suspend fun markUnread(threadId: String): ReadState {
-            commands.add("mark-unread")
-            return ReadState(null)
-        }
-
-        override suspend fun setMuted(threadId: String, muted: Boolean, eventId: String) {
-            muteWrite?.invoke(threadId, muted, eventId)
-                ?: run {
-                    commands.add(if (muted) "mute" else "unmute")
-                    events.add(mutedEvent(17L + events.size, muted, eventId, threadId))
-                }
-        }
-    }
-
-    protected suspend fun TestScope.withCachedProjectRename(
-        service: HeldProjectRenameService,
-        exercise: suspend (ChatListModel, ChatCacheStore) -> Unit,
-    ) {
-        val root = temporary.newFolder()
-        val diskCache = testCache(root)
-        diskCache.saveProjectCheckpoint(
-            ConfirmedProject(CHAT_PROJECT, "Before", CHAT_DATE, CHAT_DATE),
-        )
-        withRefreshedModel(service, chatCache = testCache(root), settle = true) { model ->
-            assertEquals(1, service.projectReads)
-            assertEquals(ChatListSource.Cache, model.uiState.value.projectsSource)
-            assertTrue(model.uiState.value.canRenameProject(CHAT_PROJECT))
-            exercise(model, diskCache)
-        }
-    }
-
-    protected inner class ProjectOrganizationService(
-        private val additionalProjectId: String? = null,
-    ) : Service() {
-        private val events =
-            mutableListOf(
-                17L to chatEventWire(),
-                18L to projectMemberEvent(18),
-                19L to pinEvent(seqId(19), 19, CHAT_PERSONAL, "pinned", "a0"),
-                20L to pinEvent(seqId(20), 20, CHAT_IN_PROJECT, "pinned", "a2"),
-            )
-        private val projectEvents = mutableListOf<ProjectEventsEventsItem>()
-        var chatReadUnavailable = false
-        var projectReadUnavailable = false
-        val moveIds = mutableListOf<String>()
-        val deleteIds = mutableListOf<String>()
-        val archiveIds = mutableListOf<String>()
-        var moveResponse: suspend (String, String?, String) -> Unit = { _, _, _ ->
-            error("Unexpected move")
-        }
-        var deleteResponse: suspend (String) -> Unit = { error("Unexpected deletion") }
-        var archiveResponse: suspend (Boolean, String) -> Unit = { _, _ ->
-            error("Unexpected archive")
-        }
-
-        override suspend fun indicators() = activeIndicators(CHAT_IN_PROJECT)
-
-        override suspend fun chatEvents(since: Long?): ChatEvents {
-            if (chatReadUnavailable) throw httpError(503)
-            return page(events.filter { it.first > (since ?: 0) }.map { it.second })
-        }
-
-        override suspend fun projectSnapshot() =
-            ProjectSnapshotVariant1(
-                listOfNotNull(
-                    projectItem(),
-                    additionalProjectId?.let { projectItem("Operations", it) },
-                ),
-                null,
-                0,
-            )
-
-        override suspend fun projectEvents(since: Long): ProjectEvents {
-            if (projectReadUnavailable) throw httpError(503)
-            return ProjectEvents(projectEvents.filter { it.seqId > since }, false)
-        }
-
-        override suspend fun moveThreadToProject(
-            threadId: String,
-            projectId: String?,
-            eventId: String,
-        ) {
-            moveIds += eventId
-            moveResponse(threadId, projectId, eventId)
-        }
-
-        override suspend fun deleteProject(projectId: String, eventId: String) {
-            assertTrue(projectId == CHAT_PROJECT || projectId == additionalProjectId)
-            deleteIds += eventId
-            deleteResponse(eventId)
-        }
-
-        override suspend fun setProjectArchived(
-            projectId: String,
-            archived: Boolean,
-            eventId: String,
-        ) {
-            assertTrue(projectId == CHAT_PROJECT || projectId == additionalProjectId)
-            archiveIds += eventId
-            archiveResponse(archived, eventId)
-        }
-
-        override suspend fun renameProject(
-            projectId: String,
-            name: String,
-            eventId: String,
-        ): ConfirmedProject = throw httpError(503)
-
-        fun publishMembership(thread: String, project: String?, event: String) {
-            val sequence = events.last().first + 1
-            events +=
-                sequence to
-                    projectMemberEvent(sequence, thread, project, event, kind = "project_updated")
-        }
-
-        fun publishProjectRename(name: String, event: String) {
-            projectEvents +=
-                projectEvent(id = event, seqId = projectEvents.size.toLong() + 1, name = name)
-        }
-
-        fun publishProjectArchived(archived: Boolean, event: String, name: String = "Research") {
-            projectEvents +=
-                projectEvent(
-                    id = event,
-                    seqId = projectEvents.size.toLong() + 1,
-                    name = name,
-                    archived = archived,
-                    lastArchivedAt = if (archived) CHAT_DATE else null,
-                )
-        }
-
-        fun publishDeletion(event: String, projectId: String = CHAT_PROJECT) {
-            projectEvents +=
-                projectEvent(
-                    kind = ProjectEventKind.DELETED,
-                    id = event,
-                    seqId = projectEvents.size.toLong() + 1,
-                    projectId = projectId,
-                )
-            if (projectId == CHAT_PROJECT) {
-                publishMembership(CHAT_IN_PROJECT, null, seqId(21))
-            }
-        }
-    }
-
-    protected inner class HeldProjectRenameService(
-        initialRead: CompletableDeferred<Unit>? = null,
-        private val projectName: String = "Before",
-    ) : Service() {
-        var response = CompletableDeferred<Unit>()
-        val sent = mutableListOf<String>()
-        var projectReads = 0
-        var nextProjectRead = initialRead
-        var projectSnapshots = 0
-        var collectionUnavailable = false
-        var receipt: ProjectEventsEventsItem? = null
-        var responseName: String? = null
-
-        override suspend fun projectSnapshot(): ProjectSnapshotVariant1 {
-            projectSnapshots++
-            return singleProjectSnapshot(projectName)
-        }
-
-        override suspend fun projectEvents(since: Long): ProjectEvents {
-            projectReads++
-            if (collectionUnavailable) throw httpError(404)
-            val result = ProjectEvents(listOfNotNull(receipt?.takeIf { it.seqId > since }), false)
-            val read = nextProjectRead
-            nextProjectRead = null
-            read?.await()
-            return result
-        }
-
-        override suspend fun renameProject(
-            projectId: String,
-            name: String,
-            eventId: String,
-        ): ConfirmedProject {
-            sent += eventId
-            response.await()
-            return ConfirmedProject(projectId, responseName ?: name, CHAT_DATE, CHAT_DATE, "a0")
-        }
-    }
-}
-
-internal class ChatListModelTest : ChatListModelTestFixture() {
-    private suspend fun TestScope.verifyDiskHistoryCleared(
-        service: TestChatBackend,
-        clearedId: String,
-        keptId: String,
-        position: ConversationAnchor,
-        settle: Boolean = false,
-        exercise: suspend (ChatListModel) -> Unit,
-    ) {
-        val root = temporary.newFolder()
-        testCache(root).useCache { disk ->
-            withRefreshedModel(service, chatCache = disk, settle = settle) { model ->
-                workspaceCache.saveHistory(historyCheckpoint(clearedId), 1234)
-                workspaceCache.saveReadingAnchor(clearedId, position)
-                workspaceCache.saveReadingAnchor(keptId, position)
-                exercise(model)
-            }
-        }
-        testCache(root).withLease {
-            assertNull(it.loadHistory(clearedId))
-            assertNull(it.loadReadingAnchor(clearedId))
-            assertEquals(position, it.loadReadingAnchor(keptId))
-        }
-    }
-
-    @Test
-    fun remoteAndLocalDeletionsClearTheOpenChatAndItsPosition() = runTest {
-        for (localRequest in listOf(false, true)) {
-            var snapshot: ChatSnapshot? = null
-            var deletion: String? = null
-            val response = gate()
-            val service =
-                Service().apply {
-                    detailRead = { ThreadDetail(null) }
-                    historyRowsRead = { _, cursor -> HistoryPage(emptyList(), cursor, false) }
-                    chatSnapshotRead = { snapshot ?: EmptyChatSnapshot }
-                    chatArchiveRead = { ChatArchive(emptyList()) }
-                    eventsRead = { since ->
-                        when {
-                            since == null -> page()
-                            since == 17L && snapshot != null -> throw httpError(410)
-                            since < 19 -> page(listOfNotNull(deletion))
-                            else -> EmptyChatEvents
-                        }
-                    }
-                    deleteWrite = { _, eventId ->
-                        deletion = deletedEvent(19, eventId)
-                        response.await()
-                    }
-                }
-            val position = ConversationAnchor("event", 24f)
-            verifyDiskHistoryCleared(
-                service,
-                CHAT_PERSONAL,
-                CHAT_IN_PROJECT,
-                position,
-                settle = true,
-            ) { model ->
-                workspaceHistory.open(model.singleThread)
-                assertNotNull(
-                    workspaceHistory.uiState.first { it.phase == HistoryPhase.Ready }.transcript,
-                )
-                assertEquals(position, workspaceHistory.restoreReadingAnchor(CHAT_PERSONAL))
-                completeOnExit(response) {
-                    if (localRequest) {
-                        runRowAction(model, Action.Delete)
-                        assertNotNull(deletion)
-                    } else {
-                        // A snapshot omits hidden chats without revoking access.
-                        snapshot = chatSnapshot()
-                        refreshList(model, settle = true)
-                        assertTrue(model.state.threads.isEmpty())
-                        deletion = deletedEvent(19, CHAT_PROJECT)
-                    }
-                    assertNotNull(workspaceHistory.uiState.value.transcript)
-                    assertEquals(position, workspaceHistory.restoreReadingAnchor(CHAT_PERSONAL))
-                    refreshList(model, settle = true)
-                    assertTrue(model.state.threads.isEmpty())
-                    assertNull(workspaceHistory.uiState.value.transcript)
-                    assertNull(workspaceHistory.restoreReadingAnchor(CHAT_PERSONAL))
-                }
-                advanceUntilIdle()
-            }
-        }
-    }
-
+internal class ChatListModelTest : ChatListTestFixture() {
     @Test
     fun aFailedRenameAllowsANewSaveBeforeTheOriginalEventArrives() {
         val latest = gate()
@@ -1358,81 +189,6 @@ internal class ChatListModelTest : ChatListModelTestFixture() {
     }
 
     @Test
-    fun aHeldDetailDoesNotBlockTheListOrIndicatorsAndAMissingChatKeepsItsOwnFailure() {
-        val detail = deferred<ThreadDetail>()
-        refreshedModelTest(
-            settle = true,
-            setup = {
-                detailRead = { detail.await() }
-                historySnapshotRead = { throw httpError(404, "CHAT_EVENT_SNAPSHOT_NOT_FOUND") }
-                historyRowsRead = { _, cursor -> HistoryPage(emptyList(), cursor, false) }
-            },
-        ) { service, model ->
-            workspaceHistory.open(model.singleThread)
-            workspaceHistory.uiState.first { it.phase == HistoryPhase.Ready }
-            service.listRead = { page(renamedEvent(18, "Updated")) }
-            service.statusRead = { EmptyIndicators }
-            refreshList(model)
-            refreshIndicators(model, settle = true)
-            assertEquals("Updated", model.singleThread.title)
-            assertEquals(EmptyIndicators, model.state.indicators)
-            assertEquals(Phase.Loading, workspaceHistory.uiState.value.detailPhase)
-
-            reject(detail, httpError(404, "CHAT_THREAD_NOT_FOUND"), settle = true)
-            assertEquals(HistoryPhase.Missing, workspaceHistory.uiState.value.phase)
-            assertNull(workspaceHistory.uiState.value.transcript)
-            assertEquals(Phase.Ready, model.state.listPhase)
-            assertEquals(Phase.Ready, model.state.indicatorsPhase)
-        }
-    }
-
-    @Test
-    fun sendReceiptKeepsActivityUntilTheSortEventOrAnExplicitReconciliation() {
-        refreshedModelTest(
-            settle = true,
-            setup = { listRead = { page(chatEventWire(), laterChatEvent()) } },
-        ) { service, model ->
-            val baseline = model.state.threadIds()
-            assertEquals(listOf(CHAT_IN_PROJECT, CHAT_PERSONAL), baseline)
-            val older = gate()
-            val afterSend = gate()
-            var reads = 0
-            service.listRead = {
-                if (++reads == 1) older.await() else afterSend.await()
-                EmptyChatEvents
-            }
-            model.showOutgoingActivity(CHAT_PERSONAL, SortEventId)
-            assertEquals(CHAT_PERSONAL, model.state.threads.first().id)
-            refreshList(model)
-            model.acknowledgeOutgoingActivity(SortEventId)
-            chatModels.refreshAfterSend(CHAT_PERSONAL)
-            release(older)
-            assertEquals(2, reads)
-            assertEquals(CHAT_PERSONAL, model.state.threads.first().id)
-            release(afterSend, settle = true)
-            assertEquals(CHAT_PERSONAL, model.state.threads.first().id)
-            refreshAll(model, settle = true)
-            assertEquals(baseline, model.state.threadIds())
-            model.showOutgoingActivity(CHAT_PERSONAL, SortEventId)
-            assertEquals(CHAT_PERSONAL, model.state.threads.first().id)
-            model.refreshAfterSendFailure(SortEventId, rejected = true)
-            assertEquals(baseline, model.state.threadIds())
-            advanceUntilIdle()
-            model.showOutgoingActivity(CHAT_PERSONAL, SortEventId)
-            settleAfter { model.refreshAfterSendFailure(SortEventId, rejected = false) }
-            assertEquals(CHAT_PERSONAL, model.state.threads.first().id)
-            service.listRead = {
-                page(chatEventWire(id = SortEventId, seq = 19, kind = "sort_touched"))
-            }
-            refreshList(model, settle = true)
-            // The matching event is authoritative even when its server position differs.
-            assertEquals(baseline, model.state.threadIds())
-            model.showOutgoingActivity(CHAT_PERSONAL, SortEventId)
-            assertEquals(baseline, model.state.threadIds())
-        }
-    }
-
-    @Test
     fun sendOrderReconciliationSurvivesBackoffAndFailedReads() = runTest {
         val other = laterChatEvent()
         for (requestDuringBackoff in listOf(false, true)) {
@@ -1534,248 +290,6 @@ internal class ChatListModelTest : ChatListModelTestFixture() {
     }
 
     @Test
-    fun delayedMissingChatReceiptReachesTheReplacementAfterTheOlderEditorDetaches() {
-        val detail = deferred<ThreadDetail>()
-        val started = gate()
-        refreshedModelTest(
-            setup = {
-                detailRead = {
-                    started.complete(Unit)
-                    detail.await()
-                }
-            },
-        ) { _, chats ->
-            val store =
-                ComposerJournalStore(
-                    ApplicationProvider.getApplicationContext(),
-                    temporary.newFolder(),
-                    StandardTestDispatcher(testScheduler),
-                )
-            val old = ViewModelStore()
-            val replacement = ViewModelStore()
-            val target = ComposerTarget(projectId = CHAT_PROJECT)
-            val thread = ComposerTarget(threadId = CHAT_IN_PROJECT)
-            val journal =
-                ComposerJournal(
-                    format = 3,
-                    entries = mapOf(target.key to ComposerEntry(createdThreadId = CHAT_IN_PROJECT)),
-                    drafts = mapOf(thread.key to EditableComposerDraft("Keep the follow-up")),
-                )
-            fun attach(owner: ViewModelStore) =
-                ChatComposerModel(
-                        null,
-                        store,
-                        identity,
-                        { true },
-                        {},
-                        {},
-                        sendActions = chats.composerSendActions(),
-                    )
-                    .also { owner.put("composer", it) }
-            try {
-                store.persist(identity, journal).await()
-                attach(old)
-                started.await()
-                val current = attach(replacement)
-                runStep { old.clear() }
-                assertEquals(CHAT_IN_PROJECT, current.uiState.value.entry(target).createdThreadId)
-                assertEquals(CHAT_IN_PROJECT, chats.state.acceptedNewChats.single().threadId)
-                reject(detail, httpError(404))
-                assertTrue(chats.state.acceptedNewChats.isEmpty())
-                assertNull(current.uiState.value.entry(target).createdThreadId)
-                val restored = store.load(identity).journal
-                assertNull(restored.entries[target.key]?.createdThreadId)
-                assertEquals("Keep the follow-up", restored.drafts.getValue(thread.key).text)
-            } finally {
-                old.clear()
-                replacement.clear()
-                store.close()
-            }
-        }
-    }
-
-    @Test
-    fun replacementDuringDetailReadRechecksAnUnmatchedAcceptedChat() = runTest {
-        val previousDetail = deferred<ThreadDetail>()
-        val replacementDetail = deferred<ThreadDetail>()
-        val preview = ProvisionalChat(CHAT_IN_PROJECT, CHAT_PROJECT)
-        var replacement: ChatSnapshot? = null
-        var detailReads = 0
-        val service =
-            Service().apply {
-                chatSnapshotRead = { replacement ?: EmptyChatSnapshot }
-                chatArchiveRead = { ChatArchive(emptyList()) }
-                eventsRead = { since ->
-                    when (since) {
-                        null -> page()
-                        17L -> throw httpError(410)
-                        40L -> EmptyChatEvents
-                        else -> error("Unexpected cursor $since")
-                    }
-                }
-                detailRead = { threadId ->
-                    assertEquals(preview.threadId, threadId)
-                    if (++detailReads == 1) previousDetail.await() else replacementDetail.await()
-                }
-            }
-        val position = ConversationAnchor(HISTORY_LAST_EVENT, 12f)
-        verifyDiskHistoryCleared(service, preview.threadId, CHAT_PERSONAL, position) { model ->
-            assertEquals(listOf(CHAT_PERSONAL), model.state.threadIds())
-            val id = preview.threadId
-            runStep { model.retainAcceptedNewChats(listOf(preview), restored = true) }
-            assertEquals(1, detailReads)
-            replacement = chatSnapshot(seqId = 40)
-            refreshList(model)
-            assertEquals(Phase.Ready, model.state.listPhase)
-            assertTrue(model.state.threads.isEmpty())
-            assertEquals(listOf(preview), model.state.acceptedNewChats)
-            assertEquals(1, detailReads)
-            complete(previousDetail, ThreadDetail(null))
-            assertEquals(listOf(preview), model.state.acceptedNewChats)
-            assertEquals(2, detailReads)
-            assertNotNull(workspaceCache.loadHistory(id))
-            assertEquals(position, workspaceHistory.restoreReadingAnchor(id))
-            reject(replacementDetail, httpError(404))
-            assertTrue(model.state.acceptedNewChats.isEmpty())
-            assertNull(workspaceHistory.restoreReadingAnchor(id))
-        }
-    }
-
-    @Test
-    fun aNewerDetailCheckSupersedesOnlyAnOlderDetailDenial() {
-        val started = gate()
-        val response = deferred<ThreadDetail>()
-        catchUpModelTest(
-            setup = {
-                detailRead = {
-                    if (started.complete(Unit)) response.await() else ThreadDetail(null)
-                }
-            },
-        ) { _, model ->
-            val id = CHAT_IN_PROJECT
-            val history = historyCheckpoint(id)
-            workspaceCache.saveHistory(history, 1234)
-            val warming = workspaceCache.warmBaselineFor(id)
-            val earlier = async { model.acceptedChatIsMissing(id) }
-            started.await()
-            assertEquals(false, model.acceptedChatIsMissing(id))
-            response.completeExceptionally(httpError(404))
-            assertNull(earlier.await())
-            assertEquals(history, workspaceCache.loadHistory(id)?.checkpoint)
-            workspaceHistory.denyWarmRead(warming)
-            assertNull(workspaceCache.loadHistory(id))
-        }
-    }
-
-    @Test
-    fun acceptedChatMissingCheckHandlesDeletion403AndServiceFailure() {
-        var status = 503
-        catchUpModelTest(setup = { detailRead = { throw httpError(status) } }) { _, model ->
-            val id = CHAT_IN_PROJECT
-            val history = historyCheckpoint(id)
-            workspaceCache.saveHistory(history, 1234)
-            assertNull(model.acceptedChatIsMissing(id))
-            assertEquals(history, workspaceCache.loadHistory(id)?.checkpoint)
-            status = 403
-            // Forbidden revokes cached content without proving that the chat was deleted.
-            assertNull(model.acceptedChatIsMissing(id))
-            advanceUntilIdle()
-            assertNull(workspaceCache.loadHistory(id))
-            status = 404
-            workspaceCache.saveHistory(history, 1234)
-            // forgetDeletedHistory registers the running removal synchronously before yielding IO.
-            workspaceHistory.forgetDeletedHistory(id)
-            val missing =
-                async(start = CoroutineStart.UNDISPATCHED) { model.acceptedChatIsMissing(id) }
-            assertEquals(true, missing.await())
-            advanceUntilIdle()
-            assertNull(workspaceCache.loadHistory(id))
-        }
-    }
-
-    @Test
-    fun detailAccessSupersessionRespectsDeletionBoundaries() {
-        val details = RequestQueue<ThreadDetail>()
-        val histories = RequestQueue<HistoryPage>()
-        catchUpModelTest(
-            setup = {
-                detailRead = { details.next() }
-                historyRowsRead = { _, _ -> histories.next() }
-            },
-        ) { source, model ->
-            val id = CHAT_IN_PROJECT
-            val history = historyCheckpoint(id)
-            val sync = ConversationHistorySync(source, UnconfinedTestDispatcher(testScheduler))
-            fun asyncMissing(undispatched: Boolean = true) =
-                async(
-                    start =
-                        if (undispatched) CoroutineStart.UNDISPATCHED else CoroutineStart.DEFAULT,
-                ) {
-                    model.acceptedChatIsMissing(id)
-                }
-            // A newer detail 200 started during an active deletion supersedes an older detail 404.
-            val (s1, r1) = details.enqueue()
-            val (s2, r2) = details.enqueue()
-            workspaceHistory.forgetDeletedHistory(id)
-            val olderDuringDelete = asyncMissing()
-            val newerDuringDelete = asyncMissing()
-            s1.await()
-            s2.await()
-            r2.complete(ThreadDetail(null))
-            assertEquals(false, newerDuringDelete.await())
-            r1.completeExceptionally(httpError(404))
-            assertNull(olderDuringDelete.await())
-            advanceUntilIdle()
-            // A newer background history 200 started during an active deletion also supersedes
-            // an older detail 404.
-            val (ds, dr) = details.enqueue()
-            val (hs, hr) = histories.enqueue()
-            workspaceHistory.forgetDeletedHistory(id)
-            val detailBeforeHistory = asyncMissing()
-            val newerHistoryDuringDelete =
-                async(start = CoroutineStart.UNDISPATCHED) {
-                    workspaceHistory.readBackgroundHistory(id, sync, cached = history)
-                }
-            ds.await()
-            hs.await()
-            hr.complete(HistoryPage(emptyList(), history.cursor, false))
-            assertEquals(history, newerHistoryDuringDelete.await())
-            dr.completeExceptionally(httpError(404))
-            assertNull(detailBeforeHistory.await())
-            advanceUntilIdle()
-            // Stale pre-deletion detail and history 200s retired by a later deletion cannot
-            // suppress a 404.
-            val (stale404S, stale404R) = details.enqueue()
-            val (stale200S, stale200R) = details.enqueue()
-            val (staleHistS, staleHistR) = histories.enqueue()
-            val beforeDelete404 = asyncMissing(undispatched = false)
-            stale404S.await()
-            val beforeDelete200 = asyncMissing(undispatched = false)
-            stale200S.await()
-            val beforeDeleteHistory = async {
-                workspaceHistory.readBackgroundHistory(id, sync, cached = history)
-            }
-            staleHistS.await()
-            workspaceHistory.forgetDeletedHistory(id)
-            stale200R.complete(ThreadDetail(null))
-            assertEquals(false, beforeDelete200.await())
-            staleHistR.complete(HistoryPage(emptyList(), history.cursor, false))
-            assertEquals(history, beforeDeleteHistory.await())
-            stale404R.completeExceptionally(httpError(404))
-            assertEquals(true, beforeDelete404.await())
-            advanceUntilIdle()
-            // Foreground history confirmation still supersedes an older in-flight detail 404.
-            val (fgS, fgR) = details.enqueue()
-            val beforeSaveHistory = asyncMissing(undispatched = false)
-            fgS.await()
-            workspaceCache.saveHistory(history, 1234)
-            fgR.completeExceptionally(httpError(404))
-            assertNull(beforeSaveHistory.await())
-            assertEquals(history, workspaceCache.loadHistory(id)?.checkpoint)
-        }
-    }
-
-    @Test
     fun createAndDeleteInOneCatchUpRetireTheAcceptedPreview() =
         refreshedModelTest(settle = true, setup = { listRead = { page(chatEventWire()) } }) {
             service,
@@ -1798,47 +312,16 @@ internal class ChatListModelTest : ChatListModelTestFixture() {
         }
 
     @Test
-    fun nonCooperativeRetiredResponseCannotPublishOrOverwriteTheReplacementCache() = runTest {
-        val oldStore = ViewModelStore()
-        val newStore = ViewModelStore()
-        val response = deferred<ChatEvents>()
-        withMainDispatcher(oldStore, newStore, onFinally = { response.complete(page()) }) {
-            dispatcher ->
-            val cache = cache(temporary.newFolder(), dispatcher)
-            val oldService =
-                Service().apply { listRead = { withContext(NonCancellable) { response.await() } } }
-            val old = createModel(oldStore, oldService, cache, dispatcher)
-            refreshAll(old)
-            oldStore.clear()
-            val replacement =
-                createModel(
-                    newStore,
-                    Service().apply { listRead = { page(23) } },
-                    cache,
-                    dispatcher,
-                    workspace = identity.copy(sessionId = "new-session"),
-                )
-            refreshAll(replacement, settle = true)
-            assertEquals(ChatListSource.Network, replacement.state.source)
-            complete(response, page(), settle = true)
-            assertNull(old.state.confirmedAt)
-            assertEquals("Personal chat", replacement.singleThread.title)
-            newStore.clear()
-            cache.withLease { assertEquals(23L, checkNotNull(it.load()).checkpoint.cursor.seqId) }
-        }
-    }
-
-    @Test
     fun cachedConfirmedDataIsExplicitWhileFreshNetworkIsHeldOrOffline() = runTest {
-        val cache = testCache()
+        val cache = InMemoryChatListCache()
         val response = deferred<ChatEvents>()
-        cache.withLease { it.save(checkpointOf(page()), 1234) }
+        cache.save(checkpointOf(page()), 1234)
         val service =
             Service().apply {
                 listRead = { response.await() }
                 statusRead = { throw IOException("offline") }
             }
-        withRefreshedModel(service, chatCache = cache) { model ->
+        withRefreshedModel(service, cache = cache) { model ->
             try {
                 assertEquals(ChatListSource.Cache, model.state.source)
                 assertEquals(1234L, model.state.confirmedAt)
@@ -1853,69 +336,6 @@ internal class ChatListModelTest : ChatListModelTestFixture() {
             } finally {
                 response.complete(page())
             }
-        }
-    }
-
-    @Test
-    fun cachedChatsStayInTheirScopeUntilProjectMetadataAndChatMembershipConverge() = runTest {
-        val root = temporary.newFolder()
-        val cache = testCache(root)
-        val project = confirmedProject()
-        val cachedPage = page(chatEventWire(), projectMemberEvent(18, id = AltEventId))
-        cache.withLease { it.save(checkpointOf(cachedPage), 100) }
-        cache.saveProjectCheckpoint(project)
-        execute(root, "UPDATE project_snapshot SET payload = 'invalid JSON'")
-        val projectResponse = deferred<ProjectSnapshot>()
-        val chatResponse = deferred<ChatEvents>()
-        var projectTail = EmptyProjectEvents
-        val service =
-            Service().apply {
-                eventsRead = { chatResponse.await() }
-                projectSnapshotRead = { projectResponse.await() }
-                projectEventsRead = { projectTail }
-            }
-        withRefreshedModel(service, chatCache = cache) { model ->
-            val cached = model.state
-            assertEquals(ChatListSource.Cache, cached.source)
-            assertEquals(Phase.Loading, cached.projectsPhase)
-            assertNull(cached.projectsSource)
-            val (awaitingProject, outside) = chatListGroups(cached)
-            assertNull(awaitingProject.project)
-            assertEquals(CHAT_PROJECT, awaitingProject.projectId)
-            assertEquals(CHAT_IN_PROJECT, awaitingProject.threads.single().id)
-            assertEquals(CHAT_PERSONAL, outside.threads.single().id)
-            complete(projectResponse, singleProjectSnapshot("Research"))
-            val ready = model.state
-            assertEquals(project, chatListGroups(ready).first().project)
-            assertEquals(ChatListSource.Cache, ready.source)
-            projectTail =
-                projectEvents(
-                    projectEvent(
-                        kind = ProjectEventKind.DELETED,
-                        name = project.name,
-                        id = "99999999-9999-4999-8999-999999999999",
-                    ),
-                )
-            refreshMetadata(model)
-            val afterDeletion = model.state
-            assertEquals(Phase.Ready, afterDeletion.projectsPhase)
-            assertEquals(ChatListSource.Network, afterDeletion.projectsSource)
-            assertEquals(awaitingProject, chatListGroups(afterDeletion).first())
-            assertEquals(outside, chatListGroups(afterDeletion).last())
-            complete(
-                chatResponse,
-                page(
-                    projectMemberEvent(
-                        19,
-                        projectId = null,
-                        id = HISTORY_LAST_EVENT,
-                        kind = "project_updated",
-                    ),
-                ),
-            )
-            val detached = chatListGroups(model.state).single()
-            assertNull(detached.projectId)
-            assertEquals(bothChats.toSet(), detached.threads.map { it.id }.toSet())
         }
     }
 
@@ -1935,20 +355,12 @@ internal class ChatListModelTest : ChatListModelTestFixture() {
     }
 }
 
-internal class ChatListUnreadModelTest : ChatListModelTestFixture() {
+internal class ChatListUnreadModelTest : ChatListTestFixture() {
     @Test
-    fun relaunchRestoresUnreadAndAnInFlightRefreshCannotUndoALocalRead() = runTest {
-        val root = temporary.newFolder()
-        val originalStore = ViewModelStore()
-        val relaunchedStore = ViewModelStore()
-        val initial =
-            Indicators(
-                mapOf(
-                    CHAT_PERSONAL to IndicatorValue.UNREAD,
-                    CHAT_IN_PROJECT to IndicatorValue.ACTIVE,
-                ),
-                mapOf(CHAT_PERSONAL to CHAT_DATE),
-            )
+    fun cachedUnreadRestoresBeforeIndicatorsAndYieldsToLocalMarkReadAndNewerIndicators() = runTest {
+        val cache = InMemoryChatListCache()
+        val initial = unreadIndicators()
+        assertTrue(cache.saveUnread(CachedUnread(1_000_000L, initial.unreadAt)))
         val stale = deferred<Indicators>()
         val readback = deferred<Indicators>()
         var indicatorReads = 0
@@ -1961,101 +373,89 @@ internal class ChatListUnreadModelTest : ChatListModelTestFixture() {
                     ReadState(CHAT_DATE)
                 }
                 statusRead = {
-                    when (++indicatorReads) {
-                        1 -> initial
-                        2 -> stale.await()
-                        else -> readback.await()
-                    }
+                    if (++indicatorReads == 1) stale.await() else readback.await()
                 }
             }
-        withMainDispatcher(originalStore, relaunchedStore) { dispatcher ->
-            val cache = cache(root, dispatcher)
-            val original = unreadModel(originalStore, cache, service, dispatcher) { 1_000_000L }
-            refreshAll(original)
-            assertEquals(initial, original.state.indicators)
-            runStep { originalStore.clear() }
-            cache.close()
-            val relaunched =
-                unreadModel(relaunchedStore, cache(root, dispatcher), service, dispatcher) {
-                    1_010_000L
-                }
-            relaunched.refresh()
-            runStep { relaunched.selectFilter(Filter.Unread) }
-            val restored = relaunched.state
+        withRefreshedModel(service, cache = cache, wallMillis = { 1_010_000L }) { model ->
+            runStep { model.selectFilter(Filter.Unread) }
+            val restored = model.state
             assertEquals(Phase.Loading, restored.indicatorsPhase)
             assertNull(restored.indicators)
             assertEquals(setOf(CHAT_PERSONAL), restored.unreadChatIds())
             assertEquals(listOf(CHAT_PERSONAL), restored.groupThreadIds())
             assertFalse(restored.canMarkAllRead())
-            runRowAction(relaunched, Action.MarkRead)
+            runRowAction(model, Action.MarkRead)
             assertEquals(1, readWrites)
-            assertFalse(relaunched.isUnread())
+            assertFalse(model.isUnread())
             complete(stale, initial)
-            assertFalse(relaunched.isUnread())
-            assertEquals(3, indicatorReads)
+            assertFalse(model.isUnread())
+            assertEquals(2, indicatorReads)
             val newer = "2099-01-01T00:00:00.000Z"
             complete(readback, initial.copy(unreadAt = mapOf(CHAT_PERSONAL to newer)))
-            assertEquals(newer, relaunched.state.displayUnreadAt?.get(CHAT_PERSONAL))
-            assertTrue(relaunched.isUnread())
-            assertTrue(relaunched.state.readIntents.isEmpty())
-            assertNull(relaunched.state.cachedUnread)
+            assertEquals(newer, model.state.displayUnreadAt?.get(CHAT_PERSONAL))
+            assertTrue(model.isUnread())
+            assertTrue(model.state.readIntents.isEmpty())
+            assertNull(model.state.cachedUnread)
         }
     }
 
     @Test
-    fun anOldUnreadSnapshotAndItsConfirmedEmptyReplacementSurviveRelaunch() = runTest {
-        val first = ViewModelStore()
-        val next = ViewModelStore()
-        val afterConfirmation = ViewModelStore()
-        val confirmedAt = 1_000_000L
-        val unread = mapOf(CHAT_PERSONAL to CHAT_DATE)
-        val service = Service().apply { statusRead = { throw IOException("offline") } }
-        val wallMillis = { confirmedAt + 86_400_000L + testScheduler.currentTime }
-        withMainDispatcher(first, next, afterConfirmation) { dispatcher ->
-            val cache = cache(temporary.newFolder(), dispatcher)
-            cache.withLease { assertTrue(it.saveUnread(CachedUnread(confirmedAt, unread))) }
-            fun launch(
-                store: ViewModelStore,
-                prev: ViewModelStore? = null,
-                unreadTab: Boolean = false,
-            ): ChatListModel {
-                prev?.clear()
-                return unreadModel(store, cache, service, dispatcher, wallMillis).also {
-                    it.refresh()
-                    if (unreadTab) it.selectFilter(Filter.Unread)
-                    runCurrent()
+    fun explicitMarkUnreadStopsAndOverridesAutomaticReadCallbackWithoutHistoryModel() = runTest {
+        val autoGate = gate()
+        val stopped = mutableListOf<String>()
+        val unreadWrites = mutableListOf<String>()
+        var autoJob: Job? = null
+        val service =
+            Service().apply {
+                statusRead = { unreadIndicators() }
+                readWrite = { _, _ ->
+                    autoGate.await()
+                    ReadState(CHAT_DATE)
+                }
+                unreadWrite = { threadId ->
+                    unreadWrites += threadId
+                    ReadState(null)
                 }
             }
-            val model = launch(first)
-            assertEquals(Phase.Failed, model.state.indicatorsPhase)
-            assertEquals(unread, model.state.displayUnreadAt)
-            val relaunched = launch(next, first)
-            assertEquals(Phase.Failed, relaunched.state.indicatorsPhase)
-            assertEquals(unread, relaunched.state.displayUnreadAt)
-            service.statusRead = { EmptyIndicators }
-            refreshIndicators(relaunched)
-            assertEquals(Phase.Ready, relaunched.state.indicatorsPhase)
-            val emptyUnread = emptyMap<String, String>()
-            assertEquals(emptyUnread, relaunched.state.displayUnreadAt)
-            val pendingReply = deferred<Indicators>()
-            service.statusRead = { pendingReply.await() }
-            val reopened = launch(afterConfirmation, next, unreadTab = true)
-            val restored = reopened.state
-            assertEquals(Phase.Loading, restored.indicatorsPhase)
-            assertEquals(emptyUnread, restored.displayUnreadAt)
-            assertFalse(restored.waitingForUnreadIndicators)
+        withRefreshedModel(
+            service = service,
+            automaticReadSubmission = { threadId -> autoJob?.takeIf { threadId == CHAT_PERSONAL } },
+            stopAutomaticRead = { stopped += it },
+        ) { model ->
+            val boundary = HistoryReadBoundary(HISTORY_LAST_EVENT, 37, CHAT_DATE)
+            assertTrue(model.state.canConfirmCachedRead(CHAT_PERSONAL, boundary))
+            val releaseRead =
+                checkNotNull(model.readMutations.projectAutomaticRead(CHAT_PERSONAL, boundary))
+            assertFalse(model.isUnread())
+            autoJob = async {
+                try {
+                    model.readMutations.acknowledgeDisplayedRead(CHAT_PERSONAL, boundary)
+                } finally {
+                    releaseRead()
+                }
+            }
+            runCurrent()
+            assertFalse(model.isUnread())
+            runRowAction(model, Action.MarkUnread)
+            assertEquals(listOf(CHAT_PERSONAL), stopped)
+            assertTrue(model.isUnread())
+            assertFalse(model.state.canConfirmCachedRead(CHAT_PERSONAL, boundary))
+            assertTrue(unreadWrites.isEmpty())
+            release(autoGate, settle = true)
+            assertEquals(listOf(CHAT_PERSONAL), unreadWrites)
+            assertTrue(model.isUnread())
         }
     }
 
     @Test
     fun wallClockJumpDuringRefreshKeepsTheUnreadSnapshot() = runTest {
-        val cache = testCache()
+        val cache = InMemoryChatListCache()
         var now = 1_000_000L
         val unread = mapOf(CHAT_PERSONAL to CHAT_DATE)
         val indicators = deferred<Indicators>()
         val service = Service().apply { statusRead = { indicators.await() } }
-        cache.withLease { assertTrue(it.saveUnread(CachedUnread(now, unread))) }
-        withRefreshedModel(service, chatCache = cache, wallMillis = { now }) { model ->
+        assertTrue(cache.saveUnread(CachedUnread(now, unread)))
+        withRefreshedModel(service, cache = cache, wallMillis = { now }) { model ->
             assertEquals(unread, model.state.displayUnreadAt)
             // Advance wall time without advancing the coroutine test clock.
             now += 3_600_000L
@@ -2160,153 +560,6 @@ internal class ChatListUnreadModelTest : ChatListModelTestFixture() {
             assertTrue(model.isUnread())
             assertNull(model.state.rowUndo)
             assertEquals(1, inverseWrites)
-        }
-    }
-
-    private inner class ReopenedChatService(private val applyUndo: Boolean = false) : Service() {
-        private val reply = testHistoryEvent(type = "run.completed")
-        val unread = mutableSetOf(CHAT_PERSONAL)
-        var beforeIndicatorResponse: suspend () -> Unit = {}
-
-        override suspend fun indicators() =
-            Indicators(
-                    unread.associateWith { IndicatorValue.UNREAD },
-                    unread.associateWith { CHAT_DATE },
-                )
-                .also { beforeIndicatorResponse() }
-
-        override suspend fun threadDetail(threadId: String) =
-            detailRead?.invoke(threadId)
-                ?: ThreadDetail(if (threadId in unread) null else CHAT_DATE)
-
-        override suspend fun historySnapshot(threadId: String): Nothing =
-            throw httpError(404, "CHAT_EVENT_SNAPSHOT_NOT_FOUND")
-
-        override suspend fun historyRows(threadId: String, cursor: HistoryCursor) =
-            if (cursor.seqId < reply.seqId)
-                HistoryPage(listOf(reply), HistoryCursor(reply.id, reply.seqId), false)
-            else HistoryPage(emptyList(), cursor, false)
-
-        override suspend fun markRead(threadId: String, throughEventId: String?): ReadState =
-            readWrite?.invoke(threadId, throughEventId)
-                ?: run {
-                    unread.remove(threadId)
-                    ReadState(CHAT_DATE)
-                }
-
-        override suspend fun markUnread(threadId: String): ReadState =
-            unreadWrite?.invoke(threadId)
-                ?: run {
-                    if (applyUndo) unread.add(threadId)
-                    throw lostResponse()
-                }
-    }
-
-    private suspend fun TestScope.openAndDisplayPersonal(
-        model: ChatListModel,
-        settle: Boolean = true,
-    ) = run {
-        val history = workspaceHistory
-        history.open(model.state.thread(CHAT_PERSONAL))
-        val visit =
-            checkNotNull(history.beginVisit(CHAT_PERSONAL, history.uiState.value.generation))
-        advanceUntilIdle()
-        visit.confirmDisplayed(checkNotNull(history.uiState.value.confirmation))
-        if (settle) advanceUntilIdle() else runCurrent()
-        visit
-    }
-
-    @Test
-    fun reopeningAChatSettlesAnEarlierUnconfirmedUnreadUndo() =
-        refreshedModelTest(ReopenedChatService(applyUndo = false), settle = true) { _, model ->
-            model.selectFilter(Filter.Unread)
-            runRowAction(model, Action.MarkRead, settle = true)
-            undoRow(model, settle = true)
-            val awaitingReadback = model.state
-            assertFalse(awaitingReadback.isUnread(CHAT_PERSONAL))
-            assertNull(awaitingReadback.rowUndo)
-            assertTrue(awaitingReadback.rowActionFailures.single().fromUndo)
-            assertEquals(HistoryReadState.Confirmed, openAndDisplayPersonal(model).readState.value)
-            assertFalse(model.isUnread())
-            assertNull(model.state.rowUndo)
-        }
-
-    @Test
-    fun aConfirmedReadSupersedesUnreadUndoRegardlessOfReadbackOrder() = runTest {
-        for (readbackFirst in listOf(true, false)) {
-            val source = ReopenedChatService(applyUndo = true)
-            source.unread.add(CHAT_IN_PROJECT)
-            source.listRead = {
-                page(
-                    chatEventWire(),
-                    chatEventWire(id = HISTORY_LAST_EVENT, seq = 18, thread = CHAT_IN_PROJECT),
-                )
-            }
-            withRefreshedModel(source, settle = true) { model ->
-                model.selectFilter(Filter.Unread)
-                runRowAction(model, Action.MarkRead, settle = true)
-
-                val readbackGate = SuspendGate()
-                source.beforeIndicatorResponse = {
-                    readbackGate.hold()
-                }
-                assertTrue(model.undoRowAction(checkNotNull(model.state.rowUndo)))
-                readbackGate.started.await()
-                assertEquals(Action.MarkUnread, model.state.pendingRowActions[CHAT_PERSONAL])
-                assertTrue(model.isUnread())
-                if (readbackFirst) {
-                    release(readbackGate.release, settle = true)
-                    assertTrue(model.isUnread())
-                    assertNull(model.state.rowUndo)
-                }
-                runRowAction(model, Action.MarkRead, CHAT_IN_PROJECT, settle = true)
-                val otherUndo = checkNotNull(model.state.rowUndo)
-                assertEquals(CHAT_IN_PROJECT, otherUndo.threadId)
-                assertEquals(
-                    HistoryReadState.Confirmed,
-                    openAndDisplayPersonal(model).readState.value,
-                )
-                if (!readbackFirst) release(readbackGate.release, settle = true)
-                val settled = model.state
-                settled.assertRowIdle()
-                assertFalse(settled.isUnread(CHAT_PERSONAL))
-                assertFalse(CHAT_PERSONAL in source.unread)
-                assertSame(otherUndo, settled.rowUndo)
-            }
-        }
-    }
-
-    @Test
-    fun undoWaitsForAnEarlierReadBeforeSubmittingTheInverse() {
-        val displayedRead = gate()
-        var reads = 0
-        var inverseWrites = 0
-        val source =
-            ReopenedChatService().apply {
-                detailRead = { ThreadDetail(null) }
-                readWrite = { threadId, _ ->
-                    if (++reads == 2) displayedRead.await()
-                    unread.remove(threadId)
-                    ReadState(CHAT_DATE)
-                }
-                unreadWrite = {
-                    inverseWrites++
-                    ReadState(null)
-                }
-            }
-        refreshedModelTest(source, settle = true) { _, model ->
-            model.selectFilter(Filter.Unread)
-            runRowAction(model, Action.MarkRead, settle = true)
-            val offer = checkNotNull(model.state.rowUndo)
-            val visit = openAndDisplayPersonal(model, settle = false)
-            assertEquals(HistoryReadState.Pending, visit.readState.value)
-            undoRow(model, offer)
-            assertEquals(ChatUndoPhase.Applying, model.state.rowUndo?.phase)
-            assertTrue(model.isUnread())
-            assertEquals(0, inverseWrites)
-            release(displayedRead, settle = true)
-            assertEquals(1, inverseWrites)
-            assertNull(model.state.rowUndo)
         }
     }
 
@@ -2494,7 +747,7 @@ internal class ChatListUnreadModelTest : ChatListModelTestFixture() {
     }
 }
 
-internal class ChatListRowActionsModelTest : ChatListModelTestFixture() {
+internal class ChatListRowActionsModelTest : ChatListTestFixture() {
     private fun archiveTest(
         setup: ArchiveService.() -> Unit = {},
         exercise: suspend TestScope.(ArchiveService, ChatListModel) -> Unit,
@@ -2717,98 +970,93 @@ internal class ChatListRowActionsModelTest : ChatListModelTestFixture() {
     }
 
     @Test
-    fun deleteReconcilesAcknowledgementRejectionLostResponseAndConcurrentDeletion() = runTest {
-        for (status in listOf(204, 400, 404, null)) {
-            var deletion: String? = null
-            var readbackUnavailable = false
-            val readbackGate = SuspendGate()
-            val source =
-                Service().apply {
-                    detailRead = { ThreadDetail(null) }
-                    historyRowsRead = { _, cursor -> HistoryPage(emptyList(), cursor, false) }
-                    eventsRead = { since ->
-                        if (deletion != null) {
-                            readbackGate.hold()
-                        }
-                        when {
-                            readbackUnavailable -> throw IOException("List readback unavailable")
-                            since == null -> page()
-                            since < 18 -> page(listOfNotNull(deletion))
-                            else -> EmptyChatEvents
-                        }
-                    }
-                    deleteWrite = { threadId, eventId ->
-                        if (status != 400) {
-                            deletion =
-                                deletedEvent(
-                                    18,
-                                    if (status == 404) AltEventId else eventId,
-                                    threadId,
-                                )
-                        }
-                        when (status) {
-                            204 -> readbackUnavailable = true
-                            null -> throw IOException("Unavailable response")
-                            else -> throw httpError(status)
-                        }
-                    }
+    fun rowAndReadOwnersWireChatWriteRetriesOnHttp429() = runTest {
+        val events = mutableListOf(chatEventWire())
+        val archiveWrites = mutableListOf<Pair<Long, String>>()
+        val readWrites = mutableListOf<Long>()
+        var unread = true
+        val source =
+            Service().apply {
+                listRead = { page(events) }
+                statusRead = { if (unread) unreadIndicators() else readIndicators }
+                detailRead = { ThreadDetail(if (unread) null else CHAT_DATE) }
+                readWrite = { _, _ ->
+                    readWrites += testScheduler.currentTime
+                    if (readWrites.size == 1) throw httpError(429, retryAfter = 2L)
+                    unread = false
+                    ReadState(CHAT_DATE)
                 }
-            val cache = testCache()
-            val position = ConversationAnchor("event", 24f)
-            val history = historyCheckpoint(CHAT_PERSONAL)
-            cache.withLease {
-                it.saveReadingAnchor(CHAT_PERSONAL, position)
-                it.saveHistory(history, 1234)
-            }
-            withRefreshedModel(source, chatCache = cache, settle = true) { model ->
-                workspaceHistory.open(model.singleThread)
-                workspaceHistory.uiState.first { it.phase == HistoryPhase.Ready }
-                assertEquals(position, workspaceHistory.restoreAnchor())
-                model.performRowAction(CHAT_PERSONAL, Action.Delete)
-                if (status != 400) {
-                    readbackGate.started.await()
-                    completeOnExit(readbackGate.release) {
-                        assertEquals(
-                            if (status == 204) null else position,
-                            workspaceHistory.restoreAnchor(),
-                        )
-                        assertEquals(
-                            status == 204,
-                            workspaceHistory.uiState.value.transcript == null,
-                        )
-                    }
-                }
-                advanceUntilIdle()
-                val state = model.state
-                assertEquals(status == 400, workspaceHistory.uiState.value.transcript != null)
-                if (status == 204) {
-                    assertEquals(Phase.Failed, state.listPhase)
-                    readbackUnavailable = false
-                }
-                val expectedPos = if (status == 400) position else null
-                assertEquals(expectedPos, workspaceHistory.restoreAnchor())
-                state.assertRowIdle(checkUndo = true, checkFailed = false)
-                if (status == 400) {
-                    assertEquals(CHAT_PERSONAL, state.threads.single().id)
-                    assertEquals(Action.Delete, state.failedRowAction?.action)
-                } else {
-                    if (status == 204) assertTrue(state.threads.single().hidden == true)
-                    else assertTrue(state.threads.isEmpty())
-                    assertNull(state.failedRowAction)
-                    refreshAll(model, settle = true)
-                    assertTrue(model.state.threads.isEmpty())
+                archiveWrite = { _, _, eventId ->
+                    archiveWrites += testScheduler.currentTime to eventId
+                    if (archiveWrites.size == 1) throw httpError(429, retryAfter = 2L)
+                    events += chatEventWire(eventId, 18, kind = "archived")
                 }
             }
-            cache.withLease {
-                assertEquals(
-                    if (status == 400) position else null,
-                    it.loadReadingAnchor(CHAT_PERSONAL),
-                )
-                assertEquals(
-                    if (status == 400) history else null,
-                    it.loadHistory(CHAT_PERSONAL)?.checkpoint,
-                )
+        withRefreshedModel(source) { model ->
+            val readStart = testScheduler.currentTime
+            runRowAction(model, Action.MarkRead)
+            assertAtBoundary(2_000, 1) { readWrites.size }
+            assertEquals(listOf(0L, 2_000L), readWrites.map { it - readStart })
+            assertFalse(model.state.isUnread(CHAT_PERSONAL))
+
+            val archiveStart = testScheduler.currentTime
+            runRowAction(model, Action.Archive)
+            assertAtBoundary(2_000, 1) { archiveWrites.size }
+            assertEquals(listOf(0L, 2_000L), archiveWrites.map { it.first - archiveStart })
+            assertEquals(1, archiveWrites.map { it.second }.distinct().size)
+            assertTrue(model.singleThread.archived)
+            assertTrue(model.state.rowActionFailures.isEmpty())
+        }
+    }
+
+    @Test
+    fun deleteRetries429WithRetryAfterAndShortCircuitsWhenFeedConfirmsDeletion() = runTest {
+        val events = mutableListOf(chatEventWire())
+        val deletes = mutableListOf<Pair<Long, String>>()
+        val source =
+            Service().apply {
+                listRead = { page(events) }
+                deleteWrite = { _, eventId ->
+                    deletes += testScheduler.currentTime to eventId
+                    when (deletes.size) {
+                        1 -> throw httpError(429, retryAfter = 2L)
+                        2 -> throw ApiFailure.Network(ConnectException("Offline"))
+                        else -> events += chatEventWire(eventId, 18, kind = "deleted")
+                    }
+                }
             }
+        withRefreshedModel(source) { model ->
+            val started = testScheduler.currentTime
+            runRowAction(model, Action.Delete)
+            assertEquals(1, deletes.size)
+            assertAtBoundary(2_000, 1, 2) { deletes.size }
+            advanceAndRun(3_000)
+            assertEquals(listOf(0L, 2_000L, 5_000L), deletes.map { it.first - started })
+            assertEquals(1, deletes.map { it.second }.distinct().size)
+            assertTrue(model.state.threads.isEmpty())
+            assertTrue(model.state.rowActionFailures.isEmpty())
+        }
+
+        // Concurrent canonical deletion during backoff settles without retrying the delete write.
+        val concurrentEvents = mutableListOf(chatEventWire())
+        val concurrentDeletes = mutableListOf<String>()
+        val concurrent =
+            Service().apply {
+                listRead = { page(concurrentEvents) }
+                deleteWrite = { _, eventId ->
+                    concurrentDeletes += eventId
+                    throw httpError(429, retryAfter = 3L)
+                }
+            }
+        withRefreshedModel(concurrent) { model ->
+            runRowAction(model, Action.Delete)
+            assertEquals(1, concurrentDeletes.size)
+            concurrentEvents += chatEventWire(AltEventId, 18, kind = "deleted")
+            refreshList(model)
+            advanceAndRun(3_000)
+            assertEquals(1, concurrentDeletes.size)
+            assertTrue(model.state.threads.isEmpty())
+            assertTrue(model.state.rowActionFailures.isEmpty())
         }
     }
 
@@ -3185,7 +1433,7 @@ internal class ChatListRowActionsModelTest : ChatListModelTestFixture() {
     }
 }
 
-internal class ChatListProjectMembershipModelTest : ChatListModelTestFixture() {
+internal class ChatListProjectMembershipModelTest : ChatListTestFixture() {
     private val otherProject = "bcf53013-dfc9-4136-9de3-d3d070d8c488"
 
     private fun orgTest(
@@ -3599,7 +1847,7 @@ internal class ChatListProjectMembershipModelTest : ChatListModelTestFixture() {
         val source = ProjectOrganizationService(additionalProjectId = otherProject)
         val otherDeletes = mutableListOf<String>()
         val service =
-            object : TestChatBackend by source {
+            object : ChatListService by source {
                 override suspend fun deleteProject(projectId: String, eventId: String) {
                     if (projectId == otherProject) {
                         otherDeletes += eventId
@@ -3689,7 +1937,7 @@ internal class ChatListProjectMembershipModelTest : ChatListModelTestFixture() {
     }
 }
 
-internal class ChatListProjectMetadataModelTest : ChatListModelTestFixture() {
+internal class ChatListProjectMetadataModelTest : ChatListTestFixture() {
     @Test
     fun onlyAnAuthoritativeProjectAbsenceCanRecoverADraftDuringCatchUp() {
         val empty = ProjectListUiState(source = ChatListSource.Network, phase = Phase.Ready)
@@ -3707,12 +1955,6 @@ internal class ChatListProjectMetadataModelTest : ChatListModelTestFixture() {
         }
     }
 
-    private fun researchProjectService() =
-        Service().apply {
-            projectSnapshotRead = { singleProjectSnapshot("Research") }
-            projectEventsRead = { EmptyProjectEvents }
-        }
-
     private fun cachedRenameTest(
         setup: HeldProjectRenameService.() -> Unit = {},
         exercise:
@@ -3720,13 +1962,13 @@ internal class ChatListProjectMetadataModelTest : ChatListModelTestFixture() {
                 HeldProjectRenameService,
                 CompletableDeferred<Unit>,
                 ChatListModel,
-                ChatCacheStore,
+                InMemoryChatListCache,
             ) -> Unit,
     ) = runTest {
         val initialRead = gate()
         val service = HeldProjectRenameService(initialRead).apply(setup)
-        withCachedProjectRename(service) { model, diskCache ->
-            exercise(service, initialRead, model, diskCache)
+        withCachedProjectRename(service) { model, cache ->
+            exercise(service, initialRead, model, cache)
         }
     }
 
@@ -3793,60 +2035,6 @@ internal class ChatListProjectMetadataModelTest : ChatListModelTestFixture() {
             assertNotEquals(first.id, created.id)
             assertEquals(listOf(first.id to "First name", created.id to "New name"), writes)
             assertEquals(listOf(first.id), lookups)
-        }
-    }
-
-    @Test
-    fun matchingProjectEventConfirmsHeldRequestAndPreventsReplayAfterLookup() = runTest {
-        for (lookupPending in listOf(false, true)) {
-            val pendingReceipt = deferred<ConfirmedProject>()
-            val realtime = TestRealtimeService()
-            val calls = mutableListOf<String>()
-            var receipt: ProjectEventsEventsItem? = null
-            val service =
-                Service().apply {
-                    createProjectWrite = { _, _, _ ->
-                        calls += "POST"
-                        if (lookupPending) throw httpError(503)
-                        pendingReceipt.await()
-                    }
-                    projectDetailRead = {
-                        calls += "GET"
-                        pendingReceipt.await()
-                    }
-                    projectEventsRead = { since ->
-                        ProjectEvents(listOfNotNull(receipt).filter { it.seqId > since }, false)
-                    }
-                }
-            withCatchUpModel(service, realtime) { model ->
-                settleAfter { updates.foreground(true) }
-                settleAfter { model.createProject("Research") }
-                val attempt = checkNotNull(model.state.projectList.creation)
-                val expectedCalls = if (lookupPending) listOf("POST", "GET") else listOf("POST")
-                assertEquals(expectedCalls, calls)
-                receipt =
-                    projectEvent(
-                        kind = ProjectEventKind.CREATED,
-                        name = "Research",
-                        id = attempt.id,
-                        projectId = attempt.id,
-                        sortOrder = "a0",
-                    )
-                settleAfter { realtime.invalidate(ChatChanges(list = true)) }
-                assertEquals(ProjectCreatePhase.Confirmed, model.state.projectList.creation?.phase)
-                assertEquals("Research", model.singleProject.name)
-                model.dismissProjectCreation()
-                if (lookupPending) reject(pendingReceipt, httpError(404), settle = true)
-                else
-                    complete(
-                        pendingReceipt,
-                        confirmedProject("Research", attempt.id, "a0"),
-                        settle = true,
-                    )
-                assertNull(model.state.projectList.creation)
-                assertEquals(attempt.id, model.singleProject.id)
-                assertEquals(expectedCalls, calls)
-            }
         }
     }
 
@@ -3972,11 +2160,11 @@ internal class ChatListProjectMetadataModelTest : ChatListModelTestFixture() {
 
     @Test
     fun cachedProjectRenameEndsBeforeTheInitialReadAndAppliesTheLateEventSilently() =
-        cachedRenameTest { service, initialRead, model, diskCache ->
+        cachedRenameTest { service, initialRead, model, cache ->
             renameProject(model, "After")
             val eventId = service.sent.single()
             assertEquals("Before", model.singleProject.name)
-            diskCache.withLease { assertEquals("Before", it.savedProjectName()) }
+            assertEquals("Before", cache.savedProjectName())
             service.receipt = projectEvent(name = "After", id = eventId)
             reject(service.response, lostResponse("Lost response"))
             val failed = model.state
@@ -3993,10 +2181,8 @@ internal class ChatListProjectMetadataModelTest : ChatListModelTestFixture() {
             assertNull(state.renamingProjectId)
             assertNull(state.projectRenameRejection)
             assertNull(state.projectList.confirmedRenameIds[CHAT_PROJECT])
-            diskCache.withLease {
-                assertEquals(eventId, checkNotNull(it.loadProjects()).checkpoint.cursor.eventId)
-                assertEquals("After", it.savedProjectName())
-            }
+            assertEquals(eventId, checkNotNull(cache.loadProjects()).checkpoint.cursor.eventId)
+            assertEquals("After", cache.savedProjectName())
         }
 
     @Test
@@ -4014,10 +2200,10 @@ internal class ChatListProjectMetadataModelTest : ChatListModelTestFixture() {
             val dispatcher = StandardTestDispatcher(testScheduler)
             try {
                 val replacement =
-                    createModel(
+                    createListModel(
                         replacementStore,
                         HeldProjectRenameService(projectName = "Other workspace"),
-                        cache(temporary.newFolder(), dispatcher),
+                        InMemoryChatListCache(),
                         dispatcher,
                         workspace = identity.copy(workspaceId = "org-b"),
                     )
@@ -4107,184 +2293,7 @@ internal class ChatListProjectMetadataModelTest : ChatListModelTestFixture() {
         }
 
     @Test
-    fun legacyProjectCacheRendersThenRepairsArchiveMetadataAtTheSameCursor() = runTest {
-        val root = temporary.newFolder()
-        val oldCache = testCache(root)
-        val project = confirmedProject(sortOrder = "a0")
-        oldCache.saveProjectCheckpoint(project, 1234, CHAT_EVENT, 17)
-        oldCache.close()
-        execute(root, "ALTER TABLE project_scopes DROP COLUMN hasArchiveMetadata")
-        execute(root, "PRAGMA user_version = 6")
-        val snapshot = gate()
-        var snapshotReads = 0
-        val service =
-            Service().apply {
-                projectSnapshotRead = {
-                    snapshotReads++
-                    snapshot.await()
-                    json.decodeFromString<ProjectSnapshot>(
-                        """{"projects":[{"id":"$CHAT_PROJECT","name":"Research","sortOrder":"a0","archived":true,"lastArchivedAt":"$CHAT_DATE","createdAt":"$CHAT_DATE","updatedAt":"$CHAT_DATE"}],"latestEventId":"$CHAT_EVENT","latestSeqId":17}""",
-                    )
-                }
-            }
-        val upgraded = testCache(root)
-        withRefreshedModel(service, chatCache = upgraded, settle = true) { model ->
-            val cached = model.state
-            assertEquals(ChatListSource.Cache, cached.projectsSource)
-            assertEquals(listOf(project), cached.projects)
-            assertFalse(cached.projectList.canOrganize(CHAT_PROJECT))
-            assertEquals(1, snapshotReads)
-            release(snapshot, settle = true)
-            val updated = model.state
-            assertEquals(ChatListSource.Network, updated.projectsSource)
-            assertEquals(
-                project.copy(archived = true, lastArchivedAt = CHAT_DATE),
-                updated.projects.single(),
-            )
-            assertTrue(updated.projectList.canOrganize(CHAT_PROJECT))
-            refreshMetadata(model, settle = true)
-            assertEquals(1, snapshotReads)
-        }
-        upgraded.withLease {
-            val saved = checkNotNull(it.loadProjects())
-            assertTrue(saved.hasArchiveMetadata)
-            assertEquals(17L, saved.checkpoint.cursor.seqId)
-            assertEquals(true, saved.checkpoint.archive.projects.single().archived)
-        }
-    }
-
-    @Test
-    fun unchangedProjectsSkipDiskButRetryAnEarlierFailedCommit() = runTest {
-        val root = temporary.newFolder()
-        val cache = testCache(root)
-        val disk = testCache(root)
-        var page = EmptyProjectEvents
-        val service =
-            Service().apply {
-                projectSnapshotRead = { singleProjectSnapshot("Before") }
-                projectEventsRead = { page }
-            }
-        withRefreshedModel(service, settle = true, chatCache = cache) { model ->
-            assertEquals("Before", model.singleProject.name)
-            page =
-                projectEvents(
-                    projectEvent(seqId = 17, projectId = CHAT_IN_PROJECT, name = "Missing project"),
-                )
-            refreshMetadata(model, settle = true)
-            assertEquals(Phase.Failed, model.state.projectsPhase)
-            assertEquals("Before", model.singleProject.name)
-            page = EmptyProjectEvents
-            execute(root, "UPDATE project_scopes SET confirmedAt = 1")
-            refreshMetadata(model, settle = true)
-            assertEquals(Phase.Ready, model.state.projectsPhase)
-            disk.withLease { assertEquals(1L, it.loadProjects()?.confirmedAt) }
-            execute(root, failWriteTrigger("fail_project_write", "project_scopes"))
-            page = projectEvents(projectEvent(seqId = 17, name = "After"))
-            refreshMetadata(model, settle = true)
-            assertEquals(Phase.Ready, model.state.projectsPhase)
-            assertEquals("After", model.singleProject.name)
-            disk.withLease {
-                val saved = checkNotNull(it.loadProjects())
-                assertEquals(0L, saved.checkpoint.cursor.seqId)
-                assertEquals("Before", checkNotNull(saved.rows).single().name)
-            }
-            execute(root, "DROP TRIGGER fail_project_write")
-            page = EmptyProjectEvents
-            refreshMetadata(model, settle = true)
-            assertEquals("After", model.singleProject.name)
-            disk.withLease {
-                val saved = checkNotNull(it.loadProjects())
-                assertEquals(17L, saved.checkpoint.cursor.seqId)
-                assertEquals("After", checkNotNull(saved.rows).single().name)
-            }
-        }
-    }
-
-    @Test
-    fun unchangedSyncRestoresBothListsAfterTheSharedDatabaseIsRecreated() = runTest {
-        var corruptNextHistoryRead = false
-        val service = researchProjectService()
-        withInterceptedCache(
-            onPrepare = { sql ->
-                if (corruptNextHistoryRead && sql.startsWith("SELECT * FROM history_scopes")) {
-                    corruptNextHistoryRead = false
-                    throw SQLException("Error code: 11, message: malformed database")
-                }
-            },
-        ) { cache ->
-            withRefreshedModel(service, chatCache = cache, settle = true) { model ->
-                val chats = checkNotNull(workspaceCache.load()).checkpoint
-                val projects = checkNotNull(workspaceCache.loadProjects()).checkpoint
-                corruptNextHistoryRead = true
-                assertNull(workspaceCache.loadHistory(CHAT_PERSONAL))
-                assertNull(workspaceCache.load())
-                assertNull(workspaceCache.loadProjects())
-                assertEquals("Personal chat", model.singleThread.title)
-                assertEquals("Research", model.singleProject.name)
-                service.listRead = { EmptyChatEvents }
-                refreshAll(model, settle = true)
-                assertEquals(chats, workspaceCache.load()?.checkpoint)
-                assertEquals(projects, workspaceCache.loadProjects()?.checkpoint)
-            }
-        }
-    }
-
-    @Test
-    fun corruptWriteRecoveryRecordsTheNewEpochForLaterUnchangedSyncs() = runTest {
-        var corruptNextChatWrite = false
-        var corruptNextProjectWrite = false
-        var chatScopeInserts = 0
-        var projectScopeInserts = 0
-        val service = researchProjectService()
-        withInterceptedCache(
-            onPrepare = { sql ->
-                if (sql.contains("INSERT") && sql.contains("chat_scopes")) {
-                    if (corruptNextChatWrite) {
-                        corruptNextChatWrite = false
-                        throw SQLException("Error code: 11, message: malformed database")
-                    }
-                    chatScopeInserts++
-                }
-                if (sql.contains("INSERT") && sql.contains("project_scopes")) {
-                    if (corruptNextProjectWrite) {
-                        corruptNextProjectWrite = false
-                        throw SQLException("Error code: 11, message: malformed database")
-                    }
-                    projectScopeInserts++
-                }
-            },
-        ) { cache ->
-            withCatchUpModel(service, chatCache = cache) { model ->
-                corruptNextChatWrite = true
-                refreshList(model, settle = true)
-                assertEquals(1, chatScopeInserts)
-                val chats = checkNotNull(workspaceCache.load()).checkpoint
-                service.listRead = { EmptyChatEvents }
-                chatScopeInserts = 0
-                refreshList(model, settle = true)
-                assertEquals(0, chatScopeInserts)
-                corruptNextProjectWrite = true
-                refreshMetadata(model, settle = true)
-                assertEquals(1, projectScopeInserts)
-                val projects = checkNotNull(workspaceCache.loadProjects()).checkpoint
-                projectScopeInserts = 0
-                refreshMetadata(model, settle = true)
-                assertEquals(0, projectScopeInserts)
-                // Project write corruption recreated the shared DB, so the next unchanged chat
-                // sync repopulates chats once and returns to the fast path afterward.
-                refreshList(model, settle = true)
-                assertEquals(1, chatScopeInserts)
-                assertEquals(chats, workspaceCache.load()?.checkpoint)
-                assertEquals(projects, workspaceCache.loadProjects()?.checkpoint)
-                chatScopeInserts = 0
-                refreshList(model, settle = true)
-                assertEquals(0, chatScopeInserts)
-            }
-        }
-    }
-
-    @Test
-    fun projectRefreshHandlesExpiredCursorReplacementAndNewerDiskCheckpoint() {
+    fun projectRefreshHandlesExpiredCursorReplacement() {
         val project = projectItem("Before")
         var snapshot = ProjectSnapshotVariant1(listOf(project), null, 0)
         refreshedModelTest(
@@ -4307,32 +2316,15 @@ internal class ChatListProjectMetadataModelTest : ChatListModelTestFixture() {
             refreshMetadata(model, settle = true)
             assertEquals(replaced.projectList, model.state.projectList)
         }
-        runTest {
-            val root = temporary.newFolder()
-            val modelCache = testCache(root)
-            val diskCache = testCache(root)
-            val fromDisk = confirmedProject("From disk")
-            val service =
-                Service().apply {
-                    projectSnapshotRead = {
-                        diskCache.saveProjectCheckpoint(fromDisk, 100, CHAT_EVENT, 17)
-                        ProjectSnapshotVariant1(emptyList(), null, 0)
-                    }
-                    projectEventsRead = { EmptyProjectEvents }
-                }
-            withRefreshedModel(service, settle = true, chatCache = modelCache) { model ->
-                assertEquals(listOf(fromDisk), model.state.projects)
-            }
-        }
     }
 
     @Test
     fun heldProjectSnapshotDoesNotBlockTheListAndFailureRetainsConfirmedContent() = runTest {
-        val cache = testCache()
+        val cache = InMemoryChatListCache()
         val snapshot = deferred<ProjectSnapshot>()
         val service = Service().apply { projectSnapshotRead = { snapshot.await() } }
         try {
-            withRefreshedModel(service, chatCache = cache) { model ->
+            withRefreshedModel(service, cache = cache) { model ->
                 assertEquals(ChatListSource.Network, model.state.source)
                 assertEquals("Personal chat", model.singleThread.title)
                 assertEquals(Phase.Ready, model.state.indicatorsPhase)
@@ -4343,11 +2335,11 @@ internal class ChatListProjectMetadataModelTest : ChatListModelTestFixture() {
         } finally {
             snapshot.cancel()
         }
-        cache.withLease { assertEquals("Personal chat", it.savedChatTitle()) }
+        assertEquals("Personal chat", cache.savedChatTitle())
     }
 }
 
-internal class ChatListPinModelTest : ChatListModelTestFixture() {
+internal class ChatListPinModelTest : ChatListTestFixture() {
     private val outsideFirst = "dddddddd-dddd-4ddd-8ddd-dddddddddddd"
     private val outsideSecond = "33333333-3333-4333-8333-333333333333"
     private val outsideThird = CHAT_PERSONAL
@@ -4659,16 +2651,12 @@ internal class ChatListPinModelTest : ChatListModelTestFixture() {
 
     @Test
     fun pinActionsRemainAvailableOnNetworkReadFailureWhileCacheWaitsForNetwork() = runTest {
-        val root = temporary.newFolder()
-        val existingCache = testCache(root)
+        val cache = InMemoryChatListCache()
         val firstChat = confirmedChat(pinnedAt = CHAT_DATE, pinOrder = "a0")
         val secondChat = confirmedChat(CHAT_IN_PROJECT, "Second")
-        existingCache.withLease {
-            val cursor = ChatCursor(CHAT_EVENT, 17)
-            val archive = ChatArchive(listOf(firstChat, secondChat))
-            it.save(ChatCheckpoint(archive, cursor, emptyList(), cursor), 100L)
-        }
-        existingCache.close()
+        val cursor = ChatCursor(CHAT_EVENT, 17)
+        val archive = ChatArchive(listOf(firstChat, secondChat))
+        cache.save(ChatCheckpoint(archive, cursor, emptyList(), cursor), 100L)
         val initialRead = gate()
         var failFollowUpRead = false
         val events =
@@ -4685,7 +2673,7 @@ internal class ChatListPinModelTest : ChatListModelTestFixture() {
                     page(events)
                 }
             }
-        withRefreshedModel(source, chatCache = testCache(root)) { model ->
+        withRefreshedModel(source, cache = cache) { model ->
             val cached = model.state
             assertEquals(ChatListSource.Cache, cached.source)
             assertFalse(Action.Pin in cached.actionsFor(CHAT_IN_PROJECT))
@@ -4708,7 +2696,7 @@ internal class ChatListPinModelTest : ChatListModelTestFixture() {
         val readback = gate()
         var blockReadback = false
         val wrapped =
-            object : TestChatBackend by source {
+            object : ChatListService by source {
                 override suspend fun chatEvents(since: Long?): ChatEvents {
                     if (blockReadback && since != null) readback.await()
                     return source.chatEvents(since)
@@ -4763,7 +2751,7 @@ internal class ChatListPinModelTest : ChatListModelTestFixture() {
     }
 }
 
-internal class ChatListUnreadReconciliationModelTest : ChatListModelTestFixture() {
+internal class ChatListUnreadReconciliationModelTest : ChatListTestFixture() {
     @Test
     fun earlierUnreadReadbackCannotUndoAReadWithoutAPreviousWatermark() {
         val unreadReadback = deferred<Indicators>()
@@ -4821,37 +2809,6 @@ internal class ChatListUnreadReconciliationModelTest : ChatListModelTestFixture(
     }
 
     @Test
-    fun lostReadResponseRollsBackAndLaterAcceptsAnAuthoritativeWatermark() {
-        var confirmedAt: String? = null
-        var writes = 0
-        foregroundModelTest(
-            setup = {
-                statusRead = { unreadIndicators() }
-                readWrite = { _, _ ->
-                    writes++
-                    throw lostResponse()
-                }
-                detailRead = { ThreadDetail(confirmedAt) }
-            },
-        ) { _, realtime, model ->
-            model.selectFilter(Filter.Unread)
-            runRowAction(model, Action.MarkRead, settle = true)
-            val pending = model.state
-            assertTrue(pending.isUnread(CHAT_PERSONAL))
-            assertTrue(pending.readIntents.isEmpty())
-            assertEquals(Action.MarkRead, pending.failedRowAction?.action)
-            assertNull(pending.rowUndo)
-            model.dismissRowActionFailure(checkNotNull(pending.failedRowAction))
-            confirmedAt = CHAT_DATE
-            settleAfter { realtime.invalidate(ChatChanges(readCursor = true)) }
-            val confirmed = model.state
-            assertEquals(1, writes)
-            assertFalse(confirmed.isUnread(CHAT_PERSONAL))
-            confirmed.assertRowIdle(checkUndo = true, checkReadIntents = true)
-        }
-    }
-
-    @Test
     fun indicatorRefreshConfirmsALostUnreadResponseOutsideTheUnreadWindow() {
         var lastReadAt: String? = CHAT_DATE
         var writes = 0
@@ -4874,124 +2831,6 @@ internal class ChatListUnreadReconciliationModelTest : ChatListModelTestFixture(
             refreshIndicators(model)
             model.state.assertRowIdle(checkUndo = true, checkReadIntents = true)
             assertEquals(1, writes)
-        }
-    }
-
-    @Test
-    fun readCursorDenialsClearOrPreserveHistoryAcrossForegroundAndRetryRaces() = runTest {
-        // Direct 404 from read-cursor check clears open history and position.
-        checkCursorDenial(retained = false) { model, service ->
-            service.detail = { throw httpError(404) }
-            assertTrue(model.performRowAction(CHAT_PERSONAL, Action.MarkUnread))
-        }
-        // Late read-cursor 404 cannot erase a reconfirmed history.
-        checkCursorDenial(retained = true) { model, service ->
-            val held = service.holdNextDetail {
-                assertTrue(model.performRowAction(CHAT_PERSONAL, Action.MarkUnread))
-            }
-            workspaceHistory.refresh()
-            workspaceHistory.uiState.first { it.phase == HistoryPhase.Ready }
-            held.completeExceptionally(httpError(404))
-        }
-        // Successful detail retry supersedes a read-cursor denial started during backoff.
-        checkCursorDenial(retained = true) { model, service ->
-            service.detail = { throw httpError(503) }
-            runStep { workspaceHistory.invalidateDetail(CHAT_PERSONAL) }
-            assertEquals(Phase.Loading, workspaceHistory.uiState.value.detailPhase)
-            val held = service.holdNextDetail {
-                assertTrue(model.performRowAction(CHAT_PERSONAL, Action.MarkUnread))
-            }
-            workspaceHistory.uiState.first { it.detailPhase == Phase.Ready }
-            held.completeExceptionally(httpError(404))
-        }
-        // Newer read-cursor check supersedes an older foreground detail denial.
-        checkCursorDenial(retained = true) { model, service ->
-            val held = service.holdNextDetail { workspaceHistory.invalidateDetail(CHAT_PERSONAL) }
-            assertEquals(Phase.Loading, workspaceHistory.uiState.value.detailPhase)
-            runRowAction(model, Action.MarkUnread)
-            assertTrue(model.state.readIntents.isEmpty())
-            assertEquals(Phase.Ready, workspaceHistory.uiState.value.detailPhase)
-            assertEquals(ThreadDetail(null), workspaceHistory.uiState.value.detail)
-            held.completeExceptionally(httpError(403))
-        }
-        // Read-cursor check during backoff cannot hide a later detail denial.
-        checkCursorDenial(retained = false) { model, service ->
-            service.detail = { throw httpError(503) }
-            runStep { workspaceHistory.invalidateDetail(CHAT_PERSONAL) }
-            val held = service.holdNextDetail {
-                assertTrue(model.performRowAction(CHAT_PERSONAL, Action.MarkUnread))
-            }
-            complete(held, ThreadDetail(null))
-            assertEquals(Phase.Loading, workspaceHistory.uiState.value.detailPhase)
-            service.detail = { throw httpError(403) }
-        }
-        // Another chat's detail success cannot hide the open chat's denial.
-        checkCursorDenial(retained = false) { model, service ->
-            val held = service.holdNextDetail { workspaceHistory.invalidateDetail(CHAT_PERSONAL) }
-            assertEquals(false, model.acceptedChatIsMissing(CHAT_IN_PROJECT))
-            assertEquals(Phase.Loading, workspaceHistory.uiState.value.detailPhase)
-            held.completeExceptionally(httpError(403))
-        }
-    }
-
-    private inner class LostReadReceipt : Service() {
-        init {
-            statusRead = { EmptyIndicators }
-        }
-
-        var detail: suspend () -> ThreadDetail = { ThreadDetail(CHAT_DATE) }
-
-        suspend fun holdNextDetail(start: () -> Unit): CompletableDeferred<ThreadDetail> {
-            val started = gate()
-            val held = deferred<ThreadDetail>()
-            detail = {
-                detail = { ThreadDetail(null) }
-                started.complete(Unit)
-                held.await()
-            }
-            start()
-            started.await()
-            return held
-        }
-
-        override suspend fun markUnread(threadId: String): ReadState = throw lostResponse()
-
-        override suspend fun threadDetail(threadId: String) = detail()
-
-        override suspend fun historyRows(threadId: String, cursor: HistoryCursor) =
-            HistoryPage(emptyList(), cursor, false)
-    }
-
-    private suspend fun TestScope.checkCursorDenial(
-        retained: Boolean,
-        exercise: suspend (ChatListModel, LostReadReceipt) -> Unit,
-    ) {
-        val source = LostReadReceipt()
-        withRefreshedModel(source) { model ->
-            val chat = model.singleThread
-            val checkpoint = historyCheckpoint(chat.id)
-            workspaceCache.saveHistory(checkpoint, 1234)
-            val position = ConversationAnchor(HISTORY_LAST_EVENT, 12f)
-            workspaceCache.saveReadingAnchor(chat.id, position)
-            workspaceHistory.open(chat)
-            workspaceHistory.uiState.first {
-                it.phase == HistoryPhase.Ready && it.detailPhase == Phase.Ready
-            }
-            assertEquals(position, workspaceHistory.restoreReadingAnchor(chat.id))
-            settleAfter { exercise(model, source) }
-            assertEquals(retained, workspaceHistory.uiState.value.transcript != null)
-            assertEquals(
-                if (retained) position else null,
-                workspaceHistory.restoreReadingAnchor(chat.id),
-            )
-            assertEquals(
-                if (retained) checkpoint else null,
-                workspaceCache.loadHistory(chat.id)?.checkpoint,
-            )
-            assertEquals(
-                if (retained) position else null,
-                workspaceCache.loadReadingAnchor(chat.id),
-            )
         }
     }
 
@@ -5163,48 +3002,6 @@ internal class ChatListUnreadReconciliationModelTest : ChatListModelTestFixture(
     }
 
     @Test
-    fun realtimeReadStartedBeforeWriteResponseCanConfirmWithoutAnotherListRead() {
-        val events = mutableListOf(chatEventWire())
-        val writeResponse = gate()
-        val readResponse = gate()
-        val statusResponse = deferred<Indicators>()
-        var reads = 0
-        foregroundModelTest(
-            setup = {
-                listRead = {
-                    reads++
-                    page(events)
-                }
-                muteWrite = { threadId, muted, eventId ->
-                    events.add(mutedEvent(18, muted, eventId, threadId))
-                    writeResponse.await()
-                }
-            },
-        ) { source, realtime, model ->
-            val initialReads = reads
-            source.statusRead = { statusResponse.await() }
-            model.refreshIndicators()
-            runRowAction(model, Action.Mute)
-            source.listRead = {
-                reads++
-                val captured = page(events)
-                readResponse.await()
-                captured
-            }
-            runStep { realtime.invalidate(ChatChanges(list = true)) }
-            assertEquals(initialReads + 1, reads)
-            release(writeResponse)
-            release(readResponse)
-            model.assertPhases(list = Phase.Ready, indicators = Phase.Loading)
-            complete(statusResponse, EmptyIndicators, settle = true)
-            assertEquals(initialReads + 1, reads)
-            val state = model.state
-            assertEquals(true, state.threads.single().muted)
-            state.assertRowIdle()
-        }
-    }
-
-    @Test
     fun aRejectedUnmuteKeepsItsReadReceiptWhileIndicatorsAreHeld() {
         val refresh = deferred<Indicators>()
         val service =
@@ -5311,7 +3108,7 @@ internal class ChatListUnreadReconciliationModelTest : ChatListModelTestFixture(
     }
 }
 
-internal class ChatListIndicatorReadBatchModelTest : ChatListModelTestFixture() {
+internal class ChatListIndicatorReadBatchModelTest : ChatListTestFixture() {
     private val thirdChat = "88888888-8888-4888-8888-888888888888"
     private val threadIds = listOf(CHAT_PERSONAL, CHAT_IN_PROJECT, thirdChat)
     private val unread = Indicators(emptyMap(), threadIds.associateWith { CHAT_DATE })
@@ -5336,6 +3133,10 @@ internal class ChatListIndicatorReadBatchModelTest : ChatListModelTestFixture() 
                     },
                 )
             }
+            detailRead = { threadId ->
+                cursorReads.add(threadId)
+                ThreadDetail(CHAT_DATE)
+            }
         }
 
         override suspend fun indicators(): Indicators {
@@ -5355,11 +3156,6 @@ internal class ChatListIndicatorReadBatchModelTest : ChatListModelTestFixture() 
             if (loseWriteResponses) throw lostResponse("Write response lost")
             return ReadState(CHAT_DATE)
         }
-
-        override suspend fun threadDetail(threadId: String): ThreadDetail {
-            cursorReads.add(threadId)
-            return ThreadDetail(CHAT_DATE)
-        }
     }
 
     private fun projectChatEvent() =
@@ -5372,9 +3168,13 @@ internal class ChatListIndicatorReadBatchModelTest : ChatListModelTestFixture() 
         val store = ViewModelStore()
         withMainDispatcher(store) { dispatcher ->
             val model =
-                unreadModel(store, cache(temporary.newFolder(), dispatcher), service, dispatcher) {
-                    1_000L
-                }
+                createListModel(
+                    store = store,
+                    service = service,
+                    cache = InMemoryChatListCache(),
+                    dispatcher = dispatcher,
+                    wallMillis = { 1_000L },
+                )
             refreshAll(model)
             block(service, model, store)
         }
@@ -5709,81 +3509,18 @@ internal class ChatListIndicatorReadBatchModelTest : ChatListModelTestFixture() 
             assertTrue(model.resolveSearchChats(setOf(CHAT_IN_PROJECT)).isEmpty())
             assertEquals(1, reads)
         }
-
-    @Test
-    fun chatListMutationsAndAblySignalsTriggerNotificationReconciliation() {
-        val triggers = mutableListOf<Long>()
-        val events = mutableListOf(17L to chatEventWire())
-        var nextSeq = 17L
-        fun append(event: (Long) -> String) {
-            val seq = ++nextSeq
-            events += seq to event(seq)
-        }
-        val realtime = TestRealtimeService()
-        refreshedModelTest(
-            realtime = realtime,
-            onNotificationsMayBeRead = { triggers += it },
-            setup = {
-                eventsRead = { since ->
-                    page(events.filter { it.first > (since ?: 0L) }.map { it.second })
-                }
-                statusRead = { unreadIndicators() }
-                readWrite = { _, _ -> ReadState(newerReadAt) }
-                markAllReadWrite = {}
-                muteWrite = { _, muted, eventId -> append { mutedEvent(it, muted, eventId) } }
-                archiveWrite = { _, archived, eventId ->
-                    append { archiveEvent(it, archived, eventId) }
-                }
-                deleteWrite = { _, eventId -> append { deletedEvent(it, eventId) } }
-                deleteProjectWrite = { _, _ -> }
-                projectSnapshotRead = { singleProjectSnapshot("Project A") }
-            },
-        ) { _, model ->
-            fun assertImmediate(action: () -> Unit) {
-                triggers.clear()
-                action()
-                assertEquals(listOf(0L), triggers)
-            }
-            // MarkRead triggers immediate reconcile (0L).
-            runRowAction(model, Action.MarkRead)
-            assertTrue(0L in triggers)
-            // MarkAllRead triggers immediate reconcile (0L).
-            assertImmediate {
-                refreshAll(model)
-                assertTrue(model.state.canMarkAllRead())
-                runStep { model.markAllRead() }
-            }
-            for (action in listOf(Action.Mute, Action.Archive)) {
-                assertImmediate { runRowAction(model, action) }
-            }
-            // Undoing Unarchive (re-archiving via undoRequest) also triggers immediate reconcile.
-            triggers.clear()
-            runRowAction(model, Action.Unarchive)
-            assertTrue(triggers.isEmpty())
-            assertImmediate { undoRow(model) }
-            assertImmediate { runRowAction(model, Action.Delete) }
-            assertImmediate { deleteProject(model) }
-            // Ably read-cursor invalidation triggers debounced reconcile (350L).
-            runStep { updates.foreground(true) }
-            triggers.clear()
-            runStep { realtime.invalidate(ChatChanges(readCursor = true)) }
-            assertEquals(
-                listOf(AndroidNotificationReconciler.ABLY_RECONCILE_DEBOUNCE_MILLIS),
-                triggers,
-            )
-            runStep { updates.foreground(false) }
-        }
-    }
 }
 
-internal class ChatListRefreshModelTest : ChatListModelTestFixture() {
-    private fun ChatListModel.markersAfter(clear: SavedDraftMarker): Set<String> {
-        return draftThreadIdsFromFlags(
-            state.threads.confirmedDraftIds(),
-            ThreadDraftFlags(saved = mapOf(CHAT_PERSONAL to clear)),
-            state.draftListReadOrder,
+internal class ChatListRefreshModelTest : ChatListTestFixture() {
+    private fun ChatListModel.markersAfter(
+        marker: OrderedDraftMarker,
+        threadId: String = CHAT_PERSONAL,
+    ): Set<String> =
+        resolveDraftThreadIds(
+            confirmedIds = state.threads.confirmedDraftIds(),
+            confirmedDrafts = mapOf(threadId to marker),
+            listReadOrder = state.draftListReadOrder,
         )
-    }
 
     @Test
     fun aListReadStartedBeforeTheResetCannotRestoreTheSentDraft() =
@@ -5791,7 +3528,7 @@ internal class ChatListRefreshModelTest : ChatListModelTestFixture() {
             val read = deferred<ChatEvents>()
             service.listRead = { read.await() }
             refreshList(model)
-            val clear = SavedDraftMarker(hasContent = false)
+            val clear = ConfirmedDraftMarker(hasContent = false)
             val event =
                 chatEventWire(
                     id = AltEventId,
@@ -5816,12 +3553,12 @@ internal class ChatListRefreshModelTest : ChatListModelTestFixture() {
             service.listRead = { read.await() }
             service.chatSnapshotRead = { snapshot.await() }
             refreshList(model)
-            val beforeRebase = SavedDraftMarker(hasContent = false)
+            val beforeRebase = ConfirmedDraftMarker(hasContent = false)
             // A long incremental tail starts a separate snapshot and catch-up read.
             complete(read, page((18L..118L).map { renamedEvent(it, "Before rebase") }))
             val row = model.singleThread
             assertEquals("Before rebase", row.title)
-            val duringRebase = SavedDraftMarker(hasContent = false)
+            val duringRebase = ConfirmedDraftMarker(hasContent = false)
             service.chatArchiveRead = { ChatArchive(listOf(row.copy(hasDraft = true))) }
             service.listRead = { EmptyChatEvents }
             complete(snapshot, chatSnapshot(eventId = seqId(119), seqId = 119))
@@ -5829,6 +3566,94 @@ internal class ChatListRefreshModelTest : ChatListModelTestFixture() {
             assertEquals(setOf(CHAT_PERSONAL), model.markersAfter(beforeRebase))
             assertTrue(model.markersAfter(duringRebase).isEmpty())
         }
+
+    @Test
+    fun backgroundRebaseHandlesInFlightSendClearLateResponseAndOtherDeviceReplacement() =
+        refreshedModelTest(
+            setup = {
+                listRead = {
+                    page(
+                        chatEventWire(seq = 17, thread = CHAT_PERSONAL),
+                        chatEventWire(id = AltEventId, seq = 18, thread = CHAT_IN_PROJECT),
+                    )
+                }
+            },
+        ) { service, model ->
+            val syncRead = deferred<ChatEvents>()
+            val rebaseSnapshot = deferred<ChatSnapshot>()
+            service.listRead = { syncRead.await() }
+            service.chatSnapshotRead = { rebaseSnapshot.await() }
+            refreshList(model)
+            // Send or clear after sync start beats the late response carrying hasDraft=true.
+            val sentAfterSyncStart = ConfirmedDraftMarker(hasContent = false)
+            complete(
+                syncRead,
+                page(
+                    (19L..119L).map {
+                        chatEventWire(
+                            id = seqId(it),
+                            seq = it,
+                            thread = CHAT_PERSONAL,
+                            kind = "sort_touched",
+                            extra = ",\"hasDraft\":true",
+                        )
+                    },
+                ),
+            )
+            val personal = model.state.thread(CHAT_PERSONAL)
+            val second = model.state.thread(CHAT_IN_PROJECT)
+            assertEquals(true, personal.hasDraft)
+            assertNotEquals(true, second.hasDraft)
+            assertTrue(model.markersAfter(sentAfterSyncStart).isEmpty())
+            // Rebase started after sentAfterSyncStart reveals another device's hasDraft=true on
+            // CHAT_PERSONAL, while a clear confirmed during rebase beats that rebase's true flag
+            // and a local save during rebase beats that rebase's false flag on CHAT_IN_PROJECT.
+            val clearedDuringRebase = ConfirmedDraftMarker(hasContent = false)
+            val savedDuringRebase = ConfirmedDraftMarker(hasContent = true)
+            service.chatArchiveRead = {
+                ChatArchive(
+                    listOf(
+                        personal.copy(hasDraft = true),
+                        second.copy(hasDraft = false),
+                    ),
+                )
+            }
+            service.listRead = { EmptyChatEvents }
+            complete(rebaseSnapshot, chatSnapshot(eventId = seqId(120), seqId = 120))
+            assertEquals(true, model.state.thread(CHAT_PERSONAL).hasDraft)
+            assertEquals(false, model.state.thread(CHAT_IN_PROJECT).hasDraft)
+            assertEquals(setOf(CHAT_PERSONAL), model.markersAfter(sentAfterSyncStart))
+            assertTrue(model.markersAfter(clearedDuringRebase).isEmpty())
+            assertEquals(
+                setOf(CHAT_PERSONAL, CHAT_IN_PROJECT),
+                model.markersAfter(savedDuringRebase, CHAT_IN_PROJECT),
+            )
+        }
+
+    @Test
+    fun listSyncUsesInjectedDraftReadOrderBoundaryAtRequestStart() {
+        var order = 100L
+        refreshedModelTest(draftReadOrder = { order }) { service, model ->
+            assertEquals(100L, model.state.draftListReadOrder)
+            val read = deferred<ChatEvents>()
+            val snapshot = deferred<ChatSnapshot>()
+            service.listRead = { read.await() }
+            service.chatSnapshotRead = { snapshot.await() }
+            order = 200L
+            refreshList(model)
+            // Advancing the order while the request is in flight must not shift the read boundary.
+            order = 300L
+            complete(read, page((18L..118L).map { renamedEvent(it, "Tail") }))
+            assertEquals(200L, model.state.draftListReadOrder)
+            val row = model.singleThread
+            // Rebase captured order=300L at start even if order advances before snapshot returns.
+            order = 400L
+            service.chatArchiveRead = { ChatArchive(listOf(row.copy(hasDraft = true))) }
+            service.listRead = { EmptyChatEvents }
+            complete(snapshot, chatSnapshot(eventId = seqId(119), seqId = 119))
+            assertEquals(300L, model.state.draftListReadOrder)
+        }
+    }
 
     @Test
     fun listRetriesUseTheDesignScheduleAndResetAfterSuccess() {
@@ -6017,61 +3842,6 @@ internal class ChatListRefreshModelTest : ChatListModelTestFixture() {
     }
 
     @Test
-    fun projectAndIndicatorReadsRecoverIndependentlyAndKeepConfirmedContent() {
-        val projectAttempts = mutableListOf<Long>()
-        val indicatorAttempts = mutableListOf<Long>()
-        var failing = false
-        val unread = mapOf(CHAT_PERSONAL to CHAT_DATE)
-        foregroundModelTest(settle = false) { service, realtime, model ->
-            service.projectEventsRead = {
-                if (failing) {
-                    projectAttempts.add(testScheduler.currentTime)
-                    if (projectAttempts.size == 1) throw httpError(429, retryAfter = 5)
-                }
-                EmptyProjectEvents
-            }
-            service.statusRead = {
-                if (!failing) Indicators(emptyMap(), unread)
-                else {
-                    indicatorAttempts.add(testScheduler.currentTime)
-                    if (indicatorAttempts.size <= 3) throw lostResponse("No response")
-                    EmptyIndicators
-                }
-            }
-            refreshAll(model)
-            val confirmed = model.state
-            assertNotNull(confirmed.projectsSource)
-            assertEquals(unread, confirmed.displayUnreadAt)
-            assertFalse(confirmed.threads.isEmpty())
-            failing = true
-            val start = testScheduler.currentTime
-            refreshAll(model)
-            runStep { realtime.invalidate(ChatChanges(list = true, indicators = true)) }
-            advanceAndRun(2_999)
-            assertEquals(listOf(start), projectAttempts)
-            assertEquals(listOf(start), indicatorAttempts)
-            model.assertPhases(indicators = Phase.Loading, projects = Phase.Loading)
-            assertEquals(confirmed.projects, model.state.projects)
-            assertEquals(confirmed.threads, model.state.threads)
-            assertEquals(unread, model.state.displayUnreadAt)
-            advanceAndRun(1)
-            assertEquals(listOf(start, start + 3_000), indicatorAttempts)
-            assertEquals(listOf(start), projectAttempts)
-            advanceAndRun(2_000)
-            assertEquals(listOf(start, start + 5_000), projectAttempts)
-            model.assertPhases(indicators = Phase.Loading, projects = Phase.Ready)
-            advanceAndRun(1_000)
-            assertEquals(Phase.Loading, model.state.indicatorsPhase)
-            assertEquals(unread, model.state.displayUnreadAt)
-            advanceAndRun(9_000)
-            assertEquals(listOf(0L, 3_000L, 6_000L, 12_000L), indicatorAttempts.map { it - start })
-            assertEquals(Phase.Ready, model.state.indicatorsPhase)
-            assertEquals(emptyMap<String, String>(), model.state.displayUnreadAt)
-            assertEquals(listOf(start, start + 5_000), projectAttempts)
-        }
-    }
-
-    @Test
     fun rowWriteVerificationDoesNotWaitForBackgroundIndicatorRetry() {
         var now = 1_000L
         val verification = deferred<Indicators>()
@@ -6123,51 +3893,6 @@ internal class ChatListRefreshModelTest : ChatListModelTestFixture() {
     }
 
     @Test
-    fun reconnectRetainsTrailingListDemandAndDoesNotBlockProjectsOrIndicators() {
-        val events = mutableListOf(chatEventWire())
-        val olderRead = gate()
-        var listReads = 0
-        var projectReads = 0
-        var indicatorReads = 0
-        foregroundModelTest(
-            setup = {
-                listRead = {
-                    listReads++
-                    page(events)
-                }
-                statusRead = {
-                    indicatorReads++
-                    EmptyIndicators
-                }
-                projectEventsRead = {
-                    projectReads++
-                    EmptyProjectEvents
-                }
-            },
-        ) { source, realtime, model ->
-            val initialList = listReads
-            val initialProjects = projectReads
-            val initialIndicators = indicatorReads
-            source.listRead = {
-                listReads++
-                val captured = page(events)
-                if (listReads == initialList + 1) olderRead.await()
-                captured
-            }
-            refreshList(model)
-            events.add(renamedEvent(18, "Seen after reconnect", AltEventId))
-            realtime.invalidate()
-            refreshAll(model)
-            assertEquals(initialList + 1, listReads)
-            assertTrue(projectReads > initialProjects)
-            assertTrue(indicatorReads > initialIndicators)
-            release(olderRead, settle = true)
-            assertEquals(initialList + 2, listReads)
-            assertEquals("Seen after reconnect", model.singleThread.title)
-        }
-    }
-
-    @Test
     fun heldListDoesNotBlockMetadataStatusRefreshAndItsFailureCanRetry() {
         val response = deferred<ChatEvents>()
         refreshedModelTest(setup = { listRead = { response.await() } }) { service, model ->
@@ -6191,73 +3916,6 @@ internal class ChatListRefreshModelTest : ChatListModelTestFixture() {
             } finally {
                 response.complete(page())
             }
-        }
-    }
-
-    @Test
-    fun unchangedRefreshRenewsTimeAndRetriesUnsavedRows() = runTest {
-        val root = temporary.newFolder()
-        val cache = testCache(root)
-        val disk = testCache(root)
-        var confirmedAt = 10_000L
-        val service = Service()
-        withRefreshedModel(
-            service,
-            settle = true,
-            chatCache = cache,
-            wallMillis = { confirmedAt },
-        ) { model ->
-            val initial = model.state
-            assertEquals(Phase.Ready, initial.listPhase)
-            execute(root, failWriteTrigger("fail_chat_write", "chat_scopes"))
-            confirmedAt += 1_000L
-            refreshAll(model, settle = true)
-            assertEquals(Phase.Ready, model.state.listPhase)
-            assertEquals(confirmedAt, model.state.confirmedAt)
-            assertSame(initial.threads, model.state.threads)
-            assertSame(initial.threadsByRecency, model.state.threadsByRecency)
-            disk.withLease { assertEquals(confirmedAt, it.load()?.confirmedAt) }
-            service.listRead = { page(renamedEvent(23, "Updated", AltEventId)) }
-            refreshList(model, settle = true)
-            val unsaved = model.state
-            assertEquals(Phase.Ready, unsaved.listPhase)
-            assertEquals("Updated", unsaved.threads.single().title)
-            disk.withLease { assertEquals("Personal chat", it.savedChatTitle()) }
-            execute(root, "DROP TRIGGER fail_chat_write")
-            service.listRead = { EmptyChatEvents }
-            confirmedAt += 1_000L
-            refreshList(model, settle = true)
-            assertSame(unsaved.threads, model.state.threads)
-            assertEquals(confirmedAt, model.state.confirmedAt)
-            disk.withLease {
-                assertEquals(23L, checkNotNull(it.load()).checkpoint.cursor.seqId)
-                assertEquals("Updated", it.savedChatTitle())
-            }
-        }
-    }
-
-    @Test
-    fun cacheStartupUsesNewerStoredCheckpointAndToleratesFirstWriteFailure() = runTest {
-        val cache = testCache()
-        val checkpoint = checkpointOf(page(chatEventWire(seq = 23, title = "Newer on disk")))
-        cache.withLease { it.save(checkpoint, 1234) }
-        withCatchUpModel(Service(), chatCache = cache) { model ->
-            refreshList(model, settle = true)
-            val state = model.state
-            assertEquals(Phase.Ready, state.listPhase)
-            assertEquals(listOf("Newer on disk"), state.threads.map { it.title })
-            assertEquals(1234L, state.confirmedAt)
-        }
-        val blocked = testCache(temporary.newFile())
-        withRefreshedModel(
-            Service(),
-            settle = true,
-            chatCache = blocked,
-            onFailure = { fail("Cache failure must not retire the workspace") },
-        ) { model ->
-            assertEquals(Phase.Ready, model.state.listPhase)
-            assertEquals("Personal chat", model.singleThread.title)
-            assertEquals(ChatListSource.Network, model.state.source)
         }
     }
 
@@ -6316,9 +3974,9 @@ internal class ChatListRefreshModelTest : ChatListModelTestFixture() {
                 renameResponse.complete(Unit)
             },
         ) { dispatcher ->
-            val cache = cache(temporary.newFolder(), dispatcher)
-            cache.withLease { it.save(checkpoint, 1234) }
-            val model = createModel(store, service, cache, dispatcher)
+            val cache = InMemoryChatListCache()
+            cache.save(checkpoint, 1234)
+            val model = createListModel(store, service, cache, dispatcher)
             refreshAll(model)
             assertEquals(1, snapshotReads)
             assertEquals(Phase.Ready, model.state.listPhase)
@@ -6337,56 +3995,10 @@ internal class ChatListRefreshModelTest : ChatListModelTestFixture() {
             assertNull(model.state.failedRowAction)
             assertEquals("Other device", model.singleThread.title)
             runStep { store.clear() }
-            cache.withLease {
-                val saved = checkNotNull(it.load()).checkpoint
-                assertEquals(ChatCursor(seqId(105), 105), saved.snapshotCursor)
-                assertTrue(saved.events.isEmpty())
-                assertEquals("Other device", replayChats(saved).single().title)
-            }
-        }
-    }
-
-    @Test
-    fun networkListBecomesVisibleOnlyAfterTheDiskWriteCommits() = runTest {
-        val store = ViewModelStore()
-        val entered = gate()
-        val release = CountDownLatch(1)
-        val holdWrite = AtomicBoolean(false)
-        var owner: Job? = null
-        withMainDispatcher(
-            store,
-            onFinally = { release.countDown() },
-            afterClear = { owner?.join() },
-        ) { dispatcher ->
-            val cache = cache(temporary.newFolder())
-            val service = Service().apply { listRead = { page().also { holdWrite.set(true) } } }
-            val authorized = {
-                if (
-                    Thread.currentThread().name.startsWith("DefaultDispatcher") &&
-                        holdWrite.compareAndSet(true, false)
-                ) {
-                    entered.complete(Unit)
-                    release.await()
-                }
-                true
-            }
-            val model = createModel(store, service, cache, dispatcher, authorized = authorized)
-            owner = model.viewModelScope.coroutineContext[Job]
-            model.refreshList()
-            entered.await()
-            assertEquals(Phase.Loading, model.state.listPhase)
-            assertNull(model.state.source)
-            assertTrue(model.state.threads.isEmpty())
-            release.countDown()
-            val published = model.uiState.first { it.listPhase == Phase.Ready }
-            assertEquals(ChatListSource.Network, published.source)
-            assertEquals("Personal chat", published.threads.single().title)
-            store.clear()
-            owner?.join()
-            cache.withLease {
-                assertEquals(published.confirmedAt, it.load()?.confirmedAt)
-                assertEquals(published.threads, replayChats(checkNotNull(it.load()).checkpoint))
-            }
+            val saved = checkNotNull(cache.load()).checkpoint
+            assertEquals(ChatCursor(seqId(105), 105), saved.snapshotCursor)
+            assertTrue(saved.events.isEmpty())
+            assertEquals("Other device", replayChats(saved).single().title)
         }
     }
 

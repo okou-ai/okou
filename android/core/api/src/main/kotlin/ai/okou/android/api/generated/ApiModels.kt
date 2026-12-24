@@ -7023,6 +7023,7 @@ enum class IndicatorsThreadsValue {
 data class Indicators(
     val `threads`: Map<String, IndicatorsThreadsValue>,
     val `unreadAt`: Map<String, String>,
+    val `unreadComplete`: Boolean? = null,
 )
 
 @Serializable

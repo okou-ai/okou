@@ -219,6 +219,7 @@ interface CanonicalApi {
     suspend fun `indicators`(
         @Header("Authorization") token: String,
         @Query("includeActiveUnread") `queryIncludeActiveUnread`: String? = null,
+        @Query("projectId") `queryProjectId`: String? = null,
     ): Response<Indicators>
 
     @GET("/api/chat-thread-drafts")

@@ -7,9 +7,7 @@ import ai.okou.android.HISTORY_LAST_EVENT
 import ai.okou.android.advanceAndRun
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.ReadState
-import ai.okou.android.api.generated.ThreadDetail
 import ai.okou.android.api.httpError
-import ai.okou.android.chatEventWire
 import ai.okou.android.testHistoryEvent
 import java.net.ConnectException
 import kotlinx.coroutines.CompletableDeferred
@@ -27,102 +25,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
-internal class ChatListReadAndRetryModelTest : ChatListModelTestFixture() {
-    private fun tooMany(retryAfter: Long? = null) = httpError(429, retryAfter = retryAfter)
-
-    @Test
-    fun rowAndReadOwnersWireChatWriteRetriesOnHttp429() = runTest {
-        val events = mutableListOf(chatEventWire())
-        val archiveWrites = mutableListOf<Pair<Long, String>>()
-        val readWrites = mutableListOf<Long>()
-        var unread = true
-        val source =
-            Service().apply {
-                listRead = { page(events) }
-                statusRead = { if (unread) unreadIndicators() else readIndicators }
-                detailRead = { ThreadDetail(if (unread) null else CHAT_DATE) }
-                readWrite = { _, _ ->
-                    readWrites += testScheduler.currentTime
-                    if (readWrites.size == 1) throw tooMany(2L)
-                    unread = false
-                    ReadState(CHAT_DATE)
-                }
-                archiveWrite = { _, _, eventId ->
-                    archiveWrites += testScheduler.currentTime to eventId
-                    if (archiveWrites.size == 1) throw tooMany(2L)
-                    events += chatEventWire(eventId, 18, kind = "archived")
-                }
-            }
-        withRefreshedModel(source) { model ->
-            val readStart = testScheduler.currentTime
-            runRowAction(model, ChatRowAction.MarkRead)
-            assertAtBoundary(2_000, 1) { readWrites.size }
-            assertEquals(listOf(0L, 2_000L), readWrites.map { it - readStart })
-            assertFalse(model.uiState.value.isUnread(CHAT_PERSONAL))
-
-            val archiveStart = testScheduler.currentTime
-            runRowAction(model, ChatRowAction.Archive)
-            assertAtBoundary(2_000, 1) { archiveWrites.size }
-            assertEquals(listOf(0L, 2_000L), archiveWrites.map { it.first - archiveStart })
-            assertEquals(1, archiveWrites.map { it.second }.distinct().size)
-            assertTrue(model.uiState.value.threads.single().archived)
-            assertTrue(model.uiState.value.rowActionFailures.isEmpty())
-        }
-    }
-
-    @Test
-    fun deleteRetries429WithRetryAfterAndShortCircuitsWhenFeedConfirmsDeletion() = runTest {
-        val events = mutableListOf(chatEventWire())
-        val deletes = mutableListOf<Pair<Long, String>>()
-        val source =
-            Service().apply {
-                listRead = { page(events) }
-                deleteWrite = { _, eventId ->
-                    deletes += testScheduler.currentTime to eventId
-                    when (deletes.size) {
-                        1 -> throw tooMany(2L)
-                        2 -> throw ApiFailure.Network(ConnectException("Offline"))
-                        else -> events += chatEventWire(eventId, 18, kind = "deleted")
-                    }
-                }
-            }
-        withRefreshedModel(source) { model ->
-            val started = testScheduler.currentTime
-            runRowAction(model, ChatRowAction.Delete)
-            assertEquals(1, deletes.size)
-            assertAtBoundary(2_000, 1, 2) { deletes.size }
-            advanceAndRun(3_000)
-            assertEquals(listOf(0L, 2_000L, 5_000L), deletes.map { it.first - started })
-            assertEquals(1, deletes.map { it.second }.distinct().size)
-            assertTrue(model.uiState.value.threads.isEmpty())
-            assertTrue(model.uiState.value.rowActionFailures.isEmpty())
-        }
-
-        // Concurrent canonical deletion during backoff settles without retrying the delete write.
-        val concurrentEvents = mutableListOf(chatEventWire())
-        val concurrentDeletes = mutableListOf<String>()
-        val concurrent =
-            Service().apply {
-                listRead = { page(concurrentEvents) }
-                deleteWrite = { _, eventId ->
-                    concurrentDeletes += eventId
-                    throw tooMany(3L)
-                }
-            }
-        withRefreshedModel(concurrent) { model ->
-            runRowAction(model, ChatRowAction.Delete)
-            assertEquals(1, concurrentDeletes.size)
-            concurrentEvents +=
-                chatEventWire("77777777-7777-4777-8777-777777777777", 18, kind = "deleted")
-            model.refreshList()
-            runCurrent()
-            advanceAndRun(3_000)
-            assertEquals(1, concurrentDeletes.size)
-            assertTrue(model.uiState.value.threads.isEmpty())
-            assertTrue(model.uiState.value.rowActionFailures.isEmpty())
-        }
-    }
-
+internal class ChatListReadAndRetryModelTest : ChatListWorkspaceTestFixture() {
     private fun cachedCheckpoint(): HistoryCheckpoint {
         val event = testHistoryEvent(HISTORY_LAST_EVENT, 37, CHAT_IN_PROJECT, "run.completed")
         return HistoryCheckpoint(

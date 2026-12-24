@@ -63,6 +63,15 @@ final class MessageArtifactResources {
     cards.charge(read, bytes: bytes)
   }
 
+  // A lazy pager may not mount the next page until the drag starts. Start its
+  // shared read here so that mounting it joins the same task, including errors.
+  func prefetch(_ frames: some Sequence<MessageArtifactCardRead>) {
+    guard !closed else { return }
+    for frame in frames {
+      do { _ = try store.get(frame.value) } catch { didFail(error) }
+    }
+  }
+
   func reduceMemory() {
     cards.releaseIdle()
     details.releaseIdle()

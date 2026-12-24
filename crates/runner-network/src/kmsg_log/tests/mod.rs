@@ -1,6 +1,10 @@
 use super::*;
+#[cfg(target_os = "linux")]
 use crate::network_log_drain::NetworkLogDrainContext;
+use crate::network_log_drain::NetworkLogDrainCoordinator;
+use crate::network_log_manager::NonTcpTraffic;
 use runner_types::ids::RunId;
+use std::sync::Arc;
 use tokio::io::AsyncWriteExt;
 
 #[cfg(target_os = "linux")]
@@ -319,6 +323,43 @@ fn network_log_row_icmp_entry() {
 }
 
 #[tokio::test]
+async fn packet_bytes_follow_the_run_across_failed_writes_retries_and_ip_reuse() {
+    let dir = tempfile::tempdir().unwrap();
+    let manager = NetworkLogManager::new();
+    let ip = "10.0.0.1";
+    let packet = "VM0:10.0.0.1:IN=eth0 SRC=10.0.0.1 DST=192.0.2.1 LEN=64 PROTO=UDP DPT=9999";
+    let run = RunId::new_v4();
+    let traffic = Arc::new(NonTcpTraffic::default());
+    // The directory cannot be opened as an append file.
+    let first = manager.register_run_source(ip, dir.path().to_owned(), traffic.clone());
+    handle_kmsg_line(&manager, packet).await;
+    let closed = first
+        .close_for_upload(run, &NetworkLogDrainCoordinator::noop())
+        .await;
+    assert!(closed.writer_failed());
+    assert!(traffic.is_partial());
+    assert_eq!(traffic.tx_bytes(), 64);
+    handle_kmsg_line(&manager, packet).await;
+    let retry = manager.register_run_source(ip, dir.path().join("retry"), traffic.clone());
+    handle_kmsg_line(&manager, packet).await;
+    manager
+        .append_for_ip(ip, serde_json::json!({"type": "dns", "request_size": 42}))
+        .await;
+    retry
+        .close_for_upload(run, &NetworkLogDrainCoordinator::noop())
+        .await;
+
+    let next = Arc::new(NonTcpTraffic::default());
+    let session = manager.register_run_source(ip, dir.path().join("other"), next.clone());
+    handle_kmsg_line(&manager, packet).await;
+    session
+        .close_for_upload(RunId::new_v4(), &NetworkLogDrainCoordinator::noop())
+        .await;
+    assert_eq!(traffic.tx_bytes(), 128);
+    assert_eq!(next.tx_bytes(), 64);
+}
+
+#[tokio::test]
 async fn append_log_entry_appends_multiple_entries() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("multi.jsonl");
@@ -389,9 +430,10 @@ async fn drain_barrier_processes_queued_kmsg_line_before_ack() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("kmsg.jsonl");
     let manager = NetworkLogManager::new();
-    let _session = manager.register_source_ip("10.0.0.1", path.clone()).await;
+    let traffic = Arc::new(NonTcpTraffic::default());
+    let session = manager.register_run_source("10.0.0.1", path.clone(), traffic.clone());
     let cancel = CancellationToken::new();
-    let (producer, drain_rx) = NetworkLogDrainProducer::channel("kmsg-test");
+    let (producer, drain_rx) = NetworkLogDrainProducer::channel("kmsg");
     let (mut writer, reader) = tokio::io::duplex(1024);
     let task = tokio::spawn(run_reader(
         manager.clone(),
@@ -407,18 +449,14 @@ async fn drain_barrier_processes_queued_kmsg_line_before_ack() {
             .await
             .unwrap();
 
-    producer
-        .drain(
-            NetworkLogDrainContext {
-                run_id: RunId::from(uuid::Uuid::nil()),
-                source_ip: "10.0.0.1",
-                path: &path,
-                generation: 1,
-            },
-            std::time::Duration::from_secs(1),
+    session
+        .close_for_upload(
+            RunId::new_v4(),
+            &NetworkLogDrainCoordinator::new(vec![producer]),
         )
         .await;
-    manager.flush_path(&path).await;
+    assert_eq!(traffic.tx_bytes(), 64);
+    assert!(!traffic.is_partial());
 
     let content = std::fs::read_to_string(&path).unwrap();
     let parsed: serde_json::Value = serde_json::from_str(content.trim()).unwrap();

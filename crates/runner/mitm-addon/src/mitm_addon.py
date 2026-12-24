@@ -2158,6 +2158,19 @@ def _finish_http_terminal_hook(
 ) -> None:
     release_tracking = True
     try:
+        start_time = flow.metadata.pop(metadata_keys.HTTP_REQUEST_START_MONOTONIC, None)
+        if not handler_completed and flow_metadata.run_id(flow.metadata):
+            # Cancellation can bypass normal settlement. Count only bytes already received,
+            # without interpreting upstream headers which diagnostics may discard.
+            received = response_streaming.streamed_response_size(flow)
+            if received is None and response_hook and flow.response is not None:
+                received = len(flow.response.raw_content or b"")
+            run_usage.observe_traffic(
+                flow.metadata,
+                http_network_log.request_size(flow),
+                received or 0,
+                elapsed_ms(start_time),
+            )
         if response_hook and handler_completed:
             release_tracking = not _should_retain_model_websocket_tracking(flow)
     finally:
@@ -2172,16 +2185,13 @@ def _handle_response(flow: http.HTTPFlow) -> Awaitable[None] | None:
     """
     Handle response and log network activity.
     """
-    # Pop before any early return so tracked flows consume timing exactly once.
-    start_time = flow.metadata.pop(metadata_keys.HTTP_REQUEST_START_MONOTONIC, None)
-
     run_id = flow_metadata.run_id(flow.metadata)
     if not run_id:
         # Unregistered sandbox: the request handler returned before populating
         # metadata, so none of this handler's work applies.
         return None
 
-    latency_ms = elapsed_ms(start_time)
+    latency_ms = elapsed_ms(flow.metadata.get(metadata_keys.HTTP_REQUEST_START_MONOTONIC))
     original_url = flow.metadata[metadata_keys.ORIGINAL_URL]
     firewall_action = flow_metadata.firewall_action(flow.metadata)
 
@@ -2245,13 +2255,14 @@ def _finish_response_handling(
     status_code = flow.metadata.get(metadata_keys.FIREWALL_ORIGINAL_STATUS, client_status)
 
     run_usage.observe_network_auth(flow, status_code)
+    request_size = http_network_log.request_size(flow)
+    response_size = http_network_log.response_size(flow)
+    run_usage.observe_traffic(flow.metadata, request_size, response_size, latency_ms)
 
     # [NETWORK_LOG_FIELDS] The Runner combines HTTP rows with its DNS and kmsg rows.
     network_log_path = flow_metadata.network_log_path(flow.metadata)
     proxy_log_path = flow_metadata.proxy_log_path(flow.metadata)
     if network_log_path:
-        request_size = http_network_log.request_size(flow)
-        response_size = http_network_log.response_size(flow)
         http_network_log.write_entry(
             flow,
             log_path=network_log_path,
@@ -2301,13 +2312,12 @@ def error(flow: http.HTTPFlow) -> Awaitable[None] | None:
 
 def _handle_error(flow: http.HTTPFlow) -> Awaitable[None] | None:
     """Handle registered-run terminal work after a connection-level error."""
-    start_time = flow.metadata.pop(metadata_keys.HTTP_REQUEST_START_MONOTONIC, None)
     codex_model_catalog_cache.handle_error(flow)
 
     if not flow_metadata.run_id(flow.metadata):
         return None
 
-    latency_ms = elapsed_ms(start_time)
+    latency_ms = elapsed_ms(flow.metadata.get(metadata_keys.HTTP_REQUEST_START_MONOTONIC))
     connector_diagnostics.handle_error(flow)
 
     if flow_metadata.firewall_name(flow.metadata) == data_router.OWNER:
@@ -2344,8 +2354,10 @@ def _finish_error_handling(flow: http.HTTPFlow, *, latency_ms: int) -> None:
     firewall_action = flow_metadata.firewall_action(flow.metadata)
     error_msg = project_connection_error_for_log(flow.error.msg if flow.error else "unknown error")
 
+    request_size = http_network_log.request_size(flow)
+    response_size = response_streaming.streamed_response_size(flow) or 0
+    run_usage.observe_traffic(flow.metadata, request_size, response_size, latency_ms)
     if network_log_path:
-        request_size = http_network_log.request_size(flow)
         # [NETWORK_LOG_FIELDS] — HTTP error fields.
         http_network_log.write_entry(
             flow,
@@ -2354,7 +2366,7 @@ def _finish_error_handling(flow: http.HTTPFlow, *, latency_ms: int) -> None:
             status_code=original_status or 0,
             latency_ms=latency_ms,
             request_size=request_size,
-            response_size=response_streaming.streamed_response_size(flow) or 0,
+            response_size=response_size,
             error=error_msg,
         )
 

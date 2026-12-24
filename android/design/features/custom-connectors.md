@@ -97,7 +97,7 @@ action on wide two-pane layouts (omitted for non-owner viewers):
   [Custom connector editor](#custom-connector-editor) inside the detail host
   and restores keyboard focus to `More` on save or close.
 - **Share** (creator only): Opens a
-  [shared adaptive panel](../shared/components.md#menus-panels-and-confirmation-dialogs)
+  [shared adaptive panel](../../../mobile/design/shared/components.md#menus-panels-and-confirmation-dialogs)
   titled `Share <name>` with concise helper copy and three radio choices:
   `Only me`, `Workspace · Can view`, and `Workspace · Can edit`. Moving from a
   shared workspace role to `Only me` displays a polite warning that other
@@ -108,7 +108,7 @@ action on wide two-pane layouts (omitted for non-owner viewers):
   sharing permission was revoked), and restore keyboard focus to `More` on save
   or dismiss.
 - **Delete** (creator only): Opens the [shared confirmation
-  dialog](../shared/components.md#menus-panels-and-confirmation-dialogs) titled
+  dialog](../../../mobile/design/shared/components.md#menus-panels-and-confirmation-dialogs) titled
   `Delete <name>?` explaining irreversible removal of access and workspace
   members’ saved secrets (`Error` destructive confirm button, pending
   `Deleting…` state, inline errors on failure). Confirmed deletion removes the

@@ -8,18 +8,25 @@ import android.content.ClipData
 import android.os.PersistableBundle
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.assertHeightIsEqualTo
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertWidthIsEqualTo
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import kotlin.time.Instant
 import kotlinx.coroutines.Job
@@ -199,6 +206,26 @@ internal class ComputerToolsUiTest {
         val multiple = ClipData.newPlainText(null, "first")
         multiple.addItem(ClipData.Item("second"))
         assertTrue(runCatching { multiple.singleClipboardItem() }.isFailure)
+    }
+
+    @Test
+    fun setupIllustrationsKeepLayoutDimensionsAcrossDensityScaling() {
+        compose.setContent {
+            OkouTheme(false) {
+                Column(Modifier.width(300.dp)) {
+                    ComputerSetupPicture(linux = false, modifier = Modifier.testTag("mac-setup"))
+                    ComputerSetupPicture(linux = true, modifier = Modifier.testTag("linux-setup"))
+                }
+            }
+        }
+        compose
+            .onNodeWithTag("mac-setup")
+            .assertWidthIsEqualTo(208.dp)
+            .assertHeightIsEqualTo(127.dp)
+        compose
+            .onNodeWithTag("linux-setup")
+            .assertWidthIsEqualTo(138.dp)
+            .assertHeightIsEqualTo(100.dp)
     }
 
     private fun SemanticsNodeInteraction.assertTextColor(expected: Color) {

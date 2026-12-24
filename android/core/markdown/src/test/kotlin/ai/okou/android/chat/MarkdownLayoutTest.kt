@@ -2,6 +2,9 @@ package ai.okou.android.chat
 
 import ai.okou.android.OkouTheme
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
@@ -10,6 +13,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -651,6 +655,269 @@ class MarkdownLayoutTest {
         assertEquals(listOf(0, 1), shown.take(2))
         // Whatever arrived during the parse is skipped, not worked through.
         assertTrue("shown $shown", shown.size <= 4)
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun proseStartInsetIndentsProseBlocksWithoutShiftingTablesCodeCardsOrNestedItems() {
+        val pageInset = 20.dp
+        val proseInset = 6.dp
+        val pageWidth = 360.dp
+        val markdown =
+            """
+            # Heading
+
+            Lead paragraph
+
+            | Col One | Col Two | Col Three |
+            | --- | --- | --- |
+            | First table cell text goes here | Second table cell text goes here | Third table cell text goes here |
+
+            ```kotlin
+            val answer = 42
+            ```
+
+            - Bullet item
+
+            > Quoted line
+
+            ---
+
+            \[invalid\]
+            """
+                .trimIndent()
+        val blocks = markdownBlocks(markdown, showCode = true)
+        val direction = mutableStateOf(LayoutDirection.Ltr)
+        compose.setContent {
+            CompositionLocalProvider(LocalLayoutDirection provides direction.value) {
+                OkouTheme {
+                    Box(Modifier.width(pageWidth).padding(horizontal = pageInset)) {
+                        MarkdownBlocks(
+                            blocks = blocks,
+                            style = MaterialTheme.typography.bodyLarge,
+                            focusPrefix = "reply-inset",
+                            proseStartInset = proseInset,
+                        )
+                    }
+                }
+            }
+        }
+
+        for (layoutDirection in listOf(LayoutDirection.Ltr, LayoutDirection.Rtl)) {
+            compose.runOnIdle { direction.value = layoutDirection }
+            compose.waitForIdle()
+            val table = compose.onNodeWithTag("conversation_table").getUnclippedBoundsInRoot()
+            val code = compose.onNodeWithTag("conversation_code_card").getUnclippedBoundsInRoot()
+            val heading = compose.onNodeWithText("Heading").getUnclippedBoundsInRoot()
+            val paragraph = compose.onNodeWithText("Lead paragraph").getUnclippedBoundsInRoot()
+            val marker = compose.onNodeWithText("•").getUnclippedBoundsInRoot()
+            val bullet = compose.onNodeWithText("Bullet item").getUnclippedBoundsInRoot()
+            val quote =
+                compose.onNodeWithTag("conversation_markdown_quote").getUnclippedBoundsInRoot()
+            val quotedText = compose.onNodeWithText("Quoted line").getUnclippedBoundsInRoot()
+            val divider =
+                compose.onNodeWithTag("conversation_markdown_divider").getUnclippedBoundsInRoot()
+            val math =
+                compose.onNodeWithTag("conversation_math_fallback").getUnclippedBoundsInRoot()
+
+            assertEquals(pageInset.value, table.left.value, 1f)
+            assertEquals((pageWidth - pageInset).value, table.right.value, 1f)
+            assertEquals(pageInset.value, code.left.value, 1f)
+            assertEquals((pageWidth - pageInset).value, code.right.value, 1f)
+
+            if (layoutDirection == LayoutDirection.Ltr) {
+                val proseStart = (pageInset + proseInset).value
+                assertEquals(proseStart, heading.left.value, 1f)
+                assertEquals(proseStart, paragraph.left.value, 1f)
+                assertEquals(proseStart, marker.left.value, 1f)
+                assertEquals((marker.right + 7.dp).value, bullet.left.value, 1f)
+                assertEquals(proseStart, quote.left.value, 1f)
+                assertEquals((quote.left + 13.dp).value, quotedText.left.value, 1f)
+                assertEquals(proseStart, divider.left.value, 1f)
+                assertEquals((pageWidth - pageInset).value, divider.right.value, 1f)
+                assertEquals(proseStart, math.left.value, 1f)
+            } else {
+                val proseStart = (pageWidth - pageInset - proseInset).value
+                assertEquals(proseStart, heading.right.value, 1f)
+                assertEquals(proseStart, paragraph.right.value, 1f)
+                assertEquals(proseStart, marker.right.value, 1f)
+                assertEquals((marker.left - 7.dp).value, bullet.right.value, 1f)
+                assertEquals(proseStart, quote.right.value, 1f)
+                assertEquals((quote.right - 13.dp).value, quotedText.right.value, 1f)
+                assertEquals(proseStart, divider.right.value, 1f)
+                assertEquals(pageInset.value, divider.left.value, 1f)
+                assertEquals(proseStart, math.right.value, 1f)
+            }
+        }
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun proseStartInsetSplitsAroundInlineEmbedsWithoutShiftingCardsOrStandaloneCardQuotes() {
+        val pageInset = 20.dp
+        val proseInset = 6.dp
+        val pageWidth = 360.dp
+        val splitCardContent =
+            MarkdownContent(
+                buildAnnotatedString {
+                    append("Before card")
+                    val start = length
+                    append("Report.pdf")
+                    addStringAnnotation("artifact", "https://example.com/report", start, length)
+                    append("After card")
+                },
+            )
+        val mediaInsert =
+            MarkdownInsert.Image(12, 17, 0, "https://example.com/a.png", "Photo", null)
+        val splitMediaContent =
+            MarkdownContent(
+                AnnotatedString("Before mediaPhotoAfter media"),
+                images = listOf(mediaInsert),
+            )
+        val quotedCardContent =
+            MarkdownContent(
+                buildAnnotatedString {
+                    append("Quoted.pdf")
+                    addStringAnnotation("artifact", "https://example.com/quoted", 0, length)
+                },
+            )
+        val fallbackActionContent =
+            MarkdownContent(
+                AnnotatedString("Unavailable mail link"),
+                actions = listOf(MarkdownInsert.Action(0, 21, "fallback")),
+            )
+        val continuationInsert =
+            MarkdownInsert.Image(0, 6, 1, "https://example.com/b.png", "Photo2", null)
+        val continuationBlock =
+            MarkdownBlock.Paragraph(
+                MarkdownContent(
+                    AnnotatedString("Photo2Continuation caption"),
+                    images = listOf(continuationInsert),
+                ),
+                heading = 0,
+            )
+        val continuationSpan =
+            MarkdownMediaSpan(continuationInsert, continuationInsert.end, emptyList())
+        val blocks =
+            listOf(
+                MarkdownBlock.Paragraph(splitCardContent, heading = 0),
+                MarkdownBlock.Paragraph(splitMediaContent, heading = 0),
+                MarkdownBlock.Quote(
+                    listOf(MarkdownBlock.Paragraph(quotedCardContent, heading = 0)),
+                ),
+                MarkdownBlock.Paragraph(fallbackActionContent, heading = 0),
+                continuationBlock,
+            )
+        fun embedSlots(media: Map<String, List<MarkdownMediaSpan>> = emptyMap()) =
+            MarkdownEmbedSlots(
+                media = media,
+                renderMedia = { Box(Modifier.fillMaxWidth().height(32.dp).testTag("embed_media")) },
+                renderCard = { insert, _ ->
+                    Box(Modifier.fillMaxWidth().height(32.dp).testTag("embed_card_${insert.title}"))
+                },
+                renderAction = { insert, _, inlineText ->
+                    if (insert.payload == "fallback") inlineText()
+                    else Box(Modifier.fillMaxWidth().height(32.dp).testTag("embed_action"))
+                },
+                renderImage = { _, _ ->
+                    Box(Modifier.fillMaxWidth().height(32.dp).testTag("embed_image"))
+                },
+            )
+        val embeds =
+            embedSlots(
+                mapOf(
+                    "1" to
+                        listOf(
+                            MarkdownMediaSpan(
+                                mediaInsert,
+                                mediaInsert.end,
+                                listOf(
+                                    MarkdownMediaItem(
+                                        "https://example.com/a.png",
+                                        "Photo",
+                                        "img/0",
+                                    ),
+                                ),
+                            ),
+                        ),
+                    "4" to listOf(continuationSpan),
+                ),
+            )
+        assertTrue(blocks.hasTopLevelFramedSurface(embeds, compactReply = false))
+        assertFalse(
+            markdownBlocks("Just prose\n\nSecond prose\n\n- List item\n\n> Quote")
+                .hasTopLevelFramedSurface(embedSlots(), compactReply = false),
+        )
+        val continuationBlocks = listOf(continuationBlock)
+        val continuationEmbeds = embedSlots(mapOf("0" to listOf(continuationSpan)))
+        assertFalse(continuationBlocks.hasTopLevelFramedSurface(continuationEmbeds, false))
+
+        val highlights =
+            MarkdownHighlightSlots(
+                applyModifier = { base, path, _ ->
+                    if (path == "4") base.testTag("continuation_highlight") else base
+                },
+            )
+        val direction = mutableStateOf(LayoutDirection.Ltr)
+        compose.setContent {
+            CompositionLocalProvider(LocalLayoutDirection provides direction.value) {
+                OkouTheme {
+                    Box(Modifier.width(pageWidth).padding(horizontal = pageInset)) {
+                        MarkdownBlocks(
+                            blocks = blocks,
+                            style = MaterialTheme.typography.bodyLarge,
+                            focusPrefix = "split-embeds",
+                            embeds = embeds,
+                            highlights = highlights,
+                            proseStartInset = proseInset,
+                        )
+                    }
+                }
+            }
+        }
+
+        for (layoutDirection in listOf(LayoutDirection.Ltr, LayoutDirection.Rtl)) {
+            compose.runOnIdle { direction.value = layoutDirection }
+            compose.waitForIdle()
+            val beforeCard = compose.onNodeWithText("Before card").getUnclippedBoundsInRoot()
+            val card = compose.onNodeWithTag("embed_card_Report.pdf").getUnclippedBoundsInRoot()
+            val afterCard = compose.onNodeWithText("After card").getUnclippedBoundsInRoot()
+            val beforeMedia = compose.onNodeWithText("Before media").getUnclippedBoundsInRoot()
+            val gallery = compose.onNodeWithTag("embed_media").getUnclippedBoundsInRoot()
+            val afterMedia = compose.onNodeWithText("After media").getUnclippedBoundsInRoot()
+            val quotedCard =
+                compose.onNodeWithTag("embed_card_Quoted.pdf").getUnclippedBoundsInRoot()
+            val fallbackText =
+                compose.onNodeWithText("Unavailable mail link").getUnclippedBoundsInRoot()
+            val continuationHighlight =
+                compose.onNodeWithTag("continuation_highlight").getUnclippedBoundsInRoot()
+            val continuationText =
+                compose.onNodeWithText("Continuation caption").getUnclippedBoundsInRoot()
+
+            for (surface in listOf(card, gallery, quotedCard)) {
+                assertEquals(pageInset.value, surface.left.value, 1f)
+                assertEquals((pageWidth - pageInset).value, surface.right.value, 1f)
+            }
+            if (layoutDirection == LayoutDirection.Ltr) {
+                val proseStart = (pageInset + proseInset).value
+                assertEquals(proseStart, beforeCard.left.value, 1f)
+                assertEquals(proseStart, afterCard.left.value, 1f)
+                assertEquals(proseStart, beforeMedia.left.value, 1f)
+                assertEquals(proseStart, afterMedia.left.value, 1f)
+                assertEquals(proseStart, fallbackText.left.value, 1f)
+                assertEquals(proseStart, continuationHighlight.left.value, 1f)
+                assertEquals(proseStart, continuationText.left.value, 1f)
+            } else {
+                val proseStart = (pageWidth - pageInset - proseInset).value
+                assertEquals(proseStart, beforeCard.right.value, 1f)
+                assertEquals(proseStart, afterCard.right.value, 1f)
+                assertEquals(proseStart, beforeMedia.right.value, 1f)
+                assertEquals(proseStart, afterMedia.right.value, 1f)
+                assertEquals(proseStart, fallbackText.right.value, 1f)
+                assertEquals(proseStart, continuationHighlight.right.value, 1f)
+                assertEquals(proseStart, continuationText.right.value, 1f)
+            }
+        }
     }
 
     private fun parseTableRows(markdown: String): List<List<MarkdownCell>> =

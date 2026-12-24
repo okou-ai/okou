@@ -500,13 +500,13 @@ internal class ComposerDraftReadTest : ComposerJournalTestFixture() {
         f.api.drafts[path] =
             JsonObject(plainDraftDocument("Original") + ("sync" to syncSnapshot(2)))
         val model = f.openSynced()
-        val oldList = SavedDraftMarker.currentOrder()
+        val oldList = ChatDraftOrder.current()
         val newer = syncSnapshot(5, epoch = 2)
         val listDuringReset = CompletableDeferred<Long>()
         f.api.chats.interceptCommandPath(path, "PUT") { request ->
             f.api.requests += request
             f.api.drafts[path] = JsonObject(plainDraftDocument("From Web") + ("sync" to newer))
-            listDuringReset.complete(SavedDraftMarker.currentOrder())
+            listDuringReset.complete(ChatDraftOrder.current())
             MockResponse()
                 .setHeader("Content-Type", "application/json")
                 .setBody("""{"sync":$newer,"refresh":true}""")
@@ -1135,7 +1135,7 @@ internal class ComposerDraftSaveDuringSendTest : ComposerJournalTestFixture() {
                 .setBody("""{"sync":$newer,"refresh":true}""")
         }
         val model = openSynced()
-        val oldList = SavedDraftMarker.currentOrder()
+        val oldList = ChatDraftOrder.current()
         val refreshing = CompletableDeferred<Unit>()
         val releaseRead = CountDownLatch(1)
         fun retry() {
@@ -1150,7 +1150,7 @@ internal class ComposerDraftSaveDuringSendTest : ComposerJournalTestFixture() {
             saving.await()
             // Web sent the previous draft and started another before Android's save arrived.
             api.drafts[path] = JsonObject(plainDraftDocument("From Web") + ("sync" to newer))
-            val newerList = SavedDraftMarker.currentOrder()
+            val newerList = ChatDraftOrder.current()
             api.beforeDraftRead = {
                 refreshing.complete(Unit)
                 check(releaseRead.await(15, TimeUnit.SECONDS))

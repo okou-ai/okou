@@ -72,6 +72,23 @@ pub enum CoverageReason {
     InFlight,
 }
 
+/// Completed HTTP and TCP observations. The private socket uses camelCase,
+/// while the operation sent to Axiom uses the existing snake_case fields.
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
+#[serde(rename_all(deserialize = "camelCase"), deny_unknown_fields)]
+pub struct NetworkTraffic {
+    pub net_tx_bytes: u64,
+    pub net_rx_bytes: u64,
+    pub conn_count: u64,
+    pub max_conn_duration_ms: u64,
+}
+
+impl NetworkTraffic {
+    pub fn add_non_tcp_tx(&mut self, bytes: u64) {
+        self.net_tx_bytes = self.net_tx_bytes.saturating_add(bytes).min(MAX_QUANTITY);
+    }
+}
+
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct RunUsageSnapshot {
@@ -79,6 +96,7 @@ pub struct RunUsageSnapshot {
     pub revision: u64,
     pub sampled_at_ms: u64,
     pub first_llm_request_at_ms: Option<u64>,
+    pub traffic: Option<Box<NetworkTraffic>>,
     pub observed_responses: u64,
     pub outstanding_responses: u64,
     pub complete: bool,
@@ -246,6 +264,13 @@ impl RunUsageSnapshot {
             })
             && self.sampled_at_ms > 0
             && self.sampled_at_ms <= MAX_QUANTITY
+            && self.traffic.as_ref().is_none_or(|t| {
+                (1..=MAX_QUANTITY).contains(&t.conn_count)
+                    && t.net_tx_bytes <= MAX_QUANTITY
+                    && t.net_rx_bytes <= MAX_QUANTITY
+                    && t.max_conn_duration_ms <= MAX_QUANTITY
+                    && !self.reasons.contains(&CoverageReason::HistoryLost)
+            })
             && self.first_llm_request_at_ms.is_none_or(|ms| {
                 (1..=self.sampled_at_ms).contains(&ms)
                     && !self.reasons.contains(&CoverageReason::HistoryLost)

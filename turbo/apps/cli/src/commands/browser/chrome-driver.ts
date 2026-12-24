@@ -112,8 +112,12 @@ function driverError(reason?: string) {
   switch (reason) {
     case "FORM_ENTER_UNSUPPORTED":
       return "Enter was not sent to this form. Inspect the page. Only click a specific control if the requested action is clear.";
+    case "ENTER_UNCONFIRMED":
+      return "Enter delivery unconfirmed. Inspect the page and do not replay Enter or submit again.";
     case "CLICK_UNCONFIRMED":
       return "Click delivery unconfirmed. Inspect the page and do not replay the click.";
+    case "CLICK_BLOCKED":
+      return "Click blocked before dispatch. Check the target and any focused field or user edits before continuing.";
     case "NAVIGATION_PENDING":
       return "Navigation in progress. Wait for a fresh snapshot before interacting. Do not replay the click.";
     case "NUMBER_REQUIRES_FILL":
