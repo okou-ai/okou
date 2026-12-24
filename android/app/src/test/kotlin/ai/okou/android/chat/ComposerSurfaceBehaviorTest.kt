@@ -1,5 +1,6 @@
 package ai.okou.android.chat
 
+import ai.okou.android.OkouTheme
 import ai.okou.android.R
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.core.ui.R as UiR
