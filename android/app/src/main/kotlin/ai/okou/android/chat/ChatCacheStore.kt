@@ -1,5 +1,6 @@
 package ai.okou.android.chat
 
+import ai.okou.android.api.OkouPersistenceJson
 import ai.okou.android.api.generated.ApiHeaders
 import ai.okou.android.api.generated.ChatArchive
 import ai.okou.android.api.generated.ChatEventsEventsItem
@@ -50,7 +51,6 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
-import kotlinx.serialization.json.Json
 
 private const val HISTORY_RECORD_BATCH_SIZE = 128
 // Reserve one of 999 SQLite bind parameters for the workspace scope.
@@ -103,11 +103,6 @@ internal constructor(
     private var database: ChatCacheDatabase? = null
     @Volatile private var databaseEpoch = 0L
     private val file = directory.resolve("chats.db")
-    private val json = Json {
-        ignoreUnknownKeys = true
-        explicitNulls = true
-        encodeDefaults = true
-    }
 
     internal fun removeLegacyReadingAnchors() {
         val legacy = Regex("""[0-9a-f]{64}-reading\.json(?:\.(?:bak|new))?""")
@@ -223,10 +218,14 @@ internal constructor(
             if (scope.authorization != authorization) return@readSnapshot null
             val archive =
                 ChatArchive(
-                    dao.snapshot(key).map { json.decodeFromString<ConfirmedChat>(it.payload) },
+                    dao.snapshot(key).map {
+                        OkouPersistenceJson.decodeFromString<ConfirmedChat>(it.payload)
+                    },
                 )
             val events =
-                dao.events(key).map { json.decodeFromString<ChatEventsEventsItem>(it.payload) }
+                dao.events(key).map {
+                    OkouPersistenceJson.decodeFromString<ChatEventsEventsItem>(it.payload)
+                }
             val snapshot = ChatCursor(scope.snapshotEventId, scope.snapshotSeqId)
             val checkpoint =
                 ChatCheckpoint(archive, snapshot, events, events.lastOrNull()?.cursor() ?: snapshot)
@@ -474,7 +473,7 @@ internal constructor(
                 ?.takeIf { it.authorization == authorization }
                 ?.let {
                     try {
-                        json.decodeFromString<CachedChatRelations>(it.payload)
+                        OkouPersistenceJson.decodeFromString<CachedChatRelations>(it.payload)
                     } catch (_: SerializationException) {
                         Log.w("ChatCacheStore", "Ignoring unreadable chat resource cache")
                         null
@@ -506,7 +505,7 @@ internal constructor(
                             key,
                             threadId,
                             authorization,
-                            json.encodeToString(data),
+                            OkouPersistenceJson.encodeToString(data),
                         ),
                     )
                     true
@@ -533,7 +532,7 @@ internal constructor(
             val positions = LinkedHashMap<String, ConversationAnchor>(16, 0.75f, true)
             try {
                 val saved =
-                    json.decodeFromString<Map<String, ConversationAnchor>>(
+                    OkouPersistenceJson.decodeFromString<Map<String, ConversationAnchor>>(
                         readingFile.readFully().decodeToString(),
                     )
                 for ((id, anchor) in saved) {
@@ -588,8 +587,9 @@ internal constructor(
                     try {
                         ensureDirectory()
                         val bytes =
-                            json
-                                .encodeToString<Map<String, ConversationAnchor>>(positions)
+                            OkouPersistenceJson.encodeToString<Map<String, ConversationAnchor>>(
+                                    positions,
+                                )
                                 .encodeToByteArray()
                         val output = readingFile.startWrite()
                         try {
@@ -620,7 +620,7 @@ internal constructor(
                     checkCurrent()
                     val record =
                         try {
-                            json.decodeFromString<UnreadCacheRecord>(
+                            OkouPersistenceJson.decodeFromString<UnreadCacheRecord>(
                                 unreadFile.readFully().decodeToString(),
                             )
                         } catch (_: FileNotFoundException) {
@@ -641,7 +641,10 @@ internal constructor(
             withContext(dispatcher) {
                 unreadLock.withLock {
                     checkCurrent()
-                    val data = json.encodeToString(UnreadCacheRecord(authorization, snapshot))
+                    val data =
+                        OkouPersistenceJson.encodeToString(
+                            UnreadCacheRecord(authorization, snapshot),
+                        )
                     try {
                         // The Room writer can create this parent concurrently on first use.
                         ensureDirectory()
@@ -1112,13 +1115,17 @@ internal constructor(
                             ProjectCheckpoint(
                                 ProjectArchive(
                                     dao.projects(key).map {
-                                        json.decodeFromString<ConfirmedProject>(it.payload)
+                                        OkouPersistenceJson.decodeFromString<ConfirmedProject>(
+                                            it.payload,
+                                        )
                                     },
                                     scope.snapshotEventId,
                                     scope.snapshotSeqId,
                                 ),
                                 dao.projectEvents(key).map {
-                                    json.decodeFromString<ProjectEventsEventsItem>(it.payload)
+                                    OkouPersistenceJson.decodeFromString<ProjectEventsEventsItem>(
+                                        it.payload,
+                                    )
                                 },
                             )
                         val rows = replayProjects(checkpoint)
@@ -1178,7 +1185,12 @@ internal constructor(
                         dao.clearSnapshot(key)
                         dao.putSnapshot(
                             checkpoint.archive.chatThreads.mapIndexed { position, row ->
-                                ChatSnapshotRecord(key, row.id, position, json.encodeToString(row))
+                                ChatSnapshotRecord(
+                                    key,
+                                    row.id,
+                                    position,
+                                    OkouPersistenceJson.encodeToString(row),
+                                )
                             },
                         )
                     }
@@ -1191,7 +1203,7 @@ internal constructor(
                                     key,
                                     checkNotNull(cursor.eventId),
                                     cursor.seqId,
-                                    json.encodeToString(it),
+                                    OkouPersistenceJson.encodeToString(it),
                                 )
                             },
                     )
@@ -1274,7 +1286,12 @@ internal constructor(
                         dao.clearProjects(key)
                         dao.putProjects(
                             checkpoint.archive.projects.mapIndexed { position, row ->
-                                ChatProjectRecord(key, row.id, position, json.encodeToString(row))
+                                ChatProjectRecord(
+                                    key,
+                                    row.id,
+                                    position,
+                                    OkouPersistenceJson.encodeToString(row),
+                                )
                             },
                         )
                     }
@@ -1282,7 +1299,12 @@ internal constructor(
                         checkpoint.events
                             .filter { replacement || it.seqId > lastSeqId }
                             .map {
-                                ProjectEventRecord(key, it.id, it.seqId, json.encodeToString(it))
+                                ProjectEventRecord(
+                                    key,
+                                    it.id,
+                                    it.seqId,
+                                    OkouPersistenceJson.encodeToString(it),
+                                )
                             },
                     )
                     true

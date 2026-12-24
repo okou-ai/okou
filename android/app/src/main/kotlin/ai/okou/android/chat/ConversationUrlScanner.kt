@@ -125,7 +125,6 @@ private val browserAuthorizationPath =
 private val gmailAttachmentPath = Regex("^/chats/([^/]+)$")
 private val browserUserActionPath = Regex("^/browser/actions/([^/]+)$")
 private val browserUserActionTokenPattern = Regex("^vm0_browser_user_action_[A-Za-z0-9_-]{43}$")
-private val strictJson = Json { ignoreUnknownKeys = false }
 
 private const val MaxRemoteBatchUrlBytes = 8192
 private const val MaxRemoteBatchItems = 20
@@ -364,8 +363,7 @@ internal fun classifyConversationActionUrl(
 }
 
 private fun remoteItems(raw: String): List<RemoteBatchItem>? {
-    val rows =
-        runCatching { strictJson.parseToJsonElement(raw) }.getOrNull() as? JsonArray ?: return null
+    val rows = runCatching { Json.parseToJsonElement(raw) }.getOrNull() as? JsonArray ?: return null
     if (rows.size !in 1..MaxRemoteBatchItems) return null
     val seen = mutableSetOf<Pair<String, RemoteDeviceService>>()
     return rows.map { row ->

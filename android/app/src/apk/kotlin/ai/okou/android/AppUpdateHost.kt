@@ -38,10 +38,7 @@ internal fun OkouApplication.createAppUpdates() =
             File(cacheDir, "updates"),
             allowLoopbackCleartext = BuildConfig.DEBUG,
         ),
-        FileUpdateStore(
-            File(noBackupFilesDir, "updates"),
-            legacyDirectory = File(filesDir, "updates"),
-        ),
+        FileUpdateStore(File(noBackupFilesDir, "updates")),
         installedVersion.name,
         Build.VERSION.SDK_INT,
         clock = MemorySnapshotClock,

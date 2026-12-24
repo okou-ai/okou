@@ -99,7 +99,6 @@ BUTTON_ALLOWED = frozenset(
         Path("core/ui/src/main/kotlin/ai/okou/android/designsystem/components/content/ChatCardButton.kt"),
         Path("core/ui/src/main/kotlin/ai/okou/android/OkouFormControls.kt"),
         Path("core/ui/src/main/kotlin/ai/okou/android/WorkspaceFeedbackHost.kt"),
-        Path("app/src/main/kotlin/ai/okou/android/chat/ChatListScreen.kt"),
         Path("app/src/main/kotlin/ai/okou/android/chat/ConversationReplyActions.kt"),
         Path("core/media/src/main/kotlin/ai/okou/android/artifacts/ArtifactMediaPlayback.kt"),
         # Session tools, terminal keys and the session switch: not actions, so not the action button.
@@ -120,7 +119,6 @@ WEB_VIEW_ALLOWED = frozenset(
 SNACKBAR_DURATION_ALLOWED = frozenset(
     {
         Path("core/ui/src/main/kotlin/ai/okou/android/WorkspaceFeedbackHost.kt"),
-        Path("app/src/main/kotlin/ai/okou/android/WorkspaceFeedback.kt"),
     }
 )
 
@@ -133,20 +131,16 @@ RUN_BLOCKING_ALLOWED = frozenset(
     }
 )
 
-# Shared default, persistence formats with explicit defaults, and strict URL parsing.
+# Shared default and persistence JSON configurations.
 JSON_BUILDER_ALLOWED = frozenset(
     {
         Path("core/network/src/main/kotlin/ai/okou/android/api/OkouJson.kt"),
-        Path("app/src/main/kotlin/ai/okou/android/chat/ChatCacheStore.kt"),
-        Path("app/src/main/kotlin/ai/okou/android/chat/ConversationUrlScanner.kt"),
-        Path("feature/settings/src/main/kotlin/ai/okou/android/instructions/PersonalInstructionsDraftStore.kt"),
     }
 )
 
 FILTER_CHIP_ALLOWED = frozenset(
     {
         Path("core/ui/src/main/kotlin/ai/okou/android/designsystem/components/selectionandinput/OkouChip.kt"),
-        Path("core/ui/src/main/kotlin/ai/okou/android/WorkspaceFilterRow.kt"),
     }
 )
 
@@ -177,12 +171,6 @@ EXTERNAL_INTENT_ALLOWED = frozenset(
     }
 )
 
-FILES_DIR_ALLOWED = frozenset(
-    {
-        Path("app/src/apk/kotlin/ai/okou/android/AppUpdateHost.kt"),
-    }
-)
-
 SWITCH_ALLOWED = frozenset(
     {
         Path("core/ui/src/main/kotlin/ai/okou/android/SettingsRows.kt"),
@@ -196,7 +184,6 @@ COROUTINE_SCOPE_OWNER_ALLOWED = frozenset(
         Path("app/src/main/kotlin/ai/okou/android/chat/ChatComposerOwner.kt"),
         Path("app/src/main/kotlin/ai/okou/android/chat/ComposerJournalStore.kt"),
         Path("app/src/main/kotlin/ai/okou/android/chat/ConversationReadSession.kt"),
-        Path("core/auth/src/main/kotlin/ai/okou/android/auth/ClerkAuthentication.kt"),
         Path("core/media/src/main/kotlin/ai/okou/android/artifacts/PinnedDiskFiles.kt"),
         Path("feature/connectors/src/main/kotlin/ai/okou/android/connectors/ConnectorAuthorizationRunner.kt"),
         Path("feature/remote-devices/src/main/kotlin/ai/okou/android/remotedevices/AndroidNodeHostController.kt"),
@@ -251,6 +238,7 @@ RULES = (
         re.compile(r"\bInteractiveLifecycleStartEffect\b"),
         frozenset(),
         "InteractiveLifecycleStartEffect is retired; use LifecycleResumeEffect instead",
+        None,
     ),
     (
         re.compile(
@@ -259,6 +247,7 @@ RULES = (
         ),
         BACK_HANDLER_ALLOWED,
         "use LiveDestinationBackHandler instead of raw BackHandler so STARTED entries do not intercept Back",
+        "BACK_HANDLER_ALLOWED",
     ),
     (
         re.compile(
@@ -267,6 +256,7 @@ RULES = (
         ),
         NAVIGATION_BACK_HANDLER_ALLOWED,
         "gate NavigationBackHandler on rememberDestinationResumed() and audit it in check-compose-effects.py",
+        "NAVIGATION_BACK_HANDLER_ALLOWED",
     ),
     (
         re.compile(
@@ -278,6 +268,7 @@ RULES = (
         ),
         STARTED_LIFECYCLE_ALLOWED,
         "use LifecycleResumeEffect or Lifecycle.State.RESUMED so STARTED back-stack/underlay entries do not trigger work",
+        "STARTED_LIFECYCLE_ALLOWED",
     ),
     (
         re.compile(
@@ -286,26 +277,31 @@ RULES = (
         ),
         COIL_COMPOSABLE_ALLOWED,
         "audit new Coil Compose image loaders and gate remote fetches on rememberDestinationActivated() or rememberDestinationResumed()",
+        "COIL_COMPOSABLE_ALLOWED",
     ),
     (
         re.compile(r"\banimateContentSize\b"),
         ANIMATE_CONTENT_SIZE_ALLOWED,
         "use Modifier.okouAnimateContentSize() instead of raw animateContentSize so reduced motion is respected",
+        "ANIMATE_CONTENT_SIZE_ALLOWED",
     ),
     (
         re.compile(r"\b(?:AlertDialog|BasicAlertDialog)\b"),
         frozenset(),
         "use OkouConfirmationDialog instead of raw AlertDialog/BasicAlertDialog",
+        None,
     ),
     (
         re.compile(r"\bCircularProgressIndicator\b"),
         CIRCULAR_PROGRESS_ALLOWED,
         "use OkouCircularProgressIndicator instead of raw CircularProgressIndicator so reduced motion is respected",
+        "CIRCULAR_PROGRESS_ALLOWED",
     ),
     (
         re.compile(r"\bModalBottomSheet\b"),
         MODAL_BOTTOM_SHEET_ALLOWED,
         "use SettingsSheet instead of raw ModalBottomSheet",
+        "MODAL_BOTTOM_SHEET_ALLOWED",
     ),
     (
         re.compile(
@@ -314,6 +310,7 @@ RULES = (
         ),
         DIALOG_ALLOWED,
         "use SettingsModal or OkouConfirmationDialog instead of raw Compose Dialog so window animations, system bars, and destination lifecycle gating stay consistent",
+        "DIALOG_ALLOWED",
     ),
     (
         re.compile(
@@ -323,111 +320,133 @@ RULES = (
         ),
         frozenset(),
         "use a structured owner scope (such as OkouApplication.applicationScope, ArtifactMediaHost, viewModelScope, or rememberCoroutineScope) instead of GlobalScope or an ad-hoc CoroutineScope",
+        None,
     ),
     (
         re.compile(r"\bCoroutineScope\s*\("),
         COROUTINE_SCOPE_OWNER_ALLOWED,
         "use an existing structured owner scope (such as OkouApplication.applicationScope, viewModelScope, or rememberCoroutineScope) or audit a cancellable owner in COROUTINE_SCOPE_OWNER_ALLOWED",
+        "COROUTINE_SCOPE_OWNER_ALLOWED",
     ),
     (
         re.compile(r"\b(?:OutlinedTextField|OutlinedSecureTextField)\b"),
         OUTLINED_TEXT_FIELD_ALLOWED,
         "use OkouOutlinedTextField or OkouOutlinedSecureTextField instead of raw OutlinedTextField/OutlinedSecureTextField",
+        "OUTLINED_TEXT_FIELD_ALLOWED",
     ),
     (
         re.compile(rf"\b{BUTTON_NAME}\s*\("),
         BUTTON_ALLOWED,
         "use OkouActionButton for actions instead of raw Material buttons",
+        "BUTTON_ALLOWED",
     ),
     (
         re.compile(r"\bWebView\s*\("),
         WEB_VIEW_ALLOWED,
         "use the existing WebView hosts or audit a new WebView constructor",
+        "WEB_VIEW_ALLOWED",
     ),
     (
         re.compile(r"\bSnackbarDuration\b"),
         SNACKBAR_DURATION_ALLOWED,
         "let WorkspaceFeedbackTimeout own the deadline instead of setting SnackbarDuration",
+        "SNACKBAR_DURATION_ALLOWED",
     ),
     (
         re.compile(r"\brunBlocking\b"),
         RUN_BLOCKING_ALLOWED,
         "use suspending work instead of runBlocking outside audited synchronous callbacks",
+        "RUN_BLOCKING_ALLOWED",
     ),
     (
         re.compile(r"\borg\s*\.\s*json\s*\.\s*(?:\w+|\*)|\b(?:JSONObject|JSONArray)\b"),
         frozenset(),
         "use kotlinx.serialization instead of org.json",
+        None,
     ),
     (
         re.compile(r"\bDateUtils\s*\.\s*(?:formatDateTime|getRelativeTimeSpanString)\b"),
         frozenset(),
         "use shared formatters in LocalActivityDates.kt instead of DateUtils",
+        None,
     ),
     (
         re.compile(r"\bprintln\s*\("),
         frozenset(),
         "remove println from production code",
+        None,
     ),
     (
         re.compile(r"\bTODO\s*\("),
         frozenset(),
         "replace TODO with an implementation",
+        None,
     ),
     (
         re.compile(r"\brunCatching\s*\{\s*(?:kotlin\s*\.\s*time\s*\.\s*)?Instant\s*\.\s*parse\s*\("),
         frozenset(),
         "use Instant.parseOrNull instead of wrapping Instant.parse in runCatching",
+        None,
     ),
     (
         re.compile(r"\bFilterChip\b"),
         FILTER_CHIP_ALLOWED,
         "use OkouFilterChip instead of raw FilterChip so keyboard focus outline and multi-select check-icon spacing stay consistent",
+        "FILTER_CHIP_ALLOWED",
     ),
     (
         re.compile(r"\bDropdownMenu\b"),
         frozenset(),
         "use WorkspaceMenu instead of raw DropdownMenu",
+        None,
     ),
     (
         re.compile(r"\bSegmentedListItem\b"),
         SEGMENTED_LIST_ITEM_ALLOWED,
         "use OkouSegmentedItem or WorkspaceToolDirectoryRow instead of raw SegmentedListItem",
+        "SEGMENTED_LIST_ITEM_ALLOWED",
     ),
     (
         re.compile(r"\bSnackbarHost\b"),
         SNACKBAR_HOST_ALLOWED,
         "use WorkspaceFeedbackHost instead of raw SnackbarHost",
+        "SNACKBAR_HOST_ALLOWED",
     ),
     (
         re.compile(r"\bToast\b"),
         frozenset(),
         "use WorkspaceFeedbackHost instead of Android Toast",
+        None,
     ),
     (
         re.compile(r"\bshowSnackbar\b"),
         SHOW_SNACKBAR_ALLOWED,
         "use showFeedbackResult, showFeedbackFailure, showFeedbackAction, or showFeedbackVisuals instead of raw showSnackbar so WorkspaceFeedbackTimeout owns the deadline",
+        "SHOW_SNACKBAR_ALLOWED",
     ),
     (
         re.compile(r"\bcollectAsState\b"),
         frozenset(),
         "use collectAsStateWithLifecycle instead of raw collectAsState so background destinations stop collecting flows",
+        None,
     ),
     (
         re.compile(r"\b(?:SharedPreferences|getSharedPreferences|getDefaultSharedPreferences)\b"),
         frozenset(),
         "use Jetpack DataStore under noBackupFilesDir instead of SharedPreferences",
+        None,
     ),
     (
         re.compile(r"\bThread\s*\.\s*sleep\b"),
         frozenset(),
         "use coroutine delay() instead of blocking Thread.sleep",
+        None,
     ),
     (
         re.compile(r"\b(?:openFileInput|openFileOutput|getDir)\s*\(|\b(?:filesDir|getFilesDir)\b"),
-        FILES_DIR_ALLOWED,
+        frozenset(),
         "use noBackupFilesDir or cacheDir instead of filesDir, openFileInput, openFileOutput, or getDir so cloud backups do not retain private local data",
+        None,
     ),
     (
         re.compile(
@@ -436,11 +455,13 @@ RULES = (
         ),
         SWITCH_ALLOWED,
         "use OkouSwitch instead of raw Switch so owning row ripple and thumb motion stay consistent",
+        "SWITCH_ALLOWED",
     ),
     (
         re.compile(r"\bRECEIVER_EXPORTED\b"),
         frozenset(),
         "use ContextCompat.RECEIVER_NOT_EXPORTED when registering dynamic broadcast receivers",
+        None,
     ),
     (
         re.compile(
@@ -452,11 +473,13 @@ RULES = (
         ),
         EXTERNAL_INTENT_ALLOWED,
         "use WebLinks (openWebLink / openMailLink) instead of raw ACTION_VIEW or CustomTabsIntent, or audit external handoff in EXTERNAL_INTENT_ALLOWED",
+        "EXTERNAL_INTENT_ALLOWED",
     ),
     (
         re.compile(r"\bLocalConfiguration\s*\.\s*current\s*\.\s*locale\b"),
         frozenset(),
         "use LocalConfiguration.current.locales[0] instead of deprecated LocalConfiguration.current.locale",
+        None,
     ),
     (
         re.compile(rf"\b{INFINITE_ANIMATION_NAME}\b"),
@@ -465,6 +488,7 @@ RULES = (
         "share one clock across repeated instances, stop completely under rememberReducedMotion(), "
         "pause when back-stacked (OkouNavDisplay underlay), off-screen, or stopped, "
         "and use delay() instead of vsync for low-frequency polling",
+        "INFINITE_ANIMATION_ALLOWED",
     ),
     (
         re.compile(
@@ -474,6 +498,7 @@ RULES = (
         frozenset(),
         "use Modifier.Node (for stateful, CompositionLocal-reading, layout/draw/focus, or hot-path modifiers) "
         "or @Composable fun Modifier.* (for simple composition-time chaining) instead of Modifier.composed",
+        None,
     ),
 )
 
@@ -523,10 +548,8 @@ def top_level_call_args(source: str, open_paren: int) -> tuple[list[str], int] |
     return None
 
 
-def json_builder_violations(relative: Path, source: str) -> list[str]:
-    if relative in JSON_BUILDER_ALLOWED:
-        return []
-    errors: list[str] = []
+def json_builder_lines(source: str) -> list[int]:
+    lines: list[int] = []
     for match in JSON_CALL.finditer(source):
         if match.group().endswith("("):
             call = top_level_call_args(source, match.end() - 1)
@@ -537,22 +560,23 @@ def json_builder_violations(relative: Path, source: str) -> list[str]:
             has_builder = any(arg.startswith("{") or re.match(r"builderAction\s*=", arg) for arg in args)
             if not has_builder and not source[end:].lstrip().startswith("{"):
                 continue
-        line = source.count("\n", 0, match.start()) + 1
-        errors.append(f"{relative}:{line}: reuse OkouJson or audit a distinct Json configuration")
-    return errors
+        lines.append(source.count("\n", 0, match.start()) + 1)
+    return lines
 
 
-def indeterminate_linear_progress_violations(relative: Path, source: str) -> list[str]:
-    if relative in LINEAR_PROGRESS_ALLOWED:
+def json_builder_violations(relative: Path, source: str) -> list[str]:
+    if relative in JSON_BUILDER_ALLOWED:
         return []
-    errors: list[str] = []
-    message = (
-        "use OkouLinearProgressIndicator instead of indeterminate LinearProgressIndicator "
-        "so reduced motion is respected"
-    )
+    return [
+        f"{relative}:{line}: reuse OkouJson or audit a distinct Json configuration"
+        for line in json_builder_lines(source)
+    ]
+
+
+def indeterminate_linear_progress_lines(source: str) -> list[int]:
+    lines: list[int] = []
     for match in LINEAR_PROGRESS_ALIAS.finditer(source):
-        line = source.count("\n", 0, match.start()) + 1
-        errors.append(f"{relative}:{line}: {message}")
+        lines.append(source.count("\n", 0, match.start()) + 1)
     for match in LINEAR_PROGRESS_CALL.finditer(source):
         call = top_level_call_args(source, match.end() - 1)
         args = call[0] if call else []
@@ -561,29 +585,72 @@ def indeterminate_linear_progress_violations(relative: Path, source: str) -> lis
             or (len(args) > 0 and args[0].startswith("{"))
         )
         if not is_determinate:
-            line = source.count("\n", 0, match.start()) + 1
-            errors.append(f"{relative}:{line}: {message}")
-    return errors
+            lines.append(source.count("\n", 0, match.start()) + 1)
+    return lines
 
 
-def violations(root: Path) -> list[str]:
+def indeterminate_linear_progress_violations(relative: Path, source: str) -> list[str]:
+    if relative in LINEAR_PROGRESS_ALLOWED:
+        return []
+    message = (
+        "use OkouLinearProgressIndicator instead of indeterminate LinearProgressIndicator "
+        "so reduced motion is respected"
+    )
+    return [
+        f"{relative}:{line}: {message}"
+        for line in indeterminate_linear_progress_lines(source)
+    ]
+
+
+def allowlist_registry() -> list[tuple[str, frozenset[Path]]]:
+    registry: list[tuple[str, frozenset[Path]]] = []
+    for _, allowed, _, allowlist_name in RULES:
+        if allowed:
+            if not allowlist_name:
+                raise ValueError("Non-empty RULES allowlist must specify an allowlist_name")
+            registry.append((allowlist_name, allowed))
+    registry.append(("JSON_BUILDER_ALLOWED", JSON_BUILDER_ALLOWED))
+    registry.append(("LINEAR_PROGRESS_ALLOWED", LINEAR_PROGRESS_ALLOWED))
+    return registry
+
+
+def violations(root: Path, *, check_stale_allowlists: bool = False) -> list[str]:
     errors = []
+    registry = allowlist_registry() if check_stale_allowlists else []
+    matched_allowed: dict[str, set[Path]] = {name: set() for name, _ in registry}
     for path in main_source_files(root):
         relative = path.relative_to(root)
         source = normalize_calls(code_only(path.read_text()))
-        for pattern, allowed, message in RULES:
+        for pattern, allowed, message, allowlist_name in RULES:
             if relative in allowed:
+                if check_stale_allowlists and allowlist_name and pattern.search(source):
+                    matched_allowed[allowlist_name].add(relative)
                 continue
             for match in pattern.finditer(source):
                 line = source.count("\n", 0, match.start()) + 1
                 errors.append(f"{relative}:{line}: {message}")
-        errors.extend(json_builder_violations(relative, source))
-        errors.extend(indeterminate_linear_progress_violations(relative, source))
+        if relative in JSON_BUILDER_ALLOWED:
+            if check_stale_allowlists and json_builder_lines(source):
+                matched_allowed["JSON_BUILDER_ALLOWED"].add(relative)
+        else:
+            errors.extend(json_builder_violations(relative, source))
+        if relative in LINEAR_PROGRESS_ALLOWED:
+            if check_stale_allowlists and indeterminate_linear_progress_lines(source):
+                matched_allowed["LINEAR_PROGRESS_ALLOWED"].add(relative)
+        else:
+            errors.extend(indeterminate_linear_progress_violations(relative, source))
+    if check_stale_allowlists:
+        for allowlist_name, allowed in registry:
+            for stale in sorted(allowed - matched_allowed[allowlist_name]):
+                errors.append(
+                    f"{stale}: unused {allowlist_name} allowlist entry; "
+                    "remove it from check-compose-effects.py"
+                )
     return errors
 
 
 if __name__ == "__main__":
-    findings = violations(Path(__file__).resolve().parent.parent)
+    findings = violations(Path(__file__).resolve().parent.parent, check_stale_allowlists=True)
     if findings:
         print("\n".join(findings), file=sys.stderr)
         sys.exit(1)

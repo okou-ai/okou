@@ -78,6 +78,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.plus
 import okhttp3.CookieJar
 import okhttp3.OkHttpClient
 import okio.Path.Companion.toOkioPath
@@ -317,6 +318,7 @@ open class OkouApplication :
         ClerkAuthentication(
             this,
             BuildConfig.CLERK_PUBLISHABLE_KEY,
+            applicationScope + Dispatchers.Main.immediate,
             ::presentClerkReverification,
         )
 
