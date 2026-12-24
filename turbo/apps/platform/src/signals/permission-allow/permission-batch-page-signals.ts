@@ -23,13 +23,11 @@ export const permissionBatchPageDescriptor$ = computed((get) => {
 });
 
 /** The route identity owns the graph; setup only waits for and displays it. */
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.expiresIn$
 export const permissionBatchPageSignals$ = computed((get) => {
   const descriptor = get(permissionBatchPageDescriptor$);
   return descriptor ? createPermissionBatchSignals(descriptor) : null;
 });
 
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.duration$
 export const remoteBatchPage$ = computed((get) => {
   const params = get(searchParams$);
   const link = parseTrustedPlatformLink(pathname() + search() + hash());
