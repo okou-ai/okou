@@ -4,7 +4,7 @@ Native Kotlin/Jetpack Compose client shell inside the Okou monorepo. Open this
 directory in Android Studio, or use the checked-in Gradle Wrapper. No pnpm,
 database, API service, account credentials, or local Web server is needed.
 
-The [Android design specification](design/README.md) defines intended product
+The [Mobile design specification](../mobile/design/README.md) defines intended product
 behavior, native components, and acceptance scenarios. This README describes
 the current implementation and how to build, test, and release it.
 

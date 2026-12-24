@@ -8,7 +8,7 @@ visual tokens, signature surfaces, and shipped copy, while each platform owns it
 native capabilities and system mechanics (for example, Liquid Glass and HIG controls on
 iOS; Material 3 system chrome, opaque flat surfaces, and predictive Back on Android; see
 the [Android Design System](../android/android-design-system.md) and
-[Android design specification](../../android/design/README.md)). A component uses
+[Mobile design specification](../../mobile/design/README.md)). A component uses
 semantic roles rather than choosing palette stops independently in each screen.
 
 ## How the system is organised
@@ -52,28 +52,26 @@ reference their semantic name through the shared layer.
 
 ## Principles
 
-Okou is warm, clear, and capable across Web, iOS, and Android. Preserve the shared
-Amber/Ink action pair, Geist typography, Lucide artwork with native optical weight,
-wordmark, and default assistant artwork. Quiet neutral surfaces let work and agent
-identity lead; amber identifies a primary commitment rather than decorating every
-control. Do not substitute a competitor's primary palette, typeface, illustrations, or
-brand motion.
+Product trade-offs, brand visual identity, and mobile parity rules are governed
+by [Mobile design principles](../../mobile/design/principles.md). In
+implementation, four engineering rules apply across `ios/Okou/DesignSystem/`
+and feature screens:
 
-Keep product design, page hierarchy, and shipped copy consistent across iOS and Android
-without treating either client as a copy of the other. Platform-specific capabilities
-belong only on the platform that provides them: iOS uses native Liquid Glass, `.soft`
-scroll-edge blur, and HIG system chrome where appropriate, while Android uses Material 3
-system chrome and opaque flat tonal surfaces without replicating iOS-only materials.
-
-Interaction conventions are references, not visual templates. Use a bottom
-composer and predictable navigation; group related tools behind one entry and
-keep the send/stop action immediately available. These principles are informed
-by [ChatGPT's conversation flow](https://mobbin.com/flows/8fb44197-0185-4f58-8f73-9ac86fc3d378),
-[Claude's model and tool flows](https://mobbin.com/apps/claude-ios-d4f0ada4-3325-4c8e-9c3e-1115dbd469c9/754cdd57-a1c5-4553-b8fa-1c3c4eba8b2e/flows),
-[Manus's task flows](https://mobbin.com/apps/manus-ios-5a1953a4-1dcd-4a22-a486-612735a15ef7/5aff77ed-6c06-428d-baf7-0e2c303374ca/flows),
-[Perplexity's search and chat flows](https://mobbin.com/apps/perplexity-ios-87417f94-f7ac-487f-a94e-8e4472612f1e/8b7c170f-2328-5cfc-b048-ee0c4b8b6171/flows),
-and [Apple's material guidance](https://developer.apple.com/design/human-interface-guidelines/materials).
-Competitor screenshots do not establish exact point sizes or opacity values.
+1. **Keep mobile design and copy consistent across iOS and Android** without
+   treating either client as a subordinate copy. Shared information
+   architecture, visual tokens, signature surfaces, and shipped copy stay
+   aligned.
+2. **Use Apple HIG system chrome and iOS-native materials where they fit**:
+   Liquid Glass, `.soft` scroll-edge blur, native navigation bars, sheets,
+   menus, gestures, haptics, Dynamic Type, and VoiceOver semantics belong on
+   iOS without forcing Android to replicate Apple materials.
+3. **Keep signature surfaces on shared Okou tokens**: composer, bubbles and
+   Markdown, chips, floating controls, inset grouped rows, chat rows, empty
+   states, banners, cards, avatars, and logo tiles use Geist/Geist Mono,
+   Lucide icons with native optical weight, and Okou color roles.
+4. **Let quiet neutral surfaces lead**: reserve the shared Amber/Ink action
+   pair for primary commitments rather than decorating every control, and never
+   substitute a competitor's palette, typeface, illustrations, or brand motion.
 
 ## Foundations
 
