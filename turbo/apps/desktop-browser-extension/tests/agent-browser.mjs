@@ -235,10 +235,14 @@ test(
     );
     assert.equal(bound.background, true);
     server = new WebSocketServer({ host: "127.0.0.1", port: 0 });
+    let resolutions = 0;
     server.on("connection", (socket) => {
-      connectChromeDriver(socket, bound.origin, (message) =>
-        request("cdp", message),
-      );
+      // The real bridge accepts only one client. A reconnect would hide a lost binding.
+      server.close();
+      connectChromeDriver(socket, bound.origin, (message) => {
+        if (message.method === "DOM.resolveNode") resolutions++;
+        return request("cdp", message);
+      });
     });
     await once(server, "listening");
     const endpoint =
@@ -412,6 +416,48 @@ test(
           await draft.evaluate(() => document.activeElement.value),
           "Unsent",
         );
+      },
+    );
+    await t.test(
+      "keep the binding through repeated control and link snapshots",
+      async () => {
+        const links = Array.from(
+          { length: 120 },
+          (_, i) => `<a href="/private/${i}">Item ${i}</a>`,
+        );
+        await page.route("https://shop.test/repeat", (route) =>
+          route.fulfill({
+            contentType: "text/html",
+            body:
+              "<title>Repeated</title>" +
+              `<button onclick="document.title+='!'">Edit</button>`.repeat(
+                120,
+              ) +
+              links.join(""),
+          }),
+        );
+        await page.goto("https://shop.test/repeat");
+        const current = (await request("tabs")).tabs.find(
+          (item) => item.origin === bound.origin,
+        );
+        assert.ok(current);
+        const before = resolutions;
+        snapshot = await cli("snapshot", "-i");
+        assert.equal((snapshot.match(/button "Edit"/g) ?? []).length, 120);
+        assert.equal(await cli("get", "title"), "Repeated");
+        snapshot = await cli("snapshot", "-i", "-u");
+        assert.equal((snapshot.match(/link "Item /g) ?? []).length, 120);
+        assert.doesNotMatch(snapshot, /\/private\//);
+        assert.equal(resolutions, before);
+        const status = await request("action", {
+          binding: randomUUID(),
+          op: "task.status",
+          args: {},
+        });
+        assert.deepEqual(status.result.held, [current.id]);
+        assert.equal(await cli("get", "text", ref("Edit")), "Edit");
+        await cli("click", ref("Edit"));
+        assert.equal(await page.title(), "Repeated!");
       },
     );
     await cli("close");
