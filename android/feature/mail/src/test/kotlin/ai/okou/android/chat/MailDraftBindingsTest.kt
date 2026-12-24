@@ -389,15 +389,11 @@ class MailDraftBindingsTest {
             }
             assertEquals(1, tokens.renewals)
             val requests = List(9) { server.requireRequest() }
-            assertEquals(
-                listOf("GET", "GET", "GET", "GET", "GET", "POST", "DELETE", "GET", "GET"),
-                requests.map { it.method },
-            )
+            val expected = listOf("GET", "GET", "GET", "GET", "GET", "POST", "DELETE", "GET", "GET")
+            assertEquals(expected, requests.map { it.method })
             assertEquals(List(3) { route }, requests.take(3).map { it.path })
-            assertEquals(
-                listOf("api", "mail", "drafts", id, "attachments", part),
-                requests[3].requestUrl?.pathSegments,
-            )
+            val expectedList = listOf("api", "mail", "drafts", id, "attachments", part)
+            assertEquals(expectedList, requests[3].requestUrl?.pathSegments)
             assertEquals("$route/send", requests[5].path)
             assertEquals(route, requests[6].path)
             assertEquals(requests[3].path, requests.last().path)

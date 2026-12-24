@@ -1,6 +1,7 @@
 package ai.okou.android.chat
 
 import ai.okou.android.*
+import ai.okou.android.OkouColorPalette as Palette
 import ai.okou.android.api.SignedTransferClient
 import ai.okou.android.artifacts.ArtifactImageFiles
 import android.util.Base64
@@ -216,7 +217,7 @@ class BrowserSessionCardTest {
                     hasText("Current browser", substring = true),
                     5_000,
                 )
-                val colors = resolvePalette(OkouColorPalette.DEFAULT, false)
+                val colors = resolvePalette(Palette.DEFAULT, false)
                 assertStatusColor("Live · Open viewer · Current browser", colors.onSurfaceVariant)
                 // Without a screenshot the card is its heading alone, at the media card's width.
                 card().assertWidthIsEqualTo(480.dp).assertHeightIsAtLeast(48.dp)
@@ -233,10 +234,7 @@ class BrowserSessionCardTest {
         withBrowserApi({ MockResponse().setResponseCode(404) }) { api ->
             withBrowserCard(api, dark = true) {
                 compose.waitUntilAtLeastOneExists(hasText("Stopped"), 5_000)
-                assertStatusColor(
-                    "Stopped",
-                    resolvePalette(OkouColorPalette.DEFAULT, true).onSurfaceVariant,
-                )
+                assertStatusColor("Stopped", resolvePalette(Palette.DEFAULT, true).onSurfaceVariant)
                 compose.onNodeWithText("Cloud Browser").assertIsDisplayed()
                 card().performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
                 card().assertIsFocused().performKeyInput { pressKey(Key.Enter) }
@@ -337,7 +335,7 @@ class BrowserSessionCardTest {
 
     @Test
     fun authorizationRequiredAndFirstReadFailureStayOpenableAndReportUnavailableBrowser() {
-        val colors = resolvePalette(OkouColorPalette.DEFAULT, false)
+        val colors = resolvePalette(Palette.DEFAULT, false)
         val phase = AtomicInteger(0)
         val reads = AtomicInteger(0)
         withBrowserApi({

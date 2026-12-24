@@ -226,10 +226,8 @@ internal class MemberConfirmationElicitationCardTest : ConversationActionCardTes
         compose.runOnIdle {
             assertEquals(0, backend.reverifyCount)
             val response = backend.answers.single().response as ElicitationResponse.Accept
-            assertEquals(
-                JsonPrimitive("ALLOW_RESOURCE_ALWAYS"),
-                response.content["approval_choice"],
-            )
+            val expected = JsonPrimitive("ALLOW_RESOURCE_ALWAYS")
+            assertEquals(expected, response.content["approval_choice"])
             assertEquals(1, api.writes.size)
         }
     }
@@ -263,10 +261,8 @@ internal class MemberConfirmationElicitationCardTest : ConversationActionCardTes
         }
         await("Read email conversations")
         val address = text("Gmail · $account").textLayoutResult()
-        assertTrue(
-            "Expected the Gmail account to wrap at ${address.size.width}px",
-            address.lineCount > 1,
-        )
+        val diagnostic = "Expected the Gmail account to wrap at ${address.size.width}px"
+        assertTrue(diagnostic, address.lineCount > 1)
         assertFalse("Gmail account clipped at ${address.size}", address.hasVisualOverflow)
         text("Check the latest reply?").performScrollTo().assertIsDisplayed()
         text("Always allow access to items owned by this person")
@@ -688,10 +684,7 @@ internal class ConversationOptionsCardTest : ConversationActionCardTestFixture()
         awaitConfirmEnabled()
         val cardBounds = tag("options-action-card").bounds()
         fun buttonBounds(testTag: String) =
-            node(
-                    hasTestTag(testTag) and hasClickAction() and inTag("options-action-card"),
-                )
-                .bounds()
+            node(hasTestTag(testTag) and hasClickAction() and inTag("options-action-card")).bounds()
         val confirmBounds = buttonBounds("options-action-confirm")
         val prefillBounds = buttonBounds("options-action-prefill")
         assertTrue(confirmBounds.right <= cardBounds.right + 1.dp)

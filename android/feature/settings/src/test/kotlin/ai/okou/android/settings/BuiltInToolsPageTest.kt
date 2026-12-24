@@ -30,10 +30,7 @@ internal class BuiltInToolsPageTest : SettingsLayoutFixture() {
     private val sunburstLabel = "GPT Image 2.6 Sunburst"
     private val nanoBananaLabel = "Nano Banana 3"
 
-    @After
-    fun closeOwner() {
-        scope.cancel()
-    }
+    @After fun closeOwner() = scope.cancel()
 
     @Test
     fun cachedCatalogFailureKeepsItsRowAndClearsFeedbackOnExit() {

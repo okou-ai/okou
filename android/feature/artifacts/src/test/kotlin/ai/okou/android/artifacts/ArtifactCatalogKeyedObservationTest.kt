@@ -2,6 +2,8 @@ package ai.okou.android.artifacts
 
 import ai.okou.android.LatchGate
 import ai.okou.android.MemorySnapshotClock
+import ai.okou.android.artifacts.ArtifactItem as Item
+import ai.okou.android.artifacts.ArtifactKind as Kind
 import ai.okou.android.chat.ChatAttachmentReference
 import ai.okou.android.jsonResponse
 import android.content.Context
@@ -80,13 +82,9 @@ class ArtifactCatalogKeyedObservationTest {
 
         fun runCurrent() = scope.runCurrent()
 
-        fun setUnavailable(vararg threads: String) {
-            runStep { unavailable.value = threads.toSet() }
-        }
+        fun setUnavailable(vararg threads: String) = runStep { unavailable.value = threads.toSet() }
 
-        fun denyWorkspace() {
-            runStep { model.evictDeniedCatalogs() }
-        }
+        fun denyWorkspace() = runStep { model.evictDeniedCatalogs() }
 
         fun pauseResume() {
             model.pause()
@@ -98,7 +96,7 @@ class ArtifactCatalogKeyedObservationTest {
             model.setActive(true, query)
         }
 
-        fun selectAndRun(id: String?, chat: String? = null, item: ArtifactItem? = null) {
+        fun selectAndRun(id: String?, chat: String? = null, item: Item? = null) {
             runStep { model.select(id, item, chat) }
         }
 
@@ -443,10 +441,8 @@ class ArtifactCatalogKeyedObservationTest {
                 setUnavailable(chatA, "chat-c")
                 assertProblem("art-b-loading", null)
                 gate.release.countDown()
-                assertEquals(
-                    "Body art-b-loading",
-                    awaitContent<ArtifactContent.Text>("art-b-loading").textContent(),
-                )
+                val actual = awaitContent<ArtifactContent.Text>("art-b-loading").textContent()
+                assertEquals("Body art-b-loading", actual)
 
                 selectText("art-b-unknown", chatB)
                 setUnavailable(chatA, "chat-c", "chat-d")
@@ -596,8 +592,8 @@ class ArtifactCatalogKeyedObservationTest {
                 }
             },
         ) {
-            val firstItem = ArtifactItem("seq-1", "Seq 1", ArtifactKind.File, null)
-            val secondItem = ArtifactItem("seq-2", "Seq 2", ArtifactKind.File, null)
+            val firstItem = Item("seq-1", "Seq 1", Kind.File, null)
+            val secondItem = Item("seq-2", "Seq 2", Kind.File, null)
             val entries =
                 listOf(
                     ArtifactPreviewEntry("seq-1", "Seq 1", item = firstItem),
@@ -630,11 +626,7 @@ class ArtifactCatalogKeyedObservationTest {
             setUnavailable()
             model.showArtifactVisit(null)
             selectText("art-unsub", chatA)
-            model.select(
-                "art-fail",
-                ArtifactItem("art-fail", "Fail", ArtifactKind.File, null),
-                chatA,
-            )
+            model.select("art-fail", Item("art-fail", "Fail", Kind.File, null), chatA)
             awaitProblem("art-fail", pUnavail)
 
             withCollectors {
@@ -962,10 +954,8 @@ class ArtifactCatalogKeyedObservationTest {
             reenterFailure(qA, fMissing)
             assertNull(preview("art-personal"))
 
-            assertEquals(
-                "Personal File",
-                selectText("art-personal", chatA, clear = true)?.info?.item?.title,
-            )
+            val actual = selectText("art-personal", chatA, clear = true)?.info?.item?.title
+            assertEquals("Personal File", actual)
             model.setActive(false)
         }
     }
@@ -1120,10 +1110,8 @@ class ArtifactCatalogKeyedObservationTest {
                 "Hidden Site",
                 awaitContent<ArtifactContent.WebsiteCover>(siteId, clear = true)?.info?.item?.title,
             )
-            assertEquals(
-                "Sensitive body",
-                selectText("art-hidden-file", clear = true).textContent(),
-            )
+            val actual = selectText("art-hidden-file", clear = true).textContent()
+            assertEquals("Sensitive body", actual)
             assertEquals(listOf("/artifact-bytes/art-hidden-file"), bytesReqs)
             model.setActive(false)
         }
@@ -1164,7 +1152,7 @@ class ArtifactCatalogKeyedObservationTest {
                     }
                 }
             try {
-                model.select(pdfId, ArtifactItem(pdfId, "Off-main PDF", ArtifactKind.Pdf, null))
+                model.select(pdfId, Item(pdfId, "Off-main PDF", Kind.Pdf, null))
                 val firstSrc =
                     (awaitContent<ArtifactContent.Pdf>(pdfId)?.content as ArtifactContent.Pdf)
                         .source
@@ -1272,7 +1260,7 @@ class ArtifactCatalogKeyedObservationTest {
             resumeText("art-personal")
             awaitCatalog(qA, clear = true)
 
-            val deniedItem = ArtifactItem("art-denied", "Denied Doc", ArtifactKind.File, null)
+            val deniedItem = Item("art-denied", "Denied Doc", Kind.File, null)
             model.select("art-denied", deniedItem, chatA)
             awaitProblem("art-denied", pDenied)
             val afterDenied = detailCount("art-denied")
@@ -1309,7 +1297,7 @@ class ArtifactCatalogKeyedObservationTest {
             setUnavailable()
             assertNull(preview("art-personal"))
             model.setActive(false)
-            val hydrated = ArtifactItem("art-personal", "Personal File", ArtifactKind.File, null)
+            val hydrated = Item("art-personal", "Personal File", Kind.File, null)
             model.select("art-personal", hydrated)
             assertEquals(hydrated, preview("art-personal")?.item)
             assertNull(problem("art-personal"))

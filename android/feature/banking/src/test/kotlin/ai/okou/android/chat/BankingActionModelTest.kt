@@ -89,10 +89,8 @@ class BankingActionModelTest {
             else model.startConnect(key)
             val id =
                 checkNotNull(model.state.first { it.connectLaunch != null }.connectLaunch).sessionId
-            assertEquals(
-                "https://connect.finicity.com/fixture",
-                model.consumeConnectLaunch(id)?.url.toString(),
-            )
+            val actual = model.consumeConnectLaunch(id)?.url.toString()
+            assertEquals("https://connect.finicity.com/fixture", actual)
             return id
         }
     }
@@ -631,11 +629,7 @@ class BankingActionModelTest {
                 model.activate(key)
                 model.activate(other)
                 val grant = checkNotNull(model.state.first { !it.reading }.activeGrant)
-                model.saveGrant(
-                    bankingRequest,
-                    setOf(BANK_ACCOUNT),
-                    BankingGrantDuration.VALUE_7D,
-                )
+                model.saveGrant(bankingRequest, setOf(BANK_ACCOUNT), BankingGrantDuration.VALUE_7D)
                 gate.awaitEntered()
                 model.revokeGrant(grant)
                 model.startConnect(other)

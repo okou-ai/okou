@@ -575,14 +575,7 @@ private fun Directory(
     val fallback = remember { FocusRequester() }
     OkouTheme(false) {
         Column(
-            modifier.restoreDirectoryFocus(
-                returnFocus,
-                ready,
-                position,
-                row,
-                fallback,
-                rowEnabled,
-            ),
+            modifier.restoreDirectoryFocus(returnFocus, ready, position, row, fallback, rowEnabled),
         ) {
             Button(onClick = {}, modifier = Modifier.focusRequester(fallback).testTag("fallback")) {
                 Text("Fallback")

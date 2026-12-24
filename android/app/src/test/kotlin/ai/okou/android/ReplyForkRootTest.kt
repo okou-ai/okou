@@ -45,6 +45,12 @@ internal class ReplyForkRootTest : MainActivityFixture() {
     private val app
         get() = compose.activity.application as ReplyForkTestApplication
 
+    private fun openChatForFork(): SemanticsMatcher {
+        app.readDrafts.countDown()
+        awaitLabel("Personal chat").performClick()
+        return hasContentDescription("More reply actions")
+    }
+
     @After
     fun close() {
         app.readDrafts.countDown()
@@ -55,9 +61,7 @@ internal class ReplyForkRootTest : MainActivityFixture() {
     @Test
     @Config(qualifiers = "en-rUS-w1000dp-h800dp")
     fun settingsBackPreviewsTheForkActionWithoutExposingItToInput() {
-        app.readDrafts.countDown()
-        awaitLabel("Personal chat").performClick()
-        val fork = hasContentDescription("More reply actions")
+        val fork = openChatForFork()
         waitExists(fork)
         val actions = hasContentDescription("Chat actions")
         waitExists(actions)
@@ -99,9 +103,7 @@ internal class ReplyForkRootTest : MainActivityFixture() {
 
     @Test
     fun forkVoiceDraftCanBePlayedInTheSheet() {
-        app.readDrafts.countDown()
-        awaitLabel("Personal chat").performClick()
-        val fork = hasContentDescription("More reply actions")
+        val fork = openChatForFork()
         waitExists(fork)
         clickThrough(node(fork), text("Fork from here"))
         assertDisplayed("Fork chat")
@@ -144,10 +146,8 @@ internal class ReplyForkRootTest : MainActivityFixture() {
         val model = hasTestTag("composer-model") and sheet and isEnabled()
         awaitMatch(model).performClick()
         val picker = hasTestTag("model-picker")
-        val row = hasTestTag("chat-model-list") and isEnabled()
-        awaitMatch(row).performClick()
-        val choice = hasText("Claude Sonnet 5") and hasAnyAncestor(picker)
-        awaitMatch(choice).performClick()
+        awaitMatch(hasTestTag("chat-model-list") and isEnabled()).performClick()
+        awaitMatch(hasText("Claude Sonnet 5") and hasAnyAncestor(picker)).performClick()
         node(
                 SemanticsMatcher.keyIsDefined(SemanticsActions.Dismiss) and
                     hasAnyAncestor(hasAnyDescendant(picker)),
@@ -183,9 +183,7 @@ internal class ReplyForkRootTest : MainActivityFixture() {
 
     @Test
     fun phoneChatExitRetainsTopBarChromeAndReplyForkIcon() {
-        app.readDrafts.countDown()
-        awaitLabel("Personal chat").performClick()
-        val fork = hasContentDescription("More reply actions")
+        val fork = openChatForFork()
         val actions = hasContentDescription("Chat actions")
         waitExists(fork)
         node(actions).assertIsDisplayed()
@@ -204,9 +202,7 @@ internal class ReplyForkRootTest : MainActivityFixture() {
 
     @Test
     fun outsideTapInForkSheetDismissesMentionSuggestionPopup() {
-        app.readDrafts.countDown()
-        awaitLabel("Personal chat").performClick()
-        val fork = hasContentDescription("More reply actions")
+        val fork = openChatForFork()
         waitExists(fork)
         clickThrough(node(fork), text("Fork from here"))
 

@@ -66,12 +66,7 @@ internal class ChatAttachmentMetadataTest : ChatComposerModelTestFixture() {
         assertEquals("sticker.webp", fromClip.filename)
 
         val fromExt =
-            meta(
-                "ext",
-                type = "application/octet-stream",
-                displayName = "contract.pdf",
-                path = "contract",
-            )
+            meta("ext", "application/octet-stream", displayName = "contract.pdf", path = "contract")
         assertEquals("application/pdf", fromExt.contentType)
         assertEquals("contract.pdf", fromExt.filename)
     }
@@ -252,10 +247,8 @@ internal class ChatAttachmentMetadataTest : ChatComposerModelTestFixture() {
                 LocalFilePreviewKind.Document,
                 localFilePreviewKind(meta.contentType, meta.filename),
             )
-            assertEquals(
-                ArtifactDocumentFormat.Code(language),
-                artifactDocumentFormat(meta.contentType, meta.filename),
-            )
+            val expectedCode = ArtifactDocumentFormat.Code(language)
+            assertEquals(expectedCode, artifactDocumentFormat(meta.contentType, meta.filename))
             return meta.contentType
         }
 
@@ -346,10 +339,8 @@ internal class ChatAttachmentMetadataTest : ChatComposerModelTestFixture() {
                 assertTrue(thirdAttachment.staged)
                 assertEquals(thirdPayload.size.toLong(), thirdAttachment.size)
                 assertNull(thirdAttachment.reference)
-                assertEquals(
-                    "staged-while-slots-busy",
-                    composer.attachmentFile(thirdAttachment.key).readText(),
-                )
+                val actual = composer.attachmentFile(thirdAttachment.key).readText()
+                assertEquals("staged-while-slots-busy", actual)
             }
         }
 

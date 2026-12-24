@@ -82,10 +82,8 @@ internal class ChromeProfilesTest {
             reply(
                 """[${summary(id)},${summary(second)},${summary("33333333-3333-4333-8333-333333333333", false)}]""",
             )
-        assertEquals(
-            listOf(ChromeProfile(id, "工作"), ChromeProfile(second, "工作")),
-            stream.readChromeProfiles(),
-        )
+        val expected = listOf(ChromeProfile(id, "工作"), ChromeProfile(second, "工作"))
+        assertEquals(expected, stream.readChromeProfiles())
         val header = WireFixture()
         header.writeFrame(json("""{"target":"svc:control","operation":"chrome-profiles"}"""))
         assertTrue(header.sent.contentEquals(stream.sent))

@@ -88,12 +88,7 @@ class ArtifactBrowserReturnTest {
             ArtifactPreviewState(
                 shareItem.id,
                 shareItem,
-                ArtifactInfo(
-                    shareItem,
-                    null,
-                    ArtifactResource.Unsupported,
-                    browserUrl = shareUrl,
-                ),
+                ArtifactInfo(shareItem, null, ArtifactResource.Unsupported, browserUrl = shareUrl),
                 content = ArtifactContent.Unsupported,
             )
         val preview = mutableStateOf(shareState)

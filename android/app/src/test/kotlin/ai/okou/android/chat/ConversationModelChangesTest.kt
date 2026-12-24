@@ -113,10 +113,8 @@ class ConversationModelChangesTest {
             message.blocks.map { it.kind },
         )
         assertEquals("Review ", message.blocks.first().text)
-        assertEquals(
-            listOf(title, "Prior chat", "Template", "Project"),
-            message.blocks.drop(1).map { it.title },
-        )
+        val expected = listOf(title, "Prior chat", "Template", "Project")
+        assertEquals(expected, message.blocks.drop(1).map { it.title })
         assertEquals(Json.parseToJsonElement(artifact).toString(), message.blocks[1].text)
         assertNull(message.blocks[1].attachment)
         assertNull(message.trigger)
@@ -236,10 +234,8 @@ class ConversationModelChangesTest {
         val result = projectEvents(input, rejected, stopped)
         assertEquals(listOf("rejected", HISTORY_LAST_EVENT), result.messages.map { it.id })
         assertTrue(result.messages.first().rejected)
-        assertEquals(
-            listOf(HistoryBlock(HistoryBlockKind.Text, "rejected content")),
-            result.messages.first().blocks,
-        )
+        val expected = listOf(HistoryBlock(HistoryBlockKind.Text, "rejected content"))
+        assertEquals(expected, result.messages.first().blocks)
         assertEquals(HistoryExecution.Cancelled, result.execution)
         assertEquals("run.cancelled", result.messages.last().status)
         val raw = projectEvents(input)
@@ -274,14 +270,10 @@ class ConversationModelChangesTest {
         val table =
             "Outside\ttable\n\n| Evidence | Status |\n| --- | --- |\n" +
                 "| `First\tsecond` | Checked |\n| Here&#13;&#10;there | |"
-        assertEquals(
-            "Outside\ttable\n\nEvidence\tStatus\nFirst second\tChecked\nHere there\t",
-            conversationMarkdownForCopy(table, "Image"),
-        )
-        assertEquals(
-            "Status\n\n",
-            conversationMarkdownForCopy("| Status |\n| --- |\n| |\n| |", "Image"),
-        )
+        val expectedText = "Outside\ttable\n\nEvidence\tStatus\nFirst second\tChecked\nHere there\t"
+        assertEquals(expectedText, conversationMarkdownForCopy(table, "Image"))
+        val actual = conversationMarkdownForCopy("| Status |\n| --- |\n| |\n| |", "Image")
+        assertEquals("Status\n\n", actual)
     }
 
     @Test
@@ -323,14 +315,10 @@ class ConversationModelChangesTest {
                     "| Chart |\n| --- |\n| ![Last](/artifacts/thumbnail1.png) |\n\n" +
                     "    indented block\n",
             )
-        assertEquals(
-            ConversationCodeSource("kotlin", "val number = 1\n", closed = true),
-            doc.codeAt(ConversationCodeTarget("document", 0, "0/0")),
-        )
-        assertEquals(
-            "indented block\n",
-            doc.codeAt(ConversationCodeTarget("document", 0, "3"))?.text,
-        )
+        val expected = ConversationCodeSource("kotlin", "val number = 1\n", closed = true)
+        assertEquals(expected, doc.codeAt(ConversationCodeTarget("document", 0, "0/0")))
+        val actual = doc.codeAt(ConversationCodeTarget("document", 0, "3"))?.text
+        assertEquals("indented block\n", actual)
         assertEquals(listOf("First", "Last"), doc.images.map { it.second.description })
         assertNotEquals(doc.images.first().first, doc.images.last().first)
     }

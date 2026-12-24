@@ -75,10 +75,8 @@ class ConversationClipboardFeedbackTest {
         feedback.report("first", failedCode)
         feedback.report("first", copiedCode)
         assertEquals(listOf(failedReply, failedCode, copiedCode), feedback.notices.map { it.value })
-        assertEquals(
-            listOf(failedReply, failedCode, copiedCode),
-            feedback.noticesFor("first").map { it.value },
-        )
+        val expected = listOf(failedReply, failedCode, copiedCode)
+        assertEquals(expected, feedback.noticesFor("first").map { it.value })
         assertTrue(feedback.noticesFor("second").isEmpty())
         assertTrue(feedback.noticesFor(null).isEmpty())
 

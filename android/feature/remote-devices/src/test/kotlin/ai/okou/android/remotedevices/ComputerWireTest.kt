@@ -87,11 +87,7 @@ internal class ComputerWireTest : RemoteDeviceDirectoryFixture() {
         val host = RemoteDeviceConnectionInfo("host", "Mac", null, supportsTerminal = true)
         val device =
             sharedDevice()
-                .copy(
-                    supportsTunnelV3 = true,
-                    serviceSessions = true,
-                    connections = listOf(host),
-                )
+                .copy(supportsTunnelV3 = true, serviceSessions = true, connections = listOf(host))
         h.service.listDevicesHandler = { listOf(device) }
         h.model.setOpen(true)
         h.model.select(device.id)
@@ -104,9 +100,7 @@ internal class ComputerWireTest : RemoteDeviceDirectoryFixture() {
                     h.service.sessions =
                         ComputerSessionAccess(api, api.createService<RemoteDevicesApi>())
                     suspend fun open(status: Int, code: String): ViewerFailure {
-                        server.enqueue(
-                            errorResponse(code, "Unavailable", status),
-                        )
+                        server.enqueue(errorResponse(code, "Unavailable", status))
                         val viewer = ComputerViewerState()
                         viewer.open(ComputerMode.Terminal)
                         val attempt = checkNotNull(viewer.page.value).attempt
@@ -118,10 +112,8 @@ internal class ComputerWireTest : RemoteDeviceDirectoryFixture() {
                                 acquired,
                             )
                         }
-                        assertEquals(
-                            "/api/node-tunnel/v3/connect?service=control",
-                            server.requireRequest().path,
-                        )
+                        val actualPath = server.requireRequest().path
+                        assertEquals("/api/node-tunnel/v3/connect?service=control", actualPath)
                         return (viewer.page.value as ComputerViewerState.Recovery).reason
                     }
 
@@ -176,9 +168,7 @@ internal class ComputerWireTest : RemoteDeviceDirectoryFixture() {
                         )
                     }
 
-                    server.enqueue(
-                        errorResponse("FORBIDDEN", "Denied", 403),
-                    )
+                    server.enqueue(errorResponse("FORBIDDEN", "Denied", 403))
                     val rejection = runCatching {
                         access.authorize(host, ComputerMode.Terminal, sessionId)
                     }

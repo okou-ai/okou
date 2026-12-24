@@ -407,10 +407,8 @@ class OkouSharedPrimitivesTest : CoreUiActivityFixture() {
         compose.mainClock.advanceTimeBy(150)
         val pressed = row.captureToImage().toPixelMap()
         row.performMouseInput { release() }
-        assertTrue(
-            "SettingsRow press should draw a visible ripple inside its bounds",
-            pressed[pressed.width / 2, 2].toArgb() != topCenterBefore,
-        )
+        val diagnostic = "SettingsRow press should draw a visible ripple inside its bounds"
+        assertTrue(diagnostic, pressed[pressed.width / 2, 2].toArgb() != topCenterBefore)
         assertEquals(
             "SettingsRow press ripple must stay clipped inside its 12dp rounded corners",
             topLeftBefore,
@@ -510,10 +508,8 @@ class OkouSharedPrimitivesTest : CoreUiActivityFixture() {
     ) {
         val initialClicks = clicks()
         button.assertIsFocused().assertIsNotEnabled()
-        assertTrue(
-            "Pending Primary OkouActionButton should announce via live region",
-            SemanticsProperties.LiveRegion in button.fetchSemanticsNode().config,
-        )
+        val diagnostic = "Pending Primary OkouActionButton should announce via live region"
+        assertTrue(diagnostic, SemanticsProperties.LiveRegion in button.fetchSemanticsNode().config)
         val pendingImage = host.captureToImage()
         assertTrue(
             "Pending Primary OkouActionButton should retain an onSurface keyboard focus outline",
@@ -711,10 +707,7 @@ class OkouSharedPrimitivesTest : CoreUiActivityFixture() {
             }
         }
         val pixels = tag("block").captureToImage().toPixelMap()
-        assertEquals(
-            OkouLightColors.tokens.skeleton,
-            pixels[pixels.width / 2, pixels.height / 2],
-        )
+        assertEquals(OkouLightColors.tokens.skeleton, pixels[pixels.width / 2, pixels.height / 2])
         assertTrue(tag("line_slot").getUnclippedBoundsInRoot().height >= 30.dp)
         assertTrue(tag("measured_slot").getUnclippedBoundsInRoot().height >= 14.dp)
     }
@@ -758,10 +751,8 @@ class OkouSharedPrimitivesTest : CoreUiActivityFixture() {
             pending.value = true
         }
         button.assertIsFocused().assertIsNotEnabled()
-        assertTrue(
-            "A pending card action announces its progress",
-            SemanticsProperties.LiveRegion in button.fetchSemanticsNode().config,
-        )
+        val diagnostic = "A pending card action announces its progress"
+        assertTrue(diagnostic, SemanticsProperties.LiveRegion in button.fetchSemanticsNode().config)
         val pendingBitmap = host.captureToImage().asAndroidBitmap()
         button.performMouseInput {
             moveTo(center)

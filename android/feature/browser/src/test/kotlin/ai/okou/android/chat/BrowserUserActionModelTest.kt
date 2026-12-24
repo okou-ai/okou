@@ -46,10 +46,8 @@ internal class BrowserUserActionModelTest : BrowserUserActionModelFixture() {
             api.apply = { errorJson("BROWSER_USER_ACTION_INVALID_VALUE", "Invalid", 409) }
             model.editPasswordAndSubmit()
             val rejected = model.settled { it.editor?.problem == BrowserEditorProblem.InvalidValue }
-            assertEquals(
-                BrowserFieldEdit.Text("fixture secret"),
-                rejected.editor?.form?.edits?.get("password"),
-            )
+            val expected = BrowserFieldEdit.Text("fixture secret")
+            assertEquals(expected, rejected.editor?.form?.edits?.get("password"))
             model.submit(request)
             model.preflight(request)
             model.settled { it.editor?.form != null && it.editor.problem == null }
@@ -124,10 +122,8 @@ internal class BrowserUserActionModelTest : BrowserUserActionModelFixture() {
             model.settled { it.followup == FollowupState.Sent }
             assertEquals(listOf(request.threadId), accepted)
             assertEquals(1, api.requestCount("/apply"))
-            assertEquals(
-                setOf(api.response.callbackIds.success.clientEventId),
-                api.continuation.sends.mapTo(mutableSetOf()) { it.actionId },
-            )
+            val expected = setOf(api.response.callbackIds.success.clientEventId)
+            assertEquals(expected, api.continuation.sends.mapTo(mutableSetOf()) { it.actionId })
         }
     }
 
@@ -162,10 +158,8 @@ internal class BrowserUserActionModelTest : BrowserUserActionModelFixture() {
             val input = api.continuation.sends.single { it.actionId == callback.clientEventId }
             assertEquals(callback.chatThreadSortEventId, input.sortEventId)
             assertEquals("The user cancelled the browser input request.", input.prompt)
-            assertEquals(
-                setOf(callback.clientEventId),
-                api.continuation.sends.mapTo(mutableSetOf()) { it.actionId },
-            )
+            val expected = setOf(callback.clientEventId)
+            assertEquals(expected, api.continuation.sends.mapTo(mutableSetOf()) { it.actionId })
             assertEquals(1, api.requestCount("/cancel"))
         }
 

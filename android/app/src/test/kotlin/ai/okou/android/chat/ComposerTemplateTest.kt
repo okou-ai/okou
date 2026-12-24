@@ -163,10 +163,8 @@ internal class ComposerTemplateTest : ChatComposerModelTestFixture() {
             assertEquals(web.text, result.content.text)
             model.edit(existing, result.content)
             advanceUntilIdle()
-            assertEquals(
-                listOf(lookalike, replacement.messagePart(), part("b")),
-                service.drafts[remote]?.messageParts(),
-            )
+            val expectedList = listOf(lookalike, replacement.messagePart(), part("b"))
+            assertEquals(expectedList, service.drafts[remote]?.messageParts())
             val reopened = openIdle(create, replace = true)
             val restored = reopened.uiState.value.inlineContent(existing)
             assertEquals(replacement, restored.mentions.first().target)

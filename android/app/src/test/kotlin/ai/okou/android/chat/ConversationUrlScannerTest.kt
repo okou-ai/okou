@@ -1,5 +1,7 @@
 package ai.okou.android.chat
 
+import ai.okou.android.chat.ConnectorConversationAction as CardAction
+import ai.okou.android.chat.ConversationActionBlock as ActionBlock
 import ai.okou.android.connectors.PermissionDuration
 import java.util.Locale
 import org.commonmark.node.Link
@@ -37,10 +39,10 @@ internal abstract class ConversationLinkFixture {
     protected fun action(url: String) = classifyConversationActionUrl(url, actionContext)
 
     protected fun assertRemoteRequest(url: String, request: RemoteDeviceRequest) =
-        assertEquals(url, ConversationActionBlock.RemoteDevice(url, request), action(url))
+        assertEquals(url, ActionBlock.RemoteDevice(url, request), action(url))
 
     protected fun assertUnavailable(url: String) =
-        assertEquals(url, ConversationActionBlock.Unavailable(url), action(url))
+        assertEquals(url, ActionBlock.Unavailable(url), action(url))
 
     protected fun assertUnavailable(urls: List<String>) = urls.forEach(::assertUnavailable)
 }
@@ -57,8 +59,8 @@ internal class ConversationUrlScannerTest : ConversationLinkFixture() {
             assertFalse(url, link.terminated)
             assertTrue(url, bareLinks("$url ").single().terminated)
         }
-        assertTrue(action(elicitation) is ConversationActionBlock.Elicitation)
-        assertTrue(action(options) is ConversationActionBlock.Options)
+        assertTrue(action(elicitation) is ActionBlock.Elicitation)
+        assertTrue(action(options) is ActionBlock.Options)
         assertUnavailable(elicitationFixtureLink(thread = otherThreadId))
         assertUnavailable(optionsFixtureLink(thread = otherThreadId))
     }
@@ -84,10 +86,8 @@ internal class ConversationUrlScannerTest : ConversationLinkFixture() {
         val nodes = markdownNodes(source)
         val bareLinks = nodes.filterIsInstance<BareConversationLink>()
         assertEquals(List(3) { destination }, bareLinks.map { it.destination })
-        assertEquals(
-            "https://example.org/reference",
-            nodes.filterIsInstance<Link>().single().destination,
-        )
+        val actualDestination = nodes.filterIsInstance<Link>().single().destination
+        assertEquals("https://example.org/reference", actualDestination)
         assertEquals(1, nodes.filterIsInstance<StrongEmphasis>().size)
         val span = bareLinks.first().sourceSpans.single()
         assertEquals(destination, source.substring(span.inputIndex, span.inputIndex + span.length))
@@ -260,10 +260,8 @@ internal class ConversationUrlScannerTest : ConversationLinkFixture() {
             assertEquals(source, listOf(url), bareLinks(source).map { it.destination })
         }
         assertEquals(url, markdownNodes("<$url>").filterIsInstance<Link>().single().destination)
-        assertEquals(
-            "/artifacts/abc1234567.png",
-            bareLinks("「/artifacts/abc1234567.png」").single().destination,
-        )
+        val actualDestination = bareLinks("「/artifacts/abc1234567.png」").single().destination
+        assertEquals("/artifacts/abc1234567.png", actualDestination)
         val permission = "/connectors/permissions?permission=read&orgId=org_1&userId=user_1"
         assertEquals(permission, bareLinks("Latency (<p90)\n\n$permission").single().destination)
 
@@ -285,10 +283,8 @@ internal class ConversationUrlScannerTest : ConversationLinkFixture() {
     fun bareUrlDestinationsStripProsePunctuationWhilePreservingWalletSignatures() {
         fun destination(value: String) = bareLinks(value).single().destination
 
-        assertEquals(
-            "https://a.okou.io/abc1234567.png",
-            destination("https://a.okou.io/abc1234567.png。**"),
-        )
+        val expectedText = "https://a.okou.io/abc1234567.png"
+        assertEquals(expectedText, destination("https://a.okou.io/abc1234567.png。**"))
         assertEquals(
             "https://app.okou.ai/connectors/github/connect?threadId=$threadId",
             destination("https://app.okou.ai/connectors/github/connect?threadId=$threadId),"),
@@ -315,10 +311,7 @@ internal class ConversationUrlScannerTest : ConversationLinkFixture() {
         assertNull(mailReviewLink("/mail/drafts/batch?batch=not-a-uuid"))
         assertNull(mailReviewLink("https://example.com$shortLink"))
         assertNull(mailReviewLink("https://example.com/mail/drafts/$actionId"))
-        assertEquals(
-            MailReviewLink.Single(actionId),
-            mailReviewLink("/mail/drafts/$actionId/"),
-        )
+        assertEquals(MailReviewLink.Single(actionId), mailReviewLink("/mail/drafts/$actionId/"))
     }
 
     @Test
@@ -333,10 +326,7 @@ internal class ConversationUrlScannerTest : ConversationLinkFixture() {
         val first = "https://[2001:db8::1]/images?size[]=small"
         val second = "https://example.com/?filter=items[0]"
         val wrapped = "[$first]{$second}Next"
-        assertEquals(
-            listOf(first, second),
-            bareLinks(wrapped).map { it.destination },
-        )
+        assertEquals(listOf(first, second), bareLinks(wrapped).map { it.destination })
     }
 
     @Test
@@ -352,39 +342,25 @@ internal class ConversationUrlScannerTest : ConversationLinkFixture() {
             """
                 .trimIndent()
         fun classify(url: String) =
-            (action(url) as ConversationActionBlock.Connector)
+            (action(url) as ActionBlock.Connector)
                 .also {
                     assertEquals(url, it.originalUrl)
                     assertEquals(threadId, it.request.threadId)
                 }
                 .request
-        assertEquals(
-            ConnectorConversationRequest(
-                threadId,
-                "Continue",
-                ConnectorConversationAction.Authorize("github", null),
-            ),
-            classify(authorizeUrl),
-        )
-        assertEquals(
-            ConnectorConversationAction.CustomConnect("_my-conn"),
-            classify(customConnectUrl).action,
-        )
-        assertEquals(
-            ConnectorConversationAction.CustomReconnect(accountId, deviceId),
-            classify(reconnectUrl).action,
-        )
-        assertEquals(
-            ConnectorConversationAction.MemberApproval("github", false, accountId, requestId),
-            classify(
-                    "/connectors/accounts/$accountId/member-approval?kind=builtin&connectorSlug=github&requestId=$requestId&threadId=$threadId&callbackPrompt=Continue",
-                )
-                .action,
-        )
+        val authorize = CardAction.Authorize("github", null)
+        val expected = ConnectorConversationRequest(threadId, "Continue", authorize)
+        assertEquals(expected, classify(authorizeUrl))
+        assertEquals(CardAction.CustomConnect("_my-conn"), classify(customConnectUrl).action)
+        assertEquals(CardAction.CustomReconnect(accountId, deviceId), classify(reconnectUrl).action)
+        val approvalUrl =
+            "/connectors/accounts/$accountId/member-approval?kind=builtin&connectorSlug=github&requestId=$requestId&threadId=$threadId&callbackPrompt=Continue"
+        val approval = CardAction.MemberApproval("github", false, accountId, requestId)
+        assertEquals(approval, classify(approvalUrl).action)
         val single = classify(permissionsUrl)
         assertEquals("Check tax + fees", single.prompt)
         assertEquals(
-            ConnectorConversationAction.Permissions(
+            CardAction.Permissions(
                 listOf(Permission("github", "read")),
                 true,
                 PermissionDuration.Hour,
@@ -398,7 +374,7 @@ internal class ConversationUrlScannerTest : ConversationLinkFixture() {
         val batch =
             "/connectors/permissions/batch?items=${java.net.URLEncoder.encode(validBatchItems, "UTF-8")}&action=allow&expiresIn=24h&orgId=org_1&userId=user_1&threadId=$threadId&callbackPrompt=Continue"
         assertEquals(
-            ConnectorConversationAction.Permissions(
+            CardAction.Permissions(
                 listOf(
                     Permission("github", "repo:read"),
                     Permission("github", "repo:write"),
@@ -410,18 +386,11 @@ internal class ConversationUrlScannerTest : ConversationLinkFixture() {
             ),
             classify(batch).action,
         )
-        assertEquals(
-            ConnectorConversationAction.Permissions(
-                listOf(Permission("github", "repo:read")),
-                true,
-                PermissionDuration.Hour,
-                true,
-            ),
-            classify(
-                    "/connectors/permissions/batch?items=%5B%7B%22connectorSlug%22:%22github%22,+%22permission%22:%22repo:read%22%7D%5D&action=allow&orgId=org_1&userId=user_1",
-                )
-                .action,
-        )
+        val oneItemBatch =
+            "/connectors/permissions/batch?items=%5B%7B%22connectorSlug%22:%22github%22,+%22permission%22:%22repo:read%22%7D%5D&action=allow&orgId=org_1&userId=user_1"
+        val items = listOf(Permission("github", "repo:read"))
+        val oneHour = CardAction.Permissions(items, true, PermissionDuration.Hour, true)
+        assertEquals(oneHour, classify(oneItemBatch).action)
     }
 
     @Test
@@ -429,7 +398,7 @@ internal class ConversationUrlScannerTest : ConversationLinkFixture() {
         val validToken = "vm0_browser_user_action_${"A".repeat(43)}"
         val url = "/browser/actions/$validToken?threadId=$threadId&callbackPrompt=Continue+task"
         assertEquals(
-            ConversationActionBlock.BrowserUserAction(
+            ActionBlock.BrowserUserAction(
                 url,
                 BrowserUserActionRequest(validToken, threadId, "Continue task"),
             ),
@@ -463,14 +432,10 @@ internal class ConversationUrlScannerTest : ConversationLinkFixture() {
 
         for ((url, prompt) in listOf(authorization to null, callback to "Check A + B")) {
             val target = BrowserAuthorizationTarget(token, threadId, prompt)
-            assertEquals(
-                url,
-                ConversationActionBlock.BrowserAuthorization(url, target),
-                action(url),
-            )
+            assertEquals(url, ActionBlock.BrowserAuthorization(url, target), action(url))
         }
         assertEquals(
-            ConversationActionBlock.WorkspaceAction(
+            ActionBlock.WorkspaceAction(
                 reset,
                 ConversationWorkspaceRequest.Reset(accountId, requestId),
             ),
@@ -581,7 +546,7 @@ internal class ConversationUrlScannerTest : ConversationLinkFixture() {
                 "https://app.okou.ai$relative",
                 "https://pr-42-app.vm7.ai$relative",
             )) {
-            assertEquals(ConversationActionBlock.GmailAttachment(valid), action(valid))
+            assertEquals(ActionBlock.GmailAttachment(valid), action(valid))
         }
 
         for (ignored in

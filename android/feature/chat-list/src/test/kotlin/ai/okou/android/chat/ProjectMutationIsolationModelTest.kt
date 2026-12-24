@@ -671,10 +671,8 @@ internal class ProjectMutationIsolationModelTest : ChatListTestFixture() {
             assertEquals("third-model", model.displayedChat.selectedModel)
 
             release(holdFirst)
-            assertEquals(
-                listOf("first-model", "third-model", "third-model", "third-model"),
-                service.models,
-            )
+            val expected = listOf("first-model", "third-model", "third-model", "third-model")
+            assertEquals(expected, service.models)
             val modelSwitch = service.requests[1]
             assertNull(modelSwitch.reasoningEffort)
             assertEquals(Present(null), modelSwitch.codexServiceTier)

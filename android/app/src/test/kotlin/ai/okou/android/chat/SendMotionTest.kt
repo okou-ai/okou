@@ -352,10 +352,8 @@ internal class SendMotionTest {
         }
         assertEquals(0, state.firstVisibleItemIndex)
         assertEquals(0, state.firstVisibleItemScrollOffset)
-        assertTrue(
-            "expected multi-frame glide after teleport: $positions",
-            positions.distinct().size > 5,
-        )
+        val diagnostic = "expected multi-frame glide after teleport: $positions"
+        assertTrue(diagnostic, positions.distinct().size > 5)
         for ((before, after) in positions.zipWithNext()) {
             assertTrue(
                 "expected monotonic scroll after teleport: $before -> $after",
@@ -372,10 +370,8 @@ internal class SendMotionTest {
         }
         compose.waitForIdle()
         val endItem = state.layoutInfo.visibleItemsInfo.first { it.index == 0 }
-        assertTrue(
-            "short top-aligned reverse list places index 0 at positive offset",
-            endItem.offset > 0,
-        )
+        val diagnostic = "short top-aligned reverse list places index 0 at positive offset"
+        assertTrue(diagnostic, endItem.offset > 0)
         assertEquals(0f, state.estimateScrollTo(0), 0.01f)
         assertEquals(0f, state.estimateScrollTo(1), 0.01f)
 
@@ -426,10 +422,8 @@ internal class SendMotionTest {
                 state.moveWithSend(motion) { if (it == 0) endSpacerPx else null }
             }
             compose.mainClock.advanceTimeByFrame()
-            assertFalse(
-                "row 0 must not be pre-composed synchronously on send",
-                0 in composedIndices,
-            )
+            val diagnostic = "row 0 must not be pre-composed synchronously on send"
+            assertFalse(diagnostic, 0 in composedIndices)
             assertEquals(expectedTravel, motion.remainingScroll, 1f)
             repeat(30) { compose.mainClock.advanceTimeByFrame() }
             assertTrue(job.isCompleted)

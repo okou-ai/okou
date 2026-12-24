@@ -80,12 +80,7 @@ internal fun bankingStatusFixture(
                             },
                     repairInstitutions =
                         if (repair) {
-                            listOf(
-                                BankingRepairInstitution(
-                                    institutionLoginId = "institution-login",
-                                    institutionName = "Other Bank",
-                                ),
-                            )
+                            listOf(BankingRepairInstitution("institution-login", "Other Bank"))
                         } else {
                             emptyList()
                         },
@@ -206,12 +201,7 @@ internal class FakeBankingContinuation : ConversationActionContinuation {
 
     fun failWithUnavailable() {
         failWith =
-            ApiFailure.Http(
-                status = 503,
-                code = "SERVICE_UNAVAILABLE",
-                serverMessage = "Unavailable",
-                retryAfterSeconds = null,
-            )
+            ApiFailure.Http(503, "SERVICE_UNAVAILABLE", "Unavailable", retryAfterSeconds = null)
     }
 
     override fun recorded(threadId: String, actionId: String): FollowupDelivery? =
@@ -277,9 +267,7 @@ internal class BankingTestServer(
                                 status =
                                     status.copy(
                                         grant =
-                                            status.grant?.copy(
-                                                status = BankingGrantStatus.REVOKED,
-                                            ),
+                                            status.grant?.copy(status = BankingGrantStatus.REVOKED),
                                     )
                             path.endsWith("/grant") -> {
                                 val parsed = parseSavedGrant(request.body.clone().readUtf8())
@@ -386,10 +374,8 @@ internal class BankingTestGate(private val timeoutSeconds: Long = 5) {
     fun hold() {
         enteredLatch.countDown()
         entered.complete(Unit)
-        assertTrue(
-            "Gate was not released before timeout",
-            release.await(timeoutSeconds, TimeUnit.SECONDS),
-        )
+        val diagnostic = "Gate was not released before timeout"
+        assertTrue(diagnostic, release.await(timeoutSeconds, TimeUnit.SECONDS))
     }
 
     suspend fun awaitEntered() = entered.await()

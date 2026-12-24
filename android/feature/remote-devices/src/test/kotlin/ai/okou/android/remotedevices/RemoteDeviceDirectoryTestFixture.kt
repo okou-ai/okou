@@ -1,6 +1,7 @@
 package ai.okou.android.remotedevices
 
 import ai.okou.android.chat.*
+import ai.okou.android.chat.RemoteDevicePolicyService as PolicyService
 import kotlin.time.TestTimeSource
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -167,12 +168,9 @@ internal open class RemoteDeviceDirectoryFixture {
         unifiedAccess: Boolean = false,
         batchAccess: Boolean = false,
         services: List<RemoteDeviceServicePolicy>? =
-            listOf(
-                    RemoteDevicePolicyService.EXEC,
-                    RemoteDevicePolicyService.FS,
-                    RemoteDevicePolicyService.FORWARD,
-                )
-                .map { RemoteDeviceServicePolicy(it, RemoteDevicePolicyAction.ASK) },
+            listOf(PolicyService.EXEC, PolicyService.FS, PolicyService.FORWARD).map {
+                RemoteDeviceServicePolicy(it, RemoteDevicePolicyAction.ASK)
+            },
         resourcePolicy: RemoteDeviceResourcePolicy? =
             RemoteDeviceResourcePolicy(RemoteDevicePolicyAction.ASK),
         software: RemoteDeviceSoftwareInfo? =

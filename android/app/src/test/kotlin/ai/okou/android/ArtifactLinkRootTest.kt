@@ -73,10 +73,8 @@ internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
                 val feedback = tag("artifact_action_feedback").bounds()
                 val count = tag("artifact_preview_count").bounds()
                 text("Preview only").assertDoesNotExist()
-                assertTrue(
-                    "Snackbar $feedback must stay above count $count",
-                    feedback.bottom < count.top,
-                )
+                val diagnostic = "Snackbar $feedback must stay above count $count"
+                assertTrue(diagnostic, feedback.bottom < count.top)
             } else text(confirmation).assertDoesNotExist()
         }
         assertEquals(listOf(fixture.checklist.id, fixture.image.id), reads)
@@ -96,10 +94,7 @@ internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
         val clipboard = testClipboard()
         val shadow = Shadow.extract<ConversationClipboardShadow>(clipboard)
         val confirmation = text("Link copied")
-        val error =
-            node(
-                hasText("Couldn’t copy link.") and inTag("artifact_action_feedback"),
-            )
+        val error = node(hasText("Couldn’t copy link.") and inTag("artifact_action_feedback"))
         fun assertLinkCopied() {
             openMenu("Copy link", awaitButton = true)
             assertEquals(sharedLink, clipboardText(clipboard))
@@ -568,9 +563,7 @@ internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
 
     private fun assertSharedLink(url: String) {
         awaitText(url)
-        node(
-                hasText("Share link") and inTag("artifact_share_link_panel") and hasClickAction(),
-            )
+        node(hasText("Share link") and inTag("artifact_share_link_panel") and hasClickAction())
             .performClick()
         val chooser = checkNotNull(shadowOf(compose.activity).nextStartedActivity)
         assertEquals(Intent.ACTION_CHOOSER, chooser.action)

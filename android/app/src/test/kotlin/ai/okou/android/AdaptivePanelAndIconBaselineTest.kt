@@ -170,10 +170,7 @@ internal class AdaptivePanelAndIconBaselineTest : ActivityComposeFixture() {
         assertTrue(tag("check-two-line").bounds().height >= 72.dp)
         val supporting = OkouTypography.bodySmall
         unmergedText("Balances quality and speed")
-            .assertTypography(
-                supporting.fontSize,
-                supporting.lineHeight,
-            )
+            .assertTypography(supporting.fontSize, supporting.lineHeight)
 
         val enabledOption = tag("option-enabled").bounds()
         val enabledTitle = "Enabled option with a long wrapping headline to span full width"
@@ -256,12 +253,7 @@ internal class AdaptivePanelAndIconBaselineTest : ActivityComposeFixture() {
             repeat(3) { server.enqueue(httpStatusResponse(404)) }
             server.start()
             val account =
-                NativeAccount(
-                    "user-a",
-                    "ada@okou.test",
-                    "Ada",
-                    server.url("/photo.png").toString(),
-                )
+                NativeAccount("user-a", "ada@okou.test", "Ada", server.url("/photo.png").toString())
             compose.setOkouContent {
                 Column {
                     Row { WorkspaceHeaderLabel("org-a", name.value, null, 48.dp) }
@@ -351,9 +343,7 @@ internal class AdaptivePanelAndIconBaselineTest : ActivityComposeFixture() {
 
                 // The mark is the workspace's texture, as iOS falls back, not the neutral tile.
                 val mark = tag("logo-list-blank").pixels()
-                assertTrue(
-                    mark[mark.width / 2, mark.height / 2].toArgb() != neutralTile.toArgb(),
-                )
+                assertTrue(mark[mark.width / 2, mark.height / 2].toArgb() != neutralTile.toArgb())
                 for ((named, blank) in
                     listOf(
                         "logo-list-named" to "logo-list-blank",
@@ -368,10 +358,8 @@ internal class AdaptivePanelAndIconBaselineTest : ActivityComposeFixture() {
                 // bottom.
                 val midX = scaledBlank.width / 2
                 assertEquals(scaledBlank[midX, 1].toArgb(), scaledNamed[midX, 1].toArgb())
-                assertEquals(
-                    scaledBlank[midX, scaledBlank.height - 2].toArgb(),
-                    scaledNamed[midX, scaledNamed.height - 2].toArgb(),
-                )
+                val expectedColor = scaledBlank[midX, scaledBlank.height - 2].toArgb()
+                assertEquals(expectedColor, scaledNamed[midX, scaledNamed.height - 2].toArgb())
             }
         } finally {
             SingletonImageLoader.setUnsafe(originalLoader)
@@ -558,12 +546,7 @@ internal class AdaptivePanelAndIconBaselineTest : ActivityComposeFixture() {
             CompositionLocalProvider(LocalDensity provides density) {
                 OkouTheme(false) {
                     Column {
-                        ToolDirectoryRow(
-                            title = title,
-                            description = description,
-                            tag = "directory_row",
-                            selected = true,
-                        )
+                        ToolDirectoryRow(title, description, tag = "directory_row", selected = true)
                         ArtifactRowPlaceholder(SegmentedRowPosition(0, 1))
                     }
                 }
@@ -599,10 +582,8 @@ internal class AdaptivePanelAndIconBaselineTest : ActivityComposeFixture() {
             OkouTypography.bodyMedium.lineHeight,
         )
         val skeleton = tag("artifact_row_skeleton").displayedBounds()
-        assertTrue(
-            "Large-font skeleton height was ${skeleton.bottom - skeleton.top}",
-            skeleton.bottom - skeleton.top > 80.dp,
-        )
+        val diagnostic = "Large-font skeleton height was ${skeleton.bottom - skeleton.top}"
+        assertTrue(diagnostic, skeleton.bottom - skeleton.top > 80.dp)
     }
 
     @Test
@@ -649,20 +630,14 @@ internal class AdaptivePanelAndIconBaselineTest : ActivityComposeFixture() {
 
         val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
         val restingPixels = firstNode.pixels()
-        assertEquals(
-            colors.surfaceContainerLow.toArgb(),
-            restingPixels[restingPixels.width / 2, 2].toArgb(),
-        )
+        val expected = colors.surfaceContainerLow.toArgb()
+        assertEquals(expected, restingPixels[restingPixels.width / 2, 2].toArgb())
         val selectedPixels = secondNode.pixels()
-        assertEquals(
-            colors.secondaryContainer.toArgb(),
-            selectedPixels[selectedPixels.width / 2, 2].toArgb(),
-        )
+        val expectedColor = colors.secondaryContainer.toArgb()
+        assertEquals(expectedColor, selectedPixels[selectedPixels.width / 2, 2].toArgb())
         val disabledPixels = thirdNode.pixels()
-        assertEquals(
-            colors.surfaceContainerLow.toArgb(),
-            disabledPixels[disabledPixels.width / 2, 2].toArgb(),
-        )
+        val expectedToArgb = colors.surfaceContainerLow.toArgb()
+        assertEquals(expectedToArgb, disabledPixels[disabledPixels.width / 2, 2].toArgb())
     }
 
     @Test
@@ -718,10 +693,7 @@ internal class AdaptivePanelAndIconBaselineTest : ActivityComposeFixture() {
                             segmented = SegmentedRowPosition(0, 2),
                             topOffset = 8.dp,
                         )
-                        ArtifactRowPlaceholder(
-                            segmented = SegmentedRowPosition(1, 2),
-                            chatResources = true,
-                        )
+                        ArtifactRowPlaceholder(SegmentedRowPosition(1, 2), chatResources = true)
                     }
                 }
             }
@@ -735,15 +707,11 @@ internal class AdaptivePanelAndIconBaselineTest : ActivityComposeFixture() {
         val loadedPixels = loadedNode.pixels()
         val skeletonPixels = skeletonNode.pixels()
         assertEquals(colors.background.toArgb(), loadedPixels[2, 2].toArgb())
-        assertEquals(
-            colors.surfaceContainerLow.toArgb(),
-            loadedPixels[3, loadedPixels.height - 3].toArgb(),
-        )
+        val expected = colors.surfaceContainerLow.toArgb()
+        assertEquals(expected, loadedPixels[3, loadedPixels.height - 3].toArgb())
         assertEquals(colors.surfaceContainerLow.toArgb(), skeletonPixels[3, 3].toArgb())
-        assertEquals(
-            colors.background.toArgb(),
-            skeletonPixels[2, skeletonPixels.height - 2].toArgb(),
-        )
+        val expectedColor = colors.background.toArgb()
+        assertEquals(expectedColor, skeletonPixels[2, skeletonPixels.height - 2].toArgb())
 
         val barNode = tag("search_bar").assertIsDisplayed()
         val unfocusedBar = barNode.pixels()
@@ -894,13 +862,12 @@ internal class AdaptivePanelAndIconBaselineTest : ActivityComposeFixture() {
     )
 
     @Composable
-    private fun RenderLogos(cases: List<LogoCase>, urls: Map<String, String>) {
+    private fun RenderLogos(cases: List<LogoCase>, urls: Map<String, String>) =
         cases.forEach { logo ->
             Box(Modifier.testTag(logo.tag)) {
                 WorkspaceLogo(logo.orgId, logo.name, urls.getValue(logo.tag), logo.size)
             }
         }
-    }
 
     private fun pixelDiffCount(first: PixelMap, second: PixelMap): Int {
         var diffs = 0

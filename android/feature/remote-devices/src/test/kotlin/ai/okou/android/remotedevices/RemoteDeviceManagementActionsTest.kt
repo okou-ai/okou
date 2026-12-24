@@ -49,10 +49,8 @@ internal class RemoteDeviceManagementActionsTest : RemoteDeviceDirectoryFixture(
         openWith(h, device)
 
         assertEquals(Cancelled, renameAndRun(h, device.id, "   "))
-        assertEquals(
-            Cancelled,
-            renameAndRun(h, device.id, "a".repeat(RemoteDeviceNameMaxLength + 1)),
-        )
+        val actual = renameAndRun(h, device.id, "a".repeat(RemoteDeviceNameMaxLength + 1))
+        assertEquals(Cancelled, actual)
         assertTrue(h.service.renameCalls.isEmpty())
 
         assertEquals(Succeeded, renameAndRun(h, device.id, "  Studio Pro  "))
@@ -150,10 +148,8 @@ internal class RemoteDeviceManagementActionsTest : RemoteDeviceDirectoryFixture(
         runStep { h.model.requestRemoteUpdate(device.id) }
         assertEquals(2, h.service.listCalls)
         val first = h.ui.detailFeedback.single()
-        assertEquals(
-            RemoteDeviceDetailFeedback(device.id, RemoteDeviceFeedbackKind.UpdateOffline),
-            first.value,
-        )
+        val expected = RemoteDeviceDetailFeedback(device.id, RemoteDeviceFeedbackKind.UpdateOffline)
+        assertEquals(expected, first.value)
         h.model.dismissFeedback(first)
 
         h.service.updateHandler = { _, _ -> throw httpError(503, message = "Unconfirmed") }
@@ -273,11 +269,7 @@ internal class RemoteDeviceManagementActionsTest : RemoteDeviceDirectoryFixture(
                 h.model.select(null)
             }
             // In-flight failure completing after closing Computers emits no zombie feedback.
-            assertDetailFeedbackDropsOn(
-                h,
-                devA.id,
-                httpError(503, message = "Unconfirmed"),
-            ) {
+            assertDetailFeedbackDropsOn(h, devA.id, httpError(503, message = "Unconfirmed")) {
                 h.model.setOpen(open = false)
             }
         }

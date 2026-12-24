@@ -199,10 +199,8 @@ internal class MailAttachmentPreviewTest : MailAppPanelFixture() {
             waitIdle(5_000) { players.activeCount == 1 }
             val activePlayer = checkNotNull(compose.runOnIdle { players.current })
             assertTrue(activePlayer.video)
-            assertEquals(
-                Uri.fromFile(downloadedFiles.single()).toString(),
-                activePlayer.currentUriString,
-            )
+            val expected = Uri.fromFile(downloadedFiles.single()).toString()
+            assertEquals(expected, activePlayer.currentUriString)
             assertNull(activePlayer.currentCacheKey)
             closeViewerAndAssertPanel {
                 compose.runOnIdle { players.activeCount == 0 } && !downloadedFiles[0].exists()

@@ -1134,10 +1134,7 @@ internal fun outlookDraft(subject: String = "Outlook") =
 private fun MailDraft.bounced() = copy(bounces = listOf(mailBounce))
 
 internal fun MailDraft.asReconnect(detailAvailable: Boolean = false) =
-    copy(
-        accessStatus = MailDraftAccessStatus.RECONNECT,
-        detailAvailable = detailAvailable,
-    )
+    copy(accessStatus = MailDraftAccessStatus.RECONNECT, detailAvailable = detailAvailable)
 
 internal operator fun MailDraftModelTest.Fixture.get(id: String) = drafts.getValue(id)
 

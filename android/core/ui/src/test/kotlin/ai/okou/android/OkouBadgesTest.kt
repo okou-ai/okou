@@ -38,6 +38,7 @@ private const val BADGE_COLOR_TOLERANCE = 0.04f
 @Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp-xhdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class OkouBadgesTest : CoreUiActivityFixture() {
+    private val running = OkouLightColors.running
 
     @Test
     fun unreadBadgeCentersCutoutOnTopEndCornerInLtrAndRtl() {
@@ -46,7 +47,6 @@ class OkouBadgesTest : CoreUiActivityFixture() {
         renderBadge(direction = { direction }) {
             OkouUnreadBadge(visible = true) { BadgeGlyph(useFolder) }
         }
-        val running = OkouLightColors.running
         // At xhdpi (1dp = 2px) with 8dp (16px) host padding and a 20dp (40px) glyph, the badge
         // center sits at (52, 20) in LTR and (20, 20) in RTL, with a 6px dot and 10px cut radius.
         for (current in listOf(LayoutDirection.Ltr, LayoutDirection.Rtl)) {
@@ -69,7 +69,7 @@ class OkouBadgesTest : CoreUiActivityFixture() {
 
             compose.runOnIdle { useFolder = true }
             val folder = captureHost()
-            assertFolderBadgeCutout(folder, rtl, running)
+            assertFolderBadgeCutout(folder, rtl)
         }
     }
 
@@ -80,7 +80,6 @@ class OkouBadgesTest : CoreUiActivityFixture() {
         renderBadge(direction = { direction }) {
             OkouActivityBadge(OkouBadgeKind.Running) { BadgeGlyph(useFolder) }
         }
-        val running = OkouLightColors.running
         // At xhdpi (1dp = 2px), the 10dp (20px) spinner has 10px outer radius and 14px cut radius,
         // centered at (52, 20) in LTR and (20, 20) in RTL, overflowing 6px above/beside the glyph.
         for (current in listOf(LayoutDirection.Ltr, LayoutDirection.Rtl)) {
@@ -96,11 +95,9 @@ class OkouBadgesTest : CoreUiActivityFixture() {
             val oppositeGapX = if (rtl) 44 else 28
             solid.assertPixelColor(centerX, 20, BADGE_HOST_COLOR, "Spinner center ($current)")
             solid.assertRegionHasColor(
-                running,
-                xRange = (centerX - 10)..(centerX + 10),
-                yRange = 10..15,
-                present = true,
-                label = "Unclipped spinner overflow above glyph ($current)",
+                (centerX - 10)..(centerX + 10),
+                10..15,
+                "Unclipped spinner overflow above glyph ($current)",
             )
             solid.assertPixelColor(inwardGapX, 20, BADGE_HOST_COLOR, "Horizontal gap ($current)")
             solid.assertPixelColor(centerX, 32, BADGE_HOST_COLOR, "Vertical gap ($current)")
@@ -109,7 +106,7 @@ class OkouBadgesTest : CoreUiActivityFixture() {
 
             compose.runOnIdle { useFolder = true }
             val folder = captureHost()
-            assertFolderBadgeCutout(folder, rtl, running)
+            assertFolderBadgeCutout(folder, rtl)
         }
     }
 
@@ -123,19 +120,12 @@ class OkouBadgesTest : CoreUiActivityFixture() {
                 OkouUnreadBadge(visible = false) { BadgeGlyph(useFolder = false) }
             }
         }
-        val running = OkouLightColors.running
         for (isRunning in listOf(false, true)) {
             compose.runOnIdle { runningBadge = isRunning }
             val pixels = captureHost()
             pixels.assertPixelColor(20, 20, BADGE_GLYPH_COLOR, "Top-left intact ($isRunning)")
             pixels.assertPixelColor(52, 20, BADGE_GLYPH_COLOR, "Top-right intact ($isRunning)")
-            pixels.assertRegionHasColor(
-                running,
-                xRange = 0 until pixels.width,
-                yRange = 0 until pixels.height,
-                present = false,
-                label = "No badge pixels when hidden ($isRunning)",
-            )
+            pixels.assertNoBadge("No badge pixels when hidden ($isRunning)")
         }
     }
 
@@ -148,7 +138,6 @@ class OkouBadgesTest : CoreUiActivityFixture() {
                 Box(Modifier.size(32.dp).background(BADGE_GLYPH_COLOR))
             }
         }
-        val running = OkouLightColors.running
         // Android 14+ nonlinear font scaling maps 17sp at fontScale=2f to ~29dp (~1.71x), so
         // derive the scaled spinner geometry from the same Density conversion as scaledWithBody.
         val bodyScale = with(scaledDensity) { 17.sp.toDp().value / 17f }
@@ -174,11 +163,9 @@ class OkouBadgesTest : CoreUiActivityFixture() {
             val oppositeX = if (rtl) 76 else 20
             pixels.assertPixelColor(centerX, centerY, BADGE_HOST_COLOR, "Scaled center ($current)")
             pixels.assertRegionHasColor(
-                running,
-                xRange = (centerX - topArcRadius)..(centerX + topArcRadius),
-                yRange = 10..15,
-                present = true,
-                label = "Scaled spinner top arc ($current)",
+                (centerX - topArcRadius)..(centerX + topArcRadius),
+                10..15,
+                "Scaled spinner top arc ($current)",
             )
             pixels.assertPixelColor(gapX, centerY, BADGE_HOST_COLOR, "Scaled X gap ($current)")
             pixels.assertPixelColor(centerX, gapY, BADGE_HOST_COLOR, "Scaled Y gap ($current)")
@@ -194,7 +181,6 @@ class OkouBadgesTest : CoreUiActivityFixture() {
         renderBadge(direction = { LayoutDirection.Ltr }, animationScale = animationScale) {
             OkouUnreadBadge(visible = visible) { BadgeGlyph(useFolder = false) }
         }
-        val running = OkouLightColors.running
         // Starts settled on initial composition without an entrance animation.
         val initial = captureHost()
         initial.assertPixelColor(52, 20, running, "Initial unread dot settled")
@@ -214,13 +200,7 @@ class OkouBadgesTest : CoreUiActivityFixture() {
             compose.mainClock.advanceTimeBy(OkouMotion.pressMillis.toLong())
             val hidden = captureHost()
             hidden.assertPixelColor(52, 20, BADGE_GLYPH_COLOR, "Hidden badge restores glyph")
-            hidden.assertRegionHasColor(
-                running,
-                xRange = 0 until hidden.width,
-                yRange = 0 until hidden.height,
-                present = false,
-                label = "No badge pixels after exit settles",
-            )
+            hidden.assertNoBadge("No badge pixels after exit settles")
 
             stepSnapshot { visible = true }
             compose.mainClock.advanceTimeBy(64L)
@@ -240,7 +220,6 @@ class OkouBadgesTest : CoreUiActivityFixture() {
         val animationScale = mutableFloatStateOf(1f)
         var kind by mutableStateOf(OkouBadgeKind.Running)
         var contentMounts = 0
-        val running = OkouLightColors.running
 
         compose.withManualClock {
             renderBadge(direction = { LayoutDirection.Ltr }, animationScale = animationScale) {
@@ -278,11 +257,10 @@ class OkouBadgesTest : CoreUiActivityFixture() {
             settledUnread.assertPixelColor(40, 20, BADGE_GLYPH_COLOR, "Running cutout shrank")
             // Check above the 6 dp unread dot (y = 14..26), where only the 10 dp spinner overflows.
             settledUnread.assertRegionHasColor(
-                running,
-                xRange = 42..62,
-                yRange = 10..12,
+                42..62,
+                10..12,
+                "No spinner overflow after settling to unread",
                 present = false,
-                label = "No spinner overflow after settling to unread",
             )
             val staticA = compose.onNodeWithTag("badge_host").captureToImage().asAndroidBitmap()
             compose.mainClock.advanceTimeBy(OkouMotion.runningSpinMillis / 4L)
@@ -308,16 +286,9 @@ class OkouBadgesTest : CoreUiActivityFixture() {
                 BadgeGlyph(useFolder = false)
             }
         }
-        val running = OkouLightColors.running
         val full = captureHost()
         full.assertPixelColor(40, 20, BADGE_HOST_COLOR, "Full 7 dp cutout clears 6 dp offset")
-        full.assertRegionHasColor(
-            running,
-            xRange = 42..62,
-            yRange = 10..15,
-            present = true,
-            label = "Full spinner overflow present",
-        )
+        full.assertRegionHasColor(42..62, 10..15, "Full spinner overflow present")
 
         compose.runOnIdle { visibility = 0.5f }
         val half = captureHost()
@@ -326,24 +297,17 @@ class OkouBadgesTest : CoreUiActivityFixture() {
         half.assertPixelColor(52, 20, BADGE_HOST_COLOR, "Half spinner center remains hollow")
         half.assertPixelColor(52, 11, BADGE_HOST_COLOR, "Half spinner stays inside overflow")
         half.assertRegionHasColor(
-            running.copy(alpha = 0.5f).compositeOver(BADGE_HOST_COLOR),
-            xRange = 47..57,
-            yRange = 14..26,
-            present = true,
-            label = "Half-scaled spinner arc rendered with half alpha",
+            47..57,
+            14..26,
+            "Half-scaled spinner arc rendered with half alpha",
+            expected = running.copy(alpha = 0.5f).compositeOver(BADGE_HOST_COLOR),
         )
 
         compose.runOnIdle { visibility = 0f }
         val hidden = captureHost()
         hidden.assertPixelColor(52, 20, BADGE_GLYPH_COLOR, "Zero visibility restores corner")
         hidden.assertPixelColor(20, 20, BADGE_GLYPH_COLOR, "Opposite corner stays intact")
-        hidden.assertRegionHasColor(
-            running,
-            xRange = 0 until hidden.width,
-            yRange = 0 until hidden.height,
-            present = false,
-            label = "Zero visibility hides badge pixels",
-        )
+        hidden.assertNoBadge("Zero visibility hides badge pixels")
     }
 
     private fun stepSnapshot(update: () -> Unit) {
@@ -394,55 +358,48 @@ class OkouBadgesTest : CoreUiActivityFixture() {
         return pixels
     }
 
-    private fun assertFolderBadgeCutout(pixels: PixelMap, rtl: Boolean, running: Color) {
+    private fun assertFolderBadgeCutout(pixels: PixelMap, rtl: Boolean) {
         val badgeX = if (rtl) 10..30 else 42..62
         val cutoutX = if (rtl) 16..22 else 48..54
         val oppositeX = if (rtl) 46..54 else 18..30
         val oppositeY = if (rtl) 24..32 else 20..28
+        pixels.assertRegionHasColor(badgeX, 10..30, "Folder badge pixels (rtl=$rtl)")
         pixels.assertRegionHasColor(
-            running,
-            xRange = badgeX,
-            yRange = 10..30,
-            present = true,
-            label = "Folder badge pixels (rtl=$rtl)",
-        )
-        pixels.assertRegionHasColor(
-            BADGE_GLYPH_COLOR,
-            xRange = cutoutX,
-            yRange = 16..26,
+            cutoutX,
+            16..26,
+            "Folder stroke cleared under badge cutout (rtl=$rtl)",
+            expected = BADGE_GLYPH_COLOR,
             present = false,
-            label = "Folder stroke cleared under badge cutout (rtl=$rtl)",
         )
         pixels.assertRegionHasColor(
-            BADGE_GLYPH_COLOR,
-            xRange = oppositeX,
-            yRange = oppositeY,
-            present = true,
-            label = "Opposite upper folder corner intact (rtl=$rtl)",
+            oppositeX,
+            oppositeY,
+            "Opposite upper folder corner intact (rtl=$rtl)",
+            expected = BADGE_GLYPH_COLOR,
         )
         pixels.assertRegionHasColor(
-            running,
-            xRange = oppositeX,
-            yRange = oppositeY,
+            oppositeX,
+            oppositeY,
+            "No badge on opposite folder corner (rtl=$rtl)",
             present = false,
-            label = "No badge on opposite folder corner (rtl=$rtl)",
         )
     }
 
     private fun PixelMap.assertPixelColor(x: Int, y: Int, expected: Color, label: String) {
         val actual = this[x, y]
-        assertTrue(
-            "$label at ($x, $y): expected $expected but was $actual",
-            colorsNear(actual, expected),
-        )
+        val diagnostic = "$label at ($x, $y): expected $expected but was $actual"
+        assertTrue(diagnostic, colorsNear(actual, expected))
     }
 
+    private fun PixelMap.assertNoBadge(label: String) =
+        assertRegionHasColor(0 until width, 0 until height, label, present = false)
+
     private fun PixelMap.assertRegionHasColor(
-        expected: Color,
         xRange: IntRange,
         yRange: IntRange,
-        present: Boolean,
         label: String,
+        expected: Color = running,
+        present: Boolean = true,
     ) {
         var found = false
         for (y in yRange.first.coerceAtLeast(0)..yRange.last.coerceAtMost(height - 1)) {

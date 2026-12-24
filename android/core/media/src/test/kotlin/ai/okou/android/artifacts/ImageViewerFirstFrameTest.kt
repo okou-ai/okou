@@ -187,11 +187,8 @@ class ImageViewerFirstFrameTest {
             harness.runEffects()
             harness.drawFrame()
             checkOriginalCrop()
-            assertEquals(
-                "Left edge of the detail on the first original frame",
-                markerLeft(),
-                firstEdge,
-            )
+            val diagnostic = "Left edge of the detail on the first original frame"
+            assertEquals(diagnostic, markerLeft(), firstEdge)
         }
     }
 

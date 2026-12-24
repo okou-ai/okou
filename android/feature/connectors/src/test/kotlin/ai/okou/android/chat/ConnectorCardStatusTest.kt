@@ -27,11 +27,9 @@ internal class ConnectorCardStatusTest {
     private val shown = mutableStateOf<ConnectorCardStatus?>(null)
 
     @Before
-    fun showStatusLine() {
-        compose.setContent {
-            OkouTheme(dark = false) {
-                shown.value?.let { Text(it.label(), Modifier.testTag("connector-status")) }
-            }
+    fun showStatusLine() = compose.setContent {
+        OkouTheme(dark = false) {
+            shown.value?.let { Text(it.label(), Modifier.testTag("connector-status")) }
         }
     }
 

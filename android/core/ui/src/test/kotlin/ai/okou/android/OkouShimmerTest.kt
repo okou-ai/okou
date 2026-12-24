@@ -112,23 +112,21 @@ internal class OkouShimmerTest {
         val platformScale = mutableFloatStateOf(0f)
         var capturedClock: OkouShimmerClock? = null
 
-        compose.setContent {
-            OkouTheme(dark = false) {
-                capturedClock = LocalOkouShimmerClock.current
-                CompositionLocalProvider(LocalPlatformAnimationScale provides platformScale) {
-                    Column {
-                        repeat(3) { index ->
-                            OkouSkeletonBlock(
-                                Modifier.width(160.dp).height(32.dp).testTag("skeleton_$index"),
-                            )
-                        }
-                        Box(
-                            Modifier.size(160.dp, 32.dp)
-                                .background(OkouLightColors.fillHover)
-                                .okouShimmer(OkouLightColors.tokens.background)
-                                .testTag("modifier_shimmer"),
+        compose.setOkouContent {
+            capturedClock = LocalOkouShimmerClock.current
+            CompositionLocalProvider(LocalPlatformAnimationScale provides platformScale) {
+                Column {
+                    repeat(3) { index ->
+                        OkouSkeletonBlock(
+                            Modifier.width(160.dp).height(32.dp).testTag("skeleton_$index"),
                         )
                     }
+                    Box(
+                        Modifier.size(160.dp, 32.dp)
+                            .background(OkouLightColors.fillHover)
+                            .okouShimmer(OkouLightColors.tokens.background)
+                            .testTag("modifier_shimmer"),
+                    )
                 }
             }
         }
@@ -186,20 +184,18 @@ internal class OkouShimmerTest {
         val platformScale = mutableFloatStateOf(1f)
 
         compose.withManualClock {
-            compose.setContent {
-                OkouTheme(dark = false) {
-                    CompositionLocalProvider(LocalPlatformAnimationScale provides platformScale) {
-                        Surface(color = backdrop) {
-                            Row(horizontalArrangement = Arrangement.spacedBy(40.dp)) {
-                                OkouSkeletonBlock(
-                                    Modifier.size(160.dp, 48.dp).testTag("left_block"),
-                                    cornerRadius = 16.dp,
-                                )
-                                OkouSkeletonBlock(
-                                    Modifier.size(160.dp, 48.dp).testTag("right_block"),
-                                    cornerRadius = 16.dp,
-                                )
-                            }
+            compose.setOkouContent {
+                CompositionLocalProvider(LocalPlatformAnimationScale provides platformScale) {
+                    Surface(color = backdrop) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(40.dp)) {
+                            OkouSkeletonBlock(
+                                Modifier.size(160.dp, 48.dp).testTag("left_block"),
+                                cornerRadius = 16.dp,
+                            )
+                            OkouSkeletonBlock(
+                                Modifier.size(160.dp, 48.dp).testTag("right_block"),
+                                cornerRadius = 16.dp,
+                            )
                         }
                     }
                 }
@@ -214,11 +210,8 @@ internal class OkouShimmerTest {
                 compose.mainClock.advanceTimeBy(OkouMotion.shimmerMillis / 16L)
                 val leftPixels = left.captureToImage().toPixelMap()
                 val rightPixels = right.captureToImage().toPixelMap()
-                assertEquals(
-                    "Rounded corner exterior must stay clean without a clip layer",
-                    backdrop,
-                    leftPixels[0, 0],
-                )
+                val diagnostic = "Rounded corner exterior must stay clean without a clip layer"
+                assertEquals(diagnostic, backdrop, leftPixels[0, 0])
                 leftShades += leftPixels[leftPixels.width / 2, leftPixels.height / 2]
                 rightShades += rightPixels[rightPixels.width / 2, rightPixels.height / 2]
             }
@@ -298,25 +291,21 @@ internal class OkouShimmerTest {
         var scrollToAligned by mutableStateOf(false)
 
         compose.withManualClock {
-            compose.setContent {
-                OkouTheme(dark = false) {
-                    CompositionLocalProvider(LocalPlatformAnimationScale provides platformScale) {
-                        LaunchedEffect(scrollToAligned) {
-                            if (scrollToAligned) scrollState.scrollTo(300)
-                        }
-                        Column {
-                            OkouSkeletonBlock(
-                                Modifier.size(120.dp, 32.dp).testTag("stationary_block"),
-                            )
-                            Row(Modifier.width(400.dp).horizontalScroll(scrollState)) {
-                                Spacer(Modifier.width(300.dp))
-                                Box {
-                                    OkouSkeletonBlock(
-                                        Modifier.size(120.dp, 32.dp).testTag("scrolled_block"),
-                                    )
-                                }
-                                Spacer(Modifier.width(300.dp))
+            compose.setOkouContent {
+                CompositionLocalProvider(LocalPlatformAnimationScale provides platformScale) {
+                    LaunchedEffect(scrollToAligned) {
+                        if (scrollToAligned) scrollState.scrollTo(300)
+                    }
+                    Column {
+                        OkouSkeletonBlock(Modifier.size(120.dp, 32.dp).testTag("stationary_block"))
+                        Row(Modifier.width(400.dp).horizontalScroll(scrollState)) {
+                            Spacer(Modifier.width(300.dp))
+                            Box {
+                                OkouSkeletonBlock(
+                                    Modifier.size(120.dp, 32.dp).testTag("scrolled_block"),
+                                )
                             }
+                            Spacer(Modifier.width(300.dp))
                         }
                     }
                 }
@@ -337,10 +326,8 @@ internal class OkouShimmerTest {
                 scrolledShades += sampleCenter(scrolled)
             }
 
-            assertTrue(
-                "Stationary block did not shimmer: $stationaryShades",
-                stationaryShades.toSet().size > 1,
-            )
+            val diagnostic = "Stationary block did not shimmer: $stationaryShades"
+            assertTrue(diagnostic, stationaryShades.toSet().size > 1)
             assertTrue(
                 "Scrolled block did not shimmer: $scrolledShades",
                 scrolledShades.toSet().size > 1,

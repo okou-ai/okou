@@ -259,10 +259,8 @@ internal class WorkflowRuleRefreshTest : WorkflowModelTestFixture() {
         assertTrue(editing.draft.canSave)
         assertEquals("2099-06-02T10:00:00Z", editing.draft.value.schedule.once?.instant.toString())
         pick("09:00")
-        assertEquals(
-            "2099-06-02T09:00:47.123Z",
-            editing.draft.value.schedule.once?.instant.toString(),
-        )
+        val actual = editing.draft.value.schedule.once?.instant.toString()
+        assertEquals("2099-06-02T09:00:47.123Z", actual)
         assertFalse(editing.draft.canSave)
         pick("10:00")
         refreshRule(once("10"))
@@ -475,10 +473,8 @@ internal class WorkflowZoneRefreshTest : WorkflowModelTestFixture() {
             chooseOccurrence(-4, initial.atTime)
 
             editing.editSchedule { it.copy(timezone = "UTC") }
-            assertEquals(
-                "2099-11-01T01:30:00Z",
-                editing.draft.value.schedule.once?.instant.toString(),
-            )
+            val actual = editing.draft.value.schedule.once?.instant.toString()
+            assertEquals("2099-11-01T01:30:00Z", actual)
             editing.editSchedule { it.copy(timezone = initial.timezone) }
             assertFalse(editing.draft.canSave)
             chooseOccurrence(-4, initial.atTime)

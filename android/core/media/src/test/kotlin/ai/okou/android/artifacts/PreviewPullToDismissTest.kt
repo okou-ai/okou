@@ -51,11 +51,9 @@ class PreviewPullToDismissTest {
 
     private val page = RecordingPull()
 
-    private fun setPreview(content: @Composable () -> Unit) {
-        compose.setContent {
-            MaterialTheme {
-                CompositionLocalProvider(LocalOkouPagePull provides page) { Preview(content) }
-            }
+    private fun setPreview(content: @Composable () -> Unit) = compose.setContent {
+        MaterialTheme {
+            CompositionLocalProvider(LocalOkouPagePull provides page) { Preview(content) }
         }
     }
 

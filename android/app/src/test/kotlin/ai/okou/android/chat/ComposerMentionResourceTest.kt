@@ -142,12 +142,7 @@ internal class ComposerMentionResourceTest {
         val untitledMember =
             testConfirmedChat(CHAT_IN_PROJECT, title = null, projectId = CHAT_PROJECT)
         val hiddenMember =
-            testConfirmedChat(
-                hiddenThreadId,
-                title = "Hidden note",
-                projectId = CHAT_PROJECT,
-                hidden = true,
-            )
+            testConfirmedChat(hiddenThreadId, "Hidden note", CHAT_PROJECT, hidden = true)
         val secondMember =
             testConfirmedChat(CHAT_PERSONAL, title = "Design chat", projectId = secondProjectId)
         val projectOne = ConfirmedProject(CHAT_PROJECT, "Research", CHAT_DATE, CHAT_DATE)
@@ -173,10 +168,8 @@ internal class ComposerMentionResourceTest {
                 MentionProject(CHAT_PROJECT, CHAT_IN_PROJECT, setOf(CHAT_IN_PROJECT)),
                 observed.single().project,
             )
-            assertEquals(
-                listOf(ComposerMentionTarget.Chat(CHAT_PERSONAL, "Design chat")),
-                observed.single().chats,
-            )
+            val expectedList = listOf(ComposerMentionTarget.Chat(CHAT_PERSONAL, "Design chat"))
+            assertEquals(expectedList, observed.single().chats)
             assertEquals(
                 MentionProject(secondProjectId, CHAT_PERSONAL, setOf(CHAT_PERSONAL)),
                 directory.currentCatalog(secondDest).project,

@@ -152,11 +152,8 @@ internal class SecondaryPageMotionTest : ArtifactCatalogRootTestFixture() {
                         .onAllNodesWithTag("conversation", useUnmergedTree = true)
                         .fetchSemanticsNodes()
                         .map { with(compose.density) { it.positionInRoot.x.toDp() } }
-                assertEquals(
-                    "Expected entering and exiting conversation nodes, saw $allLefts",
-                    2,
-                    allLefts.size,
-                )
+                val diagnostic = "Expected entering and exiting conversation nodes, saw $allLefts"
+                assertEquals(diagnostic, 2, allLefts.size)
                 val exitingLeft = allLefts.first { it != activeLeft }
                 if (push) {
                     assertTrue(
@@ -234,10 +231,7 @@ internal class SecondaryPageMotionTest : ArtifactCatalogRootTestFixture() {
             }
             // Confirm base conversation is still mounted mid-exit before interrupting into the
             // match and then immediately into Chat resources without letting transitions settle.
-            assertEquals(
-                1,
-                nodeCount(hasTestTag("conversation"), useUnmergedTree = true),
-            )
+            assertEquals(1, nodeCount(hasTestTag("conversation"), useUnmergedTree = true))
             node(match).performSemanticsAction(SemanticsActions.OnClick)
             compose.mainClock.advanceTimeUntil(timeoutMillis = 96) {
                 hasAny(hasContentDescription("Chat actions"))
@@ -279,10 +273,8 @@ internal class SecondaryPageMotionTest : ArtifactCatalogRootTestFixture() {
         duringExit(trigger = { desc("Back").performClick() }) {
             compose.runOnIdle { assertTrue(ready.sharing.open(CHAT_PERSONAL)) }
             nextFrameAndSettle()
-            assertEquals(
-                1,
-                nodeCount(hasTestTag("conversation_share_create"), useUnmergedTree = true),
-            )
+            val actual = nodeCount(hasTestTag("conversation_share_create"), useUnmergedTree = true)
+            assertEquals(1, actual)
         }
         tag("conversation_share_create").assertIsDisplayed()
     }

@@ -95,10 +95,8 @@ internal class ForYouRetainedActionRootTest : ForYouRootFixture() {
         awaitText(NEXT_SUGGESTION_TITLE)
         assertEquals(1, feed.consumes.size)
         assertEquals(1, feed.composer.created.size)
-        assertEquals(
-            "Organize the interview notes.",
-            feed.composer.inputs.values.single().string("prompt"),
-        )
+        val actual = feed.composer.inputs.values.single().string("prompt")
+        assertEquals("Organize the interview notes.", actual)
     }
 
     @Test

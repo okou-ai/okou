@@ -73,7 +73,7 @@ internal class ChatAttachmentFilePreviewTest : ActivityFileFixture() {
     }
 
     @Composable
-    private fun AttachmentFilePreviewHost(archive: File) {
+    private fun AttachmentFilePreviewHost(archive: File) =
         OkouTheme(dark = false) {
             CompositionLocalProvider(LocalDestinationInteractive provides true) {
                 ChatAttachmentFilePreview(
@@ -85,7 +85,6 @@ internal class ChatAttachmentFilePreviewTest : ActivityFileFixture() {
                 )
             }
         }
-    }
 
     private fun str(id: Int) = compose.activity.getString(id)
 

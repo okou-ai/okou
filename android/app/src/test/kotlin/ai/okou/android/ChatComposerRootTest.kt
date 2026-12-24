@@ -114,9 +114,7 @@ internal abstract class ChatComposerRootTestFixture : MainActivityFixture() {
         unmergedNode(hasText(text) and inTag("message_$eventId"))
 
     protected fun messageDelivery(eventId: String, status: String) =
-        unmergedNode(
-            stateDesc(status) and inTag("message_$eventId"),
-        )
+        unmergedNode(stateDesc(status) and inTag("message_$eventId"))
 
     /** The sending mark waits until a send turns out to be slow. */
     protected fun assertSlowSendShown(eventId: String) {
@@ -250,9 +248,7 @@ private fun RecordedRequest.postChatEventBody(): JsonObject? =
 
 private fun historyPage(rows: List<String>, req: RecordedRequest, lastId: String): MockResponse {
     val since = req.requestUrl?.queryParameter("sinceSeqId")?.toInt() ?: 0
-    return jsonResponse(
-        """{"rows":[${rows.drop(since).joinToString(",")}],"cursor":{"lastEventId":"$lastId","lastSeqId":${rows.size}},"hasMore":false}""",
-    )
+    return historyRowsResponse(rows.drop(since).joinToString(","), lastId, rows.size.toLong())
 }
 
 private fun userEvent(id: String, seq: Long, type: String, partJson: String) =
@@ -469,8 +465,7 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
         // The one-line composer keeps the mark composed but not placed.
         if (compose.onAllNodesWithTag("composer-model").fetchSemanticsNodes().none { it.isShown() })
             input().performClick()
-        val mark = hasTestTag("composer-model") and isEnabled()
-        awaitMatch(mark).performClick()
+        awaitMatch(hasTestTag("composer-model") and isEnabled()).performClick()
         waitExists(hasTestTag("model-picker"))
     }
 
@@ -984,10 +979,8 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
         assertEquals(initialBounds.bottom - initialBounds.top, finalBounds.bottom - finalBounds.top)
         val editor = input.fetchSemanticsNode().config
         assertEquals(draft, editor[SemanticsProperties.InputText].text)
-        assertEquals(
-            "First line Second line Third line Final line",
-            editor[SemanticsProperties.EditableText].text,
-        )
+        val expectedText = "First line Second line Third line Final line"
+        assertEquals(expectedText, editor[SemanticsProperties.EditableText].text)
         sendButton().shown().assertIsEnabled()
     }
 
@@ -995,8 +988,7 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun ordinaryComposerOpensToTwoLinesAndPadsMultilineGrowth() {
         openPersonalChat()
-        val editor = hasTestTag("message_input") and isEnabled()
-        val input = awaitMatch(editor)
+        val input = awaitMatch(hasTestTag("message_input") and isEnabled())
         val card = tag("chat_input_card")
         // With text the surface opens (iOS): 17 dp above the text, the 62 dp toolbar row below,
         // and room for two lines even when the draft has one.
@@ -1096,7 +1088,7 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
         // Hold both ways a confirmed queue entry can replace the accepted bubble.
         app.fixture.beforeInputStatusReturn = { history.await() }
         app.fixture.chats.historyCatchUp = {
-            jsonResponse("""{"events":{},"notFoundThreads":[]}""")
+            emptyCatchUpResponse()
         }
         // A list read can see the new chat while its create response is still held.
         app.fixture.beforeListReturn = { created ->
@@ -1136,10 +1128,8 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
             val acceptedBody = messageText(pending.eventId, prompt).bounds()
             assertEquals(sendingBody.left, acceptedBody.left)
             assertEquals(sendingBody.right, acceptedBody.right)
-            assertEquals(
-                sendingBody.bottom - sendingBody.top,
-                acceptedBody.bottom - acceptedBody.top,
-            )
+            val expectedTop = sendingBody.bottom - sendingBody.top
+            assertEquals(expectedTop, acceptedBody.bottom - acceptedBody.top)
             assertEquals(1L, historyStarted.count)
             val input = input()
             val send = sendButton()
@@ -1309,7 +1299,7 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
         }
         // Keep history unavailable across the transition from pending to confirmed.
         app.fixture.chats.historyCatchUp = {
-            jsonResponse("""{"events":{},"notFoundThreads":[]}""")
+            emptyCatchUpResponse()
         }
         app.fixture.beforeHistoryReturn = { threadId ->
             if (
@@ -1491,8 +1481,7 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
         waitTag("conversation_queue")
         tapUnavailableWorkspaceNotification()
         val failure = hasText(str(R.string.auth_switch_workspace_failed))
-        val inQueue = failure and inTag("queue_control_feedback")
-        awaitMatch(inQueue).shown()
+        awaitMatch(failure and inTag("queue_control_feedback")).shown()
         compose.onAllNodes(failure).assertCountEquals(1)
         advance(2_000)
         clickQueueBack()
@@ -1504,8 +1493,7 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
 
     @Test
     fun recoveredSkipFailureTakesPriorityAndMovesWithTheQueueSheet() {
-        val app = rootApp
-        val api = app.fixture.chats
+        val api = rootApp.fixture.chats
         val queuedId = UUID.randomUUID().toString()
         val prompt = "Restore this automation trigger"
         val queued =

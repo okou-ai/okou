@@ -105,14 +105,7 @@ fun mutedEvent(
     muted: Boolean,
     id: String = seqId(seq),
     thread: String = CHAT_PERSONAL,
-) =
-    chatEventWire(
-        id = id,
-        seq = seq,
-        thread = thread,
-        kind = "sort_touched",
-        extra = ",\"muted\":$muted",
-    )
+) = chatEventWire(id, seq, thread, kind = "sort_touched", extra = ",\"muted\":$muted")
 
 fun deletedEvent(seq: Long, id: String = seqId(seq), thread: String = CHAT_PERSONAL) =
     chatEventWire(id = id, seq = seq, thread = thread, kind = "deleted")

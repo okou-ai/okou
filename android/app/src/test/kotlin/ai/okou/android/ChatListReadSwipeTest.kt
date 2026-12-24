@@ -91,10 +91,8 @@ internal class ChatListReadSwipeTest : ChatListInteractionFixture() {
             }
             val unreadInk = pendingExitPixels.titleInk()
             val readInk = readExitPixels.titleInk()
-            assertTrue(
-                "Expected unread weight to clear on release: $unreadInk -> $readInk",
-                readInk > 0f && readInk < unreadInk,
-            )
+            val diagnostic = "Expected unread weight to clear on release: $unreadInk -> $readInk"
+            assertTrue(diagnostic, readInk > 0f && readInk < unreadInk)
 
             advance(96)
             val during = neighbor.bounds().top
@@ -360,10 +358,8 @@ internal class ChatListReadSwipeTest : ChatListInteractionFixture() {
                 }
                 advance(48)
                 val releaseStart = row.bounds().left
-                assertTrue(
-                    "$filter release=$releaseStart rest=$restingStart",
-                    releaseStart > restingStart,
-                )
+                val diagnostic = "$filter release=$releaseStart rest=$restingStart"
+                assertTrue(diagnostic, releaseStart > restingStart)
                 row.performTouchInput { up() }
                 advance(32)
                 assertEquals(listOf(MENU_CHAT_A to expectedAction), requests)
@@ -541,12 +537,11 @@ internal class ChatListReadSwipeTest : ChatListInteractionFixture() {
         return compose.runWithManualClockResult {
             chatNode(MENU_CHAT_A).swipeRight()
             val positions = mutableListOf<Dp>()
-            fun advanceFrames(count: Int) {
+            fun advanceFrames(count: Int) =
                 repeat(count) {
                     advanceFrame()
                     positions.add(next.bounds().top)
                 }
-            }
             if (duringExit != null) {
                 advanceFrames(interruptAt)
                 duringExit(::advanceFrames)

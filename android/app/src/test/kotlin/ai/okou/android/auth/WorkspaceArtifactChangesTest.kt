@@ -105,10 +105,8 @@ class WorkspaceArtifactChangesTest : SessionModelTestFixture() {
             catalog.first {
                 it.workflows.confirmed?.items?.singleOrNull()?.title == workflows.releaseTitle
             }
-            assertEquals(
-                2,
-                workflows.requests.count { it.requestUrl?.encodedPath == "/api/workflows" },
-            )
+            val actual = workflows.requests.count { it.requestUrl?.encodedPath == "/api/workflows" }
+            assertEquals(2, actual)
             assertEquals(1, fixture.catalogScopes.size)
         }
 
@@ -147,10 +145,8 @@ class WorkspaceArtifactChangesTest : SessionModelTestFixture() {
             server.releaseInCatalog = true
             sources.last().invalidate()
             current.first { it.catalog?.any { item -> item.id == WORKFLOW_RELEASE } == true }
-            assertEquals(
-                4,
-                server.requests.count { it.requestUrl?.encodedPath == "/api/workflows" },
-            )
+            val actual = server.requests.count { it.requestUrl?.encodedPath == "/api/workflows" }
+            assertEquals(4, actual)
         }
 
     @Test
@@ -225,10 +221,8 @@ class WorkspaceArtifactChangesTest : SessionModelTestFixture() {
             catalog.first { it.page?.items?.none { item -> item.id == fixture.summary.id } == true }
             runStep { owner.close(visit) }
             assertEquals(1, sharing.creates.size)
-            assertEquals(
-                listOf(CHAT_PERSONAL, CHAT_PERSONAL),
-                fixture.catalogScopes.map { it.first },
-            )
+            val expected = listOf(CHAT_PERSONAL, CHAT_PERSONAL)
+            assertEquals(expected, fixture.catalogScopes.map { it.first })
         }
 
     @Test

@@ -148,18 +148,13 @@ internal class StructuredUserMessageLayoutTest : ActivityComposeFixture() {
             ConversationMessageRow(entry, findHighlight = highlight, userActions = actions)
         }
 
-        assertDisplayedTexts(
-            "Forwarded from “Release review”",
-            "Ship checklist",
-        )
+        assertDisplayedTexts("Forwarded from “Release review”", "Ship checklist")
         unmergedTag("voice-clip").assertIsDisplayed()
         val note = rawText("Check $url。Artifact $urlTitle with Project Android").assertIsDisplayed()
         val spoken = note.fetchSemanticsNode().config[SemanticsProperties.Text].first()
         val links = spoken.getLinkAnnotations(0, spoken.length)
-        assertEquals(
-            listOf(url, "Artifact $urlTitle", "Project Android"),
-            links.map { spoken.text.substring(it.start, it.end) },
-        )
+        val expected = listOf(url, "Artifact $urlTitle", "Project Android")
+        assertEquals(expected, links.map { spoken.text.substring(it.start, it.end) })
         assertTrue(opened.isEmpty() && artifacts.isEmpty())
         compose.runOnIdle {
             for (range in links) checkNotNull(range.item.linkInteractionListener)
@@ -493,10 +488,7 @@ internal class StructuredUserMessageLayoutTest : ActivityComposeFixture() {
         val available = mutableStateOf(true)
         var opened: ConversationLink? = null
         compose.setSystemThemedContent {
-            LazyColumn(
-                Modifier.width(412.dp),
-                contentPadding = PaddingValues(horizontal = 24.dp),
-            ) {
+            LazyColumn(Modifier.width(412.dp), contentPadding = PaddingValues(horizontal = 24.dp)) {
                 item {
                     ConversationMessageRow(
                         entry,

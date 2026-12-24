@@ -79,10 +79,8 @@ internal fun <A : ComponentActivity> AndroidComposeTestRule<*, A>.assertMonogram
     val maxAvatarPx = (circleDp * activity.resources.displayMetrics.density).toInt()
     for (layout in textLayouts(text)) {
         if (expectHiddenFromMergedTree) onNodeWithText(text).assertDoesNotExist()
-        assertFalse(
-            "Monogram '$text' overflowed vertically (size=${layout.size})",
-            layout.didOverflowHeight,
-        )
+        val diagnostic = "Monogram '$text' overflowed vertically (size=${layout.size})"
+        assertFalse(diagnostic, layout.didOverflowHeight)
         val glyphWidth = layout.getLineRight(0) - layout.getLineLeft(0)
         assertTrue(
             "Monogram '$text' exceeded ${circleDp}dp circle " +
@@ -105,11 +103,7 @@ internal fun ComposeContentTestRule.setScaledContent(
             .verticalScroll(rememberScrollState())
             .padding(24.dp)
     val body: @Composable () -> Unit = {
-        Column(
-            columnModifier,
-            verticalArrangement = Arrangement.spacedBy(24.dp),
-            content = content,
-        )
+        Column(columnModifier, verticalArrangement = Arrangement.spacedBy(24.dp), content = content)
     }
     val themed: @Composable () -> Unit = {
         if (dark != null) OkouTheme(dark = dark(), content = body) else OkouTheme(content = body)

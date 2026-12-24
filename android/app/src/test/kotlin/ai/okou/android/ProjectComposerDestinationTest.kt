@@ -3,6 +3,7 @@ package ai.okou.android
 import ai.okou.android.auth.OpeningWorkspace
 import ai.okou.android.auth.ReadyWorkspace
 import ai.okou.android.chat.*
+import ai.okou.android.chat.ComposerTarget as Target
 import ai.okou.android.feature.chatlist.R as ChatListR
 import ai.okou.android.share.IncomingShare
 import androidx.activity.ComponentDialog
@@ -224,8 +225,7 @@ internal class ProjectComposerDestinationTest : ChatComposerRootTestFixture() {
         input.assertTextContains("Draft edited in the second Project")
         clickThrough(back, text("Research"))
         // Project metadata and chat rows are published independently.
-        val projectChat = hasText("Project chat") and hasTestTag("chat_$CHAT_IN_PROJECT")
-        awaitMatch(projectChat).performClick()
+        awaitMatch(hasText("Project chat") and hasTestTag("chat_$CHAT_IN_PROJECT")).performClick()
         assertDisplayed(text("Research"), input)
         hint.assertDoesNotExist()
     }
@@ -332,10 +332,8 @@ internal class ProjectComposerDestinationTest : ChatComposerRootTestFixture() {
         send.performClick()
         awaitConversation { app.fixture.inputs.size == 1 }
         hint.assertDoesNotExist()
-        assertEquals(
-            "Interviews",
-            (app.fixture.inputs.values.single()["destination"] as JsonObject).str("name"),
-        )
+        val actual = (app.fixture.inputs.values.single()["destination"] as JsonObject).str("name")
+        assertEquals("Interviews", actual)
         assertTrue(
             app.fixture.requests.none {
                 it.method == "POST" && it.requestUrl?.encodedPath == "/api/chat-threads"
@@ -377,7 +375,7 @@ internal class ProjectComposerDestinationTest : ChatComposerRootTestFixture() {
         val tap = send.clickAction()
         val composer = checkNotNull(editor)
         compose.runOnIdle {
-            assertTrue(composer.recoverDeletedProjectDraft(ComposerTarget()) { it == CHAT_PROJECT })
+            assertTrue(composer.recoverDeletedProjectDraft(Target()) { it == CHAT_PROJECT })
             assertTrue(tap())
             assertFalse(composer.uiState.value.firstInputPending)
         }
@@ -391,7 +389,7 @@ internal class ProjectComposerDestinationTest : ChatComposerRootTestFixture() {
     fun recoveringTheProjectDraftRequiresFreshConfirmationToSkipAttachments() {
         val draft = "Keep this with the file"
         selectProjectForHomeDraft(draft)
-        val target = ComposerTarget()
+        val target = Target()
         val composer = checkNotNull(editor)
         val file =
             checkNotNull(app.journalStore).registerAttachment("notes.txt", failingInputStream())
@@ -484,13 +482,8 @@ internal class ProjectComposerDestinationTest : ChatComposerRootTestFixture() {
             input.performTextInput("Original first message")
             send.assertIsEnabled().performClick()
             awaitConversation {
-                editor
-                    ?.uiState
-                    ?.value
-                    ?.entry(ComposerTarget())
-                    ?.pending
-                    ?.firstInput
-                    ?.confirmationOnly == true
+                editor?.uiState?.value?.entry(Target())?.pending?.firstInput?.confirmationOnly ==
+                    true
             }
             val created = fixture.created.single()
             val threadId = created.str("clientThreadId")
@@ -623,8 +616,7 @@ internal class ProjectComposerDestinationTest : ChatComposerRootTestFixture() {
         send.assertIsEnabled().performClick()
         awaitConversation {
             current.fixture.inputs.size == 1 &&
-                editor?.uiState?.value?.entry(ComposerTarget(projectId = CHAT_PROJECT))?.pending !=
-                    null
+                editor?.uiState?.value?.entry(Target(projectId = CHAT_PROJECT))?.pending != null
         }
         val share = IncomingShare(text = "Shared question for a separate chat")
         compose.runOnIdle { current.incomingShares.submit(share) }
@@ -641,7 +633,7 @@ internal class ProjectComposerDestinationTest : ChatComposerRootTestFixture() {
         // List publication can proceed while every authoritative input receipt is held.
         holdCreatedReceipts()
         current.fixture.chats.historyCatchUp = {
-            jsonResponse("""{"events":{},"notFoundThreads":[]}""")
+            emptyCatchUpResponse()
         }
         startComposer { openProjectDraft("Research") }
         val chats = activeChats()
@@ -659,9 +651,7 @@ internal class ProjectComposerDestinationTest : ChatComposerRootTestFixture() {
         compose.runOnIdle { chats.refreshList() }
         awaitConversation { chats.uiState.value.threads.any { it.id == threadId } }
         val pending =
-            checkNotNull(
-                editor?.uiState?.value?.entry(ComposerTarget(projectId = CHAT_PROJECT))?.pending,
-            )
+            checkNotNull(editor?.uiState?.value?.entry(Target(projectId = CHAT_PROJECT))?.pending)
         assertSlowSendShown(pending.eventId)
         hint.assertDoesNotExist()
         input.assertContentDescriptionEquals("Message")

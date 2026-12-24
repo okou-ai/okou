@@ -205,16 +205,12 @@ class ArtifactMarkdownFindLogicTest {
         assertEquals(base.text, highlighted.text)
         assertEquals(3, highlighted.spanStyles.size)
         assertEquals(SpanStyle(color = syntaxColor), highlighted.spanStyles[0].item)
-        assertEquals(
-            SpanStyle(background = matchBg, color = matchFg),
-            highlighted.spanStyles[1].item,
-        )
+        val expected = SpanStyle(background = matchBg, color = matchFg)
+        assertEquals(expected, highlighted.spanStyles[1].item)
         assertEquals(4, highlighted.spanStyles[1].start)
         assertEquals(9, highlighted.spanStyles[1].end)
-        assertEquals(
-            SpanStyle(background = activeBg, color = activeFg),
-            highlighted.spanStyles[2].item,
-        )
+        val expectedSpanStyle = SpanStyle(background = activeBg, color = activeFg)
+        assertEquals(expectedSpanStyle, highlighted.spanStyles[2].item)
         assertEquals(12, highlighted.spanStyles[2].start)
         assertEquals(17, highlighted.spanStyles[2].end)
     }
@@ -245,10 +241,8 @@ class ArtifactMarkdownFindLogicTest {
                 listOf("3", "Cara", "active-beta"),
             )
         assertEquals(rows.drop(1), filterTableDataRows(rows, ""))
-        assertEquals(
-            listOf(listOf("1", "Ada", "Active"), listOf("3", "Cara", "active-beta")),
-            filterTableDataRows(rows, "ACTIVE"),
-        )
+        val expected = listOf(listOf("1", "Ada", "Active"), listOf("3", "Cara", "active-beta"))
+        assertEquals(expected, filterTableDataRows(rows, "ACTIVE"))
         assertEquals(listOf(listOf("2", "Bob", "Draft")), filterTableDataRows(rows, "bob"))
         assertTrue(filterTableDataRows(rows, "missing").isEmpty())
         assertTrue(filterTableDataRows(listOf(listOf("OnlyHeader")), "only").isEmpty())

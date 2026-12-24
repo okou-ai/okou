@@ -70,38 +70,21 @@ class SessionReverificationTest {
 
     @Test
     fun classifyClerkReverificationResultMapsOutcomes() {
-        assertEquals(
-            ReverificationOutcome.Verified,
-            classifyClerkReverificationResult(ClerkResult.success(ReverificationResult())),
-        )
+        val actual = classifyClerkReverificationResult(ClerkResult.success(ReverificationResult()))
+        assertEquals(ReverificationOutcome.Verified, actual)
         val cancelled =
             ReverificationCancellationException::class.java.getDeclaredConstructor().newInstance()
-        assertEquals(
-            ReverificationOutcome.Cancelled,
-            classifyClerkReverificationResult(
-                ClerkResult.Failure(error = null, throwable = cancelled),
-            ),
-        )
-        assertEquals(
-            ReverificationOutcome.Unavailable,
-            classifyClerkReverificationResult(
-                ClerkResult.Failure(error = null, throwable = IllegalStateException("background")),
-            ),
-        )
+        fun failure(cause: Throwable?) =
+            classifyClerkReverificationResult(ClerkResult.Failure(error = null, throwable = cause))
+
+        assertEquals(ReverificationOutcome.Cancelled, failure(cancelled))
+        val background = IllegalStateException("background")
+        assertEquals(ReverificationOutcome.Unavailable, failure(background))
         val io = IOException("offline")
-        val network =
-            classifyClerkReverificationResult(ClerkResult.Failure(error = null, throwable = io))
-                as ReverificationOutcome.NetworkFailure
-        assertSame(io, network.cause)
+        assertSame(io, (failure(io) as ReverificationOutcome.NetworkFailure).cause)
         val other = IllegalArgumentException("invalid")
-        val failed =
-            classifyClerkReverificationResult(ClerkResult.Failure(error = null, throwable = other))
-                as ReverificationOutcome.Failed
-        assertSame(other, failed.cause)
-        assertEquals(
-            ReverificationOutcome.Failed(null),
-            classifyClerkReverificationResult(ClerkResult.Failure(error = null, throwable = null)),
-        )
+        assertSame(other, (failure(other) as ReverificationOutcome.Failed).cause)
+        assertEquals(ReverificationOutcome.Failed(null), failure(null))
     }
 
     @Test

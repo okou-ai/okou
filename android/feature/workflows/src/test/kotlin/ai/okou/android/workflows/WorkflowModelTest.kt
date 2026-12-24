@@ -6,9 +6,10 @@ import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.RequiredUpdate
 import ai.okou.android.api.generated.CanonicalOptional
 import ai.okou.android.api.generated.workflows.*
+import ai.okou.android.api.generated.workflows.WorkflowDetailVisibility as Visibility
 import ai.okou.android.api.httpError
 import ai.okou.android.monotonicTimeSource
-import ai.okou.android.state.WorkflowTab
+import ai.okou.android.state.WorkflowTab as Tab
 import androidx.compose.ui.text.TextRange
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
@@ -52,11 +53,7 @@ internal abstract class WorkflowModelTestFixture {
                 store,
                 viewModelFactory {
                     initializer {
-                        WorkflowModel(
-                            WorkflowService(service),
-                            authorized,
-                            onSessionFailure,
-                        ) {
+                        WorkflowModel(WorkflowService(service), authorized, onSessionFailure) {
                             testScheduler.currentTime
                         }
                     }
@@ -120,6 +117,9 @@ internal abstract class WorkflowModelTestFixture {
     ) {
         val ui
             get() = model.state.value
+
+        val chatState
+            get() = model.chatAutomations.value
 
         val commands
             get() = model.repository.state.value.snapshot?.workflows
@@ -204,17 +204,17 @@ internal abstract class WorkflowModelTestFixture {
             model.visibilityChanged(true)
         }
 
-        fun openWorkflow(id: String = workflowId, tab: WorkflowTab? = null) = act {
+        fun openWorkflow(id: String = workflowId, tab: Tab? = null) = act {
             if (tab != null) model.select(id, tab) else model.select(id)
             model.visibilityChanged(true)
         }
 
-        fun openDetail(id: String = workflowId, tab: WorkflowTab? = null) {
+        fun openDetail(id: String = workflowId, tab: Tab? = null) {
             model.visibilityChanged(true)
             selectAndRun(id, tab)
         }
 
-        fun selectAndRun(id: String? = workflowId, tab: WorkflowTab? = null) = act {
+        fun selectAndRun(id: String? = workflowId, tab: Tab? = null) = act {
             if (tab != null) model.select(id, tab) else model.select(id)
         }
 
@@ -293,7 +293,7 @@ internal abstract class WorkflowModelTestFixture {
         ): WorkflowAutomationVariant1 {
             service.setSingleRule(rule)
             showDirectory()
-            selectAndRun(workflowId, WorkflowTab.Automations)
+            selectAndRun(workflowId, Tab.Automations)
             return rule
         }
     }
@@ -621,7 +621,7 @@ internal class WorkflowRuleStateTest : WorkflowModelTestFixture() {
         val previous = listOfNotNull(active, before).map { it.copy(workflow = null) }
         service.detail = service.detail.copy(automations = previous)
         service.rulesRead = { previous.map { service.automationItem(it) } }
-        openWorkflow(tab = WorkflowTab.Automations)
+        openWorkflow(tab = Tab.Automations)
         showDirectory(false)
 
         val latest = listOfNotNull(active, after)
@@ -630,7 +630,7 @@ internal class WorkflowRuleStateTest : WorkflowModelTestFixture() {
 
         // View automation can open a cached detail before either management read finishes.
         holdManagementReads()
-        openWorkflow(tab = WorkflowTab.Automations)
+        openWorkflow(tab = Tab.Automations)
         assertEquals(latest, automations)
         assertEquals(latest, rulesFor())
         val paused = active.paused().copy(workflow = null)
@@ -640,10 +640,10 @@ internal class WorkflowRuleStateTest : WorkflowModelTestFixture() {
         assertEquals(expected, automations)
         assertEquals(expected, rulesFor())
         reopenChatOffline()
-        assertEquals(expected, model.chatAutomations.value.rules)
+        assertEquals(expected, chatState.rules)
         advance(6_001)
-        assertTrue(model.chatAutomations.value.failure is WorkflowReadFailure.Failed)
-        assertEquals(expected, model.chatAutomations.value.rules)
+        assertTrue(chatState.failure is WorkflowReadFailure.Failed)
+        assertEquals(expected, chatState.rules)
     }
 
     @Test
@@ -667,9 +667,9 @@ internal class WorkflowRuleStateTest : WorkflowModelTestFixture() {
         showChat("one")
         server = active.paused()
         completeAndRun(receipt, rule.paused())
-        assertFalse(checkNotNull(model.chatAutomations.value.rules).single().enabled)
+        assertFalse(checkNotNull(chatState.rules).single().enabled)
         release(response)
-        assertFalse(checkNotNull(model.chatAutomations.value.rules).single().enabled)
+        assertFalse(checkNotNull(chatState.rules).single().enabled)
         assertEquals(listOf(rule.id to false), service.toggleRequests)
     }
 
@@ -679,7 +679,7 @@ internal class WorkflowRuleStateTest : WorkflowModelTestFixture() {
         val previous = listOf(active, active.copy(id = "sibling"))
         service.detail = service.detail.copy(automations = previous)
         service.rulesRead = { previous.map { service.automationItem(it) } }
-        openWorkflow(tab = WorkflowTab.Automations)
+        openWorkflow(tab = Tab.Automations)
         showDirectory(false)
         service.chatRead = { emptyList() }
         showChat("one")
@@ -688,15 +688,15 @@ internal class WorkflowRuleStateTest : WorkflowModelTestFixture() {
 
         // The old chat was emptied. Only the edited rule has a confirmed new destination.
         holdManagementReads()
-        openWorkflow(tab = WorkflowTab.Automations)
+        openWorkflow(tab = Tab.Automations)
         val moved = active.paused().copy(chatThreadId = "two")
         service.toggle = { _, _ -> moved }
         toggleAndRun(active)
         showDirectory(false)
         model.showChatAutomations("one")
-        assertEquals(emptyList<WorkflowAutomation>(), model.chatAutomations.value.rules)
+        assertEquals(emptyList<WorkflowAutomation>(), chatState.rules)
         model.showChatAutomations("two")
-        assertEquals(listOf(moved), model.chatAutomations.value.rules)
+        assertEquals(listOf(moved), chatState.rules)
     }
 
     @Test
@@ -721,7 +721,7 @@ internal class WorkflowRuleStateTest : WorkflowModelTestFixture() {
         assertEquals(remaining, automations)
         assertEquals(remaining, rulesFor())
         awaitFailedChatRefresh()
-        assertEquals(remaining, model.chatAutomations.value.rules)
+        assertEquals(remaining, chatState.rules)
     }
 
     @Test
@@ -737,7 +737,7 @@ internal class WorkflowRuleStateTest : WorkflowModelTestFixture() {
         holdManagementReads()
         act { model.foregroundChanged(true) }
         awaitFailedChatRefresh()
-        assertEquals(listOf(rules.last()), model.chatAutomations.value.rules)
+        assertEquals(listOf(rules.last()), chatState.rules)
         assertEquals(listOf(rules.first().id to false), service.toggleRequests)
     }
 
@@ -767,7 +767,7 @@ internal class WorkflowRuleStateTest : WorkflowModelTestFixture() {
         assertNull(rulesFor())
         assertTrue(checkNotNull(ui.catalog).isEmpty())
         awaitFailedChatRefresh()
-        assertEquals(emptyList<WorkflowAutomation>(), model.chatAutomations.value.rules)
+        assertEquals(emptyList<WorkflowAutomation>(), chatState.rules)
     }
 
     @Test
@@ -797,7 +797,7 @@ internal class WorkflowRuleStateTest : WorkflowModelTestFixture() {
         showDirectory(false)
         service.chatRead = { throw networkError() }
         showChat("one")
-        assertEquals(remaining, model.chatAutomations.value.rules)
+        assertEquals(remaining, chatState.rules)
     }
 
     @Test
@@ -813,7 +813,7 @@ internal class WorkflowRuleStateTest : WorkflowModelTestFixture() {
         showDirectory(false)
         service.chatRead = { throw networkError() }
         showChat("one")
-        assertEquals(rules, model.chatAutomations.value.rules)
+        assertEquals(rules, chatState.rules)
     }
 
     @Test
@@ -845,7 +845,7 @@ internal class WorkflowRuleStateTest : WorkflowModelTestFixture() {
         val previous = rules.map { it.copy(workflow = null) }
         service.detail = service.detail.copy(automations = previous)
         service.rulesRead = { previous.map { service.automationItem(it) } }
-        openWorkflow(tab = WorkflowTab.Automations)
+        openWorkflow(tab = Tab.Automations)
         return previous
     }
 
@@ -858,12 +858,9 @@ internal class WorkflowRuleStateTest : WorkflowModelTestFixture() {
         assertEquals(expected, automations)
         assertEquals(expected, rulesFor())
         awaitFailedChatRefresh()
-        assertEquals(emptyList<WorkflowAutomation>(), model.chatAutomations.value.rules)
+        assertEquals(emptyList<WorkflowAutomation>(), chatState.rules)
         model.showChatAutomations("two")
-        assertEquals(
-            listOfNotNull(paused.takeIf { destination == "two" }),
-            model.chatAutomations.value.rules,
-        )
+        assertEquals(listOfNotNull(paused.takeIf { destination == "two" }), chatState.rules)
     }
 
     @Test
@@ -910,8 +907,8 @@ internal class WorkflowRuleStateTest : WorkflowModelTestFixture() {
         completeAndRun(receipt, WorkflowRunResponse("two", null))
         completeAndRun(earlier, emptyList())
 
-        assertEquals(listOf(moved), model.chatAutomations.value.rules)
-        assertNull(model.chatAutomations.value.outcome)
+        assertEquals(listOf(moved), chatState.rules)
+        assertNull(chatState.outcome)
     }
 
     @Test
@@ -922,7 +919,7 @@ internal class WorkflowRuleStateTest : WorkflowModelTestFixture() {
         val receipt = leaveChatDuringRun(target, sibling)
         val detail = service.holdDetail()
         val directory = service.holdRules()
-        openWorkflow(tab = WorkflowTab.Automations)
+        openWorkflow(tab = Tab.Automations)
 
         val remaining = listOf(sibling.copy(workflow = null))
         service.detailRead = { service.detail.copy(automations = remaining) }
@@ -936,7 +933,7 @@ internal class WorkflowRuleStateTest : WorkflowModelTestFixture() {
         assertEquals(remaining, rulesFor())
 
         awaitFailedChatRefresh()
-        assertEquals(remaining, model.chatAutomations.value.rules)
+        assertEquals(remaining, chatState.rules)
     }
 
     @Test
@@ -954,7 +951,7 @@ internal class WorkflowRuleStateTest : WorkflowModelTestFixture() {
 
         assertEquals(listOf(moved), rulesFor())
         awaitFailedChatRefresh()
-        assertEquals(emptyList<WorkflowAutomation>(), model.chatAutomations.value.rules)
+        assertEquals(emptyList<WorkflowAutomation>(), chatState.rules)
     }
 
     @Test
@@ -971,10 +968,10 @@ internal class WorkflowRuleStateTest : WorkflowModelTestFixture() {
 
         advance(10_001)
         model.showChatAutomations("one")
-        assertNull(model.chatAutomations.value.rules)
+        assertNull(chatState.rules)
         model.showChatAutomations(null)
         val _ = service.holdDetail()
-        openWorkflow(tab = WorkflowTab.Automations)
+        openWorkflow(tab = Tab.Automations)
         assertNull(ui.detail)
     }
 }
@@ -989,9 +986,9 @@ internal class ChatAutomationsModelTest : WorkflowModelTestFixture() {
         service.toggle = { _, _ -> active.paused() }
         toggleAndRun(active)
         reopenChatOffline()
-        assertFalse(checkNotNull(model.chatAutomations.value.rules).single().enabled)
+        assertFalse(checkNotNull(chatState.rules).single().enabled)
         advance(6_001)
-        assertFalse(checkNotNull(model.chatAutomations.value.rules).single().enabled)
+        assertFalse(checkNotNull(chatState.rules).single().enabled)
     }
 
     private fun Service.systemRule() =
@@ -1014,19 +1011,19 @@ internal class ChatAutomationsModelTest : WorkflowModelTestFixture() {
     fun confirmedCreationFillsAnEmptyChatSnapshotBeforeOfflineReentry() = workflowTest {
         service.chatRead = { emptyList() }
         showChat("one")
-        assertEquals(emptyList<WorkflowAutomation>(), model.chatAutomations.value.rules)
+        assertEquals(emptyList<WorkflowAutomation>(), chatState.rules)
         model.showChatAutomations(null)
 
         val added = service.weeklyRule().paused().copy(chatThreadId = "one")
         service.createRule = { _, _ -> added }
-        openWorkflow(tab = WorkflowTab.Automations)
+        openWorkflow(tab = Tab.Automations)
         editAndSave(WorkflowEdit.Rule(id = null, original = RuleFields(ScheduleFields("UTC"))))
         assertEquals(added.id, ui.savedRuleId)
         reopenChatOffline()
-        assertEquals(listOf(added), model.chatAutomations.value.rules)
+        assertEquals(listOf(added), chatState.rules)
         advance(6_001)
-        assertEquals(listOf(added), model.chatAutomations.value.rules)
-        assertEquals(workflowId, model.chatAutomations.value.groups?.keys?.single()?.id)
+        assertEquals(listOf(added), chatState.rules)
+        assertEquals(workflowId, chatState.groups?.keys?.single()?.id)
     }
 
     @Test
@@ -1043,7 +1040,7 @@ internal class ChatAutomationsModelTest : WorkflowModelTestFixture() {
         showDirectory(false)
 
         model.showChatAutomations("one")
-        assertEquals(emptyList<WorkflowAutomation>(), model.chatAutomations.value.rules)
+        assertEquals(emptyList<WorkflowAutomation>(), chatState.rules)
     }
 
     @Test
@@ -1067,14 +1064,14 @@ internal class ChatAutomationsModelTest : WorkflowModelTestFixture() {
                 service.detail =
                     service.detail.copy(
                         id = "shared",
-                        visibility = WorkflowDetailVisibility.PUBLIC,
+                        visibility = Visibility.PUBLIC,
                         canManage = false,
                         shadowedBy = winner,
                     )
                 selectAndRun(service.detail.id)
                 if (lateChat) release(pending)
 
-                val groups = checkNotNull(model.chatAutomations.value.groups)
+                val groups = checkNotNull(chatState.groups)
                 val owner = groups.keys.single()
                 assertEquals(winner.id, owner.id)
                 assertEquals(winner.name, owner.name)
@@ -1098,7 +1095,7 @@ internal class ChatAutomationsModelTest : WorkflowModelTestFixture() {
         completeAndRun(catalog, listOf(renamed))
         completeAndRun(directory, listOf(service.automationItem(rule.copy(workflow = null))))
         awaitFailedChatRefresh()
-        val groups = checkNotNull(model.chatAutomations.value.groups)
+        val groups = checkNotNull(chatState.groups)
         assertEquals(renamed.displayName, groups.keys.single().displayName)
         assertEquals(rule.id, groups.values.single().single().id)
     }
@@ -1117,7 +1114,7 @@ internal class ChatAutomationsModelTest : WorkflowModelTestFixture() {
         showDirectory(false)
 
         model.showChatAutomations("one")
-        assertEquals(emptyList<WorkflowAutomation>(), model.chatAutomations.value.rules)
+        assertEquals(emptyList<WorkflowAutomation>(), chatState.rules)
     }
 
     @Test
@@ -1141,7 +1138,7 @@ internal class ChatAutomationsModelTest : WorkflowModelTestFixture() {
         showDirectory(false)
 
         model.showChatAutomations("one")
-        val groups = checkNotNull(model.chatAutomations.value.groups)
+        val groups = checkNotNull(chatState.groups)
         assertEquals(renamed.displayName, groups.keys.single().displayName)
         assertEquals(listOf(rule), groups.values.single())
     }
@@ -1156,7 +1153,7 @@ internal class ChatAutomationsModelTest : WorkflowModelTestFixture() {
 
         val system = service.systemRule()
         completeAndRun(stale, listOf(service.boundRule(), system))
-        assertEquals(listOf(system), model.chatAutomations.value.rules)
+        assertEquals(listOf(system), chatState.rules)
     }
 
     @Test
@@ -1170,7 +1167,7 @@ internal class ChatAutomationsModelTest : WorkflowModelTestFixture() {
         val initial = listOf(active, deleted, moved, system)
         service.chatRead = { if (it == "one") initial else emptyList() }
         showChat("one")
-        assertEquals(initial, model.chatAutomations.value.rules)
+        assertEquals(initial, chatState.rules)
         showChat("two")
         model.showChatAutomations(null)
         advance(300_000)
@@ -1178,23 +1175,20 @@ internal class ChatAutomationsModelTest : WorkflowModelTestFixture() {
         val deliveredToTwo = moved.copy(workflow = null, chatThreadId = "two")
         service.catalogRead = { listOf(service.summary, other) }
         service.rulesRead = {
-            listOf(
-                service.automationItem(paused),
-                service.automationItem(deliveredToTwo, other),
-            )
+            listOf(service.automationItem(paused), service.automationItem(deliveredToTwo, other))
         }
         showDirectory()
         reopenChatOffline()
-        assertEquals(listOf(paused, system), model.chatAutomations.value.rules)
+        assertEquals(listOf(paused, system), chatState.rules)
         advance(6_001)
-        assertEquals(listOf(paused, system), model.chatAutomations.value.rules)
+        assertEquals(listOf(paused, system), chatState.rules)
         model.showChatAutomations("two")
-        assertEquals(listOf(deliveredToTwo), model.chatAutomations.value.rules)
-        assertEquals(other.id, model.chatAutomations.value.groups?.keys?.single()?.id)
+        assertEquals(listOf(deliveredToTwo), chatState.rules)
+        assertEquals(other.id, chatState.groups?.keys?.single()?.id)
         model.showChatAutomations(null)
         advance(294_000)
         model.showChatAutomations("one")
-        assertNull(model.chatAutomations.value.rules)
+        assertNull(chatState.rules)
     }
 
     @Test
@@ -1209,13 +1203,13 @@ internal class ChatAutomationsModelTest : WorkflowModelTestFixture() {
         service.chatRead = { throw networkError() }
         service.catalogRead = { emptyList() }
         openSearch()
-        assertEquals(listOf(system), model.chatAutomations.value.rules)
+        assertEquals(listOf(system), chatState.rules)
         val _ = stale.complete(initial)
         advance(6_001)
-        assertEquals(listOf(system), model.chatAutomations.value.rules)
+        assertEquals(listOf(system), chatState.rules)
         model.showChatAutomations(null)
         model.showChatAutomations("one")
-        assertEquals(listOf(system), model.chatAutomations.value.rules)
+        assertEquals(listOf(system), chatState.rules)
     }
 
     @Test
@@ -1231,7 +1225,7 @@ internal class ChatAutomationsModelTest : WorkflowModelTestFixture() {
         completeAndRun(receipt, WorkflowRunResponse("two", null))
         service.chatRead = { throw networkError() }
         model.showChatAutomations("one")
-        assertEquals(listOf(system), model.chatAutomations.value.rules)
+        assertEquals(listOf(system), chatState.rules)
     }
 
     @Test
@@ -1247,10 +1241,10 @@ internal class ChatAutomationsModelTest : WorkflowModelTestFixture() {
         act { model.runChatAutomation("one", rule.id) }
         assertFalse(submitted)
         model.forgetChatAutomations("one")
-        assertNull(model.chatAutomations.value.rules)
+        assertNull(chatState.rules)
         model.showChatAutomations(null)
         model.showChatAutomations("one")
-        assertNull(model.chatAutomations.value.rules)
+        assertNull(chatState.rules)
     }
 
     @Test
@@ -1323,11 +1317,11 @@ internal class ChatAutomationsModelTest : WorkflowModelTestFixture() {
         model.showChatAutomations(null)
         showChat("one")
         model.runChatAutomation("one", rule.id)
-        assertEquals(setOf(rule.id), model.chatAutomations.value.pending)
+        assertEquals(setOf(rule.id), chatState.pending)
         assertTrue(receipt.complete(WorkflowRunResponse("one", null)))
         runCurrent()
         assertEquals(listOf(rule.id), submitted)
-        val result = model.chatAutomations.value
+        val result = chatState
         assertEquals(ChatRunOutcome.Queued, result.outcome?.value)
         assertTrue(result.pending.isEmpty())
         assertEquals(listOf(rule), result.rules)
@@ -1400,13 +1394,13 @@ internal class ChatAutomationsModelTest : WorkflowModelTestFixture() {
         model.runChatAutomation("one", rule.id)
         advance(10_000)
         assertEquals(1, attempts)
-        val first = checkNotNull(model.chatAutomations.value.outcome)
+        val first = checkNotNull(chatState.outcome)
         assertEquals(ChatRunOutcome.Unconfirmed, first.value)
         act { model.runChatAutomation("one", rule.id) }
         assertEquals(2, attempts)
-        assertEquals(first, model.chatAutomations.value.outcome)
+        assertEquals(first, chatState.outcome)
         model.clearChatRunOutcome(first)
-        assertEquals(ChatRunOutcome.Rejected, model.chatAutomations.value.outcome?.value)
+        assertEquals(ChatRunOutcome.Rejected, chatState.outcome?.value)
     }
 }
 
@@ -1558,7 +1552,7 @@ internal class WorkflowModelTest : WorkflowModelTestFixture() {
         assertEquals(3, service.detailReads)
         assertEquals(first, ui.detail)
 
-        selectAndRun(first.id, WorkflowTab.Automations)
+        selectAndRun(first.id, Tab.Automations)
         assertEquals(3, service.detailReads)
 
         val refreshed = first.copy(displayName = "Refreshed")
@@ -1774,7 +1768,7 @@ internal class WorkflowModelTest : WorkflowModelTestFixture() {
             service.detail.copy(
                 displayName = published.displayName,
                 description = published.description,
-                visibility = WorkflowDetailVisibility.PUBLIC,
+                visibility = Visibility.PUBLIC,
             )
         selectAndRun()
         assertEquals(published.displayName, ui.detail?.displayName)
@@ -1825,11 +1819,7 @@ internal class WorkflowModelTest : WorkflowModelTestFixture() {
                 service.detail = mine.copy(name = before.name)
                 selectAndRun(mine.id)
                 service.detail =
-                    mine.copy(
-                        id = shared.id,
-                        visibility = WorkflowDetailVisibility.PUBLIC,
-                        canManage = false,
-                    )
+                    mine.copy(id = shared.id, visibility = Visibility.PUBLIC, canManage = false)
                 selectAndRun(shared.id)
                 service.detail = mine
                 selectAndRun(mine.id)
@@ -1880,7 +1870,7 @@ internal class WorkflowModelTest : WorkflowModelTestFixture() {
                     service.detail.copy(
                         id = shared.id,
                         name = shared.name,
-                        visibility = WorkflowDetailVisibility.PUBLIC,
+                        visibility = Visibility.PUBLIC,
                         canManage = false,
                         shadowedBy =
                             WorkflowDetailShadowedBy(mine.id, shared.name, renamed.displayName),
@@ -1890,7 +1880,7 @@ internal class WorkflowModelTest : WorkflowModelTestFixture() {
                 assertEquals(listOf(renamed), commands)
                 if (revokeShared) {
                     service.detailRead = { throw httpError(404) }
-                    selectAndRun(shared.id, WorkflowTab.Automations)
+                    selectAndRun(shared.id, Tab.Automations)
                     assertEquals(WorkflowReadFailure.Unavailable, ui.detailFailure)
                 }
                 release(pending)
@@ -2166,7 +2156,7 @@ internal class WorkflowWriteModelTest : WorkflowModelTestFixture() {
             updated
         }
 
-        openWorkflow(tab = WorkflowTab.Automations)
+        openWorkflow(tab = Tab.Automations)
 
         fun assertRecordedAndRestored(edit: WorkflowEdit.Rule) {
             editAndSave(edit)
@@ -2192,13 +2182,7 @@ internal class WorkflowWriteModelTest : WorkflowModelTestFixture() {
     private object TestOrigin : WorkflowDraftOrigin
 
     private fun WorkflowModel.startDraft(id: String?, prefill: suspend () -> Boolean) =
-        startDraftHandoff(
-            id,
-            TestOrigin,
-            WorkflowTab.Automations,
-            draftReturn = null,
-            prefill = prefill,
-        )
+        startDraftHandoff(id, TestOrigin, Tab.Automations, draftReturn = null, prefill = prefill)
 
     @Test
     fun completionWaitsForAConsumerAndCanOnlyBeTakenOnce() = workflowTest {
@@ -2237,10 +2221,8 @@ internal class WorkflowWriteModelTest : WorkflowModelTestFixture() {
             }
         assertNotEquals(cancelled.requestId, failure.requestId)
         assertNull(model.consumeDraftHandoff(cancelled.requestId))
-        assertEquals(
-            WorkflowDraftOutcome.Failed,
-            model.consumeDraftHandoff(failure.requestId)?.outcome,
-        )
+        val actualOutcome = model.consumeDraftHandoff(failure.requestId)?.outcome
+        assertEquals(WorkflowDraftOutcome.Failed, actualOutcome)
     }
 }
 
@@ -2295,7 +2277,7 @@ internal class WorkflowToggleModelTest : WorkflowModelTestFixture() {
         runCurrent()
 
         val readback = service.holdDetail()
-        selectAndRun(workflowId, WorkflowTab.Automations)
+        selectAndRun(workflowId, Tab.Automations)
         toggleAndRun(active)
         assertEquals(listOf(active.id to false), service.toggleRequests)
 
@@ -2378,10 +2360,8 @@ internal class WorkflowToggleModelTest : WorkflowModelTestFixture() {
         editing.selectFrequency(RuleFrequency.Weekdays)
         editing.editSchedule { it.copy(time = "10:00") }
         val draft = update("15 9 * * 1-5")
-        assertEquals(
-            cronSchedule("0 10 * * 1-5").scheduleFields("UTC")?.request,
-            draft.value.schedule.request,
-        )
+        val expectedRequest = cronSchedule("0 10 * * 1-5").scheduleFields("UTC")?.request
+        assertEquals(expectedRequest, draft.value.schedule.request)
         assertEquals("09:15", draft.original.schedule.time)
         assertTrue(draft.canSave)
         val matching = update("0 10 * * 1-5")
@@ -2474,7 +2454,7 @@ internal class WorkflowToggleModelTest : WorkflowModelTestFixture() {
             preempt = { selectAndRun(null) },
             between = {
                 advance(2_000)
-                selectAndRun(workflowId, WorkflowTab.Automations)
+                selectAndRun(workflowId, Tab.Automations)
                 assertFalse(ui.writing)
             },
         )
@@ -2514,7 +2494,7 @@ internal class WorkflowToggleModelTest : WorkflowModelTestFixture() {
         val rule = service.weeklyRule()
         service.setSingleRule(rule)
         service.toggle = { _, _ -> throw networkError("response lost") }
-        openDetail(workflowId, WorkflowTab.Automations)
+        openDetail(workflowId, Tab.Automations)
         assertNotNull(ui.detail)
         assertEquals(1, service.detailReads)
         val heldDetail = service.holdDetail()
@@ -2529,7 +2509,7 @@ internal class WorkflowToggleModelTest : WorkflowModelTestFixture() {
         assertEquals("Updated release review", ui.detail?.displayName)
         assertFalse(automations?.single()?.enabled ?: true)
         selectAndRun(null)
-        selectAndRun(workflowId, WorkflowTab.Automations)
+        selectAndRun(workflowId, Tab.Automations)
         assertColdDetail()
         completeAndRun(
             heldDetail,
@@ -2547,7 +2527,7 @@ internal class WorkflowToggleModelTest : WorkflowModelTestFixture() {
         workflowTestWithAuth { auth ->
             val rule = service.weeklyRule()
             service.setSingleRule(rule, connections = setOf("gmail"))
-            openDetail(workflowId, WorkflowTab.Automations)
+            openDetail(workflowId, Tab.Automations)
             assertSnapshots(present = true)
             model.searchVisibilityChanged(true)
             service.rulesRead = { throw httpError(401) }
@@ -2564,7 +2544,7 @@ internal class WorkflowToggleModelTest : WorkflowModelTestFixture() {
             assertNotNull(ui.catalogStartedAt)
             assertNull(ui.rules)
             assertNull(ui.connections)
-            selectAndRun(workflowId, WorkflowTab.Automations)
+            selectAndRun(workflowId, Tab.Automations)
             assertNull(ui.detail)
             failAndRun(heldCatalog, httpError(401))
             assertNull(ui.catalogStartedAt)
@@ -2580,7 +2560,7 @@ internal class WorkflowToggleModelTest : WorkflowModelTestFixture() {
             val _ = heldConnections.complete(setOf("gmail"))
             val _ = heldDetail.complete(service.detail)
             selectAndRun(null)
-            selectAndRun(workflowId, WorkflowTab.Automations)
+            selectAndRun(workflowId, Tab.Automations)
             assertNotNull(ui.catalog)
             assertNotNull(ui.detail)
             val heldSave = service.holdSave()
@@ -2596,7 +2576,7 @@ internal class WorkflowToggleModelTest : WorkflowModelTestFixture() {
             reauthReopen(auth)
             assertNull(ui.catalog)
             assertNotNull(ui.catalogStartedAt)
-            selectAndRun(workflowId, WorkflowTab.Automations)
+            selectAndRun(workflowId, Tab.Automations)
             assertColdDetail()
             val _ = nextCatalog.complete(summaryList)
             completeAndRun(nextDetail, service.detail)
@@ -2623,7 +2603,7 @@ internal class WorkflowToggleModelTest : WorkflowModelTestFixture() {
             },
         ) { auth ->
             service.setSingleRule(service.weeklyRule(), connections = setOf("gmail"))
-            openDetail(workflowId, WorkflowTab.Automations)
+            openDetail(workflowId, Tab.Automations)
             assertNotNull(ui.detail)
             val heldConnections = service.holdConnections()
             reforeground()
@@ -2701,10 +2681,8 @@ internal class WorkflowToggleModelTest : WorkflowModelTestFixture() {
             service.detail = confirmedFirst
             completeAndRun(heldSave, confirmedFirst)
             assertEquals(secondSummary.id, ui.detail?.id)
-            assertEquals(
-                "Renamed release review",
-                ui.catalog?.first { it.id == workflowId }?.displayName,
-            )
+            val actualDisplayName = ui.catalog?.first { it.id == workflowId }?.displayName
+            assertEquals("Renamed release review", actualDisplayName)
             model.select(workflowId)
             assertEquals("Renamed release review", ui.detail?.displayName)
             runCurrent()
@@ -2783,17 +2761,17 @@ internal class WorkflowToggleModelTest : WorkflowModelTestFixture() {
 
         showChat("cached-chat")
         showChat(null)
-        openDetail(cachedSummary.id, WorkflowTab.Automations)
-        selectAndRun(openSummary.id, WorkflowTab.Automations)
+        openDetail(cachedSummary.id, Tab.Automations)
+        selectAndRun(openSummary.id, Tab.Automations)
         assertEquals(listOf(openRule), automations)
         assertEquals(listOf(directoryOnlyRule), ui.rules?.get(directoryOnlySummary.id))
 
         val heldRules = service.holdRules()
         val readsBefore403 = service.ruleReads
         selectAndRun(null)
-        selectAndRun(openSummary.id, WorkflowTab.Automations)
+        selectAndRun(openSummary.id, Tab.Automations)
         selectAndRun(null)
-        selectAndRun(openSummary.id, WorkflowTab.Automations)
+        selectAndRun(openSummary.id, Tab.Automations)
         failAndRun(heldRules, httpError(403))
 
         assertEquals(readsBefore403 + 1, service.ruleReads)
@@ -2802,12 +2780,12 @@ internal class WorkflowToggleModelTest : WorkflowModelTestFixture() {
         assertEquals(listOf(openRule), automations)
 
         val _ = service.holdDetail()
-        model.select(cachedSummary.id, WorkflowTab.Automations)
+        model.select(cachedSummary.id, Tab.Automations)
         assertEquals(listOf(cachedRule), automations)
 
         service.chatRead = { CompletableDeferred<List<WorkflowAutomation>>().await() }
         model.showChatAutomations("cached-chat")
-        assertEquals(listOf(chatRule.copy(workflow = null)), model.chatAutomations.value.rules)
+        assertEquals(listOf(chatRule.copy(workflow = null)), chatState.rules)
 
         val store = WorkflowRuleStore(8, monotonicTimeSource { currentTime })
         store.replaceChat("cached-chat", listOf(chatRule), WorkflowRuleOwners(start = 0))
@@ -2826,10 +2804,8 @@ internal class WorkflowToggleModelTest : WorkflowModelTestFixture() {
         assertEquals(listOf(openRule), store.forWorkflow(openSummary.id))
         assertEquals(listOf(cachedRule), store.forWorkflow(cachedSummary.id))
         assertEquals(emptyList<WorkflowAutomation>(), store.forWorkflow(directoryOnlySummary.id))
-        assertEquals(
-            listOf(chatRule.copy(workflow = null)),
-            store.cachedChat("cached-chat", emptySet())?.values?.flatten(),
-        )
+        val expectedList = listOf(chatRule.copy(workflow = null))
+        assertEquals(expectedList, store.cachedChat("cached-chat", emptySet())?.values?.flatten())
     }
 
     @Test
@@ -2841,9 +2817,9 @@ internal class WorkflowToggleModelTest : WorkflowModelTestFixture() {
             service.detailRead = {
                 if (service.detailReads == 1) firstDetail.await() else secondDetail.await()
             }
-            openDetail(workflowId, WorkflowTab.Instructions)
+            openDetail(workflowId, Tab.Instructions)
             val readStart = checkNotNull(ui.detailReadStart)
-            selectAndRun(workflowId, WorkflowTab.Automations)
+            selectAndRun(workflowId, Tab.Automations)
             assertEquals(1, service.detailReads)
 
             failAndRun(firstDetail, httpError(400))
@@ -2868,18 +2844,16 @@ internal class WorkflowToggleModelTest : WorkflowModelTestFixture() {
                 if (ui.detail == null) {
                     selectAndRun(null)
                     service.detailRead = { held.await() }
-                    selectAndRun(workflowId, WorkflowTab.Instructions)
+                    selectAndRun(workflowId, Tab.Instructions)
                 } else {
                     model.visibilityChanged(false, retainCurrentVisit = true)
                     act { model.visibilityChanged(true, retainCurrentVisit = true) }
                 }
-                val otherTab =
-                    if (ui.detail != null) WorkflowTab.Instructions else WorkflowTab.Automations
+                val otherTab = if (ui.detail != null) Tab.Instructions else Tab.Automations
                 selectAndRun(workflowId, otherTab)
                 selectAndRun(
                     workflowId,
-                    if (otherTab == WorkflowTab.Automations) WorkflowTab.Instructions
-                    else WorkflowTab.Automations,
+                    if (otherTab == Tab.Automations) Tab.Instructions else Tab.Automations,
                 )
                 failAndRun(held, terminal)
                 assertEquals(readsBefore + 1, service.detailReads)

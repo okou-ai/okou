@@ -183,10 +183,8 @@ internal class WorkflowCommandDirectoryTest : WorkflowModelTestFixture() {
                 if (!alreadyEditing) editInstructions()
 
                 val draft = instructionDraft()
-                assertEquals(
-                    latest.editableInstructions().value.copy(instruction = "Mine"),
-                    draft.value,
-                )
+                val expected = latest.editableInstructions().value.copy(instruction = "Mine")
+                assertEquals(expected, draft.value)
                 saveAndRun(draft)
                 val request = service.workflowUpdates.single()
                 assertEquals(CanonicalOptional.Present("Mine"), request.instruction)
@@ -254,9 +252,7 @@ internal class WorkflowCommandDirectoryTest : WorkflowModelTestFixture() {
         return listOf(
             mine,
             sharedSummary()
-                .copy(
-                    shadowedBy = WorkflowSummaryShadowedBy(mine.id, mine.name, mine.displayName),
-                ),
+                .copy(shadowedBy = WorkflowSummaryShadowedBy(mine.id, mine.name, mine.displayName)),
         )
     }
 
@@ -321,10 +317,8 @@ internal class WorkflowCommandDirectoryTest : WorkflowModelTestFixture() {
                 service.chatRead = { listOf(service.boundRule()) }
                 showChat("one")
                 openWorkflow()
-                assertEquals(
-                    service.summary.name,
-                    model.chatAutomations.value.groups?.keys?.single()?.name,
-                )
+                val expectedName = service.summary.name
+                assertEquals(expectedName, model.chatAutomations.value.groups?.keys?.single()?.name)
                 val detail = service.holdDetail()
                 val shared = sharedSummary()
                 selectAndRun(shared.id)

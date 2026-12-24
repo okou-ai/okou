@@ -493,10 +493,8 @@ internal class PredictiveBackGesture(private val compose: AndroidComposeTestRule
         val initial = page.fetchSemanticsNode().boundsInRoot
         start(edge)
         val dragged = page.fetchSemanticsNode().boundsInRoot
-        assertTrue(
-            "Expected the search toolbar to contract from $initial, saw $dragged",
-            dragged.width < initial.width,
-        )
+        val diagnostic = "Expected the search toolbar to contract from $initial, saw $dragged"
+        assertTrue(diagnostic, dragged.width < initial.width)
     }
 
     fun cancel() = compose.runOnIdle { input.backCancelled() }

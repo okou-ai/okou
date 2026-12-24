@@ -263,10 +263,8 @@ internal class ChatListDiskCacheIntegrationTest : ChatListWorkspaceTestFixture()
             release(snapshot, settle = true)
             val updated = model.state
             assertEquals(ChatListSource.Network, updated.projectsSource)
-            assertEquals(
-                project.copy(archived = true, lastArchivedAt = CHAT_DATE),
-                updated.projects.single(),
-            )
+            val expected = project.copy(archived = true, lastArchivedAt = CHAT_DATE)
+            assertEquals(expected, updated.projects.single())
             assertTrue(updated.projectList.canOrganize(CHAT_PROJECT))
             refreshMetadata(model, settle = true)
             assertEquals(1, snapshotReads)

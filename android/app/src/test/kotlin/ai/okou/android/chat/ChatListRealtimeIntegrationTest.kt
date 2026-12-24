@@ -201,10 +201,8 @@ internal class ChatListRealtimeIntegrationTest : ChatListWorkspaceTestFixture() 
             runStep { updates.foreground(true) }
             triggers.clear()
             runStep { realtime.invalidate(ChatChanges(readCursor = true)) }
-            assertEquals(
-                listOf(AndroidNotificationReconciler.ABLY_RECONCILE_DEBOUNCE_MILLIS),
-                triggers,
-            )
+            val expected = listOf(AndroidNotificationReconciler.ABLY_RECONCILE_DEBOUNCE_MILLIS)
+            assertEquals(expected, triggers)
             runStep { updates.foreground(false) }
         }
     }

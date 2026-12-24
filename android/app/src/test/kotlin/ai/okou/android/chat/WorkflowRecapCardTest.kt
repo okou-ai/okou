@@ -202,10 +202,7 @@ internal class WorkflowRecapCardTest : ActivityComposeFixture() {
         val row = mutableStateOf(reply(first, second, recapEvent(3, "Saved")))
         setThemedContent {
             Column(Modifier.verticalScroll(rememberScrollState())) {
-                ConversationMessageRow(
-                    row.value,
-                    artifactActions = testArtifactActions(),
-                )
+                ConversationMessageRow(row.value, testArtifactActions())
             }
         }
         val firstCard = tag("message_${first.id}").getUnclippedBoundsInRoot()
@@ -268,11 +265,7 @@ internal class WorkflowRecapCardTest : ActivityComposeFixture() {
         val dark = mutableStateOf(false)
         setThemedContent(dark = { dark.value }, fontScale = 2f) {
             Column(Modifier.width(320.dp).verticalScroll(rememberScrollState()).padding(24.dp)) {
-                WorkflowRecapCard(
-                    recap,
-                    "idless",
-                    testLinkActions { _, _ -> error("No workflow") },
-                )
+                WorkflowRecapCard(recap, "idless", testLinkActions { _, _ -> error("No workflow") })
             }
         }
         for (night in listOf(false, true)) {

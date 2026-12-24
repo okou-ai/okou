@@ -352,11 +352,7 @@ class ClerkAuthenticationTest {
         renewSessionToken: suspend () -> Unit = { throw AssertionError("Should not renew") },
         present: suspend () -> ReverificationOutcome,
     ): Throwable? = runCatching {
-        completeClerkReverification(
-            requireActiveSession = requireActiveSession,
-            present = present,
-            renewSessionToken = renewSessionToken,
-        )
+        completeClerkReverification(requireActiveSession, present, renewSessionToken)
     }
         .exceptionOrNull()
 

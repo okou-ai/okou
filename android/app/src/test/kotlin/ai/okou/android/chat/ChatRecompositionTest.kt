@@ -5,7 +5,7 @@ import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.CanonicalInteger1
 import ai.okou.android.api.generated.HistorySnapshot
 import ai.okou.android.api.generated.Indicators
-import ai.okou.android.api.generated.IndicatorsThreadsValue
+import ai.okou.android.api.generated.IndicatorsThreadsValue as IndicatorValue
 import ai.okou.android.api.generated.ReadState
 import ai.okou.android.api.generated.SettledRunUsage
 import ai.okou.android.api.generated.ThreadDetail
@@ -69,15 +69,7 @@ internal class ChatRecompositionTest : ContentComposeFixture() {
         fun output(text: String) =
             RunOutputState(
                 CHAT_PERSONAL,
-                listOf(
-                    HistoryMessage(
-                        "reply",
-                        HISTORY_RUN,
-                        HistoryRole.Assistant,
-                        blocks(text),
-                        streaming = true,
-                    ),
-                ),
+                listOf(testReply(text, runId = HISTORY_RUN, streaming = true)),
             )
         val live = mutableStateOf(output(" "))
         val held = mutableStateOf<List<ConversationTimelineRow>?>(null)
@@ -136,7 +128,7 @@ internal class ChatRecompositionTest : ContentComposeFixture() {
                 modelChange =
                     HistoryModelChange(HistoryModelChangeKind.Model, HistoryModelSelection("auto")),
             )
-        val first = HistoryMessage("first", HISTORY_RUN, HistoryRole.Assistant, blocks("Answer"))
+        val first = testReply("Answer", "first", HISTORY_RUN)
         val steer =
             prompt.copy(
                 id = "steer",
@@ -208,23 +200,11 @@ internal class ChatRecompositionTest : ContentComposeFixture() {
     fun retainedTextUpdatesTheReplyAndFeedbackActionsWithoutLosingTheSavedCard() {
         val prompt = HistoryMessage("input", HISTORY_RUN, HistoryRole.User, blocks("Question"))
         val card = projectEvents(recapEvent(1)).messages.single()
-        val live =
-            HistoryMessage(
-                "reply",
-                HISTORY_RUN,
-                HistoryRole.Assistant,
-                blocks("Draft"),
-                streaming = true,
-            )
+        val live = testReply("Draft", runId = HISTORY_RUN, streaming = true)
         val output = mutableStateOf(RunOutputState(CHAT_PERSONAL, listOf(live)))
         val history =
             mutableStateOf(
-                HistoryTranscript(
-                    listOf(prompt, card),
-                    HistoryExecution.Running,
-                    workSteps = 0,
-                    activeRunId = HISTORY_RUN,
-                ),
+                HistoryTranscript(listOf(prompt, card), HistoryExecution.Running, 0, HISTORY_RUN),
             )
         lateinit var shown: ConversationContent
         compose.setContent {
@@ -297,7 +277,7 @@ internal class ChatRecompositionTest : ContentComposeFixture() {
                 list.value.withUpdates(
                     indicators =
                         Indicators(
-                            mapOf(CHAT_IN_PROJECT to IndicatorsThreadsValue.UNREAD),
+                            mapOf(CHAT_IN_PROJECT to IndicatorValue.UNREAD),
                             mapOf(CHAT_IN_PROJECT to CHAT_DATE),
                         ),
                 )
@@ -308,7 +288,7 @@ internal class ChatRecompositionTest : ContentComposeFixture() {
                 list.value.withUpdates(
                     indicators =
                         Indicators(
-                            mapOf(CHAT_PERSONAL to IndicatorsThreadsValue.UNREAD),
+                            mapOf(CHAT_PERSONAL to IndicatorValue.UNREAD),
                             mapOf(CHAT_PERSONAL to CHAT_DATE),
                         ),
                 )
@@ -346,11 +326,7 @@ internal class ChatRecompositionTest : ContentComposeFixture() {
                         cleared to EditableComposerDraft(),
                     ),
             )
-        val saving =
-            ComposerState(
-                journal = journal,
-                synchronization = mapOf(cleared to ComposerSync.Saving),
-            )
+        val saving = ComposerState(journal, synchronization = mapOf(cleared to ComposerSync.Saving))
         assertEquals(confirmed, compose.runOnIdle { markers })
         assertEquals(confirmed, after { composer.value = saving })
         val clear = SavedDraftMarker(hasContent = false)
@@ -524,7 +500,7 @@ internal class ChatRecompositionTest : ContentComposeFixture() {
                 list.value.withUpdates(
                     indicators =
                         Indicators(
-                            mapOf(selected.value to IndicatorsThreadsValue.UNREAD),
+                            mapOf(selected.value to IndicatorValue.UNREAD),
                             mapOf(selected.value to CHAT_DATE),
                         ),
                 )
@@ -569,7 +545,7 @@ internal class ChatRecompositionTest : ContentComposeFixture() {
                 list.value.withUpdates(
                     indicators =
                         Indicators(
-                            mapOf(thread to IndicatorsThreadsValue.UNREAD),
+                            mapOf(thread to IndicatorValue.UNREAD),
                             mapOf(thread to "2026-11-22T00:00:00Z"),
                         ),
                     pendingRowActions = mapOf(thread to ChatRowAction.MarkRead),

@@ -4,6 +4,8 @@ import ai.okou.android.*
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.WorkspaceTokenProvider
 import ai.okou.android.api.httpError
+import ai.okou.android.connectors.ConnectorMemberApprovalTarget as ApprovalTarget
+import ai.okou.android.connectors.ConnectorTarget as Target
 import java.net.ConnectException
 import java.net.SocketTimeoutException
 import kotlin.time.Instant
@@ -37,7 +39,7 @@ class ConnectorServiceTest {
             assertEquals(
                 saved,
                 service
-                    .accountPolicies(ConnectorTarget.Builtin(CONNECTOR_CALENDAR))[
+                    .accountPolicies(Target.Builtin(CONNECTOR_CALENDAR))[
                         CONNECTOR_CALENDAR_SECONDARY,
                     ],
             )
@@ -47,10 +49,8 @@ class ConnectorServiceTest {
     fun recommendationsAndCategoryBrowsesUseTheCanonicalDirectory() =
         withConnectorService { _, service ->
             val initial = service.discover(null, null)
-            assertEquals(
-                listOf(CONNECTOR_CALENDAR, "gmail", "slack"),
-                recommendedConnectors(initial.entries).map { it.slug },
-            )
+            val expectedList = listOf(CONNECTOR_CALENDAR, "gmail", "slack")
+            assertEquals(expectedList, recommendedConnectors(initial.entries).map { it.slug })
             assertTrue("docs-files-knowledge" in initial.categories)
             assertEquals("google-drive", service.discover("Drive", null).entries.single().slug)
             assertEquals(
@@ -70,7 +70,7 @@ class ConnectorServiceTest {
 
             assertFalse(service.discover(null, null).entries.any { it.slug == "slack" })
             suspend fun connectedIcon() =
-                service.connected().getValue(ConnectorTarget.Builtin("slack")).entry.icon
+                service.connected().getValue(Target.Builtin("slack")).entry.icon
             val connected = checkNotNull(connectedIcon())
             assertEquals("slack-v1.svg", connected.url.pathSegments.last())
             assertTrue(connected.invertInDarkMode)
@@ -89,10 +89,8 @@ class ConnectorServiceTest {
     fun accountWritesKeepTheExactConnectorAndDoNotChangeOtherAccounts() =
         withConnectorService { _, service ->
             val before = service.accounts(CONNECTOR_CALENDAR)
-            assertEquals(
-                ConnectorAccountStatus.UpdatePermissions,
-                before.first { it.id == CONNECTOR_CALENDAR_SECONDARY }.status,
-            )
+            val actualStatus = before.first { it.id == CONNECTOR_CALENDAR_SECONDARY }.status
+            assertEquals(ConnectorAccountStatus.UpdatePermissions, actualStatus)
             assertTrue(before.first { it.id == CONNECTOR_CALENDAR_PRIMARY }.policy?.enabled == true)
             assertFalse(
                 service
@@ -103,21 +101,17 @@ class ConnectorServiceTest {
                     )
                     .enabled,
             )
-            val calendarTarget = ConnectorTarget.Builtin(CONNECTOR_CALENDAR)
-            assertEquals(
-                "Renamed",
-                service.rename(calendarTarget, CONNECTOR_CALENDAR_PRIMARY, "Renamed"),
-            )
+            val calendarTarget = Target.Builtin(CONNECTOR_CALENDAR)
+            val actual = service.rename(calendarTarget, CONNECTOR_CALENDAR_PRIMARY, "Renamed")
+            assertEquals("Renamed", actual)
             val after = service.accounts(CONNECTOR_CALENDAR)
             assertEquals("Renamed", after.first { it.id == CONNECTOR_CALENDAR_PRIMARY }.displayName)
             assertEquals(before[1], after[1])
             assertEquals(2L, service.impact(calendarTarget, CONNECTOR_CALENDAR_PRIMARY))
             service.disconnect(calendarTarget, CONNECTOR_CALENDAR_PRIMARY)
-            assertEquals(
-                listOf(CONNECTOR_CALENDAR_SECONDARY),
-                service.accounts(CONNECTOR_CALENDAR).map { it.id },
-            )
-            assertTrue(ConnectorTarget.Builtin("slack") in service.connected())
+            val expectedList = listOf(CONNECTOR_CALENDAR_SECONDARY)
+            assertEquals(expectedList, service.accounts(CONNECTOR_CALENDAR).map { it.id })
+            assertTrue(Target.Builtin("slack") in service.connected())
         }
 
     @Test
@@ -125,7 +119,7 @@ class ConnectorServiceTest {
         val method = service.detail("gmail").methods.single()
         val pending =
             service.start(
-                ConnectorAccountTarget(ConnectorTarget.Builtin("gmail"), null),
+                ConnectorAccountTarget(Target.Builtin("gmail"), null),
                 method,
                 emptyMap(),
             ) as ConnectorAuthorization.Browser
@@ -140,12 +134,11 @@ class ConnectorServiceTest {
     }
 
     @Test
-    fun externalLaunchAcceptsOnlyHttpsWithoutUserInfo() {
+    fun externalLaunchAcceptsOnlyHttpsWithoutUserInfo() =
         listOf("myapp://secret", "http://provider.example/path", "https://user@provider.example")
             .forEach {
                 assertThrows(ApiFailure.IncompatibleResponse::class.java) { authorizationUrl(it) }
             }
-    }
 
     @Test
     fun declinedReverificationStopsSensitiveWritesWhileDenySkipsReverify() = runBlocking {
@@ -162,11 +155,7 @@ class ConnectorServiceTest {
                     throw IllegalArgumentException("cancelled")
                 }
             val method =
-                ConnectorAuthMethod(
-                    id = "oauth",
-                    label = "OAuth",
-                    grantKind = ConnectorAuthGrantKind.AuthCode,
-                )
+                ConnectorAuthMethod("oauth", "OAuth", grantKind = ConnectorAuthGrantKind.AuthCode)
             val customId = "44444444-4444-4444-8444-444444444444"
             val blockedResults =
                 listOf(
@@ -179,10 +168,7 @@ class ConnectorServiceTest {
                     },
                     runCatching {
                         service.start(
-                            ConnectorAccountTarget(
-                                ConnectorTarget.Builtin(CONNECTOR_CALENDAR),
-                                null,
-                            ),
+                            ConnectorAccountTarget(Target.Builtin(CONNECTOR_CALENDAR), null),
                             method,
                             emptyMap(),
                         )
@@ -203,7 +189,7 @@ class ConnectorServiceTest {
                     },
                     runCatching {
                         service.conversation.approve(
-                            ConnectorMemberApprovalTarget(
+                            ApprovalTarget(
                                 CONNECTOR_CALENDAR,
                                 custom = false,
                                 CONNECTOR_CALENDAR_PRIMARY,
@@ -225,9 +211,7 @@ class ConnectorServiceTest {
                             ConnectorFirewallSavePlan(
                                 replace = false,
                                 grants =
-                                    mapOf(
-                                        "calendar:write" to ConnectorFirewallChoice.AllowHour,
-                                    ),
+                                    mapOf("calendar:write" to ConnectorFirewallChoice.AllowHour),
                             ),
                         )
                     },
@@ -255,14 +239,10 @@ class ConnectorServiceTest {
                 )
             assertEquals(ConnectorFirewallPolicy.Deny, deniedGrants["calendar:write"]?.policy)
             assertEquals(7, reverifyCalls)
-            assertEquals(
-                "/api/connector-account-access/$CONNECTOR_CALENDAR_PRIMARY/policy",
-                server.requireRequest().requestUrl?.encodedPath,
-            )
-            assertEquals(
-                "/api/connector-permissions",
-                server.requireRequest().requestUrl?.encodedPath,
-            )
+            val expectedText = "/api/connector-account-access/$CONNECTOR_CALENDAR_PRIMARY/policy"
+            assertEquals(expectedText, server.requireRequest().requestUrl?.encodedPath)
+            val actual = server.requireRequest().requestUrl?.encodedPath
+            assertEquals("/api/connector-permissions", actual)
         }
     }
 
@@ -273,8 +253,7 @@ class ConnectorServiceTest {
             """[{"connectionId":"$conversationId","allowed":false,"enabled":false,"expiresAt":null}]""",
             """{"connectionId":"$conversationId","allowed":true,"enabled":true,"expiresAt":"2099-01-01T00:00:00Z"}""",
         ) { server, service ->
-            val request =
-                ConnectorMemberApprovalTarget(conversationCustomId, custom = true, conversationId)
+            val request = ApprovalTarget(conversationCustomId, custom = true, conversationId)
 
             assertEquals(
                 MemberApprovalReview(
@@ -296,10 +275,8 @@ class ConnectorServiceTest {
             assertRead("/api/connector-account-access/policies")
             val write = server.requireRequest()
             assertEquals("POST", write.method)
-            assertEquals(
-                "/api/connector-account-access/$conversationId/approve",
-                write.requestUrl?.encodedPath,
-            )
+            val expectedText = "/api/connector-account-access/$conversationId/approve"
+            assertEquals(expectedText, write.requestUrl?.encodedPath)
             assertEquals(
                 Json.parseToJsonElement(
                     """{"target":{"kind":"custom","customConnectorId":"$conversationCustomId"}}""",
@@ -314,9 +291,7 @@ class ConnectorServiceTest {
             server,
             service ->
             val result = runCatching {
-                service.memberApproval(
-                    ConnectorMemberApprovalTarget(conversationCustomId, true, conversationId),
-                )
+                service.memberApproval(ApprovalTarget(conversationCustomId, true, conversationId))
             }
             assertTrue(result.exceptionOrNull() is ApiFailure.IncompatibleResponse)
             assertEquals(1, server.requestCount)
@@ -328,9 +303,7 @@ class ConnectorServiceTest {
             """{"target":{"kind":"builtin","connectorSlug":"github"},"grants":[{"permission":"repo:write","action":"deny","expiresAt":null}]}""",
         ) { server, service ->
             assertEquals(
-                mapOf(
-                    "repo:write" to ConnectorPermissionGrant(ConnectorFirewallPolicy.Deny, null),
-                ),
+                mapOf("repo:write" to ConnectorPermissionGrant(ConnectorFirewallPolicy.Deny, null)),
                 service.patch("github", listOf("repo:write"), false, PermissionDuration.Day),
             )
             val request = server.requireRequest()
@@ -393,18 +366,11 @@ class ConnectorServiceTest {
             assertFalse(form.toString().contains("private prompt"))
             assertFalse(form.toString().contains(confirmationToken))
             assertEquals("Bearer session", server.requireRequest().getHeader("Authorization"))
-            assertEquals(
-                "Bearer renewed-session",
-                server.requireRequest().getHeader("Authorization"),
-            )
+            val actual = server.requireRequest().getHeader("Authorization")
+            assertEquals("Bearer renewed-session", actual)
 
             val failure = runCatching {
-                service.answerForm(
-                    threadId,
-                    requestId,
-                    form.token,
-                    MemberConfirmationAnswer.Cancel,
-                )
+                service.answerForm(threadId, requestId, form.token, MemberConfirmationAnswer.Cancel)
             }
                 .exceptionOrNull()
             assertEquals(401, (failure as? ApiFailure.Http)?.status)

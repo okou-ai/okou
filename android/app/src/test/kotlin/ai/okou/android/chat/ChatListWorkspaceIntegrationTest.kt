@@ -518,10 +518,8 @@ internal class ChatListWorkspaceIntegrationTest : ChatListWorkspaceTestFixture()
                 runRowAction(model, Action.MarkRead, CHAT_IN_PROJECT, settle = true)
                 val otherUndo = checkNotNull(model.state.rowUndo)
                 assertEquals(CHAT_IN_PROJECT, otherUndo.threadId)
-                assertEquals(
-                    HistoryReadState.Confirmed,
-                    openAndDisplayPersonal(model).readState.value,
-                )
+                val actual = openAndDisplayPersonal(model).readState.value
+                assertEquals(HistoryReadState.Confirmed, actual)
                 if (!readbackFirst) release(readbackGate.release, settle = true)
                 val settled = model.state
                 settled.assertRowIdle()

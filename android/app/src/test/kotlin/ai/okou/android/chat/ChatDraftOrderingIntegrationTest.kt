@@ -74,12 +74,7 @@ private class InMemoryWidgetSnapshotStore : WidgetSnapshotStore {
 
 private fun draftTailEvents(range: LongRange, hasDraft: Boolean): ChatEvents {
     val events = range.map { seq ->
-        chatEventWire(
-            id = seqId(seq),
-            seq = seq,
-            kind = "sort_touched",
-            extra = ",\"hasDraft\":$hasDraft",
-        )
+        chatEventWire(seqId(seq), seq, kind = "sort_touched", extra = ",\"hasDraft\":$hasDraft")
     }
     return TestJson.decodeFromString("""{"events":[${events.joinToString(",")}],"hasMore":false}""")
 }

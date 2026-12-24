@@ -7,7 +7,7 @@ import ai.okou.android.ComposeRuleFixture
 import ai.okou.android.DirectoryReturnFocus
 import ai.okou.android.OkouTheme
 import ai.okou.android.api.generated.Indicators
-import ai.okou.android.api.generated.IndicatorsThreadsValue
+import ai.okou.android.api.generated.IndicatorsThreadsValue as IndicatorValue
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.bounds
 import ai.okou.android.pixels
@@ -89,11 +89,8 @@ internal class ChatListMenuUiTest : ComposeRuleFixture {
 
         val inbox = compose.runOnIdle { renderedGroups }
         val unread =
-            Indicators(
-                mapOf(thread.id to IndicatorsThreadsValue.UNREAD),
-                mapOf(thread.id to timestamp),
-            )
-        val running = Indicators(mapOf(thread.id to IndicatorsThreadsValue.ACTIVE), emptyMap())
+            Indicators(mapOf(thread.id to IndicatorValue.UNREAD), mapOf(thread.id to timestamp))
+        val running = Indicators(mapOf(thread.id to IndicatorValue.ACTIVE), emptyMap())
         val markRead = mapOf(thread.id to ChatReadIntent(ChatRowAction.MarkRead, timestamp))
 
         compose.runOnIdle { state.value = state.value.copy(indicators = unread) }
@@ -193,7 +190,7 @@ internal class ChatListMenuUiTest : ComposeRuleFixture {
                     pendingRowActions = emptyMap(),
                     indicators =
                         Indicators(
-                            mapOf(MENU_CHAT_B to IndicatorsThreadsValue.UNREAD),
+                            mapOf(MENU_CHAT_B to IndicatorValue.UNREAD),
                             mapOf(MENU_CHAT_B to CHAT_DATE),
                         ),
                     projectList =

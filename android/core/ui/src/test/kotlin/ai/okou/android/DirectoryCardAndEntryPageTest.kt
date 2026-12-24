@@ -32,12 +32,7 @@ class DirectoryCardAndEntryPageTest {
     fun aLoadingCardKeepsTheRealCardsTextEdge() {
         compose.setOkouContent {
             Column {
-                OkouDirectoryCard(
-                    title = "GitHub",
-                    selected = false,
-                    onClick = {},
-                    mark = {},
-                ) {
+                OkouDirectoryCard(title = "GitHub", selected = false, onClick = {}, mark = {}) {
                     Text("Issues and pull requests")
                 }
                 OkouDirectoryCardSkeleton()
@@ -47,10 +42,7 @@ class DirectoryCardAndEntryPageTest {
         val title = compose.onNodeWithText("GitHub", useUnmergedTree = true)
         val line =
             compose
-                .onAllNodes(
-                    hasTestTag("workspace_tool_skeleton_text"),
-                    useUnmergedTree = true,
-                )
+                .onAllNodes(hasTestTag("workspace_tool_skeleton_text"), useUnmergedTree = true)
                 .onFirst()
         assertEquals(
             title.getUnclippedBoundsInRoot().left.value,

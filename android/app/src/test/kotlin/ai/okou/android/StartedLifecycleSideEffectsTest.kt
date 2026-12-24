@@ -306,10 +306,8 @@ internal class StartedLifecycleSideEffectsTest : ActivityFileFixture() {
                 compose.runOnIdle { mounted = true }
                 lifecycle.onIdleThenResume {
                     assertEquals(rowsBeforeMount, historyRowReads.get())
-                    assertEquals(
-                        listOf(RunControlPhase.Accepted),
-                        controls.uiState.value.phases.values.toList(),
-                    )
+                    val expected = listOf(RunControlPhase.Accepted)
+                    assertEquals(expected, controls.uiState.value.phases.values.toList())
                 }
                 awaitCondition { historyRowReads.get() > rowsBeforeMount }
             } finally {
@@ -533,11 +531,7 @@ internal class StartedLifecycleSideEffectsTest : ActivityFileFixture() {
                 { ConnectorModel(fixture.service, { true }) { throw it }.apply { pause() } },
             ) { model ->
                 val lifecycle = mountScoped {
-                    DirectConnectorDetailScreen(
-                        model,
-                        slug = "github",
-                        close = {},
-                    )
+                    DirectConnectorDetailScreen(model, slug = "github", close = {})
                 }
                 lifecycle.onIdleThenResume {
                     assertFalse(model.isForeground)
@@ -560,7 +554,7 @@ internal class StartedLifecycleSideEffectsTest : ActivityFileFixture() {
         }
 
     @Test
-    fun personalInstructionsDefersOpenWhileStartedAndRetainsPanelAcrossPause() {
+    fun personalInstructionsDefersOpenWhileStartedAndRetainsPanelAcrossPause(): Unit =
         InstructionsApiFixture().use { fixture ->
             val store = PersonalInstructionsDraftStore(compose.activity, temporary.newFolder())
             try {
@@ -592,7 +586,6 @@ internal class StartedLifecycleSideEffectsTest : ActivityFileFixture() {
                 runBlocking { store.close() }
             }
         }
-    }
 
     @Test
     fun confirmationDialogAndWorkspaceMenuDeferWhileStartedAndStopBackWhenPaused() {
@@ -769,11 +762,7 @@ internal class StartedLifecycleSideEffectsTest : ActivityFileFixture() {
                             mountScoped(ScopedTheme.Okou) {
                                 val current by authorization.state.collectAsStateWithLifecycle()
                                 current?.let {
-                                    CustomConnectorAuthorizationSheet(
-                                        authorization,
-                                        it,
-                                        cancel = {},
-                                    )
+                                    CustomConnectorAuthorizationSheet(authorization, it, {})
                                 }
                             }
                         compose.runOnIdle {
@@ -912,13 +901,9 @@ internal class StartedLifecycleSideEffectsTest : ActivityFileFixture() {
             compose.waitForIdle()
         }
 
-        fun pauseAndWait() {
-            updateAndSettle { maxState = Lifecycle.State.STARTED }
-        }
+        fun pauseAndWait() = updateAndSettle { maxState = Lifecycle.State.STARTED }
 
-        fun stopAndWait() {
-            updateAndSettle { maxState = Lifecycle.State.CREATED }
-        }
+        fun stopAndWait() = updateAndSettle { maxState = Lifecycle.State.CREATED }
 
         fun onIdle(block: () -> Unit) {
             compose.waitForIdle()

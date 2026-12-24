@@ -4,6 +4,8 @@ import ai.okou.android.api.generated.Indicators
 import ai.okou.android.api.generated.IndicatorsThreadsValue
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.chat.*
+import ai.okou.android.chat.ChatListSource as Source
+import ai.okou.android.chat.ChatReadPhase as Phase
 import ai.okou.android.connectors.CustomConnectorMark
 import ai.okou.android.designsystem.foundations.LocalOkouColors
 import ai.okou.android.designsystem.foundations.okouColors
@@ -131,14 +133,10 @@ internal class UiFocusAndTintConformanceTest : ComposeRuleFixture {
             colorScheme = chatRowScheme(),
             state = {
                 ChatListUiState(
-                    listPhase = ChatReadPhase.Ready,
+                    listPhase = Phase.Ready,
                     confirmedAt = 1L,
-                    source = ChatListSource.Network,
-                    projectList =
-                        ProjectListUiState(
-                            phase = ChatReadPhase.Ready,
-                            source = ChatListSource.Network,
-                        ),
+                    source = Source.Network,
+                    projectList = ProjectListUiState(phase = Phase.Ready, source = Source.Network),
                 )
             },
             wide = true,
@@ -199,9 +197,9 @@ internal class UiFocusAndTintConformanceTest : ComposeRuleFixture {
             state = {
                 ChatListUiState(
                     threads = listOf(thread),
-                    listPhase = ChatReadPhase.Ready,
+                    listPhase = Phase.Ready,
                     confirmedAt = 1L,
-                    source = ChatListSource.Network,
+                    source = Source.Network,
                 )
             },
             selectedChatId = { selectedId.value },
@@ -239,10 +237,8 @@ internal class UiFocusAndTintConformanceTest : ComposeRuleFixture {
         val resting = row.pixels()
         assertNearColor(resting[resting.width / 2, 4], Color.White)
         assertMarks(resting, okou.quietMark, "Resting")
-        assertFalse(
-            "Resting ChatRow marks must not follow the scheme's onSurfaceVariant",
-            resting.containsColor(variantBlue, tolerance = 0.04f),
-        )
+        val diagnostic = "Resting ChatRow marks must not follow the scheme's onSurfaceVariant"
+        assertFalse(diagnostic, resting.containsColor(variantBlue, tolerance = 0.04f))
         compose.runOnIdle { selectedId.value = threadId }
         val selected = row.pixels()
         assertNearColor(
@@ -335,14 +331,7 @@ internal class UiFocusAndTintConformanceTest : ComposeRuleFixture {
             Box(Modifier.width(240.dp).background(colors.surface).testTag("draft_summary")) {
                 ChatDraftAttachmentCount(
                     attachments =
-                        listOf(
-                            DraftChatAttachment(
-                                key = "k1",
-                                filename = "report.pdf",
-                                contentType = "application/pdf",
-                                size = 128L,
-                            ),
-                        ),
+                        listOf(DraftChatAttachment("k1", "report.pdf", "application/pdf", 128L)),
                     open = {},
                 )
             }
@@ -353,11 +342,9 @@ internal class UiFocusAndTintConformanceTest : ComposeRuleFixture {
         // (5, 5), strictly outside any 1..3px rectangular stroke and before the centred icon.
         val cornerArcX = 4..7
         val cornerArcY = 4..7
-        val before = host.pixels()
-        before.assertColor(colors.onSurface, false, cornerArcX, cornerArcY)
+        host.pixels().assertColor(colors.onSurface, false, cornerArcX, cornerArcY)
         summary.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
-        val after = host.pixels()
-        after.assertColor(colors.onSurface, true, cornerArcX, cornerArcY)
+        host.pixels().assertColor(colors.onSurface, true, cornerArcX, cornerArcY)
     }
 
     @Test
@@ -377,12 +364,7 @@ internal class UiFocusAndTintConformanceTest : ComposeRuleFixture {
             ViewModelProvider(compose.activity, factory)[ProjectExpansionModel::class.java]
         }
         val child =
-            testConfirmedChat(
-                ACTION_COLOR_CHAT_A,
-                "Child",
-                projectId = ACTION_COLOR_PROJECT,
-                sortAt = ACTION_COLOR_DATE,
-            )
+            testConfirmedChat(ACTION_COLOR_CHAT_A, "Child", ACTION_COLOR_PROJECT, ACTION_COLOR_DATE)
         renderChatListScreen(
             state = { projectList(child) },
             projectExpansion = expansion,
@@ -564,22 +546,14 @@ internal class UiFocusAndTintConformanceTest : ComposeRuleFixture {
 
     private fun assertProjectBadgeCutouts(direction: LayoutDirection) {
         val child =
-            testConfirmedChat(
-                ACTION_COLOR_CHAT_A,
-                "Child",
-                projectId = ACTION_COLOR_PROJECT,
-                sortAt = ACTION_COLOR_DATE,
-            )
+            testConfirmedChat(ACTION_COLOR_CHAT_A, "Child", ACTION_COLOR_PROJECT, ACTION_COLOR_DATE)
         val unreadIndicators =
             Indicators(
                 threads = mapOf(ACTION_COLOR_CHAT_A to IndicatorsThreadsValue.UNREAD),
                 unreadAt = mapOf(ACTION_COLOR_CHAT_A to ACTION_COLOR_DATE),
             )
         val runningIndicators =
-            Indicators(
-                threads = mapOf(ACTION_COLOR_CHAT_A to IndicatorsThreadsValue.ACTIVE),
-                unreadAt = emptyMap(),
-            )
+            Indicators(mapOf(ACTION_COLOR_CHAT_A to IndicatorsThreadsValue.ACTIVE), emptyMap())
         val clearIndicators = Indicators(threads = emptyMap(), unreadAt = emptyMap())
         var indicators by mutableStateOf(unreadIndicators)
         val animationScale = mutableFloatStateOf(1f)
@@ -600,10 +574,8 @@ internal class UiFocusAndTintConformanceTest : ComposeRuleFixture {
         waitMainIdle { expansion.state.value.expandedIds != null }
         val project = text("Research")
         assertEquals(direction, project.fetchSemanticsNode().layoutInfo.layoutDirection)
-        assertEquals(
-            FontWeight.Normal,
-            unmergedText("Research").textLayoutResult().layoutInput.style.fontWeight,
-        )
+        val actual = unmergedText("Research").textLayoutResult().layoutInput.style.fontWeight
+        assertEquals(FontWeight.Normal, actual)
         val header = project.bounds()
         val badgeBounds = unmergedTag("project_unread_badge").displayedBounds()
         val folderLeft = with(compose.density) { (badgeBounds.left - header.left).roundToPx() }
@@ -814,7 +786,7 @@ internal class UiFocusAndTintConformanceTest : ComposeRuleFixture {
         ChatListUiState(
             threads = threads.toList(),
             confirmedAt = 100L,
-            source = ChatListSource.Network,
+            source = Source.Network,
             projectList =
                 ProjectListUiState(
                     rows =
@@ -826,8 +798,8 @@ internal class UiFocusAndTintConformanceTest : ComposeRuleFixture {
                                 ACTION_COLOR_DATE,
                             ),
                         ),
-                    phase = ChatReadPhase.Ready,
-                    source = ChatListSource.Network,
+                    phase = Phase.Ready,
+                    source = Source.Network,
                 ),
         )
 
@@ -842,10 +814,8 @@ internal class UiFocusAndTintConformanceTest : ComposeRuleFixture {
 
     private fun assertNearColor(actual: Color, expected: Color) {
         // Compositing a translucent pill can round by one channel value either way.
-        assertTrue(
-            "Pixel expected $expected but was $actual",
-            isColorNear(actual, expected, 2.01f / 255f),
-        )
+        val diagnostic = "Pixel expected $expected but was $actual"
+        assertTrue(diagnostic, isColorNear(actual, expected, 2.01f / 255f))
     }
 
     private fun PixelMap.assertColor(

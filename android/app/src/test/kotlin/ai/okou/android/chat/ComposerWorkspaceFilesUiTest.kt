@@ -187,7 +187,7 @@ internal class ComposerWorkspaceFilesUiTest : ActivityFileFixture() {
     }
 
     @Test
-    fun disconnectAndNewHostReplaceOnlyTheSearchResults() {
+    fun disconnectAndNewHostReplaceOnlyTheSearchResults() =
         render(
             search = { connection, query ->
                 when {
@@ -219,7 +219,6 @@ internal class ComposerWorkspaceFilesUiTest : ActivityFileFixture() {
             waitExists(hasText("No references available"))
             input.assertIsFocused().assertTextContains("Keep @docs")
         }
-    }
 
     @Test
     fun reconnectDoesNotCarryKeyboardSelectionToAnIdenticalPath() =
@@ -279,7 +278,7 @@ internal class ComposerWorkspaceFilesUiTest : ActivityFileFixture() {
 
     @Test
     @Config(qualifiers = "en-rUS-w600dp-h160dp")
-    fun compactSearchUsesItsOwnQueryAndBackKeepsTheOriginalRange() {
+    fun compactSearchUsesItsOwnQueryAndBackKeepsTheOriginalRange() =
         render(search = { _, query -> if (query == "src") listOf(file) else listOf(folder) }) {
             model ->
             val draft = "Read @docs later"
@@ -299,7 +298,6 @@ internal class ComposerWorkspaceFilesUiTest : ActivityFileFixture() {
             assertEquals(caret, input.selectionRange())
             assertTrue(model.uiState.value.mentions(target).isEmpty())
         }
-    }
 
     @Test
     fun movingFromAGapToANoteRetiresTheSameQueryInFlight() {
@@ -362,10 +360,8 @@ internal class ComposerWorkspaceFilesUiTest : ActivityFileFixture() {
             val draft = checkNotNull(model.uiState.value.draft(target))
             assertEquals("Read @${file.path} later", draft.textGaps.first().text)
             assertEquals("See @${folder.path} ", draft.feedbackBlocks.single().noteText)
-            assertEquals(
-                ComposerMentionTarget.WorkspaceFile(CHAT_PROJECT, file.path, "file"),
-                draft.textGaps.first().mentions.single().target,
-            )
+            val expected = ComposerMentionTarget.WorkspaceFile(CHAT_PROJECT, file.path, "file")
+            assertEquals(expected, draft.textGaps.first().mentions.single().target)
             assertEquals(
                 ComposerMentionTarget.WorkspaceFile(CHAT_PROJECT, folder.path, "directory"),
                 draft.feedbackBlocks.single().noteMentions.single().target,

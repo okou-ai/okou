@@ -40,10 +40,8 @@ class AppUpdateRecoveryTest {
             assertNull(owner.ui.selectedRelease)
             assertFalse(owner.ui.canInstall)
             assertEquals(0, service.checks)
-            assertEquals(
-                saved.copy(blocked = true, minimum = latest.version, target = null),
-                store.record,
-            )
+            val expected = saved.copy(blocked = true, minimum = latest.version, target = null)
+            assertEquals(expected, store.record)
 
             createOwner(ControlledUpdates(), MemoryUpdateStore(store.record)).use { restarted ->
                 runCurrent()
@@ -69,9 +67,7 @@ class AppUpdateRecoveryTest {
         val selected = updateRelease()
         val latest = updateRelease("0.14.0")
         val store =
-            MemoryUpdateStore(
-                UpdateRecord("0.12.0", UpdateInfo(null, latest), target = selected),
-            )
+            MemoryUpdateStore(UpdateRecord("0.12.0", UpdateInfo(null, latest), target = selected))
         val (service, verification) =
             pendingVerification {
                 recoverFailure = UpdateProblem.Integrity
@@ -92,12 +88,7 @@ class AppUpdateRecoveryTest {
     fun rejectionDuringLoadMergesTheStrongerFloorAndKeepsAnEligiblePackage() = runTest {
         val selected = updateRelease("0.14.0")
         val optional =
-            UpdateRecord(
-                "0.12.0",
-                UpdateInfo(null, selected),
-                checkedAt = 123,
-                target = selected,
-            )
+            UpdateRecord("0.12.0", UpdateInfo(null, selected), checkedAt = 123, target = selected)
         for (saved in listOf(optional, optional.copy(blocked = true, minimum = selected.version))) {
             val load = CompletableDeferred<Unit>()
             val store = MemoryUpdateStore(saved).apply { heldLoad = load }
@@ -150,10 +141,8 @@ class AppUpdateRecoveryTest {
             assertEquals(1, service.checks)
 
             release(save)
-            assertEquals(
-                saved.copy(blocked = true, minimum = "0.14.0", target = null),
-                store.record,
-            )
+            val expected = saved.copy(blocked = true, minimum = "0.14.0", target = null)
+            assertEquals(expected, store.record)
             advanceTimeBy(600_000)
             assertEquals(1, service.checks)
             runCurrent()

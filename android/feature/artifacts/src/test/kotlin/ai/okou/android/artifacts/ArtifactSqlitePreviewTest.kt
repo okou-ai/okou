@@ -317,11 +317,7 @@ internal class ArtifactSqlitePreviewTest : ArtifactPreviewFixture() {
         compose.text("Showing first 1 rows and 1 columns.").assertIsDisplayed()
 
         compose.runOnIdle {
-            overlay.value =
-                sampleOverlay(
-                    temporary.newFile("trunc_exp.sqlite"),
-                    exportableSchema,
-                )
+            overlay.value = sampleOverlay(temporary.newFile("trunc_exp.sqlite"), exportableSchema)
         }
         compose
             .text("Showing first 1 columns. Save or open the file for the full table.")
@@ -606,7 +602,7 @@ internal fun SemanticsNodeInteraction.textLayout(): TextLayoutResult {
     return layouts.single()
 }
 
-internal fun ComposeTestRule.waitUntilAsserts(block: () -> Unit) {
+internal fun ComposeTestRule.waitUntilAsserts(block: () -> Unit) =
     waitUntil(5_000) {
         runCatching {
                 block()
@@ -614,9 +610,8 @@ internal fun ComposeTestRule.waitUntilAsserts(block: () -> Unit) {
             }
             .getOrDefault(false)
     }
-}
 
-internal fun ComposeTestRule.waitUntilRowOrder(vararg labels: String, timeoutMillis: Long = 5_000) {
+internal fun ComposeTestRule.waitUntilRowOrder(vararg labels: String, timeoutMillis: Long = 5_000) =
     waitUntil(timeoutMillis) {
         runCatching {
                 labels
@@ -626,7 +621,6 @@ internal fun ComposeTestRule.waitUntilRowOrder(vararg labels: String, timeoutMil
             }
             .getOrDefault(false)
     }
-}
 
 internal fun <A : ComponentActivity> AndroidComposeTestRule<*, A>.pressBack() = runOnUiThread {
     activity.onBackPressedDispatcher.onBackPressed()
@@ -639,10 +633,7 @@ internal fun <A : ComponentActivity> AndroidComposeTestRule<*, A>.assertStableSo
     val header1 = tag("${prefix}_1")
     val initial0 = header0.getUnclippedBoundsInRoot()
     val initial1 = header1.getUnclippedBoundsInRoot()
-    assertTrue(
-        "Expected >= 48dp header height, got ${initial0.height}",
-        initial0.height >= 48.dp,
-    )
+    assertTrue("Expected >= 48dp header height, got ${initial0.height}", initial0.height >= 48.dp)
     assertEquals(initial1.height, initial0.height)
 
     header1.performClick()

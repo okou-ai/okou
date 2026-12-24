@@ -6,6 +6,8 @@ import ai.okou.android.*
 import ai.okou.android.api.*
 import ai.okou.android.api.generated.*
 import ai.okou.android.chat.*
+import ai.okou.android.chat.ChatListFilter as Filter
+import ai.okou.android.chat.RemoteDeviceActionModel as ActionModel
 import ai.okou.android.connectors.ConnectorAuthorization
 import ai.okou.android.connectors.ConnectorResult
 import ai.okou.android.connectors.ConnectorTarget
@@ -584,7 +586,7 @@ class SessionWorkspaceIntegrationTest : SessionModelTestFixture() {
         )
 
     @Test
-    fun transcriptAndMailInvalidateSharedDirectoryAfterAuthorization() {
+    fun transcriptAndMailInvalidateSharedDirectoryAfterAuthorization(): Unit =
         ConnectorApiFixture().use { fixture ->
             val trackedScopes = mutableListOf<Job>()
             check(
@@ -651,7 +653,6 @@ class SessionWorkspaceIntegrationTest : SessionModelTestFixture() {
                 }
             }
         }
-    }
 
     private fun instructionsSnapshot(content: String) =
         PersonalInstructions("org-a", "user-a", content, "2026-12-07T00:00:00Z", "v1")
@@ -803,22 +804,16 @@ class SessionWorkspaceIntegrationTest : SessionModelTestFixture() {
 
             step { actions.activate(remoteDeviceRequest) }
 
-            assertEquals(
-                RemoteDeviceActionModel.Status.Allowed,
-                actions.currentState(remoteDeviceRequest).status,
-            )
+            val actualStatus = actions.currentState(remoteDeviceRequest).status
+            assertEquals(ActionModel.Status.Allowed, actualStatus)
             step { actions.continueAccess(remoteDeviceRequest) }
 
-            assertEquals(
-                RemoteDeviceActionModel.Status.Allowed,
-                actions.currentState(remoteDeviceRequest).status,
-            )
+            val actual = actions.currentState(remoteDeviceRequest).status
+            assertEquals(ActionModel.Status.Allowed, actual)
             assertEquals(FollowupState.Sent, actions.currentState(remoteDeviceRequest).followup)
             assertEquals(listOf(remoteDeviceRequest.deviceId), backend.grants)
-            assertEquals(
-                listOf(remoteDeviceRequest.actionId, remoteDeviceRequest.actionId),
-                backend.sends,
-            )
+            val expected = listOf(remoteDeviceRequest.actionId, remoteDeviceRequest.actionId)
+            assertEquals(expected, backend.sends)
         }
     }
 
@@ -841,10 +836,8 @@ class SessionWorkspaceIntegrationTest : SessionModelTestFixture() {
             val actions = requireNotNull(original.actionCards?.remoteDeviceActions)
             step { actions.activate(remoteDeviceRequest) }
             step { actions.allow(remoteDeviceRequest) }
-            assertEquals(
-                RemoteDeviceActionModel.Status.Approving,
-                actions.currentState(remoteDeviceRequest).status,
-            )
+            val actualStatus = actions.currentState(remoteDeviceRequest).status
+            assertEquals(ActionModel.Status.Approving, actualStatus)
 
             step { original.preferences.selectColorTheme(MemberColorTheme.BLUE_HORIZON) }
             assertEquals(SessionStage.Unavailable, model.uiState.value.stage)
@@ -857,10 +850,8 @@ class SessionWorkspaceIntegrationTest : SessionModelTestFixture() {
             val recovered = requireNotNull(ready.actionCards?.remoteDeviceActions)
             assertEquals(original.identity, ready.identity)
             step { recovered.activate(remoteDeviceRequest) }
-            assertEquals(
-                RemoteDeviceActionModel.Status.Allowed,
-                recovered.currentState(remoteDeviceRequest).status,
-            )
+            val actual = recovered.currentState(remoteDeviceRequest).status
+            assertEquals(ActionModel.Status.Allowed, actual)
             assertEquals(listOf(remoteDeviceRequest.deviceId), backend.grants)
             assertTrue(backend.sends.isEmpty())
         }
@@ -883,10 +874,7 @@ class SessionWorkspaceIntegrationTest : SessionModelTestFixture() {
             assertNotEquals(original.identity.authorizationScope, ready.identity.authorizationScope)
             step { actions.activate(remoteDeviceRequest) }
 
-            assertEquals(
-                RemoteDeviceActionModel.Status.Ready,
-                actions.currentState(remoteDeviceRequest).status,
-            )
+            assertEquals(ActionModel.Status.Ready, actions.currentState(remoteDeviceRequest).status)
             assertEquals(listOf(remoteDeviceRequest.actionId), backend.sends)
         }
     }
@@ -1331,7 +1319,7 @@ class SessionWorkspaceIntegrationTest : SessionModelTestFixture() {
 
     private fun TestScope.rememberWorkspace(model: SessionModel) {
         val ready = model.readyWorkspace()
-        ready.chats.selectFilter(ChatListFilter.Muted)
+        ready.chats.selectFilter(Filter.Muted)
         step { ready.preferences.selectTimezone("Asia/Tokyo") }
         ready.preferences.selectTimezone("Asia/Shanghai")
         assertWorkspaceMemory(model, retained = true)
@@ -1339,10 +1327,7 @@ class SessionWorkspaceIntegrationTest : SessionModelTestFixture() {
 
     private fun assertWorkspaceMemory(model: SessionModel, retained: Boolean) {
         val ready = model.readyWorkspace()
-        assertEquals(
-            if (retained) ChatListFilter.Muted else ChatListFilter.Inbox,
-            ready.chats.uiState.value.filter,
-        )
+        assertEquals(if (retained) Filter.Muted else Filter.Inbox, ready.chats.uiState.value.filter)
         assertEquals(
             if (retained) "Asia/Shanghai" else "UTC",
             ready.preferences.uiState.value.timezone,
@@ -1454,10 +1439,8 @@ class SessionWorkspaceIntegrationTest : SessionModelTestFixture() {
             assertNotNull(model.uiState.value.entryFailure)
             assertTrue(foreground.shouldSuppress("user-b", "org-b"))
             assertNotNull(foreground.warmerFor("user-b", "org-b"))
-            assertEquals(
-                PushRegistrationState.Registered("install-signout", 5L),
-                registrar.state.value,
-            )
+            val expected = PushRegistrationState.Registered("install-signout", 5L)
+            assertEquals(expected, registrar.state.value)
             assertEquals(5L, service.registered.last().second.revision)
 
             // An in-flight onNewToken POST is cancelled immediately when Sign Out starts so it
@@ -2241,7 +2224,7 @@ class SessionModelTest : SessionModelTestFixture() {
         val token = CompletableDeferred<String>()
         start {
             val original = model.readyWorkspace()
-            original.chats.selectFilter(ChatListFilter.Muted)
+            original.chats.selectFilter(Filter.Muted)
             auth.tokenAction = { withContext(NonCancellable) { token.await() } }
             val request = step { async { runCatching { resources.first().tokens.token() } } }
             model.chooseWorkspace("not-a-membership")
@@ -2250,14 +2233,14 @@ class SessionModelTest : SessionModelTestFixture() {
             assertTrue(resources.first().closed)
             val next = model.readyWorkspace()
             assertNotSame(original.chats, next.chats)
-            assertEquals(ChatListFilter.Inbox, next.chats.uiState.value.filter)
+            assertEquals(Filter.Inbox, next.chats.uiState.value.filter)
             step { token.complete("old-token") }
             assertTrue(request.await().exceptionOrNull() is CancellationException)
             step { model.chooseWorkspace("org-a") }
             val restored = model.readyWorkspace()
             assertEquals("org-a", restored.identity.workspaceId)
             assertNotSame(original.chats, restored.chats)
-            assertEquals(ChatListFilter.Muted, restored.chats.uiState.value.filter)
+            assertEquals(Filter.Muted, restored.chats.uiState.value.filter)
         }
     }
 

@@ -9,6 +9,7 @@ import ai.okou.android.api.httpError
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.auth.WorkspaceSession
 import ai.okou.android.settings.ModelAccountType as SubType
+import ai.okou.android.settings.QuotaPeriod as Period
 import ai.okou.android.settings.SettingsNotice as Notice
 import ai.okou.android.state.SettingsDestination as Dest
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
@@ -113,6 +114,13 @@ internal abstract class WorkspaceSettingsModelTestFixture {
             backgroundScope,
         )
 
+    protected fun TestScope.realtimeSettings(
+        api: ChatListApiFixture,
+        service: WorkspaceSession,
+        invalidations: Flow<WorkspaceSettingsRealtimeInvalidation>,
+        admin: Boolean = false,
+    ) = settings(api, admin = admin, service = service, realtimeInvalidations = invalidations)
+
     internal fun TestScope.settings(
         api: ChatListApiFixture,
         store: ViewModelStore = newStore(),
@@ -206,20 +214,15 @@ internal class WorkspaceSettingsModelTest : WorkspaceSettingsModelTestFixture() 
             val googleAi = list.single { it.id == primary }
             assertEquals("google-personal@example.com", googleAi.accountEmail)
             assertEquals("pro", googleAi.planType)
-            assertEquals(
-                listOf(QuotaPeriod.Short, QuotaPeriod.Week),
-                googleAi.quotas().map { it.period },
-            )
+            assertEquals(listOf(Period.Short, Period.Week), googleAi.quotas().map { it.period })
             m.activate(alt)
             assertEquals(alt, m.ui.switching[ModelAccountProvider.GoogleAi])
             val switched = m.await { s ->
                 s.accounts.value.orEmpty().any { it.id == alt && it.isActive == true }
             }
             val active = switched.accounts.value.orEmpty().filter { it.isActive == true }
-            assertEquals(
-                setOf(Acct.primaryAccount, Acct.claudeAccount, alt),
-                active.map { it.id }.toSet(),
-            )
+            val expected = setOf(Acct.primaryAccount, Acct.claudeAccount, alt)
+            assertEquals(expected, active.map { it.id }.toSet())
             assertEquals(SubType.ANTIGRAVITY, active.single { it.id == alt }.type)
             assertEquals(listOf(alt), fixture.activations.toList())
             assertEquals(0, fixture.featureSwitchReads.get())
@@ -237,14 +240,10 @@ internal class WorkspaceSettingsModelTest : WorkspaceSettingsModelTestFixture() 
             val loaded = m.openAccounts()
             runCurrent()
             collector.cancel()
-            assertEquals(
-                listOf(Acct.primaryGoogleAiAccount, Acct.alternateGoogleAiAccount),
-                loaded.accounts.value?.map { it.id },
-            )
-            assertFalse(
-                "Cold open with only Google AI must not emit an empty account list",
-                observed.any { it != null && it.isEmpty() },
-            )
+            val expected = listOf(Acct.primaryGoogleAiAccount, Acct.alternateGoogleAiAccount)
+            assertEquals(expected, loaded.accounts.value?.map { it.id })
+            val diagnostic = "Cold open with only Google AI must not emit an empty account list"
+            assertFalse(diagnostic, observed.any { it != null && it.isEmpty() })
             assertEquals(0, fixture.featureSwitchReads.get())
         }
 
@@ -257,7 +256,7 @@ internal class WorkspaceSettingsModelTest : WorkspaceSettingsModelTestFixture() 
         assertEquals(0, fixture.accountReads.get())
         val accounts = checkNotNull(m.openAccounts().accounts.value)
         val alt = accounts.single { it.id == Acct.alternateAccount }
-        assertEquals(listOf(QuotaPeriod.Week), alt.quotas().map { it.period })
+        assertEquals(listOf(Period.Week), alt.quotas().map { it.period })
         val claude = accounts.single { it.provider == ModelAccountProvider.Claude }
         assertEquals(listOf(0.0, 0.0), claude.quotas().map { it.remaining })
         val usage = checkNotNull(claude.subscriptionUsage)
@@ -281,7 +280,7 @@ internal class WorkspaceSettingsModelTest : WorkspaceSettingsModelTestFixture() 
                 )
                 .quotas()
                 .single()
-        assertEquals(QuotaPeriod.Short, resetOnly.period)
+        assertEquals(Period.Short, resetOnly.period)
         assertNull(resetOnly.remaining)
         val credits = alt.subscriptionCredits
         check(credits is CanonicalOptional.Present)
@@ -492,13 +491,7 @@ internal class WorkspaceSettingsModelTest : WorkspaceSettingsModelTestFixture() 
                     }
                 }
             val invalidations = MutableSharedFlow<WorkspaceSettingsRealtimeInvalidation>()
-            val model =
-                settings(
-                    api,
-                    admin = true,
-                    service = service,
-                    realtimeInvalidations = invalidations,
-                )
+            val model = realtimeSettings(api, service, invalidations, admin = true)
             val balance = model.creditBalance
             model.visible(Dest.CreditBalance)
             balance.state.first { it.usagePack.value != null && it.workspaceCredits.value != null }
@@ -553,13 +546,7 @@ internal class WorkspaceSettingsModelTest : WorkspaceSettingsModelTestFixture() 
                         }
                 }
             val invalidations = MutableSharedFlow<WorkspaceSettingsRealtimeInvalidation>()
-            val m =
-                settings(
-                    api,
-                    admin = true,
-                    service = service,
-                    realtimeInvalidations = invalidations,
-                )
+            val m = realtimeSettings(api, service, invalidations, admin = true)
 
             m.visible(Dest.CreditBalance)
             val _ =
@@ -626,13 +613,7 @@ internal class WorkspaceSettingsModelTest : WorkspaceSettingsModelTestFixture() 
                         }
                 }
             val invalidations = MutableSharedFlow<WorkspaceSettingsRealtimeInvalidation>()
-            val m =
-                settings(
-                    api,
-                    admin = true,
-                    service = service,
-                    realtimeInvalidations = invalidations,
-                )
+            val m = realtimeSettings(api, service, invalidations, admin = true)
 
             m.defaultModel.foreground(true)
             m.defaultModel.showSettings(Dest.Overview)
@@ -676,7 +657,7 @@ internal class WorkspaceSettingsModelTest : WorkspaceSettingsModelTestFixture() 
                     if (disconnected) ModelAccountSubscriptions(emptyList())
                     else api.service.recoverySubscriptions()
             }
-        val m = settings(api, service = service, realtimeInvalidations = invalidations)
+        val m = realtimeSettings(api, service, invalidations)
         val defaults = m.defaultModel
         fun navigate(page: Dest?) {
             m.visible(page, fromSettings = true)
@@ -715,7 +696,7 @@ internal class WorkspaceSettingsModelTest : WorkspaceSettingsModelTestFixture() 
                 override suspend fun userModels() = catalog.also { modelReads++ }
             }
         val invalidations = MutableSharedFlow<WorkspaceSettingsRealtimeInvalidation>()
-        val m = settings(api, service = service, realtimeInvalidations = invalidations)
+        val m = realtimeSettings(api, service, invalidations)
 
         m.defaultModel.foreground(true)
         m.defaultModel.showSettings(null)
@@ -752,8 +733,7 @@ internal class WorkspaceSettingsModelTest : WorkspaceSettingsModelTestFixture() 
                         }
                 }
             val notices = MutableSharedFlow<WorkspaceSettingsRealtimeInvalidation>()
-            val defaults =
-                settings(api, service = service, realtimeInvalidations = notices).defaultModel
+            val defaults = realtimeSettings(api, service, notices).defaultModel
             defaults.foreground(true)
             defaults.showSettings(null)
             defaults.showConversation(true)
@@ -815,7 +795,7 @@ internal class WorkspaceSettingsModelTest : WorkspaceSettingsModelTestFixture() 
                     }
                 }
             val invalidations = MutableSharedFlow<WorkspaceSettingsRealtimeInvalidation>()
-            val m = settings(api, service = service, realtimeInvalidations = invalidations)
+            val m = realtimeSettings(api, service, invalidations)
 
             val _ = m.openAccounts()
             assertEquals(1, accountReads)
@@ -826,10 +806,7 @@ internal class WorkspaceSettingsModelTest : WorkspaceSettingsModelTestFixture() 
 
             m.activate(Acct.alternateAccount)
             activateGate.started.await()
-            assertEquals(
-                Acct.alternateAccount,
-                m.ui.switching[ModelAccountProvider.ChatGPT],
-            )
+            assertEquals(Acct.alternateAccount, m.ui.switching[ModelAccountProvider.ChatGPT])
             assertEquals(2, accountReads)
 
             activateGate.release.complete(Unit)

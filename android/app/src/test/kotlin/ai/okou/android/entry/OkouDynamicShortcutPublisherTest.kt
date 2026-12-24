@@ -59,10 +59,7 @@ class OkouDynamicShortcutPublisherTest {
     private val identity = homeSurfaceIdentity
 
     private fun confirmedThread(id: String, title: String) =
-        ChatListUiState(
-            threads = listOf(homeSurfaceChat(id, "12:00:00", title)),
-            confirmedAt = 1_000L,
-        )
+        ChatListUiState(listOf(homeSurfaceChat(id, "12:00:00", title)), confirmedAt = 1_000L)
 
     @Test
     fun selectPriorityChatsOrdersUnreadWorkingPinnedRecentNewestFirstWithinGroups() {
@@ -187,10 +184,8 @@ class OkouDynamicShortcutPublisherTest {
         assertEquals(3, projection.unreadCount)
         assertEquals(1, projection.workingCount)
         assertEquals(listOf("unread-3", "unread-2"), projection.chats.map { it.thread.id })
-        assertEquals(
-            listOf(PriorityChatState.Unread, PriorityChatState.Unread),
-            projection.chats.map { it.state },
-        )
+        val expected = listOf(PriorityChatState.Unread, PriorityChatState.Unread)
+        assertEquals(expected, projection.chats.map { it.state })
 
         val full =
             projectPriorityChats(
@@ -339,11 +334,7 @@ class OkouDynamicShortcutPublisherTest {
         val publisher = publisher(store)
         val syncScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         val sync =
-            HomeScreenSync(
-                scope = syncScope,
-                dynamicShortcuts = { publisher },
-                widgetSnapshot = { null },
-            )
+            HomeScreenSync(syncScope, dynamicShortcuts = { publisher }, widgetSnapshot = { null })
         val owner1 = Any()
         val clearDone = CompletableDeferred<Unit>()
         try {

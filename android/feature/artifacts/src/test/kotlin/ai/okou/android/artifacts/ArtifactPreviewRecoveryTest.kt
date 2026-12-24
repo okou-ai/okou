@@ -38,9 +38,7 @@ class ArtifactPreviewRecoveryTest {
                     position = rememberScrollState(),
                     wide = false,
                     chrome =
-                        ViewerPageChrome(
-                            recovery = ViewerRecovery({ retries++ }, openWith, true),
-                        ),
+                        ViewerPageChrome(recovery = ViewerRecovery({ retries++ }, openWith, true)),
                     onOpenWith = openWith,
                     onOpenInBrowser = { browsed++ },
                 )

@@ -261,10 +261,8 @@ class ElicitationActionModelTest {
             assertEditorClosed()
             assertEquals(listOf(form.threadId), accepted)
             assertEquals(2, api.writes.size)
-            assertEquals(
-                listOf(form.requestId, form.requestId),
-                api.writes.map { it.clientEventId },
-            )
+            val expectedList = listOf(form.requestId, form.requestId)
+            assertEquals(expectedList, api.writes.map { it.clientEventId })
         }
 
     @Test
@@ -303,10 +301,8 @@ class ElicitationActionModelTest {
         model.toggleOption(multi, "tags", "work", checked = true)
         model.toggleOption(multi, "tags", "work", checked = true)
         model.toggleOption(multi, "tags", "home", checked = true)
-        assertEquals(
-            JsonArray(listOf(JsonPrimitive("work"), JsonPrimitive("home"))),
-            editor(multi)?.draft?.get("tags"),
-        )
+        val expectedJsonArray = JsonArray(listOf(JsonPrimitive("work"), JsonPrimitive("home")))
+        assertEquals(expectedJsonArray, editor(multi)?.draft?.get("tags"))
         model.toggleOption(multi, "tags", "work", checked = false)
         assertEquals(JsonArray(listOf(JsonPrimitive("home"))), editor(multi)?.draft?.get("tags"))
     }

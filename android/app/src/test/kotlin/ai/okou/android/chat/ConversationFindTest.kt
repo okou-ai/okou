@@ -1,5 +1,6 @@
 package ai.okou.android.chat
 
+import ai.okou.android.chat.ConversationFindVisit as FindVisit
 import ai.okou.android.testHistoryEvent
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.input.InputMode
@@ -37,19 +38,13 @@ class ConversationFindTest {
         query: String,
         replyText: String? = null,
         timeFormats: MutableStateFlow<MarkdownTimeFormat>? = null,
-    ): ConversationFindVisit {
+    ): FindVisit {
         val rows = listOf(event)
         val base = projectEvents(rows, threadId = event.threadId)
         val transcript =
             if (replyText == null) base
             else base.copy(messages = listOf(textMessage(event, replyText)))
-        val visit =
-            ConversationFindVisit(
-                transcript,
-                rows,
-                artifactCards = false,
-                restoreActionsFocus = false,
-            )
+        val visit = FindVisit(transcript, rows, artifactCards = false, restoreActionsFocus = false)
         val dispatcher = StandardTestDispatcher(testScheduler)
         visit.commitQuery(query)
         backgroundScope.launch(dispatcher) {
@@ -62,7 +57,7 @@ class ConversationFindTest {
     }
 
     @OptIn(ExperimentalCoroutinesApi::class)
-    private fun TestScope.commitAndRun(visit: ConversationFindVisit, query: String) {
+    private fun TestScope.commitAndRun(visit: FindVisit, query: String) {
         Snapshot.withMutableSnapshot { visit.commitQuery(query) }
         runCurrent()
     }
@@ -158,10 +153,8 @@ class ConversationFindTest {
         val reply = textMessage(preview, "Before\n```html-preview\n$html\n```\nAfter")
         val example = textMessage(code, "```html\n$html\n```")
         val messages = listOf(reply, example)
-        assertEquals(
-            "Before\n\nSales & Tax\n\nAfter\n\n$html",
-            messages.copyText("Image", null, null, htmlPreviewEnabled = true),
-        )
+        val expected = "Before\n\nSales & Tax\n\nAfter\n\n$html"
+        assertEquals(expected, messages.copyText("Image", null, null, htmlPreviewEnabled = true))
         suspend fun find(keyword: String) =
             conversationFindResults(
                 messages,
@@ -190,7 +183,7 @@ class ConversationFindTest {
         val transcript =
             projectEvents(rows, threadId = row.threadId).copy(messages = listOf(message))
         val visit =
-            ConversationFindVisit(
+            FindVisit(
                 null,
                 emptyList(),
                 false,
@@ -214,10 +207,8 @@ class ConversationFindTest {
         }
         runCurrent()
         assertEquals(html, visit.results?.single()?.text)
-        assertEquals(
-            html,
-            transcript.messages.copyText("Image", null, null, htmlPreviewEnabled = false),
-        )
+        val actual = transcript.messages.copyText("Image", null, null, htmlPreviewEnabled = false)
+        assertEquals(html, actual)
     }
 
     @Test
@@ -301,7 +292,7 @@ class ConversationFindTest {
         val transcript =
             projectEvents(row, threadId = row.threadId).copy(messages = listOf(message))
         val visit =
-            ConversationFindVisit(
+            FindVisit(
                 null,
                 emptyList(),
                 false,
@@ -353,11 +344,7 @@ class ConversationFindTest {
                 createdAt = "2026-11-13T23:59:00Z",
             )
         val undated =
-            testHistoryEvent(
-                id = "77777777-7777-4777-8777-777777777772",
-                seq = 4,
-                createdAt = "invalid",
-            )
+            testHistoryEvent("77777777-7777-4777-8777-777777777772", seq = 4, createdAt = "invalid")
         val rows = listOf(reply, request, undated)
         val transcript = projectEvents(rows, threadId = reply.threadId)
         val results =
@@ -403,11 +390,7 @@ class ConversationFindTest {
                 "Check [Approve GitHub]($retired) now.\n\n$retired\n\n(https://a.okou.io/j0cekeay38.png)\n\nFinal visible paragraph."
             val messages = listOf(textMessage(row, reply))
             val context =
-                ConversationActionContext(
-                    threadId = row.threadId,
-                    orgId = "org_1",
-                    userId = "user_1",
-                )
+                ConversationActionContext(row.threadId, orgId = "org_1", userId = "user_1")
             suspend fun find(keyword: String, msgs: List<HistoryMessage> = messages) =
                 conversationFindResults(
                     msgs,

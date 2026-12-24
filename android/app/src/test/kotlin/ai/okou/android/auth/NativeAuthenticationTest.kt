@@ -21,9 +21,7 @@ class NativeAuthenticationTest {
     private val service = FakeNativeAuthService()
     private val model = NativeAuthModel(service)
 
-    private fun show() {
-        compose.setOkouContent { NativeAuthentication(model) }
-    }
+    private fun show() = compose.setOkouContent { NativeAuthentication(model) }
 
     private fun tap(text: String) {
         compose.onNodeWithText(text).performScrollTo().performClick()

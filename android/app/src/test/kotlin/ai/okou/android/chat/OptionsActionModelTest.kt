@@ -315,11 +315,7 @@ class OptionsActionModelTest {
         val transcript =
             recordTranscript(
                 promptRow(parts = "$metadata,$answer"),
-                revokeRow(
-                    id = "ffffffff-ffff-4fff-8fff-ffffffffffff",
-                    seq = 2L,
-                    revokesId = request.requestId,
-                ),
+                revokeRow("ffffffff-ffff-4fff-8fff-ffffffffffff", 2L, request.requestId),
             )
         assertTrue(transcript.optionsSelections.isEmpty())
         assertTrue(transcript.messages.isEmpty())
@@ -733,15 +729,9 @@ class OptionsActionContractTest {
             formatted,
         )
         val parsed = parseChatOptionsSelectionMessage(formatted, OptionsTestId.uppercase())
-        assertEquals(
-            ChatOptionsSelection(OptionsTestId, "direct", "Direct  pitch\tA"),
-            parsed,
-        )
+        assertEquals(ChatOptionsSelection(OptionsTestId, "direct", "Direct  pitch\tA"), parsed)
         assertNull(
-            parseChatOptionsSelectionMessage(
-                formatted,
-                "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
-            ),
+            parseChatOptionsSelectionMessage(formatted, "dddddddd-dddd-4ddd-8ddd-dddddddddddd"),
         )
         assertNull(
             parseChatOptionsSelectionMessage(

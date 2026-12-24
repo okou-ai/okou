@@ -61,10 +61,8 @@ internal class ComputerToolsUiTest {
         val initial = RemoteDeviceDirectoryUiState(devices = devices)
         fun sections(state: RemoteDeviceDirectoryUiState) =
             checkNotNull(computersCatalogSections(state, ComputersDirectoryScope.All, ""))
-        assertEquals(
-            listOf("dev-4", "dev-3", "dev-2", "dev-11"),
-            sections(initial).mine.map { it.id },
-        )
+        val expected = listOf("dev-4", "dev-3", "dev-2", "dev-11")
+        assertEquals(expected, sections(initial).mine.map { it.id })
         val after = sections(initial.accessed("dev-2"))
         assertEquals(listOf("dev-2", "dev-4", "dev-3", "dev-11"), after.mine.map { it.id })
         assertEquals(listOf("dev-5"), after.shared.map { it.id })

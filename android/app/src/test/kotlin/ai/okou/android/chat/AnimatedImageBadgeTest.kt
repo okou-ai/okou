@@ -42,6 +42,15 @@ internal fun testAnimatedGifBytes(): ByteArray =
 @Config(qualifiers = "en-rUS-w412dp-h892dp-mdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 internal class AnimatedImageBadgeTest : ActivityFileFixture() {
+    @Composable
+    private fun Attachment(
+        file: ChatAttachmentReference,
+        images: InlineArtifactImages?,
+        local: File? = null,
+    ) {
+        ChatAttachmentImage(file, images, CHAT_PERSONAL, local, Modifier.size(180.dp))
+    }
+
     private fun b64(value: String): ByteArray = Base64.decode(value, Base64.DEFAULT)
 
     private val animatedGif = testAnimatedGifBytes()
@@ -70,10 +79,8 @@ internal class AnimatedImageBadgeTest : ActivityFileFixture() {
             val file = temporary.newFile("animation.$format").apply { writeBytes(bytes) }
             val request = ImageRequest.Builder(context).data(file).build()
             val preview = loader.execute(request)
-            assertTrue(
-                "Expected a static $format preview, got $preview",
-                preview is SuccessResult && preview.image is BitmapImage,
-            )
+            val diagnostic = "Expected a static $format preview, got $preview"
+            assertTrue(diagnostic, preview is SuccessResult && preview.image is BitmapImage)
             val original = loader.execute(request.newBuilder().allowAnimatedImage().build())
             assertTrue(
                 "Expected a playable $format original, got $original",
@@ -160,12 +167,7 @@ internal class AnimatedImageBadgeTest : ActivityFileFixture() {
         val webpFile = File(temporary.root, "dance.webp").apply { writeBytes(animatedWebP) }
         val staticFile = File(temporary.root, "still.gif").apply { writeBytes(staticGif) }
         val gifAttachment =
-            ChatAttachmentReference(
-                id = "att-gif",
-                filename = "loop.gif",
-                contentType = "image/gif",
-                size = animatedGif.size.toLong(),
-            )
+            ChatAttachmentReference("att-gif", "loop.gif", "image/gif", animatedGif.size.toLong())
         val webpAttachment =
             ChatAttachmentReference(
                 id = "att-webp",
@@ -174,12 +176,7 @@ internal class AnimatedImageBadgeTest : ActivityFileFixture() {
                 size = animatedWebP.size.toLong(),
             )
         val staticAttachment =
-            ChatAttachmentReference(
-                id = "att-static",
-                filename = "still.gif",
-                contentType = "image/gif",
-                size = staticGif.size.toLong(),
-            )
+            ChatAttachmentReference("att-static", "still.gif", "image/gif", staticGif.size.toLong())
         setInteractiveContent {
             Box(Modifier.width(320.dp).padding(16.dp)) {
                 // Neighbouring pictures of one message stack, so each is its own here.
@@ -224,13 +221,7 @@ internal class AnimatedImageBadgeTest : ActivityFileFixture() {
                 },
             )
             setInteractiveContent {
-                ChatAttachmentImage(
-                    file = attachment,
-                    images = images,
-                    threadId = CHAT_PERSONAL,
-                    localFile = null,
-                    modifier = Modifier.size(180.dp),
-                )
+                Attachment(attachment, images)
             }
             waitExists(animatedImageMatcher("remote.webp"), 5_000)
             assertDisplayed(unmergedTag("chat_attachment_animated_badge"), unmergedText("GIF"))
@@ -307,13 +298,7 @@ internal class AnimatedImageBadgeTest : ActivityFileFixture() {
                 var routeEpoch by mutableIntStateOf(0)
                 setInteractiveContent {
                     key(routeEpoch) {
-                        ChatAttachmentImage(
-                            file = attachment,
-                            images = images,
-                            threadId = CHAT_PERSONAL,
-                            localFile = localFile,
-                            modifier = Modifier.size(180.dp),
-                        )
+                        Attachment(attachment, images, localFile)
                     }
                 }
                 // Frame 0 while sending: image renders immediately with zero placeholder and
@@ -368,13 +353,7 @@ internal class AnimatedImageBadgeTest : ActivityFileFixture() {
                 )
             }
             setInteractiveContent {
-                ChatAttachmentImage(
-                    file = video,
-                    images = images,
-                    threadId = CHAT_PERSONAL,
-                    localFile = null,
-                    modifier = Modifier.size(180.dp),
-                )
+                Attachment(video, images)
             }
             val contentMatcher = hasTestTag("chat_attachment_image_content")
             waitAny(contentMatcher, 5_000)
@@ -516,10 +495,7 @@ internal class AnimatedImageBadgeTest : ActivityFileFixture() {
             attachment
                 .assertWidthIsEqualTo(OkouControl.mediaTileWidth)
                 .assertHeightIsEqualTo(OkouControl.cardMediaHeight)
-            assertEquals(
-                group.getUnclippedBoundsInRoot().right,
-                attachment.getUnclippedBoundsInRoot().right,
-            )
+            assertEquals(group.bounds().right, attachment.bounds().right)
         }
         assertTile()
         compose.runOnIdle { width.value = 240.dp }

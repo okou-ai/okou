@@ -258,10 +258,8 @@ class ForYouRenderingTest {
         compose.waitForIdle()
         assertEquals(0, unpinnedIntrinsicCalls)
         assertEquals(256, coldHeightPx)
-        assertTrue(
-            "expected at most one cold-start intrinsic probe, got $coldIntrinsicCalls",
-            coldIntrinsicCalls <= 1,
-        )
+        val diagnostic = "expected at most one cold-start intrinsic probe, got $coldIntrinsicCalls"
+        assertTrue(diagnostic, coldIntrinsicCalls <= 1)
 
         for (step in listOf(0.25f, 0.5f, 0.75f, 1f)) {
             compose.runOnIdle { progress.floatValue = step }
@@ -326,10 +324,8 @@ class ForYouRenderingTest {
         val veiled = capturePixels("ground")
         val veiledCenter = veiled[veiled.width / 2, centerY]
         assertNotEquals(centerColor, veiledCenter)
-        assertTrue(
-            "expected veil to lighten ground: before=$centerColor after=$veiledCenter",
-            veiledCenter.blue > centerColor.blue,
-        )
+        val diagnostic = "expected veil to lighten ground: before=$centerColor after=$veiledCenter"
+        assertTrue(diagnostic, veiledCenter.blue > centerColor.blue)
 
         compose.runOnIdle { boxHeight.value = 260.dp }
         compose.waitForIdle()

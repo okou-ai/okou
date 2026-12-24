@@ -4,6 +4,7 @@ import ai.okou.android.*
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.Indicators
 import ai.okou.android.api.generated.ProjectArchive
+import ai.okou.android.chat.ChatListFilter as Filter
 import kotlinx.serialization.json.Json
 import okhttp3.mockwebserver.MockResponse
 import org.junit.Assert.*
@@ -38,13 +39,7 @@ class ChatReplayTest {
             assertEquals(CHAT_PERSONAL, restored.connectionId)
             assertEquals("/project", restored.path)
             assertEquals("a0", restored.sortOrder)
-            val old =
-                testConfirmedChat(
-                    id = "old",
-                    title = "Old unread",
-                    projectId = CHAT_PROJECT,
-                    pinnedAt = CHAT_DATE,
-                )
+            val old = testConfirmedChat("old", "Old unread", CHAT_PROJECT, pinnedAt = CHAT_DATE)
             val boundary = old.copy(id = "boundary", archived = true)
             val fresh = old.copy(id = "new", pinnedAt = null)
             val muted = fresh.copy(id = "muted", muted = true)
@@ -66,31 +61,24 @@ class ChatReplayTest {
                     projectList = ProjectListUiState(rows = listOf(archived, empty)),
                     indicators = unread,
                 )
-            fun ChatListUiState.groups(filter: ChatListFilter) =
+            fun ChatListUiState.groups(filter: Filter) =
                 chatListGroups(this, filter).filter { it.project != null }
 
-            assertTrue(state.groups(ChatListFilter.Inbox).isEmpty())
-            assertTrue(state.groups(ChatListFilter.Unread).isEmpty())
+            assertTrue(state.groups(Filter.Inbox).isEmpty())
+            assertTrue(state.groups(Filter.Unread).isEmpty())
             assertFalse(state.canMarkAllRead())
-            assertEquals(
-                listOf(threads, emptyList<ConfirmedChat>()),
-                state.groups(ChatListFilter.Archived).map { it.threads },
-            )
-            assertEquals(listOf(muted), state.groups(ChatListFilter.Muted).single().threads)
+            val expected = listOf(threads, emptyList<ConfirmedChat>())
+            assertEquals(expected, state.groups(Filter.Archived).map { it.threads })
+            assertEquals(listOf(muted), state.groups(Filter.Muted).single().threads)
             val recalled =
                 state.withUpdates(projectList = ProjectListUiState(rows = listOf(restored, empty)))
             assertTrue(old.id in recalled.unreadChatIds())
             assertEquals(setOf(fresh.id, muted.id), recalled.projectUnreadChatIds())
-            assertEquals(listOf(fresh), recalled.groups(ChatListFilter.Unread).single().threads)
+            assertEquals(listOf(fresh), recalled.groups(Filter.Unread).single().threads)
             assertTrue(recalled.canMarkAllRead())
-            assertEquals(
-                listOf(old, fresh, muted),
-                recalled.groups(ChatListFilter.Inbox).single().threads,
-            )
-            assertEquals(
-                listOf(listOf(boundary), emptyList<ConfirmedChat>()),
-                recalled.groups(ChatListFilter.Archived).map { it.threads },
-            )
+            assertEquals(listOf(old, fresh, muted), recalled.groups(Filter.Inbox).single().threads)
+            val expectedList = listOf(listOf(boundary), emptyList<ConfirmedChat>())
+            assertEquals(expectedList, recalled.groups(Filter.Archived).map { it.threads })
         }
 
     @Test
@@ -166,14 +154,7 @@ class ChatReplayTest {
 
     @Test
     fun validZeroCursorCatchesUpWithoutDependingOnAnotherSnapshot() = runChatApiTest { fixture ->
-        val cached =
-            ProjectCheckpoint(
-                ProjectArchive(
-                    listOf(ConfirmedProject(CHAT_PROJECT, "Before", CHAT_DATE, CHAT_DATE)),
-                    null,
-                    0,
-                ),
-            )
+        val cached = ProjectCheckpoint(ProjectArchive(listOf(confirmedProject("Before")), null, 0))
         fixture.projects = { MockResponse().setResponseCode(503) }
         fixture.projectEvents = {
             jsonResponse(

@@ -225,8 +225,7 @@ internal class ConversationRunDebugRootTest : MainActivityFixture() {
         ConversationUsageApiFixture(app.transport)
         openPersonalChat(hasContentDescription("Credit usage"))
         waitExists(moreButtonMatcher)
-        val downvote = hasContentDescription("Bad response") and isEnabled() and isOff()
-        val bad = awaitMatch(downvote)
+        val bad = awaitMatch(hasContentDescription("Bad response") and isEnabled() and isOff())
         val form = tag("response_feedback_sheet")
         val sharePanel = tag("conversation_share_panel")
         val usagePanel = tag("conversation_credit_usage_panel")
@@ -284,10 +283,7 @@ internal class ConversationRunDebugRootTest : MainActivityFixture() {
     fun debugSwitchEnabledShowsRunDebugLinkDuringProcessingAndTransitionsWithoutDuplicates() {
         val liveRunId = "44444444-4444-4444-8444-444444444444"
         val prompt = promptEvent(1, multilinePrompt("Processing prompt"), liveRunId)
-        openDebugChat(
-            expected = hasText(str(R.string.conversation_processing)),
-            events = listOf(prompt),
-        )
+        openDebugChat(hasText(str(R.string.conversation_processing)), listOf(prompt))
         val debugButtons = compose.onAllNodes(moreButtonMatcher)
         debugButtons.assertCountEquals(1)
         compose.onAllNodes(hasTestTag("conversation_reply_actions")).assertCountEquals(1)

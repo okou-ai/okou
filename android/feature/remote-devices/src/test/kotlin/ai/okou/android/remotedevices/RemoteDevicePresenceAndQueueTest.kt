@@ -1,6 +1,8 @@
 package ai.okou.android.remotedevices
 
 import ai.okou.android.api.httpError
+import ai.okou.android.remotedevices.RemoteDeviceDirectoryUiState as DirectoryState
+import ai.okou.android.remotedevices.RemoteDeviceHostLiveState as HostState
 import ai.okou.android.state.ComputersDirectoryScope
 import java.io.IOException
 import kotlin.time.Duration.Companion.minutes
@@ -19,7 +21,7 @@ internal class RemoteDevicePresenceAndQueueTest : RemoteDeviceDirectoryFixture()
         openWith(h, mine, shared)
 
         assertEquals(listOf("host-mine"), h.service.hostCalls)
-        assertEquals(RemoteDeviceHostLiveState.Online, h.ui.presenceFor(mine)?.state)
+        assertEquals(HostState.Online, h.ui.presenceFor(mine)?.state)
         assertNull(h.ui.presenceFor(shared))
 
         runStep { h.model.select(shared.id) }
@@ -32,14 +34,14 @@ internal class RemoteDevicePresenceAndQueueTest : RemoteDeviceDirectoryFixture()
         val broken = ownedDevice(id = "dev-2", hostIds = listOf("host-503"))
         h.service.hostStatusHandler = { hostId ->
             if (hostId == "host-503") throw httpError(503, message = "Host offline")
-            presence(RemoteDeviceHostLiveState.Online)
+            presence(HostState.Online)
         }
         openWith(h, healthy, broken)
 
         assertNull(h.ui.directoryFailure)
-        assertEquals(RemoteDeviceHostLiveState.Online, h.ui.presenceFor(healthy)?.state)
+        assertEquals(HostState.Online, h.ui.presenceFor(healthy)?.state)
         val degraded = h.ui.presenceFor(broken)
-        assertEquals(RemoteDeviceHostLiveState.Unavailable, degraded?.state)
+        assertEquals(HostState.Unavailable, degraded?.state)
         assertEquals("2026-12-18T11:00:00Z", degraded?.lastSeenAt)
     }
 
@@ -47,8 +49,8 @@ internal class RemoteDevicePresenceAndQueueTest : RemoteDeviceDirectoryFixture()
     fun multiConnectionDeviceResolvesOnlineWhenAnyHostOnline() = runHarness { h ->
         val device = ownedDevice(id = "dev-multi", hostIds = listOf("host-a", "host-b"))
         h.service.hostStatusHandler = { hostId ->
-            if (hostId == "host-a") presence(RemoteDeviceHostLiveState.Offline)
-            else presence(RemoteDeviceHostLiveState.Online, "2026-12-18T12:00:00.500Z")
+            if (hostId == "host-a") presence(HostState.Offline)
+            else presence(HostState.Online, "2026-12-18T12:00:00.500Z")
         }
         openWith(h, device)
 
@@ -59,33 +61,19 @@ internal class RemoteDevicePresenceAndQueueTest : RemoteDeviceDirectoryFixture()
     @Test
     fun multiConnectionDeviceRequiresAllHostsOfflineBeforeReportingOffline() {
         val device = ownedDevice(id = "dev-multi", hostIds = listOf("host-a", "host-b"))
-        val offline = presence(RemoteDeviceHostLiveState.Offline, null)
-        val unavailable = presence(RemoteDeviceHostLiveState.Unavailable, null)
+        val offline = presence(HostState.Offline, null)
+        val unavailable = presence(HostState.Unavailable, null)
 
-        val partiallyProbed =
-            RemoteDeviceDirectoryUiState(presenceByHostId = mapOf("host-a" to offline))
-        assertEquals(
-            RemoteDeviceHostLiveState.Checking,
-            partiallyProbed.presenceFor(device)?.state,
-        )
+        val partiallyProbed = DirectoryState(presenceByHostId = mapOf("host-a" to offline))
+        assertEquals(HostState.Checking, partiallyProbed.presenceFor(device)?.state)
 
         val mixedUnavailable =
-            RemoteDeviceDirectoryUiState(
-                presenceByHostId = mapOf("host-a" to offline, "host-b" to unavailable),
-            )
-        assertEquals(
-            RemoteDeviceHostLiveState.Unavailable,
-            mixedUnavailable.presenceFor(device)?.state,
-        )
+            DirectoryState(presenceByHostId = mapOf("host-a" to offline, "host-b" to unavailable))
+        assertEquals(HostState.Unavailable, mixedUnavailable.presenceFor(device)?.state)
 
         val allOffline =
-            RemoteDeviceDirectoryUiState(
-                presenceByHostId = mapOf("host-a" to offline, "host-b" to offline),
-            )
-        assertEquals(
-            RemoteDeviceHostLiveState.Offline,
-            allOffline.presenceFor(device)?.state,
-        )
+            DirectoryState(presenceByHostId = mapOf("host-a" to offline, "host-b" to offline))
+        assertEquals(HostState.Offline, allOffline.presenceFor(device)?.state)
     }
 
     @Test
@@ -158,7 +146,7 @@ internal class RemoteDevicePresenceAndQueueTest : RemoteDeviceDirectoryFixture()
                         ),
                 )
         val shared = sharedDevice(id = "dev-2", displayName = "Linux Box")
-        val state = RemoteDeviceDirectoryUiState(devices = listOf(mine, shared))
+        val state = DirectoryState(devices = listOf(mine, shared))
 
         val all = computersCatalogSections(state, ComputersDirectoryScope.All, "")!!
         assertEquals(listOf(mine), all.mine)
@@ -187,11 +175,10 @@ internal class RemoteDevicePresenceAndQueueTest : RemoteDeviceDirectoryFixture()
         val other = ownedDevice(id = "dev-2", hostIds = listOf("host-2"))
         val firstProbeGate = CompletableDeferred<RemoteDeviceHostPresence>()
         h.service.hostStatusHandler = { hostId ->
-            if (hostId == "host-1") firstProbeGate.await()
-            else presence(RemoteDeviceHostLiveState.Online)
+            if (hostId == "host-1") firstProbeGate.await() else presence(HostState.Online)
         }
         openWith(h, first, other)
-        assertEquals(RemoteDeviceHostLiveState.Checking, h.ui.presenceByHostId["host-1"]?.state)
+        assertEquals(HostState.Checking, h.ui.presenceByHostId["host-1"]?.state)
 
         // Closing cancels the in-flight probe and must not leave an orphaned Checking entry.
         runStep { h.model.setOpen(open = false) }
@@ -200,36 +187,36 @@ internal class RemoteDevicePresenceAndQueueTest : RemoteDeviceDirectoryFixture()
         // Reopen into All search (fresh cache, catalog closed) -> select dev-1 -> probes host-1.
         h.service.hostCalls.clear()
         h.service.hostStatusHandler = {
-            presence(RemoteDeviceHostLiveState.Offline, "2026-12-18T12:01:00Z")
+            presence(HostState.Offline, "2026-12-18T12:01:00Z")
         }
         runStep { h.model.setOpen(open = true, catalogOpen = false) }
         assertTrue(h.service.hostCalls.isEmpty())
 
         runStep { h.model.select(first.id) }
         assertEquals(listOf("host-1"), h.service.hostCalls)
-        assertEquals(RemoteDeviceHostLiveState.Offline, h.ui.presenceFor(first)?.state)
+        assertEquals(HostState.Offline, h.ui.presenceFor(first)?.state)
 
         // Foreground return while viewing dev-1 from All search probes only dev-1, not dev-2.
         h.service.hostCalls.clear()
         h.service.hostStatusHandler = {
-            presence(RemoteDeviceHostLiveState.Online, "2026-12-18T12:02:00Z")
+            presence(HostState.Online, "2026-12-18T12:02:00Z")
         }
         h.model.foregroundChanged(false)
         runStep { h.model.foregroundChanged(true) }
         assertEquals(listOf("host-1"), h.service.hostCalls)
-        assertEquals(RemoteDeviceHostLiveState.Online, h.ui.presenceFor(first)?.state)
+        assertEquals(HostState.Online, h.ui.presenceFor(first)?.state)
 
         // Leaving and reopening via All search must re-probe stale cached presence on select.
         h.model.select(null)
         h.model.setOpen(open = false)
         h.service.hostCalls.clear()
         h.service.hostStatusHandler = {
-            presence(RemoteDeviceHostLiveState.Offline, "2026-12-18T12:03:00Z")
+            presence(HostState.Offline, "2026-12-18T12:03:00Z")
         }
         runStep { h.model.setOpen(open = true, catalogOpen = false) }
         runStep { h.model.select(first.id) }
         assertEquals(listOf("host-1"), h.service.hostCalls)
-        assertEquals(RemoteDeviceHostLiveState.Offline, h.ui.presenceFor(first)?.state)
+        assertEquals(HostState.Offline, h.ui.presenceFor(first)?.state)
     }
 
     @Test
@@ -260,14 +247,11 @@ internal class RemoteDevicePresenceAndQueueTest : RemoteDeviceDirectoryFixture()
             loadMembers(h)
             assertTrue(h.ui.orgMembers?.isNotEmpty() == true)
             runStep { h.model.requestRemoteUpdate(device.id) }
-            assertEquals(
-                RemoteDeviceHostLiveState.Checking,
-                h.ui.presenceByHostId["host-1"]?.state,
-            )
+            assertEquals(HostState.Checking, h.ui.presenceByHostId["host-1"]?.state)
             assertTrue(h.ui.isUpdating(device))
 
             invalidateDevices(h)
-            runStep { pendingProbe.complete(presence(RemoteDeviceHostLiveState.Online)) }
+            runStep { pendingProbe.complete(presence(HostState.Online)) }
 
             val state = h.ui
             assertNull(state.devices)
@@ -310,9 +294,7 @@ internal class RemoteDevicePresenceAndQueueTest : RemoteDeviceDirectoryFixture()
         assertEquals(0f, rtl[2].left, 0.01f)
         assertEquals(48f, rtl[2].width, 0.01f)
 
-        assertTrue(
-            layoutCloudConcurrencySegments(0f, 2f, listOf(1), rtl = true).isEmpty(),
-        )
+        assertTrue(layoutCloudConcurrencySegments(0f, 2f, listOf(1), rtl = true).isEmpty())
     }
 
     @Test
@@ -321,16 +303,16 @@ internal class RemoteDevicePresenceAndQueueTest : RemoteDeviceDirectoryFixture()
         val denied = ownedDevice(id = "dev-403", hostIds = listOf("host-403"))
         h.service.hostStatusHandler = { hostId ->
             if (hostId == "host-403") throw httpError(403, message = "Forbidden")
-            presence(RemoteDeviceHostLiveState.Online)
+            presence(HostState.Online)
         }
         openWith(h, healthy, denied)
 
         val state = h.ui
         assertNull(state.directoryConfirmedAt)
-        assertEquals(RemoteDeviceHostLiveState.Online, state.presenceFor(healthy)?.state)
+        assertEquals(HostState.Online, state.presenceFor(healthy)?.state)
         val deniedDevice = checkNotNull(state.deviceById("dev-403"))
         val deniedPresence = checkNotNull(state.presenceFor(deniedDevice))
-        assertEquals(RemoteDeviceHostLiveState.Unavailable, deniedPresence.state)
+        assertEquals(HostState.Unavailable, deniedPresence.state)
         assertNull(deniedPresence.lastSeenAt)
         assertNull(state.presenceByHostId["host-403"]?.lastSeenAt)
     }

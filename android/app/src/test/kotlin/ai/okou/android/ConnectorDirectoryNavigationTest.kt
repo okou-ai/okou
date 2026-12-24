@@ -169,9 +169,7 @@ internal class ConnectorDirectoryNavigationTest : MainActivityComposeFixture {
     }
 
     private fun permissionsBack() =
-        node(
-            hasContentDescription("Back") and inTag("connector-permissions-screen"),
-        )
+        node(hasContentDescription("Back") and inTag("connector-permissions-screen"))
 
     private fun directoryPermissionRow(
         slug: String = CONNECTOR_CALENDAR,

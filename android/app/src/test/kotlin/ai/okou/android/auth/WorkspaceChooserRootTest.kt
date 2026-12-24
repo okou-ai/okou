@@ -86,13 +86,10 @@ internal class WorkspaceChooserRootTest : MainActivityFixture() {
                 current.assertIsSelected().assertIsNotEnabled()
                 target.assertIsNotSelected().assertIsNotEnabled()
                 val pendingBounds = targetLabel.getUnclippedBoundsInRoot()
-                assertEquals(
-                    initialBounds.right - initialBounds.left,
-                    pendingBounds.right - pendingBounds.left,
-                )
+                val expectedLeft = initialBounds.right - initialBounds.left
+                assertEquals(expectedLeft, pendingBounds.right - pendingBounds.left)
                 allowFailure.complete(Unit)
-                val message = label(R.string.auth_switch_workspace_failed)
-                awaitLabel(message, 5_000).assertIsDisplayed()
+                awaitLabel(label(R.string.auth_switch_workspace_failed), 5_000).assertIsDisplayed()
                 option("Workspace 47").assertIsNotDisplayed()
                 current.assertIsSelected()
                 target.assertIsFocused().press(Key.Enter)

@@ -908,10 +908,8 @@ class SettingsModalLayoutTest : CoreUiActivityFixture() {
         showFailureAndWait(scope, emptySnackbar, "Could not load options.")
         val emptyNotice = textBounds("Could not load options.")
         val titleBounds = title.assertIsDisplayed().bounds()
-        assertTrue(
-            "Feedback $emptyNotice overlaps header $titleBounds or has zero height",
-            emptyNotice.top >= titleBounds.bottom && emptyNotice.height > 0.dp,
-        )
+        val diagnostic = "Feedback $emptyNotice overlaps header $titleBounds or has zero height"
+        assertTrue(diagnostic, emptyNotice.top >= titleBounds.bottom && emptyNotice.height > 0.dp)
 
         // Opening a sheet with an active failure keeps short options clear of the notice.
         showFailureAndWait(scope, activeSnackbar, "Could not send message.")

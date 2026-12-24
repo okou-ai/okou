@@ -13,19 +13,15 @@ class WorkspaceSearchExcerptTest {
             || Draft<br>**<b>review</b>** at <time datetime="2026-02-02T09:30:00Z">tomorrow</time>, www.example.org. |
             """
                 .trimMargin()
-        assertEquals(
-            "Draft review at tomorrow, www.example.org.",
-            matchedText(source, "review", "tomorrow", "www.example.org"),
-        )
+        val actual = matchedText(source, "review", "tomorrow", "www.example.org")
+        assertEquals("Draft review at tomorrow, www.example.org.", actual)
     }
 
     @Test
     fun textAfterStandaloneBreaksKeepsItsOriginalSearchOffsetsInsideAQuote() {
         val source = "> <br>\r\n> <BR />\r\n> 📣 **review** at www.example.org"
-        assertEquals(
-            "📣 review at www.example.org",
-            matchedText(source, "review", "www.example.org").trimStart(),
-        )
+        val actual = matchedText(source, "review", "www.example.org").trimStart()
+        assertEquals("📣 review at www.example.org", actual)
     }
 
     private fun matchedText(source: String, vararg terms: String): String {

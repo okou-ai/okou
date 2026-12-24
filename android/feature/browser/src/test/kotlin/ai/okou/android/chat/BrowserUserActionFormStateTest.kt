@@ -32,18 +32,8 @@ class BrowserUserActionFormStateTest {
                 browserInputField("name", FieldKind.USERNAME),
                 browserInputField("password", FieldKind.PASSWORD, InputType.PASSWORD),
                 browserInputField("code", FieldKind.ONE_TIME_CODE),
-                browserInputField(
-                    "number",
-                    FieldKind.NUMBER,
-                    InputType.NUMBER,
-                    required = false,
-                ),
-                browserInputField(
-                    "date",
-                    FieldKind.DATE_TIME,
-                    InputType.DATE,
-                    required = false,
-                ),
+                browserInputField("number", FieldKind.NUMBER, InputType.NUMBER, required = false),
+                browserInputField("date", FieldKind.DATE_TIME, InputType.DATE, required = false),
                 browserInputField("optional", required = false),
             )
         val edits =
@@ -125,10 +115,8 @@ class BrowserUserActionFormStateTest {
                 .browserDateTimeWireValue("2028-02-29T09:03:00.000"),
         )
         assertEquals("09:03", constraints(InputType.TIME).browserDateTimeWireValue("09:03:00.000"))
-        assertEquals(
-            "09:03:04.5",
-            constraints(InputType.TIME).browserDateTimeWireValue("09:03:04.500"),
-        )
+        val actual = constraints(InputType.TIME).browserDateTimeWireValue("09:03:04.500")
+        assertEquals("09:03:04.5", actual)
         assertTrue(
             constraints(InputType.TIME)
                 .copy(min = "09:00", step = "ANY")
@@ -140,11 +128,7 @@ class BrowserUserActionFormStateTest {
         val number =
             browserInputField("number", FieldKind.NUMBER, InputType.NUMBER)
                 .control
-                .copy(
-                    min = "-3.5",
-                    max = "3.5",
-                    step = "0.5",
-                )
+                .copy(min = "-3.5", max = "3.5", step = "0.5")
         assertTrue(number.validBrowserNumber("2e0"))
         assertTrue(number.copy(step = "ANY").validBrowserNumber("1.1"))
         assertFalse(number.validBrowserNumber("1.1"))
@@ -159,10 +143,7 @@ class BrowserUserActionFormStateTest {
                     it.copy(rangeValue = "6", min = "0", max = "10", step = "2")
                 },
                 browserInputField("paint", FieldKind.COLOR, InputType.COLOR) {
-                    it.copy(
-                        colorValue = "#220000",
-                        colorMode = ColorMode.OPAQUE_SRGB,
-                    )
+                    it.copy(colorValue = "#220000", colorMode = ColorMode.OPAQUE_SRGB)
                 },
                 browserInputField("category", FieldKind.SELECT, InputType.SELECT_ONE) {
                     it.copy(
@@ -199,10 +180,8 @@ class BrowserUserActionFormStateTest {
                 "confirm" to BrowserFieldEdit.Check(true),
                 "destination" to BrowserFieldEdit.Radio(1L),
             )
-        assertEquals(
-            setOf("level", "paint", "category", "confirm"),
-            BrowserInputForm(action).submission().invalid,
-        )
+        val expected = setOf("level", "paint", "category", "confirm")
+        assertEquals(expected, BrowserInputForm(action).submission().invalid)
         val form = BrowserInputForm(action, edits)
         val result = form.submission()
         assertTrue(result.invalid.isEmpty())
@@ -253,10 +232,7 @@ class BrowserUserActionFormStateTest {
         assertEquals("8", BrowserRange(fields[0].control).at(0.73f))
         assertEquals("8", BrowserRange(fields[0].control).canonical("08.0"))
         assertEquals("0", BrowserRange(fields[0].control).canonical("-0.0"))
-        assertEquals(
-            "7.25",
-            BrowserRange(fields[0].control.copy(step = "ANY")).canonical("7.250"),
-        )
+        assertEquals("7.25", BrowserRange(fields[0].control.copy(step = "ANY")).canonical("7.250"))
         val normalized =
             BrowserInputForm(
                     action,
@@ -266,14 +242,8 @@ class BrowserUserActionFormStateTest {
                 )
                 .submission()
         assertTrue(normalized.invalid.isEmpty())
-        assertEquals(
-            ApplyValue.Range("level", "6", "0", "10", "2", "8"),
-            normalized.body.values[0],
-        )
-        assertEquals(
-            ApplyValue.Color("paint", "#220000", "#ffffff"),
-            normalized.body.values[1],
-        )
+        assertEquals(ApplyValue.Range("level", "6", "0", "10", "2", "8"), normalized.body.values[0])
+        assertEquals(ApplyValue.Color("paint", "#220000", "#ffffff"), normalized.body.values[1])
     }
 
     @Test
@@ -309,9 +279,7 @@ class BrowserUserActionFormStateTest {
         fun replace(vararg files: PickedBrowserFile) =
             BrowserInputForm(
                     action,
-                    mapOf(
-                        "file" to BrowserFieldEdit.File(FileOperation.REPLACE, files.toList()),
-                    ),
+                    mapOf("file" to BrowserFieldEdit.File(FileOperation.REPLACE, files.toList())),
                 )
                 .submission()
         val replacement = replace(picked)

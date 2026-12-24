@@ -72,10 +72,7 @@ internal class WorkflowRealtimeTest : WorkflowModelTestFixture() {
         val rule =
             service
                 .gmailRule(null)
-                .copy(
-                    chatThreadId = "one",
-                    workflow = service.boundRule().workflow,
-                )
+                .copy(chatThreadId = "one", workflow = service.boundRule().workflow)
         var reads = 0
         service.chatRead = {
             reads++

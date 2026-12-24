@@ -80,7 +80,7 @@ class ArtifactLinkPanelTest {
 
     @Test
     @Config(sdk = [32, 35])
-    fun privateWebsiteCopyDismissesTheSharePanelOnlyOnSuccess() {
+    fun privateWebsiteCopyDismissesTheSharePanelOnlyOnSuccess(): Unit =
         ArtifactsTestApi().use { api ->
             val confirmedAddress = "https://launch.example.com/"
             val clipboard = ArtifactsTestClipboard()
@@ -123,7 +123,6 @@ class ArtifactLinkPanelTest {
             if (Build.VERSION.SDK_INT == 32) confirmation.assertIsDisplayed()
             else confirmation.assertDoesNotExist()
         }
-    }
 
     @Test
     fun linkCopyFailureRetiresQueuedCopyConfirmationBehindAnActiveError(): Unit =

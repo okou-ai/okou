@@ -1,6 +1,7 @@
 package ai.okou.android.chat
 
 import ai.okou.android.*
+import ai.okou.android.chat.RunControlEvidence as Evidence
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -13,21 +14,15 @@ class HistoryTimelineTest {
         val old = input("older", 1)
         val next = input("newer", 2, nextRun)
         val lateOld = event("older-late", 3, "output.message")
-        assertEquals(nextRun, timeline(old, next, lateOld).activeRunId)
+        fun active(vararg rows: HistoryEvent) = timeline(*rows).activeRunId
+
+        assertEquals(nextRun, active(old, next, lateOld))
         val terminal = event("newer-terminal", 4, "run.completed", nextRun)
-        assertEquals(
-            HISTORY_RUN,
-            timeline(old, next, lateOld, terminal, event("still-older-late", 5, "output.message"))
-                .activeRunId,
-        )
-        assertNull(
-            timeline(old, next, terminal, event("older-terminal", 5, "run.completed")).activeRunId,
-        )
-        assertEquals(
-            nextRun,
-            timeline(old, event("new-output", 2, "output.message", nextRun)).activeRunId,
-        )
-        assertNull(timeline(input("queued", 1, null)).activeRunId)
+        val later = event("still-older-late", 5, "output.message")
+        assertEquals(HISTORY_RUN, active(old, next, lateOld, terminal, later))
+        assertNull(active(old, next, terminal, event("older-terminal", 5, "run.completed")))
+        assertEquals(nextRun, active(old, event("new-output", 2, "output.message", nextRun)))
+        assertNull(active(input("queued", 1, null)))
     }
 
     @Test
@@ -41,15 +36,10 @@ class HistoryTimelineTest {
         assertEquals(HISTORY_RUN, timeline.activeRunId)
         val controls = RunControlObservation(checkpoint)
         val stop = RunControlIntent("stop", CHAT_PERSONAL, RunControlKind.Interrupt, HISTORY_RUN)
-        assertEquals(RunControlEvidence.Eligible, controls.evidence(stop))
-        assertEquals(
-            RunControlEvidence.TargetSettled,
-            controls.evidence(stop.copy(targetId = nextRun)),
-        )
-        assertEquals(
-            HistoryExecution.Running,
-            timeline(old, next, event("completed-older", 3, "run.completed")).execution,
-        )
+        assertEquals(Evidence.Eligible, controls.evidence(stop))
+        assertEquals(Evidence.TargetSettled, controls.evidence(stop.copy(targetId = nextRun)))
+        val actual = timeline(old, next, event("completed-older", 3, "run.completed")).execution
+        assertEquals(HistoryExecution.Running, actual)
     }
 
     @Test
@@ -64,10 +54,8 @@ class HistoryTimelineTest {
                 input("steer", 5),
                 event("older-done", 6, "run.completed"),
             )
-        assertEquals(
-            listOf("older", "steer", "older-done", "newer", "newer-done", "queued"),
-            timeline.events.map { it.id },
-        )
+        val expected = listOf("older", "steer", "older-done", "newer", "newer-done", "queued")
+        assertEquals(expected, timeline.events.map { it.id })
         assertEquals(HistoryReadBoundary("older-done", 6, later), timeline.readBoundary)
         assertEquals("steer", timeline.followupKey)
         assertEquals(HistoryExecution.Queued, timeline.execution)
@@ -79,10 +67,8 @@ class HistoryTimelineTest {
             """{"type":"chat_fork","threadId":"$CHAT_IN_PROJECT","runId":"$nextRun","eventId":"$HISTORY_LAST_EVENT"}"""
         val invalid = fork.replace(HISTORY_LAST_EVENT, "invalid")
         val launch = event(HISTORY_RUN, 1, "input.prompt", payload = message(invalid, fork))
-        assertEquals(
-            ChatResourceOrigin.Forwarded(CHAT_IN_PROJECT, nextRun, HISTORY_LAST_EVENT),
-            timeline(launch).resources.origin,
-        )
+        val expected = ChatResourceOrigin.Forwarded(CHAT_IN_PROJECT, nextRun, HISTORY_LAST_EVENT)
+        assertEquals(expected, timeline(launch).resources.origin)
         val steer = event("steer", 2, "input.prompt", payload = message(fork))
         val later = event(nextRun, 3, "input.prompt", nextRun, payload = message(fork))
         // A partial history can start with a run that has no visible launch.
@@ -105,10 +91,8 @@ class HistoryTimelineTest {
                 event("queued", 4, "input.automation", null, payload = queued),
             )
         assertEquals(listOf(HISTORY_RUN, "late", nextRun, "queued"), timeline.events.map { it.id })
-        assertEquals(
-            listOf(CHAT_IN_PROJECT, CHAT_PERSONAL),
-            timeline.resources.workflowIds.toList(),
-        )
+        val expected = listOf(CHAT_IN_PROJECT, CHAT_PERSONAL)
+        assertEquals(expected, timeline.resources.workflowIds.toList())
     }
 
     @Test
@@ -137,10 +121,8 @@ class HistoryTimelineTest {
             timeline(*rows, event("done", 6, "run.completed")).events.map { it.id },
         )
         for (terminal in listOf("run.failed", "run.cancelled")) {
-            assertEquals(
-                listOf("start", "reply", "delivered", "later", "end"),
-                timeline(*rows, event("end", 6, terminal)).events.map { it.id },
-            )
+            val expected = listOf("start", "reply", "delivered", "later", "end")
+            assertEquals(expected, timeline(*rows, event("end", 6, terminal)).events.map { it.id })
         }
     }
 
@@ -160,10 +142,10 @@ class HistoryTimelineTest {
         val controls = RunControlObservation(checkpoint)
         fun skip(id: String) =
             controls.evidence(RunControlIntent("skip", CHAT_PERSONAL, RunControlKind.Revoke, id))
-        assertEquals(RunControlEvidence.TargetSettled, skip("old"))
-        assertEquals(RunControlEvidence.Unknown, skip("replacement"))
-        assertEquals(RunControlEvidence.Unknown, skip("manual"))
-        assertEquals(RunControlEvidence.Eligible, skip("other"))
+        assertEquals(Evidence.TargetSettled, skip("old"))
+        assertEquals(Evidence.Unknown, skip("replacement"))
+        assertEquals(Evidence.Unknown, skip("manual"))
+        assertEquals(Evidence.Eligible, skip("other"))
     }
 
     @Test
@@ -182,22 +164,14 @@ class HistoryTimelineTest {
         val controls = RunControlObservation(checkpoint)
         val stop = RunControlIntent("stop", CHAT_PERSONAL, RunControlKind.Interrupt, HISTORY_RUN)
         val skip = RunControlIntent("skip", CHAT_PERSONAL, RunControlKind.Revoke, "scheduled")
-        assertEquals(RunControlEvidence.Recorded, controls.evidence(stop))
-        assertEquals(RunControlEvidence.Recorded, controls.evidence(skip))
-        assertEquals(
-            RunControlEvidence.Invalid,
-            controls.evidence(skip.copy(threadId = CHAT_IN_PROJECT)),
-        )
-        assertEquals(
-            RunControlEvidence.Invalid,
-            controls.evidence(stop.copy(kind = RunControlKind.Revoke)),
-        )
-        assertEquals(RunControlEvidence.Invalid, controls.evidence(stop.copy(targetId = nextRun)))
-        assertEquals(RunControlEvidence.TargetSettled, controls.evidence(skip.copy(id = "peer")))
-        assertEquals(
-            RunControlEvidence.Unknown,
-            controls.evidence(stop.copy(id = "unseen", targetId = nextRun)),
-        )
+        assertEquals(Evidence.Recorded, controls.evidence(stop))
+        assertEquals(Evidence.Recorded, controls.evidence(skip))
+        assertEquals(Evidence.Invalid, controls.evidence(skip.copy(threadId = CHAT_IN_PROJECT)))
+        assertEquals(Evidence.Invalid, controls.evidence(stop.copy(kind = RunControlKind.Revoke)))
+        assertEquals(Evidence.Invalid, controls.evidence(stop.copy(targetId = nextRun)))
+        assertEquals(Evidence.TargetSettled, controls.evidence(skip.copy(id = "peer")))
+        val actual = controls.evidence(stop.copy(id = "unseen", targetId = nextRun))
+        assertEquals(Evidence.Unknown, actual)
     }
 
     private fun input(id: String, seq: Long, run: String? = HISTORY_RUN) =

@@ -327,10 +327,8 @@ internal class ConnectorAccountFlowTest : ActivityComposeFixture() {
                 enabled("Rename", "Disconnect account")
             }
             awaitNode(hasText("Access policy") and hasText("Deny"))
-            assertEquals(
-                listOf(CONNECTOR_CALENDAR_PRIMARY to "deny"),
-                fixture.policyWriteChoices.toList(),
-            )
+            val expected = listOf(CONNECTOR_CALENDAR_PRIMARY to "deny")
+            assertEquals(expected, fixture.policyWriteChoices.toList())
         }
 
     @Test

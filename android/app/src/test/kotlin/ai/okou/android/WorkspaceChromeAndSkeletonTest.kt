@@ -1,6 +1,7 @@
 package ai.okou.android
 
 import ai.okou.android.artifacts.*
+import ai.okou.android.artifacts.ArtifactPreviewMode as PreviewMode
 import ai.okou.android.chat.*
 import ai.okou.android.connectors.ConnectorDetails
 import ai.okou.android.connectors.ConnectorDirectorySkeleton
@@ -155,7 +156,7 @@ internal class WorkspaceChromeAndSkeletonTest : ActivityFileFixture() {
             }
         }
         val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
-        val barBounds = tag("settings_top_bar").getUnclippedBoundsInRoot()
+        val barBounds = tag("settings_top_bar").bounds()
         val pixels = compose.onRoot().pixels()
         val sampleX = pixels.width / 2
         val barBottomY = with(compose.density) { barBounds.bottom.roundToPx() }
@@ -187,10 +188,8 @@ internal class WorkspaceChromeAndSkeletonTest : ActivityFileFixture() {
             assertEquals(expectedWidth.dp, detailBounds.left)
             val pixels = compose.onRoot().pixels()
             val dividerX = with(compose.density) { (expectedWidth - 1).dp.roundToPx() }
-            assertEquals(
-                colors.outlineVariant.toArgb(),
-                pixels[dividerX, pixels.height / 2].toArgb(),
-            )
+            val expectedColor = colors.outlineVariant.toArgb()
+            assertEquals(expectedColor, pixels[dividerX, pixels.height / 2].toArgb())
         }
         assertSplit(320)
         compose.runOnIdle { listWidth = 344 }
@@ -415,12 +414,8 @@ internal class WorkspaceChromeAndSkeletonTest : ActivityFileFixture() {
     fun searchFocusLossCancelsUncommittedImeCompositionAcrossSearchSurfaces() {
         lateinit var search: ChatSearchState
         val findPrompt =
-            testHistoryEvent(
-                id = "77777777-7777-4777-8777-777777777777",
-                seq = 36,
-                type = "input.prompt",
-                payload =
-                    """{"userMessage":{"version":1,"parts":[{"type":"text","text":"Hello"}]}}""",
+            HistoryEvent.decode(
+                promptEventWire("77777777-7777-4777-8777-777777777777", 36, "Hello"),
             )
         val findReply = testHistoryEvent()
         val findRows = listOf(findPrompt, findReply)
@@ -442,11 +437,7 @@ internal class WorkspaceChromeAndSkeletonTest : ActivityFileFixture() {
                 InterceptPlatformTextInput(ime.interceptor) {
                     if (!showFind) {
                         search = rememberChatSearchHost().visit
-                        WorkspaceSearchScreen(
-                            state = ChatListUiState(confirmedAt = 1),
-                            search = search,
-                            onOpen = {},
-                        )
+                        WorkspaceSearchScreen(ChatListUiState(confirmedAt = 1), search, onOpen = {})
                     } else if (findVisit.target == null) {
                         ConversationFind(findVisit) {}
                     }
@@ -564,10 +555,8 @@ internal class WorkspaceChromeAndSkeletonTest : ActivityFileFixture() {
                 iconHasColor(colors.onSurface.toArgb()),
         )
         compose.runOnIdle { isSelected = true }
-        assertTrue(
-            "Selected artifact icon should inherit onSecondaryContainer",
-            iconHasColor(colors.onSecondaryContainer.toArgb()),
-        )
+        val diagnostic = "Selected artifact icon should inherit onSecondaryContainer"
+        assertTrue(diagnostic, iconHasColor(colors.onSecondaryContainer.toArgb()))
     }
 
     @Test
@@ -776,15 +765,13 @@ internal class WorkspaceChromeAndSkeletonTest : ActivityFileFixture() {
             more.performClick()
             text("Reset all").assertIsDisplayed().press(Key.Escape)
             compose.waitForIdle()
-            more.assertIsFocused()
-            more.performClick()
+            more.assertIsFocused().performClick()
             text("Reset all").assertIsDisplayed().performClick()
             assertDisplayed("Reset all feature switches?")
             compose.runOnIdle { focusManager.clearFocus(force = true) }
             more.assertIsNotFocused()
             text("Cancel").clickAndSettle()
-            more.assertIsFocused()
-            more.performClick()
+            more.assertIsFocused().performClick()
             assertDisplayed("Reset all")
             updateAndSettle { activeModel = nextModel }
             assertMissing("Reset all")
@@ -795,41 +782,25 @@ internal class WorkspaceChromeAndSkeletonTest : ActivityFileFixture() {
     fun everyStartupFallbackPaintsItsOwnGround() {
         compose.setOkouContent {
             Column(Modifier.background(StartupFallbackBackdrop)) {
-                StartupFallbackArtifactDetailHost(
-                    "image_startup_host",
-                    "img-1",
-                    ArtifactPreviewMode.Image,
-                )
-                StartupFallbackArtifactDetailHost(
-                    "video_startup_host",
-                    "vid-1",
-                    ArtifactPreviewMode.Video,
-                )
-                StartupFallbackArtifactDetailHost(
-                    "doc_startup_host",
-                    "doc-1",
-                    ArtifactPreviewMode.Standard,
-                )
+                StartupFallbackArtifactDetailHost("image_startup_host", "img-1", PreviewMode.Image)
+                StartupFallbackArtifactDetailHost("video_startup_host", "vid-1", PreviewMode.Video)
+                StartupFallbackArtifactDetailHost("doc_startup_host", "doc-1", PreviewMode.Standard)
             }
         }
         val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
         assertNotEquals(colors.surface.toArgb(), StartupFallbackBackdrop.toArgb())
         val imagePixels = tag("image_startup_host").pixels()
         assertEquals(colors.surface.toArgb(), imagePixels[imagePixels.width - 4, 4].toArgb())
-        assertEquals(
-            colors.surface.toArgb(),
-            imagePixels[imagePixels.width / 2, imagePixels.height - 4].toArgb(),
-        )
+        val expected = colors.surface.toArgb()
+        assertEquals(expected, imagePixels[imagePixels.width / 2, imagePixels.height - 4].toArgb())
         val videoPixels = tag("video_startup_host").pixels()
         assertEquals(
             colors.surface.toArgb(),
             videoPixels[videoPixels.width / 2, videoPixels.height - 4].toArgb(),
         )
         val docPixels = tag("doc_startup_host").pixels()
-        assertEquals(
-            colors.surface.toArgb(),
-            docPixels[docPixels.width / 2, docPixels.height - 4].toArgb(),
-        )
+        val expectedColor = colors.surface.toArgb()
+        assertEquals(expectedColor, docPixels[docPixels.width / 2, docPixels.height - 4].toArgb())
     }
 
     // A backdrop no palette role uses, so it shows wherever a page leaves its ground unpainted.
@@ -839,7 +810,7 @@ internal class WorkspaceChromeAndSkeletonTest : ActivityFileFixture() {
     private fun StartupFallbackArtifactDetailHost(
         tag: String,
         selectedId: String,
-        openingMode: ArtifactPreviewMode,
+        openingMode: PreviewMode,
     ) {
         Box(Modifier.fillMaxWidth().height(120.dp).testTag(tag)) {
             ArtifactDetailPane(

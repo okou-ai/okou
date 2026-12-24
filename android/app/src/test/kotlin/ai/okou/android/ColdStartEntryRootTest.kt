@@ -411,10 +411,7 @@ internal class ColdStartEntryRootTest : PendingWorkspaceStartupFixture() {
             .forEach { (tabTag, skeletonTag) ->
                 tag(tabTag).performScrollTo().performClick().assertIsSelected()
                 compose.mainClock.advanceTimeBy(ContentReadFeedbackDelayMillis + 48)
-                assertEquals(
-                    1,
-                    nodeCount(hasText(workspaceFailure)),
-                )
+                assertEquals(1, nodeCount(hasText(workspaceFailure)))
                 assertEquals(searchBarBounds, tag("chat_search_bar").getUnclippedBoundsInRoot())
                 tag(skeletonTag).assertDoesNotExist()
             }

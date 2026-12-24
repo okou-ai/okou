@@ -257,10 +257,8 @@ internal class BuiltInToolsCatalogCacheTest : WorkspaceSettingsModelTestFixture(
                 .load(identity, "built-in-tools-disabled", SetSerializer(String.serializer()))
                 ?.readAt,
         )
-        assertEquals(
-            fixed,
-            cache.load(identity, "image-generation-model", String.serializer())?.readAt,
-        )
+        val actual = cache.load(identity, "image-generation-model", String.serializer())?.readAt
+        assertEquals(fixed, actual)
     }
 
     @Test
@@ -311,9 +309,7 @@ internal class BuiltInToolsCatalogCacheTest : WorkspaceSettingsModelTestFixture(
         ) { api, ws, store, auth ->
             store.save(
                 api.identity,
-                DefaultModelRecord(
-                    DefaultModelPreference(null, null, emptyMap()),
-                ),
+                DefaultModelRecord(DefaultModelPreference(null, null, emptyMap())),
             )
             val dm = ws.defaultModel
             dm.openOverview()

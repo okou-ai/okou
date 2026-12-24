@@ -1,6 +1,7 @@
 package ai.okou.android
 
 import ai.okou.android.chat.*
+import ai.okou.android.chat.ComposerTarget as Target
 import android.view.KeyEvent
 import android.view.View
 import androidx.compose.ui.geometry.Offset
@@ -108,8 +109,7 @@ internal class ComposerWorkflowRootTest : ChatComposerRootTestFixture() {
         awaitClick("Personal chat")
         val emptyTranscript = "No messages yet"
         await(emptyTranscript)
-        val inputMatcher = hasTestTag("message_input") and isEnabled()
-        val input = awaitMatch(inputMatcher, 8_000)
+        val input = awaitMatch(hasTestTag("message_input") and isEnabled(), 8_000)
         input.performClick().performTextInput("/rel")
         await("/release-check")
         tag("chat_input_card").performTouchInput { click(Offset(centerX, 2f)) }
@@ -129,10 +129,8 @@ internal class ComposerWorkflowRootTest : ChatComposerRootTestFixture() {
         absentTags(POPUP_TAG)
         desc("Send").performClick()
         awaitConversation { app.fixture.inputs.size == 1 }
-        assertEquals(
-            "Ordinary message",
-            app.fixture.inputs.values.single()["prompt"]?.jsonPrimitive?.content,
-        )
+        val actual = app.fixture.inputs.values.single()["prompt"]?.jsonPrimitive?.content
+        assertEquals("Ordinary message", actual)
         assertTrue(workflows.recentWrites.isEmpty())
     }
 
@@ -166,14 +164,10 @@ internal class ComposerWorkflowRootTest : ChatComposerRootTestFixture() {
             assertTrue(workflows.recentWrites.isEmpty())
             app.sendGate.countDown()
             awaitConversation { workflows.recentWrites.isNotEmpty() }
-            assertEquals(
-                "Please run /release-check ",
-                app.fixture.inputs.values.single()["prompt"]?.jsonPrimitive?.content,
-            )
-            assertEquals(
-                listOf(listOf(ComposerWorkflowApiFixture.ReleaseId)),
-                workflows.recentWrites,
-            )
+            val actual = app.fixture.inputs.values.single()["prompt"]?.jsonPrimitive?.content
+            assertEquals("Please run /release-check ", actual)
+            val expected = listOf(listOf(ComposerWorkflowApiFixture.ReleaseId))
+            assertEquals(expected, workflows.recentWrites)
         }
     }
 
@@ -316,8 +310,7 @@ internal class ComposerWorkflowRootTest : ChatComposerRootTestFixture() {
             node(search).assertExists()
             node(inDialog(hasContentDescription("Back"))).performClick()
             node(search).assertDoesNotExist()
-            val convFeedback = feedback and inTag("conversation_feedback")
-            awaitMatch(convFeedback, 8_000).assertIsDisplayed()
+            awaitMatch(feedback and inTag("conversation_feedback"), 8_000).assertIsDisplayed()
             input.assertTextContains("Run /rel").assertIsFocused()
         }
     }
@@ -338,10 +331,8 @@ internal class ComposerWorkflowRootTest : ChatComposerRootTestFixture() {
         awaitConversation { app.fixture.inputs.size == 1 }
         val document = app.fixture.inputs.values.single().getValue("userMessage").jsonObject
         val parts = document.getValue("parts").jsonArray.map { it.jsonObject }
-        assertEquals(
-            listOf("text", "project", "text"),
-            parts.map { it.getValue("type").jsonPrimitive.content },
-        )
+        val expected = listOf("text", "project", "text")
+        assertEquals(expected, parts.map { it.getValue("type").jsonPrimitive.content })
         assertEquals(CHAT_PROJECT, parts[1].getValue("projectId").jsonPrimitive.content)
     }
 
@@ -430,7 +421,7 @@ internal class ComposerWorkflowRootTest : ChatComposerRootTestFixture() {
         val input = openMentionComposer()
         captureOwners()
         val model = checkNotNull(editor)
-        val target = ComposerTarget()
+        val target = Target()
         awaitConversation { model.uiState.value.entry(target).text == initial }
         input.performSemanticsAction(SemanticsActions.RequestFocus)
         waitExists(picker, 8_000)
@@ -461,10 +452,8 @@ internal class ComposerWorkflowRootTest : ChatComposerRootTestFixture() {
         input.performTextInput("this ")
         val inserted = "/release-check this "
         input.assertRawDraft("Compare ${inserted}Report")
-        assertEquals(
-            listOf(binding.shiftedBy(inserted.length)),
-            model.uiState.value.mentions(ComposerTarget()),
-        )
+        val expected = listOf(binding.shiftedBy(inserted.length))
+        assertEquals(expected, model.uiState.value.mentions(Target()))
     }
 
     @Test
@@ -480,7 +469,7 @@ internal class ComposerWorkflowRootTest : ChatComposerRootTestFixture() {
         input
             .assertTextContains("Folder", substring = true)
             .assertTextContains(label, substring = true)
-        assertEquals(listOf(binding), model.uiState.value.mentions(ComposerTarget()))
+        assertEquals(listOf(binding), model.uiState.value.mentions(Target()))
     }
 
     @Test
@@ -498,7 +487,7 @@ internal class ComposerWorkflowRootTest : ChatComposerRootTestFixture() {
         captureOwners()
         val select =
             checkNotNull(input.fetchSemanticsNode().config[SemanticsActions.SetSelection].action)
-        val target = ComposerTarget()
+        val target = Target()
         val composer = checkNotNull(editor)
         compose.runOnIdle {
             composer.edit(target, "Restored draft")
@@ -541,7 +530,7 @@ internal class ComposerWorkflowRootTest : ChatComposerRootTestFixture() {
             input.performTextInput(first)
             send.assertIsEnabled().performClick()
             awaitConversation { app.fixture.inputs.size == 1 }
-            val pending = checkNotNull(editor?.uiState?.value?.entry(ComposerTarget())?.pending)
+            val pending = checkNotNull(editor?.uiState?.value?.entry(Target())?.pending)
             assertSlowSendShown(pending.eventId)
             node(auto).assertIsNotEnabled()
             desc(app.getString(R.string.voice_record)).assertIsDisplayed().assertIsEnabled()
@@ -550,8 +539,7 @@ internal class ComposerWorkflowRootTest : ChatComposerRootTestFixture() {
             app.sendGate.countDown()
             awaitConversation {
                 listRequestedGate.started.count == 0L &&
-                    editor?.uiState?.value?.entry(ComposerTarget())?.createdThreadId ==
-                        pending.threadId
+                    editor?.uiState?.value?.entry(Target())?.createdThreadId == pending.threadId
             }
             messageDelivery(pending.eventId, "Sending…").assertDoesNotExist()
             messageText(pending.eventId, first).assertIsDisplayed()
@@ -560,10 +548,7 @@ internal class ComposerWorkflowRootTest : ChatComposerRootTestFixture() {
             input.assertIsDisplayed().assertIsEnabled().assertTextContains(next)
             send.assertIsNotEnabled()
             input.performTextReplacement(updated)
-            assertEquals(
-                updated,
-                editor?.uiState?.value?.entry(ComposerTarget(pending.threadId))?.text,
-            )
+            assertEquals(updated, editor?.uiState?.value?.entry(Target(pending.threadId))?.text)
 
             listRequestedGate.release.countDown()
             waitExists(hasText("New conversation"))

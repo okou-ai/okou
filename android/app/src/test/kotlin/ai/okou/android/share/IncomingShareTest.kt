@@ -104,9 +104,7 @@ class IncomingShareTest {
         assertEquals("First note\nSecond note", multiText?.text)
         assertTrue(multiText?.uris.orEmpty().isEmpty())
 
-        assertNull(
-            extractShare { putExtra(Intent.EXTRA_TEXT, "   \n\t ") },
-        )
+        assertNull(extractShare { putExtra(Intent.EXTRA_TEXT, "   \n\t ") })
         assertNull(
             extractShare(mimeType = "*/*") {
                 putExtra(Intent.EXTRA_STREAM, Uri.parse("file:///tmp/secret.txt"))

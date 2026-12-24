@@ -7,6 +7,7 @@ import ai.okou.android.api.generated.*
 import ai.okou.android.api.generated.IndicatorsThreadsValue as IndicatorValue
 import ai.okou.android.api.httpError
 import ai.okou.android.auth.*
+import ai.okou.android.chat.HistoryCursor as Cursor
 import androidx.lifecycle.ViewModelStore
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import androidx.test.core.app.ApplicationProvider
@@ -46,22 +47,17 @@ internal abstract class ChatListWorkspaceTestFixture : AppFilesFixture(), ChatLi
 
     @After fun closeCaches() = runBlocking { caches.forEach { it.close() } }
 
-    protected fun execute(root: File, sql: String) {
+    protected fun execute(root: File, sql: String): Unit =
         BundledSQLiteDriver().open(root.resolve("chats.db").path).use { connection ->
             connection.prepare(sql).use { it.step() }
         }
-    }
 
     protected val identity =
         WorkspaceIdentity("https://api.okou.ai/", "user-a", "session-a", "org-a", "member")
     protected val json = TestJson
 
     protected fun historyCheckpoint(id: String) =
-        HistoryCheckpoint(
-            id,
-            listOf(testHistoryEvent(thread = id)),
-            HistoryCursor(HISTORY_LAST_EVENT, 37),
-        )
+        HistoryCheckpoint(id, listOf(testHistoryEvent(thread = id)), Cursor(HISTORY_LAST_EVENT, 37))
 
     protected open inner class Service : TestChatService() {
         var listRead: suspend () -> ChatEvents = { page() }
@@ -73,7 +69,7 @@ internal abstract class ChatListWorkspaceTestFixture : AppFilesFixture(), ChatLi
         var chatSnapshotRead: (suspend () -> ChatSnapshot)? = null
         var chatArchiveRead: (suspend (String) -> ChatArchive)? = null
         var historySnapshotRead: (suspend (String) -> HistorySnapshot)? = null
-        var historyRowsRead: (suspend (String, HistoryCursor) -> HistoryPage)? = null
+        var historyRowsRead: (suspend (String, Cursor) -> HistoryPage)? = null
         var readWrite: (suspend (String, String?) -> ReadState)? = null
         var unreadWrite: (suspend (String) -> ReadState)? = null
         var markAllReadWrite: (suspend () -> Unit)? = null
@@ -101,7 +97,7 @@ internal abstract class ChatListWorkspaceTestFixture : AppFilesFixture(), ChatLi
         override suspend fun historySnapshot(threadId: String) =
             historySnapshotRead?.invoke(threadId) ?: super.historySnapshot(threadId)
 
-        override suspend fun historyRows(threadId: String, cursor: HistoryCursor) =
+        override suspend fun historyRows(threadId: String, cursor: Cursor) =
             historyRowsRead?.invoke(threadId, cursor) ?: super.historyRows(threadId, cursor)
 
         override suspend fun markRead(threadId: String, throughEventId: String?) =
@@ -172,7 +168,7 @@ internal abstract class ChatListWorkspaceTestFixture : AppFilesFixture(), ChatLi
         override suspend fun historySnapshot(threadId: String): Nothing =
             throw httpError(404, "CHAT_EVENT_SNAPSHOT_NOT_FOUND")
 
-        override suspend fun historyRows(threadId: String, cursor: HistoryCursor): HistoryPage {
+        override suspend fun historyRows(threadId: String, cursor: Cursor): HistoryPage {
             beforeHistoryRows()
             val first = historyEventWire(thread = threadId, type = firstEventType)
             val following = followingTerminal?.let { at ->
@@ -189,7 +185,7 @@ internal abstract class ChatListWorkspaceTestFixture : AppFilesFixture(), ChatLi
             val last = events.last()
             return HistoryPage(
                 events.filter { it.seqId > cursor.seqId },
-                HistoryCursor(last.id, last.seqId),
+                Cursor(last.id, last.seqId),
                 false,
             )
         }

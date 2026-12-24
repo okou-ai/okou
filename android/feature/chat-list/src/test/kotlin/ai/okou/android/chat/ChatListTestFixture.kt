@@ -63,13 +63,7 @@ internal abstract class ChatListTestFixture : ChatListTestSteps {
         private val events =
             mutableListOf(
                 17L to chatEventWire(),
-                18L to
-                    chatEventWire(
-                        id = AltEventId,
-                        seq = 18,
-                        thread = CHAT_IN_PROJECT,
-                        title = "Second chat",
-                    ),
+                18L to chatEventWire(AltEventId, 18, CHAT_IN_PROJECT, title = "Second chat"),
             )
         var beforeArchive: suspend (String) -> Unit = {}
         var beforeUnarchive: suspend () -> Unit = {}

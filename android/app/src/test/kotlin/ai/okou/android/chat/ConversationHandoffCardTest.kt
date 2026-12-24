@@ -252,10 +252,7 @@ internal class ConversationHandoffCardTest : ComposeRuleFixture {
             ->
             compose.waitForCardText("Current plan: Free")
             compose.onApprovalText("Action unavailable").assertIsDisplayed()
-            assertMissing(
-                partialText("presentationPaywallRun"),
-                text("Compare plans on Web"),
-            )
+            assertMissing(partialText("presentationPaywallRun"), text("Compare plans on Web"))
             emitTier("free")
             compose.waitUntilAtLeastOneExists(
                 hasText("Compare plans on Web") and isEnabled(),
@@ -320,7 +317,7 @@ internal class ConversationHandoffCardTest : ComposeRuleFixture {
     }
 
     @Test
-    fun streamingAndTableLinksKeepTheirBoundariesAndCurrentThreadOpensOriginalUrl() {
+    fun streamingAndTableLinksKeepTheirBoundariesAndCurrentThreadOpensOriginalUrl(): Unit =
         ChatListApiFixture().use { api ->
             api.interceptCommandPath("/api/chat-threads/$CHAT_PERSONAL/browser") {
                 jsonResponse(browserSessionWire())
@@ -355,10 +352,8 @@ internal class ConversationHandoffCardTest : ComposeRuleFixture {
                 compose.waitUntilAtLeastOneExists(hasText("Live", substring = true), 5_000)
                 partialText("Research browser").assertIsDisplayed()
                 tag("browser-session-card").performClick()
-                assertEquals(
-                    "${BuildConfig.WEB_ORIGIN}/browsers/$CHAT_PERSONAL",
-                    shadowOf(compose.activity).nextStartedActivity.dataString,
-                )
+                val expected = "${BuildConfig.WEB_ORIGIN}/browsers/$CHAT_PERSONAL"
+                assertEquals(expected, shadowOf(compose.activity).nextStartedActivity.dataString)
                 compose.runOnIdle {
                     streaming.value = false
                     source.value = "| Browser |\n| --- |\n| [Open](/browsers/$CHAT_PERSONAL) |"
@@ -369,10 +364,9 @@ internal class ConversationHandoffCardTest : ComposeRuleFixture {
                 compose.onAllNodesWithTag("browser-session-card").assertCountEquals(1)
             }
         }
-    }
 
     @Test
-    fun onlyStandaloneCurrentChatLinksPromoteAndTableLinkRemainsNavigable() {
+    fun onlyStandaloneCurrentChatLinksPromoteAndTableLinkRemainsNavigable(): Unit =
         BrowserUserActionFixture().use { api ->
             val opened = mutableListOf<ConversationLink>()
             withOwnedCards(
@@ -407,7 +401,6 @@ internal class ConversationHandoffCardTest : ComposeRuleFixture {
                 assertEquals(1, api.requests.count { it.method == "GET" })
             }
         }
-    }
 
     @Test
     fun dismissingAccountReviewReturnsKeyboardFocusToOriginatingAction() =

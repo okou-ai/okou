@@ -42,21 +42,19 @@ internal class OkouRunningSpinnerTest {
         var capturedClock: OkouRunningSpinnerClock? = null
         var spinnerCompositions = 0
 
-        compose.setContent {
-            OkouTheme(dark = false) {
-                capturedClock = LocalOkouRunningSpinnerClock.current
-                CompositionLocalProvider(LocalPlatformAnimationScale provides platformScale) {
-                    ScopedEntryLifecycleOwner(maxState) {
-                        Column {
-                            repeat(count) { index ->
-                                SideEffect { spinnerCompositions++ }
-                                if (index == 0) {
-                                    OkouActivityBadge(OkouBadgeKind.Running) {
-                                        Box(Modifier.size(20.dp))
-                                    }
-                                } else {
-                                    OkouRunningSpinner(Modifier.testTag("spinner_$index"))
+        compose.setOkouContent {
+            capturedClock = LocalOkouRunningSpinnerClock.current
+            CompositionLocalProvider(LocalPlatformAnimationScale provides platformScale) {
+                ScopedEntryLifecycleOwner(maxState) {
+                    Column {
+                        repeat(count) { index ->
+                            SideEffect { spinnerCompositions++ }
+                            if (index == 0) {
+                                OkouActivityBadge(OkouBadgeKind.Running) {
+                                    Box(Modifier.size(20.dp))
                                 }
+                            } else {
+                                OkouRunningSpinner(Modifier.testTag("spinner_$index"))
                             }
                         }
                     }
@@ -112,14 +110,12 @@ internal class OkouRunningSpinnerTest {
         val platformScale = mutableFloatStateOf(0f)
         var capturedClock: OkouRunningSpinnerClock? = null
 
-        compose.setContent {
-            OkouTheme(dark = false) {
-                capturedClock = LocalOkouRunningSpinnerClock.current
-                CompositionLocalProvider(LocalPlatformAnimationScale provides platformScale) {
-                    Column {
-                        OkouRunningSpinner()
-                        OkouActivityBadge(OkouBadgeKind.Running) { Box(Modifier.size(20.dp)) }
-                    }
+        compose.setOkouContent {
+            capturedClock = LocalOkouRunningSpinnerClock.current
+            CompositionLocalProvider(LocalPlatformAnimationScale provides platformScale) {
+                Column {
+                    OkouRunningSpinner()
+                    OkouActivityBadge(OkouBadgeKind.Running) { Box(Modifier.size(20.dp)) }
                 }
             }
         }
@@ -136,11 +132,9 @@ internal class OkouRunningSpinnerTest {
         var outerClock: OkouRunningSpinnerClock? = null
         var innerClock: OkouRunningSpinnerClock? = null
 
-        compose.setContent {
-            OkouTheme(dark = false) {
-                outerClock = LocalOkouRunningSpinnerClock.current
-                OkouTheme(dark = true) { innerClock = LocalOkouRunningSpinnerClock.current }
-            }
+        compose.setOkouContent {
+            outerClock = LocalOkouRunningSpinnerClock.current
+            OkouTheme(dark = true) { innerClock = LocalOkouRunningSpinnerClock.current }
         }
 
         compose.waitForIdle()

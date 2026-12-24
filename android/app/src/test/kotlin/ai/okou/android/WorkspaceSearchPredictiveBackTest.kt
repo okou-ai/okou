@@ -76,10 +76,8 @@ internal class WorkspaceSearchPredictiveBackTest : ComposeRuleFixture {
         compose.runWithManualClock {
             drag(0.26f)
             val mid = queryBounds()
-            assertTrue(
-                "Expected width between $collapsed and $expanded, saw $mid",
-                mid.width < expanded.width && mid.width > collapsed.width,
-            )
+            val diagnostic = "Expected width between $collapsed and $expanded, saw $mid"
+            assertTrue(diagnostic, mid.width < expanded.width && mid.width > collapsed.width)
             drag(0.55f, start = false)
             assertLiveHome()
             tag("home").assertDoesNotExist()
@@ -268,10 +266,8 @@ internal class WorkspaceSearchPredictiveBackTest : ComposeRuleFixture {
             dispatchImeVisibility(true)
             step()
             step(WorkspaceSearchMotionMillis - 80L + 32L)
-            assertTrue(
-                "IME visibility change restarted search entry",
-                checkNotNull(latestTransition).currentState,
-            )
+            val diagnostic = "IME visibility change restarted search entry"
+            assertTrue(diagnostic, checkNotNull(latestTransition).currentState)
             assertEquals(Color.Blue, bodyPixel())
 
             dispatchImeVisibility(false)
@@ -311,10 +307,8 @@ internal class WorkspaceSearchPredictiveBackTest : ComposeRuleFixture {
 
     private fun assertLiveHome() {
         val px = bodyPixel()
-        assertTrue(
-            "Expected live Home content during drag, saw $px",
-            px.red > 0.95f && px.green < 0.9f,
-        )
+        val diagnostic = "Expected live Home content during drag, saw $px"
+        assertTrue(diagnostic, px.red > 0.95f && px.green < 0.9f)
     }
 
     private fun assertQueryState(text: String, selection: TextRange? = null) {

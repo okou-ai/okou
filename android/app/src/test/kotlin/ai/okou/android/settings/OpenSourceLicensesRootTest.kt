@@ -47,7 +47,7 @@ internal class OpenSourceLicensesRootTest : MainActivityFixture() {
     }
 
     @Test
-    fun opensThePackagedReaderAfterStartupFailureAndRestoresBothKeyboardAnchors() {
+    fun opensThePackagedReaderAfterStartupFailureAndRestoresBothKeyboardAnchors() =
         compose.withKeyboardInput {
             val session = compose.runOnIdle {
                 val app = compose.activity.application as PendingWorkspaceApplication
@@ -79,9 +79,7 @@ internal class OpenSourceLicensesRootTest : MainActivityFixture() {
             val libraryBounds = library.assertIsFocused().getUnclippedBoundsInRoot()
             library.performKeyInput { pressKey(Key.Enter) }
             text("License text").performScrollTo().assertIsDisplayed()
-            assertTrue(
-                hasAny(hasText("Copyright (c) 2015, Atlassian Pty Ltd", substring = true)),
-            )
+            assertTrue(hasAny(hasText("Copyright (c) 2015, Atlassian Pty Ltd", substring = true)))
             val app = compose.activity.application as PendingWorkspaceApplication
             val android = shadowOf(app)
             android.checkActivities(true)
@@ -102,7 +100,6 @@ internal class OpenSourceLicensesRootTest : MainActivityFixture() {
             entry.assertIsFocused().assertIsDisplayed()
             assertEquals(entryBounds, entry.getUnclippedBoundsInRoot())
         }
-    }
 
     @Test
     @Config(
@@ -143,9 +140,7 @@ internal class OpenSourceLicensesRootTest : MainActivityFixture() {
         openReadyWorkspaceLicenses().performTextReplacement("Unicode-3.0")
         text("Mermaid Native").performClick()
         text("Notices").performScrollTo().assertIsDisplayed()
-        assertTrue(
-            hasAny(hasText("Copyright © 1991-2026 Unicode, Inc.", substring = true)),
-        )
+        assertTrue(hasAny(hasText("Copyright © 1991-2026 Unicode, Inc.", substring = true)))
         val installed = checkNotNull(PackagedOpenSourceLicenses.cached)
         PackagedOpenSourceLicenses.setCachedForTest(
             installed.copy(entries = installed.entries.filterNot { it.name == "Mermaid Native" }),

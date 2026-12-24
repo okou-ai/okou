@@ -104,11 +104,7 @@ internal abstract class MailAppPanelFixture : ActivityComposeFixture() {
                         actionContext = ConversationActionContext("thread"),
                     )
                     if (fixture.showReview) {
-                        linkHost.Overlay(
-                            missing = false,
-                            onLink = onLink,
-                            onQuoteSelection = null,
-                        )
+                        linkHost.Overlay(missing = false, onLink = onLink, onQuoteSelection = null)
                     }
                 }
                 ConversationCardOverlayHost(fixture.cards)

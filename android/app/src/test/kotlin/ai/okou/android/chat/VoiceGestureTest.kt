@@ -2,6 +2,7 @@ package ai.okou.android.chat
 
 import ai.okou.android.*
 import ai.okou.android.R
+import ai.okou.android.chat.ComposerPrimaryRole as PrimaryRole
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.runWithManualClock
 import androidx.activity.ComponentActivity
@@ -328,10 +329,8 @@ internal class VoiceGestureTest : ComposeRuleFixture {
         val targets = onIdle { checkNotNull(capture.targets) }
         for (target in listOf(targets.send, targets.text)) {
             assertTrue("Expected target=$target right of $left", target.x > left.x)
-            assertTrue(
-                "Expected target=$target within ${140f * density}px of $left",
-                (target - left).getDistance() < 140f * density,
-            )
+            val diagnostic = "Expected target=$target within ${140f * density}px of $left"
+            assertTrue(diagnostic, (target - left).getDistance() < 140f * density)
         }
         onIdle { center = left + Offset(0f, 132f * density) }
         assertCenterNear(mic, left)
@@ -399,8 +398,8 @@ internal class VoiceGestureTest : ComposeRuleFixture {
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun rolesChangeInPlaceWithOnlyTheCurrentActionLiveAndSnapAtZeroScale() {
-        var role by mutableStateOf(ComposerPrimaryRole.Send)
-        val clicks = mutableListOf<ComposerPrimaryRole>()
+        var role by mutableStateOf(PrimaryRole.Send)
+        val clicks = mutableListOf<PrimaryRole>()
         compose.setOkouContent {
             CompositionLocalProvider(LocalPlatformAnimationScale provides scale) {
                 ComposerPrimaryButton(role, enabled = true, onClick = { clicks += role })
@@ -414,7 +413,7 @@ internal class VoiceGestureTest : ComposeRuleFixture {
         fun frame() = button.captureToImage().asAndroidBitmap()
         val arrow = frame()
         compose.runWithManualClock {
-            updateAndSettle { role = ComposerPrimaryRole.Stop }
+            updateAndSettle { role = PrimaryRole.Stop }
             advance(48)
             send.assertDoesNotExist()
             stop.assertIsDisplayed()
@@ -426,17 +425,14 @@ internal class VoiceGestureTest : ComposeRuleFixture {
             assertFalse(midway.sameAs(square))
             stop.performSemanticsAction(SemanticsActions.OnClick) { assertTrue(it()) }
             onIdle { scale.floatValue = 0f }
-            updateAndSettle { role = ComposerPrimaryRole.AcceptFollowup }
+            updateAndSettle { role = PrimaryRole.AcceptFollowup }
             advance(32)
             accept.performSemanticsAction(SemanticsActions.OnClick) { assertTrue(it()) }
             assertFalse(square.sameAs(frame()))
-            updateAndSettle { role = ComposerPrimaryRole.Send }
+            updateAndSettle { role = PrimaryRole.Send }
             advance(32)
             assertTrue(arrow.sameAs(frame()))
-            assertEquals(
-                listOf(ComposerPrimaryRole.Stop, ComposerPrimaryRole.AcceptFollowup),
-                clicks,
-            )
+            assertEquals(listOf(PrimaryRole.Stop, PrimaryRole.AcceptFollowup), clicks)
         }
     }
 
@@ -444,7 +440,7 @@ internal class VoiceGestureTest : ComposeRuleFixture {
     fun stoppingKeepsTheStopLabelAndSaysWhatItIsDoing() {
         compose.setOkouContent {
             ComposerPrimaryButton(
-                ComposerPrimaryRole.Stop,
+                PrimaryRole.Stop,
                 enabled = false,
                 onClick = { error("A pending stop has nothing to press") },
                 busy = true,

@@ -133,9 +133,7 @@ internal class ResponseFeedbackRootTest : ArtifactCatalogRootTestFixture() {
             waitMainIdle { readGate.started.count == 0L }
             text(USAGE_REPLY).assertIsDisplayed()
             val up = node(good).assertIsNotEnabled().pixels()
-            assertTrue(
-                up.containsColor(okouColors(dark = false).placeholder),
-            )
+            assertTrue(up.containsColor(okouColors(dark = false).placeholder))
         }
         waitExists(good and isOn())
         openForm()

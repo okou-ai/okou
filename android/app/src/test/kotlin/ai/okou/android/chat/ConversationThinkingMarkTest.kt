@@ -88,10 +88,8 @@ class ConversationThinkingMarkTest {
 
         val teal = renderAt(frame, 6_000_000_000L)
         assertMaskedCutoutAndCorners(teal)
-        assertTrue(
-            "expected teal/lime palette at 6.0 s",
-            petalPixels(teal).all { it.green > it.red },
-        )
+        val diagnostic = "expected teal/lime palette at 6.0 s"
+        assertTrue(diagnostic, petalPixels(teal).all { it.green > it.red })
 
         val wrapped = renderAt(frame, 56_000_000_000L)
         assertTrue(orange.buffer.contentEquals(wrapped.buffer))
@@ -179,10 +177,8 @@ class ConversationThinkingMarkTest {
                 if (before == Color.Black) {
                     assertEquals("sweep leaked onto background at ($x,$y)", Color.Black, after)
                 } else {
-                    assertTrue(
-                        "sweep darkened blue channel at ($x,$y): $before -> $after",
-                        after.blue + 0.01f >= before.blue,
-                    )
+                    val diagnostic = "sweep darkened blue channel at ($x,$y): $before -> $after"
+                    assertTrue(diagnostic, after.blue + 0.01f >= before.blue)
                     if (after.blue - before.blue > 0.12f) {
                         brightenedPixels++
                         sumX += x

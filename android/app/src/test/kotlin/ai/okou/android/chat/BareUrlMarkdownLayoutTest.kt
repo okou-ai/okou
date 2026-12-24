@@ -131,11 +131,7 @@ internal class BareUrlMarkdownLayoutTest : ActivityComposeFixture() {
             /artifacts/slidesdeck.html#slide-3
             """
                 .trimIndent()
-        setMarkdown(
-            "reply-1",
-            { source },
-            artifacts = testArtifactActions { link, _ -> opened += link },
-        )
+        setMarkdown("reply-1", { source }, testArtifactActions { link, _ -> opened += link })
         for ((title, detail) in
             listOf(
                 "j0cekeay38.png" to null,
@@ -207,10 +203,8 @@ internal class BareUrlMarkdownLayoutTest : ActivityComposeFixture() {
         assertNoCard("j0cekeay38.png")
         for (label in listOf("Retired: $badAction", "Connect from the other chat")) {
             val annotated = text(label).textLayoutResult().layoutInput.text
-            assertTrue(
-                "Expected no link annotations for $label",
-                annotated.getLinkAnnotations(0, annotated.length).isEmpty(),
-            )
+            val diagnostic = "Expected no link annotations for $label"
+            assertTrue(diagnostic, annotated.getLinkAnnotations(0, annotated.length).isEmpty())
         }
         text("Connect from this chat").performFirstLinkClick()
         assertEquals(listOf(allowedLink), openedLinks.webUrls())
@@ -766,7 +760,7 @@ internal class BareUrlMarkdownLayoutTest : ActivityComposeFixture() {
     }
 
     @Test
-    fun streamingAddsJustOneThumbnailRowBelowTheFrameAtLargeFontScale() {
+    fun streamingAddsJustOneThumbnailRowBelowTheFrameAtLargeFontScale(): Unit =
         ChatListApiFixture().use { api ->
             compose.withViewModel(
                 "streamed gallery",
@@ -819,10 +813,9 @@ internal class BareUrlMarkdownLayoutTest : ActivityComposeFixture() {
                 text("3/3").assertDoesNotExist()
             }
         }
-    }
 
     @Test
-    fun mediaThumbnailsSwitchBetweenExplicitPhotosAndVideoAcrossParagraphs() {
+    fun mediaThumbnailsSwitchBetweenExplicitPhotosAndVideoAcrossParagraphs(): Unit =
         ChatListApiFixture().use { api ->
             compose.withViewModel(
                 "gallery images",
@@ -852,7 +845,6 @@ internal class BareUrlMarkdownLayoutTest : ActivityComposeFixture() {
                 assertExists(partialText("Before"), partialText("after"))
             }
         }
-    }
 
     @Test
     fun imageWrappedInvalidActionFailsClosedWithoutLaunchingOuterLink() {

@@ -129,10 +129,8 @@ internal abstract class ArtifactCatalogRootTestFixture : MainActivityComposeFixt
         val minimum = with(compose.density) { 48.dp.roundToPx() }
         assertEquals("Visual width for $label", 40.dp, visibleBounds.width)
         assertEquals("Visual height for $label", 40.dp, visibleBounds.height)
-        assertTrue(
-            "Touch bounds for $label: $touchBounds",
-            touchBounds.width >= minimum && touchBounds.height >= minimum,
-        )
+        val diagnostic = "Touch bounds for $label: $touchBounds"
+        assertTrue(diagnostic, touchBounds.width >= minimum && touchBounds.height >= minimum)
     }
 
     protected fun loadedWebsiteUrl(): String? = websiteView()?.let { shadowOf(it).lastLoadedUrl }
@@ -148,10 +146,7 @@ internal abstract class ArtifactCatalogRootTestFixture : MainActivityComposeFixt
 
     /** Back shows the search page, beside a wide window's chat, and the next one leaves search. */
     internal fun leaveArtifactsHub() {
-        val back =
-            compose.onNode(
-                hasContentDescription("Back") and inTag("chat_search"),
-            )
+        val back = compose.onNode(hasContentDescription("Back") and inTag("chat_search"))
         back.performClick()
         tag("search_type_All").assertIsSelected()
         back.performClick()
@@ -753,9 +748,7 @@ internal class ArtifactSearchCatalogRootTest : ArtifactCatalogRootTestFixture() 
         val fixture = installAndOpen()
         openWorkspaceSearch("summary")
         awaitText(fixture.summary.title)
-        waitExists(
-            artifactsHeading and stateDesc("Results: 1"),
-        )
+        waitExists(artifactsHeading and stateDesc("Results: 1"))
         return fixture
     }
 
@@ -1796,10 +1789,8 @@ internal class ArtifactCatalogAccessRootTest : ArtifactCatalogRootTestFixture() 
         val snackbar = tag("artifact_refresh_feedback").bounds()
         assertEquals(8.dp, pane.bottom - snackbar.bottom)
         refreshing.assertDoesNotExist()
-        assertEquals(
-            item,
-            runBlocking { cache.loadArtifactCatalog(CHAT_PERSONAL)?.page?.items?.single() },
-        )
+        val actual = runBlocking { cache.loadArtifactCatalog(CHAT_PERSONAL)?.page?.items?.single() }
+        assertEquals(item, actual)
     }
 
     @Test
@@ -2128,7 +2119,7 @@ internal class ArtifactCatalogAccessRootTest : ArtifactCatalogRootTestFixture() 
 
     private fun installAutomationHistory() {
         val before = app.fixture.historyRows
-        app.fixture.historyCatchUp = { jsonResponse("""{"events":{},"notFoundThreads":[]}""") }
+        app.fixture.historyCatchUp = { emptyCatchUpResponse() }
         val payload =
             """{"userMessage":{"version":1,"parts":[{"type":"automation","workflowId":"$WORKFLOW_RELEASE","workflowName":"Historical workflow title"},{"type":"source","kind":"slack"}]}}"""
         val launch = historyEventWire(HISTORY_RUN, 1, type = "input.automation", payload = payload)
@@ -2141,9 +2132,7 @@ internal class ArtifactCatalogAccessRootTest : ArtifactCatalogRootTestFixture() 
                     if ((url.queryParameter("sinceSeqId")?.toLong() ?: 0L) == 0L)
                         "$launch,$completed"
                     else ""
-                jsonResponse(
-                    """{"rows":[$rows],"cursor":{"lastEventId":"$HISTORY_LAST_EVENT","lastSeqId":37},"hasMore":false}""",
-                )
+                historyRowsResponse(rows)
             }
         }
     }
@@ -2713,7 +2702,7 @@ internal class ArtifactCatalogRootTest : ArtifactCatalogRootTestFixture() {
         val earlier = "Earlier reading marker 4"
         val fixture = installFixture()
         val history = app.fixture
-        history.historyCatchUp = { jsonResponse("""{"events":{},"notFoundThreads":[]}""") }
+        history.historyCatchUp = { emptyCatchUpResponse() }
         history.historyRows = { request ->
             val url = checkNotNull(request.requestUrl)
             val after = url.queryParameter("sinceSeqId")?.toLong() ?: 0
@@ -2727,9 +2716,7 @@ internal class ArtifactCatalogRootTest : ArtifactCatalogRootTestFixture() {
                         val body = if (seq == 20L) target else "Earlier reading marker $seq"
                         replyEventWire(id, seq, body, thread = url.pathSegments[2], run = null)
                     }
-            jsonResponse(
-                """{"rows":[$rows],"cursor":{"lastEventId":"$HISTORY_LAST_EVENT","lastSeqId":20},"hasMore":false}""",
-            )
+            historyRowsResponse(rows, lastSeqId = 20)
         }
         startChat(fixture, target)
         val actions = desc("Chat actions")
@@ -2946,10 +2933,8 @@ internal class ArtifactPreviewRootTest : ArtifactCatalogRootTestFixture() {
         val paneWidth = pane.width
         assertEquals(64.dp, tag("artifact_image_toolbar").bounds().height)
         val back = desc("Back to artifacts").fetchSemanticsNode()
-        assertEquals(
-            12.dp,
-            with(compose.density) { back.touchBoundsInRoot.left.toDp() } - pane.left,
-        )
+        val actualLeft = with(compose.density) { back.touchBoundsInRoot.left.toDp() } - pane.left
+        assertEquals(12.dp, actualLeft)
         assertToolbarButtonSize("Back to artifacts")
         val heading = tag("artifact_preview_title").assertTextEquals(fixture.image.title)
         val backBounds = desc("Back to artifacts").bounds()
@@ -3797,9 +3782,7 @@ internal class ArtifactPresentationRootTest : ArtifactCatalogRootTestFixture() {
         try {
             val browser = browserAction()
             browser.performClick()
-            node(
-                    hasText("Couldn’t open a browser.") and inTag("artifact_action_feedback"),
-                )
+            node(hasText("Couldn’t open a browser.") and inTag("artifact_action_feedback"))
                 .assertIsDisplayed()
             tag("artifact_preview_title").assertIsDisplayed()
             browser.assertIsEnabled()

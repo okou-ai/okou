@@ -130,12 +130,12 @@ internal class ConversationMediaGalleryTest : ActivityComposeFixture() {
     }
 
     @Test
-    fun proseAfterAGalleryContinuationKeepsOneParagraphGap() {
+    fun proseAfterAGalleryContinuationKeepsOneParagraphGap(): Unit =
         ChatListApiFixture().use { api ->
             api.interceptCommand { MockResponse().setResponseCode(404) }
             var media by mutableStateOf("![First](https://a.okou.io/aaaaaaaaaa.png)\n\n")
             withGallery(api, { "${media}Read on" }) {
-                fun anchor() = text("Read on", substring = true).getUnclippedBoundsInRoot().top
+                fun anchor() = text("Read on", substring = true).bounds().top
                 val top = anchor()
                 compose.runOnIdle { media += "![Second](https://a.okou.io/bbbbbbbbbb.png)\n\n" }
                 waitDesc("Media thumbnails, 1 of 2")
@@ -145,10 +145,9 @@ internal class ConversationMediaGalleryTest : ActivityComposeFixture() {
                 assertEquals(top + 64.dp, anchor())
             }
         }
-    }
 
     @Test
-    fun referencesKeepListTextAndPunctuationWithoutCreatingThumbnails() {
+    fun referencesKeepListTextAndPunctuationWithoutCreatingThumbnails(): Unit =
         ChatListApiFixture().use { api ->
             val links =
                 ('a'..'i')
@@ -162,10 +161,9 @@ internal class ConversationMediaGalleryTest : ActivityComposeFixture() {
                 desc("Media thumbnails", substring = true).assertDoesNotExist()
             }
         }
-    }
 
     @Test
-    fun thumbnailsWithoutAltTextAnnounceOnlyAuthorizedNamesOrMediaTypes() {
+    fun thumbnailsWithoutAltTextAnnounceOnlyAuthorizedNamesOrMediaTypes(): Unit =
         ChatListApiFixture().use { api ->
             val fixture = InlineImageFixture(api).apply { install(earlier = false) }
             api.interceptCommandPath("/api/artifact-references/recording1.mp4") {
@@ -181,10 +179,9 @@ internal class ConversationMediaGalleryTest : ActivityComposeFixture() {
                 node(hasContentDescription("Image") and isSelected()).assertIsDisplayed()
             }
         }
-    }
 
     @Test
-    fun resizingAndSwipingRevealTheSelectedThumbnailInALongRow() {
+    fun resizingAndSwipingRevealTheSelectedThumbnailInALongRow(): Unit =
         ChatListApiFixture().use { api ->
             api.interceptCommand { MockResponse().setResponseCode(404) }
             val source =
@@ -196,10 +193,10 @@ internal class ConversationMediaGalleryTest : ActivityComposeFixture() {
                 fun assertFullyVisible(label: String, position: Int) {
                     val selected = node(hasContentDescription(label) and isSelected())
                     selected.assertIsDisplayed()
-                    val bounds = selected.getUnclippedBoundsInRoot()
+                    val bounds = selected.bounds()
                     val row = desc("Media thumbnails, $position of 6")
                     row.assertWidthIsEqualTo(width)
-                    val strip = row.getUnclippedBoundsInRoot()
+                    val strip = row.bounds()
                     assertTrue(bounds.left >= strip.left && bounds.right <= strip.right)
                 }
                 val row = desc("Media thumbnails, 1 of 6")
@@ -218,7 +215,6 @@ internal class ConversationMediaGalleryTest : ActivityComposeFixture() {
                 assertFullyVisible("Photo e", 5)
             }
         }
-    }
 
     private fun withGallery(
         api: ChatListApiFixture,
@@ -254,7 +250,7 @@ internal class ConversationMediaGalleryTest : ActivityComposeFixture() {
         }
     }
 
-    private fun verifyDelayedPreviews(landscapeFirst: Boolean) {
+    private fun verifyDelayedPreviews(landscapeFirst: Boolean): Unit =
         ChatListApiFixture().use { api ->
             val fixture = InlineImageFixture(api).apply { install(earlier = false) }
             val landscape = "/artifacts/${fixture.readyReference}"
@@ -317,10 +313,7 @@ internal class ConversationMediaGalleryTest : ActivityComposeFixture() {
                             anchor,
                             text("Reading anchor").fetchSemanticsNode().boundsInRoot,
                         )
-                        assertEquals(
-                            frame,
-                            node(hasContentDescription(label) and page).getUnclippedBoundsInRoot(),
-                        )
+                        assertEquals(frame, node(hasContentDescription(label) and page).bounds())
                         node(hasContentDescription(label) and isSelected()).assertIsDisplayed()
                     }
                     restoration.emulateSavedInstanceStateRestore()
@@ -369,5 +362,4 @@ internal class ConversationMediaGalleryTest : ActivityComposeFixture() {
                 }
             }
         }
-    }
 }

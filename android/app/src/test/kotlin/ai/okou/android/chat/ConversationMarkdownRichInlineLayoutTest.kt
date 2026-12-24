@@ -199,10 +199,8 @@ internal class ConversationMarkdownRichInlineLayoutTest : ActivityComposeFixture
         partialText(fallback).assertNoLinks()
         source += "</time>"
         awaitMatch(hasText("$fallback."), 5_000).performFirstLinkClick()
-        assertEquals(
-            listOf("$web/", "https://www.example.org/", "$fallback/"),
-            opened.map { it.webUrl() },
-        )
+        val expectedList = listOf("$web/", "https://www.example.org/", "$fallback/")
+        assertEquals(expectedList, opened.map { it.webUrl() })
     }
 
     @Test
@@ -234,8 +232,7 @@ internal class ConversationMarkdownRichInlineLayoutTest : ActivityComposeFixture
         assertDisplayed(partialText("Summary."), text("$action<b"))
         tag("browser-session-card").assertDoesNotExist()
         source += ">Proceed</b>"
-        val actionCard = hasTestTag("browser-session-card") and hasClickAction()
-        awaitMatch(actionCard, 5_000).performClick()
+        awaitMatch(hasTestTag("browser-session-card") and hasClickAction(), 5_000).performClick()
         assertEquals(listOf(artifact), openedArtifacts)
         assertTrue(openedLinks.isEmpty())
         assertEquals(
@@ -370,11 +367,8 @@ internal class ConversationMarkdownRichInlineLayoutTest : ActivityComposeFixture
             "Inline icon uses OnSurface",
             hasColor(onSurface, icon.left.toInt() until icon.right.toInt(), firstLine),
         )
-        assertEquals(
-            "Spacing after the icon shows the reply background",
-            Color.White,
-            pixels[icon.right.toInt() - 2, icon.center.y.toInt()],
-        )
+        val diagnostic = "Spacing after the icon shows the reply background"
+        assertEquals(diagnostic, Color.White, pixels[icon.right.toInt() - 2, icon.center.y.toInt()])
         assertTrue(
             "First line of the label uses OnSurface",
             hasColor(onSurface, icon.right.toInt() until pixels.width, firstLine),
@@ -470,10 +464,8 @@ internal class ConversationMarkdownRichInlineLayoutTest : ActivityComposeFixture
         assertEquals(ConversationLink.Chat(CHAT_IN_PROJECT, null), opened)
         copyTable()
         compose.waitUntil(5_000) { clipboard() != null }
-        assertEquals(
-            "Thread\tColor\tNotes\nRelease (/chats/$CHAT_IN_PROJECT)\t#336699\t$note",
-            clipboard(),
-        )
+        val expectedText = "Thread\tColor\tNotes\nRelease (/chats/$CHAT_IN_PROJECT)\t#336699\t$note"
+        assertEquals(expectedText, clipboard())
     }
 
     @Test
