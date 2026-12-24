@@ -44,7 +44,7 @@ import { settle } from "../utils";
 import {
   resetColumns,
   visibleUsage,
-  type Binding as AccountRow,
+  type AccountRow,
   type ResetFields,
 } from "./subscription-usage-storage";
 import { fetchClaudeCodeProfileMetadata } from "./claude-code-profile.service";

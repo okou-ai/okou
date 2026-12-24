@@ -24,7 +24,7 @@ import {
   initialUsage,
   usageColumns,
   usageForBinding,
-  type Binding,
+  type AccountRow,
 } from "./subscription-usage-storage";
 import { pgTextDecoder } from "../../lib/db-structured-result";
 import { logger } from "../../lib/log";
@@ -92,7 +92,7 @@ const reportFields = Object.freeze({
 });
 
 interface ReportState {
-  readonly binding: Pick<Binding, keyof typeof reportFields.binding>;
+  readonly binding: Pick<AccountRow, keyof typeof reportFields.binding>;
   readonly shared: Pick<
     typeof usage.$inferSelect,
     keyof typeof reportFields.shared

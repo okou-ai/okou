@@ -5,7 +5,7 @@ import {
 } from "@okouai/api-contracts/contracts/model-providers";
 import { number, object, string } from "zod";
 
-import type { Binding, UsageRow } from "./subscription-usage-storage";
+import type { AccountRow, UsageRow } from "./subscription-usage-storage";
 import { activeRetryAfter } from "./subscription-usage-backoff";
 import { accountResponse } from "./model-provider-account.service";
 import type {
@@ -121,7 +121,7 @@ function storedUsage(type: string, shared: UsageRow | null) {
   };
 }
 
-type StoredUsage = ReturnType<typeof storedUsage>;
+type StoredSubscription = ReturnType<typeof storedUsage>;
 
 function selectWindowReset(
   type: string,
@@ -144,7 +144,7 @@ function selectWindowReset(
 }
 
 function usageResetFields(
-  stored: StoredUsage,
+  stored: StoredSubscription,
   nowMs: number,
   fiveHour: UsageWindow | null = null,
   weekly: UsageWindow | null = null,
@@ -288,7 +288,7 @@ function isPresent<T>(value: T | null | undefined): value is T {
 // Keep the most recent details. An older report can still establish that
 // the previous balance expired before the next set of details was captured.
 function creditExpiryFields(
-  prior: StoredUsage["snapshot"],
+  prior: StoredSubscription["snapshot"],
   observed: ObservedSubscription,
 ) {
   const { subscriptionResetCreditsNextExpiresAt, observedAtMs } = observed;
@@ -315,12 +315,12 @@ function creditExpiryFields(
   };
 }
 
-function creditCountObservedAt({ snapshot, observedAtMs }: StoredUsage) {
+function creditCountObservedAt({ snapshot, observedAtMs }: StoredSubscription) {
   return Math.max(observedAtMs ?? 0, snapshot?.metadataObservedAtMs ?? 0);
 }
 
 function quotaFields(
-  stored: StoredUsage,
+  stored: StoredSubscription,
   { subscriptionUsage: usage, observedAtMs }: ObservedSubscription,
   nowMs: number,
 ) {
@@ -361,7 +361,7 @@ function quotaFields(
 }
 
 function profileFields(
-  account: Pick<Binding, "subscriptionUsageCache">,
+  account: Pick<AccountRow, "subscriptionUsageCache">,
   { observedAtMs, workspaceName, planType: plan }: ObservedSubscription,
 ) {
   const planType = boundedText(plan, PLAN_TYPE_MAX_LENGTH);
@@ -379,7 +379,7 @@ function profileFields(
 }
 
 function creditFields(
-  stored: StoredUsage,
+  stored: StoredSubscription,
   observed: ObservedSubscription,
   measured: boolean,
 ) {
@@ -417,7 +417,7 @@ function creditFields(
 // A member can authenticate after a sibling published a fresher snapshot.
 // Advance that binding's clock without overwriting the shared quota.
 function credentialObservation(
-  account: Pick<Binding, "type" | "subscriptionUsageCache">,
+  account: Pick<AccountRow, "type" | "subscriptionUsageCache">,
   observed: ObservedSubscription,
 ) {
   const local = account.subscriptionUsageCache;
@@ -443,7 +443,7 @@ function credentialObservation(
 }
 
 export function applySubscriptionObservation(
-  account: Pick<Binding, "type" | "subscriptionUsageCache">,
+  account: Pick<AccountRow, "type" | "subscriptionUsageCache">,
   shared: UsageRow | null,
   observed: ObservedSubscription,
   nowMs: number,
@@ -489,7 +489,7 @@ export function applySubscriptionObservation(
   };
 }
 
-function visibleCredits(stored: StoredUsage, nowMs: number) {
+function visibleCredits(stored: StoredSubscription, nowMs: number) {
   const { type, snapshot } = stored;
   const countAt = creditCountObservedAt(stored);
   const count = snapshot?.subscriptionResetCredits;
@@ -511,7 +511,7 @@ function visibleCredits(stored: StoredUsage, nowMs: number) {
 }
 
 export function subscriptionResponse(
-  account: Binding,
+  account: AccountRow,
   shared: UsageRow | null,
   nowMs: number,
 ): ModelProviderResponse {
