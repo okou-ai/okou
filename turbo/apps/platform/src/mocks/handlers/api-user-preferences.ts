@@ -1,28 +1,15 @@
 import {
-  type UserPreferencesResponse,
+  SUPPORTED_USER_LOCALES,
+  type UserPreferences,
   userPreferencesContract,
-  userPreferencesResponseSchema,
 } from "@okouai/api-contracts/contracts/user-preferences";
 import { mockApi } from "../msw-contract.ts";
 
-export function defaultPreferences(): UserPreferencesResponse {
-  return userPreferencesResponseSchema.parse({
+export function defaultPreferences(): UserPreferences {
+  return {
     timezone: null,
     locale: null,
-    supportedLocales: [
-      "en-US",
-      "pt-BR",
-      "ja-JP",
-      "ko-KR",
-      "id-ID",
-      "de-DE",
-      "es-ES",
-      "it-IT",
-      "fr-FR",
-      "hi-IN",
-      "zh-Hans",
-      "zh-Hant",
-    ],
+    supportedLocales: [...SUPPORTED_USER_LOCALES],
     sendMode: "enter",
     cloudBrowserEnabledByDefault: true,
     forYouCoverId: null,
@@ -31,7 +18,7 @@ export function defaultPreferences(): UserPreferencesResponse {
     presentationFormat: null,
     debugRunUntil: null,
     memoryInitialized: true,
-  });
+  };
 }
 
 let mockPreferences = defaultPreferences();
@@ -41,7 +28,7 @@ export function resetMockUserPreferences(): void {
 }
 
 export function setMockUserPreferences(
-  overrides: Partial<UserPreferencesResponse>,
+  overrides: Partial<UserPreferences>,
 ): void {
   mockPreferences = { ...mockPreferences, ...overrides };
 }

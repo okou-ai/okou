@@ -8,6 +8,7 @@ export enum FeatureSwitchKey {
   SessionRestore = "sessionRestore",
   WorkspacePanelShortcut = "workspacePanelShortcut",
   KeepPanelOnNavigation = "keepPanelOnNavigation",
+  SmoothMailDraftExpansion = "smoothMailDraftExpansion",
   RealtimeDrafts = "realtimeDrafts",
   ForYouReflection = "forYouReflection",
   ArtifactThreePointTiming = "_artifactThreePointTimingV2",

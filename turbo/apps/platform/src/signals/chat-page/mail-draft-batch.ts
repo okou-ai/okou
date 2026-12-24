@@ -47,6 +47,11 @@ import {
 
 const MAIL_DRAFT_BATCH_PAGE_SIZE = 20;
 
+// A completed read can return null for a missing draft. Only undefined is idle.
+export const idleBatchDetail$ = computed(() => {
+  return undefined;
+});
+
 // Bounded session-scoped presentation cache so switching back to a chat keeps
 // showing the previous batch card while `getBatch` revalidates in the background.
 const MAX_RECENT_BATCH_PREVIEWS = 32;

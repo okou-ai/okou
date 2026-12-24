@@ -6,6 +6,19 @@ struct ConversationWorkHeader: View {
   let expanded: Bool
   let toggle: () -> Void
 
+  @MainActor private static let secondsFormatter = makeDurationFormatter([.second])
+  @MainActor private static let minutesFormatter = makeDurationFormatter([.minute])
+  @MainActor private static let hoursMinutesFormatter = makeDurationFormatter([.hour, .minute])
+
+  @MainActor
+  private static func makeDurationFormatter(_ units: NSCalendar.Unit) -> DateComponentsFormatter {
+    let formatter = DateComponentsFormatter()
+    formatter.unitsStyle = .short
+    formatter.allowedUnits = units
+    formatter.maximumUnitCount = 2
+    return formatter
+  }
+
   var body: some View {
     Group {
       if let endTime = section.endTime {
@@ -22,27 +35,28 @@ struct ConversationWorkHeader: View {
 
   @ViewBuilder
   private func control(at date: Date) -> some View {
+    let summary = timeLabel(at: date)
     if section.isCollapsible {
-      Button(action: toggle) { label(at: date) }
+      Button(action: toggle) { label(summary) }
         .buttonStyle(.plain)
         .accessibilityLabel(expanded ? "Collapse work history" : "Expand work history")
         .accessibilityValue(
           Text(
-            "\(timeLabel(at: date)), \(section.stepCount) steps, \(expanded ? String(localized: "Expanded") : String(localized: "Collapsed"))"
+            "\(summary), \(section.stepCount) steps, \(expanded ? String(localized: "Expanded") : String(localized: "Collapsed"))"
           )
         )
         .accessibilityIdentifier(section.id)
     } else {
-      label(at: date)
+      label(summary)
     }
   }
 
-  private func label(at date: Date) -> some View {
+  private func label(_ summary: String) -> some View {
     HStack(spacing: OkouSpace.sm) {
       OkouIcon("hourglass", size: OkouIconSize.inline)
         .foregroundStyle(OkouColor.mutedForeground)
         .accessibilityHidden(true)
-      Text(timeLabel(at: date))
+      Text(summary)
       if section.stepCount > 0 {
         Text(verbatim: "·")
         Text("\(section.stepCount) steps")
@@ -61,20 +75,24 @@ struct ConversationWorkHeader: View {
   }
 
   private func timeLabel(at date: Date) -> String {
-    let duration = duration(until: date)
+    let duration = Self.duration(from: section.startTime, until: date)
     if section.endTime == nil { return String(localized: "Working for \(duration)") }
     return String(localized: "Worked for \(duration)")
   }
 
-  private func duration(until date: Date) -> String {
-    let seconds = max(1, date.timeIntervalSince(section.startTime).rounded())
-    let formatter = DateComponentsFormatter()
-    formatter.unitsStyle = .short
-    formatter.allowedUnits =
-      seconds < 60 ? [.second] : (seconds < 3600 ? [.minute] : [.hour, .minute])
-    formatter.maximumUnitCount = 2
-    return formatter.string(from: seconds < 60 ? seconds : (seconds / 60).rounded() * 60)
-      ?? "\(Int(seconds)) sec"
+  @MainActor
+  static func duration(from startTime: Date, until date: Date) -> String {
+    let seconds = max(1, date.timeIntervalSince(startTime).rounded())
+    let formatter: DateComponentsFormatter
+    let formattedSeconds: TimeInterval
+    if seconds < 60 {
+      formatter = secondsFormatter
+      formattedSeconds = seconds
+    } else {
+      formatter = seconds < 3600 ? minutesFormatter : hoursMinutesFormatter
+      formattedSeconds = (seconds / 60).rounded() * 60
+    }
+    return formatter.string(from: formattedSeconds) ?? "\(Int(seconds)) sec"
   }
 }
 
