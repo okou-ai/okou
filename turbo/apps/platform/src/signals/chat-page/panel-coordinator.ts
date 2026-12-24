@@ -201,7 +201,7 @@ export const openQueuePanel$ = command(({ set }) => {
 
 export const openProjectGit$ = command(({ set }, projectId: string) => {
   set(prepareNarrowPanelScroll$);
-  set(updatePanelParams$, panelParams({ type: "git", projectId }));
+  set(updatePanelParams$, panelParams({ type: "local", projectId }));
 });
 
 export const openThreadComputers$ = command(({ set }, threadId: string) => {

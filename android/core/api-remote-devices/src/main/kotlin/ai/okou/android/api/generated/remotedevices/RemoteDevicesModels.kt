@@ -29,6 +29,7 @@ enum class ConnectComputerRequestServicesItem {
     @SerialName("svc:resources") SVC_RESOURCES,
     @SerialName("svc:meta") SVC_META,
     @SerialName("svc:fs") SVC_FS,
+    @SerialName("svc:local-agent") SVC_LOCAL_AGENT,
     @SerialName("svc:exec") SVC_EXEC,
     @SerialName("svc:chrome") SVC_CHROME,
     @SerialName("svc:chrome-profiles") SVC_CHROME_PROFILES,

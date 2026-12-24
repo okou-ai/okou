@@ -17,6 +17,7 @@ const KEY_REFETCH_INTERVAL: Duration = Duration::from_secs(60);
 pub const SCOPE_RESOURCES: &str = "svc:resources";
 pub const SCOPE_META: &str = "svc:meta";
 pub const SCOPE_FS: &str = "svc:fs";
+pub const SCOPE_LOCAL_AGENT: &str = "svc:local-agent";
 pub const SCOPE_EXEC: &str = "svc:exec";
 pub const SCOPE_TERMINAL: &str = "svc:terminal";
 pub const SCOPE_SCREEN: &str = "svc:screen";
@@ -45,6 +46,7 @@ impl Service {
             (Self::Control, "chrome-profiles") => Some(SCOPE_CHROME_PROFILES),
             (Self::Control, "exec") => Some(SCOPE_EXEC),
             (Self::Control, "fs") => Some(SCOPE_FS),
+            (Self::Control, "local-agent") => Some(SCOPE_LOCAL_AGENT),
             (Self::Control, "resources") => Some(SCOPE_RESOURCES),
             (Self::Control, "desktop") => Some(SCOPE_SCREEN),
             (Self::Control, "terminal") => Some(SCOPE_TERMINAL),

@@ -1779,6 +1779,112 @@ async fn browser_reviews_project_git_limits_over_fs() {
 }
 
 #[tokio::test]
+async fn local_agent_service_streams_sessions_and_resolves_approvals() {
+    use okou_node::local_agent::{Harness, RelayEnvelope};
+
+    let node = start_node().await;
+    let mut denied = Client::connect(&node).await;
+    denied.hello(&ticket(&["svc:fs"]), "web").await;
+    assert!(matches!(
+        denied.open("svc:local-agent").await,
+        Control::Error { .. }
+    ));
+
+    let temp = tempfile::tempdir().unwrap();
+    let repo_str = std::fs::canonicalize(temp.path())
+        .unwrap()
+        .to_string_lossy()
+        .into_owned();
+
+    let (approval_id, rx) = node.ctx.local_agent.register_approval(&RelayEnvelope {
+        v: 1,
+        harness: Harness::Claude,
+        event: "PermissionRequest".to_string(),
+        expects_decision: true,
+        pid: std::process::id(),
+        ppid: std::process::id(),
+        observed_at_ms: 1_700_000_000_000,
+        payload: json!({
+            "session_id": "claude-1",
+            "cwd": format!("{repo_str}/sub"),
+            "tool_name": "Bash",
+            "tool_input": { "command": "cargo test" }
+        }),
+    });
+
+    node.ctx.local_agent.ingest_status(&RelayEnvelope {
+        v: 1,
+        harness: Harness::Antigravity,
+        event: "PreToolUse".to_string(),
+        expects_decision: false,
+        pid: std::process::id(),
+        ppid: std::process::id(),
+        observed_at_ms: 1_700_000_000_500,
+        payload: json!({
+            "session_id": "agy-1",
+            "cwd": repo_str,
+            "tool_name": "Edit",
+            "tool_input": { "file_path": "README.md" }
+        }),
+    });
+
+    let mut client = Client::connect(&node).await;
+    let signed = sign_payload(json!({
+        "iss":"okou-api","aud":NODE_ID,"sub":"org_1:user_1:owner","owner":true,
+        "scope":["svc:control"],"operations":["fs","local-agent"],"exp":now_unix()+300,"jti":"la-1",
+    }));
+    client.hello(&signed, "web").await;
+
+    let summary_resp = client
+        .http(
+            "svc:local-agent",
+            "GET /v1/local-agent/summary HTTP/1.1\r\n\r\n".to_owned(),
+        )
+        .await;
+    assert!(summary_resp.starts_with("HTTP/1.1 200"), "{summary_resp}");
+    let summary_json: Value =
+        serde_json::from_str(summary_resp.split_once("\r\n\r\n").unwrap().1).unwrap();
+    assert_eq!(summary_json["byCwd"].as_array().unwrap().len(), 2);
+
+    assert_eq!(client.open("svc:local-agent").await, Control::Opened);
+    client
+        .stream()
+        .write_all(
+            format!(
+                "GET /v1/local-agent/sessions?path={repo_str} HTTP/1.1\r\nAccept: text/event-stream\r\n\r\n"
+            )
+            .as_bytes(),
+        )
+        .await
+        .unwrap();
+    let mut sse = String::new();
+    while !sse.ends_with("\n\n") {
+        sse.push_str(&String::from_utf8(client.read().await).unwrap());
+    }
+    let snapshot: Value = serde_json::from_str(sse.split_once("data: ").unwrap().1).unwrap();
+    assert_eq!(snapshot["approvals"].as_array().unwrap().len(), 1);
+    assert_eq!(snapshot["approvals"][0]["id"], approval_id);
+    assert_eq!(snapshot["sessions"].as_array().unwrap().len(), 2);
+    assert_eq!(snapshot["sessions"][0]["harness"], "claude");
+    assert_eq!(snapshot["sessions"][0]["status"], "waiting_approval");
+    assert_eq!(snapshot["sessions"][1]["harness"], "antigravity");
+    assert_eq!(snapshot["sessions"][1]["canApprove"], false);
+
+    let body = r#"{"decision":"allow"}"#;
+    let approve_req = format!(
+        "POST /v1/local-agent/approvals/{approval_id} HTTP/1.1\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+        body.len()
+    );
+    let approved = client.http("svc:local-agent", approve_req.clone()).await;
+    assert!(approved.starts_with("HTTP/1.1 200"), "{approved}");
+    assert_eq!(rx.await.unwrap().decision, "allow");
+
+    let conflict = client.http("svc:local-agent", approve_req).await;
+    assert!(conflict.starts_with("HTTP/1.1 409"), "{conflict}");
+    assert!(conflict.contains("already_resolved"), "{conflict}");
+}
+
+#[tokio::test]
 async fn fs_and_git_endpoints_expand_tilde_paths() {
     let node = start_node().await;
     let mut client = Client::connect(&node).await;

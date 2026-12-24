@@ -288,6 +288,7 @@ pub(crate) fn embedded_path(home: &Path) -> std::path::PathBuf {
 }
 
 pub async fn run(fix: bool) -> io::Result<bool> {
+    let hooks_ok = check_local_agent_hooks(fix).await?;
     #[cfg(target_os = "macos")]
     {
         let embedded = embedded_path(&home_dir()?);
@@ -295,16 +296,57 @@ pub async fn run(fix: bool) -> io::Result<bool> {
             match desktop(&embedded, fix, true).await {
                 Ok(ready) => {
                     if !config_path()?.exists() && instance::status(&config_path()?)?.is_none() {
-                        return Ok(ready);
+                        return Ok(ready && hooks_ok);
                     }
-                    return Ok(standalone(fix).await? && ready);
+                    return Ok(standalone(fix).await? && ready && hooks_ok);
                 }
                 Err(err) if err.kind() == io::ErrorKind::ConnectionRefused => (),
                 Err(err) => return Err(err),
             }
         }
     }
-    standalone(fix).await
+    Ok(standalone(fix).await? && hooks_ok)
+}
+
+async fn check_local_agent_hooks(fix: bool) -> io::Result<bool> {
+    use crate::local_agent::{HookInstallStatus, hooks};
+
+    let home = home_dir()?;
+    let mut report = Report::default();
+    let health = if fix {
+        let installed = hooks::install_hooks(&home).await?;
+        for (harness, note) in installed.notes {
+            report.line("FIXED", harness.as_str(), &note);
+        }
+        installed.health
+    } else {
+        hooks::inspect_hooks(&home)
+    };
+
+    for (label, status) in [
+        ("Claude hooks", health.claude),
+        ("Codex hooks", health.codex),
+        ("Antigravity hooks", health.antigravity),
+    ] {
+        match status {
+            HookInstallStatus::Ready => report.line("OK", label, "Installed"),
+            HookInstallStatus::CliNotFound => report.line("SKIP", label, "CLI not installed"),
+            HookInstallStatus::Missing => report.issue(
+                label,
+                "Not installed. Run okou-node doctor --fix to enable Local panel status and approvals.",
+            ),
+            HookInstallStatus::Outdated => report.issue(
+                label,
+                "Outdated command path. Run okou-node doctor --fix to update.",
+            ),
+            HookInstallStatus::Untrusted => report.issue(
+                label,
+                "Not yet trusted by Codex. Run okou-node doctor --fix or approve on next codex start.",
+            ),
+        }
+    }
+    report.print();
+    Ok(report.issues == 0)
 }
 
 async fn standalone(fix: bool) -> io::Result<bool> {

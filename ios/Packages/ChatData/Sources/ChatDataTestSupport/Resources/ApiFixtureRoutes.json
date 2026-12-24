@@ -1161,7 +1161,7 @@
     {"properties":{"service":6,"renewEndpoint":7},"required":["service"],"types":["object"]},
     {"pattern":"^[A-Za-z0-9_-]{86}$","types":["string"]},
     {"properties":{"hostId":1,"nonce":1,"signature":9,"challenge":1},"required":["hostId","nonce","signature","challenge"],"types":["object"]},
-    {"literals":["svc:resources","svc:meta","svc:fs","svc:exec","svc:chrome","svc:chrome-profiles","tcp"],"types":["string"]},
+    {"literals":["svc:resources","svc:meta","svc:fs","svc:local-agent","svc:exec","svc:chrome","svc:chrome-profiles","tcp"],"types":["string"]},
     {"items":11,"minItems":1,"types":["array"]},
     {"additionalProperties":0,"properties":{"bridge":10,"connectionId":1,"services":12},"required":["connectionId","services"],"types":["object"]}
   ]

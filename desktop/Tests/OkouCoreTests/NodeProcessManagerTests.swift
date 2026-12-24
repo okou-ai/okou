@@ -395,6 +395,7 @@ final class NodeProcessManagerTests: XCTestCase {
     XCTAssertEqual(
       started,
       [
+        "node.local-agent.v1",
         "node.resources.v1",
         "node.service.v1",
         "node.terminal.v1",
