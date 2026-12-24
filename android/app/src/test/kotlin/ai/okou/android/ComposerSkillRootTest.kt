@@ -193,6 +193,7 @@ internal class ComposerSkillRootTest : ChatComposerRootTestFixture() {
     fun cachedSkillsSurviveReopeningAndRefreshWithoutReorderingOrRebinding() {
         openProjectChat()
         input().performClick().performTextInput("/rev")
+        waitExists(hasText("Workflow"))
         waitExists(hasText("Personal skill"))
         input().performTextReplacement("")
         waitGone(hasText("Personal skill"))
@@ -209,10 +210,17 @@ internal class ComposerSkillRootTest : ChatComposerRootTestFixture() {
             awaitConversation { gate.started.count == 0L }
             waitExists(hasText("Personal skill"))
             text("Loading skills").assertDoesNotExist()
+            // The popup is anchored at its bottom. A shorter popup moves even the first row.
+            val popup = tag("composer-workflow-popup")
+            val workflow = awaitLabel("Workflow")
+            val height = popup.getUnclippedBoundsInRoot().height
+            val bounds = workflow.getUnclippedBoundsInRoot()
             gate.release.countDown()
             waitGone(hasText("Personal skill"))
             text("Workspace skill").assertDoesNotExist()
             text("/review-new").assertDoesNotExist()
+            assertEquals(height, popup.getUnclippedBoundsInRoot().height)
+            assertEquals(bounds, workflow.getUnclippedBoundsInRoot())
             input().performTextReplacement("/revi")
             awaitLabel("Workspace skill").performClick()
             assertEquals(
@@ -244,14 +252,19 @@ internal class ComposerSkillRootTest : ChatComposerRootTestFixture() {
     @Test
     fun aLiveAccessLossRetiresCachedSkillsButLeavesTheWorkflowUsable() {
         openProjectChat()
-        input().performClick().performTextInput("/review")
+        input().performClick().performTextInput("/rev")
+        waitExists(hasText("Workflow"))
         waitExists(hasText("Workspace skill"))
+        input().performTextReplacement("/review")
+        val popup = tag("composer-workflow-popup")
+        val height = popup.getUnclippedBoundsInRoot().height
         app.fixture.chats.interceptCommandPath(SKILLS) {
             errorResponse("FORBIDDEN", "Unavailable", 403)
         }
         (app.realtimeService as TestRealtimeService).invalidate(ChatChanges(workspaceSkills = true))
         waitExists(hasText("Couldn’t load skills"))
         text("Workspace skill").assertDoesNotExist()
+        assertEquals(height, popup.getUnclippedBoundsInRoot().height)
         awaitLabel("Workflow").performClick()
         input().assertTextContains("/review ")
         assertTrue(checkNotNull(editor).uiState.value.mentions(target).isEmpty())

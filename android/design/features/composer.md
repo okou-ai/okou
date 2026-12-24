@@ -440,9 +440,11 @@ cache. Apply new matches and ranking when the user commits a changed query
 uncommitted IME edits do not adopt new matches. If a source has no snapshot
 yet, show its first results for committed input even if the keyboard marks
 the same word again without editing it. Append them after
-any matches already shown and reserve the popup height so tap targets stay
-in place. This also applies when a failed source recovers. Keep the
-highlighted choice and reading position. Never keep a revoked or removed
+any matches already shown. Reserve the popup height as soon as a mixed
+search shows a result, even when both lists came from cache. Removing
+later rows, reporting a failure or recovering a source must not move the
+first result. Keep the highlighted choice and reading position.
+Never keep a revoked or removed
 target. A skill changing path or scope loses its old row immediately.
 Recheck its exact binding before insertion. Changing workspace, Project,
 editor or visit starts a new presentation. Keep `+` actions separate.

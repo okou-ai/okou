@@ -52,12 +52,12 @@ internal class WorkflowSuggestionPresentation(private val query: String) {
                     SlashOrder.WorkflowsFirst
                 else -> order
             }
-        // Dropping the type line on a late 404 would shrink rows without a description.
-        val showWorkflowType =
-            prior?.takeIf { it.rows.isNotEmpty() }?.showWorkflowType ?: (visibleSkills != null)
+        // Retain the viewport and workflow type lines even if a 404 removes the skill source.
+        val mixedLayout =
+            prior?.takeIf { it.rows.isNotEmpty() }?.mixedLayout ?: (visibleSkills != null)
         return SlashSuggestions(
             current.copy(snapshot = snapshot),
-            candidates.copy(order = visibleOrder, showWorkflowType = showWorkflowType),
+            candidates.copy(order = visibleOrder, mixedLayout = mixedLayout),
         )
     }
 

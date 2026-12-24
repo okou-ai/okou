@@ -522,8 +522,8 @@ internal fun ComposerWorkflowRows(
             snapshot.workflows.isEmpty() -> R.string.composer_workflow_empty
             else -> R.string.composer_workflow_no_match
         }
-    // The popup grows upwards. Reserve its viewport while a second source can fill the tail.
-    val reserveHeight = !focusableRows && candidates.order != SlashOrder.Ranked
+    // The popup grows upwards. Even a fully cached list can lose rows during a refresh.
+    val reserveHeight = !focusableRows && candidates.mixedLayout && candidates.rows.isNotEmpty()
     LazyColumn(
         Modifier.fillMaxWidth().then(if (reserveHeight) Modifier.fillMaxHeight() else Modifier),
         state = position,
@@ -536,7 +536,7 @@ internal fun ComposerWorkflowRows(
                     it.workflow.id == highlighted,
                     focusableRows,
                     interactive,
-                    candidates.showWorkflowType,
+                    candidates.mixedLayout,
                     select,
                 )
             }
@@ -554,7 +554,7 @@ internal fun ComposerWorkflowRows(
                 it.id == highlighted,
                 focusableRows,
                 interactive,
-                candidates.showWorkflowType,
+                candidates.mixedLayout,
                 select,
             )
         }
