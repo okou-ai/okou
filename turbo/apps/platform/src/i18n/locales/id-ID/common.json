@@ -41,7 +41,6 @@
     "averageRate": "Kecepatan rata-rata",
     "averageTtft": "TTFT rata-rata",
     "calls": "Panggilan alat",
-    "cliVersion": "Versi Okou CLI",
     "now": "Kini",
     "peak": "Puncak {{rate}}",
     "plan": {

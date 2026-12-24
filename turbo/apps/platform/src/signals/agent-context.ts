@@ -1,5 +1,5 @@
 import {
-  CLI_VERSION_REQUEST,
+  HARNESS_VERSION_REQUEST,
   RUN_ACTIVITY_REQUEST,
 } from "@okouai/core/node-tunnel/agent-context";
 import {
@@ -74,8 +74,8 @@ const connect$ = command(
       signal.throwIfAborted();
       const stream = await session.openStream("svc:agent:context", { signal });
       const request = activity
-        ? Uint8Array.of(RUN_ACTIVITY_REQUEST, CLI_VERSION_REQUEST)
-        : Uint8Array.of(CLI_VERSION_REQUEST);
+        ? Uint8Array.of(RUN_ACTIVITY_REQUEST, HARNESS_VERSION_REQUEST)
+        : Uint8Array.of(HARNESS_VERSION_REQUEST);
       const writer = stream.writable.getWriter();
       await writer.write(request).finally(() => {
         writer.releaseLock();

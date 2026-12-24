@@ -41,7 +41,6 @@
     "averageRate": "Durchschnittliche Geschwindigkeit",
     "averageTtft": "Ø TTFT",
     "calls": "Toolaufrufe",
-    "cliVersion": "Okou CLI-Version",
     "now": "Jetzt",
     "peak": "Spitze {{rate}}",
     "plan": {

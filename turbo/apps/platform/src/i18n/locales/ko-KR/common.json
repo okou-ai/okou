@@ -41,7 +41,6 @@
     "averageRate": "평균 속도",
     "averageTtft": "평균 TTFT",
     "calls": "도구 호출",
-    "cliVersion": "Okou CLI 버전",
     "now": "현재",
     "peak": "최고 {{rate}}",
     "plan": {

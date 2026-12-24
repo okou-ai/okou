@@ -1,4 +1,5 @@
 import { CircleCheck, CircleDot, CircleStop, CircleAlert } from "lucide-react";
+import { getFrameworkDisplayName } from "@okouai/core/frameworks";
 import type { LiveRunDiagnostics } from "@okouai/api-contracts/validators/run-diagnostics";
 import {
   Button,
@@ -249,20 +250,19 @@ function LiveUsage({
 }: {
   activity: ChatPanelSignals["agentActivity"];
 }) {
-  const { t } = useTranslation();
   const usage = useGet(activity.usage$);
-  const cliVersion = useGet(activity.cliVersion$);
+  const harness = useGet(activity.harness$);
   return (
     <div className="space-y-1.5">
       {usage ? <UsageRows {...usage} /> : <UsageSkeleton />}
-      {cliVersion ? (
+      {harness ? (
         <div className="flex justify-between gap-2">
           <span className="text-muted-foreground">
-            {t(($) => {
-              return $.agentContext.cliVersion;
-            })}
+            {harness.framework === "pi"
+              ? "Pi"
+              : getFrameworkDisplayName(harness.framework)}
           </span>
-          <bdi className="min-w-0 wrap-anywhere">{cliVersion}</bdi>
+          <bdi className="min-w-0 wrap-anywhere">{harness.version}</bdi>
         </div>
       ) : null}
     </div>

@@ -721,7 +721,7 @@ test("returning to a tab while its statistics stream closes reconnects the same 
 test("the thinking indicator shows live usage and releases it when the run finishes", async () => {
   const run = crypto.randomUUID();
   const node = mockLiveDiagnostics(run, {
-    cliVersion: "11.62.9",
+    harness: { framework: "pi", version: "1.5.2+okou.0123456789ab" },
     liveRates: {
       tps: [
         72,
@@ -773,8 +773,8 @@ test("the thinking indicator shows live usage and releases it when the run finis
   const panel = within(await screen.findByRole("dialog"));
   expect(panel.getByRole("heading", { name: "Stats for nerds" })).toBeVisible();
   const total = await panel.findByText("Total tokens");
-  expect(panel.getByText("Okou CLI version").parentElement).toHaveTextContent(
-    "11.62.9",
+  expect(panel.getByText("Pi").parentElement).toHaveTextContent(
+    "1.5.2+okou.0123456789ab",
   );
   expect(total.parentElement).toHaveTextContent("360");
   expect(panel.getByText("Cache hit rate").parentElement).toHaveTextContent(
@@ -882,10 +882,15 @@ test("statistics share the warm stream but leave tasks and subagents in Run acti
   expect(panel.queryByText("Plan")).toBeNull();
   expect(panel.queryByText("Read source")).toBeNull();
   expect(panel.queryByText("Ada")).toBeNull();
-  expect(panel.queryByText("Okou CLI version")).toBeNull();
-  send({ ...speedSample(1), cliVersion: "11.63.0-rc.1" });
+  expect(panel.queryByText("Codex")).toBeNull();
+  send({
+    ...speedSample(1),
+    harness: { framework: "codex", version: "0.180.0-rc.1" },
+  });
   update("Revised plan");
-  await panel.findByText("11.63.0-rc.1");
+  expect((await panel.findByText("Codex")).parentElement).toHaveTextContent(
+    "0.180.0-rc.1",
+  );
   expect(panel.getByText("1.0 t/s")).toBeVisible();
   expect(panel.queryByText("Revised plan")).toBeNull();
   await user.keyboard("{Escape}");

@@ -42,7 +42,6 @@
     "averageRate": "Vitesse moyenne",
     "averageTtft": "TTFT moyen",
     "calls": "Appels d’outils",
-    "cliVersion": "Version de la CLI Okou",
     "now": "Maintenant",
     "peak": "Pic {{rate}}",
     "plan": {

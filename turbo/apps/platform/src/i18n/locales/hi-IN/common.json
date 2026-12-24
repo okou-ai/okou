@@ -41,7 +41,6 @@
     "averageRate": "औसत गति",
     "averageTtft": "औसत TTFT",
     "calls": "टूल कॉल",
-    "cliVersion": "Okou CLI संस्करण",
     "now": "अभी",
     "peak": "अधिकतम {{rate}}",
     "plan": {

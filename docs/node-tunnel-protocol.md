@@ -855,8 +855,10 @@ Sandbox data. The publisher sends no messages, tool payloads or session
 files and stops with the turn.
 
 - A viewer can send `0x56` alone or immediately after `0x54` to request
-  `cliVersion` in live diagnostics. This is the exact build version of the
-  Okou CLI publishing the Run. It can arrive before token samples. Older
+  a live `harness` object with `framework` and `version`. Codex, Claude Code
+  and Antigravity report the binary version pinned in the guest image. Pi
+  reports its bundled SDK version including the patch identifier. This can
+  arrive before token samples. Publishers omit unknown versions. Older
   nodes still forward the leading activity selector, and older publishers
   omit the field. Viewers that omit `0x56` retain their existing frame shape.
   Neither completion diagnostics nor saved activity include this field.

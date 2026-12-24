@@ -74,15 +74,15 @@ export function createAgentActivity(
       ? { rates: frame.liveRates, usage: frame.usage, context: frame.context }
       : undefined;
   });
-  const cliVersion$ = computed((get) => {
-    return get(stream.frame$)?.cliVersion;
+  const harness$ = computed((get) => {
+    return get(stream.frame$)?.harness;
   });
   return {
     setup$,
     summary$,
     current$,
     usage$,
-    cliVersion$,
+    harness$,
     liveRunId$,
     sync$: stream.syncRows$,
     openChange$: stream.openChange$,

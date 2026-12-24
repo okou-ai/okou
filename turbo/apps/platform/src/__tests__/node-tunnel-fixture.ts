@@ -194,9 +194,9 @@ export function mockTunnelNode(context: TestContext, options: NodeOptions) {
             const send = (frame: LiveRunDiagnostics) => {
               const snapshot = {
                 ...frame,
-                cliVersion:
+                harness:
                   selector === "V" || selector === "TV"
-                    ? frame.cliVersion
+                    ? frame.harness
                     : undefined,
               };
               stream.send(encoder.encode(JSON.stringify(snapshot) + "\n"));

@@ -42,7 +42,6 @@
     "averageRate": "Velocidad media",
     "averageTtft": "TTFT medio",
     "calls": "Llamadas a herramientas",
-    "cliVersion": "Versión de Okou CLI",
     "now": "Ahora",
     "peak": "Pico {{rate}}",
     "plan": {

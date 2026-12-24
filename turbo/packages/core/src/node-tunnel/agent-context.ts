@@ -11,4 +11,4 @@ export const LIVE_PROGRESS_REQUEST = 0x53;
 export const RUN_ACTIVITY_REQUEST = 0x54;
 
 // Sent alone or after RUN_ACTIVITY_REQUEST so older nodes still forward activity.
-export const CLI_VERSION_REQUEST = 0x56;
+export const HARNESS_VERSION_REQUEST = 0x56;

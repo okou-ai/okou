@@ -41,7 +41,6 @@
     "averageRate": "平均速度",
     "averageTtft": "平均首 Token 耗時",
     "calls": "工具呼叫",
-    "cliVersion": "Okou CLI 版本",
     "now": "現在",
     "peak": "峰值 {{rate}}",
     "plan": {
