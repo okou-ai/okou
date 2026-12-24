@@ -402,8 +402,10 @@ private struct ComputerDetail: View {
             directory.open(computer, client: client, mode: .terminal)
           }.disabled(!computer.reachable(presence))
         }
-        Divider()
-        Text("Switching ends this desktop session.")
+        if directory.viewer?.error == nil {
+          Divider()
+          Text("Switching ends this desktop session.")
+        }
       } label: {
         HStack(spacing: 5) {
           Text("Desktop")
@@ -425,9 +427,11 @@ private struct ComputerDetail: View {
       capability("Resource monitoring", available: computer.supportsResources)
       capability("Terminal", available: computer.supportsTerminal)
       capability("Desktop", available: computer.supportsDesktop)
-      Divider()
-      Button("Refresh computers", systemImage: "arrow.clockwise", action: refresh)
-        .buttonStyle(.borderless).labelStyle(.titleAndIcon)
+      if directory.viewer?.mode == .desktop {
+        Divider()
+        Button("Refresh computers", systemImage: "arrow.clockwise", action: refresh)
+          .buttonStyle(.borderless).labelStyle(.titleAndIcon)
+      }
     }.padding().frame(width: 290).textSelection(.enabled)
   }
 

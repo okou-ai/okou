@@ -15,13 +15,24 @@ struct ViewerView<Navigation: View>: View {
   var body: some View {
     Group {
       if let error = session.error {
-        ContentUnavailableView {
-          Label("Disconnected from \(session.computer.name)", systemImage: "wifi.slash")
-        } description: {
-          Text(error)
-        } actions: {
-          Button("Dashboard") { directory.disconnect() }
-          Button("Reconnect") { session.start() }.buttonStyle(.borderedProminent)
+        VStack(spacing: 0) {
+          if session.mode == .desktop {
+            HStack {
+              navigation()
+              Spacer()
+              if directory.fullScreen { FullScreenButton(directory: directory) }
+            }
+            .buttonStyle(.plain).padding(.horizontal, 14).frame(height: 56)
+            Divider()
+          }
+          ContentUnavailableView {
+            Label("Disconnected from \(session.computer.name)", systemImage: "wifi.slash")
+          } description: {
+            Text(error)
+          } actions: {
+            Button("Dashboard") { directory.disconnect() }
+            Button("Reconnect") { session.start() }.buttonStyle(.borderedProminent)
+          }
         }
       } else if session.mode == .desktop {
         VStack(spacing: 0) {
@@ -193,6 +204,6 @@ struct FullScreenButton: View {
         ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",
       action: directory.toggleFullScreen
     )
-    .labelStyle(.iconOnly).help(title)
+    .help(title)
   }
 }

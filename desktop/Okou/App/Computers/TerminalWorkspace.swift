@@ -13,7 +13,7 @@ struct TerminalWorkspace: View {
       HStack(spacing: 12) {
         if directory.fullScreen { Text(session.computer.name).lineLimit(1).fontWeight(.medium) }
         tabs
-        FullScreenButton(directory: directory)
+        FullScreenButton(directory: directory).labelStyle(.iconOnly)
       }
       .buttonStyle(.borderless).padding(.horizontal, 18).frame(height: 46)
       Divider()

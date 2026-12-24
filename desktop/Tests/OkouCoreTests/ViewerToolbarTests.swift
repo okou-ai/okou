@@ -8,23 +8,15 @@ import XCTest
 @MainActor
 final class ViewerToolbarTests: XCTestCase {
   func testToolsStayVisibleAcrossControlAndWindowChanges() async throws {
-    let app = NSApplication.shared
-    // Tell this process an accessibility client is inspecting the hosted SwiftUI tree.
-    let enhanced = NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface")
-    let previous = app.accessibilityAttributeValue(enhanced) as? Bool ?? false
-    app.accessibilitySetValue(true, forAttribute: enhanced)
-    defer { app.accessibilitySetValue(previous, forAttribute: enhanced) }
+    _ = NSApplication.shared
     let input = ComputerInput(
       format: DesktopFormat(
         width: 1920, height: 1080, codec: 1, pixelScroll: true, localCursor: false),
       control: false, write: { _ in }, disconnected: { XCTFail("Unexpected disconnect") })
     input.present()
     defer { input.close() }
-    let toolbar = ViewerToolbar(
-      input: input, paused: false, fullScreen: false, canPan: true, hand: .constant(false),
-      focus: {}, toggleFullScreen: {}, disconnect: {},
-      navigation: { Text("Studio Mac / Desktop").fixedSize() }, panel: { _ in EmptyView() })
-    let host = NSHostingView(rootView: toolbar.environment(\.accessibilityEnabled, true))
+    let host = NSHostingView(
+      rootView: ToolbarHost(input: input).environment(\.accessibilityEnabled, true))
     host.sizingOptions = []
     let window = NSWindow(
       contentRect: NSRect(x: 0, y: 0, width: 1100, height: 120), styleMask: [.titled, .resizable],
@@ -34,9 +26,10 @@ final class ViewerToolbarTests: XCTestCase {
     window.orderFront(nil)
     defer { window.close() }
 
-    let tools = ["Shortcuts", "Clipboard", "Display", "Full screen", "Disconnect"]
+    let common = ["Shortcuts", "Clipboard", "Display", "Disconnect"]
+    let tools = common + ["Full screen"]
     try await checkVisible(tools + ["Take control"], in: host)
-    XCTAssertTrue(try button("Take control", in: host).accessibilityPerformPress?() == true)
+    try press("Take control", in: host)
     try await checkVisible(tools + ["Pan", "Stop control"], in: host)
     XCTAssertTrue(input.controlling)
     // The smallest Computers window leaves 595 points beside the sidebar.
@@ -45,10 +38,22 @@ final class ViewerToolbarTests: XCTestCase {
       XCTAssertEqual(host.bounds.width, CGFloat(width), accuracy: 1)
       try await checkVisible(tools + ["Pan", "Stop control"], in: host)
     }
-    XCTAssertTrue(try button("Stop control", in: host).accessibilityPerformPress?() == true)
+    try press("Pan", in: host)
+    try await checkVisible(tools + ["Resume", "Stop control"], in: host)
+    try press("Full screen", in: host)
+    try await checkVisible(common + ["Exit full screen", "Resume", "Stop control"], in: host)
+    try press("Exit full screen", in: host)
+    try await checkVisible(tools + ["Resume", "Stop control"], in: host)
+    try press("Resume", in: host)
+    try await checkVisible(tools + ["Pan", "Stop control"], in: host)
+    try press("Stop control", in: host)
     try await checkVisible(tools + ["Take control"], in: host)
     XCTAssertFalse(input.controlling)
     XCTAssertTrue(input.hasVideo)
+  }
+
+  private func press(_ title: String, in host: NSView) throws {
+    XCTAssertTrue(try button(title, in: host).accessibilityPerformPress?() == true, title)
   }
 
   private func checkVisible(_ titles: [String], in host: NSView) async throws {
@@ -88,5 +93,18 @@ final class ViewerToolbarTests: XCTestCase {
     }
     let result = find(host)
     return try XCTUnwrap(result, "Missing \(title). Found \(labels)")
+  }
+}
+
+private struct ToolbarHost: View {
+  let input: ComputerInput
+  @State private var fullScreen = false
+  @State private var hand = false
+
+  var body: some View {
+    ViewerToolbar(
+      input: input, paused: hand, fullScreen: fullScreen, canPan: true, hand: $hand,
+      focus: {}, toggleFullScreen: { fullScreen.toggle() }, disconnect: {},
+      navigation: { Text("Studio Mac / Desktop").fixedSize() }, panel: { _ in EmptyView() })
   }
 }
