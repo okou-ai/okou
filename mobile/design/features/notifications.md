@@ -31,7 +31,7 @@ cold launch, rejected sends, or devices where push is unavailable.
   - Placed under `Preferences` with a `20pt` `bell` icon (with the section
     footer `"Notifications tell you when a chat finishes. Choose connectors
     under + in the message composer."`) showing:
-    - `On` when authorized;
+    - `On` when authorized (tapping opens iOS app Settings);
     - `Off in Settings` when denied (tapping opens iOS notification settings);
     - `Turn on` when authorization has not yet been determined (tapping triggers
       the system permission prompt).

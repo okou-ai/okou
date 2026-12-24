@@ -83,17 +83,21 @@ Display personal workspace linked subscriptions in **ChatGPT**, **Claude**, then
 **Google AI** order, leading each provider heading with a `20`-unit monochrome
 provider mark (`OpenAI`, `Anthropic`, `Google`).
 
-- **Account identity & status:** Show email or workspace name in medium
-  `Body` / `bodyLarge` `OnSurface` (never exposing a raw UUID or fabricated
-  `Account N` text visibly when both email and workspace name are absent). Show
-  the plan in a quiet capsule (`nested-fill`, `6` × `1` padding).
-  - **Unified reconnect status copy:** The target cross-platform status label
-    for an account whose authorization expired is **`Reconnect required`** in
-    `Error` / destructive red, paired with an independent `Reconnect` action
-    (matching Web, Android, and iOS Model list & Connectors; iOS Subscriptions
-    currently displays `Sign-in expired` as a short-term copy alignment gap to
-    converge onto `Reconnect required`). On Android, a reconnect-needed account
-    keeps its selection row disabled beside the independent `Reconnect` action.
+- **Account cards, identity & status:** Render one inset grouped card per
+  account grouped under its provider heading. Each card leads with the identity
+  row: email or workspace name in single-line middle-truncated medium `Body` /
+  `bodyLarge` `OnSurface` (never exposing a raw UUID or fabricated `Account N`
+  text visibly when both email and workspace name are absent), the plan in a
+  quiet capsule (`nested-fill`, `6` × `1` padding), and a trailing overflow
+  menu.
+  - **Unified reconnect status copy:** When an account's authorization expires,
+    replace its usage meters with a single divided row carrying the status label
+    in `Error` / destructive red and an independent `Reconnect` action. The
+    target cross-platform status label is **`Reconnect required`** (matching
+    Web, Android, and iOS Model list & Connectors; iOS Subscriptions currently
+    displays `Sign-in expired` as a short-term copy alignment gap to converge
+    onto `Reconnect required`). On Android, a reconnect-needed account keeps its
+    selection row disabled beside the independent `Reconnect` action.
 - **Disconnection confirmation:** Confirm `Disconnect` through the
   [shared confirmation dialog](../shared/components.md#menus-panels-and-confirmation-dialogs),
   explaining that future runs will no longer use this account while in-progress
@@ -144,26 +148,26 @@ provider mark (`OpenAI`, `Anthropic`, `Google`).
     Shows Google AI when adding is enabled for the workspace or an account is
     already linked (keeping existing Google AI accounts manageable even when
     adding is disabled and limiting cold skeletons to ChatGPT and Claude).
-  - **Cards, switching & actions:** One borderless grouped card per provider on
-    `GroupedBackground` with dividers between accounts; active and standby
-    headers share the card
+  - **Cards, switching & actions:** Each account renders as its own borderless
+    `GroupedRow` card on `GroupedBackground` under the provider heading; active
+    and standby headers share the card
     ([color exceptions](../shared/foundations.md#color-exceptions)). Hidden-identity
     accounts omit the visible name line while keeping a numbered TalkBack
-    description. Tapping an account row directly activates it (trailing check in
-    a `24dp` slot swaps to a `20dp` `OnSurfaceVariant` spinner announcing
-    `Switching…`; `Couldn’t switch accounts.` on failure). A separate trailing
-    `48dp` `⋮` (`ellipsis-vertical`) overflow button opens the shared action
-    menu (`Reconnect`, `Disconnect`). Close a pending confirmation or sign-in
-    panel if a refresh removes that account while waiting for any submitted
-    request receipt before reporting success or retry.
+    description. Tapping an account header row directly activates it (trailing
+    check in a `24dp` slot swaps to a `20dp` `OnSurfaceVariant` spinner
+    announcing `Switching…`; `Couldn’t switch accounts.` on failure). A separate
+    trailing `48dp` `⋮` (`ellipsis-vertical`) overflow button opens the shared
+    action menu (`Reconnect`, `Disconnect`). Close a pending confirmation or
+    sign-in panel if a refresh removes that account while waiting for any
+    submitted request receipt before reporting success or retry.
   - **Empty, refresh & 10-account cap:** Displays cached accounts/limits
     immediately and refreshes on open, foreground return, and confirmed changes
     (refreshing available models and member default together on return without
     inferring the default from the model list). Empty state `Connect account`
-    opens a provider picker; populated lists end each eligible provider card
-    with a full-width `Connect account` row (leading `plus`, no chevron),
-    disabled at ten accounts per provider with `You’ve reached the 10-account
-    limit.`.
+    opens a provider picker; in a populated list, each eligible provider ends
+    with a separate grouped card holding a full-width `Connect account` row
+    (leading `plus`, no chevron), disabled at ten accounts per provider with
+    `You’ve reached the 10-account limit.`.
   - **Authorization & credits:** Panel notes that signing in with a different
     account replaces the selected connection; Claude and Google AI keep rejected
     input focused with a supporting error, and Claude also offers `Restart
@@ -171,27 +175,27 @@ provider mark (`OpenAI`, `Anthropic`, `Google`).
     panel Snackbar. Displays provider credits via
     [read-only detail cards](../shared/components.md#read-only-detail-cards)
     after the observation time.
-  - **Usage resets:** Separated by an inset divider inside the account details:
-    `Resets available`, aligned count, tabular expiration time (`Error` Medium
-    at `<= 24h`, `OnSurfaceVariant` beyond `24h` per
-    [color exceptions](../shared/foundations.md#color-exceptions)), and a
-    `TextButton` `Reset usage` (usable on both active and standby accounts
+  - **Usage resets:** Rendered inside the account card as two divided rows:
+    `Resets available` with aligned count and tabular expiration time (`Error`
+    Medium at `<= 24h`, `OnSurfaceVariant` beyond `24h` per
+    [color exceptions](../shared/foundations.md#color-exceptions)), followed by
+    a `TextButton` `Reset usage` row (usable on both active and standby accounts
     without switching; disabled `Resetting…` in the measured slot; no redundant
     success Snackbar; moves focus to the account row if consuming the last
     credit collapses the block).
 - **iOS:**
   - **Provider headings & cards:** Uses `ChatGPT / Codex`, `Claude Code`, and
-    `Google AI` headers. Renders one inset-grouped card per account grouped by
-    provider (provider header only on the first card of each provider, compact
-    spacing between same-provider cards).
-  - **Identity & actions:** Email truncates in the middle with text selection
-    enabled; active status shows an `Active` caption beside the plan capsule
-    (falling back to `Connected` when all identity and metadata fields are
-    absent). A trailing `44pt` horizontal `ellipsis` menu offers `Use account`
-    (when standby), `Reconnect` (for device-auth providers), and destructive
-    `Disconnect`. When reconnect is needed, meters are replaced by a single
-    status + `Reconnect` row with explanatory section footer (`"Okou can't read
-    usage or run tasks with this account until you sign in again."`).
+    `Google AI` headers, showing the provider header only on the first card of
+    each provider with compact spacing between cards of the same provider.
+  - **Identity, actions & auth:** Email supports text selection; active status
+    shows an `Active` caption beside the plan capsule (falling back to
+    `Connected` when all identity and metadata fields are absent). A trailing
+    `44pt` horizontal `ellipsis` menu offers `Use account` (when standby),
+    `Reconnect` (for device-auth providers), and destructive `Disconnect`. A
+    reconnect-needed card adds an explanatory section footer (`"Okou can't read
+    usage or run tasks with this account until you sign in again."`). Rejected
+    Claude authorization codes clear the input field and show the error in
+    destructive red.
   - **Refresh & adding accounts:** Pull-to-refresh replaces a manual refresh
     button (footer: `"Runs use the active account of each provider. Pull down to
     refresh usage."`). Bottom `Add account` section lists `Connect ChatGPT /
