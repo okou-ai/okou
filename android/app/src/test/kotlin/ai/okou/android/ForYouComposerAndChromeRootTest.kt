@@ -1,7 +1,6 @@
 package ai.okou.android
 
 import ai.okou.android.api.generated.ForYouFeedbackRequestKind
-import ai.okou.android.auth.SessionModel
 import ai.okou.android.chat.OkouComposerSurfaceDefaults
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.foundations.OkouControl
@@ -45,7 +44,6 @@ import androidx.compose.ui.unit.DpRect
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.lifecycle.ViewModelProvider
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
@@ -442,7 +440,7 @@ internal class ForYouComposerAndChromeRootTest : ForYouRootFixture() {
             tag("chat-options-files").assertIsDisplayed()
             compose.runOnIdle {
                 val model = forYouModel()
-                val session = ViewModelProvider(compose.activity)[SessionModel::class.java]
+                val session = compose.activity.sessionModel()
                 val composer = checkNotNull(session.uiState.value.ready).composer
                 model.act(
                     FIRST_SUGGESTION,

@@ -234,9 +234,9 @@ internal class OkouLiveTransitionTest : OkouLiveTransitionFixture() {
                             .action,
                     )
 
-                setAndWait { interactive = false }
+                updateAndSettle { interactive = false }
                 compose.runOnIdle { assertTrue(click()) }
-                setAndWait { interactive = true }
+                updateAndSettle { interactive = true }
                 tag("message_input").assertTextContains("Keep this draft")
                 assertTrue(fixture.inputs.isEmpty())
 
