@@ -792,9 +792,7 @@ internal class ComposerWorkflowBoundaryUiTest : ActivityFileFixture() {
             private set
 
         override val updates: Flow<ComposerWorkflowState> =
-            mutable
-                .onSubscription { activeSubscribers++ }
-                .onCompletion { activeSubscribers-- }
+            mutable.onSubscription { activeSubscribers++ }.onCompletion { activeSubscribers-- }
 
         override fun current(): ComposerWorkflowState = currentOverride ?: mutable.value
 
@@ -1025,7 +1023,8 @@ internal class ComposerWorkflowBoundaryUiTest : ActivityFileFixture() {
                 )
 
                 // A retired/unauthorized workspace must reject workflow insertion.
-                input.performTextReplacement("/review")
+                input.performTextReplacement("")
+                input.performTextInput("/review")
                 waitExists(workflowRow, 5_000)
                 compose.runOnIdle { authorized.set(false) }
                 node(workflowRow).performClick()

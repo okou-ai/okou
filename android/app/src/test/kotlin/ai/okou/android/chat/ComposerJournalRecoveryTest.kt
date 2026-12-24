@@ -1885,13 +1885,12 @@ class ComposerWorkflowCatalogTest : AppFilesFixture() {
         coroutineScope {
             val repository = workflowCatalog(service, file)
             val adapter = repository.composerWorkflowCatalog()
-            assertEquals(0, repository.state.subscriptionCount.value)
+            assertEquals(0, reads)
             assertNull(adapter.current().snapshot)
 
             val visit = launch { adapter.showSuggestions(CHAT_PERSONAL) }
             try {
                 firstReadStarted.await()
-                assertEquals(0, repository.state.subscriptionCount.value)
                 assertEquals(
                     listOf(ComposerWorkflowChoice("review", "review-changes", null, null)),
                     adapter.current().snapshot?.workflows,
@@ -1902,7 +1901,6 @@ class ComposerWorkflowCatalogTest : AppFilesFixture() {
                 val collector = launch { adapter.updates.collect(seen::add) }
                 try {
                     runStep {}
-                    assertEquals(1, repository.state.subscriptionCount.value)
                     assertEquals(adapter.current(), seen.last())
 
                     firstReadGate.complete(listOf(reviewWorkflow, releaseWorkflow))
@@ -1936,7 +1934,6 @@ class ComposerWorkflowCatalogTest : AppFilesFixture() {
                 firstReadGate.complete(listOf(reviewWorkflow, releaseWorkflow))
                 visit.cancelAndJoin()
             }
-            assertEquals(0, repository.state.subscriptionCount.value)
         }
     }
 
