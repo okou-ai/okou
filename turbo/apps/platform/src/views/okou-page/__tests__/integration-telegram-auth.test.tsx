@@ -292,9 +292,6 @@ test("telegram-oauth-connect-004 A denied browser window leaves Works ready to t
 test("A Telegram link conflict shows disconnect guidance and allows retry without a Sentry report", async () => {
   const sentry = context.mocks.sentry();
   initSentry();
-  context.mocks.http.get("https://api.instatus.com/issues", () => {
-    return HttpResponse.json({});
-  });
   botState(context);
   const message =
     "This Telegram account is already connected to another Okou organization. To switch, send /disconnect in a private chat with the official Telegram bot @support_bot, then try again.";

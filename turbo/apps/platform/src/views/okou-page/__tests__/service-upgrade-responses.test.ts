@@ -117,9 +117,6 @@ test("disposing an app cancels the billing and model refreshes while the documen
 test("An organization 426 cancels pending billing and model reads before reloading a chat", async () => {
   const sentry = context.mocks.sentry();
   initSentry();
-  context.mocks.http.get("https://api.instatus.com/issues", () => {
-    return HttpResponse.json({});
-  });
   mockChatLifecycle(context, { threadId: RUN_THREAD_ID });
   const reply = context.mocks.deferred<void>();
   const disconnect = context.mocks.deferred<void>();
@@ -213,9 +210,6 @@ test("worker-runtime-001 A chat database catch-up 426 aborts and reloads without
   const reload = vi.spyOn(window.location, "reload");
   const sentry = context.mocks.sentry();
   initSentry();
-  context.mocks.http.get("https://api.instatus.com/issues", () => {
-    return HttpResponse.json({});
-  });
   mockChatLifecycle(context, { threadId: RUN_THREAD_ID });
   const body = context.mocks.deferred<void>();
   const received = context.mocks.deferred<void>();
@@ -244,9 +238,6 @@ test("message-port-017 A workspace snapshot 426 aborts and reloads without repor
   const reload = vi.spyOn(window.location, "reload");
   const sentry = context.mocks.sentry();
   initSentry();
-  context.mocks.http.get("https://api.instatus.com/issues", () => {
-    return HttpResponse.json({});
-  });
   const arrived = context.mocks.deferred<void>();
   const deliver = context.mocks.deferred<void>();
   context.mocks.http.get("*" + chatThreadsContract.snapshot.path, async () => {
@@ -273,9 +264,6 @@ test("realtime-token-001 Ably token renewal 426 aborts, closes realtime, reloads
   const reload = vi.spyOn(window.location, "reload");
   const sentry = context.mocks.sentry();
   initSentry();
-  context.mocks.http.get("https://api.instatus.com/issues", () => {
-    return HttpResponse.json({});
-  });
   await setupPage({
     context,
     path: "/workflows",

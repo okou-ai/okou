@@ -43,6 +43,21 @@ const thirdPartyWebhookOkSchema = union([
   object({ message: literal("pong") }),
 ]);
 
+export const webhookInstatusContract = c.router({
+  post: {
+    method: "POST",
+    path: "/api/webhooks/instatus",
+    body: c.type<string>(),
+    responses: {
+      200: object({ success: literal(true) }),
+      400: thirdPartyWebhookErrorSchema,
+      401: thirdPartyWebhookErrorSchema,
+      503: thirdPartyWebhookErrorSchema,
+    },
+    summary: "Refresh service notices on a signed Instatus notification",
+  },
+});
+
 /**
  * Clerk third-party webhook contract for /api/webhooks/clerk.
  */

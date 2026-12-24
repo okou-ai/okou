@@ -14,7 +14,6 @@ import type { BootstrapView } from "../signals/bootstrap.ts";
 import { AuthV1LoadError } from "./auth-v1/auth-v1-load-error.tsx";
 import { rootSignal$ } from "../signals/root-signal.ts";
 import { theme$ } from "../signals/theme.ts";
-import { pollInstatusIssues$ } from "../signals/instatus-status.ts";
 import { handleAppToasterReady$ } from "../signals/bootstrap/toaster-redirects.ts";
 import { detach, Reason } from "../signals/utils.ts";
 import {
@@ -68,7 +67,6 @@ export const setupRouter = (
       once: true,
     });
   }
-  store.set(pollInstatusIssues$, signal);
   render(
     <StrictMode>
       <StoreProvider value={store}>
