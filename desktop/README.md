@@ -26,10 +26,10 @@ The View menu numbers shortcuts in toolbar order. With Computers visible,
 
 **Status** manages this Mac. Open **Computers** (⌘2) after signing in and
 selecting a workspace to browse other computers. Search and filters only
-change the sidebar. Select a computer to see its resource usage, network
-traffic and connection route in **Dashboard**. Shared computers check access
-when you connect. You can connect without going online as a host or enabling
-Screen Recording on this Mac.
+change the sidebar. Selecting a computer automatically loads its resource
+usage, network traffic and connection route in **Dashboard**. For shared
+computers, Desktop checks access as the dashboard loads. You can connect
+without going online as a host or enabling Screen Recording on this Mac.
 
 **Terminal** and **Desktop** open in the same window. Use the full-screen
 button to hide navigation and Escape to show it again. Switching computers,
