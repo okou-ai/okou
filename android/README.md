@@ -450,7 +450,7 @@ release lint and R8 runs without lint contention, while `check.sh --ci-lint` enf
 lint with `warningsAsErrors = true` across every Android module), and also verifies generated
 palettes using the pinned Node and pnpm toolchain. Only the `release-smoke` and `play-bundle`
 validation steps enable Parallel GC in the Gradle JVM that runs R8. Publishing, manual builds
-and local builds keep their default collector. CI runs `check.sh --ci-build` and
+and local builds keep their default collector. CI runs `check.sh --ci-module-tests` and
 `check.sh --ci-lint` on separate runners, each with its own four workers and heap, so Debug lint
 analysis runs alongside module tests. The default local `check.sh` still runs the full suite in
 one Gradle invocation.
@@ -786,7 +786,7 @@ size of any retained ZIP for that package. It retries the install once with a
 clean temporary SDK while APK assembly continues. Other setup errors or a
 failed retry stop the shard.
 
-The `build` job runs Spotless, `:checks:test`, `:core:api-artifacts:test`,
+The `module-tests` job runs Spotless, `:checks:test`, `:core:api-artifacts:test`,
 `:core:api-banking:test`, `:core:api-browser:test`, `:core:api-common:test`, `:core:api-connectors:test`, `:core:api-mail:test`, `:core:api-push:test`,
 `:core:api-remote-devices:test`, `:core:api-settings:test`, `:core:api-workflows:test`, `:core:api:test`, `:core:auth:testDebugUnitTest`,
 `:core:chat:test`, `:core:markdown:testDebugUnitTest`, `:core:media:testDebugUnitTest`, `:core:network:test`,
@@ -795,7 +795,7 @@ The `build` job runs Spotless, `:checks:test`, `:core:api-artifacts:test`,
 `:feature:settings:testDebugUnitTest`, `:feature:updates:testDebugUnitTest` and `:feature:workflows:testDebugUnitTest`. The parallel `lint`
 job verifies the generated palette with pinned Node and pnpm, runs the parallel source checks
 with JDK 21 and the Android SDK, then runs Debug lint for the app and all Android libraries.
-Dependency discovery and the core and feature test-count checks stay in `build`.
+Dependency discovery and the core and feature test-count checks stay in `module-tests`.
 Both jobs must pass when Android checks are selected.
 CI also runs six `build-test` shards on separate runners with two test JVMs each.
 All six run the same command with different shard indices.
@@ -1075,7 +1075,7 @@ from the repository root with GNU tar and zstd for offline transfer tests.
 
 [Android](../.github/workflows/android.yml) and
 [Android Capture](../.github/workflows/android-capture.yml) share per-entry Gradle
-Build Cache artifacts across `build`, `lint`, `build-test`, `instrumentation`,
+Build Cache artifacts across `module-tests`, `lint`, `build-test`, `instrumentation`,
 `release-smoke`, `play-bundle`, and `capture` in the development R2 bucket at
 `android-gradle-dependencies/gradle-cache-v1/<gradle-key>` under the
 14-day lifecycle prefix.

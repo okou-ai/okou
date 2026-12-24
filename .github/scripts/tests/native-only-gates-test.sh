@@ -323,7 +323,7 @@ for event in ['pull_request', 'merge_group', 'push']:
 # Android must publish a result even when detection fails or native work is skipped.
 android = workflow('android')
 android_gate = android['ci-gate-android']
-validation_jobs = ['build', 'lint', 'build-test', 'node', 'instrumentation', 'release-smoke', 'play-bundle']
+validation_jobs = ['module-tests', 'lint', 'build-test', 'node', 'instrumentation', 'release-smoke', 'play-bundle']
 assert {'detect', *validation_jobs} <= set(android_gate['needs'])
 for needed, play in [(True, True), (True, False), (False, False)]:
     selected = dict.fromkeys(validation_jobs, needed)
