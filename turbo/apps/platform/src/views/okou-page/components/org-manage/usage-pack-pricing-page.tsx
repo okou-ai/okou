@@ -36,6 +36,7 @@ import type {
   UsagePackMigrationStateResponse,
   UsagePackSubscriptionChangePreviewResponse,
 } from "@okouai/api-contracts/contracts/billing";
+import { BRAND_PRESENTATION } from "@okouai/core/brand-presentation";
 import {
   useGet,
   useLastLoadable,
@@ -49,7 +50,6 @@ import type { MouseEvent, ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
 import { i18n } from "../../../../i18n/index.ts";
-import { publicSiteUrl } from "../../../../lib/public-site-url.ts";
 import { currentUserInfo$ } from "../../../../signals/auth.ts";
 import {
   monthDayYearFormat$,
@@ -1595,7 +1595,7 @@ function CheckoutOrderSummary({
 }
 
 function EnterprisePlanCard() {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const name = t(($) => {
     return $.billing.plans.enterprise.name;
   });
@@ -1703,12 +1703,7 @@ function EnterprisePlanCard() {
 
       <div className="mt-auto pt-6">
         <a
-          href={publicSiteUrl(
-            i18n.resolvedLanguage ?? i18n.language,
-            "support",
-          )}
-          target="_blank"
-          rel="noopener noreferrer"
+          href={`mailto:${BRAND_PRESENTATION.contactEmail}`}
           className={cn(
             buttonVariants({ variant: "outline" }),
             "h-10 w-full text-sm font-medium",
