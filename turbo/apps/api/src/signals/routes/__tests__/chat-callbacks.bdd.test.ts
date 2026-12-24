@@ -895,6 +895,152 @@ function captureGeneratedText(replies: {
   return recorded;
 }
 
+describe("first-turn chat titles", () => {
+  it("keeps 19 visible characters until completion and titles the final answer once", async () => {
+    const generated = captureGeneratedText({ title: "Runner handoff delays" });
+    const owner = await publicChatActor(context);
+    const prompt = "find work API 1234👩‍💻";
+    const run = await launch(owner, prompt);
+    const read = () => {
+      return fixture.readThreadProjection(owner.actor, run.threadId);
+    };
+    await expect(read()).resolves.toMatchObject({ title: prompt });
+    const answer = "Investigate missed runs during Runner handoff";
+    await webhooks.requestAgentEvents(
+      {
+        runId: run.runId,
+        events: [assistantText(0, "Checking logs"), assistantText(1, answer)],
+      },
+      run.headers,
+      [200],
+    );
+    expect(generated.title).toStrictEqual([]);
+    const complete = () => {
+      return fixture.completeChatRunOk(run.runId, run.headers, {
+        lastEventSequence: 1,
+      });
+    };
+    await Promise.all([complete(), complete()]);
+    await expect(read()).resolves.toMatchObject({
+      title: "Runner handoff delays",
+    });
+    expect(generated.title).toStrictEqual([
+      JSON.stringify({ userRequest: prompt, assistantReply: answer }),
+    ]);
+  });
+
+  it("titles 20 characters at launch even before a reply", async () => {
+    const generated = captureGeneratedText({ title: "Quarterly sales" });
+    const owner = await publicChatActor(context);
+    const prompt = "Review sales figures";
+    const run = await launch(owner, prompt);
+    expect(generated.title).toStrictEqual([prompt]);
+    await expect(
+      fixture.chat.readThreadMetadata(owner.actor, run.threadId),
+    ).resolves.toMatchObject({ title: "Quarterly sales" });
+    await webhooks.requestAgentEvents(
+      { runId: run.runId, events: [assistantText(0, "Sales grew")] },
+      run.headers,
+      [200],
+    );
+    await fixture.completeChatRunOk(run.runId, run.headers, {
+      lastEventSequence: 0,
+    });
+    expect(generated.title).toStrictEqual([prompt]);
+  });
+
+  it("skips title generation when the member renames the provisional title", async () => {
+    const generated = captureGeneratedText({ title: "Unwanted rename" });
+    const owner = await publicChatActor(context);
+    const run = await launch(owner, "find work API");
+    await fixture.chat.renameThread(
+      owner.actor,
+      run.threadId,
+      "My API backlog",
+    );
+    await webhooks.requestAgentEvents(
+      {
+        runId: run.runId,
+        events: [assistantText(0, "Review unread project chats")],
+      },
+      run.headers,
+      [200],
+    );
+    await fixture.completeChatRunOk(run.runId, run.headers, {
+      lastEventSequence: 0,
+    });
+    await expect(
+      fixture.chat.readThreadMetadata(owner.actor, run.threadId),
+    ).resolves.toMatchObject({ title: "My API backlog" });
+    expect(generated.title).toStrictEqual([]);
+  });
+
+  it("honors a manual rename even if the member restores the original text during generation", async () => {
+    const owner = await publicChatActor(context);
+    const prompt = "find work API";
+    const run = await launch(owner, prompt);
+    const requested = createDeferredPromise<void>(context.signal);
+    const release = createDeferredPromise<string>(context.signal);
+    fixture.chatCallbacks.mockOpenRouterCompletions(async (body) => {
+      if (
+        body.messages[0]?.content.includes(
+          "Generate a short, descriptive title",
+        )
+      ) {
+        requested.resolve();
+        return await release.promise;
+      }
+      return "Notification summary";
+    });
+    fixture.chatCallbacks.mockChatOutputEvents([
+      assistantText(0, "Fix unread queries"),
+    ]);
+    const completing = fixture.completeChatRunOk(run.runId, run.headers);
+    await requested.promise;
+    await fixture.chat.renameThread(
+      owner.actor,
+      run.threadId,
+      "My API backlog",
+    );
+    await fixture.chat.renameThread(owner.actor, run.threadId, prompt);
+    release.resolve("Stale generated title");
+    await completing;
+    await expect(
+      fixture.readThreadProjection(owner.actor, run.threadId),
+    ).resolves.toMatchObject({ title: prompt });
+  });
+
+  it.each(["failed", "cancelled"])(
+    "keeps the provisional title after a %s first run",
+    async (status) => {
+      const generated = captureGeneratedText({});
+      const owner = await publicChatActor(context);
+      const prompt = "查找 API 问题";
+      const run = await launch(owner, prompt);
+      if (status === "cancelled") {
+        await fixture.cancelChatRun(owner.actor, run.runId, run.headers);
+      } else {
+        await fixture.failChatRun(run.runId, run.headers, "Task failed");
+      }
+      await expect(
+        fixture.readThreadProjection(owner.actor, run.threadId),
+      ).resolves.toMatchObject({ title: prompt });
+      expect(generated.title).toStrictEqual([]);
+    },
+  );
+
+  it("does not retry an unavailable first title when the next prompt arrives", async () => {
+    const generated = captureGeneratedText({ failAll: true });
+    const owner = await publicChatActor(context);
+    const { threadId, second } = await completedThenRunning(owner);
+    await fixture.completeChatRunOk(second.runId, second.headers);
+    await expect(
+      fixture.chat.readThreadMetadata(owner.actor, threadId),
+    ).resolves.toMatchObject({ title: null });
+    expect(generated.title).toStrictEqual(["How do I parse JSON?"]);
+  });
+});
+
 describe("CHAT-02: auto-send across a model switch", () => {
   it(
     "chat-callbacks.bdd-070 resumes the CLI session when the queued model stays in the same family",

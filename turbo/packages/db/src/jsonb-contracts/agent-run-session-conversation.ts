@@ -36,6 +36,8 @@ export interface AgentRunLaunchSnapshotV5 {
   schemaVersion: 5;
   /** Pinned at admission so terminal diagnostics use the same decision as dispatch. */
   debugRun?: true;
+  /** Only the first short prompt's successful completion can replace its provisional title. */
+  titleOnCompletion?: true;
   chatLaunch?: ChatLaunchTail;
   creditSteerThreshold?: number;
   framework: "claude-code" | "codex" | "pi" | "antigravity";
