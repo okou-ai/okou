@@ -1,3 +1,4 @@
+import AppKit
 import CoreGraphics
 import XCTest
 
@@ -30,25 +31,27 @@ final class ScreenInputTests: XCTestCase {
       control: true, write: { await receiver.receive($0) },
       disconnected: { XCTFail("Unexpected disconnect") })
     viewer.present()
-    let routing = ViewerShortcutRouting(target: .remote, sendTab: true, sendSpace: true)
-    for code: UInt16 in [48, 49] {
-      let shortcut = try XCTUnwrap(routing.shortcut(for: code))
-      viewer.key(0xffeb, down: true)
-      viewer.key(shortcut.rawValue, down: true)
-      viewer.key(shortcut.rawValue, down: false)
-      viewer.key(0xffeb, down: false)
+    // Exercise the same CGEvent conversion as the event tap, including the
+    // application's close, quit, minimize, window zoom and navigation commands.
+    _ = NSApplication.shared
+    for code: CGKeyCode in [13, 12, 46, 48, 49, 29, 18, 24, 27, 3, 8, 69, 90] {
+      receiver.events.removeAll()
+      for down in [true, false] {
+        let key = try XCTUnwrap(CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: down))
+        key.flags = .maskCommand
+        let event = try XCTUnwrap(NSEvent(cgEvent: key))
+        XCTAssertFalse(viewer.shortcut(event, target: .local))
+        XCTAssertTrue(viewer.shortcut(event, target: .remote))
+      }
+      viewer.updateModifiers([], releaseOnly: true)
+      await viewer.flush()
+      XCTAssertEqual(
+        receiver.events.map { $0.getIntegerValueField(.keyboardEventKeycode) },
+        [55, Int64(code), Int64(code), 55])
+      XCTAssertEqual(
+        receiver.events.map { $0.flags.contains(.maskCommand) }, [true, true, true, false])
+      XCTAssertEqual(receiver.events.dropFirst().prefix(2).map(\.type), [.keyDown, .keyUp])
     }
-    await viewer.flush()
-    XCTAssertEqual(
-      receiver.events.map { $0.getIntegerValueField(.keyboardEventKeycode) },
-      [55, 48, 48, 55, 55, 49, 49, 55])
-    XCTAssertEqual(
-      receiver.events.map { $0.flags.contains(.maskCommand) },
-      [true, true, true, false, true, true, true, false])
-    XCTAssertEqual(
-      receiver.events.filter {
-        $0.getIntegerValueField(.keyboardEventKeycode) != 55
-      }.map(\.type), [.keyDown, .keyUp, .keyDown, .keyUp])
   }
 
   func testControlArrowShortcutsKeepNativeArrowFlagsOnPressAndRelease() {

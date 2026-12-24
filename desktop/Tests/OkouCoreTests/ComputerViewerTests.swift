@@ -1,5 +1,7 @@
+import AppKit
 import Darwin
 import Foundation
+import Observation
 import XCTest
 
 @testable import OkouCore
@@ -171,29 +173,83 @@ final class ComputerViewerTests: XCTestCase {
     }
   }
 
-  func testShortcutTargetAndLocalExceptionsRoutePhysicalKeys() {
-    let local = ViewerShortcutRouting(target: .local, sendTab: true, sendSpace: true)
-    XCTAssertFalse(local.requiresCapture)
-    XCTAssertNil(local.shortcut(for: 48))
-    XCTAssertNil(local.shortcut(for: 49))
+  private func escape(
+    _ type: NSEvent.EventType, at time: TimeInterval, repeating: Bool = false,
+    flags: NSEvent.ModifierFlags = []
+  ) throws -> NSEvent {
+    try XCTUnwrap(
+      NSEvent.keyEvent(
+        with: type, location: .zero, modifierFlags: flags, timestamp: time, windowNumber: 0,
+        context: nil, characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}",
+        isARepeat: repeating, keyCode: 53))
+  }
 
-    let remote = ViewerShortcutRouting(target: .remote, sendTab: true, sendSpace: true)
-    XCTAssertEqual(remote.shortcut(for: 48), .switchApp)
-    XCTAssertEqual(remote.shortcut(for: 49), .spotlight)
-    XCTAssertNil(remote.shortcut(for: 12))  // Q
-    XCTAssertNil(remote.shortcut(for: 13))  // W
+  func testTappingEscapeSendsOnePressPerTapAndLeavesControlActive() async throws {
+    let wire = Wire()
+    let input = viewer(wire)
+    input.present()
+    let down = try escape(.keyDown, at: 1)
+    XCTAssertFalse(input.shortcut(down, target: .local))
+    XCTAssertTrue(input.shortcut(down, target: .remote))
+    XCTAssertTrue(input.shortcut(try escape(.keyDown, at: 1.5, repeating: true), target: .remote))
+    await input.flush()
+    let beforeRelease = await wire.output
+    XCTAssertTrue(beforeRelease.isEmpty)
+    XCTAssertTrue(input.shortcut(try escape(.keyUp, at: 1.599), target: .remote))
+    XCTAssertTrue(input.shortcut(try escape(.keyDown, at: 1.65), target: .remote))
+    XCTAssertTrue(input.shortcut(try escape(.keyUp, at: 1.7), target: .remote))
+    await input.flush()
+    let result = await wire.output
+    let tap = [Data([2, 1, 0, 0, 255, 27]), Data([2, 0, 0, 0, 255, 27])]
+    XCTAssertEqual(result, tap + tap)
+    XCTAssertTrue(input.controlling)
+  }
 
-    let keepTab = ViewerShortcutRouting(target: .remote, sendTab: false, sendSpace: true)
-    XCTAssertTrue(keepTab.requiresCapture)
-    XCTAssertNil(keepTab.shortcut(for: 48))
-    XCTAssertEqual(keepTab.shortcut(for: 49), .spotlight)
-    let keepSpace = ViewerShortcutRouting(target: .remote, sendTab: true, sendSpace: false)
-    XCTAssertTrue(keepSpace.requiresCapture)
-    XCTAssertEqual(keepSpace.shortcut(for: 48), .switchApp)
-    XCTAssertNil(keepSpace.shortcut(for: 49))
+  func testHoldingEscapeStopsControlBeforeKeyUpWithoutSendingEscape() async throws {
+    let wire = Wire()
+    let input = viewer(wire)
+    input.present()
+    let stopped = XCTestExpectation(description: "Desktop switches to view only")
+    withObservationTracking {
+      _ = input.controlling
+    } onChange: {
+      stopped.fulfill()
+    }
+    XCTAssertTrue(input.shortcut(try escape(.keyDown, at: 1), target: .remote))
+    let result = await XCTWaiter.fulfillment(of: [stopped], timeout: 3)
+    XCTAssertEqual(result, .completed)
+    XCTAssertFalse(input.controlling)
+    XCTAssertTrue(input.hasVideo)
+    XCTAssertFalse(input.shortcut(try escape(.keyUp, at: 2), target: .remote))
+    await input.flush()
+    let packets = await wire.output
+    XCTAssertTrue(packets.isEmpty)
+  }
 
-    let keepBoth = ViewerShortcutRouting(target: .remote, sendTab: false, sendSpace: false)
-    XCTAssertFalse(keepBoth.requiresCapture)
+  func testEscapeThresholdAndFocusLossDoNotLeakIntoNextInteraction() async throws {
+    let wire = Wire()
+    let input = viewer(wire)
+    input.present()
+    XCTAssertTrue(input.shortcut(try escape(.keyDown, at: 1), target: .remote))
+    input.release()
+    XCTAssertFalse(input.shortcut(try escape(.keyUp, at: 1.2), target: .remote))
+    XCTAssertTrue(input.controlling)
+    XCTAssertTrue(input.shortcut(try escape(.keyDown, at: 2), target: .remote))
+    XCTAssertTrue(input.shortcut(try escape(.keyUp, at: 2.6), target: .remote))
+    XCTAssertFalse(input.controlling)
+    input.control(true)
+    XCTAssertTrue(input.shortcut(try escape(.keyDown, at: 3, flags: .control), target: .remote))
+    XCTAssertTrue(input.shortcut(try escape(.keyUp, at: 4), target: .remote))
+    input.updateModifiers([], releaseOnly: true)
+    await input.flush()
+    let packets = await wire.output
+    XCTAssertEqual(
+      packets,
+      [
+        Data([2, 1, 0, 0, 255, 227]), Data([2, 1, 0, 0, 255, 27]),
+        Data([2, 0, 0, 0, 255, 27]), Data([2, 0, 0, 0, 255, 227]),
+      ])
+    XCTAssertTrue(input.controlling)
   }
 
   func testViewOnlyBlocksInputAndSuspendingReleasesHeldShortcut() async throws {
@@ -205,10 +261,12 @@ final class ComputerViewerTests: XCTestCase {
     input.scroll(x: 10, y: 20, dx: 1, dy: 5)
     input.acknowledge()
     input.control(true)
-    let routing = ViewerShortcutRouting(target: .remote, sendTab: true, sendSpace: true)
-    let tab = try XCTUnwrap(routing.shortcut(for: 48))
-    input.key(0xffeb, down: true)
-    input.key(tab.rawValue, down: true)
+    let tab = try XCTUnwrap(
+      NSEvent.keyEvent(
+        with: .keyDown, location: .zero, modifierFlags: .command, timestamp: 1, windowNumber: 0,
+        context: nil, characters: "\t", charactersIgnoringModifiers: "\t", isARepeat: false,
+        keyCode: 48))
+    XCTAssertTrue(input.shortcut(tab, target: .remote))
     await input.flush()
     input.release()
     await input.flush()

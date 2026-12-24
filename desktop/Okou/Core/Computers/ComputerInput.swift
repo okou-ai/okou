@@ -1,32 +1,6 @@
 import Foundation
 import Observation
 
-public enum ViewerShortcut: UInt32, Sendable {
-  case switchApp = 0xff09
-  case spotlight = 0x20
-}
-
-public struct ViewerShortcutRouting: Equatable, Sendable {
-  public enum Target: String, Sendable { case local, remote }
-
-  public let sendTab: Bool
-  public let sendSpace: Bool
-  public var requiresCapture: Bool { sendTab || sendSpace }
-
-  public init(target: Target, sendTab: Bool, sendSpace: Bool) {
-    self.sendTab = target == .remote && sendTab
-    self.sendSpace = target == .remote && sendSpace
-  }
-
-  public func shortcut(for keyCode: UInt16) -> ViewerShortcut? {
-    switch keyCode {
-    case 48 where sendTab: .switchApp
-    case 49 where sendSpace: .spotlight
-    default: nil
-    }
-  }
-}
-
 /// Input and decode acknowledgements must stay in order on the same OKS2 stream.
 @MainActor @Observable
 public final class ComputerInput {
@@ -51,6 +25,8 @@ public final class ComputerInput {
   }
   public private(set) var hasVideo = false
   public private(set) var selecting = false
+  public internal(set) var escapeProgress: ClosedRange<Date>?
+  @ObservationIgnored var keyboard = Keyboard()
   @ObservationIgnored private var wantsControl: Bool
   @ObservationIgnored private var closed = false
   @ObservationIgnored private var pending: [Packet] = []
@@ -81,6 +57,7 @@ public final class ComputerInput {
 
   /// Drop queued gestures, but release anything that could already be on the host.
   public func release() {
+    resetKeyboard()
     pending.removeAll {
       switch $0 {
       case .command, .release: false
@@ -138,6 +115,7 @@ public final class ComputerInput {
   }
 
   public func close() {
+    resetKeyboard()
     closed = true
     controlling = false
     hasVideo = false

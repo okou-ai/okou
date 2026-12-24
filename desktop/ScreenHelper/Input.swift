@@ -1,6 +1,10 @@
 import CoreGraphics
 import Foundation
 
+#if SWIFT_PACKAGE
+  import OkouCore
+#endif
+
 /// The browser sends X11 keysyms and framebuffer pixels. CGEvent uses virtual key
 /// codes and global display points (including on Retina displays).
 final class Input {
@@ -123,28 +127,9 @@ final class Input {
     buttons = mask
   }
 
-  private static let codes: [Int: CGKeyCode] = {
-    var map: [Int: CGKeyCode] = [
-      0xff08: 51, 0xff09: 48, 0xff0d: 36, 0xff1b: 53, 0xffff: 117, 0xff8d: 76,
-      0xff50: 115, 0xff51: 123, 0xff52: 126, 0xff53: 124, 0xff54: 125, 0xff55: 116,
-      0xff56: 121, 0xff57: 119, 0xffe1: 56, 0xffe2: 60, 0xffe3: 59, 0xffe4: 62,
-      0xffe5: 57, 0xffe7: 55, 0xffe8: 54, 0xffe9: 58, 0xffea: 61, 0xffeb: 55, 0xffec: 54,
-    ]
-    let functionKeys: [CGKeyCode] = [122, 120, 99, 118, 96, 97, 98, 100, 101, 109, 103, 111]
-    for (index, code) in functionKeys.enumerated() { map[0xffbe + index] = code }
-    let keys = #"asdfghjklzxcvbnmqwertyuiop1234567890-=[]\;',./` "#
-    let codes: [CGKeyCode] = [
-      0, 1, 2, 3, 5, 4, 38, 40, 37, 6, 7, 8, 9, 11, 45, 46, 12, 13, 14, 15, 17,
-      16, 32, 34, 31, 35, 18, 19, 20, 21, 23, 22, 26, 28, 25, 29, 27, 24, 33, 30, 42,
-      41, 39, 43, 47, 44, 50, 49,
-    ]
-    for (char, code) in zip(keys.utf8, codes) { map[Int(char)] = code }
-    return map
-  }()
-
   private func key(_ symbol: Int, down: Bool) {
     let plain = (65...90).contains(symbol) ? symbol + 32 : symbol
-    let code = Self.codes[plain]
+    let code = ScreenKeyMap.codes[plain]
     let value = symbol >= 0x01000000 ? symbol - 0x01000000 : symbol
     let printable = (32...255).contains(symbol) || symbol >= 0x01000000
     guard code != nil || printable else { return }
