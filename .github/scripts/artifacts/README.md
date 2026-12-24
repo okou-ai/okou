@@ -8,6 +8,7 @@ usage output. Keep the phases separate from [release promotion](../release/).
 | ------ | ------------------------------------------------------------------------------------------------------ |
 | Build  | `build-okou-cli-artifact.sh`, `build-okou-desktop-artifact.sh`                                         |
 | Upload | `upload-okou-app-artifact.sh`                                                                          |
+| Expire | `cleanup-okou-app-artifacts.py`                                                                        |
 | Fetch  | `fetch-okou-app-artifact.sh`, `fetch-okou-desktop-artifact.sh`                                         |
 | Verify | `verify-okou-app-artifact.sh`, `verify-okou-cli-artifact.sh`, `verify-okou-desktop-artifact.sh`        |
 | Smoke  | `smoke-okou-cli-artifact.sh`, with `smoke-installed-okou-cli.sh` and `smoke-okou-cli-image-resize.mjs` |
@@ -29,6 +30,14 @@ The App/Desktop fetch commands source `r2-copy.sh`. They own their temporary
 diagnostics and cleanup, and supply their distinct retry environment settings and
 artifact layouts. The helper copies one object, retries transient failures within
 that budget, and fails immediately when the object is permanently missing.
+
+Use **Run workflow** on [Cleanup Web App build archives](../../workflows/cleanup-app-artifacts.yml)
+on `main` to preview counts and bytes. Only the daily schedule applies deletions.
+The collector expires commit-scoped App archives after seven days without writes.
+It keeps App and App Worker release tags, current main, PR merge and merge queue
+refs, and unfamiliar layouts. Shared `okou-app/assets/` files can outlive any
+one build and are outside this policy. Missing readiness makes a subsequent
+CI run rebuild the archive. Disabling the schedule stops future cleanup.
 
 Run the retained affected suites in `../tests/` and the normal PR pipeline. Follow
 the [GitHub scripts standard](../../../docs/github-scripts.md) when changing paths,
