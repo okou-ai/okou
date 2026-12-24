@@ -210,10 +210,10 @@ that stops being ready.
     streamed rows. Preserves already-delivered rows if the stream fails or ends
     early, and cancels active streams on panel dismissal or lifecycle pause.
     Empty states: `No drafts left` when `Drafts` has no remaining unsent items,
-    `No matching emails` otherwise. Two-line batch and attachment rows use
-    `>= 72dp` height, `12dp` corners, `ListItem` padding, `12dp` gaps,
-    `bodyLarge` title, `bodyMedium` `OnSurfaceVariant` subtitle, and `24dp` end
-    chevron.
+    `No matching emails` otherwise. Batch and attachment rows use the shared
+    [inset grouped rows](../shared/components.md#list-rows-and-segmented-lists)
+    (`bodyLarge` title, `bodySmall` `OnSurfaceVariant` subtitle, and `16dp`
+    trailing chevron inside inset grouped cards).
   - **Selection & child detail:** Shows an independent leading Material 3
     checkbox on idle ready drafts while keeping the row clickable to push into
     child detail. Omits checkboxes on `Sent`, `Deleted`, and `Unavailable` rows;
@@ -223,9 +223,8 @@ that stops being ready.
     the `Sent` filter.
   - **Pinned batch footer:** Visible whenever drafts remain, a bulk action is
     running, a bulk outcome notice is shown, or a capability check failed.
-    Places a tonal destructive `Discard` (or `Move to Trash` for reviewed Gmail
-    drafts, red label) before filled `Send` / `Send N` (enabled when `>= 1`
-    ready draft is selected and idle).
+    Places a tonal destructive `Discard` (red label) before filled `Send` /
+    `Send N` (enabled when `>= 1` ready draft is selected and idle).
   - **Bulk Send:** Confirms in the
     [shared confirmation dialog](../shared/components.md#menus-panels-and-confirmation-dialogs)
     previewing up to 3 emails + remaining count
@@ -253,7 +252,7 @@ that stops being ready.
     expanded section.
   - **Pinned Send-only footer:** Offers a single filled primary Send button
     (`Send all (N)` when all ready drafts are selected, or `Send selected (N)`)
-    above a footnote outcome summary (`N sent · M queued · K failed · P check
+    below a footnote outcome summary (`N sent · M queued · K failed · P check
     status · Q not sent · R skipped`). Bulk Send confirms in a system
     confirmation dialog (`Send this email?` / `Send N emails?`) with
     `"Each recipient gets their own email."` and up to 3 recipients (`+N`). Bulk

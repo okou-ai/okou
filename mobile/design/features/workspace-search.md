@@ -75,8 +75,8 @@ Before a query is entered:
 
 - `All` and `Chats` stay strictly local (no remote requests) and show
   `Recent chats`.
-- `Messages` shows the centered empty state `Search messages` (`messages-square`
-  on iOS) over `Find a message by any word in it.`.
+- `Messages` shows the centered empty state `Search messages` (`messages-square`)
+  over `Find a message by any word in it.`.
 - **Android:** `Recent chats` lists up to eight recently opened authorized
   unarchived chats (falling back to recent chats) with nothing above them; the
   category chips are the way into the `Workflows`, `Artifacts`, `Connectors`,
@@ -175,11 +175,11 @@ date, and `N matches` when multiple), workflows (`Workflows`), and artifacts
     `Workflows`, `Artifacts`) directly with scrolling section headers—without
     `Top match` promotion, heading result counts, `View all` buttons, or
     `Search all types`.
-  - **Assistant message excerpts:** Sanitizes `okou-options` and
-    `workflow-recap` blocks in assistant message search excerpts (hiding card
-    JSON, IDs, option previews, and diagram source, and mapping highlights to
-    visible fields only; standalone closed Mermaid and `html-preview` excerpt
-    sanitization remain Android-only).
+  - **Assistant message excerpts:** Sanitizes inline Options cards and workflow
+    recaps in assistant message search excerpts (hiding card JSON, IDs, option
+    previews, and diagram source, and mapping highlights to visible fields only;
+    standalone closed Mermaid and HTML preview excerpt sanitization remain
+    Android-only).
   - **Emoji match highlighting:** Because color emoji ignore bold emphasis,
     matched emoji graphemes in message snippets receive a subtle `brand-subtle`
     background tint while leaving unmatched text and emoji unchanged.

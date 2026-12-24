@@ -133,7 +133,7 @@ connectors).
 | Service mark and title | Catalog: `44 × 44` logo tile with a `24` mark. Detail: `64 × 64` logo tile with a `36` mark. Both tiles use `FieldFill` on Android (or `state-hover` with `0.5pt` `Border` hairline on iOS) with corners at `27%` of the tile. Invert only brand marks designated for dark inversion; reserve slot on error (`150ms` fade on first load on Android; `plug` / `puzzle` fallback on iOS). Custom connector marks see [Custom connectors](custom-connectors.md#catalog-and-detail-presentation). |
 | Hero card              | Platform card surface (borderless `CardFill` on Android; `Card` with `0.5pt` `Border` hairline on iOS; `20` corners, `20` padding, centered, `12` between groups). Inside: the `64` tile; the name in `Title 3` (`20` SemiBold) over the muted description (`4` gap; text-selectable on iOS); then the actions `8` below (`Connect` primary amber or `Add account` secondary, plus secondary `Permissions` when applicable), each with a `16` glyph (`plug`, `plus`, `shield-check`). |
 | Facts card             | Platform card surface (borderless `CardFill` on Android; `Card` with `0.5pt` `Border` hairline on iOS) listing `Status` (`Connected` / `Not connected`), the full `Category` name, and `Sign in with`: label leading, value trailing.                                                                                                                                                                                                                        |
-| Account management     | Supports `Reconnect`, `Rename` (trimmed nonblank `<= 255` characters; blank clears custom display name on iOS), destructive disconnect with confirmation showing explicit chat-selection count when positive, and workspace-wide member access policies (`Allow for 1 hour`, `Allow for 24 hours`, `Allow for 7 days`, `Allow always`, `Deny`). Removing the last account leaves service detail open.                                        |
+| Account management     | Supports `Reconnect`, `Rename` (trimmed nonblank `<= 255` characters; blank clears custom display name on iOS), destructive disconnect with confirmation showing explicit chat-selection count (when positive on Android; always shown including `0` on iOS), and workspace-wide member access policies (`Allow for 1 hour`, `Allow for 24 hours`, `Allow for 7 days`, `Allow always`, `Deny`). Removing the last account leaves service detail open. |
 
 ### Platform differences (Service detail and accounts)
 
@@ -248,12 +248,13 @@ a local staged draft, `Reset` back to catalog defaults, and a pinned bottom
     rule). Show `Other endpoints` in its own section outside named-rule batch
     actions when supported. Unify identical permission names across HTTP and MCP
     routes.
-  - **Draft staging & Apply:** Stage individual edits (including per-rule
-    `Ask every time`), batch edits, and `Reset` (every rule back to its default)
-    in one local draft (`Ask every time` for catalog default; localized
-    remaining time for active grants). Pinned bottom `Cancel` / `Apply` (no rule
-    above; scrolls with content below `480dp` or `< 240dp` available height)
-    with animated wrapping save-error status `8dp` above actions and
+  - **Draft staging & Apply:** Stage individual edits (`Allow for 1 hour`,
+    `Allow for 24 hours`, `Allow for 7 days`, `Allow always`, or `Deny`), batch
+    edits, and `Reset` (every rule back to its default) in one local draft
+    (`Ask every time` displays the read-only catalog default; localized
+    remaining time displays active grants). Pinned bottom `Cancel` / `Apply` (no
+    rule above; scrolls with content below `480dp` or `< 240dp` available
+    height) with animated wrapping save-error status `8dp` above actions and
     refresh-failure Snackbars overlaid above the list.
   - **Discard and return:** Discard edits immediately on confirmation. Keep the
     last displayed policies and `Apply` state visible on the non-interactive
@@ -283,10 +284,11 @@ a local staged draft, `Reset` back to catalog defaults, and a pinned bottom
     `"Apply on the Permissions page to save."`) above individual permission
     rows. Unknown endpoints render under an `Unknown operations` section (note
     copy difference from Android's `Other endpoints`).
-  - Individual rule menus offer `Allow` and `Deny` (no per-rule
-    `Ask every time`; returning to defaults uses `Reset`). Closing via `Cancel`
-    or Back discards staged changes silently without a discard confirmation
-    alert.
+  - Individual rule menus offer `Allow` and `Deny` (applying the top `Allow for`
+    duration to staged allows, whereas Android rule menus expose the four allow
+    durations plus `Deny` directly; neither platform offers per-rule `Ask every
+    time`, and both use `Reset` to return to defaults). Closing via `Cancel` or
+    Back discards staged changes silently without a discard confirmation alert.
 
 ## Authorization
 
@@ -351,7 +353,7 @@ cancel, or exit.
 
 ### Post-connect account naming
 
-Currently implemented on Android. When `Connect account` or `Add account`
+Currently implemented on Android. When `Connect` or `Add account`
 started from service detail (built-in or custom, across all authorization
 methods) confirms a newly connected account without a saved display name,
 replace the open
@@ -395,15 +397,16 @@ closing and reopening a modal:
   `Facts` card
   (`Status`, full `Category`, `Sign in with`), and no red on failed reads.
 - Verify account management on both platforms: `Reconnect`, `Rename` (`<= 255`
-  chars), destructive disconnect showing explicit chat-selection count when
-  positive, workspace-wide member access policies (`Allow for 1 hour`,
-  `24 hours`, `7 days`, `Allow always`, `Deny`), and all authorization methods
-  (receipt verification, secret clearing, inline errors, native provider app
-  fallback to browser).
+  chars), destructive disconnect showing explicit chat-selection count (when
+  positive on Android; always shown including `0` on iOS), workspace-wide member
+  access policies (`Allow for 1 hour`, `24 hours`, `7 days`, `Allow always`,
+  `Deny`), and all authorization methods (receipt verification, secret clearing,
+  inline errors, native provider app fallback to browser).
 - On Android: verify `Connected`, unconnected `Custom`, and deduplicated
   `Recommended` ordering, scope/category filter interactions, direct workflow
   round-trip, catalog cards (`44dp` tile, `8dp` gaps, `16dp` edge, attention
-  text in warning), hero buttons equal width stacking above `1.3×` font scale,
+  label with warning `triangle-alert` glyph before ink text), hero buttons equal
+  width stacking above `1.3×` font scale,
   accounts card with inset hairline dividers, optimistic policy coalescing and
   failure Snackbar routing, proactive reconnect, `Setup incomplete` /
   `Setup unavailable` / `Permission update required` statuses, collapsible

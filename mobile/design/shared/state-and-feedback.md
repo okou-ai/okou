@@ -366,13 +366,16 @@ error and failure copy unless a feature documents an explicit exception:
 - **Punctuation:** End complete sentences (floating feedback bars, field
   supporting text, banners, multi-sentence notices) with a period (`.`). Omit
   trailing periods on centered empty/load-failure titles (`Couldn’t load`,
-  `Couldn’t load For You`, `Couldn’t load preview`, `Couldn’t load image`,
+  `Couldn’t load For you`, `Couldn’t load preview`, `Couldn’t load image`,
   `Couldn’t load PDF`, `Couldn’t open PDF`), tail passive statuses (`Couldn’t
   load more`), inline diagram captions (`Couldn’t render this diagram`), and
   short status badges (`Upload failed`, `Download failed`, `Check failed`,
   `Image unavailable`, `Video unavailable`, `PDF unavailable`, `Source
   unavailable`).
-- **Product proper nouns:** Always capitalize `Project`, `For You`,
-  `Personal instructions`, `Morning Brief`, and `Suggestions`.
+- **Product proper nouns & sentence-case labels:** Always capitalize `Morning
+  Brief`, `Suggestions`, and `Personal instructions` (sentence case). Shipped UI
+  strings use sentence case for `For you`, `New project`, `Move to project`, and
+  `Outside projects`, while specification prose capitalizes `For You` and
+  `Project` as surface/object names.
 - **Apostrophes:** Use the typographic right single quotation mark `’`
   (`U+2019`) in English UI copy.

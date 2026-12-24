@@ -5,7 +5,7 @@
 Show an editable composer on the first frame of new and existing chats while
 history loads, applying
 [cold-start readiness](workspace.md#cold-start-entry-and-readiness) to `+` and
-`Send`. Center the shared composer in its pane up to readable width (`768dp` on
+`Send`. Center the shared composer in its pane up to readable width (`760dp` on
 Android, `760pt` on iOS) before side insets, matching horizontal frame bounds
 and base appearance across new chats, existing chats,
 [reply forks](#reply-forks), and
@@ -16,16 +16,18 @@ and pane widths.
   capsule (`48dp` tall on Android, `44pt` on iOS) with `+` (`Add attachments
   and tools`) flush at its leading edge and the trailing controls flush at its
   trailing edge. The single-line `What can I help with?` placeholder uses
-  `Placeholder` (`gray-600`). It opens while the editor has focus or the draft
-  holds anything (text, a quote, attachments, or a voice clip being recorded or
-  converted): `28`-unit corners, full-width text at least two lines tall
-  aligned to the top (`17` below the top and `62` above the bottom, `>= 116`
-  total height), growing from 2 to 6 lines before scrolling vertically, with
-  concentric toolbar targets along the bottom row. One `220ms` progress moves
-  corners, height, text, and toolbar together (snapping under reduced motion)
-  while keeping editor focus and IME session intact. It folds back to the
-  capsule when the draft is empty and the editor loses focus or the keyboard
-  dismisses.
+  `Placeholder` (`gray-600`). It opens while the editor has focus (or retains
+  its open state for suggestions, sheets, or For You direction editing) or while
+  the draft holds text or a quoted passage: `28`-unit corners, full-width text
+  at least two lines tall aligned to the top (`17` below the top and `62` above
+  the bottom, `>= 116` total height), growing from 2 to 6 lines before scrolling
+  vertically, with concentric toolbar targets along the bottom row. Attachments
+  sit above the composer without opening an empty surface, and voice recording
+  or conversion keeps the compact capsule tray unless existing text/content
+  already keeps it open. One `220ms` progress moves corners, height, text, and
+  toolbar together (snapping under reduced motion) while keeping editor focus
+  and IME session intact. It folds back to the capsule when the draft has no
+  text or quotes and the editor loses focus or the keyboard dismisses.
 - **Outer insets & rows above the composer:** Use `24`-unit horizontal page
   insets on standard screens. Status banners, quota notices, voice drafts, and
   attachment chips sit above the composer frame with an `8`-unit gap, never
@@ -54,7 +56,7 @@ and pane widths.
     | Outer insets       | `24dp` sides (`12dp` in a short window); `6dp` bottom on phone (`16dp` in two panes, `8dp` in a short window) above safe and IME insets.                                                                                                                                                                    |
     | Single & multiline | At one line the text region is at least `max(48dp, 1 line + 22dp)`, vertically centered, `8dp` after `+` and `4dp` before the trailing action. Open, it is at least two lines.                                                                                                                              |
     | Height cap         | The editor grows to six lines, then scrolls; the text area is also capped at `30%` of pre-IME window height (`48–160dp` at default scale), measuring attachments separately. At large font sizes, count whole lines using scaled body text and line-height ratio; keep complete lines visible at caret end. |
-    | Actions            | Leading `+` (`20dp` `OnSurface` glyph, `48dp` target, always kept in place and disabled when locked or unready), then the chosen model's mark while open. Trailing: plain ink mic (`Record voice`), then the primary action in a `48dp` circle (`Send` is neutral grey while empty).                        |
+    | Actions            | Leading `+` (`20dp` `OnSurface` glyph, `48dp` target, always kept in place and disabled when locked or unready). Trailing: the chosen model's mark while open (or in the capsule on short windows `>= 480dp`), plain ink mic (`Record voice`), then the primary action in a `48dp` circle (`Send` is neutral grey while empty). |
 
   - **Primary action & recommended follow-up:** The primary trailing action
     keeps one slot and changes role: `Send` (amber `Primary`, ink `arrow-up`),
@@ -64,10 +66,10 @@ and pane widths.
     appears as the empty composer's placeholder; accepting inserts it into the
     draft and holds the action for `300ms` so the same tap cannot also send it.
     Typing restores `Send`.
-  - **Model control placement:** Sits at the leading edge after `+` (also shown
-    in the capsule on windows `>= 480dp`; narrower short windows place a `Model`
-    row inside `Add to chat`), carrying a warning badge when the chosen model
-    can no longer answer.
+  - **Model control placement:** Sits at the trailing side ahead of mic and the
+    primary action while open (also shown in the capsule on short windows
+    `>= 480dp`; narrower short windows place a `Model` row inside `Add to
+    chat`), carrying a warning badge when the chosen model can no longer answer.
 - **iOS:**
   - **Liquid Glass surface & toolbar order:** Uses a Liquid Glass capsule
     (`44pt` compact) and open card (`28pt` radius) with no `< 480pt` compact
@@ -93,9 +95,9 @@ and pane widths.
   (`< 480dp` is compact): in compact height, uses `12dp` sides and `8dp`
   bottom, keeps one visible text line (`max(48dp, scaled 24sp + 16dp)`), and
   replaces the inline attachment strip with a `48 × 48dp` attachment-count
-  button (`18dp` `paperclip`, `bodySmall` count, `2dp` gap, `12dp` corners,
-  `Error` tint on upload issues) opening the attachment sheet (`96dp` image
-  previews + `Done`).
+  button (`16dp` `paperclip`, `bodySmall` count, `2dp` gap, `12dp` corners,
+  `Error` tint on upload issues) opening the attachment sheet (showing the
+  shared `40dp`-thumbnail draft attachment chips, any voice drafts, and `Done`).
   - Follows the union of keyboard and navigation insets with platform IME
     motion while keeping horizontal bounds and height cap fixed (reserving New
     Chat's `Send to` touch area below the app bar).
@@ -126,9 +128,10 @@ hold, linking to system app settings if denied.
   `Send` button once recording or conversion starts. Choosing transcription
   must never send the original audio.
 - **Voice draft chips:** Compact voice-clip pills sit above the composer card
-  (`136 × 44` compact pill with `7` waveform bars, play/pause, transcription,
-  remove, and upload retry). No speech, quota/transcription failure, or edit
-  race keeps the recording and current editor text intact.
+  (`136 × 44` compact pill with `7` waveform bars, play/pause, and remove;
+  Android also exposes per-chip transcription and upload retry). No speech,
+  quota/transcription failure, or edit race keeps the recording and current
+  editor text intact.
 
 ### Platform differences (Voice input)
 
@@ -158,7 +161,8 @@ hold, linking to system app settings if denied.
     | No speech, quota/transcription failure, or edit race | Keep the recording and current editor text intact.                                                                                           |
 
   - **Multiple voice drafts:** One row above the card holds `FloatingControl`
-    voice-clip pills (no edge), up to `32` clips / `25 MiB` audio per message
+    voice-clip pills (no edge, with play/pause, `To text` transcription, remove,
+    and upload retry), up to `32` clips / `25 MiB` audio per message
     (pausing send/draft sync with a limit notice if a restored rejection + new
     clips exceed the limit). Preserves full-length synced recordings and
     segments long recordings cleanly during transcription. If a refresh
@@ -258,8 +262,10 @@ across resize, Back, and returns.
       link.
     - Cross-device conflict: offers `Keep this draft` and `Use other device's
       draft` directly in the banner.
-    - Local save or sync failure: displays a problem banner with retry or
-      `Open on web` recovery without silently discarding local edits.
+    - Local save or sync failure: displays a problem banner without silently
+      discarding local edits (`Copy draft text` and `Save on this device` for
+      local save failures; `Retry draft sync` or `Sync draft` for sync issues;
+      `Refresh` and `Open on web` for chat/send errors).
 
 ### References from another device
 
@@ -309,7 +315,7 @@ deletion behavior.
   shared text when not duplicated; accepts external content payloads up to
   `512 MiB` per file (reporting oversized/unreadable items inline; ignoring
   empty/unsupported shares). Populates an empty draft targeting
-  `Outside Projects`, or appends after a blank line to an existing unsent draft
+  `Outside projects`, or appends after a blank line to an existing unsent draft
   without confirmation. If a first send is already in flight, holds the share
   until it settles, then opens a fresh draft.
 - **iOS:** Shares arriving from the iOS Share Extension stage in the shared
@@ -346,7 +352,7 @@ deletion behavior.
   layout) displaying `No project` (no icon), `Send to <Project>` (`folder`), or
   `Send to <Pending name>` (`folder-plus`) with trailing chevron.
   - Tapping opens the shared single-choice panel titled `Send to` (`Outside
-    Projects`, `New Project`, then active Projects in order). `New Project`
+    projects`, `New project`, then active Projects in order). `New project`
     opens the shared name editor (`Project name` / `Use this name`, trimmed
     `<= 120` characters, bounded at `256` UTF-16 code units while editing)
     stored in the draft until first send.
@@ -521,10 +527,13 @@ send, run, or grant access; a typed or pasted command remains plain text.
     with recent-use tie-breaking (bare `/` shows up to 3 recent uses, then
     remaining workflows, private before shared; records complete valid workflow
     commands after an accepted send, ignoring quotes and bound skills).
-  - Labels rows with the slash name in `bodyLarge` above `Workflow`,
-    `Personal skill`, or `Workspace skill` in `bodySmall` (matching skill
-    descriptions after name matches, showing optional argument hint and
-    description on one ellipsized secondary line kept out of the draft).
+  - Labels workflow rows with the display name in `bodyLarge` and a trailing
+    monospaced `/command` in `labelMedium` (plus optional description /
+    `Workflow · ` prefix in `bodySmall`), and labels skill rows with `/name` in
+    `bodyLarge` above `Personal skill` or `Workspace skill` in `bodySmall`
+    (matching skill descriptions after name matches, showing optional argument
+    hint and description on one ellipsized secondary line kept out of the
+    draft).
   - **Popup presentation:** Flat borderless `FloatingControl` panel (`20dp`
     corners, no shadow, max `264dp` high, `8dp` above composer / below app bar,
     [150ms popup motion](../shared/motion.md#in-place-transitions)) titled
@@ -603,8 +612,9 @@ cold starts.
   thumbnail (or `file` icon), filename, upload status line (`Waiting to
   upload…`, `Uploading N%`, or `Checking uploaded file…`), and a `circle-x`
   remove button; failed chips display the failure message below in `Error` /
-  destructive red followed by a separate `44`-tall `Retry attachment` action
-  (`Choose file again` on Android when unreadable). Sent messages
+  destructive red followed by a separate platform-minimum-target (`48dp` on
+  Android, `44pt` on iOS) `Retry attachment` action (`Choose file again` on
+  Android when unreadable). Sent messages
   place attachments end-aligned above the text bubble without a fill, `8` apart
   (following [sent attachment rules](conversation.md#sent-attachments)).
 
@@ -635,7 +645,7 @@ cold starts.
   - **Limits & skip-failed confirmation:** Enforces `512 MiB` per file
     (`File exceeds 512 MiB`). Temporary upload errors show `Waiting to upload…`
     during bounded retry; exhaustion shows `Upload failed` in `Error` followed
-    below by a `44dp` `Retry attachment` row (or `Choose file again` if
+    below by a `48dp` `Retry attachment` row (or `Choose file again` if
     unreadable). Disables `Send` while
     uploading or when only failed attachments exist; sending with other valid
     content plus failed attachments opens confirmation `Skip attachments that
@@ -678,9 +688,10 @@ indicator immediately and merges seamlessly when history syncs.
     the clip in the draft; also applies when a deleted project's draft returns
     to the workspace). Leaving after submission lets that send finish for its
     original destination.
-  - **Pending bubble & rejection:** Shows a `14dp` `OnSurfaceVariant` circular
-    spinner (`Sending…`, static arc at reduced motion) in a `16dp` outer-start
-    slot (`8dp` gap, on the bubble's first line). On existing-chat rejection,
+  - **Pending bubble & rejection:** Delays the `14dp` `OnSurfaceVariant`
+    circular spinner (`Sending…`, static arc at reduced motion) by `2s` in a
+    `16dp` outer-start slot (`8dp` gap, on the bubble's first line). On
+    existing-chat rejection,
     clears the spinner and shows a muted `Not sent` (`OnSurfaceVariant`) caption
     with a `Check and retry` action below the bubble while safely replayable in
     memory (matching [Conversation delivery status](conversation.md#transcript-and-app-bar),
@@ -703,13 +714,13 @@ indicator immediately and merges seamlessly when history syncs.
     previous sent draft can still be cleared.
 - **iOS:**
   - Delays the pending-send spinner by `2s` before showing it beside the user
-    bubble. On rejection or unconfirmed outcome, shows `Delivery not confirmed`
-    below the bubble with `Check and retry` while keeping the composer ready
-    for follow-up edits.
+    bubble (matching Android). On rejection or unconfirmed outcome, shows
+    `Delivery not confirmed` below the bubble with `Check and retry` while
+    keeping the composer ready for follow-up edits.
 
 ### First-send confirmation
 
-Applies the same in-memory retry lifecycle across `Outside Projects`, existing
+Applies the same in-memory retry lifecycle across `Outside projects`, existing
 Projects, and (on Android) pending new Projects, locking the destination until
 settled. On definitive rejection, restore the New Chat editor with the
 submitted draft, attachments, destination, and any follow-up edits.

@@ -16,9 +16,11 @@ card per computer (borderless `CardFill` on Android; `Card` on
 spacing):
 
 - **Header row (opens detail):** A `56`-wide computer illustration without a
-  tile (a display for shared computers and unknown software, a Mac illustration
-  for Okou Desktop, a server for Okou Node, or a `smartphone` glyph for a linked
-  Android host), the name on at most two lines, the muted status line after a
+  tile (a display for shared computers and unknown software, a Mac mini
+  illustration when the display name contains `mac mini` or the standard Mac
+  illustration for other Okou Desktop Macs, a server for Okou Node, or a
+  `smartphone` glyph for a linked Android host), the name on at most two lines,
+  the muted status line after a
   `6`-unit dot (`Success` green when online, muted otherwise, omitted for shared
   computers), and a trailing chevron.
 - **Session buttons:** Directly under the header row stand the computer's
@@ -43,9 +45,8 @@ sharing, and general computer access controls off the phone entry.
 - **Android:**
   - Hosted inside the `Computers` category of
     [Workspace search](workspace-search.md) using the shared search bar
-    (matching device display names and connection names),
-    [segmented directory rows](../shared/components.md#tool-directories-and-actions),
-    and the
+    (matching device display names and connection names), individual computer
+    cards (segmented rows are used only under `My active chats` below), and the
     [ten-minute catalog memory cache](../shared/state-and-feedback.md#catalog-memory-cache).
     Refreshes an open directory once on foreground return, and invalidates
     immediately after realtime remote-device updates, owned host-presence
@@ -60,8 +61,7 @@ sharing, and general computer access controls off the phone entry.
     computers load or fail, the skeleton or failure stands in their place above
     the cloud card. Hides Okou Cloud Computers when a search query is active or
     scope is narrowed.
-  - Card status also displays `Update available` or `Updating…` when applicable;
-    Mac illustrations distinguish a Mac laptop by display name.
+  - Card status also displays `Update available` or `Updating…` when applicable.
   - **Additional empty states:** `No shared computers` when `Shared with me` is
     empty (offering tonal `Show all computers` to reset scope to `All`), and
     `No matching computers` with tonal `Clear search` when a search returns no
@@ -73,8 +73,6 @@ sharing, and general computer access controls off the phone entry.
   - Does not include directory search, scope filtering, or Okou Cloud Computers.
     Entries within `My computers` and `Shared with me` sort by recent session
     access.
-  - Mac illustrations use a distinct **Mac mini** illustration when the display
-    name contains `mac mini` (and the standard Mac illustration otherwise).
   - Offline or status-unavailable owned cards replace session buttons with a
     full-width `Check connection` (when offline) or `Try again` (when status
     unavailable) retry button. Tapping a session button while reachability is
@@ -294,9 +292,8 @@ probes.
 ### Agent access policy
 
 - The `Computer access` row's value names the effective control policy:
-  `Ask every time`, `Always allowed` (iOS) / `Always allow` (Android), until
-  when a timed grant lasts, `Partial access` (some services allowed), or
-  `Blocked`.
+  `Ask every time`, `Always allowed`, until when a timed grant lasts, `Partial
+  access` (some services allowed), or `Blocked`.
 - Opening the row presents grouped choices (`shared adaptive panel` on Android;
   medium/large sheet on iOS): `Ask every time` (or stopping the current access
   and asking again), the workspace-permitted durations (each with a chevron),
@@ -362,9 +359,10 @@ iOS, outdated computers surface the Help card message
     (`Couldn’t save. Your changes are kept.`), keep it open with edits intact if
     the user typed a newer name while a save succeeded, and restore focus to the
     `Manage computer` button when dismissed or saved.
-  - **Delete confirmation:** Destructive shared confirmation dialog explaining
-    that linked agent access will be revoked (`Delete <name>?`, `Delete` in
-    `Error`). On confirmed deletion, remove the computer from the directory and
+  - **Delete confirmation:** Destructive shared confirmation dialog titled
+    `Delete <name>?` with message `"This permanently deletes the computer and
+    all its connections."` and `Delete` in `Error`. On confirmed deletion,
+    remove the computer from the directory and
     return to the catalog (phone) or placeholder (wide). On failure or pending
     revocation (`Still closing previous access. Try again shortly.`), keep the
     dialog open and show the error inline in the dialog status slot; restore
@@ -386,7 +384,8 @@ iOS, outdated computers surface the Help card message
 
 - Verify `My computers` (`used / limit`) above `Shared with me`, owned host live
   presence probing (never probing shared hosts), isolated per-host degradation,
-  the `20`-radius computer card, Android host (`smartphone` glyph, hidden
+  the `20`-radius computer card (including the Mac mini vs. standard Mac
+  illustrations), Android host (`smartphone` glyph, hidden
   session/access/sharing controls), `Connect a computer` baseline checking with
   `No new computer found. Check the workspace and try again.`, two-step
   `Allow agent access?` duration confirmation (reverification on grants only),
@@ -404,8 +403,8 @@ iOS, outdated computers surface the Help card message
   RTL layouts (no amber outside a primary commit, green online dot, centered
   identity card, stacked session buttons at large font sizes).
 - On iOS: verify Settings → Connections → `Computers` and Composer `+` →
-  `Computers` entry, recent-access sorting, Mac mini illustration, offline
-  `Check connection` / `Try again` buttons and 3s `Checking connection…` +
+  `Computers` entry, recent-access sorting, offline `Check connection` /
+  `Try again` buttons and 3s `Checking connection…` +
   `Cancel` wait state, pushed `Connect a computer` flow (Mac + Linux Web
   guidance), detail `View only` launch button, inline `Live usage` dashboard
   (CPU/Memory/Disk meters, 30s dual-line network sparkline, Direct/Relay latency,

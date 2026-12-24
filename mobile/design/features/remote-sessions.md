@@ -11,7 +11,8 @@ matching online connection; for a shared computer, confirm reachability and
 membership on open. Personal sessions leave Agent access unchanged.
 
 Open one full-window viewer over the page it was started from (including on wide
-tablets). Verify the current workspace when required and authorize only the
+tablets), forcing **dark chrome** on both Android and iOS regardless of app
+appearance. Verify the current workspace when required and authorize only the
 selected operation via a single-use stream grant. Show `Connecting…` until the
 host responds. Keep the screen private in system previews (secure window
 privacy on Android; privacy-sensitive rendering plus closing active and Picture
@@ -42,9 +43,10 @@ in Picture sessions when the device locks on iOS).
     `FloatingControl` fill with an `OnSurface` label. A mode waits at `50%`
     opacity while its host is being checked, and is not drawn once its host is
     known to be offline.
-  - **Chrome & theme:** Follows the app's light/dark chrome using the shared
-    small app bar (Back, `titleMedium` computer name over muted `bodySmall`
-    status, session tools, and a `⋮` overflow menu). The full-width `Desktop` /
+  - **Chrome & theme:** Forces **dark chrome** on the dark page ground
+    regardless of app appearance, using the shared small app bar (Back,
+    `titleMedium` computer name over muted `bodySmall` status, session tools,
+    and a `⋮` overflow menu). The full-width `Desktop` /
     `Terminal` segmented control sits under the bar with `16dp` side and `8dp`
     vertical padding, replacing the bar's divider; any mode without a reachable
     connection is disabled. While connecting on the media scrim, the `20dp`
@@ -57,7 +59,7 @@ in Picture sessions when the device locks on iOS).
     Offline or status-unavailable owned cards show `Check connection` /
     `Try again` instead of hiding the row; tapping a session while checking
     shows a 3-second `Checking connection…` row with `Cancel`.
-  - **Chrome & theme:** Forces **dark chrome** regardless of app appearance. The
+  - **Chrome & theme:** Forces dark chrome regardless of app appearance. The
     top header holds Back (`chevron-left`, labeled `Close`), computer name over
     status, pointer-mode toggle, Picture in Picture start button, `Control
     Center` (`sliders-horizontal`), or the terminal shell picker (`chevron-down`)
@@ -105,11 +107,10 @@ zoom; `Take control` (`monitor`) resumes input.
     pointer and then reads `Fit`), `Keyboard`, **`Fullscreen`**, and
     `View only` (`lock`) / `Take control` (`monitor`).
   - **Shortcut keys:** While the keyboard is open, a sideways-scrolling strip
-    (`Esc`, `Tab`, arrows, and latched modifiers such as `Ctrl`) sits above the
-    IME: borderless Material buttons `>= 48dp` square on `TonalFill` at `8dp`
-    corners with `bodyMedium` medium labels, `4dp` apart in `8 × 4dp` padding
-    (latched `Ctrl` steps to pressed fill with a `1dp` `Outline` border, never
-    amber).
+    (`Esc`, `Tab`, and arrows) sits above the IME: borderless Material buttons
+    `>= 48dp` square on `TonalFill` at `8dp` corners with `bodyMedium` medium
+    labels, `4dp` apart in `8 × 4dp` padding (latched `Ctrl` is offered in
+    [Remote terminal](#remote-terminal) rather than Desktop).
   - **Fullscreen:** The display and `Exit fullscreen` icons float in one flat
     capsule (the shared
     [floating surface](../shared/components.md#floating-controls), no shadow).
@@ -213,6 +214,8 @@ discarding offers on change, lock, view-only, interruption, or reconnect).
   - The header/landscape `sliders-horizontal` button opens an inline translucent
     **`Control Center`** drawer (below the picture in portrait, trailing side in
     landscape) containing:
+  - **Mac quick actions (macOS hosts only):** `All windows` (`panels-top-left`)
+    and `Show desktop` (`monitor`) buttons at the top of the drawer.
   - **Connection quality:** Summary row (`Direct`/`Relay`, RTT, FPS, mini
     sparkline) drilling into `Last 30 seconds` charts for `Round-trip time` and
     `Display frame rate` (does not display codec, image dimensions, or byte
@@ -259,10 +262,11 @@ cycles.
   - Until the host confirms control, a row above the terminal (`16dp` side
     padding) shows `View only` in `bodyMedium` with a tonal `Take control`
     button at its trailing edge.
-  - Offers native IME, hardware keys, and a scrollable strip of the same
-    shortcut keys as the desktop (honoring the shell's cursor key mode and
-    consuming `Ctrl` like physical keys; a latched `Ctrl` takes the pressed fill
-    and an `Outline` hairline, never amber).
+  - Offers native IME, hardware keys, and a scrollable shortcut strip shown
+    whenever in control (adding latched `Ctrl` ahead of `Esc`, `Tab`, and
+    arrows, honoring the shell's cursor key mode and consuming `Ctrl` like
+    physical keys; a latched `Ctrl` steps to the pressed fill with a `1dp`
+    `Outline` border, never amber).
   - If the previous shell exits during a switch or creation, waits for the
     host's reply before offering another choice or enabling input. Sends
     accepted keystrokes in order before a shell switch and discards queued input
@@ -316,17 +320,19 @@ loss of workspace access, device removal, or leaving detail.
   lock/view-only/interruption), and multi-shell terminal lifecycle (`New
   terminal`, `End terminal` confirmation, controller-only input/resize) on both
   platforms.
-- On Android: verify light/dark viewer chrome, ink `Desktop` and borderless
+- On Android: verify forced dark viewer chrome, ink `Desktop` and borderless
   tonal `Terminal` buttons (stacked above `1.3×`), portrait `Trackpad` card
   (Mac 3/4-finger gestures, drag release during control changes, Linux long-press
   right-click), `Fullscreen` / `Exit fullscreen` floating flat capsule +
   fullscreen display button, `⋮` separate tool panels (`Displays`, `Resolution`
   with `Auto`/`1080p`/`1440p`/`4K`, `Connection statistics` with codec/size/
-  throughput, `Clipboard` including `64 MiB` files), shortcut strip with latched
-  `Ctrl`, Back precedence, and IME/landscape/split-screen/`200%` font behavior.
+  throughput, `Clipboard` including `64 MiB` files), Desktop shortcut strip
+  (`Esc`, `Tab`, arrows) and Terminal shortcut strip with latched `Ctrl`, Back
+  precedence, and IME/landscape/split-screen/`200%` font behavior.
 - On iOS: verify forced dark chrome, whole-surface `Trackpad` vs. `Direct touch`
   + `Pan desktop` + local click ring, `Landscape` rotation with collapsible
-  floating capsule, inline `Control Center` drawer (`Connection quality` 30s
+  floating capsule, inline `Control Center` drawer (Mac-only `All windows` /
+  `Show desktop`, `Connection quality` 30s
   sparklines, `Displays`, `Quality` `1080p`/`1440p`/`2160p` reconnect
   confirmation, `Zoom controls`, `Shortcuts`, `Clipboard` `Send`/`Receive` text
   and PNG), Mac `⌘`/`⇧`/`⌥`/`⌃` one-shot/locked/hold-while-clicking capsule and

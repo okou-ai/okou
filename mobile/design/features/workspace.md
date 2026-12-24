@@ -73,16 +73,18 @@ sign-in SDK's prebuilt view only for flows the native steps do not cover:
 
 ## Restore or select a workspace
 
-Both platforms restore the signed-in session during launch (`Restoring your
-session…` after startup delay) and auto-resolve an active workspace whenever
-unambiguous: show the picker whenever pending invitations exist; otherwise
-auto-select a sole membership, or auto-create and activate the localized default
-workspace (`My Workspace`) when creation is permitted (converging cleanly if
-another device creates it concurrently).
+Both platforms restore the signed-in session during launch (Android renders the
+centered `56dp` textured loading mark on `Background` with TalkBack `Restoring
+your session…` and no wordmark or delay; iOS renders the wordmark entry layout
+with `Restoring your session…` immediately) and auto-resolve an active workspace
+whenever unambiguous: show the picker whenever pending invitations exist;
+otherwise auto-select a sole membership, or auto-create and activate the
+localized default workspace (`My Workspace`) when creation is permitted
+(converging cleanly if another device creates it concurrently).
 
 | Condition                          | Screen and behavior (Android full lifecycle; see iOS notes below)                                                                                                                                                                                                                                                                                                                                                                  |
 | ---------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| App launch                         | Use platform splash/launch screen for brief startup. Restore the signed-in account and renew the session in the background. If initialization fails without a session, show `Try again`. Route to sign-in when authentication is required. While restoring, show the wordmark and, after the usual delay, `Restoring your session…`.                                                                                                |
+| App launch                         | Use platform splash/launch screen for brief startup. Restore the signed-in account and renew the session in the background. If initialization fails without a session, show `Try again`. Route to sign-in when authentication is required. While restoring, Android renders the centered `56dp` textured loading mark (TalkBack `Restoring your session…`), while iOS renders the wordmark entry screen with `Restoring your session…`. |
 | Active workspace restored          | Apply local appearance and resume the last destination with scoped persisted data while verifying access and syncing in the background.                                                                                                                                                                                                                                                                                            |
 | Signed in, no active workspace     | Show `Preparing workspace…` (Android) or `Loading workspaces…` (iOS) and read memberships, pending invitations, and workspace creation eligibility. Always show the picker if pending invitations exist; otherwise auto-select a sole membership, or auto-create and activate the localized default workspace (`My Workspace`) when creation is permitted (converging cleanly if another device creates it concurrently). Otherwise show the picker or empty-access screen. |
 | Pick, join, or create              | Show pending invitations (`Join <name>`) above accessible workspaces, with `Create workspace` (Android, when permitted) and `Sign out` below. Tapping an invitation joins and activates it; tapping a workspace opens it; tapping `Create workspace` creates and activates one. Block duplicate submission while the session settles; on failure return to the picker, place the error below actions, and restore focus to the attempted row. |
@@ -93,12 +95,13 @@ another device creates it concurrently).
 In the full-screen workspace picker, each invitation and workspace is its own
 neutral button in the sign-in provider style (`TonalFill` on Android, hairline
 card outline on iOS; `14`-unit corners, `>= 52` high, `16 × 12` padding, `12`
-apart), with the `32`-unit rounded-square workspace logo, `12` gap, wrapping
-`Body` medium name, and a `16` `chevron-right` in
-`OnSurfaceVariant` (an invitation reads `Join <name>` and ends in no label;
-amber marks only a primary commit). Under the title, `Continue with one of your
-workspaces.` says what the list is for. Invitations and workspaces are one stack
-with no group titles: `Join` already tells them apart.
+apart). Workspace rows show the `32`-unit rounded-square workspace logo, `12`
+gap, wrapping `Body` medium name, and a trailing `16` `chevron-right` in
+`OnSurfaceVariant`. Invitation rows read `Join <name>` with no trailing chevron
+(showing the `32dp` logo on Android, and text-only on iOS; amber marks only a
+primary commit). Under the title, `Continue with one of your workspaces.` says
+what the list is for. Invitations and workspaces are one stack with no group
+titles: `Join` already tells them apart.
 
 ### Platform differences (Restore or select a workspace)
 
@@ -108,11 +111,11 @@ with no group titles: `Join` already tells them apart.
     empty-access screen) and neutral tonal buttons for the rest
     (`Check workspaces`, `Check access`, `Create workspace` beside existing
     workspaces, `Sign out`, `Sign in again`).
-  - Under the actions, progress (`Checking workspaces…`) reads in `bodyMedium`
-    `OnSurfaceVariant`; a failure reads in `bodySmall` `Error` behind a `16dp`
-    `circle-alert`. Both are polite live regions, and neither moves the buttons
-    above them. The error page carries a round `user-round-x` mark and, while the read
-    is retried, `Trying again automatically. Check your connection.`
+  - Under the actions, both progress (`Checking workspaces…`) and workspace-entry
+    failures read in `bodyMedium` `OnSurfaceVariant` with no icon. Both are
+    polite live regions, and neither moves the buttons above them. The error page
+    carries a round `user-round-x` mark and, while the read is retried, `Trying
+    again automatically. Check your connection.`
 - **iOS:**
   - Uses heading `Choose a workspace` over `Continue with one of your
     workspaces.`, `Loading workspaces…` while memberships load, `You need a

@@ -57,7 +57,8 @@ deliverables, and Android saved workflow cards).
 
 Artifact, mail draft, and preview cards share the platform card surface
 (borderless `CardFill` on Android; `Card` with `0.5pt` `Border` hairline on
-iOS) with `16`-unit corners and `0` elevation at full reply width.
+iOS) with `16`-unit corners and `0` elevation (full reply width for mail and
+action/preview cards; `400`-unit max width for [Result cards](#result-cards)).
 
 - **Android:**
   - **Open target:** When the entire card opens, all four corners follow the
@@ -89,22 +90,24 @@ image stack layouts, both for files the user attached and for files Okou made,
 and reuse the same cards and image stacks inside the shared
 [collapsed-work Deliverables rail and sheet](conversation.md#run-activity-and-turn-summaries).
 
-- **Covered results:** A website, slides, a PDF, or a document places its
-  heading (icon, title, and one supporting line naming the kind, format, and
-  size, such as `Slides · PPTX · 2.3 MB`; a website shows its address instead,
-  `Website · lumina.okou.app`, unless the title already is that address) over a
-  `16:9` cover separated by a `0.5`-unit top hairline. Take the shape from the
-  link itself so row height never changes when a preview arrives.
+- **Covered results:** Up to `400` units wide, a website, slides, a PDF, or a
+  document places its heading (icon, title, and one supporting line naming the
+  kind, format, and size, such as `Slides · PPTX · 2.3 MB`; a website shows its
+  address instead, `Website · lumina.okou.app`, unless the title already is that
+  address) over a `16:9` cover separated by a `0.5`-unit top hairline. Take the
+  shape from the link itself so row height never changes when a preview arrives.
 - **Cover states:** Draw the preview cover (server-provided on both platforms,
   plus local off-screen `1280 × 720` website snapshots and Quick Look PDF/deck
   thumbnails on iOS when needed). Show the loading ground while loading, the
   kind's glyph when there is no preview, and a retry action when the preview
   failed. Opening the result never depends on the cover.
 - **Other files:** A spreadsheet, data file, archive, database, audio, or text
-  file uses the compact card without a cover.
+  file uses the compact card without a cover (up to `400` units wide).
 - **Pictures and videos:** Use the fixed `200 × 180` tile that fits the whole
-  picture on a neutral ground. Loading and failure keep that size; a failed
-  tile says so and retries on tap. Consecutive pictures form an image stack.
+  picture on a neutral ground. Loading and failure keep that size (on Android, a
+  failed tile shows its error state and retries on tap; on iOS, a failed tile
+  shows its placeholder glyph, tapping opens the viewer, and long-pressing
+  offers `Retry preview`). Consecutive pictures form an image stack.
 - **Collapsed-work Deliverables rail & sheet:** When collapsed earlier replies
   in a turn contain artifacts absent from the final answer: `0` renders nothing,
   `1` renders the standard inline result card, `2+` plain images render one
@@ -260,7 +263,8 @@ a timed grant expires or a denied policy reopens.
     height and does not open. When a refresh fails after another outcome, the
     sheet adds `Couldn’t check this request.` under that outcome. When only
     `1 hour` is allowed and selected, omits the duration selector and shows
-    `Allow for 1 hour` and `Cancel`. Keeps `Allowing access…` active across
+    `Allow for 1 hour` and `Cancel request`. Keeps `Allowing access…` active
+    across
     post-approval refresh until confirmed, then shows `Access allowed` or sends
     the optional follow-up (offering `Continue` when granted without a recorded
     follow-up). Batch sheets are held by the single-overlay host and return
@@ -350,23 +354,24 @@ progress tracking, foreground/policy refresh, and explicit continuation.
     opening normally without an account sheet (invalid or cross-chat requests
     remain unavailable). The card and sheet below apply to the website APK and
     debug builds.
-  - Shows `Personal banking access` as a
+  - Shows `Banking access` as a
     [summary card](#conversation-action-cards) with current state and requested
     purpose (unavailable if disabled, malformed, or cross-chat). The sheet
     repeats the purpose verbatim with `Read-only access · Automation runs off`.
-  - `Connect bank` opens Mastercard Data Connect in Custom Tabs (never
+  - `Connect bank account` opens Mastercard Data Connect in Custom Tabs (never
     embedding credentials), refreshing status on return (`Waiting for bank
-    connection…` while pending; `Connect bank` stays usable to restart
-    abandoned visits; healthy accounts remain selectable while another
+    connection to finish…` while pending; `Connect bank account` stays usable to
+    restart abandoned visits; healthy accounts remain selectable while another
     institution needs repair).
   - With accounts to manage, the card opens the approval sheet directly listing
-    repair notices, healthy account checkboxes, and the duration selector
+    repair notices, healthy account checkmark rows, and the duration selector
     (`1 hour`, `24 hours`, `7 days` default, `30 days`). New requests start
     **unchecked**; `Change` prefills healthy accounts only while the current
     grant is unexpired, keeping user edits across refreshes while dropping
     removed accounts and leaving newly added accounts unchecked.
-  - `Allow access` confirms active count and local expiry; `Revoke` uses
-    destructive confirmation and clears prefilled selections. Failed writes
+  - `Allow selected accounts` confirms active count and local expiry; `Revoke
+    access` uses destructive confirmation and clears prefilled selections.
+    Failed writes
     keep drafts editable with no secondary re-read lock. After verified access,
     `Continue` explicitly sends the follow-up (never auto-sent on approval).
     Expired grants return to account selection on refresh or before actions.
@@ -395,8 +400,9 @@ cancelled, stale/page-changed, uncertain, expired, and unavailable states.
 
 - **Android:** While input is wanted, opens a
   [mixed form sheet](../shared/components.md#outlined-fields-forms-and-mixed-form-sheets)
-  with website origin, reason, and pinned `Cancel request` / `Apply` footer (in
-  other states opens the approval sheet with those facts). Populates live page
+  with website origin, reason, and pinned `Cancel request` / `Fill & return`
+  footer (in other states opens the approval sheet with those facts). Populates
+  live page
   controls including text, numbers (normalizing leading decimal points), native
   date/time pickers + text, selects, radios, checkboxes respecting disabled
   options, range, color presets (`24dp` `Outline` circles inside `48dp` targets
@@ -424,7 +430,7 @@ realtime resync (duplicate cards share the read; a known transcript receipt
 skips it; expired or mismatched requests show `Action unavailable`).
 
 - **Tool grants:** Show the connector and tool name, workspace scope, and
-  duration selector immediately (`Allow “<action>” in <app>?` on iOS), never
+  duration selector immediately (`Allow “<action>” in <app>?`), never
   displaying raw arguments or account IDs, enabling `Allow and continue` and
   `Don't allow` only after the saved target matches (only an explicit grant
   runs native reverification).
@@ -629,8 +635,8 @@ and a primary filled `Choose file` button:
   enabling approval, refreshing on foreground return and realtime catch-up, and
   offering explicit continuation if already approved without a recorded
   follow-up.
-  - **Android:** Uses `Allow Cloud Browser` (with in-session `Cancel`) and
-    `Continue` when already approved without a recorded follow-up.
+  - **Android:** Uses `Allow Cloud Browser` (with in-session `Cancel request`)
+    and `Continue` when already approved without a recorded follow-up.
   - **iOS:** Uses `Cloud Browser` (`globe`) summary card opening the approval
     sheet with `Authorize` (and `Continue task` if approved awaiting
     continuation, or `Done` once authorized). iOS also retains the sibling

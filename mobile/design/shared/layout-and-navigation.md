@@ -129,8 +129,10 @@ changes and material status updates to assistive technologies.
     chevron for a workspace. Only `Create workspace` (without a workspace) and
     the required update's commit are amber; the rest are tonal.
   - Shows a `20dp` indeterminate indicator after `250ms` (static arc at reduced
-    motion) following the title; restoring shows the brand alone, then
-    `Restoring your session…` after the same delay.
+    motion) following the title on checking/loading entry steps; initial session
+    restoration instead renders the centered `56dp` textured loading mark on
+    `Background` with no wordmark and no delay (TalkBack announces `Restoring
+    your session…`).
   - Load failure shows `Couldn’t load your session or workspace`, plus `Trying
     again automatically. Check your connection.` while the read retries.
 - **iOS:**

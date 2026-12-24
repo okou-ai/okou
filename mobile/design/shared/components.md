@@ -109,8 +109,8 @@ is recorded here or in
     vertical touch padding, `56` / `72` / `88dp` baseline heights growing with
     font scale, `bodyLarge` title, `bodyMedium` supporting text) for chat,
     Project, queue, settings, and modal-sheet rows. Inbox Chat, Project, and
-    For You rows replace Material 3's `28dp` selected/pressed/focused corner
-    shape with a full-pill shape.
+    For You rows use a `14dp` rounded-rectangle shape across resting, selected,
+    pressed, and focused states (clipping to a full pill only while swiped).
   - **Inset grouped cards:** Flat `GroupedRow` cards (`26dp` corners, no border
     or shadow) `16dp` from the screen edge on `GroupedBackground`; `ListItem`
     rows with content `16dp` inside the card, `12dp` after the `28dp` leading
@@ -277,9 +277,10 @@ Platform surface treatments:
   suggestions accommodate one- and two-line labels.
 - **Android:**
   - **Content width caps:** `720dp` for Inbox, Workspace Search, tool catalogs
-    and details, Settings, and Find messages; `768dp` for conversations,
-    composer, conversation resources, and reading artifact previews. Detail
-    bodies use `20dp` horizontal insets in one pane and `32dp` in two panes.
+    and details, Settings, and Find messages; `760dp` for conversations and the
+    composer; `768dp` for conversation resources and reading artifact previews.
+    Detail bodies use `20dp` horizontal insets in one pane and `32dp` in two
+    panes.
   - **Directory rows & cards:** Segmented directory rows use `44 × 44dp`
     leading icon/thumbnail tiles (`27%` corners, `20dp` symbol, `12dp` gap to
     title, `16dp` trailing chevron); centered empty-detail guidance uses

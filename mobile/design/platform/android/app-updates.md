@@ -60,18 +60,20 @@ progress indicator.
   Canceling platform confirmation is a normal return. Do not reopen it
   automatically or report cancellation as a failure.
 - A required update (including a server upgrade-required response) replaces the
-  workspace with a blocking
-  [full-screen entry screen](../../shared/layout-and-navigation.md#full-screen-entry-screens)
-  that cannot be dismissed. Returning from a store or canceling does not lift
-  the block:
-  - **Android:** Shows `"Update Okou to continue"` over `"This version is no
-    longer supported. Update to keep working."`, keeping the installed version,
-    reason, channel update/download flow, and retry action available.
-  - **iOS:** Covers the workspace with a non-dismissible full-screen view
-    showing Lucide `download`, `"Update required"`, and `"This build no longer
-    supports the current API. Install the latest Okou build to continue."`, with a
-    primary action matching the detected installation channel (`Open App Store`,
-    `Open TestFlight`, or `Try again` if distribution could not be determined).
+  workspace with a blocking full-screen view that cannot be dismissed. Returning
+  from a store or canceling does not lift the block:
+  - **Android:** Uses the
+    [full-screen entry screen](../../shared/layout-and-navigation.md#full-screen-entry-screens)
+    layout (with wordmark), showing `"Update Okou to continue"` over `"This
+    version is no longer supported. Update to keep working."`, keeping the
+    installed version, reason, channel update/download flow, and retry action
+    available.
+  - **iOS:** Covers the workspace with a non-dismissible centered empty-state
+    view (no wordmark) showing Lucide `download` on the `52pt` mark circle,
+    `"Update required"`, and `"This build no longer supports the current API.
+    Install the latest Okou build to continue."`, with a primary action matching
+    the detected installation channel (`Open App Store`, `Open TestFlight`, or
+    `Try again` if distribution could not be determined).
 
 ## Google Play
 

@@ -90,10 +90,11 @@ Show `For you` over the second line `Okou’s picks to handle` (`Footnote`,
     stay flat (no stack shadow).
   - Progress on automation `Enable` and `Dismiss` also locks to the initiating
     button.
-  - Action confirmations (`Automation enabled`) and failures use the page's
-    [Snackbar](../shared/state-and-feedback.md#floating-feedback-and-undo). When
-    an error interrupts a confirmation, retire the interrupted notice while
-    keeping any newer notice eligible for display.
+  - Action confirmations (`Automation enabled`) and failures float in the page's
+    [Snackbar](../shared/state-and-feedback.md#floating-feedback-and-undo) at
+    the top directly under the header so the deck never moves and directions are
+    never covered. When an error interrupts a confirmation, retire the
+    interrupted notice while keeping any newer notice eligible for display.
 - **iOS:**
   - Pushes full screen on the native workspace navigation stack with a leading
     `44pt` circular Liquid Glass `chevron-left` button beside `For you` /
@@ -182,8 +183,9 @@ finish for its original destination.
       disabled while reconciling under
       [shared ongoing backoff](../shared/state-and-feedback.md#automatic-retries).
       On definitive failure, restore editing and ordinary `Send` with one
-      actionless Snackbar (`Couldn’t send. Your draft is kept.`) above the
-      editor. Confirmed acceptance clears the card draft and advances the deck.
+      actionless Snackbar (`Couldn’t send. Your draft is kept.`) floating under
+      the header. Confirmed acceptance clears the card draft and advances the
+      deck.
   - **iOS:**
     - Mounts the card's own composer with workspace model and connector
       selection, workflow/mention sources, and dictation-only voice input (no

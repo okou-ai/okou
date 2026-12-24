@@ -315,9 +315,9 @@ highlighting, and original indentation/line endings/LTR whitespace preserved).
     cleanly for zoom and offers PNG `Share image` / `Save image` export
     (deferring high-res redraw until interactive after Back previews). Invalid,
     unsupported, or oversized diagrams keep copyable source with `Couldn’t
-    render this diagram`. Excludes Mermaid headers, `Show source` / `Hide
-    source` controls, and unavailable notices from outer selection, Copy, and
-    Quote while keeping expanded/fallback source selectable.
+    render this diagram`. Excludes Mermaid headers, `Diagram source` controls,
+    and unavailable notices from outer selection, Copy, and Quote while keeping
+    expanded/fallback source selectable.
 - **iOS:**
   - **Full inline code blocks:** Renders fenced code blocks in full with
     horizontal scrolling and a hairline border (no 12-line truncation or

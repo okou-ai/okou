@@ -17,24 +17,26 @@ platform's diagnostic and design-review workflows.
     foreground visit (never reading debug flags during cold start or direct
     recovery entries like Model accounts). If a refresh or workspace switch
     confirms debug access is disabled while inside Developer options or Feature
-    switches, exits cleanly to Settings Overview and drops pending row focus.
-  - The `Developer options` child page displays four sections in order with no
-    explanatory footer:
-    1. **Build & Feature switches group:**
-       - `Build commit` row (no leading icon or reserved icon slot, trailing
-         `arrow-up-right`, 40-character lowercase monospace commit SHA wrapping
-         without truncation at `320dp` / `200%`), opening the GitHub commit via
-         [External links](../shared/layout-and-navigation.md#external-links).
-       - `Feature switches` navigation row (no leading icon, standard chevron)
-         opening the child [Feature switches](#feature-switches) page.
-    2. **[Run debug logs](#run-debug-logs)** for the current workspace member.
-    3. **`Push diagnostics` group:** Uses the
+    switches, exits cleanly to Settings Overview, clears `Feature switches`
+    return focus, and moves Overview focus to `Account`.
+  - The `Developer options` child page displays five grouped sections/cards in
+    order with no explanatory footer:
+    1. **`Build commit` card:** Single row (no leading icon or reserved icon
+       slot, trailing `arrow-up-right`, 40-character lowercase monospace commit
+       SHA wrapping without truncation at `320dp` / `200%`), opening the GitHub
+       commit via
+       [External links](../shared/layout-and-navigation.md#external-links).
+    2. **`Feature switches` card:** Single navigation row (no leading icon,
+       standard chevron) opening the child [Feature switches](#feature-switches)
+       page.
+    3. **[Run debug logs](#run-debug-logs)** for the current workspace member.
+    4. **`Push diagnostics` group:** Uses the
        [shared read-only detail card](../shared/components.md#read-only-detail-cards)
        for Google Play services, app notification permission, and the chat-run
        notification channel (keeping labels visible while checking; refreshing
        local checks on entry and foreground return without triggering
        registration or sending pushes).
-    4. **`Recent push records` group:** Shows `Registration result` and
+    5. **`Recent push records` group:** Shows `Registration result` and
        `Push handling` separated by a divider (`bodyLarge` title, `bodyMedium`
        localized time at the trailing edge in `TrailingValue`, a step lighter
        than the title, and the outcome below, stacking under the shared rule;

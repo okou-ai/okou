@@ -119,7 +119,7 @@ Dynamic Color. The other glyphs take the widget's color roles.
 | `2×1` (`110 × 40dp`)      | Compact pill: `New chat` primary button + `Voice input`.                                  |
 | `4×1` (`250 × 40dp`, def) | Full pill: Okou mark + `What can I help with?` (New chat) + `Voice input` + `Take photo`. |
 | `5×1` (`320 × 40dp`)      | Full pill + `Photos` and `Files`.                                                         |
-| `2×2` (`110 × 110dp`)     | Card: `New chat` pill over 2 tonal buttons (`Voice`, `Camera`).                           |
+| `2×2` (`110 × 110dp`)     | Card: `New chat` pill over 2 icon-only tonal buttons (`Voice input` and `Take photo` accessible labels). |
 | `4×2` (`250 × 110dp`)     | Card: prompt pill (New chat) over 4 tonal tiles (`Voice`, `Camera`, `Photos`, `Search`).  |
 
 ### Status and Chats widget
@@ -148,10 +148,10 @@ from the active workspace's confirmed snapshot.
     widget): flattens active Projects and also excludes muted and
     archived-Project chats.
   - **Responsive layouts:**
-    - `2×2`: Highest-priority unread or running chat (Okou avatar, `Unread` or
-      `Working` state label, up to 3 title lines, relative time or
-      `Updated HH:mm`), or quiet state (`What can I help with?` /
-      `Nothing running`).
+    - `2×2`: Highest-priority unread or running chat (Okou avatar, busy count
+      summary `N unread · M working` / `N unread` / `M working`, up to 3 title
+      lines, and `Updated HH:mm` footer), or quiet state (`What can I help
+      with?` / `Nothing running`).
     - `4×2` / `4×3+` (`>= 220dp` wide, unified scrollable list): Compact
       single-line header (`36dp` minimum height: `22dp` Okou avatar, single-line
       `14sp` bold busy summary `N unread · M working` with inline `12sp` muted
@@ -171,9 +171,10 @@ from the active workspace's confirmed snapshot.
     ([registered touch-target exceptions](../shared/foundations.md#spacing-shape-and-accessibility)).
     Quick Capture widgets and signed-out CTAs keep `>= 48 × 48dp`.
   - **Row alignment with Inbox:** Omit redundant chat/pin icons; show leading
-    `pencil` only for draft rows. Unread rows use SemiBold (`600`) with an
-    `8dp` solid `Primary` trailing dot; running rows show a static `8dp` hollow
-    `Primary` ring; idle rows show short relative time.
+    `pencil` only for draft rows. Unread rows use Bold (`700`) with an `8dp`
+    solid `Primary` trailing dot; running rows show a static `8dp` hollow
+    `Primary` ring; idle rows show a compact clock/date timestamp (`09:15`,
+    `Nov 5`, `Dec 20, 2024`).
   - **Empty state & refresh:** Empty workspaces keep the header and invite a new
     chat with `Start a chat to see updates here`. Refreshes whenever confirmed
     chat state changes or matching background run-completion/failure pushes

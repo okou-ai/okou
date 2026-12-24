@@ -13,7 +13,7 @@ The conversation transcript runs edge-to-edge behind floating header controls at
 the top and the [composer](composer.md#input-layout) at the bottom so content
 owns the viewport. Share selection mode switches to opaque chrome.
 
-- **Transcript geometry:** Center the transcript in a readable column (`768dp`
+- **Transcript geometry:** Center the transcript in a readable column (`760dp`
   max width on Android, `760pt` on iOS) with `20`-unit side margins, `24`
   between turns, and `8` between messages of the same speaker, top-aligned when
   short. Assistant reply text, reply actions, and completion dividers sit `6`
@@ -22,23 +22,25 @@ owns the viewport. Share selection mode switches to opaque chrome.
   page margin.
 - **User bubbles:** Render user messages end-aligned in `gray-200` with `16`
   chat corners, up to `85%` column width, and `14` inset on every side. Sent
-  attachments and voice clips stand end-aligned above the text bubble without a
-  bubble fill, `8` apart. Bare `http(s)` web addresses in the user's own text
+  attachments stand end-aligned above the text bubble without a bubble fill, `8`
+  apart (see [Voice message parts](#structured-feedback-and-inline-references)
+  for voice-clip placement). Bare `http(s)` web addresses in the user's own text
   open like links in a reply. Assistant replies span the full column width.
-- **Pending send & failed delivery:** A send in progress shows a leading
-  circular spinner before the user bubble (on Android, `14dp` in a `16dp` slot
-  `8dp` before the bubble centered on its first line; on iOS, shown after a `2s`
-  delay so fast sends stay calm). A send whose delivery failed or could not be
-  confirmed displays a failed-delivery caption beneath the bubble (`Not sent` on
-  Android, `Delivery not confirmed` on iOS) with `Check and retry`.
+- **Pending send & failed delivery:** After a `2s` delay so fast sends stay
+  calm, a send in progress shows a leading circular spinner before the user
+  bubble (on Android, `14dp` in a `16dp` slot `8dp` before the bubble centered
+  on its first line). A send whose delivery failed or could not be confirmed
+  displays a failed-delivery caption beneath the bubble (`Not sent` on Android,
+  `Delivery not confirmed` on iOS) with `Check and retry`.
 - **Day labels:** Name a new calendar day on a centered `serif` italic label
   between two horizontal rules above its first message. Name `Today` only after
   a visible `Yesterday`; a chat that begins today shows no date.
 - **New Chat welcome:** Center the `56`-unit Okou avatar over one of the
   rotating shared mobile new-chat greeting taglines (7 without a first name, 16
   with a first name when the account has one), drawn anew for each new chat with
-  no supporting text. Show the [composer](composer.md#input-layout)
-  independently of transcript load state.
+  no supporting text, animating tagline words in over `720ms` (`70ms` per-word
+  stagger, settling immediately under reduced motion). Show the
+  [composer](composer.md#input-layout) independently of transcript load state.
 
 ### Platform differences (Transcript and app bar)
 
@@ -79,8 +81,6 @@ owns the viewport. Share selection mode switches to opaque chrome.
     unmuted, `Archive chat`/`Unarchive chat`; pin reordering via `Move up`/
     `Move down` lives in [Inbox row menus](inbox.md#row-gestures-and-menu)
     only).
-  - **New Chat greeting motion:** Animates tagline words in over `720ms` with a
-    `70ms` per-word stagger (settling immediately under reduced motion).
 
 ### Trigger sources
 
@@ -189,20 +189,21 @@ no transcript notice.
   paused, total restored at completion, or `–:––` / `Voice` until known).
   - Resolve private audio only on play, follow the
     [media buffering delay](media-viewers.md#video-and-audio-playback) for the
-    loading ring around the icon, advance clips in document order, pause on
-    background, departure, or recording, and never display clip IDs or signed
-    URLs.
-  - **Android:** Make a voice-only bubble one play/pause button with one ripple
-    and TalkBack action (`48dp` minimum height, keeping the user bubble shape,
-    color, and width limit; in a mixed message only the voice row plays audio).
-    Keep the duration of recent locally sent recordings within the workspace
-    session; for multiple clips display the current clip number and count; let
-    the row grow with text and shorten the pattern first; show `Can’t play audio`
-    in place on failure and let the same action retry.
-  - **iOS:** Renders each sent clip as a standalone `245 × 48pt` full voice
-    pill above or within the turn backed by the native system media player,
-    advancing sequentially through clips in the same message and pausing when
-    leaving or recording.
+    loading indicator, advance clips in document order, pause on background,
+    departure, or recording, and never display clip IDs or signed URLs.
+  - **Android:** Renders sent voice clips inside the `gray-200` user bubble
+    (`14dp` inset) as a `245 × 48dp` full capsule pill on `CardFill` (in a
+    mixed message only the voice pill plays audio; while buffering, swaps the
+    play glyph to `hourglass` inside the disc). Keep the duration of recent
+    locally sent recordings within the workspace session; for multiple clips
+    display the current clip number and count; let the row grow with text and
+    shorten the pattern first; show `Can’t play audio` in place on failure and
+    let the same action retry.
+  - **iOS:** Renders one sequential voice player pill outside the text bubble
+    backed by the native system media player—using the `245 × 48pt` full pill
+    for voice-only messages and the `136 × 44pt` compact pill when mixed with
+    files or text—advancing sequentially through clips in the same message and
+    pausing when leaving or recording.
 - **Structured quote groups (feedback):** Group consecutive quoted items sharing
   a source inside the user bubble beneath a muted source heading, rendering each
   quote with a `2`-unit RTL-aware leading border, `12` start padding, and
@@ -217,8 +218,10 @@ no transcript notice.
     non-suggestion quotes, and shifts borders, headings, and text to
     `OnSecondaryContainer` under Find highlights.
   - **iOS:** Renders quoted excerpts with the `2pt` leading border and muted
-    source label for reply, mail, and artifact quotes followed by the user's
-    note; For You suggestion and forwarded-quote headings are currently
+    headings (`Quoted from <title>` for forwarded chats, `Feedback on email
+    draft` / `Feedback on sent email` for mail, and `Quoted passage` / `Quoted
+    passages` for reply and artifact quotes) followed by the user's note;
+    artifact filename headings and For You `Suggestion` headings are currently
     Android-only.
 
 ## Sent attachments
@@ -280,8 +283,8 @@ approval card independent.
     reaching the end, deletion, or access loss. Direct links, notifications, and
     search hits take priority (centering fitting targets or aligning tall
     targets to top) and highlight the target block for ~2 seconds
-    (`SecondaryContainer` + `2dp` outline, `4dp` corners; moving accessibility
-    focus without shifting scroll).
+    (`SecondaryContainer` fill with `2dp` outset and `4dp` corners; moving
+    accessibility focus without shifting scroll).
   - **Refresh failures:** Uses the two-turn skeleton on cold uncached opens and
     retries quietly while a transcript is on screen; only when retries keep
     failing does a Snackbar report the failure and offer `Retry`, once per run
@@ -311,22 +314,19 @@ or while a suggestion popup covers the bottom on Android). Sending from an older
 position brings the transcript to its end with the message
 ([Motion](../shared/motion.md#sending-a-message)).
 
-- **Android:** Shows at most one floating pill `4dp` above the transcript bottom
-  (`8dp` above any Snackbar; centered normally, `12dp` from end in compact
-  height). Without a composer to run behind, the transcript ends in a `24dp`
-  fade when content extends below.
+- **Android:** Shows at most one centered icon-only `48dp` floating circle
+  (`20dp` `arrow-down`, flat borderless
+  [floating surface](../shared/components.md#floating-controls) on
+  `FloatingControl`, no edge or shadow) `8dp` above the composer (`8dp` above
+  any Snackbar), animating scale (`0.8 → 1`) and alpha over `150ms` (`press`)
+  and dropping action/semantics immediately on exit. Without a composer to run
+  behind, the transcript ends in a `24dp` fade when content extends below.
 
-  | Priority         | Condition                                              | Action                                  |
-  | ---------------- | ------------------------------------------------------ | --------------------------------------- |
-  | `New reply`      | Unseen newer reply arrived while reading above the end | Jump to latest and clear once displayed |
-  | `View progress`  | Active run while more than `80dp` above the end        | Jump to active progress at the end      |
-  | `Back to latest` | Otherwise more than `80dp` above the end               | Jump to end of transcript               |
-
-  Icon-only `Back to latest` is a `48dp` circle (`20dp` `arrow-down`); labelled
-  pills are `>= 48dp` tall (`labelMedium`, `16dp` icon). Both use the flat,
-  borderless [floating surface](../shared/components.md#floating-controls)
-  (`FloatingControl` fill, no edge or shadow) matching Back and `⋮`, fading
-  in/out over `150ms` and dropping action/semantics immediately on exit.
+  | Priority (TalkBack label) | Condition                                              | Action                                  |
+  | ------------------------- | ------------------------------------------------------ | --------------------------------------- |
+  | `New reply`               | Unseen newer reply arrived while reading above the end | Jump to latest and clear once displayed |
+  | `View progress`           | Active run while more than `80dp` above the end        | Jump to active progress at the end      |
+  | `Back to latest`          | Otherwise more than `80dp` above the end               | Jump to end of transcript               |
 - **iOS:** Shows a single centered `44pt` Liquid Glass circle (`arrow-down`,
   accessible label `Scroll to bottom`) whenever scrolled more than `20pt` above
   the end, animating in/out with scale and opacity (opacity-only under reduced
@@ -436,10 +436,11 @@ Count saved workflow cards and their confirmation as one reply (Android).
 | One                       | Static summary beside the avatar, above the reply (`>= 32dp` on Android; `Working` / `Completed` or elapsed duration).                           |
 | Two or more               | Expandable [inline text action](../shared/components.md#inline-text-actions) showing duration + step count (collapsed by default, restored per turn). |
 
-Format execution duration excluding pre-start queue wait
-(`Working for 1 min · 1 step`, `Worked for 1 min 24 sec · 2 steps`; omit step
-count for single replies; round to seconds under 1 hour, minutes above, up to
-two units). One `16`-unit `hourglass` in `OnSurfaceVariant` leads the summary in
+Format execution duration excluding pre-start queue wait (`Working for 1 min ·
+1 step`, `Worked for 1 min · 2 steps`; omit step count for single replies; show
+seconds under `1 min`, whole rounded minutes from `1 min` to under `1 hr`, and
+hours + minutes at `1 hr` and above). One `16`-unit `hourglass` in
+`OnSurfaceVariant` leads the summary in
 every phase; the phase stays in the label and accessibility state description.
 The label is muted body text (`bodyMedium` `OnSurfaceVariant`); an expandable
 summary ends in one `16`-unit `chevron-right` that turns `0° → 90°` to point
@@ -622,9 +623,9 @@ with that quote.
 - **Android:** Places `Quote` (when the draft accepts quotes) and `Fork` (when
   forkable) immediately after native `Copy`—ahead of `Select all` and
   third-party text-processing actions (leaving any platform Smart Selection
-  primary assist action first when present). Excludes Markdown card headers
-  (language and `Table` labels), Mermaid source toggles and unavailable notices,
-  and code truncation footers (`Showing 12 / N lines`, `View full code`) from
+  primary assist action first when present). Excludes Markdown code card
+  language headers, Mermaid source toggles and unavailable notices, and code
+  truncation footers (`Showing 12 / N lines`, `View full code`) from
   selected, copied, and quoted text while preserving body text, table cells, and
   code or expanded source selection. Strips invisible color-swatch joiners,
   trims whitespace, omits empty selections (leaving default menu order untouched
@@ -793,7 +794,8 @@ rules deliver here.
   `Fast mode off`), queued/active activity fallback copy (`Waiting in queue…` /
   `Thinking…` on Android; `Waiting in queue...` / `Thinking...` on iOS), day
   labels across yesterday and today, and `New chat` welcome greetings (with and
-  without a first name, including iOS word stagger and reduced motion).
+  without a first name, including `720ms` / `70ms` word stagger and reduced
+  motion).
 - Verify automatic read boundary races against manual `Mark as unread`,
   late-confirmed follow-up ordering, access-loss history clearing, inline
   `Credit usage` sheet breakdown (merging aliases under `Okou`), sequential
@@ -824,8 +826,9 @@ rules deliver here.
     text.
   - Verify `New chat` → confirmed chat promotion without flicker, Project
     subtitle truncation, overflow menu ordering and `Manage chat` quick actions,
-    saved reading positions, `New reply` / `View progress` / `Back to latest`
-    jump pills, Options-card suggestion suppression, failure recovery cards
+    saved reading positions, centered `48dp` jump circle (`New reply` / `View
+    progress` / `Back to latest` TalkBack labels), Options-card suggestion
+    suppression, failure recovery cards
     (including Google Play suppression, Codex idempotent reset, Google AI
     renewal), compact `32dp` reply action bar (`Copy reply` / `Share reply` /
     thumbs / `⋮` / `Credit usage`), response feedback (live movement, reopen

@@ -16,9 +16,8 @@ message annotations, and act on paused-automation cards in
 Currently implemented on Android for full directory browsing and detail
 management. Host the workflow catalog inside the `Workflows` category of
 [Workspace search](workspace-search.md) using the shared search bar (matching
-name, purpose, or command),
-[segmented directory rows](../shared/components.md#tool-directories-and-actions),
-and the
+name, purpose, or command), catalog cards ([Catalog
+cards](connectors.md#catalog-cards)), and the
 [ten-minute catalog memory cache](../shared/state-and-feedback.md#catalog-memory-cache).
 Expose scope filtering (`All`, `Only me`, `Workspace shared`) in the trailing
 `list-filter`
@@ -67,8 +66,8 @@ visible and manageable with its existing permissions.
   name, supporting lines, `16dp` chevron; skeletons are the same card. Show
   purpose, visibility, and trigger per row (single-trigger icons:
   schedule/calendar `calendar`, chat `message-square`, Gmail `mail`, other
-  events `zap`, loop `refresh-cw`; generic `workflow` for manual or mixed
-  triggers, listing mixed types in the supporting line). A row's status uses a
+  events `zap`; generic `workflow` for manual or mixed triggers, listing mixed
+  types in the supporting line). A row's status uses a
   `6dp` dot `6dp` before a `bodySmall` `OnSurfaceVariant` label that names the
   state, the dot in status green (`Success`) for enabled automations and
   `QuietMark` while paused. `Needs connection` uses the shared attention label
@@ -266,9 +265,11 @@ the top bar, white cards, no line under the bar.
   mail or adds a filter. Show an unrestricted rule explicitly in the list.
   Calendar rules require a trimmed Calendar ID. Both require
   a healthy connection before saving—keeping `View connections` beside `Save`
-  (returning from Connectors with edits intact, the `Connect … to save` status
-  in warning orange) and showing `Needs connection` + `View connections` on
-  existing rules while keeping already enabled rules pauseable. The editor's
+  (returning from Connectors with edits intact, with the `A <service> connection
+  is required to save this automation.` attention label showing a warning
+  `triangle-alert` glyph before ink text) and showing `Needs connection` + `View
+  connections` on existing rules while keeping already enabled rules pauseable.
+  The editor's
   heading uses the same Title 3 as the detail. Unknown creation results show
   `Couldn’t confirm creation. Close the editor and check your automations before trying again.`
   inside the editor.
@@ -365,8 +366,8 @@ apart and `8dp` from the bar's top and bottom, with no line above them.
   Check the detail, directory, and chat after each outcome and after a lost
   response.
 - On Android: verify no amber outside `Use in chat` and `Save`: ink tabs,
-  green / orange / quiet status dots that always carry a label, in light and
-  dark themes.
+  green / quiet status dots that always carry a label, and the warning
+  `triangle-alert` attention label (with ink text), in light and dark themes.
 - On iOS: verify workflow invocation from the composer `/` menu and Workspace
   Search `Workflows` scope (opening a new chat draft prefilled with `/name `),
   external Web link handoff from automation message annotations, and

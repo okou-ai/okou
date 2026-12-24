@@ -168,24 +168,24 @@ regular (`400`).
 | ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Status column     | The chat's [status emoji](#chat-status) (split off the title), or a quiet `20`-unit `message-circle` without one, so titles share one edge (collapsed on iOS when a section has no status emojis and no Projects beside it). A Project shows its `20`-unit folder here; For You its `hand-heart`.                                                      |
 | Project children  | Indented so their status column starts on the Project title's edge, with no guide line, sharing the same end edge as top-level chats.                                                                                                                                                                                                                 |
-| Trailing          | One mark, the first that applies in Web order: **working** (`14`-unit spinner, below), **muted** (`bell-off`), **unread** (`8`-unit solid `Running` dot), **draft** (`pencil`), **pinned** (`pin`). Glyphs are `20` units in `QuietMark`; selected or disabled rows tint them with the row's content color. Projects end with a `20`-unit `chevron-down` instead. |
+| Trailing          | One mark, the first that applies in Web order: **working** (`14`-unit spinner, below), **muted** (`bell-off`), **unread** (`8`-unit solid `Running` dot), **draft** (`pencil`), **pinned** (`pin`). Glyphs are `20` units in `QuietMark` (staying `QuietMark` when selected, dimming only on disabled Android rows). Projects end with a `20`-unit `chevron-down` instead. |
 | Muting            | Excludes the chat from `Unread` and bulk read and omits its swipe read toggle. Unmuting acknowledges the latest message at that time.                                                                                                                                                                                                                 |
-| Collapsed Project | Badges its folder at the top end in LTR and RTL, with a transparent `2`-unit cutout centered on the badge (leaving the opposite corner intact): the `6`-unit `Running` glyph dot (distinct from a chat row's trailing `8`-unit dot) when a child is unread, else a `10`-unit spinner when one is working (unread wins). The Project title stays regular (`400`), unlike unread chat titles. |
+| Collapsed Project | Badges its folder at the top end in LTR and RTL, with a transparent `2`-unit cutout centered on the badge (leaving the opposite corner intact): the `6`-unit `Running` glyph dot (distinct from a chat row's trailing `8`-unit dot) when a child is unread, else a `10`-unit spinner when one is working (unread wins). The Project title stays regular (`400`), unlike unread chat titles. Archived Projects show a muted `Archived` caption beside the Project name. |
 | Expanded Project  | Regular Project title with individual child indicators. An expanded Project without chats renders no placeholder rows; its menu (and right swipe on Android) starts a chat in it.                                                                                                                                                                     |
+| Section divider   | Both platforms draw a hairline divider (`8`-unit vertical padding above and below) between the last Project section and chats outside Projects, and draw no separator between pinned chats and ordinary chats (the pin mark identifies pinned rows).                                                                                                   |
 
 #### Platform differences (Rows)
 
 - **Android:**
-  - Inside each group, place a thin separator between pinned chats and ordinary
-    chats. Leave `0dp` gap between For You and the first Project/chat, and `0dp`
-    between the last Project section and chats outside Projects.
-  - Uses Material 3 `ListItem` with a **full-pill shape** for selected, pressed,
-    and focused states (`2dp` focus outline inset `3dp`). Row content starts on
-    the header's edge (`12dp` list inset on large phones, `4dp` otherwise, plus
-    the row's own padding). The `22dp` status column is always present (`18sp`
-    emoji or `20dp` `message-circle`, centered and scaling with text). Current
-    two-pane chats use `state-selected` with ordinary foreground colors. Live
-    same-chat title updates use the
+  - Leaves `0dp` gap between For You and the first Project/chat.
+  - Uses Material 3 `ListItem` with a **`14dp` rounded-rectangle shape** for
+    resting, selected, pressed, and focused states (`2dp` focus outline inset
+    `3dp`; full-pill clip applies only while swiping). Row content starts on the
+    header's `24dp` page edge (`12dp` list inset plus `12dp` row horizontal
+    padding). The `22dp` status column is always present (`18sp` emoji or `20dp`
+    `message-circle`, centered and scaling with text). Current two-pane chats
+    use `state-selected` with ordinary foreground colors. Live same-chat title
+    updates use the
     [200ms vertical title crossfade](../shared/motion.md#in-place-transitions).
   - Row state description names status (`Active`, `Unread`, or `Muted`),
     `Has draft`, and `Pinned`, whichever apply, since the marks are decorative;
@@ -208,16 +208,13 @@ regular (`400`).
     created auto-expanded Projects, closing snapshots, and reduced-motion
     changes settle immediately, stopping the working spinner once hidden.
 - **iOS:**
-  - Draws a hairline divider between the last Project section and chats outside
-    Projects (and no pinned-chat separator).
   - The status column collapses in a section when no chat in that section has a
     status emoji and no Projects are shown beside it; whenever Projects are
     present in the list, outside chats keep the status column so titles align
     with Project names.
   - Selected rows use a `14pt`-corner translucent `state-selected` rounded
     rectangle on an opaque `sidebar` row background so removal animations never
-    bleed through departing titles. Archived Projects show a muted `Archived`
-    caption beside the Project name.
+    bleed through departing titles.
   - Folder disclosure switches between `folder` and `folder-open` and rotates
     `chevron-down` (`-90°` collapsed ↔ `0°` expanded) on the disclosure spring
     (immediate under Reduce Motion).
@@ -277,9 +274,9 @@ expose icon-only capsules with accessible names:
     filter (`Chats` archive, `Archived` restore outside archived Projects,
     `Unread` mark read) slide out while fading and closing their slot on one
     `250ms` decelerating progress (clearing unread dot and Medium title on
-    release for `Unread` mark read, closing empty pinned separators and
-    `Unread`/`Archived` Project headers with their last child, reversing if
-    interrupted/undone, and updating directly under reduced motion).
+    release for `Unread` mark read, closing empty `Unread`/`Archived` Project
+    headers with their last child, reversing if interrupted/undone, and updating
+    directly under reduced motion).
   - **List changes:** Later membership or order changes (archive/restore from
     menu, pin, pin order, delete, new chat, sync reorder, filter switch) move
     and fade rows over `250ms` ease-in-out; first list and reduced motion update
@@ -331,9 +328,9 @@ heading. Start at the top even when the originating menu was scrolled.
   [management colors](../shared/foundations.md#color-exceptions). Separate these
   actions from editing with a divider. The list already exposes these commands
   directly, so omit this group there.
-- **Both origins:** Show eligible `Rename chat`, [`Chat status`](#chat-status),
-  `Move chat` and `Delete chat` rows in order. Separate delete with a divider
-  and require the
+- **Both origins:** Show eligible `Rename chat`, [`Status`](#chat-status),
+  `Move to project` and `Delete chat` rows in order. Separate delete with a
+  divider and require the
   [shared confirmation dialog](../shared/components.md#menus-panels-and-confirmation-dialogs).
 - When sync adds or removes actions, keep keyboard focus on the same available
   action even if its label changes or the group switches layouts.
@@ -462,8 +459,10 @@ actions on the same object and rolling back failed unconfirmed projections.
     Project and moves the chat atomically with idempotent retry on uncertain
     outcomes. Moving into a collapsed Project focuses its header; global pin
     order stays intact across moves and Project deletions.
-  - **iOS:** Opens a modal picker listing active Projects and removal from the
-    current Project.
+  - **iOS:** Opens a modal picker listing workspace Projects with
+    `Search projects`, `New project` (`folder-plus`, creating and moving the
+    chat via the native name dialog), and `Remove from project` (`folder-minus`)
+    when the chat belongs to a Project.
 - **Delete chat:** Requires destructive confirmation (`"Delete chat?"` /
   destructive `Delete`, explaining that running tasks stop immediately, linked
   automations pause, and the action cannot be undone). Leaves an open deleted
@@ -476,9 +475,13 @@ actions on the same object and rolling back failed unconfirmed projections.
     chat.` on failure.
   - **iOS:** Show the floating Liquid Glass feedback bar above the bottom bar
     (`6s` idle auto-dismiss or swipe dismiss) for `Chat archived`,
-    `Chat unarchived`, `Chat muted`, and `Chat unmuted` with `Undo` (replacing
-    briefly with a plain `Undone` confirmation on undo). Other non-rename chat
-    write failures surface in an `"Unable to update chats"` alert.
+    `Chat unarchived`, `Chat muted`, and `Chat unmuted` with `Undo`. Undoing
+    archive/unarchive replaces the bar briefly with a plain `Undone`
+    confirmation; undoing mute/unmute replaces it with the opposite `Chat
+    unmuted`/`Chat muted` + `Undo` offer. Archive, delete, mute, and
+    move-to-project failures surface in the persistent floating feedback bar with
+    `Retry`, while other non-rename chat write failures (pin, reorder, read,
+    status) surface in an `"Unable to update chats"` alert.
 
 ## Verification
 
@@ -506,7 +509,8 @@ actions on the same object and rolling back failed unconfirmed projections.
   its absence beside two-pane chats), rows dissolving behind the header, avatar
   `New version` dot, long-press `New Message` -> `New project`, regular vs.
   short-height bottom bar + Snackbar clearance, TalkBack `Active`/`Has draft`/
-  `Pinned`, full-pill selection, `250ms` swipe/list motion, animated folder
+  `Pinned`, `14dp` row selection shape and full-pill swipe clip, `250ms`
+  swipe/list motion, animated folder
   cover fold + `150ms` collapsed badge transition, `Manage chat` from both
   origins + nested Back/focus, leading-token-only status rules (`Current
   status`, `Remove first emoji`, BOM, panel Snackbar retry), `Move up`/`Move
@@ -514,10 +518,10 @@ actions on the same object and rolling back failed unconfirmed projections.
   `200%` font scale.
 - On iOS: verify `.soft` top scroll-edge blur and workspace name fade on scroll,
   `Workspace: <name>` and `Chat list` labels, collapsing status column when a
-  section has no emojis/Projects, hairline divider between Projects and outside
-  chats, `Archived` caption on archived Projects, `14pt` translucent row
-  selection, long-press `320 × 300pt` live chat preview + flat context menu +
-  inline `Status` submenu, `⌘1–⌘9` hardware shortcuts, floating Liquid Glass
-  feedback bar (`6s` / swipe dismiss, `Chat archived`/`unarchived`/`muted`/
-  `unmuted` + `Undo` -> `Undone`, `300ms` delayed `Unable to update chats` with
-  `Retry`), and native name alerts.
+  section has no emojis/Projects, `14pt` translucent row selection, long-press
+  `320 × 300pt` live chat preview + flat context menu + inline `Status` submenu,
+  `⌘1–⌘9` hardware shortcuts, floating Liquid Glass feedback bar (`6s` / swipe
+  dismiss, `Chat archived`/`unarchived` + `Undo` -> `Undone`, `Chat muted`/
+  `unmuted` + `Undo`, persistent `Retry` on archive/delete/mute/move failures,
+  `300ms` delayed `Unable to update chats` with `Retry`), and native name
+  alerts.
