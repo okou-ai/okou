@@ -1267,6 +1267,7 @@ private fun ComposerSurfaceBody(
         ComposerScroll(
             destination,
             viewport,
+            surfaceOpen = metrics.surfaceOpen,
             keepEditorAnchored = {
                 wiring.anyEditorFocused && textSpace >= metrics.minimumTextHeight
             },
@@ -1846,10 +1847,17 @@ internal fun composerHorizontalInset(window: IntSize) =
 private fun ComposerScroll(
     destination: ComposerDestination?,
     viewport: Dp,
+    surfaceOpen: Boolean,
     keepEditorAnchored: () -> Boolean,
     content: @Composable () -> Unit,
 ) {
     val scroll = rememberScrollState()
+    LaunchedEffect(surfaceOpen) {
+        // With reverseScrolling, scroll.value measures upward from the bottom of the card. When
+        // the open surface folds to its compact capsule, an offset sized for the open card can
+        // leave the compact editor scrolled below the viewport.
+        if (!surfaceOpen && scroll.value > 0) scroll.scrollTo(0)
+    }
     val anchor = rememberUpdatedState(keepEditorAnchored)
     val defaultSpec = LocalBringIntoViewSpec.current
     val composerSpec =
