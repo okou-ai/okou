@@ -1,10 +1,14 @@
 import { defineConfig } from "vitest/config";
 import PerfReporter, { DurationGuardReporter } from "./vitest-perf-reporter.ts";
+import { WeightedShardSequencer } from "./vitest-shard-sequencer.ts";
 
 export default defineConfig({
   test: {
     globals: true,
     passWithNoTests: true,
+    sequence: {
+      sequencer: WeightedShardSequencer,
+    },
     env: {
       TZ: "UTC",
     },

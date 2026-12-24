@@ -1,5 +1,4 @@
-import { browserRecoveryClock } from "../../../__tests__/browser-recovery-clock.ts";
-import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { test, expect, vi } from "vitest";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
@@ -7,116 +6,73 @@ import {
   arrangeNativePage,
   expectStreamingAt,
 } from "./browser-native-page-fixture.ts";
-import { fill, queryAllByRoleFast } from "../../../__tests__/page-helper.ts";
+import {
+  created,
+  documentArrives,
+  field,
+  home,
+  input,
+  localPair,
+  navigateFromEditor,
+  newTabButton,
+  openWindow,
+  other,
+  primary,
+  replaceDraft,
+  selected,
+  sibling,
+  startCreation,
+  tab,
+  type Remote,
+} from "./browser-viewer-interaction-test-helpers.ts";
 
 const context = testContext();
-const home = "https://example.com";
-const other = "https://other.example.com";
-const primary = Object.freeze({
-  targetId: "main",
-  title: "Example",
-  url: home,
-  windowId: 0,
-});
-const sibling = Object.freeze({
-  targetId: "notes",
-  title: "Other",
-  url: other,
-  windowId: 1,
-});
-function field() {
-  return screen.getByRole<HTMLInputElement>("textbox", { name: "Address" });
-}
-function input() {
-  return screen.getByLabelText("Remote browser input");
-}
-function tab(label: string) {
-  const result = queryAllByRoleFast("tab").find((el) => {
-    return el.getAttribute("aria-label") === label;
-  });
-  if (!result) {
-    throw new Error("Missing browser tab " + label);
-  }
-  return result;
-}
-async function replaceDraft(value: string) {
-  const editor = field();
-  await fill(editor, value);
-  expect(editor).toHaveValue(value);
-}
-async function editingRemote(draft: string) {
-  const session = arrangeNativePage(context);
-  await session.openPage();
-  await expectStreamingAt(home);
-  await replaceDraft(draft);
-  return session.cdp;
-}
-type Remote = Awaited<ReturnType<typeof editingRemote>>;
-async function refreshMembership(remote: Remote) {
-  const proof = remote.holdNextMembership("example-page");
-  remote.duplicate("example-page");
-  await proof.received;
-  return proof;
-}
-async function submitAfterAdmission(
-  remote: Remote,
-  proof: Awaited<ReturnType<typeof refreshMembership>>,
-  submitted: string,
-) {
-  const editor = field();
-  await userEvent.keyboard("{Enter}");
-  await screen.findByText("The browser is not ready. Try again shortly.");
-  expect(editor).toHaveFocus();
-  expect(editor).toHaveValue(submitted);
-  expect(remote.targets[0]?.url).toBe(home);
-  await proof.release();
-  await waitFor(() => {
-    expect(input()).toBeEnabled();
-  });
-  expect(remote.targets[0]?.url).toBe(home);
-  await userEvent.keyboard("{Enter}");
-  await expectStreamingAt("http://" + submitted);
-  expect(remote.targets[0]?.url).toBe("http://" + submitted);
-}
-test("browser-viewer-interaction-002 The pending proof preserves the draft and insertion point", async () => {
-  const remote = await editingRemote("draft.example/path");
-  const editor = field();
-  editor.setSelectionRange(2, 2);
-  const proof = await refreshMembership(remote);
-  expect(editor).toHaveFocus();
-  expect(editor).toHaveValue("draft.example/path");
-  expect(editor.selectionStart).toBe(2);
-  await userEvent.keyboard("x");
-  expect(editor.selectionStart).toBe(3);
-  await submitAfterAdmission(remote, proof, "drxaft.example/path");
-});
-test("browser-viewer-interaction-003 Deferred membership explains a refused navigation until the next submission", async () => {
-  const draft = "native-admission.example/path";
-  const remote = await editingRemote(draft);
-  const proof = await refreshMembership(remote);
-  expect(field()).toHaveFocus();
-  await submitAfterAdmission(remote, proof, draft);
-});
 
-test("browser-viewer-interaction-031 Fallback frame decoding preserves navigation and the sibling page", async () => {
+async function selectBeforeFirstFrame(name: string, url: string) {
   const s = arrangeNativePage(
     context,
-    { nativeBase64: false, targets: [primary, sibling] },
+    {
+      targets: [
+        primary,
+        {
+          targetId: "waiting",
+          title: name === "New tab" ? "about:blank" : name,
+          url,
+          windowId: 0,
+        },
+      ],
+    },
     0,
   );
   await s.openPage();
   await expectStreamingAt(home);
-  await replaceDraft("example.test/path");
-  await userEvent.keyboard("{Enter}");
-  await expectStreamingAt("http://example.test/path");
-  expect(s.cdp.targets).toStrictEqual([
-    expect.objectContaining({
-      targetId: "main",
-      url: "http://example.test/path",
-    }),
-    sibling,
-  ]);
-});
+  const frame = s.cdp.holdTargetFrames("waiting");
+  await userEvent.click(tab(name));
+  await frame.received;
+  expect(input()).toBeDisabled();
+  expect(tab(name)).toHaveAttribute("aria-selected", "true");
+  return { frame, remote: s.cdp };
+}
+
+async function failMovedCreation(
+  remote: Remote,
+  receipt: Awaited<ReturnType<typeof startCreation>>,
+) {
+  remote.move(created(remote).targetId, 42);
+  await receipt.release();
+  await screen.findByText(
+    "The browser action could not be completed. Check the browser before trying again.",
+  );
+  await waitFor(() => {
+    selected("Example");
+    expect(input()).toBeEnabled();
+  });
+  expect(
+    remote.targets.find((t) => {
+      return t.targetId === primary.targetId;
+    })?.url,
+  ).toBe(home);
+}
 
 test("browser-viewer-interaction-038 A tab admitted from a different window leaves Example selected", async () => {
   const s = arrangeNativePage(context, { targets: [primary, sibling] }, 0);
@@ -158,31 +114,6 @@ test("browser-viewer-interaction-015 Closing the only local tab creates a naviga
   ]);
 });
 
-async function selectBeforeFirstFrame(name: string, url: string) {
-  const s = arrangeNativePage(
-    context,
-    {
-      targets: [
-        primary,
-        {
-          targetId: "waiting",
-          title: name === "New tab" ? "about:blank" : name,
-          url,
-          windowId: 0,
-        },
-      ],
-    },
-    0,
-  );
-  await s.openPage();
-  await expectStreamingAt(home);
-  const frame = s.cdp.holdTargetFrames("waiting");
-  await userEvent.click(tab(name));
-  await frame.received;
-  expect(input()).toBeDisabled();
-  expect(tab(name)).toHaveAttribute("aria-selected", "true");
-  return { frame, remote: s.cdp };
-}
 test("browser-viewer-interaction-021 The blank tab covers Example before its first image", async () => {
   const { frame, remote } = await selectBeforeFirstFrame(
     "New tab",
@@ -198,6 +129,7 @@ test("browser-viewer-interaction-021 The blank tab covers Example before its fir
   expect(screen.queryByText("Nothing open yet")).toBeNull();
   expect(remote.targets[1]?.url).toBe(dest);
 });
+
 test("browser-viewer-interaction-028 Other is selected before its first frame enables browser actions", async () => {
   const { frame } = await selectBeforeFirstFrame("Other", other);
   expect(screen.getByLabelText("New tab")).toBeDisabled();
@@ -207,112 +139,8 @@ test("browser-viewer-interaction-028 Other is selected before its first frame en
   expect(screen.getByLabelText("New tab")).toBeEnabled();
 });
 
-async function openWindow(
-  windowId = 0,
-  targets: NonNullable<
-    NonNullable<Parameters<typeof arrangeNativePage>[1]>["targets"]
-  > = [primary, sibling],
-) {
-  const fixture = arrangeNativePage(context, { targets }, windowId);
-  await fixture.openPage();
-  const first = targets.find((page) => {
-    return page.windowId === windowId;
-  });
-  if (first) {
-    await expectStreamingAt(first.url);
-  } else {
-    await screen.findByText("No tabs open");
-  }
-  return fixture.cdp;
-}
-
-function newTabButton() {
-  return screen.getByLabelText("New tab", {
-    selector: "button[data-browser-new-tab]",
-  });
-}
-function selected(label: string) {
-  expect(tab(label)).toHaveAttribute("aria-selected", "true");
-}
-function created(remote: Remote) {
-  const page = remote.targets.find((target) => {
-    return target.targetId.startsWith("created-");
-  });
-  if (!page) {
-    throw new Error("No created remote page");
-  }
-  return page;
-}
-async function startCreation(remote: Remote) {
-  const receipt = remote.holdNextNative("createTab");
-  await userEvent.click(newTabButton());
-  await receipt.received;
-  expect(field()).toHaveFocus();
-  expect(field()).toHaveValue("");
-  return receipt;
-}
-async function failMovedCreation(
-  remote: Remote,
-  receipt: Awaited<ReturnType<typeof startCreation>>,
-) {
-  remote.move(created(remote).targetId, 42);
-  await receipt.release();
-  await screen.findByText(
-    "The browser action could not be completed. Check the browser before trying again.",
-  );
-  await waitFor(() => {
-    selected("Example");
-    expect(input()).toBeEnabled();
-  });
-  expect(
-    remote.targets.find((t) => {
-      return t.targetId === primary.targetId;
-    })?.url,
-  ).toBe(home);
-}
-async function navigateFromEditor(
-  remote: Remote,
-  targetId: string,
-  draft: string,
-) {
-  await replaceDraft(draft);
-  await userEvent.keyboard("{Enter}");
-  const url = "http://" + draft;
-  await waitFor(() => {
-    return selected(new URL(url).hostname);
-  });
-  expect(
-    remote.targets.find((page) => {
-      return page.targetId === targetId;
-    })?.url,
-  ).toBe(url);
-}
-async function documentArrives(remote: Remote, targetId: string, url: string) {
-  remote.navigate(remote.pageSession(targetId), url);
-  await waitFor(() => {
-    return selected(new URL(url).hostname);
-  });
-}
-
-test("browser-viewer-interaction-005 Escape selects the restored address through a background navigation", async () => {
-  const remote = await editingRemote("discarded.example/path");
-  await userEvent.keyboard("{Escape}");
-  const address = field();
-  expect(address).toHaveFocus();
-  expect(address).toHaveValue(home);
-  expect([address.selectionStart, address.selectionEnd]).toStrictEqual([
-    0,
-    home.length,
-  ]);
-  await documentArrives(remote, "example-page", "https://background.example/");
-  expect(address).toHaveFocus();
-  expect(address).toHaveValue(home);
-  await userEvent.click(input());
-  expect(address).toHaveValue("https://background.example/");
-});
-
 test("browser-viewer-interaction-008 The focused empty editor survives a moved creation", async () => {
-  const remote = await openWindow();
+  const remote = await openWindow(context);
   const receipt = await startCreation(remote);
   await userEvent.click(field());
   await failMovedCreation(remote, receipt);
@@ -323,7 +151,7 @@ test("browser-viewer-interaction-008 The focused empty editor survives a moved c
 });
 
 test("browser-viewer-interaction-011 Escape from a failed creation lets the user address Example again", async () => {
-  const remote = await openWindow();
+  const remote = await openWindow(context);
   const receipt = await startCreation(remote);
   await replaceDraft("retained.example/path");
   await failMovedCreation(remote, receipt);
@@ -341,7 +169,7 @@ test("browser-viewer-interaction-011 Escape from a failed creation lets the user
 });
 
 test("browser-viewer-interaction-012 A failed draft cannot navigate the first subsequently admitted tab", async () => {
-  const remote = await openWindow(0, [sibling]);
+  const remote = await openWindow(context, 0, [sibling]);
   const receipt = await startCreation(remote);
   await replaceDraft("failed-intent.example/path");
   remote.move(created(remote).targetId, 42);
@@ -374,7 +202,7 @@ test.each([
 ] as const)(
   "browser-viewer-interaction-%s An early address stays with the new blank in window %i",
   async (_id, owner, original) => {
-    const remote = await openWindow(owner);
+    const remote = await openWindow(context, owner);
     const receipt = await startCreation(remote);
     const copy = created(remote);
     const firstFrame = remote.holdTargetFrames(copy.targetId);
@@ -401,7 +229,7 @@ test.each([
 );
 
 test("browser-viewer-interaction-018 The last page stays open until its replacement navigation finishes", async () => {
-  const remote = await openWindow();
+  const remote = await openWindow(context);
   const preparation = remote.holdNext("Page.navigate");
   await userEvent.click(screen.getByLabelText("Close Example"));
   await preparation.received;
@@ -415,8 +243,12 @@ test("browser-viewer-interaction-018 The last page stays open until its replacem
     expect.objectContaining({ url: "about:blank", windowId: 0 }),
   ]);
 });
+
 test("browser-viewer-interaction-022 Selecting Other during creation preserves its focused draft", async () => {
-  const remote = await openWindow(0, [primary, { ...sibling, windowId: 0 }]);
+  const remote = await openWindow(context, 0, [
+    primary,
+    { ...sibling, windowId: 0 },
+  ]);
   const receipt = await startCreation(remote);
   const id = created(remote).targetId;
   await userEvent.click(tab("Other"));
@@ -435,8 +267,9 @@ test("browser-viewer-interaction-022 Selecting Other during creation preserves i
   expect(field()).toHaveValue("later-choice.example/draft");
   expect(screen.queryByText("Browser view unavailable")).toBeNull();
 });
+
 test("browser-viewer-interaction-023 Dismissing settings keeps its focus when the first new-tab frame arrives", async () => {
-  const remote = await openWindow();
+  const remote = await openWindow(context);
   const receipt = await startCreation(remote);
   const frame = remote.holdTargetFrames(created(remote).targetId);
   const settings = screen.getByLabelText("Browser settings");
@@ -454,13 +287,14 @@ test("browser-viewer-interaction-023 Dismissing settings keeps its focus when th
   expect(settings).toHaveFocus();
   expect(newTabButton()).toBeEnabled();
 });
+
 test.each([
   ["026", false],
   ["027", true],
 ] as const)(
   "browser-viewer-interaction-%s Focused new-tab address tracks documents according to user interaction (%s)",
   async (_id, touched) => {
-    const remote = await openWindow();
+    const remote = await openWindow(context);
     const receipt = await startCreation(remote);
     const id = created(remote).targetId;
     if (touched) {
@@ -478,86 +312,9 @@ test.each([
     expect(field()).toHaveValue("https://second.example/");
   },
 );
-test.each(["032", "034", "035"])(
-  "browser-viewer-interaction-%s Editing the caret while a navigation receipt is held preserves the local draft",
-  async (id) => {
-    const draft = "submitted.example/path";
-    const remote = await editingRemote(draft);
-    const receipt = remote.holdNext("Page.navigate");
-    await userEvent.keyboard("{Enter}");
-    await receipt.received;
-    const address = field();
-    if (id === "035") {
-      await userEvent.click(screen.getByLabelText("Browser settings"));
-      await screen.findByText("Image format");
-      await userEvent.keyboard("{Escape}");
-      await userEvent.click(address);
-    }
-    expect(address).toHaveAttribute("aria-busy", "true");
-    if (id === "032") {
-      await userEvent.keyboard("{Home}{ArrowRight}{ArrowRight}");
-    } else {
-      address.setSelectionRange(2, 2);
-    }
-    if (id === "034") {
-      fireEvent.compositionStart(address);
-    }
-    await receipt.release();
-    await waitFor(() => {
-      return expect(address).toHaveAttribute("aria-busy", "false");
-    });
-    await waitFor(() => {
-      return selected("submitted.example");
-    });
-    expect(address).toHaveFocus();
-    expect(address).toHaveValue(draft);
-    expect([address.selectionStart, address.selectionEnd]).toStrictEqual([
-      2, 2,
-    ]);
-    if (id === "034") {
-      fireEvent.compositionEnd(address);
-    }
-    await userEvent.click(input());
-    await expectStreamingAt("http://" + draft);
-    expect(remote.targets[0]?.url).toBe("http://" + draft);
-  },
-);
-test("browser-viewer-interaction-037 A held receipt rejects the second submit until its alert clears", async () => {
-  const remote = await editingRemote("first-choice.example/path");
-  const receipt = remote.holdNext("Page.navigate");
-  await userEvent.keyboard("{Enter}");
-  await receipt.received;
-  await replaceDraft("second-choice.example/path");
-  await userEvent.keyboard("{Enter}");
-  const warning = "A page is still opening. Try again shortly.";
-  await screen.findByText(warning);
-  expect(remote.targets[0]?.url).toBe("http://first-choice.example/path");
-  await receipt.release();
-  await waitFor(() => {
-    return expect(screen.queryByText(warning)).toBeNull();
-  });
-  expect(field()).toHaveFocus();
-  expect(field()).toHaveValue("second-choice.example/path");
-  await userEvent.keyboard("{Enter}");
-  await expectStreamingAt("http://second-choice.example/path");
-  expect(remote.targets[0]?.url).toBe("http://second-choice.example/path");
-});
-test("browser-viewer-interaction-038 Editing the address clears a blocked-submission alert while navigation stays held", async () => {
-  const remote = await editingRemote("first-choice.example/path");
-  const receipt = remote.holdNext("Page.navigate");
-  await userEvent.keyboard("{Enter}");
-  await receipt.received;
-  await replaceDraft("second-choice.example/path");
-  await userEvent.keyboard("{Enter}");
-  const warning = "A page is still opening. Try again shortly.";
-  await screen.findByText(warning);
-  await userEvent.type(field(), "2");
-  expect(screen.queryByText(warning)).toBeNull();
-  expect(field()).toHaveValue("second-choice.example/path2");
-  await receipt.release();
-});
+
 test("browser-viewer-interaction-043 The first tab belongs to the empty assigned window", async () => {
-  const remote = await openWindow(0, [sibling]);
+  const remote = await openWindow(context, 0, [sibling]);
   await userEvent.click(newTabButton());
   await expectStreamingAt("");
   selected("New tab");
@@ -567,50 +324,9 @@ test("browser-viewer-interaction-043 The first tab belongs to the empty assigned
     expect.objectContaining({ url: "about:blank", windowId: 0 }),
   ]);
 });
-test("browser-viewer-interaction-165 Selecting PNG changes capture and disables Lossless quality", async () => {
-  const remote = await openWindow();
-  const settings = screen.getByLabelText("Browser settings");
-  await userEvent.click(settings);
-  await userEvent.click(await screen.findByText("Image format"));
-  await userEvent.click(await screen.findByText("PNG"));
-  await waitFor(() => {
-    return expect(remote.captures.at(-1)).toMatchObject({ format: "png" });
-  });
-  if (!screen.queryByText("Lossless")) {
-    await userEvent.click(settings);
-  }
-  const lossless = await screen.findByText("Lossless");
-  expect(lossless.closest('[role="menuitem"]')).toHaveAttribute(
-    "aria-disabled",
-    "true",
-  );
-  expect(input()).toBeEnabled();
-});
 
-test("browser-viewer-interaction-166 The remote viewport follows the measured 900 by 600 panel", async () => {
-  vi.spyOn(
-    HTMLCanvasElement.prototype,
-    "getBoundingClientRect",
-  ).mockReturnValue(new DOMRect(0, 0, 900, 600));
-  const session = arrangeNativePage(context);
-  expect(session.cdp.viewport).toStrictEqual({ width: 1440, height: 900 });
-  await session.openPage();
-  await expectStreamingAt(home);
-  await userEvent.click(screen.getByLabelText("Browser settings"));
-  await userEvent.hover(await screen.findByText("Window size"));
-  const mode = await screen.findByText("Follow panel");
-  expect(mode.closest('[role="menuitemradio"]')).toHaveAttribute(
-    "aria-checked",
-    "true",
-  );
-  await waitFor(() => {
-    expect(session.cdp.viewport).toStrictEqual({ width: 900, height: 600 });
-  });
-  expect(input()).toBeEnabled();
-  expect(field()).toHaveValue(home);
-});
 test("browser-viewer-interaction-017 Closing two established tabs never adopts the abandoned creation", async () => {
-  const remote = await openWindow();
+  const remote = await openWindow(context);
   const outstanding = await startCreation(remote);
   const abandoned = created(remote).targetId;
   await userEvent.click(screen.getByLabelText("Close Example"));
@@ -652,8 +368,12 @@ test("browser-viewer-interaction-017 Closing two established tabs never adopts t
   await expectStreamingAt("");
   selected("New tab");
 });
+
 test("browser-viewer-interaction-019 Concurrent closes leave one usable blank in the original window", async () => {
-  const remote = await openWindow(0, [primary, { ...sibling, windowId: 0 }]);
+  const remote = await openWindow(context, 0, [
+    primary,
+    { ...sibling, windowId: 0 },
+  ]);
   const first = remote.holdClose("main");
   await userEvent.click(screen.getByLabelText("Close Example"));
   await first.received;
@@ -675,58 +395,9 @@ test("browser-viewer-interaction-019 Concurrent closes leave one usable blank in
     expect.objectContaining({ windowId: 0, url: "about:blank" }),
   ]);
 });
-test("browser-viewer-interaction-042 A late Other attachment cannot enable the disconnected viewer", async () => {
-  const trace = context.mocks.sentry();
-  const reopened = context.mocks.deferred<void>();
-  let closing = false;
-  const session = arrangeNativePage(
-    context,
-    {
-      targets: [primary, { ...sibling, windowId: 0 }],
-      onConnecting: () => {
-        if (closing) {
-          reopened.resolve();
-        }
-      },
-    },
-    0,
-  );
-  await session.openPage();
-  await expectStreamingAt(home);
-  const remote = session.cdp;
-  const attachment = remote.holdNext("Target.attachToTarget", "notes");
-  await userEvent.click(tab("Other"));
-  await attachment.received;
-  selected("Other");
-  remote.move("notes", 51);
-  await waitFor(() => {
-    return expect(
-      queryAllByRoleFast("tab").find((t) => {
-        return t.getAttribute("aria-label") === "Other";
-      }) ?? null,
-    ).toBeNull();
-  });
-  remote.setAutoOpen(false);
-  closing = true;
-  remote.disconnect({ code: 1006, wasClean: false });
-  expect(trace.breadcrumbs).toContainEqual(
-    expect.objectContaining({
-      category: "browser.connection",
-      data: expect.objectContaining({
-        source: "native-close",
-        cancelled_awaiting_response: 1,
-        pending_requests: 0,
-      }),
-    }),
-  );
-  await reopened.promise;
-  await attachment.release();
-  await userEvent.type(input(), "x");
-  expect(input()).toBeDisabled();
-  expect(remote.inputForTarget("notes")).toStrictEqual([]);
-});
+
 test("browser-viewer-interaction-048 The moved target survives a rejected create receipt", async () => {
-  const remote = await openWindow();
+  const remote = await openWindow(context);
   const receipt = await startCreation(remote);
   const target = created(remote);
   await failMovedCreation(remote, receipt);
@@ -736,42 +407,6 @@ test("browser-viewer-interaction-048 The moved target survives a rejected create
   await expectStreamingAt(home);
   selected("Example");
 });
-test("browser-viewer-interaction-030 Recovery retries the first image on the original blank target", async () => {
-  const remote = await openWindow();
-  const creation = await startCreation(remote);
-  const blank = created(remote);
-  const first = remote.holdTargetFrames(blank.targetId);
-  await creation.release();
-  await first.received;
-  expect(input()).toBeDisabled();
-  first.release("!bad");
-  const retry = remote.holdTargetFrames(blank.targetId);
-  await screen.findByText("Reconnecting…");
-  await retry.received;
-  expect(input()).toBeDisabled();
-  retry.release();
-  await expectStreamingAt("");
-  expect(screen.queryByText("Reconnecting…")).toBeNull();
-  selected("New tab");
-  expect(
-    queryAllByRoleFast("tab").map((item) => {
-      return item.getAttribute("aria-label");
-    }),
-  ).toStrictEqual(["Example", "New tab"]);
-  expect(remote.targets).toStrictEqual([
-    primary,
-    sibling,
-    expect.objectContaining({
-      targetId: blank.targetId,
-      url: "about:blank",
-      windowId: 0,
-    }),
-  ]);
-});
-
-function localPair() {
-  return openWindow(0, [primary, { ...sibling, windowId: 0 }]);
-}
 
 test.each([
   ["049", "create receipt"],
@@ -779,7 +414,7 @@ test.each([
 ])(
   "browser-viewer-interaction-%s Another caller's destination survives the delayed %s",
   async (id) => {
-    const remote = await openWindow();
+    const remote = await openWindow(context);
     const creation = await startCreation(remote);
     const target = created(remote);
     const marker = target.url;
@@ -814,7 +449,7 @@ test.each([
 );
 
 test("browser-viewer-interaction-050 Native updates before the admission read still admit the local blank", async () => {
-  const remote = await openWindow();
+  const remote = await openWindow(context);
   const updatedTarget = remote.updateBeforeNextTabRead();
   await userEvent.click(newTabButton());
   await waitFor(() => {
@@ -827,17 +462,9 @@ test("browser-viewer-interaction-050 Native updates before the admission read st
     url: "about:blank",
   });
 });
-test("browser-viewer-interaction-058 Mailto reaches the selected remote document intact", async () => {
-  const uri = "mailto:user@example.com";
-  const remote = await editingRemote(uri);
-  await userEvent.keyboard("{Enter}");
-  await waitFor(() => {
-    return expect(remote.targets[0]?.url).toBe(uri);
-  });
-  await expectStreamingAt(uri);
-});
+
 test("browser-viewer-interaction-076 Draft focus survives closing Other", async () => {
-  const remote = await localPair();
+  const remote = await localPair(context);
   await userEvent.click(tab("Other"));
   await expectStreamingAt(other);
   const close = remote.holdClose("notes");
@@ -852,8 +479,9 @@ test("browser-viewer-interaction-076 Draft focus survives closing Other", async 
   expect(field()).toHaveFocus();
   expect(field()).toHaveValue("draft.example");
 });
+
 test("browser-viewer-interaction-079 A removed keyboard target returns focus once", async () => {
-  const remote = await localPair();
+  const remote = await localPair(context);
   await userEvent.click(tab("Example"));
   await userEvent.keyboard("{ArrowRight}");
   expect(tab("Other")).toHaveFocus();
@@ -873,8 +501,9 @@ test("browser-viewer-interaction-079 A removed keyboard target returns focus onc
   expect(field()).toHaveValue("keep-focus.example");
   expect(field()).toHaveFocus();
 });
+
 test("browser-viewer-interaction-080 Other receives tab focus before its first image", async () => {
-  const remote = await localPair();
+  const remote = await localPair(context);
   const image = remote.holdTargetFrames("notes");
   await userEvent.click(screen.getByLabelText("Close Example"));
   await image.received;
@@ -887,481 +516,8 @@ test("browser-viewer-interaction-080 Other receives tab focus before its first i
   await expectStreamingAt(other);
 });
 
-function presentPreview() {
-  expect(screen.getByRole("img", { name: "Live browser view" })).toBeVisible();
-  expect(screen.queryByText("Connecting to browser…")).toBeNull();
-}
-test("browser-viewer-interaction-082 Other retains its image while its visible page refreshes", async () => {
-  const visibility = context.mocks.browser.visibilityState("visible");
-  const remote = await localPair();
-  await userEvent.click(tab("Other"));
-  await expectStreamingAt(other);
-  const replacement = remote.holdTargetFrames("notes");
-  visibility.changeTo("hidden");
-  await waitFor(() => {
-    return expect(input()).toBeDisabled();
-  });
-  visibility.changeTo("visible");
-  await replacement.received;
-  await screen.findByText("Updating view…");
-  presentPreview();
-  expect(input()).toBeDisabled();
-  replacement.release();
-  await expectStreamingAt(other);
-  selected("Other");
-});
-test("browser-viewer-interaction-083 Repeated resumes wait for the original stop and the new image", async () => {
-  const visibility = context.mocks.browser.visibilityState("visible");
-  const remote = await openWindow();
-  const stop = remote.holdNext("Page.stopScreencast");
-  visibility.changeTo("hidden");
-  await stop.received;
-  visibility.changeTo("visible");
-  visibility.changeTo("hidden");
-  visibility.changeTo("visible");
-  await waitFor(presentPreview);
-  expect(input()).toBeDisabled();
-  const image = remote.holdTargetFrames("main");
-  await stop.release();
-  await image.received;
-  presentPreview();
-  expect(input()).toBeDisabled();
-  image.release();
-  await expectStreamingAt(home);
-  await navigateFromEditor(remote, "main", "recovered.example/path");
-});
-test("browser-viewer-interaction-098 A paused draft only navigates on the second submission", async () => {
-  const visibility = context.mocks.browser.visibilityState("visible");
-  const remote = await openWindow();
-  const draft = "local-draft.example/path";
-  await replaceDraft(draft);
-  const image = remote.holdTargetFrames("main");
-  visibility.changeTo("hidden");
-  await waitFor(() => {
-    return expect(input()).toBeDisabled();
-  });
-  visibility.changeTo("visible");
-  await image.received;
-  expect(field()).toHaveValue(draft);
-  await userEvent.click(field());
-  await userEvent.keyboard("{Enter}");
-  await screen.findByText("The browser is not ready. Try again shortly.");
-  expect(field()).toHaveValue(draft);
-  expect(remote.targets[0]?.url).toBe(home);
-  image.release();
-  await waitFor(() => {
-    return expect(input()).toBeEnabled();
-  });
-  expect(remote.targets[0]?.url).toBe(home);
-  await userEvent.keyboard("{Enter}");
-  await waitFor(() => {
-    return expect(remote.targets[0]?.url).toBe("http://" + draft);
-  });
-});
-test("browser-viewer-interaction-100 A document changed in the background supplies the resumed address", async () => {
-  const visibility = context.mocks.browser.visibilityState("visible");
-  const remote = await localPair();
-  await userEvent.click(tab("Other"));
-  await expectStreamingAt(other);
-  const image = remote.holdTargetFrames("notes");
-  visibility.changeTo("hidden");
-  await waitFor(() => {
-    return expect(input()).toBeDisabled();
-  });
-  const destination = "https://background.example/changed";
-  remote.navigate(remote.pageSession("notes"), destination);
-  visibility.changeTo("visible");
-  await image.received;
-  await waitFor(() => {
-    return expect(field()).toHaveValue(destination);
-  });
-  expect(input()).toBeDisabled();
-  image.release();
-  await expectStreamingAt(destination);
-  await navigateFromEditor(
-    remote,
-    "notes",
-    "after-background-navigation.example/ready",
-  );
-  expect(remote.targets[0]?.url).toBe(home);
-});
-test("browser-viewer-interaction-101 A second pause before paint retains the multi-tab preview", async () => {
-  const visibility = context.mocks.browser.visibilityState("visible");
-  const remote = await localPair();
-  const first = remote.holdTargetFrames("main");
-  visibility.changeTo("hidden");
-  await waitFor(() => {
-    return expect(input()).toBeDisabled();
-  });
-  visibility.changeTo("visible");
-  await first.received;
-  const stop = remote.holdNext("Page.stopScreencast");
-  visibility.changeTo("hidden");
-  await stop.received;
-  const capture = remote.holdNext("Page.startScreencast");
-  const image = remote.holdTargetFrames("main");
-  visibility.changeTo("visible");
-  await stop.release();
-  await capture.received;
-  presentPreview();
-  expect(input()).toBeDisabled();
-  await capture.release();
-  await image.received;
-  expect(input()).toBeDisabled();
-  image.release();
-  await expectStreamingAt(home);
-});
-function insertText(text: string) {
-  fireEvent.input(input(), {
-    target: { value: text },
-    inputType: "insertText",
-    data: text,
-  });
-}
-function ime(phase: "compositionupdate" | "compositionend", data: string) {
-  fireEvent(
-    input(),
-    Object.assign(new Event(phase, { bubbles: true }), { data }),
-  );
-}
-function compose(text: string) {
-  fireEvent.compositionStart(input());
-  ime("compositionupdate", text);
-  fireEvent.input(input(), {
-    target: { value: text },
-    data: text,
-    isComposing: true,
-    inputType: "insertCompositionText",
-  });
-}
-function inserted(remote: Remote, target: string) {
-  return remote
-    .inputForTarget(target)
-    .filter((e) => {
-      return e.method === "Input.insertText";
-    })
-    .map((e) => {
-      return e.params?.text;
-    });
-}
-function softDelete() {
-  fireEvent(
-    input(),
-    new InputEvent("beforeinput", {
-      bubbles: true,
-      cancelable: true,
-      inputType: "deleteContentBackward",
-    }),
-  );
-}
-function backspaces(remote: Remote, target: string) {
-  return remote
-    .inputForTarget(target)
-    .filter((e) => {
-      return e.params?.key === "Backspace";
-    })
-    .map((e) => {
-      return e.params?.type;
-    });
-}
-test("A keydown without a key preserves native deletion and the next key pair", async () => {
-  const remote = await openWindow();
-  const proxy = input();
-  await userEvent.click(proxy);
-  const missingKey = new KeyboardEvent("keydown", {
-    bubbles: true,
-    cancelable: true,
-    code: "Backspace",
-  });
-  Object.defineProperty(missingKey, "key", { value: undefined });
-  fireEvent(proxy, missingKey);
-  softDelete();
-  fireEvent.keyUp(proxy, { key: "Backspace", code: "Backspace" });
-  await userEvent.keyboard("a");
-
-  const keyEvents = () => {
-    return remote.inputForTarget("main").filter(({ method }) => {
-      return method === "Input.dispatchKeyEvent";
-    });
-  };
-  await waitFor(() => {
-    expect(keyEvents()).toContainEqual(
-      expect.objectContaining({
-        params: expect.objectContaining({ type: "keyUp", key: "a" }),
-      }),
-    );
-  });
-  expect(
-    keyEvents().map(({ params }) => {
-      return [params?.type, params?.key];
-    }),
-  ).toStrictEqual([
-    ["rawKeyDown", "Backspace"],
-    ["keyUp", "Backspace"],
-    ["keyDown", "a"],
-    ["keyUp", "a"],
-  ]);
-});
-
-test("browser-viewer-interaction-071 A replaced composition cannot forward Enter or delete to Other", async () => {
-  const remote = await localPair();
-  await userEvent.click(input());
-  const preedit = remote.holdNext("Input.imeSetComposition");
-  compose("old");
-  await preedit.received;
-  ime("compositionend", "old");
-  fireEvent.submit(input().closest("form")!);
-  softDelete();
-  await userEvent.click(tab("Other"));
-  await expectStreamingAt(other);
-  await preedit.release();
-  await userEvent.click(input());
-  insertText("fresh");
-  softDelete();
-  await waitFor(() => {
-    return expect(backspaces(remote, "notes")).toStrictEqual([
-      "rawKeyDown",
-      "keyUp",
-    ]);
-  });
-  expect(inserted(remote, "notes")).toStrictEqual(["fresh"]);
-  expect(backspaces(remote, "main")).toStrictEqual([]);
-  expect(
-    remote.inputForTarget("notes").filter((e) => {
-      return (
-        e.params?.key === "Enter" || e.method === "Input.imeSetComposition"
-      );
-    }),
-  ).toStrictEqual([]);
-});
-test("browser-viewer-interaction-072 Backward deletion distinguishes preedit from committed text", async () => {
-  const remote = await openWindow();
-  await userEvent.click(input());
-  compose("中国");
-  fireEvent.input(input(), {
-    target: { value: "中" },
-    data: null,
-    isComposing: true,
-    inputType: "deleteContentBackward",
-  });
-  ime("compositionupdate", "中");
-  await waitFor(() => {
-    expect(remote.inputForTarget("main")).toContainEqual(
-      expect.objectContaining({
-        method: "Input.imeSetComposition",
-        params: expect.objectContaining({ text: "中" }),
-      }),
-    );
-  });
-  expect(input()).toHaveValue("中");
-  ime("compositionend", "中");
-  softDelete();
-  insertText("fresh");
-  await waitFor(() => {
-    return expect(inserted(remote, "main")).toStrictEqual(["中", "fresh"]);
-  });
-  expect(backspaces(remote, "main")).toStrictEqual(["rawKeyDown", "keyUp"]);
-});
-test("browser-viewer-interaction-073 The IME confirms text while the editing read is outstanding", async () => {
-  const remote = await openWindow();
-  const metadata = remote.holdNext("editing-context");
-  await userEvent.click(input());
-  await metadata.received;
-  compose("中");
-  await waitFor(() => {
-    return expect(remote.inputForTarget("main")).toContainEqual(
-      expect.objectContaining({
-        method: "Input.imeSetComposition",
-        params: expect.objectContaining({ text: "中" }),
-      }),
-    );
-  });
-  ime("compositionend", "中");
-  await waitFor(() => {
-    return expect(inserted(remote, "main")).toStrictEqual(["中"]);
-  });
-  expect(input()).toHaveFocus();
-  await metadata.release();
-});
-test("browser-viewer-interaction-074 Context reset retires old composition at the input boundary", async () => {
-  const remote = await openWindow();
-  await userEvent.click(input());
-  compose("old");
-  await waitFor(() => {
-    return expect(remote.inputForTarget("main")).toContainEqual(
-      expect.objectContaining({
-        method: "Input.imeSetComposition",
-        params: expect.objectContaining({ text: "old" }),
-      }),
-    );
-  });
-  remote.event(
-    "Runtime.executionContextsCleared",
-    undefined,
-    remote.pageSession("main"),
-  );
-  await waitFor(() => {
-    return expect(
-      screen
-        .getByRole("img", { name: "Live browser view" })
-        .closest("[data-browser-surface]"),
-    ).toHaveFocus();
-  });
-  ime("compositionend", "old");
-  await userEvent.click(input());
-  insertText("fresh");
-  await waitFor(() => {
-    return expect(inserted(remote, "main")).toStrictEqual(["fresh"]);
-  });
-});
-
-function remoteField(
-  type: string,
-  extras: Partial<{
-    inputMode: string;
-    enterKeyHint: string;
-    lang: string;
-    autoCapitalize: string;
-    multiline: boolean;
-  }> = {},
-) {
-  return {
-    x: 25,
-    y: 30,
-    width: 160,
-    height: 90,
-    offsetX: 0,
-    offsetY: 0,
-    editing: {
-      type,
-      multiline: false,
-      inputMode: "",
-      enterKeyHint: "",
-      lang: "en",
-      autoCapitalize: "words",
-      ...extras,
-    },
-  };
-}
-function hints(
-  mode: string,
-  hint: string,
-  lang: string,
-  capital: string,
-  type = "text",
-) {
-  const proxy = input();
-  expect(proxy).toHaveFocus();
-  expect(proxy).toHaveAttribute("type", type);
-  expect(proxy).toHaveAttribute("inputmode", mode);
-  expect(proxy).toHaveAttribute("enterkeyhint", hint);
-  expect(proxy).toHaveAttribute("lang", lang);
-  expect(proxy).toHaveAttribute("autocapitalize", capital);
-}
-const password = remoteField("password", {
-  inputMode: "numeric",
-  enterKeyHint: "done",
-  lang: "ja",
-});
-test("browser-viewer-interaction-059 Remote keyboard hints track the current field outside composition", async () => {
-  const remote = await openWindow();
-  const canvas = screen.getByRole("img", { name: "Live browser view" });
-  vi.spyOn(canvas, "getBoundingClientRect").mockReturnValue(
-    new DOMRect(0, 0, 800, 500),
-  );
-  await userEvent.click(input());
-  for (const [type, mode, enter, capital] of [
-    ["search", "search", "search", "words"],
-    ["email", "email", "enter", "none"],
-    ["url", "url", "enter", "none"],
-    ["tel", "tel", "enter", "words"],
-    ["number", "decimal", "enter", "words"],
-    ["textarea", "text", "enter", "words"],
-    ["password", "text", "enter", "none"],
-    ["search", "search", "search", "words"],
-  ] as const) {
-    remote.setFocusedEditing(
-      remoteField(type, { multiline: type === "textarea" }),
-    );
-    await userEvent.keyboard("{ArrowRight}");
-    await waitFor(() => {
-      return hints(
-        mode,
-        enter,
-        "en",
-        capital,
-        type === "password" ? "password" : "text",
-      );
-    });
-  }
-  const previousAnchor = input().style.left;
-  remote.setFocusedEditing({ ...password, x: 135 });
-  const read = remote.holdNext("editing-context");
-  compose("文");
-  await read.received;
-  await read.release();
-  // The updated caret position comes from the same editing-context reply as the hints.
-  await waitFor(() => {
-    return expect(input().style.left).not.toBe(previousAnchor);
-  });
-  hints("search", "search", "en", "words");
-  ime("compositionend", "文");
-  await waitFor(() => {
-    return hints("numeric", "done", "ja", "none", "password");
-  });
-  remote.setFocusedEditing(null);
-  await userEvent.keyboard("{ArrowLeft}");
-  await waitFor(() => {
-    return hints("text", "enter", "", "none");
-  });
-  expect(input()).toBeEnabled();
-});
-test("browser-viewer-interaction-060 A tab title update preserves Japanese password composition", async () => {
-  const remote = await openWindow();
-  remote.setFocusedEditing(password);
-  await userEvent.click(input());
-  await waitFor(() => {
-    return hints("numeric", "done", "ja", "none", "password");
-  });
-  compose("中");
-  const target = remote.targets[0]!;
-  target.title = "Checkout details";
-  remote.nativeEvent("tab-updated", target);
-  remote.event("Target.targetInfoChanged", {
-    targetInfo: { ...target, type: "page" },
-  });
-  await waitFor(() => {
-    return selected("Checkout details");
-  });
-  hints("numeric", "done", "ja", "none", "password");
-  expect(input()).toBeEnabled();
-  expect(input()).toHaveValue("中");
-  ime("compositionend", "中");
-  await waitFor(() => {
-    return expect(inserted(remote, "main")).toStrictEqual(["中"]);
-  });
-  hints("numeric", "done", "ja", "none", "password");
-});
-test("browser-viewer-interaction-066 Failed context read restores defaults and forwards fresh input", async () => {
-  const remote = await openWindow();
-  remote.setFocusedEditing(password);
-  await userEvent.click(input());
-  await waitFor(() => {
-    return hints("numeric", "done", "ja", "none", "password");
-  });
-  remote.failNext("Runtime.evaluate", "Editing context unavailable");
-  await userEvent.keyboard("{ArrowRight}");
-  await waitFor(() => {
-    return hints("text", "enter", "", "none");
-  });
-  expect(input()).toBeEnabled();
-  insertText("fresh");
-  await waitFor(() => {
-    return expect(inserted(remote, "main")).toStrictEqual(["fresh"]);
-  });
-});
 test("browser-viewer-interaction-078 A late failure restores Example without displacing a chosen draft", async () => {
-  const remote = await localPair();
+  const remote = await localPair(context);
   remote.failNext("Target.closeTarget", "Close refused");
   const denied = remote.holdNext("Target.closeTarget", "main");
   await userEvent.click(screen.getByLabelText("Close Example"));
@@ -1383,414 +539,9 @@ test("browser-viewer-interaction-078 A late failure restores Example without dis
   expect(field()).toHaveFocus();
   expect(field()).toHaveValue("chosen.example/draft");
 });
-test("browser-viewer-interaction-084 Resuming after a rejected stop requires a fresh picture", async () => {
-  const visibility = context.mocks.browser.visibilityState("visible");
-  const remote = await openWindow();
-  remote.failNext("Page.stopScreencast", "Stop failed");
-  const stop = remote.holdNext("Page.stopScreencast");
-  visibility.changeTo("hidden");
-  await stop.received;
-  const image = remote.holdTargetFrames("main");
-  visibility.changeTo("visible");
-  await stop.release();
-  await screen.findByText("Reconnecting…");
-  await image.received;
-  expect(input()).toBeDisabled();
-  image.release();
-  await expectStreamingAt(home);
-  visibility.changeTo("hidden");
-  await waitFor(() => {
-    return expect(input()).toBeDisabled();
-  });
-  visibility.changeTo("visible");
-  await expectStreamingAt(home);
-});
-test("browser-viewer-interaction-099 Resume preserves the preview through fresh membership and paint", async () => {
-  const visibility = context.mocks.browser.visibilityState("visible");
-  const remote = await openWindow();
-  remote.duplicate("main");
-  const prior = remote.holdNextMembership(created(remote).targetId);
-  await prior.received;
-  visibility.changeTo("hidden");
-  await waitFor(() => {
-    return expect(input()).toBeDisabled();
-  });
-  const fresh = remote.holdNextMembership("main");
-  const image = remote.holdTargetFrames("main");
-  visibility.changeTo("visible");
-  await prior.release();
-  await fresh.received;
-  presentPreview();
-  expect(input()).toBeDisabled();
-  await fresh.release();
-  await image.received;
-  presentPreview();
-  expect(input()).toBeDisabled();
-  image.release();
-  await expectStreamingAt(home);
-});
 
-test("browser-viewer-interaction-075 Image retry waits for input and capture shutdown", async () => {
-  const remote = await openWindow();
-  const original = remote.holdNext("Input.insertText");
-  await userEvent.click(input());
-  insertText("typed");
-  await original.received;
-  const cleanup = remote.holdNext("Page.stopScreencast");
-  remote.frame("!corrupt", remote.pageSession("main"));
-  await screen.findByText("Reconnecting…");
-  await cleanup.received;
-  expect(input()).toBeDisabled();
-  await original.release();
-  expect(input()).toBeDisabled();
-  const next = remote.holdTargetFrames("main");
-  await cleanup.release();
-  await next.received;
-  expect(input()).toBeDisabled();
-  next.release();
-  await expectStreamingAt(home);
-});
-async function choosePng() {
-  await userEvent.click(screen.getByLabelText("Browser settings"));
-  await userEvent.click(await screen.findByText("Image format"));
-  await userEvent.click(await screen.findByText("PNG"));
-}
-test("browser-viewer-interaction-087 Navigation completion permits PNG after its first capture was rejected", async () => {
-  const remote = await openWindow();
-  const session = remote.pageSession("main");
-  remote.event(
-    "Page.frameStartedNavigating",
-    { frameId: "example-frame" },
-    session,
-  );
-  remote.failNext("Page.startScreencast", "Navigation in progress");
-  const failure = remote.holdNext("Page.startScreencast");
-  await choosePng();
-  await failure.received;
-  await failure.release();
-  const png = remote.holdTargetFrames("main");
-  remote.event(
-    "Page.frameStoppedLoading",
-    { frameId: "example-frame" },
-    session,
-  );
-  await png.received;
-  expect(remote.captures.at(-1)).toMatchObject({ format: "png" });
-  expect(input()).toBeDisabled();
-  png.release();
-  await expectStreamingAt(home);
-});
-test("browser-viewer-interaction-096 A resumed owner accepts input after interrupted recovery preparation", async () => {
-  const visibility = context.mocks.browser.visibilityState("visible");
-  const remote = await openWindow();
-  const prep = remote.holdNextMembership("main");
-  remote.frame("!broken", remote.pageSession("main"));
-  await screen.findByText("Reconnecting…");
-  await prep.received;
-  visibility.changeTo("hidden");
-  await waitFor(() => {
-    return expect(input()).toBeDisabled();
-  });
-  const replacement = remote.holdTargetFrames("main");
-  visibility.changeTo("visible");
-  await replacement.received;
-  expect(input()).toBeDisabled();
-  replacement.release();
-  await expectStreamingAt(home);
-  await prep.release();
-  await userEvent.click(input());
-  insertText("recovered");
-  await waitFor(() => {
-    return expect(inserted(remote, "main")).toStrictEqual(["recovered"]);
-  });
-});
-
-test("browser-viewer-interaction-103 Revealing the initially hidden viewer enables Example", async () => {
-  const visibility = context.mocks.browser.visibilityState("hidden");
-  const session = arrangeNativePage(context);
-  await session.openPage();
-  expect(input()).toBeDisabled();
-  visibility.changeTo("visible");
-  await expectStreamingAt(home);
-});
-test("browser-viewer-interaction-104 The initializing viewer survives a hidden-visible cycle", async () => {
-  const visibility = context.mocks.browser.visibilityState("visible");
-  const session = arrangeNativePage(context);
-  const enabling = session.cdp.holdNext("Page.enable");
-  await session.openPage();
-  await enabling.received;
-  visibility.changeTo("hidden");
-  await waitFor(() => {
-    return expect(input()).toBeDisabled();
-  });
-  visibility.changeTo("visible");
-  await enabling.release();
-  await expectStreamingAt(home);
-});
-test("browser-viewer-interaction-105 Resumed input commits only the new text", async () => {
-  const visibility = context.mocks.browser.visibilityState("visible");
-  const remote = await openWindow();
-  await userEvent.click(input());
-  const previous = remote.holdNext("Input.imeSetComposition");
-  compose("旧");
-  await previous.received;
-  visibility.changeTo("hidden");
-  await waitFor(() => {
-    return expect(input()).toBeDisabled();
-  });
-  visibility.changeTo("visible");
-  await previous.release();
-  await expectStreamingAt(home);
-  ime("compositionend", "旧");
-  await userEvent.click(input());
-  insertText("fresh text");
-  await waitFor(() => {
-    return expect(inserted(remote, "main")).toStrictEqual(["fresh text"]);
-  });
-  presentPreview();
-});
-test("browser-viewer-interaction-123 An ordinary Page enable failure disables the viewer", async () => {
-  const session = arrangeNativePage(context);
-  session.cdp.failNext("Page.enable", "Page not available");
-  await session.openPage();
-  await screen.findByText("Browser view unavailable");
-  expect(input()).toBeDisabled();
-});
-
-async function holdShift(remote: Remote) {
-  const keyboard = userEvent.setup();
-  await keyboard.click(input());
-  await keyboard.keyboard("{Shift>}");
-  await waitFor(() => {
-    return expect(remote.inputForTarget("main")).toContainEqual(
-      expect.objectContaining({
-        params: expect.objectContaining({ type: "rawKeyDown", key: "Shift" }),
-      }),
-    );
-  });
-  return keyboard;
-}
-async function sendTo(remote: Remote, target: string, text: string) {
-  await userEvent.click(input());
-  insertText(text);
-  await waitFor(() => {
-    return expect(inserted(remote, target)).toContain(text);
-  });
-  for (const page of remote.targets.filter((page) => {
-    return page.targetId !== target;
-  })) {
-    expect(inserted(remote, page.targetId)).not.toContain(text);
-  }
-}
-async function pickPage(name: string, url: string) {
-  await userEvent.click(tab(name));
-  await expectStreamingAt(url);
-  selected(name);
-}
-test("browser-viewer-interaction-110 The original text error belongs to Example and omits the input", async () => {
-  const reports = context.mocks.sentry();
-  const remote = await localPair();
-  await holdShift(remote);
-  remote.failNext("Input.insertText", "Insertion rejected");
-  const receipt = remote.holdNext("Input.insertText");
-  const sensitive = "private fixture text";
-  insertText(sensitive);
-  await receipt.received;
-  await receipt.release();
-  await pickPage("Other", other);
-  await sendTo(remote, "notes", "another page");
-  await userEvent.click(tab("Example"));
-  await screen.findByText("Browser view unavailable");
-  expect(input()).toBeDisabled();
-  expect(reports.reports).toContainEqual(
-    expect.objectContaining({
-      error: expect.objectContaining({
-        request: expect.objectContaining({ method: "Input.insertText" }),
-      }),
-    }),
-  );
-  for (const report of reports.reports) {
-    expect(JSON.stringify(report)).not.toContain(sensitive);
-    const description =
-      report.type === "exception" ? String(report.error) : report.message;
-    expect(description).not.toContain(sensitive);
-  }
-});
-test("browser-viewer-interaction-113 Unsupported preedit preserves the committed text after returning to Example", async () => {
-  const remote = await localPair();
-  await userEvent.click(input());
-  remote.failNext("Input.imeSetComposition", "Preedit unavailable", -32_601);
-  const receipt = remote.holdNext("Input.imeSetComposition");
-  compose("ni");
-  await receipt.received;
-  await receipt.release();
-  ime("compositionend", "你");
-  await waitFor(() => {
-    expect(inserted(remote, "main")).toContain("你");
-  });
-  await pickPage("Other", other);
-  await pickPage("Example", home);
-  expect(inserted(remote, "main")).toStrictEqual(["你"]);
-});
-
-test("browser-viewer-interaction-114 A failed update after a successful preedit fences Example", async () => {
-  const journal = context.mocks.sentry();
-  const remote = await localPair();
-  await userEvent.click(input());
-  compose("n");
-  await waitFor(() => {
-    expect(remote.inputForTarget("main")).toContainEqual(
-      expect.objectContaining({
-        method: "Input.imeSetComposition",
-        params: expect.objectContaining({ text: "n" }),
-      }),
-    );
-  });
-  remote.failNext("Input.imeSetComposition", "Preedit unavailable", -32_601);
-  const receipt = remote.holdNext("Input.imeSetComposition");
-  ime("compositionupdate", "ni");
-  await receipt.received;
-  await receipt.release();
-  ime("compositionend", "你");
-  await pickPage("Other", other);
-  await userEvent.click(tab("Example"));
-  await screen.findByText("Browser view unavailable");
-  expect(input()).toBeDisabled();
-  expect(journal.reports).toContainEqual(
-    expect.objectContaining({
-      error: expect.objectContaining({
-        request: expect.objectContaining({
-          method: "Input.imeSetComposition",
-          code: -32_601,
-        }),
-      }),
-    }),
-  );
-});
-test("browser-viewer-interaction-136 Japanese preedit and commit resume after held Shift and tab admission", async () => {
-  const remote = await localPair();
-  const keyboard = await holdShift(remote);
-  const proof = remote.holdNextMembership("main");
-  remote.duplicate("main");
-  await proof.received;
-  await keyboard.keyboard("{/Shift}");
-  await proof.release();
-  await expectStreamingAt(home);
-  await userEvent.click(input());
-  compose("ni");
-  await waitFor(() => {
-    return expect(remote.inputForTarget("main")).toContainEqual(
-      expect.objectContaining({
-        method: "Input.imeSetComposition",
-        params: expect.objectContaining({ text: "ni" }),
-      }),
-    );
-  });
-  ime("compositionend", "你");
-  await waitFor(() => {
-    return expect(inserted(remote, "main")).toStrictEqual(["你"]);
-  });
-});
-async function returnAfterShiftCleanup(rejectRelease: boolean) {
-  const remote = await localPair();
-  await holdShift(remote);
-  if (rejectRelease) {
-    remote.failNext("Input.dispatchKeyEvent", "Release refused");
-  }
-  const key = remote.holdNext("Input.dispatchKeyEvent");
-  const capture = remote.holdNext("Page.stopScreencast");
-  const retired = remote.holdNextDetach(remote.pageSession("main"));
-  await userEvent.click(tab("Other"));
-  await Promise.all([key.received, capture.received]);
-  await capture.release();
-  await key.release();
-  await retired.received;
-  await retired.release();
-  await expectStreamingAt(other);
-  await sendTo(remote, "notes", "still here");
-  await userEvent.click(tab("Example"));
-  return remote;
-}
-test("browser-viewer-interaction-141 A confirmed release permits navigation on the original page", async () => {
-  const remote = await returnAfterShiftCleanup(false);
-  await expectStreamingAt(home);
-  await navigateFromEditor(remote, "main", "cleanup-proof.example/ready");
-  expect(
-    remote.targets.find((page) => {
-      return page.targetId === "notes";
-    })?.url,
-  ).toBe(other);
-});
-test("browser-viewer-interaction-142 A rejected release fences the original page after visiting Other", async () => {
-  await returnAfterShiftCleanup(true);
-  await screen.findByText("Browser view unavailable");
-  expect(input()).toBeDisabled();
-});
-test("browser-viewer-interaction-147 Detachment alone cannot prove an outstanding original release", async () => {
-  const remote = await localPair();
-  await holdShift(remote);
-  const original = [...remote.requests].reverse().find((r) => {
-    return r.method === "Page.startScreencast";
-  })?.sessionId;
-  expect(original).toBe(remote.pageSession("main"));
-  const key = remote.holdNext("Input.dispatchKeyEvent");
-  await userEvent.click(tab("Other"));
-  await key.received;
-  remote.event("Target.detachedFromTarget", { sessionId: original });
-  await expectStreamingAt(other);
-  await sendTo(remote, "notes", "surviving input");
-  await userEvent.click(tab("Example"));
-  await screen.findByText("Browser view unavailable");
-  expect(input()).toBeDisabled();
-});
-test("browser-viewer-interaction-154 Reconnect restores controls after unsupported membership", async () => {
-  const remote = await localPair();
-  await pickPage("Other", other);
-  const lookup = remote.holdNextMembership("main");
-  await userEvent.click(tab("Example"));
-  await lookup.received;
-  await lookup.releaseFailure("Unsupported lookup", -32_601);
-  await screen.findByText("Browser view unavailable");
-  expect(newTabButton()).toBeDisabled();
-  expect(input()).toBeDisabled();
-  await userEvent.click(screen.getByText("Reconnect"));
-  await expectStreamingAt(home);
-  expect(newTabButton()).toBeEnabled();
-  expect(remote.connections()).toBe(2);
-});
-
-async function separateImages(remote: Remote) {
-  await userEvent.click(screen.getByLabelText("Browser settings"));
-  await userEvent.hover(await screen.findByText("Connection mode"));
-  await userEvent.click(await screen.findByText("Separate image connection"));
-  await expectStreamingAt(home);
-  expect(remote.activeConnections()).toBe(2);
-}
-test("browser-viewer-interaction-125 The recovered frames connection keeps Other's input on its new session", async () => {
-  const remote = await localPair();
-  await separateImages(remote);
-  const obsolete = remote.holdNextMembership("notes");
-  await userEvent.click(tab("Other"));
-  await obsolete.received;
-  const next = remote.holdTargetFrames("notes");
-  remote.disconnect({ code: 1006 }, 1);
-  await screen.findByText("Reconnecting…");
-  expect(input()).toBeDisabled();
-  await next.received;
-  next.release();
-  await expectStreamingAt(other);
-  selected("Other");
-  const successor = remote.pageSession("notes");
-  await sendTo(remote, "notes", "new frame session");
-  expect(remote.inputForTarget("notes")).toContainEqual(
-    expect.objectContaining({
-      sessionId: successor,
-      params: expect.objectContaining({ text: "new frame session" }),
-    }),
-  );
-});
 test("browser-viewer-interaction-164 Widening removes the focused picker without stealing a later draft", async () => {
-  await localPair();
+  await localPair(context);
   const budget = screen
     .getByLabelText("Close Example")
     .closest("[data-browser-tab-budget]");
@@ -1822,53 +573,8 @@ test("browser-viewer-interaction-164 Widening removes the focused picker without
   expect(field()).toHaveValue("chosen.example/draft");
 });
 
-test.each([
-  ["browser-viewer-interaction-064", "address"],
-  ["Control: current read", "remote"],
-] as const)(
-  "%s A password-context reply reaches the browser while %s has focus",
-  async (_case, destination) => {
-    const remote = await openWindow();
-    const delayed = remote.holdNext("editing-context");
-    remote.setFocusedEditing(password);
-    await userEvent.click(input());
-    await delayed.received;
-    if (destination === "address") {
-      await userEvent.click(field());
-      remote.event(
-        "Page.navigatedWithinDocument",
-        {
-          frameId: "example-frame",
-          url: home + "/#invoice",
-          navigationType: "fragment",
-        },
-        remote.pageSession("main"),
-      );
-      await replaceDraft("my-choice.example");
-    }
-    const read = context.mocks.deferred<void>();
-    await delayed.release(undefined, () => {
-      if (!read.settled()) {
-        read.resolve();
-      }
-    });
-    await read.promise;
-    if (destination === "remote") {
-      await waitFor(() => {
-        return hints("numeric", "done", "ja", "none", "password");
-      });
-      return;
-    }
-    expect(field()).toHaveFocus();
-    expect(field()).toHaveValue("my-choice.example");
-    expect(input()).toHaveAttribute("type", "text");
-    expect(input()).not.toHaveAttribute("inputmode", "numeric");
-    expect(input()).not.toHaveAttribute("enterkeyhint", "done");
-  },
-);
-
 test("An address first typed after creation fails can navigate the existing Example tab", async () => {
-  const remote = await openWindow();
+  const remote = await openWindow(context);
   const creating = await startCreation(remote);
   await failMovedCreation(remote, creating);
   expect(field()).toHaveFocus();
@@ -1881,7 +587,7 @@ test("An address first typed after creation fails can navigate the existing Exam
 test.each(["blur", "viewer"] as const)(
   "Leaving the failed creation draft via %s keeps its destination fenced",
   async (exit) => {
-    const remote = await openWindow();
+    const remote = await openWindow(context);
     const creating = await startCreation(remote);
     await userEvent.click(field());
     await failMovedCreation(remote, creating);
@@ -1914,275 +620,3 @@ test.each(["blur", "viewer"] as const)(
     ).toBe("http://after-failure.example/path");
   },
 );
-
-test("A stale capture reply after returning to a navigating page cannot authorize typing", async () => {
-  const documentState = context.mocks.browser.visibilityState("visible");
-  const remote = await openWindow();
-  const originalSession = remote.pageSession("main");
-  const frame = { frameId: "example-frame" };
-  remote.event("Page.frameStartedNavigating", frame, originalSession);
-  const earlier = remote.holdNext("Page.startScreencast");
-  await choosePng();
-  await earlier.received;
-  const stopped = remote.holdNext("Page.stopScreencast");
-  documentState.changeTo("hidden");
-  await waitFor(() => {
-    expect(input()).toBeDisabled();
-  });
-  const replacement = remote.holdTargetFrames("main");
-  documentState.changeTo("visible");
-  await earlier.release();
-  remote.event("Page.frameStoppedLoading", frame, originalSession);
-  await stopped.received;
-  expect(input()).toBeDisabled();
-  await stopped.release();
-  await replacement.received;
-  expect(input()).toBeDisabled();
-  replacement.release();
-  await expectStreamingAt(home);
-  await userEvent.click(input());
-  insertText("resume my review");
-  await waitFor(() => {
-    expect(inserted(remote, "main")).toContain("resume my review");
-  });
-  expect(remote.pageSession("main")).toBe(originalSession);
-});
-
-test("A rejected address can be corrected after the selected target renews its membership", async () => {
-  const browser = await editingRemote("///invalid");
-  fireEvent.submit(field().form!);
-  await screen.findByText(
-    "The browser action could not be completed. Check the browser before trying again.",
-  );
-  const previous = browser.pageSession("example-page");
-  const membership = browser.holdNextMembership("example-page");
-  browser.duplicate("example-page");
-  await membership.received;
-  expect(input()).toBeDisabled();
-  expect(field()).toHaveValue("///invalid");
-  await membership.release();
-  await waitFor(() => {
-    expect(input()).toBeEnabled();
-  });
-  expect(field()).toHaveFocus();
-  expect(field()).toHaveValue("///invalid");
-  expect(browser.pageSession("example-page")).toBe(previous);
-  expect(browser.targets[0]?.url).toBe(home);
-  const corrected = "https://review.example/after-refresh";
-  await replaceDraft(corrected);
-  fireEvent.submit(field().form!);
-  await expectStreamingAt(corrected);
-  expect(browser.targets[0]?.url).toBe(corrected);
-});
-
-test("browser-viewer-interaction-045 the original tab receives its key release before detachment during bridge recovery", async () => {
-  const advance = browserRecoveryClock(context.signal);
-  const remote = await openWindow();
-  const original = remote.pageSession(primary.targetId);
-  await holdShift(remote);
-  const key = remote.holdNext("Input.dispatchKeyEvent");
-  const binding = remote.holdNext("Runtime.removeBinding");
-  remote.resetWorker();
-  await Promise.all([key.received, binding.received]);
-  await screen.findByText("Reconnecting…");
-  await waitFor(() => {
-    return expect(remote.detached).toContain(original);
-  });
-  const order = remote.requests.flatMap((event) => {
-    if (event.sessionId === original && event.params?.key === "Shift") {
-      return [event.params.type];
-    }
-    if (
-      event.method === "Target.detachFromTarget" &&
-      event.params?.sessionId === original
-    ) {
-      return ["detach"];
-    }
-    return [];
-  });
-  expect(order).toStrictEqual(["rawKeyDown", "keyUp", "detach"]);
-  advance(1000);
-  await expectStreamingAt(home);
-  expect(remote.targets).toStrictEqual([primary, sibling]);
-  await sendTo(remote, primary.targetId, "restored");
-});
-
-test("browser-viewer-interaction-006 A rejected address survives native detach and attach in the selected window", async () => {
-  const remote = await editingRemote("///invalid");
-  fireEvent.submit(field().form!);
-  await screen.findByRole("alert");
-  const target = remote.targets[0]!;
-  expect(target.url).toBe(home);
-  const originalSession = remote.pageSession(target.targetId);
-  const membership = remote.holdNextMembership(target.targetId);
-  remote.nativeEvent("tab-detached", target, { oldWindowId: target.windowId });
-  remote.event("Target.detachedFromTarget", { sessionId: originalSession });
-  remote.nativeEvent("tab-attached", target);
-  await membership.received;
-  expect(input()).toBeDisabled();
-  await membership.release();
-  await waitFor(() => {
-    return expect(input()).toBeEnabled();
-  });
-  expect(remote.pageSession(target.targetId)).not.toBe(originalSession);
-  expect(field()).toHaveFocus();
-  expect(field()).toHaveValue("///invalid");
-  expect(target.url).toBe(home);
-  await replaceDraft("https://correct.example/");
-  fireEvent.submit(field().form!);
-  await expectStreamingAt("https://correct.example/");
-});
-
-test("browser-viewer-interaction-133 Closing a pending selection preserves the explicitly chosen final page through a late native read", async () => {
-  const finalPage = {
-    targetId: "final",
-    title: "Last",
-    url: "https://last.example/",
-    windowId: 0,
-  };
-  const remote = await openWindow(0, [
-    primary,
-    { ...sibling, windowId: 0 },
-    finalPage,
-  ]);
-  const membership = remote.holdNextMembership("notes");
-  await userEvent.click(tab("Other"));
-  await membership.received;
-  expect(input()).toBeDisabled();
-  const proof = remote.holdNextNative("getWindow");
-  await membership.releaseFailure();
-  await proof.received;
-  const index = remote.targets.findIndex((target) => {
-    return target.targetId === "notes";
-  });
-  const [removed] = remote.targets.splice(index, 1);
-  remote.event("Target.targetDestroyed", { targetId: removed!.targetId });
-  remote.nativeEvent("tab-removed", removed);
-  await waitFor(() => {
-    return expect(tab("Last")).not.toHaveAttribute("aria-disabled", "true");
-  });
-  await userEvent.click(tab("Last"));
-  await expectStreamingAt(finalPage.url);
-  await proof.release();
-  selected("Last");
-  expect(newTabButton()).toBeEnabled();
-  await sendTo(remote, "final", "final choice");
-  await navigateFromEditor(remote, "final", "follow.example/path");
-});
-
-function removeScopedPage(remote: Remote, id: string) {
-  const index = remote.targets.findIndex((t) => {
-    return t.targetId === id;
-  });
-  expect(index).toBeGreaterThanOrEqual(0);
-  const [target] = remote.targets.splice(index, 1);
-  remote.event("Target.targetDestroyed", { targetId: id });
-  remote.nativeEvent("tab-removed", target);
-}
-test("browser-viewer-interaction-148 Destruction during membership admits only the surviving scoped tab", async () => {
-  const survivor = { ...sibling, windowId: 0 };
-  const foreign = {
-    targetId: "foreign",
-    title: "Foreign",
-    url: "https://foreign.example/",
-    windowId: 29,
-  };
-  const peer = await openWindow(0, [primary, survivor, foreign]);
-  const membership = peer.holdNextMembership(primary.targetId);
-  peer.nativeEvent("tab-attached", primary);
-  await membership.received;
-  removeScopedPage(peer, primary.targetId);
-  let read = false;
-  await membership.releaseFailure("Missing selected page", -32_000, () => {
-    read = true;
-  });
-  await expectStreamingAt(survivor.url);
-  selected(survivor.title);
-  expect(
-    screen.queryByLabelText("Foreign", { selector: '[role="tab"]' }),
-  ).toBeNull();
-  expect(
-    screen.queryByLabelText(primary.title, { selector: '[role="tab"]' }),
-  ).toBeNull();
-  await navigateFromEditor(peer, survivor.targetId, "survivor.example/ready");
-  expect(
-    peer.targets.find((t) => {
-      return t.targetId === foreign.targetId;
-    })?.url,
-  ).toBe(foreign.url);
-  expect(read).toBeTruthy();
-});
-
-test.each([
-  ["155", "destroy first"],
-  ["155", "confirm first"],
-  ["158", "fail first"],
-] as const)(
-  "browser-viewer-interaction-%s preserves the newer selection with %s",
-  async (_id, order) => {
-    const peer = await localPair();
-    const membership = peer.holdNextMembership(primary.targetId);
-    peer.nativeEvent("tab-removed", undefined, {
-      tabId: 1,
-      windowId: primary.windowId,
-    });
-    await membership.received;
-    if (order === "fail first") {
-      peer.failNext("Target.getTargets", "Inventory temporarily unavailable");
-    }
-    const confirmation = peer.holdNext("Target.getTargets");
-    await membership.releaseFailure("No target with given id found");
-    const healthyReply = {
-      result: {
-        targetInfos: expect.arrayContaining([
-          expect.objectContaining({ targetId: sibling.targetId }),
-        ]),
-      },
-    };
-    const expectedReceipt =
-      order === "fail first"
-        ? { error: { message: "Inventory temporarily unavailable" } }
-        : healthyReply;
-    const response: unknown = JSON.parse(await confirmation.received);
-    expect(response).toMatchObject(expectedReceipt);
-    if (order === "destroy first") {
-      removeScopedPage(peer, primary.targetId);
-    }
-    await userEvent.click(tab("Other"));
-    await waitFor(() => {
-      return selected("Other");
-    });
-    const consumed = context.mocks.deferred<void>();
-    await confirmation.release(undefined, () => {
-      if (!consumed.settled()) {
-        consumed.resolve();
-      }
-    });
-    await consumed.promise;
-    if (order !== "destroy first") {
-      removeScopedPage(peer, primary.targetId);
-    }
-    await expectStreamingAt(other);
-    selected("Other");
-    expect(
-      screen.queryByLabelText(primary.title, { selector: '[role="tab"]' }),
-    ).toBeNull();
-    await sendTo(peer, sibling.targetId, "after confirmation");
-  },
-);
-
-test("IME Enter confirmation in the address field is prevented and leaves the page in place", async () => {
-  const remote = await editingRemote("https://draft.example/");
-  expect(
-    fireEvent.keyDown(field(), {
-      key: "Enter",
-      ctrlKey: true,
-      isComposing: true,
-    }),
-  ).toBeFalsy();
-  expect(
-    fireEvent.keyDown(field(), { key: "Enter", keyCode: 229 }),
-  ).toBeFalsy();
-  expect(field()).toHaveValue("https://draft.example/");
-  expect(remote.targets[0]?.url).toBe(home);
-});
