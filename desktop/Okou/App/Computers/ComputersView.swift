@@ -175,6 +175,7 @@ struct ComputersView: View {
   private func sidebar(selected: RemoteComputer?) -> some View {
     let list = ComputerDirectory(inventory.computers, presence: inventory.presence, query: query)
     let items = list.matching(filter)
+    let contentInset: CGFloat = 12
     return VStack(spacing: 12) {
       HStack(spacing: 8) {
         HStack {
@@ -202,9 +203,11 @@ struct ComputersView: View {
         }.labelStyle(.iconOnly).menuStyle(.borderlessButton).menuIndicator(.hidden)
           .fixedSize().help(filter == .all ? "Filter computers" : filter.rawValue)
       }
+      .padding(.horizontal, contentInset)
       if inventory.failed {
         Text("Couldn’t load computers. Check your connection and try again.").font(.callout)
           .foregroundStyle(.secondary)
+          .padding(.horizontal, contentInset)
       }
       ScrollView {
         VStack(alignment: .leading, spacing: 3) {
@@ -233,9 +236,10 @@ struct ComputersView: View {
             }
           }
         }
+        .padding(.horizontal, contentInset)
       }
     }
-    .padding(.horizontal, 12).padding(.top, 20).frame(width: 244)
+    .padding(.top, 20).frame(width: 244)
   }
 
   private func groupHeader(shared: Bool, count: Int) -> some View {
