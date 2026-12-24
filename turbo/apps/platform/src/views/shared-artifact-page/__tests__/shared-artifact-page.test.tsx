@@ -93,12 +93,19 @@ test("opening an editable original records the library visit and shows the file"
   ).resolves.toHaveAttribute("src", imageUrl);
   expect(visits).toStrictEqual([artifactId]);
   expect(location.pathname).toBe(path);
-  await expect(findNamedLink("Continue with Okou")).resolves.toHaveAttribute(
+  await expect(findNamedLink("Okou")).resolves.toHaveAttribute(
     "href",
-    expect.stringContaining(
-      encodeURIComponent(new URL(path, location.origin).href),
-    ),
+    "/?utm_source=artifact&utm_medium=referral&utm_campaign=shared_logo",
   );
+  const link = await findNamedLink("Continue with Okou");
+  const target = new URL(link.getAttribute("href") ?? "", location.href);
+  expect(target.origin + target.pathname).toBe("https://app.okou.ai/");
+  expect(Object.fromEntries(target.searchParams)).toStrictEqual({
+    prompt: expect.stringContaining(new URL(path, location.origin).href),
+    utm_source: "artifact",
+    utm_medium: "referral",
+    utm_campaign: "shared_continue",
+  });
 });
 
 test("shared-artifact-page-003 saves the named attachment from a legacy address", async () => {
@@ -149,7 +156,7 @@ test("shared-artifact-page-007 gives the signed-in reader recovery choices for a
   await expect(findNamedButton("Switch account")).resolves.toBeEnabled();
   await expect(findNamedLink("Back to Okou")).resolves.toHaveAttribute(
     "href",
-    "/",
+    "/?utm_source=artifact&utm_medium=referral&utm_campaign=shared_back",
   );
   await waitFor(() => {
     expect(document.documentElement).toHaveAttribute(

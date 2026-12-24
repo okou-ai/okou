@@ -213,6 +213,12 @@ it("decorates authorized standalone HTML with a shared banner and a credential-f
   expect(html).toContain('shadowrootmode="open"');
   expect(html).toContain("Weekly &lt;report&gt; &quot;Q4&quot;");
   expect(html).toContain("Continue with Okou");
+  const referral =
+    "https://app.okou.ai/?utm_source=artifact&amp;utm_medium=referral&amp;utm_campaign=";
+  expect(html).toContain(`href="${referral}hosted_logo"`);
+  expect(html).toContain(
+    `href="${referral}hosted_continue&amp;prompt=Help+me+work+with+this+artifact%3A+https%3A%2F%2Fdemo.okou.app%2F"`,
+  );
   expect(html).toContain('data-okou-banner-download=""');
   expect(html).not.toMatch(/<button[^>]*data-okou-banner-favorite/u);
   expect(html).not.toContain("data-site-id");

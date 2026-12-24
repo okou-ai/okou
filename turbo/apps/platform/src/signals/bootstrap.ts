@@ -26,6 +26,7 @@ import { setupMailBatchReader$ } from "./chat-page/mail-draft-batch.ts";
 import { setRootSignal$ } from "./root-signal.ts";
 import { setupChatDatabase$ } from "./chat-database/signals.ts";
 import {
+  captureArtifactReferral$,
   initRoutes$,
   detachedNavigateTo$,
   setupPageWrapper,
@@ -760,6 +761,7 @@ export const bootstrap$ = command(
     set(captureDiscordApprovalFragment$, signal);
     set(initBootstrapPhaseTiming$);
     set(captureInvitationRedirect$);
+    set(captureArtifactReferral$, signal);
     set(markBootstrapLocaleInitStarted$);
     set(setRootSignal$, signal);
     // Claims `clerkUser$` in this synchronous pass. The daemons and route
