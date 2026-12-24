@@ -36,14 +36,6 @@ export function createAgentActivity(
   const visible$ = state<boolean | null>(null);
   const { activeRunId$, liveRunId$, threadId } = chatEvents;
   const saved = createSavedActivity(chatEvents, visible$);
-  const plan$ = computed(async (get) => {
-    const activeId = get(activeRunId$);
-    if (!activeId) {
-      return;
-    }
-    const row = await get(saved.activity$);
-    return row?.runId === activeId ? row.activity?.panel.tasks : undefined;
-  });
   // A claimed prompt can precede both endpoint registration and Presence.
   // Wait for evidence from this Run, including streaming previews and saved
   // activity for agents that start with tools instead of a message.
@@ -82,16 +74,15 @@ export function createAgentActivity(
       ? { rates: frame.liveRates, usage: frame.usage, context: frame.context }
       : undefined;
   });
-  const subagents$ = computed((get) => {
-    return get(stream.frame$)?.subagents;
+  const harness$ = computed((get) => {
+    return get(stream.frame$)?.harness;
   });
   return {
     setup$,
     summary$,
     current$,
-    plan$,
     usage$,
-    subagents$,
+    harness$,
     liveRunId$,
     sync$: stream.syncRows$,
     openChange$: stream.openChange$,

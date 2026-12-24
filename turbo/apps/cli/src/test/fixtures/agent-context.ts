@@ -61,7 +61,7 @@ export async function agentContextFixture() {
         targets: ["svc:agent:context"],
       });
     },
-    connect(prefix: "S" | "T") {
+    connect(prefix: "S" | "T" | "V" | "TV") {
       const socket = createConnection(path);
       onTestFinished(() => {
         socket.destroy();

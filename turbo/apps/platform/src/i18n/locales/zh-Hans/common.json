@@ -45,8 +45,7 @@
     "peak": "峰值 {{rate}}",
     "plan": {
       "inProgress": "进行中",
-      "pending": "待执行",
-      "title": "执行计划"
+      "pending": "待执行"
     },
     "rate": "{{rate}} t/s",
     "secondsAgo": "30 秒前",
@@ -62,7 +61,6 @@
       "running": "运行中",
       "search": "搜索中",
       "thinking": "思考中",
-      "title": "子 Agent",
       "tool": "调用工具",
       "writing": "撰写中"
     },

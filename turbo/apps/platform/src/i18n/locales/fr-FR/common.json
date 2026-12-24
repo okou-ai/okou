@@ -46,8 +46,7 @@
     "peak": "Pic {{rate}}",
     "plan": {
       "inProgress": "En cours",
-      "pending": "En attente",
-      "title": "Plan"
+      "pending": "En attente"
     },
     "rate": "{{rate}} t/s",
     "secondsAgo": "Il y a 30 s",
@@ -63,7 +62,6 @@
       "running": "En cours",
       "search": "Recherche",
       "thinking": "Réflexion",
-      "title": "Sous-agents",
       "tool": "Utilisation d’un outil",
       "writing": "Rédaction"
     },

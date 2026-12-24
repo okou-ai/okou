@@ -45,8 +45,7 @@
     "peak": "최고 {{rate}}",
     "plan": {
       "inProgress": "진행 중",
-      "pending": "대기 중",
-      "title": "실행 계획"
+      "pending": "대기 중"
     },
     "rate": "{{rate}} t/s",
     "secondsAgo": "30초 전",
@@ -62,7 +61,6 @@
       "running": "실행 중",
       "search": "검색 중",
       "thinking": "생각 중",
-      "title": "하위 에이전트",
       "tool": "도구 사용 중",
       "writing": "작성 중"
     },
