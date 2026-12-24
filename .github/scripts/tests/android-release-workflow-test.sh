@@ -2550,7 +2550,7 @@ print(os.environ['QUEUED_BRANCH'])
     failed = execute(classify, {'EVENT_NAME': 'merge_group', 'MQ_HEAD_REF': 'unexpected-ref'})
     assert failed.returncode != 0, failed.stderr
 
-    gate_env = dict(EVENT_NAME='pull_request', IS_RELEASE='false', ANDROID_RELEASE='false', DETECT='success',
+    gate_env = dict(EVENT_NAME='pull_request', IS_RELEASE='false', DETECT='success',
                     NEEDED='true', BYPASS_ANDROID_TEST='false', BUILD='success', LINT='success', JVM='success', NODE='success',
                     INSTRUMENTATION='success', RELEASE_SMOKE='success', PLAY_NEEDED='false', PLAY_BUNDLE='skipped')
     skipped = dict(BUILD='skipped', LINT='skipped', JVM='skipped', NODE='skipped',
@@ -2580,7 +2580,9 @@ print(os.environ['QUEUED_BRANCH'])
         ({'RELEASE_SMOKE': 'failure'}, False),
         ({'RELEASE_SMOKE': 'skipped'}, False),
     ]:
-        result = execute(gate, gate_env | values)
+        context = gate_env | values
+        context['ANDROID_RELEASE'] = 'false' if context['EVENT_NAME'] == 'merge_group' else ''
+        result = execute(gate, context)
         assert (result.returncode == 0) is passed, (values, result.stdout, result.stderr)
 
 publish = next(step for step in job['steps'] if step.get('name') == 'Publish APK on the Android Release')
