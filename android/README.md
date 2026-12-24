@@ -1091,13 +1091,14 @@ rejected with `405`), `r2-ci-cache.py` resolves in three tiers:
 2. Immutable per-artifact R2 objects under
    `android-gradle-dependencies/maven-central-v1/<path>` (14-day lifecycle,
    streamed up to 512 MiB, written with `If-None-Match: *`).
-3. Upstream `https://repo.maven.apache.org/maven2/`, falling back to
+3. Upstream `https://repo.maven.apache.org/maven2/`, following safe HTTPS
+   redirects and falling back to
    `https://maven-central.storage-download.googleapis.com/maven2/` on HTTP 429,
-   5xx, or transport errors (never on 404), with single-flight deduplication
-   per artifact. Mutable `maven-metadata.xml` and `-SNAPSHOT` paths bypass R2
-   caching, and an open R2 circuit breaker falls through directly to local and
-   upstream resolution. `stop-gradle-proxy` logs both Gradle build cache and
-   Maven Central mirror counters at job end.
+   5xx, broken redirects, or transport errors (never on 404), with
+   single-flight deduplication per artifact. Mutable `maven-metadata.xml` and
+   `-SNAPSHOT` version paths bypass R2 caching, and an open R2 circuit breaker
+   falls through directly to local and upstream resolution. `stop-gradle-proxy`
+   logs both Gradle build cache and Maven Central mirror counters at job end.
 
 With `OKOU_ANDROID_CI_BUILD_CACHE`, Gradle caches Kotlin and Java compilation,
 KSP, per-module `lintAnalyze*` tasks, R8 minification (`minify*WithR8`), and

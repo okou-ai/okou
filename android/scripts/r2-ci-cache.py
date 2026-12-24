@@ -15,6 +15,7 @@ import hashlib
 import hmac
 import http.client
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import ipaddress
 import json
 import os
 from pathlib import Path
@@ -29,7 +30,7 @@ import tempfile
 import threading
 import time
 from typing import BinaryIO
-from urllib.parse import quote, urlsplit
+from urllib.parse import quote, urljoin, urlsplit
 
 BUCKET_PATTERN = re.compile(r"[a-z0-9][a-z0-9-]{1,61}[a-z0-9]")
 ACCOUNT_PATTERN = re.compile(r"[a-f0-9]{32}")
@@ -59,6 +60,9 @@ HTTP_TIMEOUT_SECONDS = 30
 POOL_SIZE = 16
 CIRCUIT_BREAKER_THRESHOLD = 5
 RETRYABLE_STATUSES = frozenset({408, 429, 500, 502, 503, 504})
+REDIRECT_STATUSES = frozenset({301, 302, 303, 307, 308})
+MAX_UPSTREAM_REDIRECTS = 5
+UPSTREAM_USER_AGENT = "okou-android-ci-cache/1.0"
 AUTH_ERROR_STATUSES = frozenset({401, 403})
 EMPTY_SHA256 = hashlib.sha256(b"").hexdigest()
 
@@ -110,7 +114,42 @@ def is_cacheable_maven_path(relpath: str) -> bool:
     filename = parts[-1]
     if filename == "maven-metadata.xml" or filename.startswith("maven-metadata.xml."):
         return False
-    return not any("snapshot" in part.lower() for part in parts)
+    return not (len(parts) >= 2 and parts[-2].upper().endswith("-SNAPSHOT"))
+
+
+def _resolve_redirect_target(
+    origin_scheme: str,
+    origin_host: str,
+    current_url: str,
+    location: str,
+) -> tuple[str, str, int | None, str] | None:
+    raw_loc = location.strip()
+    if not raw_loc:
+        return None
+    target_url = urljoin(current_url, raw_loc)
+    parsed = urlsplit(target_url)
+    if not parsed.hostname or parsed.username or parsed.password:
+        return None
+    if origin_scheme == "https":
+        if parsed.scheme != "https":
+            return None
+        host_lower = parsed.hostname.lower().rstrip(".")
+        if host_lower == "localhost" or host_lower.endswith((".localhost", ".local", ".internal")):
+            return None
+        try:
+            ip = ipaddress.ip_address(host_lower)
+        except ValueError:
+            pass
+        else:
+            if not ip.is_global:
+                return None
+    else:
+        if parsed.scheme != "http" or parsed.hostname != origin_host:
+            return None
+    req_path = parsed.path or "/"
+    if parsed.query:
+        req_path = f"{req_path}?{parsed.query}"
+    return parsed.scheme, parsed.hostname, parsed.port, req_path
 
 
 def _maven_content_type(relpath: str) -> str:
@@ -621,9 +660,24 @@ class UpstreamMavenClient:
         quoted = quote(relpath, safe="/-_.~+")
         return f"{base_path}/{quoted}" if base_path else f"/{quoted}"
 
-    def head(self, relpath: str) -> tuple[int, dict[str, str]]:
-        last_status = 502
-        for scheme, host, port, base_path in self._upstreams:
+    def _request_with_redirects(
+        self,
+        method: str,
+        origin_scheme: str,
+        origin_host: str,
+        origin_port: int | None,
+        initial_path: str,
+    ) -> tuple[
+        int,
+        dict[str, str],
+        http.client.HTTPConnection | None,
+        http.client.HTTPResponse | None,
+    ]:
+        scheme, host, port, req_path = origin_scheme, origin_host, origin_port, initial_path
+        for hop in range(MAX_UPSTREAM_REDIRECTS + 1):
+            host_part = f"[{host}]" if ":" in host else host
+            netloc = f"{host_part}:{port}" if port is not None else host_part
+            current_url = f"{scheme}://{netloc}{req_path}"
             conn = _open_http_connection(
                 scheme,
                 host,
@@ -631,16 +685,54 @@ class UpstreamMavenClient:
                 timeout=self.timeout,
                 ssl_context=self._ssl_context if scheme == "https" else None,
             )
+            keep_open = False
             try:
                 conn.request(
-                    "HEAD",
-                    self._request_path(base_path, relpath),
-                    headers={"Connection": "close", "Accept-Encoding": "identity"},
+                    method,
+                    req_path,
+                    headers={
+                        "Connection": "close",
+                        "Accept-Encoding": "identity",
+                        "User-Agent": UPSTREAM_USER_AGENT,
+                    },
                 )
                 resp = conn.getresponse()
                 status = resp.status
                 resp_headers = {k.lower(): v for k, v in resp.getheaders()}
-                resp.read()
+                if status in REDIRECT_STATUSES:
+                    location = resp_headers.get("location")
+                    if hop >= MAX_UPSTREAM_REDIRECTS or not location:
+                        return 502, {}, None, None
+                    target = _resolve_redirect_target(
+                        origin_scheme, origin_host, current_url, location
+                    )
+                    if target is None:
+                        return 502, {}, None, None
+                    scheme, host, port, req_path = target
+                    continue
+                if 300 <= status < 400:
+                    return 502, {}, None, None
+                if status == 200 and method == "GET":
+                    keep_open = True
+                    return 200, resp_headers, conn, resp
+                if method == "HEAD":
+                    resp.read()
+                else:
+                    resp.read(64 * 1024)
+                return status, resp_headers, None, None
+            finally:
+                if not keep_open:
+                    with contextlib.suppress(OSError):
+                        conn.close()
+        return 502, {}, None, None
+
+    def head(self, relpath: str) -> tuple[int, dict[str, str]]:
+        last_status = 502
+        for scheme, host, port, base_path in self._upstreams:
+            try:
+                status, resp_headers, _, _ = self._request_with_redirects(
+                    "HEAD", scheme, host, port, self._request_path(base_path, relpath)
+                )
                 if status == 200:
                     _parse_content_length(resp_headers)
                     return 200, resp_headers
@@ -653,9 +745,6 @@ class UpstreamMavenClient:
             except (http.client.HTTPException, OSError):
                 last_status = 502
                 continue
-            finally:
-                with contextlib.suppress(OSError):
-                    conn.close()
         return last_status, {}
 
     def fetch_to_tempfile(
@@ -663,32 +752,19 @@ class UpstreamMavenClient:
     ) -> tuple[int, BinaryIO | None, int, str | None, dict[str, str]]:
         last_status = 502
         for scheme, host, port, base_path in self._upstreams:
-            conn = _open_http_connection(
-                scheme,
-                host,
-                port,
-                timeout=self.timeout,
-                ssl_context=self._ssl_context if scheme == "https" else None,
-            )
+            conn: http.client.HTTPConnection | None = None
             temp_file: BinaryIO | None = None
             try:
-                conn.request(
-                    "GET",
-                    self._request_path(base_path, relpath),
-                    headers={"Connection": "close", "Accept-Encoding": "identity"},
+                status, resp_headers, conn, resp = self._request_with_redirects(
+                    "GET", scheme, host, port, self._request_path(base_path, relpath)
                 )
-                resp = conn.getresponse()
-                status = resp.status
                 if status == 404:
-                    resp.read(64 * 1024)
                     return 404, None, 0, None, {}
                 if status in RETRYABLE_STATUSES:
                     last_status = status
                     continue
-                if status != 200:
-                    resp.read(64 * 1024)
+                if status != 200 or resp is None:
                     return status, None, 0, None, {}
-                resp_headers = {k.lower(): v for k, v in resp.getheaders()}
                 declared = _parse_content_length(resp_headers)
                 if declared is not None and declared > max_bytes:
                     return 502, None, 0, None, {}
@@ -725,8 +801,9 @@ class UpstreamMavenClient:
             finally:
                 if temp_file is not None:
                     temp_file.close()
-                with contextlib.suppress(OSError):
-                    conn.close()
+                if conn is not None:
+                    with contextlib.suppress(OSError):
+                        conn.close()
         return last_status, None, 0, None, {}
 
 
@@ -858,6 +935,7 @@ class GradleCacheRequestHandler(BaseHTTPRequestHandler):
         extra_headers: dict[str, str] | None = None,
         head_only: bool = False,
         content_length: int | None = None,
+        omit_content_length: bool = False,
     ) -> None:
         self.send_response(status)
         if content_type and status != 204:
@@ -865,7 +943,7 @@ class GradleCacheRequestHandler(BaseHTTPRequestHandler):
         if extra_headers:
             for name, value in extra_headers.items():
                 self.send_header(name, value)
-        if status != 204:
+        if status != 204 and not omit_content_length:
             length = content_length if content_length is not None else len(body)
             self.send_header("Content-Length", str(length))
         if close:
@@ -1177,7 +1255,8 @@ class GradleCacheRequestHandler(BaseHTTPRequestHandler):
                     200,
                     content_type=_maven_content_type(relpath),
                     head_only=True,
-                    content_length=declared if declared is not None else 0,
+                    content_length=declared,
+                    omit_content_length=declared is None,
                     close=declared is None,
                 )
                 return
@@ -1242,7 +1321,9 @@ class GradleCacheRequestHandler(BaseHTTPRequestHandler):
                     if upstream_status == 200 and temp_file is not None and sha256 is not None:
                         self._store_maven_in_r2(r2_key, temp_file, fetched_size, sha256)
             if waiter_retry_r2:
-                if self._try_serve_maven_from_r2(r2_key, relpath, head_only=False):
+                if not self.server.is_circuit_open() and self._try_serve_maven_from_r2(
+                    r2_key, relpath, head_only=False
+                ):
                     return
                 self._fetch_and_serve_maven_upstream(
                     relpath, r2_key, cacheable=True, head_only=False

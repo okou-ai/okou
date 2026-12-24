@@ -160,6 +160,8 @@ class MockMavenServer(ThreadingHTTPServer):
     def __init__(self) -> None:
         self.objects: dict[str, bytes] = {}
         self.status_overrides: dict[str, int] = {}
+        self.redirects: dict[str, tuple[int, str | None]] = {}
+        self.omit_head_length: set[str] = set()
         self.requests: list[tuple[str, str]] = []
         self.truncate_next_get = 0
         self.entered: dict[str, threading.Event] = {}
@@ -182,6 +184,15 @@ class MockMavenHandler(BaseHTTPRequestHandler):
         release = self.server.release.get(self.path)
         if release is not None:
             release.wait(timeout=5)
+        redirect = self.server.redirects.get(self.path)
+        if redirect is not None:
+            code, location = redirect
+            self.send_response(code)
+            if location is not None:
+                self.send_header("Location", location)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
         override = self.server.status_overrides.get(self.path)
         if override is not None:
             self.send_response(override)
@@ -205,7 +216,8 @@ class MockMavenHandler(BaseHTTPRequestHandler):
             self.wfile.flush()
             return
         self.send_response(200)
-        self.send_header("Content-Length", str(len(data)))
+        if not (head_only and self.path in self.server.omit_head_length):
+            self.send_header("Content-Length", str(len(data)))
         self.end_headers()
         if not head_only:
             self.wfile.write(data)
@@ -944,7 +956,7 @@ class R2CiCacheTest(unittest.TestCase):
                         200,
                         "GET",
                         f"{base}/demo-1.0.jar.sha1",
-                        expected=hashlib.sha1(jar_bytes).hexdigest().encode("ascii"),
+                        expected=b"376ad3ee2f03091be9e23bf201f23070d3b7d62d",
                     )
                     self.assert_request(
                         conn,
@@ -958,7 +970,7 @@ class R2CiCacheTest(unittest.TestCase):
                         200,
                         "GET",
                         f"{base}/demo-1.0.pom.md5",
-                        expected=hashlib.md5(pom_bytes).hexdigest().encode("ascii"),
+                        expected=b"1cc2f4587cb4ddf49a1284cdb0b2c530",
                     )
                     self.assertEqual(len(self.mock_r2.requests), 0)
                     self.assertEqual(len(upstream.requests), 0)
@@ -1132,19 +1144,125 @@ class R2CiCacheTest(unittest.TestCase):
         token = "8" * 32
         meta = "org/robolectric/android-all-instrumented/maven-metadata.xml"
         snap = "org/example/lib/1.0-SNAPSHOT/lib-1.0-SNAPSHOT.jar"
+        snap_ts = "org/example/lib/1.0-SNAPSHOT/lib-1.0-20261224.120000-1.jar"
+        release_named_snapshot = "org/example/snapshot-testing/1.0.0/snapshot-testing-1.0.0.jar"
         with tempfile.TemporaryDirectory() as tmp, self.maven_server() as (upstream, upstream_url):
             upstream.objects[f"/{meta}"] = b"<metadata>v1</metadata>"
             upstream.objects[f"/{snap}"] = b"snap-v1"
+            upstream.objects[f"/{snap_ts}"] = b"snap-ts-v1"
+            upstream.objects[f"/{release_named_snapshot}"] = b"release-jar"
             with self.proxy(
                 self.client, token, gradle_user_home=Path(tmp), maven_upstreams=(upstream_url,)
             ) as (proxy, port, _):
                 with closing(http.client.HTTPConnection("127.0.0.1", port, timeout=5)) as conn:
                     self.assert_request(conn, 200, "GET", f"/{token}/maven-central/{meta}", expected=b"<metadata>v1</metadata>")
                     self.assert_request(conn, 200, "GET", f"/{token}/maven-central/{snap}", expected=b"snap-v1")
+                    self.assert_request(conn, 200, "GET", f"/{token}/maven-central/{snap_ts}", expected=b"snap-ts-v1")
                     upstream.objects[f"/{meta}"] = b"<metadata>v2</metadata>"
                     self.assert_request(conn, 200, "GET", f"/{token}/maven-central/{meta}", expected=b"<metadata>v2</metadata>")
-                self.assertEqual(len(self.mock_r2.requests), 0)
-                self.assertEqual(proxy.snapshot_stats()["maven_puts"], 0)
+                    self.assertEqual(len(self.mock_r2.requests), 0)
+                    self.assertEqual(proxy.snapshot_stats()["maven_puts"], 0)
+
+                    # Release coordinates containing "snapshot" in the artifact name are immutable and cached.
+                    self.assert_request(
+                        conn,
+                        200,
+                        "GET",
+                        f"/{token}/maven-central/{release_named_snapshot}",
+                        expected=b"release-jar",
+                    )
+                    self.assertEqual(
+                        self.mock_r2.objects[f"/{BUCKET}/{MOD.MAVEN_PREFIX}/{release_named_snapshot}"],
+                        b"release-jar",
+                    )
+                    self.assertEqual(proxy.snapshot_stats()["maven_puts"], 1)
+
+    def test_maven_mirror_follows_safe_redirects_and_falls_back_on_broken_redirects(self) -> None:
+        token = "b" * 32
+        rel_ok = "org/jetbrains/kotlin/kotlin-compiler-embeddable/2.4.10/kotlin-compiler-embeddable-2.4.10.jar"
+        rel_noloc = "org/example/noloc/1.0/noloc-1.0.jar"
+        rel_loop = "org/example/loop/1.0/loop-1.0.jar"
+        rel_no_cl = "org/example/nocl/1.0/nocl-1.0.jar"
+        jar_bytes = b"redirected-compiler-jar-" * 100
+        fallback_bytes = b"secondary-after-broken-redirect"
+
+        # Verify HTTPS redirect policy blocks scheme downgrades, localhost, private IPs, and userinfo.
+        self.assertIsNotNone(
+            MOD._resolve_redirect_target(
+                "https",
+                "repo.maven.apache.org",
+                "https://repo.maven.apache.org/maven2/a/b.jar",
+                "https://repo1.maven.org/maven2/a/b.jar?sig=abc",
+            )
+        )
+        for unsafe_loc in (
+            "http://repo1.maven.org/maven2/a/b.jar",
+            "https://localhost/a/b.jar",
+            "https://127.0.0.1/a/b.jar",
+            "https://169.254.169.254/latest/meta-data/",
+            "https://[::1]/a/b.jar",
+            "https://user:pass@repo1.maven.org/a/b.jar",
+            "",
+        ):
+            self.assertIsNone(
+                MOD._resolve_redirect_target(
+                    "https",
+                    "repo.maven.apache.org",
+                    "https://repo.maven.apache.org/maven2/a/b.jar",
+                    unsafe_loc,
+                ),
+                unsafe_loc,
+            )
+
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            self.maven_server() as (primary, primary_url),
+            self.maven_server() as (cdn, cdn_url),
+            self.maven_server() as (secondary, secondary_url),
+        ):
+            # Primary redirects relative -> cross-port CDN URL with query string.
+            primary.redirects[f"/{rel_ok}"] = (301, "/hop1/compiler.jar")
+            primary.redirects["/hop1/compiler.jar"] = (302, f"{cdn_url}/signed/compiler.jar?token=xyz")
+            cdn.objects["/signed/compiler.jar?token=xyz"] = jar_bytes
+
+            # Missing Location header and redirect loops must fall back to secondary instead of leaking 3xx.
+            primary.redirects[f"/{rel_noloc}"] = (301, None)
+            secondary.objects[f"/{rel_noloc}"] = fallback_bytes
+
+            primary.redirects[f"/{rel_loop}"] = (302, f"/{rel_loop}")
+            secondary.objects[f"/{rel_loop}"] = fallback_bytes
+
+            # Upstream HEAD 200 without Content-Length omits Content-Length rather than fabricating 0.
+            primary.objects[f"/{rel_no_cl}"] = b"non-empty-payload"
+            primary.omit_head_length.add(f"/{rel_no_cl}")
+
+            with self.proxy(
+                self.client,
+                token,
+                gradle_user_home=Path(tmp),
+                maven_upstreams=(primary_url, secondary_url),
+            ) as (proxy, port, _):
+                with closing(http.client.HTTPConnection("127.0.0.1", port, timeout=5)) as conn:
+                    conn.request("HEAD", f"/{token}/maven-central/{rel_ok}")
+                    hr = conn.getresponse()
+                    self.assertEqual(hr.status, 200)
+                    self.assertEqual(hr.getheader("Content-Length"), str(len(jar_bytes)))
+                    hr.read()
+
+                    self.assert_request(conn, 200, "GET", f"/{token}/maven-central/{rel_ok}", expected=jar_bytes)
+                    self.assertEqual(self.mock_r2.objects[f"/{BUCKET}/{MOD.MAVEN_PREFIX}/{rel_ok}"], jar_bytes)
+
+                    self.assert_request(conn, 200, "GET", f"/{token}/maven-central/{rel_noloc}", expected=fallback_bytes)
+                    self.assert_request(conn, 200, "GET", f"/{token}/maven-central/{rel_loop}", expected=fallback_bytes)
+
+                with closing(http.client.HTTPConnection("127.0.0.1", port, timeout=5)) as conn:
+                    conn.request("HEAD", f"/{token}/maven-central/{rel_no_cl}")
+                    hr = conn.getresponse()
+                    self.assertEqual(hr.status, 200)
+                    self.assertIsNone(hr.getheader("Content-Length"))
+                    hr.read()
+
+                self.assertEqual(proxy.snapshot_stats()["maven_errors"], 0)
 
     def test_maven_mirror_deduplicates_concurrent_cold_misses(self) -> None:
         token = "9" * 32
