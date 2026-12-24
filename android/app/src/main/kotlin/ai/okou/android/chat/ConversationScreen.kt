@@ -593,7 +593,7 @@ internal fun ConversationRoute(
                                 (!position.canScrollBackward || sendMotion?.movesList == true)
                         }
                     }
-                val atEnd = atEndState.value
+                val atEnd by atEndState
                 val density = LocalDensity.current
                 val showQueue = queueOpen && !missing
                 val jumpDistance = with(density) { 80.dp.roundToPx() }
@@ -1008,7 +1008,7 @@ internal fun ConversationRoute(
                             }
                         }
                     }
-                val latestAtReadingEdge = latestAtReadingEdgeState.value
+                val latestAtReadingEdge by latestAtReadingEdgeState
                 val destinationResumed = rememberDestinationResumed()
                 val displayedConfirmation =
                     when {
@@ -1239,33 +1239,30 @@ internal fun ConversationRoute(
                         )
                     }
                 val activeCodeReturn = returningCode.takeIf { destinationResumed && readingReady }
-                val code =
-                    codeReading?.let { reading ->
-                        val currentReturn by rememberUpdatedState(activeCodeReturn)
-                        val currentCodeFocus by rememberUpdatedState(codeFocus)
-                        val currentCodeKeyboard by rememberUpdatedState(codeKeyboard)
-                        val currentDensity by rememberUpdatedState(density)
-                        remember(reading, threadId, position, copyActions, activeCodeReturn) {
-                            ConversationCodeActions(
-                                open = { target, previewOffsetPx ->
-                                    val anchor =
-                                        position
-                                            .firstVisibleMessage()
-                                            ?.readingAnchor(currentDensity)
-                                    currentCodeFocus.clearFocus()
-                                    currentCodeKeyboard?.hide()
-                                    reading.open(threadId, target, anchor, previewOffsetPx)
+                val code = codeReading?.let { reading ->
+                    val currentReturn by rememberUpdatedState(activeCodeReturn)
+                    val currentCodeFocus by rememberUpdatedState(codeFocus)
+                    val currentCodeKeyboard by rememberUpdatedState(codeKeyboard)
+                    val currentDensity by rememberUpdatedState(density)
+                    remember(reading, threadId, position, copyActions, activeCodeReturn) {
+                        ConversationCodeActions(
+                            open = { target, previewOffsetPx ->
+                                val anchor =
+                                    position.firstVisibleMessage()?.readingAnchor(currentDensity)
+                                currentCodeFocus.clearFocus()
+                                currentCodeKeyboard?.hide()
+                                reading.open(threadId, target, anchor, previewOffsetPx)
+                            },
+                            returning =
+                                activeCodeReturn?.let {
+                                    ConversationCodeReturn(it.target, it.previewOffsetPx)
                                 },
-                                returning =
-                                    activeCodeReturn?.let {
-                                        ConversationCodeReturn(it.target, it.previewOffsetPx)
-                                    },
-                                restored = { currentReturn?.let(reading::restored) },
-                                feedback = copyActions.feedback,
-                                mermaid = reading.mermaid,
-                            )
-                        }
+                            restored = { currentReturn?.let(reading::restored) },
+                            feedback = copyActions.feedback,
+                            mermaid = reading.mermaid,
+                        )
                     }
+                }
                 val settledForMotion =
                     interactive &&
                         visit != null &&
@@ -1803,8 +1800,7 @@ internal fun ConversationRoute(
                             ConversationJumpOverlay(
                                 jumpState,
                                 animate = animateJump && !workflowOpen,
-                            ) {
-                                selected ->
+                            ) { selected ->
                                 scope.launch {
                                     if (reducedMotion) position.scrollToItem(0)
                                     else position.glideTo(0, scrollItemHeight)

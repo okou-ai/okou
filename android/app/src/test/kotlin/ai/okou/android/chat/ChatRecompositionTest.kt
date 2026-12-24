@@ -676,6 +676,10 @@ internal class ChatRecompositionTest : ContentComposeFixture() {
         val usageResponse = CompletableDeferred<Map<String, SettledRunUsage>>()
         val ownerJob = SupervisorJob()
         val scope = CoroutineScope(ownerJob + Dispatchers.Main.immediate)
+        val runUsageService = ConversationRunUsageService { _, runIds ->
+            usageRequested.complete(runIds)
+            usageResponse.await()
+        }
         val model =
             ConversationHistoryModel(
                 service = StaticConversationHistoryService(events),
@@ -685,11 +689,7 @@ internal class ChatRecompositionTest : ContentComposeFixture() {
                 onFailure = {},
                 onRead = {},
                 dispatcher = Dispatchers.Main.immediate,
-                runUsageService =
-                    ConversationRunUsageService { _, runIds ->
-                        usageRequested.complete(runIds)
-                        usageResponse.await()
-                    },
+                runUsageService = runUsageService,
             )
         val find = CountingMarkdownFind()
         val codeReading = ConversationCodeReading(mutableStateOf(null))
@@ -724,11 +724,8 @@ internal class ChatRecompositionTest : ContentComposeFixture() {
             }
             val firstBefore = compose.runOnIdle { find.counts.getValue("First settled answer") }
             val secondBefore = compose.runOnIdle { find.counts.getValue("Second settled answer") }
-            compose.runOnIdle {
-                usageResponse.complete(
-                    mapOf(runOne to SettledRunUsage(CanonicalInteger1, 12, CHAT_DATE, emptyList())),
-                )
-            }
+            val usage = SettledRunUsage(CanonicalInteger1, 12, CHAT_DATE, emptyList())
+            compose.runOnIdle { usageResponse.complete(mapOf(runOne to usage)) }
             compose.waitUntil(5_000) {
                 shadowOf(Looper.getMainLooper()).idle()
                 hasAny(hasText("12"))
@@ -829,13 +826,16 @@ internal class ChatRecompositionTest : ContentComposeFixture() {
                 repeat(3) { compose.mainClock.advanceTimeByFrame() }
                 val before = compose.runOnUiThread { find.counts.getValue(replySeven) }
                 compose.runOnUiThread { workflowOpen.value = true }
+                shadowOf(Looper.getMainLooper()).idle()
                 repeat(2) { compose.mainClock.advanceTimeByFrame() }
                 compose.runOnUiThread { workflowOpen.value = false }
+                shadowOf(Looper.getMainLooper()).idle()
                 repeat(2) { compose.mainClock.advanceTimeByFrame() }
                 assertEquals(before, compose.runOnUiThread { find.counts[replySeven] })
 
                 tag("conversation").performScrollToIndex(3)
                 compose.waitUntil(5_000) {
+                    shadowOf(Looper.getMainLooper()).idle()
                     compose.mainClock.advanceTimeByFrame()
                     hasAny(hasTestTag("conversation_jump"))
                 }
@@ -843,9 +843,17 @@ internal class ChatRecompositionTest : ContentComposeFixture() {
                 assertEquals(before, compose.runOnUiThread { find.counts[replySeven] })
 
                 compose.runOnUiThread { workflowOpen.value = true }
-                repeat(2) { compose.mainClock.advanceTimeByFrame() }
+                compose.waitUntil(5_000) {
+                    shadowOf(Looper.getMainLooper()).idle()
+                    compose.mainClock.advanceTimeByFrame()
+                    !hasAny(hasTestTag("conversation_jump"))
+                }
                 compose.runOnUiThread { workflowOpen.value = false }
-                repeat(2) { compose.mainClock.advanceTimeByFrame() }
+                compose.waitUntil(5_000) {
+                    shadowOf(Looper.getMainLooper()).idle()
+                    compose.mainClock.advanceTimeByFrame()
+                    hasAny(hasTestTag("conversation_jump"))
+                }
                 assertEquals(before, compose.runOnUiThread { find.counts[replySeven] })
 
                 val rowA =
@@ -870,6 +878,7 @@ internal class ChatRecompositionTest : ContentComposeFixture() {
                 assertSame(active, active.forRow(rowA))
                 assertSame(ConversationMotion.Immediate, active.forRow(rowB))
                 compose.runOnUiThread { animationScale.floatValue = 0f }
+                shadowOf(Looper.getMainLooper()).idle()
                 compose.mainClock.advanceTimeByFrame()
             }
         } finally {
@@ -956,22 +965,30 @@ internal class ChatRecompositionTest : ContentComposeFixture() {
             tag("conversation_reply_summary").performClick()
             compose.mainClock.advanceTimeBy(1_000L)
             compose.mainClock.advanceTimeByFrame()
+            compose.waitForIdle()
             tag("message_earlier-1").assertDoesNotExist()
-            compose.runOnUiThread { scale.floatValue = 0f }
+            compose.runOnIdle { scale.floatValue = 0f }
+            compose.waitForIdle()
             compose.mainClock.advanceTimeByFrame()
             val beforeReducedExpand = resizeCalls
             tag("conversation_reply_summary").performClick()
-            repeat(3) { compose.mainClock.advanceTimeByFrame() }
+            repeat(3) {
+                compose.mainClock.advanceTimeByFrame()
+                compose.waitForIdle()
+            }
             tag("message_earlier-1").assertExists()
             assertEquals(beforeReducedExpand + 1, resizeCalls)
 
             tag("conversation_reply_summary").performClick()
-            repeat(3) { compose.mainClock.advanceTimeByFrame() }
+            repeat(3) {
+                compose.mainClock.advanceTimeByFrame()
+                compose.waitForIdle()
+            }
             tag("message_earlier-1").assertDoesNotExist()
 
             // Find opens collapsed earlier work immediately without starting the disclosure spring.
             val beforeFindExpand = resizeCalls
-            compose.runOnUiThread {
+            compose.runOnIdle {
                 scale.floatValue = 1f
                 findHighlight.value =
                     ConversationFindHighlight(
@@ -979,7 +996,11 @@ internal class ChatRecompositionTest : ContentComposeFixture() {
                         reveal = {},
                     )
             }
-            repeat(3) { compose.mainClock.advanceTimeByFrame() }
+            repeat(4) {
+                compose.waitForIdle()
+                compose.mainClock.advanceTimeByFrame()
+            }
+            compose.waitForIdle()
             tag("message_earlier-1").assertExists()
             assertEquals(beforeFindExpand, resizeCalls)
         }
@@ -991,11 +1012,10 @@ internal class ChatRecompositionTest : ContentComposeFixture() {
             ConversationMessage(
                 HistoryMessage("plain-user", HISTORY_RUN, HistoryRole.User, blocks("Just text")),
             )
-        val deviceParts =
-            Json.parseToJsonElement(
-                """{"version":1,"parts":[{"type":"remote_device",""" +
-                    """"deviceId":"$CHAT_PROJECT","nameSnapshot":"Mac Studio"}]}""",
-            )
+        val deviceJson =
+            """{"version":1,"parts":[{"type":"remote_device",""" +
+                """"deviceId":"$CHAT_PROJECT","nameSnapshot":"Mac Studio"}]}"""
+        val deviceParts = Json.parseToJsonElement(deviceJson)
         val deviceEntry =
             ConversationMessage(
                 HistoryMessage(
@@ -1024,11 +1044,12 @@ internal class ChatRecompositionTest : ContentComposeFixture() {
                     canOpenTrigger = { true },
                 )
             val context = remember { ConversationActionContext(CHAT_PERSONAL) }
-            val canOpenReference by rememberUpdatedState<(HistoryInlineReference) -> Boolean> {
+            val checkReference: (HistoryInlineReference) -> Boolean = {
                 referenceChecks++
                 it !is HistoryInlineReference.Computer ||
                     directory.value.allowsComputerLink(it.deviceId)
             }
+            val canOpenReference by rememberUpdatedState(checkReference)
             val userActions =
                 remember(context, links) {
                     UserMessageActions(
