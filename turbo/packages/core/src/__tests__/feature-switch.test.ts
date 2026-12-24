@@ -40,6 +40,7 @@ describe("isFeatureEnabled", () => {
     FeatureSwitchKey.ArtifactUploadFormat,
     FeatureSwitchKey.ImageModelGuidance,
     FeatureSwitchKey.HolidayTemplates,
+    FeatureSwitchKey.NewYearTemplates,
     FeatureSwitchKey.ComposerWebsiteCategories,
     FeatureSwitchKey.DesktopComputers,
   ])("defaults %s to staff and honors Lab overrides", (key) => {

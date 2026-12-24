@@ -1996,6 +1996,7 @@
       },
       "cardPrompt": "Aiutami a personalizzare questo modello natalizio. Prima chiedimi cosa voglio cambiare. {{url}}",
       "cards": "Crea un biglietto",
+      "christmas": "Natale",
       "fill": "Usa esempio",
       "fireworks": {
         "description": "Lancia fuochi d’artificio con foto e desideri.",
@@ -2003,6 +2004,62 @@
         "title": "Fuochi dei desideri"
       },
       "hint": "Cosa vuoi cambiare?",
+      "holidayTitle": "Laboratorio delle feste",
+      "newYear": "Capodanno",
+      "newYearCardPrompt": "Aiutami a personalizzare questo modello di Capodanno. Prima chiedimi cosa voglio cambiare. {{url}}",
+      "newYearSites": {
+        "W01": {
+          "description": "Prendi dodici chicchi d’uva per un anno fortunato.",
+          "sample": "Fai apparire un ricordo del mio album di famiglia a ogni chicco.",
+          "title": "Dodici chicchi portafortuna"
+        },
+        "W02": {
+          "description": "Crea un brano dance con gli amici.",
+          "sample": "Assegna a ogni amico uno strumento per comporre una canzone insieme.",
+          "title": "Mix di mezzanotte"
+        },
+        "W03": {
+          "description": "Scrivi un desiderio con i fuochi d’artificio sopra New York.",
+          "sample": "Illumina il porto di Sydney e scrivi in oro i nomi dei miei amici.",
+          "title": "Un cielo di desideri"
+        },
+        "W04": {
+          "description": "Indovina chi ha vissuto ogni storia del 2026.",
+          "sample": "Usa gli aneddoti delle nostre gite di squadra come indizi.",
+          "title": "Chi è stato?"
+        },
+        "W05": {
+          "description": "Accendi quattro finestre per un brindisi di mezzanotte.",
+          "sample": "Mostra i vicini del mio palazzo mentre fanno il conto alla rovescia insieme.",
+          "title": "Mezzanotte al civico 27"
+        },
+        "W06": {
+          "description": "Invia tre proposte di appuntamento su una cartolina.",
+          "sample": "Crea una cartolina per mia sorella con tre luoghi da visitare a Osaka.",
+          "title": "Timbro postale 2027"
+        },
+        "W07": {
+          "description": "Componi un anno e ascolta una storia.",
+          "sample": "Vorrei registrare un messaggio per il mio io del futuro.",
+          "title": "Linea di mezzanotte"
+        },
+        "W08": {
+          "description": "Inizia l’anno con una nuotata invernale.",
+          "sample": "Sostituisci la spiaggia con il nostro lago preferito e scrivi i nostri nomi sugli asciugamani.",
+          "title": "Il primo tuffo"
+        },
+        "W09": {
+          "description": "Trasforma tre foto in una striscia di pellicola.",
+          "sample": "Aggiungi la grana della pellicola e una data scritta a mano sotto l’ultimo fotogramma.",
+          "title": "Le ultime tre"
+        },
+        "W10": {
+          "description": "Segui la mezzanotte di città in città.",
+          "sample": "Parti da Tokyo e passa per le città in cui vivono i miei amici.",
+          "title": "Staffetta di mezzanotte"
+        }
+      },
+      "newYearTitle": "Laboratorio di Capodanno",
       "open": "Apri il sito",
       "reference": "Crea un sito ispirato a {{title}} ({{url}}).",
       "request": "La tua richiesta",

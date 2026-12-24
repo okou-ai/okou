@@ -1974,6 +1974,7 @@
       },
       "cardPrompt": "Bantu saya menyesuaikan desain Natal ini. Tanyakan dulu apa yang ingin saya ubah. {{url}}",
       "cards": "Buat kartu",
+      "christmas": "Natal",
       "fill": "Isi contoh",
       "fireworks": {
         "description": "Hiasi langit dengan kembang api, foto, dan harapan.",
@@ -1981,6 +1982,62 @@
         "title": "Kembang api harapan"
       },
       "hint": "Apa yang ingin Anda ubah?",
+      "holidayTitle": "Studio Perayaan",
+      "newYear": "Tahun Baru",
+      "newYearCardPrompt": "Bantu saya menyesuaikan desain Tahun Baru ini. Tanyakan dulu apa yang ingin saya ubah. {{url}}",
+      "newYearSites": {
+        "W01": {
+          "description": "Tangkap dua belas anggur untuk keberuntungan setahun.",
+          "sample": "Tampilkan kenangan dari album keluarga saya di setiap anggur.",
+          "title": "Dua belas anggur keberuntungan"
+        },
+        "W02": {
+          "description": "Buat musik dansa bersama teman.",
+          "sample": "Beri setiap teman satu alat musik agar kami bisa membuat lagu sendiri.",
+          "title": "Remiks tengah malam"
+        },
+        "W03": {
+          "description": "Tulis harapan dengan kembang api di atas New York.",
+          "sample": "Terangi pelabuhan Sydney dan tulis nama teman-teman saya dengan warna emas.",
+          "title": "Langit penuh harapan"
+        },
+        "W04": {
+          "description": "Tebak siapa yang mengalami setiap kisah pada 2026.",
+          "sample": "Gunakan cerita dari acara wisata tim kami sebagai petunjuk.",
+          "title": "Siapa pelakunya?"
+        },
+        "W05": {
+          "description": "Nyalakan lampu di empat jendela untuk bersulang.",
+          "sample": "Tampilkan tetangga di apartemen saya yang sedang menghitung mundur bersama.",
+          "title": "Tengah malam di nomor 27"
+        },
+        "W06": {
+          "description": "Kirim tiga ajakan bertemu kepada teman lewat kartu pos.",
+          "sample": "Buat kartu pos untuk adik saya berisi tiga tempat yang bisa dikunjungi di Osaka.",
+          "title": "Cap pos 2027"
+        },
+        "W07": {
+          "description": "Tekan angka tahun untuk mendengar sebuah cerita.",
+          "sample": "Saya ingin merekam pesan untuk diri saya di masa depan.",
+          "title": "Telepon tengah malam"
+        },
+        "W08": {
+          "description": "Awali tahun dengan berenang di musim dingin.",
+          "sample": "Ganti pantai dengan danau favorit kami dan tulis nama kami di handuk.",
+          "title": "Renang pertama"
+        },
+        "W09": {
+          "description": "Ubah tiga foto menjadi setrip film.",
+          "sample": "Tambahkan tekstur film dan tanggal tulisan tangan di bawah bingkai terakhir.",
+          "title": "Tiga bingkai terakhir"
+        },
+        "W10": {
+          "description": "Ikuti pergantian tahun dari kota ke kota.",
+          "sample": "Mulai dari Tokyo dan kunjungi kota tempat tinggal teman-teman saya.",
+          "title": "Estafet tengah malam"
+        }
+      },
+      "newYearTitle": "Studio Tahun Baru",
       "open": "Buka situs",
       "reference": "Buat situs berdasarkan {{title}} ({{url}}).",
       "request": "Permintaan Anda",

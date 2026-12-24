@@ -278,7 +278,7 @@ function CapabilityCards({
 }: {
   readonly signals: ComposerSignals;
   readonly templatePages: boolean;
-  readonly holidayTemplates: boolean;
+  readonly holidayTemplates: ReturnType<typeof useHolidayTemplates>;
 }) {
   const { t } = useTranslation();
   const createTitle = t(($) => {
@@ -322,7 +322,9 @@ function CapabilityCards({
         <CapabilityCopy
           title={createTitle}
           action={
-            holidayTemplates && <HolidayTemplateEntry signals={signals} />
+            holidayTemplates && (
+              <HolidayTemplateEntry signals={signals} mode={holidayTemplates} />
+            )
           }
           description={t(($) => {
             return $.chat.capabilityHome.create.description;
@@ -397,7 +399,8 @@ export function CapabilityHomeContent({
   const templatePages = useTemplatePages();
   const holidayTemplates = useHolidayTemplates();
   const holidayOpen = useGet(signals.taskChips.home.holidayTemplates$);
-  const holidayPage = holidayTemplates && holidayOpen && selected === "website";
+  const holidayPage =
+    holidayTemplates !== undefined && holidayOpen && selected === "website";
   const createPage = templatePages && isCreateTask(selected);
   const closeButton = (
     <CapabilityCloseButton
@@ -454,7 +457,11 @@ export function CapabilityHomeContent({
         )}
       >
         {holidayPage ? (
-          <HolidayTemplatePage signals={signals} closeButton={closeButton} />
+          <HolidayTemplatePage
+            signals={signals}
+            mode={holidayTemplates}
+            closeButton={closeButton}
+          />
         ) : selected === null ? (
           <div
             className={cn(

@@ -1979,6 +1979,7 @@
       },
       "cardPrompt": "Hilf mir, dieses Weihnachtsmotiv anzupassen. Frag mich zuerst, was ich ändern möchte. {{url}}",
       "cards": "Karte gestalten",
+      "christmas": "Weihnachten",
       "fill": "Beispiel einfügen",
       "fireworks": {
         "description": "Lass Fotos und Wünsche am Himmel erstrahlen.",
@@ -1986,6 +1987,62 @@
         "title": "Wunschfeuerwerk"
       },
       "hint": "Was möchtest du ändern?",
+      "holidayTitle": "Festtagswerkstatt",
+      "newYear": "Neujahr",
+      "newYearCardPrompt": "Hilf mir, dieses Neujahrsmotiv anzupassen. Frag mich zuerst, was ich ändern möchte. {{url}}",
+      "newYearSites": {
+        "W01": {
+          "description": "Fang zwölf Trauben für ein Jahr voller Glück.",
+          "sample": "Zeige bei jeder Traube eine Erinnerung aus meinem Familienalbum.",
+          "title": "Zwölf Glückstrauben"
+        },
+        "W02": {
+          "description": "Produziere einen Dance-Track mit Freunden.",
+          "sample": "Gib allen ein Instrument, damit wir zusammen einen Song schreiben können.",
+          "title": "Mitternachtsmix"
+        },
+        "W03": {
+          "description": "Schreib einen Wunsch mit Feuerwerk über New York.",
+          "sample": "Lass den Hafen von Sydney erstrahlen und schreibe die Namen meiner Freunde in Gold.",
+          "title": "Ein Himmel voller Wünsche"
+        },
+        "W04": {
+          "description": "Errate, wer welche Geschichte 2026 erlebt hat.",
+          "sample": "Verwende Geschichten von unseren Teamausflügen als Hinweise.",
+          "title": "Wer war das?"
+        },
+        "W05": {
+          "description": "Beleuchte vier Fenster und stoße um Mitternacht an.",
+          "sample": "Zeige, wie alle im Haus gemeinsam die Sekunden bis Mitternacht zählen.",
+          "title": "Mitternacht in Haus Nr. 27"
+        },
+        "W06": {
+          "description": "Verschicke drei Verabredungen auf einer Postkarte.",
+          "sample": "Gestalte eine Postkarte für meine Schwester mit drei Ausflugszielen in Osaka.",
+          "title": "Poststempel 2027"
+        },
+        "W07": {
+          "description": "Wähle eine Jahreszahl und höre eine Geschichte.",
+          "sample": "Ich möchte eine Nachricht für mein zukünftiges Ich aufnehmen.",
+          "title": "Mitternachtstelefon"
+        },
+        "W08": {
+          "description": "Starte mit Winterschwimmen ins neue Jahr.",
+          "sample": "Ersetze den Strand durch unseren Lieblingssee und schreibe unsere Namen auf die Handtücher.",
+          "title": "Das erste Bad"
+        },
+        "W09": {
+          "description": "Verwandle drei Fotos in einen Filmstreifen.",
+          "sample": "Füge Filmkörnung und unter dem letzten Bild ein handgeschriebenes Datum hinzu.",
+          "title": "Die letzten drei"
+        },
+        "W10": {
+          "description": "Folge dem Jahreswechsel von Stadt zu Stadt.",
+          "sample": "Starte in Tokio und besuche die Städte, in denen meine Freunde wohnen.",
+          "title": "Mitternachtsstaffel"
+        }
+      },
+      "newYearTitle": "Neujahrswerkstatt",
       "open": "Website öffnen",
       "reference": "Erstelle eine Website nach dem Vorbild von {{title}} ({{url}}).",
       "request": "Deine Wünsche",

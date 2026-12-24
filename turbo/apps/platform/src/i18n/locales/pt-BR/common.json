@@ -1996,6 +1996,7 @@
       },
       "cardPrompt": "Ajude a personalizar este modelo de Natal. Antes de começar, pergunte o que quero mudar. {{url}}",
       "cards": "Criar cartão",
+      "christmas": "Natal",
       "fill": "Usar exemplo",
       "fireworks": {
         "description": "Lance fogos de artifício com fotos e desejos.",
@@ -2003,6 +2004,62 @@
         "title": "Fogos dos desejos"
       },
       "hint": "O que você quer mudar?",
+      "holidayTitle": "Oficina de festas",
+      "newYear": "Ano Novo",
+      "newYearCardPrompt": "Ajude a personalizar este modelo de Ano Novo. Antes de começar, pergunte o que quero mudar. {{url}}",
+      "newYearSites": {
+        "W01": {
+          "description": "Pegue doze uvas para um ano de sorte.",
+          "sample": "Mostre uma lembrança do meu álbum de família a cada uva.",
+          "title": "Doze uvas da sorte"
+        },
+        "W02": {
+          "description": "Crie uma faixa dançante com os amigos.",
+          "sample": "Dê um instrumento a cada amigo para criarmos nossa música.",
+          "title": "Mix da meia-noite"
+        },
+        "W03": {
+          "description": "Escreva um desejo com fogos sobre Nova York.",
+          "sample": "Ilumine o porto de Sydney e escreva o nome dos meus amigos em dourado.",
+          "title": "Céu de desejos"
+        },
+        "W04": {
+          "description": "Adivinhe quem viveu cada história de 2026.",
+          "sample": "Use histórias dos encontros da nossa equipe como pistas.",
+          "title": "Quem fez isso?"
+        },
+        "W05": {
+          "description": "Acenda quatro janelas para brindar à meia-noite.",
+          "sample": "Mostre meus vizinhos fazendo a contagem regressiva juntos.",
+          "title": "Meia-noite no número 27"
+        },
+        "W06": {
+          "description": "Envie três convites a um amigo em um cartão-postal.",
+          "sample": "Crie um cartão-postal para minha irmã com três lugares para visitar em Osaka.",
+          "title": "Carimbo de 2027"
+        },
+        "W07": {
+          "description": "Disque um ano e ouça uma história.",
+          "sample": "Quero gravar uma mensagem para o meu eu do futuro.",
+          "title": "Linha da meia-noite"
+        },
+        "W08": {
+          "description": "Comece o ano com um mergulho de inverno.",
+          "sample": "Troque a praia pelo nosso lago favorito e coloque nossos nomes nas toalhas.",
+          "title": "O primeiro mergulho"
+        },
+        "W09": {
+          "description": "Transforme três fotos em uma tira de filme.",
+          "sample": "Adicione granulação de filme e uma data escrita à mão abaixo da última foto.",
+          "title": "As três últimas"
+        },
+        "W10": {
+          "description": "Acompanhe a virada de cidade em cidade.",
+          "sample": "Comece por Tóquio e siga pelas cidades onde meus amigos moram.",
+          "title": "Revezamento da virada"
+        }
+      },
+      "newYearTitle": "Oficina de Ano Novo",
       "open": "Abrir site",
       "reference": "Crie um site inspirado em {{title}} ({{url}}).",
       "request": "Seu pedido",

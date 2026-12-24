@@ -1996,6 +1996,7 @@
       },
       "cardPrompt": "Ayúdame a personalizar este diseño navideño. Antes de empezar, pregúntame qué quiero cambiar. {{url}}",
       "cards": "Crear una tarjeta",
+      "christmas": "Navidad",
       "fill": "Usar ejemplo",
       "fireworks": {
         "description": "Lanza fuegos artificiales con fotos y deseos.",
@@ -2003,6 +2004,62 @@
         "title": "Fuegos de deseos"
       },
       "hint": "¿Qué quieres cambiar?",
+      "holidayTitle": "Taller de fiestas",
+      "newYear": "Año Nuevo",
+      "newYearCardPrompt": "Ayúdame a personalizar este diseño de Año Nuevo. Antes de empezar, pregúntame qué quiero cambiar. {{url}}",
+      "newYearSites": {
+        "W01": {
+          "description": "Atrapa doce uvas para un año de buena suerte.",
+          "sample": "Haz que cada uva revele un recuerdo de mi álbum familiar.",
+          "title": "Doce uvas de la suerte"
+        },
+        "W02": {
+          "description": "Crea una canción de baile con tus amigos.",
+          "sample": "Dale un instrumento a cada amigo para componer nuestra propia canción.",
+          "title": "Mezcla de medianoche"
+        },
+        "W03": {
+          "description": "Escribe un deseo con fuegos artificiales sobre Nueva York.",
+          "sample": "Ilumina el puerto de Sídney y escribe los nombres de mis amigos en dorado.",
+          "title": "Un cielo de deseos"
+        },
+        "W04": {
+          "description": "Adivina quién vivió cada historia en 2026.",
+          "sample": "Usa anécdotas de los viajes de equipo como pistas.",
+          "title": "¿Quién fue?"
+        },
+        "W05": {
+          "description": "Ilumina cuatro ventanas para brindar a medianoche.",
+          "sample": "Muestra a los vecinos de mi edificio haciendo juntos la cuenta atrás.",
+          "title": "Medianoche en el 27"
+        },
+        "W06": {
+          "description": "Envía tres propuestas de cita en una postal.",
+          "sample": "Haz una postal para mi hermana con tres lugares que visitar en Osaka.",
+          "title": "Matasellos de 2027"
+        },
+        "W07": {
+          "description": "Marca un año y escucha una historia.",
+          "sample": "Quiero grabar un mensaje para mi yo del futuro.",
+          "title": "Línea de medianoche"
+        },
+        "W08": {
+          "description": "Empieza el año con un baño de invierno.",
+          "sample": "Cambia la playa por nuestro lago favorito y pon nuestros nombres en las toallas.",
+          "title": "El primer baño"
+        },
+        "W09": {
+          "description": "Convierte tres fotos en una tira de película.",
+          "sample": "Añade grano de película y una fecha manuscrita debajo del último fotograma.",
+          "title": "Las últimas tres"
+        },
+        "W10": {
+          "description": "Sigue la medianoche de ciudad en ciudad.",
+          "sample": "Empieza en Tokio y recorre las ciudades donde viven mis amigos.",
+          "title": "Relevo de medianoche"
+        }
+      },
+      "newYearTitle": "Taller de Año Nuevo",
       "open": "Abrir sitio web",
       "reference": "Crea un sitio web basado en {{title}} ({{url}}).",
       "request": "Tu petición",

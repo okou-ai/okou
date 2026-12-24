@@ -1979,6 +1979,7 @@
       },
       "cardPrompt": "Help me customize this Christmas design: {{url}}\nAsk what I would like to change before creating it.",
       "cards": "Make a card",
+      "christmas": "Christmas",
       "fill": "Use example",
       "fireworks": {
         "description": "Launch fireworks with photos and wishes.",
@@ -1986,6 +1987,62 @@
         "title": "Wish fireworks"
       },
       "hint": "What would you like to change?",
+      "holidayTitle": "Holiday Studio",
+      "newYear": "New Year",
+      "newYearCardPrompt": "Help me customize this New Year design: {{url}}\nAsk what I would like to change before creating it.",
+      "newYearSites": {
+        "W01": {
+          "description": "Catch twelve grapes for a year of good luck.",
+          "sample": "Make each grape reveal a memory from my family album.",
+          "title": "Twelve Lucky Grapes"
+        },
+        "W02": {
+          "description": "Make a dance track with friends.",
+          "sample": "Give each of my friends an instrument so we can build our own song.",
+          "title": "Midnight Mixer"
+        },
+        "W03": {
+          "description": "Write a wish in fireworks over New York.",
+          "sample": "Light up the harbor in Sydney and write the names of my friends in gold.",
+          "title": "Sky Full of Wishes"
+        },
+        "W04": {
+          "description": "Guess who lived each story in 2026.",
+          "sample": "Turn the clues into stories from our team retreats.",
+          "title": "Who Did That?"
+        },
+        "W05": {
+          "description": "Light four windows for a midnight toast.",
+          "sample": "Show the people in my apartment building counting down together.",
+          "title": "Midnight at No. 27"
+        },
+        "W06": {
+          "description": "Send a friend three dates on a postcard.",
+          "sample": "Turn this into a postcard for my sister with three places to visit in Osaka.",
+          "title": "Postmarked 2027"
+        },
+        "W07": {
+          "description": "Dial a year and get a story back.",
+          "sample": "Let me record a message for my future self.",
+          "title": "Midnight Hotline"
+        },
+        "W08": {
+          "description": "Start the year with a winter swim.",
+          "sample": "Change the beach to our favorite lake and add our names to the towels.",
+          "title": "The First Dip"
+        },
+        "W09": {
+          "description": "Turn three photos into a film strip.",
+          "sample": "Add film grain and a handwritten date below the last frame.",
+          "title": "The Last Three"
+        },
+        "W10": {
+          "description": "Follow midnight from city to city.",
+          "sample": "Follow the cities where my friends live, starting in Tokyo.",
+          "title": "Midnight Relay"
+        }
+      },
+      "newYearTitle": "New Year Studio",
       "open": "Open website",
       "reference": "Create a website based on {{title}} ({{url}}).",
       "request": "Your request",

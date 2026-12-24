@@ -14,6 +14,7 @@ export enum FeatureSwitchKey {
   ImageModelGuidance = "imageModelGuidance",
   ComposerImageCategories = "composerImageCategories",
   HolidayTemplates = "holidayTemplates",
+  NewYearTemplates = "newYearTemplates",
   ComposerWebsiteCategories = "composerWebsiteCategories",
   DesktopComputers = "desktopComputers",
   OkouChromeExtension = "okouChromeExtension",

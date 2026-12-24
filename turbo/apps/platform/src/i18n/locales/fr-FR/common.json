@@ -1996,6 +1996,7 @@
       },
       "cardPrompt": "Aidez-moi à personnaliser ce modèle de Noël. Demandez-moi d’abord ce que je veux changer. {{url}}",
       "cards": "Créer une carte",
+      "christmas": "Noël",
       "fill": "Insérer un exemple",
       "fireworks": {
         "description": "Illuminez le ciel avec vos photos et vos vœux.",
@@ -2003,6 +2004,62 @@
         "title": "Feu de vœux"
       },
       "hint": "Que souhaitez-vous modifier ?",
+      "holidayTitle": "Atelier des fêtes",
+      "newYear": "Nouvel An",
+      "newYearCardPrompt": "Aidez-moi à personnaliser ce modèle du Nouvel An. Demandez-moi d’abord ce que je veux changer. {{url}}",
+      "newYearSites": {
+        "W01": {
+          "description": "Attrapez douze grains de raisin pour une année de chance.",
+          "sample": "Fais apparaître un souvenir de mon album de famille à chaque raisin.",
+          "title": "Douze raisins porte-bonheur"
+        },
+        "W02": {
+          "description": "Créez un morceau dansant entre amis.",
+          "sample": "Donne un instrument à chacun pour qu’on compose notre chanson.",
+          "title": "Mix de minuit"
+        },
+        "W03": {
+          "description": "Écrivez un vœu en feux d’artifice au-dessus de New York.",
+          "sample": "Illumine le port de Sydney et écris le nom de mes amis en lettres d’or.",
+          "title": "Un ciel de vœux"
+        },
+        "W04": {
+          "description": "Devinez qui a vécu chaque anecdote de 2026.",
+          "sample": "Utilise des anecdotes de nos séminaires d’équipe comme indices.",
+          "title": "C’était qui ?"
+        },
+        "W05": {
+          "description": "Allumez quatre fenêtres pour trinquer à minuit.",
+          "sample": "Montre les voisins de mon immeuble en train de faire le compte à rebours ensemble.",
+          "title": "Minuit au numéro 27"
+        },
+        "W06": {
+          "description": "Proposez trois rendez-vous à un ami sur une carte postale.",
+          "sample": "Crée une carte postale pour ma sœur avec trois lieux à visiter à Osaka.",
+          "title": "Cachet de 2027"
+        },
+        "W07": {
+          "description": "Composez une année pour écouter une histoire.",
+          "sample": "Permets-moi d’enregistrer un message pour mon futur moi.",
+          "title": "Allô minuit"
+        },
+        "W08": {
+          "description": "Commencez l’année par une baignade hivernale.",
+          "sample": "Remplace la plage par notre lac préféré et ajoute nos prénoms sur les serviettes.",
+          "title": "Le premier bain"
+        },
+        "W09": {
+          "description": "Transformez trois photos en bande de film.",
+          "sample": "Ajoute du grain et une date manuscrite sous la dernière image.",
+          "title": "Les trois dernières"
+        },
+        "W10": {
+          "description": "Suivez le passage à minuit de ville en ville.",
+          "sample": "Pars de Tokyo et passe par les villes où vivent mes amis.",
+          "title": "Relais de minuit"
+        }
+      },
+      "newYearTitle": "Atelier du Nouvel An",
       "open": "Ouvrir le site",
       "reference": "Crée un site inspiré de {{title}} ({{url}}).",
       "request": "Votre demande",
