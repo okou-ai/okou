@@ -49,6 +49,51 @@ final class CommandLogEntryTests: XCTestCase, @unchecked Sendable {
     await fulfillment(of: [appended], timeout: 3)
   }
 
+  @MainActor
+  func testActivityWatcherRestartsAfterStoppingWithRefreshesPending() async throws {
+    let directory = try makeTempDir()
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let log = directory.appendingPathComponent("activity.jsonl")
+    let start = #"{"id":"job","kind":"exec","command":"pwd","status":"running","startedAt":"2026-12-10T07:00:00Z"}"#
+    try Data((start + "\n").utf8).write(to: log)
+    let finished = expectation(description: "Latest activity after restarting")
+    let watcher = RemoteActivityWatcher(url: log) { entries in
+      XCTAssertEqual(entries.map(\.id), ["job"])
+      XCTAssertEqual(entries.first?.status, .succeeded)
+      finished.fulfill()
+    }
+    defer { watcher.stop() }
+    watcher.refresh()
+    watcher.refresh()
+    watcher.stop()
+
+    let finish = #"{"id":"job","kind":"exec","status":"exited","exitCode":0,"finishedAt":"2026-12-10T07:00:01.500Z"}"#
+    let handle = try FileHandle(forWritingTo: log)
+    try handle.seekToEnd()
+    try handle.write(contentsOf: Data((finish + "\n").utf8))
+    try handle.close()
+    for _ in 0..<4 { watcher.refresh() }
+    await fulfillment(of: [finished], timeout: 3)
+  }
+
+  func testRemoteActivityReaderLimitsAfterMergingStartAndFinishRecords() throws {
+    let directory = try makeTempDir()
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let log = directory.appendingPathComponent("activity.jsonl")
+    let base = Date(timeIntervalSince1970: 1_700_000_000)
+    var lines = (0...100).reversed().map { index in
+      let start = base.addingTimeInterval(TimeInterval(index)).ISO8601Format()
+      return #"{"id":"\#(index)","kind":"exec","command":"echo \#(index)","status":"running","startedAt":"\#(start)"}"#
+    }
+    lines.append(#"{"id":"100","kind":"exec","status":"exited","exitCode":0,"finishedAt":"2023-11-14T22:15:00.500Z"}"#)
+    try Data(lines.joined(separator: "\n").utf8).write(to: log)
+    let entries = RemoteActivityReader.load(from: log)
+    XCTAssertEqual(entries.map(\.id), (1...100).reversed().map(String.init))
+    XCTAssertEqual(entries.first?.title, "echo 100")
+    XCTAssertEqual(entries.first?.status, .succeeded)
+    XCTAssertEqual(entries.first?.completedAt, base.addingTimeInterval(100.5))
+  }
+
   func testRemoteActivityReaderMergesExecLifecycleAndFormatsRemoteOperations() throws {
     let dir = try makeTempDir()
     defer { try? FileManager.default.removeItem(at: dir) }

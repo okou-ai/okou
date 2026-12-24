@@ -7,7 +7,12 @@ import type {
 import { computerAccessDurationSchema } from "@okouai/api-contracts/validators/computer-access";
 import { computerDurationLabel } from "../computer-access-duration.ts";
 import { i18n } from "../../i18n/index.ts";
-import type { AuditTimeRange } from "../../signals/audit-page/audit-page-model.ts";
+import {
+  auditConnectorName,
+  formatShortId,
+  type AuditResourceOption,
+  type AuditTimeRange,
+} from "../../signals/audit-page/audit-page-model.ts";
 import type { AuditFormatters } from "../../signals/locale-formatters.ts";
 
 // Keep every i18n.t selector static so i18next-cli extracts all keys.
@@ -254,7 +259,63 @@ export function auditFilterActionLabel(action: AuditAction): string {
   }
 }
 
-export function verificationLabel(operation: string | undefined) {
+export function auditDeviceFallback(
+  id: string | null,
+  savedName?: string,
+): string {
+  const label =
+    savedName ??
+    i18n.t(($) => {
+      return $.auditHistory.fallbacks.remoteDevice;
+    });
+  // Keep the ID visible even when the name or translated label is truncated.
+  return id ? `${formatShortId(id, 4)} · ${label}` : label;
+}
+
+export function auditEventResourceName(
+  event: AuditEvent,
+  catalogName: string | undefined,
+): string {
+  if (event.type === "security") {
+    return verificationLabel(event.details.operation);
+  }
+  if (event.type === "remote_device") {
+    return (
+      event.details.displayName?.trim() ||
+      event.deviceName?.trim() ||
+      auditDeviceFallback(event.deviceId)
+    );
+  }
+  if (!event.customConnectorId && catalogName) {
+    return catalogName;
+  }
+  return auditConnectorName(
+    event,
+    i18n.t(($) => {
+      return $.auditHistory.fallbacks.connector;
+    }),
+  );
+}
+
+export function auditFilterResourceLabel(option: AuditResourceOption): string {
+  if (option.kind === "remote_device") {
+    return (
+      option.currentName ??
+      auditDeviceFallback(option.id, option.snapshot?.name)
+    );
+  }
+  if (!option.deleted) {
+    return option.label;
+  }
+  return i18n.t(
+    ($) => {
+      return $.auditHistory.filters.deletedResourceOption;
+    },
+    { name: option.label },
+  );
+}
+
+function verificationLabel(operation: string | undefined) {
   switch (operation) {
     case "accountAccess": {
       return i18n.t(($) => {
@@ -512,6 +573,16 @@ export function auditConnectionKindText(
     case "desktop": {
       return i18n.t(($) => {
         return $.auditHistory.connectionKinds.desktop;
+      });
+    }
+    case "standalone": {
+      return i18n.t(($) => {
+        return $.auditHistory.connectionKinds.standalone;
+      });
+    }
+    case "android": {
+      return i18n.t(($) => {
+        return $.remoteDevices.androidPhone;
       });
     }
     case "ios": {

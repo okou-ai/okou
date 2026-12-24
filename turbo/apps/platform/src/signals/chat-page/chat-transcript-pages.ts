@@ -18,7 +18,6 @@ interface TranscriptPage {
   readonly end: number;
 }
 
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.groups[].question.grant.duration$
 function transcriptPages(groups: readonly ChatEventGroup[]) {
   const pages: TranscriptPage[] = [];
   const pageByEvent = new Map<string, number>();
@@ -213,7 +212,6 @@ interface MountedTranscript {
   rows: ChatThreadRowSignals[][];
 }
 
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.layout$.result.rows[][].model$.result.group.question.grant.duration$
 function createPageGeometry(
   mounted$: Computed<MountedTranscript | null>,
   sizes$: ReturnType<typeof createPageMeasurements>["sizes$"],
@@ -229,7 +227,6 @@ function createPageGeometry(
     }
     return offsets;
   });
-  // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.rows[][].model$.result.group.question.grant.duration$
   const layout$ = computed((get) => {
     const range = get(mounted$);
     if (!range) {
@@ -286,13 +283,11 @@ export function createTranscriptWindow(
   groups$: Computed<ChatEventGroup[]>,
   position$: Computed<ThreadScrollPosition | null>,
 ) {
-  // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.groups[].question.grant.duration$
   const index$ = computed((get) => {
     const groups = get(groups$);
     return groups.length < MIN_VIRTUAL_GROUPS ? null : transcriptPages(groups);
   });
   // Reuse the page lookup even for a folded event with no mounted row.
-  // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.question.grant.duration$
   const groupForEvent$ = command(({ get }, eventId: string) => {
     const index = get(index$);
     const page = index?.pages[index.pageByEvent.get(eventId) ?? -1];
@@ -408,7 +403,6 @@ function anchorInPageWindow(
   };
 }
 
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.layout$.result.rows[][].model$.result.group.question.grant.duration$
 export function createTranscriptPages(
   window: ReturnType<typeof createTranscriptWindow>,
   visibleRows$: Computed<readonly ChatThreadRowSignals[]>,
@@ -418,7 +412,6 @@ export function createTranscriptPages(
   const { index$, range$, fillViewport$, measurements } = window;
   // Until the next window's signal objects are ready, the existing rows
   // still determine both the pages on screen and their surrounding spacers.
-  // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.index.groups[].question.grant.duration$
   const mounted$ = computed((get): MountedTranscript | null => {
     const index = get(index$);
     if (!index) {
@@ -441,7 +434,6 @@ export function createTranscriptPages(
     }
     const first = Math.min(...byPage.keys());
     const last = Math.max(...byPage.keys());
-    // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return[].model$.result.group.question.grant.duration$
     const rows = index.pages.slice(first, last + 1).map((_, i) => {
       return byPage.get(first + i) ?? [];
     });

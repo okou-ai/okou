@@ -1,13 +1,23 @@
 import type { ReactNode } from "react";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { ArrowRight, Gift } from "lucide-react";
-import { Button } from "@okouai/ui";
+import { Button, SegmentControl, SegmentControlItem, cn } from "@okouai/ui";
 import { useGet, useLastResolved, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import { platformStaticAssetUrl } from "../../lib/static-assets.ts";
 import { featureSwitches$ } from "../../signals/external/feature-switch.ts";
 import type { ComposerSignals } from "../../signals/okou-page/composer-signals.ts";
-import { HolidayCards, holidayAsset } from "./holiday-cards.tsx";
+import {
+  newYearAsset,
+  newYearCards,
+  newYearSites,
+  newYearWebsiteOrder,
+} from "./new-year-templates.ts";
+import {
+  HolidayCards,
+  holidayAsset,
+  christmasCards,
+} from "./holiday-cards.tsx";
 import { HolidayWebsites } from "./holiday-websites.tsx";
 import { SearchField } from "./search-field.tsx";
 import { TemplateSearchEmpty } from "./template-category-filter.tsx";
@@ -46,25 +56,94 @@ function studioPreview(slug: (typeof studioSites)[number]["slug"]) {
   };
 }
 
-export function useHolidayTemplates() {
-  return (
-    useLastResolved(featureSwitches$)?.[FeatureSwitchKey.HolidayTemplates] ===
-    true
-  );
+function buildNewYearWebsites(copy: {
+  readonly newYearSites: Record<
+    (typeof newYearSites)[number]["id"],
+    {
+      readonly title: string;
+      readonly description: string;
+      readonly sample: string;
+    }
+  >;
+  readonly fireworks: {
+    readonly title: string;
+    readonly description: string;
+    readonly sample: string;
+  };
+  readonly train: {
+    readonly title: string;
+    readonly description: string;
+    readonly sample: string;
+  };
+  readonly together: {
+    readonly title: string;
+    readonly description: string;
+    readonly sample: string;
+  };
+}) {
+  return newYearWebsiteOrder.flatMap((id) => {
+    const newSite = newYearSites.find((site) => {
+      return site.id === id;
+    });
+    if (newSite) {
+      return [{ ...newSite, ...copy.newYearSites[newSite.id] }];
+    }
+    const reused = studioSites.find((site) => {
+      return site.slug === id;
+    });
+    if (
+      !reused ||
+      (id !== "fireworks" && id !== "train" && id !== "together")
+    ) {
+      return [];
+    }
+    return [
+      {
+        ...reused,
+        slug: `new-year-${reused.slug}`,
+        ...copy[id],
+        ...studioPreview(reused.slug),
+        item: undefined,
+      },
+    ];
+  });
+}
+
+type HolidayMode = "christmas" | "newYear" | "both";
+
+export function useHolidayTemplates(): HolidayMode | undefined {
+  const switches = useLastResolved(featureSwitches$);
+  const christmas = switches?.[FeatureSwitchKey.HolidayTemplates] === true;
+  if (switches?.[FeatureSwitchKey.NewYear] === true) {
+    return christmas ? "both" : "newYear";
+  }
+  return christmas ? "christmas" : undefined;
+}
+
+function useStudioTitle(mode: HolidayMode) {
+  const { t } = useTranslation();
+  return t(($) => {
+    if (mode === "both") {
+      return $.chat.holidayTemplates.holidayTitle;
+    }
+    return mode === "newYear"
+      ? $.chat.holidayTemplates.newYearTitle
+      : $.chat.holidayTemplates.title;
+  });
 }
 
 export function HolidayTemplateEntry({
   signals,
+  mode,
 }: {
   readonly signals: ComposerSignals;
+  readonly mode: HolidayMode;
 }) {
   const { t } = useTranslation();
+  const title = useStudioTitle(mode);
   const openHolidayTemplates = useSet(
     signals.taskChips.home.openHolidayTemplates$,
   );
-  const title = t(($) => {
-    return $.chat.holidayTemplates.title;
-  });
   const summary = t(($) => {
     return $.chat.holidayTemplates.summary;
   });
@@ -83,7 +162,11 @@ export function HolidayTemplateEntry({
         alt=""
         aria-hidden
         className="pointer-events-none absolute inset-y-0 right-0 -z-20 h-full w-auto max-w-none select-none"
-        src={holidayAsset("banner.webp")}
+        src={
+          mode === "christmas"
+            ? holidayAsset("banner.webp")
+            : newYearAsset("banner.webp")
+        }
         onError={(event) => {
           event.currentTarget.hidden = true;
         }}
@@ -110,14 +193,65 @@ export function HolidayTemplateEntry({
   );
 }
 
+function HolidaySeasonControl({
+  signals,
+  season,
+}: {
+  readonly signals: ComposerSignals;
+  readonly season: Exclude<HolidayMode, "both">;
+}) {
+  const { t } = useTranslation();
+  const copy = t(
+    ($) => {
+      return $.chat.holidayTemplates;
+    },
+    { returnObjects: true },
+  );
+  const changeSeason = useSet(signals.taskChips.home.changeHolidaySeason$);
+  const newYear = season === "newYear";
+  const itemClass = cn(
+    "px-2.5 text-xs @lg:px-3.5 @lg:text-sm",
+    newYear
+      ? "text-white/85 not-data-checked:hover:bg-white/15 not-data-checked:hover:text-white data-checked:bg-white data-checked:text-slate-900"
+      : "text-emerald-950/75 not-data-checked:hover:bg-white/40 not-data-checked:hover:text-emerald-950 data-checked:bg-white data-checked:text-emerald-950",
+  );
+  return (
+    <SegmentControl<typeof season>
+      aria-label={copy.holidayTitle}
+      value={season}
+      onValueChange={changeSeason}
+      className={cn(
+        "h-8 p-0.5 backdrop-blur-sm @lg:h-9",
+        newYear
+          ? "bg-white/16 ring-1 ring-inset ring-white/20"
+          : "bg-emerald-950/10 ring-1 ring-inset ring-emerald-950/8",
+      )}
+    >
+      <SegmentControlItem value="christmas" className={itemClass}>
+        {copy.christmas}
+      </SegmentControlItem>
+      <SegmentControlItem value="newYear" className={itemClass}>
+        {copy.newYear}
+      </SegmentControlItem>
+    </SegmentControl>
+  );
+}
+
 export function HolidayTemplatePage({
   signals,
   closeButton,
+  mode,
 }: {
   readonly signals: ComposerSignals;
+  readonly mode: HolidayMode;
   readonly closeButton: ReactNode;
 }) {
   const { t } = useTranslation();
+  const title = useStudioTitle(mode);
+  const selected = useGet(signals.taskChips.home.holidaySeason$);
+  const season = mode === "both" ? selected : mode;
+  const newYear = season === "newYear";
+  const asset = newYear ? newYearAsset : holidayAsset;
   const query = useGet(signals.taskChips.home.templateQuery$);
   const searchTemplates = useSet(signals.taskChips.home.searchTemplates$);
   const { catalog, isLoading } = useBuiltinTemplateCatalog();
@@ -129,52 +263,67 @@ export function HolidayTemplatePage({
   );
   // Keep interactive sites usable before a generation package exists.
   // Catalog websites still carry their registered template selection.
-  const websites = [
-    ...studioSites.map((site) => {
-      return {
-        ...site,
-        ...copy[site.slug],
-        ...studioPreview(site.slug),
-        item: undefined,
-      };
-    }),
-    ...(catalog?.websites ?? [])
-      .filter((site) => {
-        return site.slug.startsWith("holiday-");
-      })
-      .map((item) => {
-        return { ...item, item, sample: item.description };
-      }),
-  ].filter((site) => {
+  const websites = (
+    newYear
+      ? buildNewYearWebsites(copy)
+      : [
+          ...studioSites.map((site) => {
+            return {
+              ...site,
+              ...copy[site.slug],
+              ...studioPreview(site.slug),
+              item: undefined,
+            };
+          }),
+          ...(catalog?.websites ?? [])
+            .filter((site) => {
+              return site.slug.startsWith("holiday-");
+            })
+            .map((item) => {
+              return { ...item, item, sample: item.description };
+            }),
+        ]
+  ).filter((site) => {
     return matchesTemplateQuery(query, site.title, [
       site.description,
       site.slug,
     ]);
   });
+  const designs = (newYear ? newYearCards : christmasCards).filter((design) => {
+    return matchesTemplateQuery(query, design.title, [copy[season]]);
+  });
   return (
     <section
-      aria-label={copy.title}
-      aria-busy={isLoading || undefined}
+      aria-label={title}
+      aria-busy={(!newYear && isLoading) || undefined}
       className="flex min-w-0 flex-col gap-3 pb-16 pt-3 motion-safe:animate-template-page-in"
     >
-      <div className="relative isolate flex aspect-[3.5] items-center overflow-hidden rounded-surface bg-sky-100 px-[5%] py-3 @lg:aspect-[5.6]">
-        <picture className="absolute inset-0 -z-10">
-          <source
-            media="(min-width: 768px)"
-            srcSet={holidayAsset("banner.webp")}
-          />
+      <div
+        className={cn(
+          "relative isolate flex aspect-[3.5] items-center overflow-hidden rounded-surface px-[5%] py-3 @lg:aspect-[5.6]",
+          newYear ? "bg-slate-950 text-white" : "bg-sky-100 text-emerald-950",
+          mode === "both" && "min-h-28 @lg:min-h-32",
+        )}
+      >
+        <picture key={season} className="absolute inset-0 -z-10">
+          <source media="(min-width: 768px)" srcSet={asset("banner.webp")} />
           <img
             alt=""
             className="size-full object-cover object-right"
-            src={holidayAsset("compact.webp")}
+            src={asset("compact.webp")}
             onError={(event) => {
               event.currentTarget.hidden = true;
             }}
           />
         </picture>
-        <h2 className="max-w-[65%] text-balance text-[clamp(1rem,5.2cqw,2.5rem)] font-semibold leading-tight tracking-tight text-emerald-950">
-          {copy.title}
-        </h2>
+        <div className="flex max-w-[65%] flex-col items-start gap-2 @lg:gap-3">
+          <h2 className="text-balance text-[clamp(1rem,5.2cqw,2.5rem)] font-semibold leading-tight tracking-tight">
+            {title}
+          </h2>
+          {mode === "both" && (
+            <HolidaySeasonControl signals={signals} season={season} />
+          )}
+        </div>
       </div>
       <div className="flex items-center justify-between gap-2 pt-1">
         <h3 className="shrink-0 text-base font-medium @max-sm:hidden">
@@ -192,13 +341,15 @@ export function HolidayTemplatePage({
         />
         {closeButton}
       </div>
-      <BuiltinTemplateError />
+      {!newYear && <BuiltinTemplateError />}
       {websites.length > 0 ? (
         <HolidayWebsites sites={websites} signals={signals} />
-      ) : catalog !== null ? (
+      ) : designs.length === 0 && (newYear || catalog !== null) ? (
         <TemplateSearchEmpty />
       ) : null}
-      <HolidayCards signals={signals} />
+      {designs.length > 0 && (
+        <HolidayCards signals={signals} designs={designs} newYear={newYear} />
+      )}
     </section>
   );
 }

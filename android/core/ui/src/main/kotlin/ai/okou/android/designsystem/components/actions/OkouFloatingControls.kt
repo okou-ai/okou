@@ -94,6 +94,19 @@ private fun Modifier.floatingPress(interactions: InteractionSource, enabled: Boo
     }
 }
 
+/**
+ * iOS's one glass capsule for related bar buttons: the group draws one floating fill behind its
+ * members, each an [OkouFloatingSurface] of the same tone, so only a press sets one apart.
+ */
+@Composable
+fun OkouFloatingGroup(modifier: Modifier = Modifier, content: @Composable RowScope.() -> Unit) {
+    Row(
+        modifier.okouFloatingContainer(),
+        verticalAlignment = Alignment.CenterVertically,
+        content = content,
+    )
+}
+
 /** The flat container behind every floating control; its size comes from [modifier]. */
 @Composable
 fun OkouFloatingSurface(

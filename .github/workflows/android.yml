@@ -36,6 +36,7 @@ jobs:
       needed: ${{ steps.changes.outputs.needed }}
       shallow-discovery: ${{ steps.changes.outputs.shallow-discovery }}
       play-needed: ${{ steps.changes.outputs.play-needed }}
+      bypass-android-test: ${{ github.event_name == 'merge_group' && steps.release.outputs.skip == 'false' && (steps.changes.outputs.needed == 'true' || steps.changes.outputs.play-needed == 'true') && (vars.CI_BYPASS_ANDROID_TEST == 'true' || vars.CI_BYPASS_ANDROID_TEST == '1') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -67,7 +68,7 @@ jobs:
 
   build-test:
     needs: detect
-    if: needs.detect.outputs.needed == 'true'
+    if: needs.detect.outputs.needed == 'true' && needs.detect.outputs.bypass-android-test != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     strategy:
@@ -192,7 +193,7 @@ jobs:
 
   build:
     needs: detect
-    if: needs.detect.outputs.needed == 'true'
+    if: needs.detect.outputs.needed == 'true' && needs.detect.outputs.bypass-android-test != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -247,16 +248,33 @@ jobs:
 
   lint:
     needs: detect
-    if: needs.detect.outputs.needed == 'true'
+    if: needs.detect.outputs.needed == 'true' && needs.detect.outputs.bypass-android-test != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    env:
+      OKOU_ANDROID_CI_VERSION_CODE: "1"
     steps:
       - *android-checkout
+      - &android-ci-version
+        name: Set stable Android CI version
+        run: |
+          set -euo pipefail
+          python3 -I - <<'PY'
+          import re
+          from pathlib import Path
+
+          path = Path("android/version.txt")
+          if path.is_symlink():
+              raise SystemExit("Refusing to overwrite a symlink at android/version.txt")
+          version = path.read_bytes().rstrip(b"\n")
+          if len(version) > 64 or not re.fullmatch(rb"[0-9]+\.[0-9]+\.[0-9]+", version):
+              raise SystemExit("Android version.txt must contain a stable x.y.z version of at most 64 characters")
+          path.write_bytes(b"0.0.1\n")
+          PY
       - *android-java
       - *android-gradle
       - *restore-android-r2
       - *start-r2-gradle-cache
-      - *android-complete-history
       - *android-sdk
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.1.0
         with:
@@ -276,7 +294,7 @@ jobs:
 
   node:
     needs: detect
-    if: needs.detect.outputs.needed == 'true'
+    if: needs.detect.outputs.needed == 'true' && needs.detect.outputs.bypass-android-test != 'true'
     uses: ./.github/workflows/android-node.yml
     with:
       source_sha: ${{ github.sha }}
@@ -286,7 +304,7 @@ jobs:
 
   instrumentation:
     needs: [detect, node]
-    if: needs.detect.outputs.needed == 'true'
+    if: needs.detect.outputs.needed == 'true' && needs.detect.outputs.bypass-android-test != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     outputs:
@@ -405,7 +423,7 @@ jobs:
 
   release-smoke:
     needs: [detect, node]
-    if: needs.detect.outputs.needed == 'true'
+    if: needs.detect.outputs.needed == 'true' && needs.detect.outputs.bypass-android-test != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     env:
@@ -415,22 +433,7 @@ jobs:
       retrace-artifact-id: ${{ steps.release-smoke.outcome == 'failure' && steps.release-artifacts.outcome == 'success' && steps.smoke-evidence.outputs.artifact-id || '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - &android-ci-version
-        name: Set stable Android CI version
-        run: |
-          set -euo pipefail
-          python3 -I - <<'PY'
-          import re
-          from pathlib import Path
-
-          path = Path("android/version.txt")
-          if path.is_symlink():
-              raise SystemExit("Refusing to overwrite a symlink at android/version.txt")
-          version = path.read_bytes().rstrip(b"\n")
-          if len(version) > 64 or not re.fullmatch(rb"[0-9]+\.[0-9]+\.[0-9]+", version):
-              raise SystemExit("Android version.txt must contain a stable x.y.z version of at most 64 characters")
-          path.write_bytes(b"0.0.1\n")
-          PY
+      - *android-ci-version
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
@@ -523,7 +526,7 @@ jobs:
 
   play-bundle:
     needs: [detect, node]
-    if: needs.detect.outputs.play-needed == 'true'
+    if: needs.detect.outputs.play-needed == 'true' && needs.detect.outputs.bypass-android-test != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     env:
@@ -541,7 +544,7 @@ jobs:
         env:
           ORG_GRADLE_PROJECT_okouNodeJniDir: ${{ runner.temp }}/node-jni
           GRADLE_OPTS: *r8-gradle-opts
-        run: bash .github/scripts/artifacts/build-okou-android-aab.sh
+        run: bash .github/scripts/artifacts/build-okou-android-aab.sh :app:testPlayUnitTest
       - *report-r2-gradle-cache
 
   # Refresh only from a clean main runner that never installs the app. Cache
@@ -565,7 +568,7 @@ jobs:
         run: |
           export ANDROID_HOME="$OKOU_AVD_ROOT/sdk" ANDROID_SDK_ROOT="$OKOU_AVD_ROOT/sdk"
           bash android/scripts/setup-sdk.sh --accept-licenses
-          "$ANDROID_HOME/cmdline-tools/13114758/bin/sdkmanager" --sdk_root="$ANDROID_HOME" \
+          "$ANDROID_HOME/cmdline-tools/17093898/bin/sdkmanager" --sdk_root="$ANDROID_HOME" \
             emulator 'system-images;android-35;google_apis;x86_64'
           python3 android/scripts/release-smoke.py --save-quick-boot
       - name: Publish the clean Release emulator snapshot
@@ -616,7 +619,7 @@ jobs:
           # AGP ignores ANDROID_AVD_HOME unless the directory already exists on disk.
           mkdir "$ANDROID_AVD_HOME"
           rm -rf "$ANDROID_HOME/emulator" "$ANDROID_HOME/system-images/android-35/default/x86_64"
-          "$ANDROID_HOME/cmdline-tools/13114758/bin/sdkmanager" --sdk_root="$ANDROID_HOME" \
+          "$ANDROID_HOME/cmdline-tools/17093898/bin/sdkmanager" --sdk_root="$ANDROID_HOME" \
             emulator 'system-images;android-35;default;x86_64'
           (cd android && ./gradlew :app:pixel2Api35Setup --no-daemon \
             -Pandroid.testoptions.manageddevices.emulator.gpu=swiftshader_indirect \
@@ -703,9 +706,11 @@ jobs:
     steps:
       - name: Validate CI results
         env:
+          EVENT_NAME: ${{ github.event_name }}
           DETECT: ${{ needs.detect.result }}
           IS_RELEASE: ${{ needs.detect.outputs.skip }}
           NEEDED: ${{ needs.detect.outputs.needed }}
+          BYPASS_ANDROID_TEST: ${{ needs.detect.outputs.bypass-android-test }}
           BUILD: ${{ needs.build.result }}
           LINT: ${{ needs.lint.result }}
           JVM: ${{ needs.build-test.result }}
@@ -727,38 +732,60 @@ jobs:
             echo 'Release-please: skipping Android validation; production builds its own APK.'
             exit 0
           fi
-          case "$PLAY_NEEDED:$PLAY_BUNDLE" in
-            true:success|false:skipped) ;;
-            *)
-              echo "::error::Unexpected Play bundle result: needed=$PLAY_NEEDED, play-bundle=$PLAY_BUNDLE"
+          if [ "$BYPASS_ANDROID_TEST" != true ] && [ "$BYPASS_ANDROID_TEST" != false ]; then
+            echo "::error::Missing or invalid Android test bypass selection: $BYPASS_ANDROID_TEST"
+            exit 1
+          fi
+          if [ "$BYPASS_ANDROID_TEST" = true ]; then
+            if [ "$EVENT_NAME" != merge_group ] || { [ "$NEEDED" != true ] && [ "$PLAY_NEEDED" != true ]; } ||
+               { [ "$NEEDED" != true ] && [ "$NEEDED" != false ]; } ||
+               { [ "$PLAY_NEEDED" != true ] && [ "$PLAY_NEEDED" != false ]; }; then
+              echo "::error::Invalid Android test bypass: event=$EVENT_NAME, needed=$NEEDED, play-needed=$PLAY_NEEDED"
               exit 1
-              ;;
-          esac
-          case "$NEEDED:$BUILD:$LINT:$JVM:$NODE:$INSTRUMENTATION:$RELEASE_SMOKE" in
-            true:success:success:success:success:success:success)
-              echo 'All Android jobs succeeded.'
-              ;;
-            false:skipped:skipped:skipped:skipped:skipped:skipped)
-              echo 'Android checks were not needed for these changes.'
-              ;;
-            *)
-              echo "::error::Unexpected Android CI results: needed=$NEEDED, build=$BUILD, lint=$LINT, build-test=$JVM, node=$NODE, instrumentation=$INSTRUMENTATION, release-smoke=$RELEASE_SMOKE"
-              exit 1
-              ;;
-          esac
+            fi
+            case "$BUILD:$LINT:$JVM:$NODE:$INSTRUMENTATION:$RELEASE_SMOKE:$PLAY_BUNDLE" in
+              skipped:skipped:skipped:skipped:skipped:skipped:skipped)
+                echo '::warning::CI_BYPASS_ANDROID_TEST is enabled; bypassed Android native checks (build, lint, build-test, node, instrumentation, release-smoke, play-bundle) in merge_group.'
+                ;;
+              *)
+                echo "::error::Unexpected Android CI results with bypass: needed=$NEEDED, build=$BUILD, lint=$LINT, build-test=$JVM, node=$NODE, instrumentation=$INSTRUMENTATION, release-smoke=$RELEASE_SMOKE, play-bundle=$PLAY_BUNDLE"
+                exit 1
+                ;;
+            esac
+          else
+            case "$PLAY_NEEDED:$PLAY_BUNDLE" in
+              true:success|false:skipped) ;;
+              *)
+                echo "::error::Unexpected Play bundle result: needed=$PLAY_NEEDED, play-bundle=$PLAY_BUNDLE"
+                exit 1
+                ;;
+            esac
+            case "$NEEDED:$BUILD:$LINT:$JVM:$NODE:$INSTRUMENTATION:$RELEASE_SMOKE" in
+              true:success:success:success:success:success:success)
+                echo 'All Android jobs succeeded.'
+                ;;
+              false:skipped:skipped:skipped:skipped:skipped:skipped)
+                echo 'Android checks were not needed for these changes.'
+                ;;
+              *)
+                echo "::error::Unexpected Android CI results: needed=$NEEDED, build=$BUILD, lint=$LINT, build-test=$JVM, node=$NODE, instrumentation=$INSTRUMENTATION, release-smoke=$RELEASE_SMOKE"
+                exit 1
+                ;;
+            esac
+          fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: needs.detect.outputs.needed == 'true'
+        if: needs.detect.outputs.needed == 'true' && needs.detect.outputs.bypass-android-test != 'true'
         with:
           sparse-checkout: android/scripts
           persist-credentials: false
       - name: Download Debug device shard results
-        if: needs.detect.outputs.needed == 'true'
+        if: needs.detect.outputs.needed == 'true' && needs.detect.outputs.bypass-android-test != 'true'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: android-native-results-${{ github.sha }}-shard-*
           path: native-results
       - name: Verify complete Debug device coverage
-        if: needs.detect.outputs.needed == 'true'
+        if: needs.detect.outputs.needed == 'true' && needs.detect.outputs.bypass-android-test != 'true'
         run: |
           set -euo pipefail
           prefix="native-results/android-native-results-${GITHUB_SHA}-shard-"

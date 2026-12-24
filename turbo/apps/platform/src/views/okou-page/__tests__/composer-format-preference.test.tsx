@@ -1,7 +1,7 @@
 import { getAction } from "./connector-integrations-test-helpers.ts";
 import {
   userPreferencesContract,
-  type UserPreferencesResponse,
+  type UserPreferences,
 } from "@okouai/api-contracts/contracts/user-preferences";
 import { act, screen, waitFor } from "@testing-library/react";
 import { expect, test } from "vitest";
@@ -12,8 +12,8 @@ import { findComposerEditor } from "./chat-composer-test-helpers.ts";
 import { captureTemplateSubmission } from "./template-submission-fixtures.ts";
 const context = testContext();
 function preferences(
-  presentationFormat: UserPreferencesResponse["presentationFormat"],
-): UserPreferencesResponse {
+  presentationFormat: UserPreferences["presentationFormat"],
+): UserPreferences {
   return {
     ...defaultPreferences(),
     timezone: "UTC",

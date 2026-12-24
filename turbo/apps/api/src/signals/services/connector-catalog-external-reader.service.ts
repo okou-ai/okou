@@ -44,7 +44,7 @@ import {
   type CatalogEntry,
   type CatalogFirewall,
 } from "@okouai/connectors/connector-catalog/entry-columns";
-import { withToolPermissions } from "./connector-tool-policy";
+import { isGmailConnector, withToolPermissions } from "./connector-tool-policy";
 import {
   acceptedCatalogEntriesReadPlan,
   type ConnectorCatalogDisplayConnector,
@@ -811,6 +811,8 @@ export function connectorCatalogSearchFromSnapshot(
     featureStates: args.featureStates,
   });
   const { skillSlugs } = args;
+  const gmailMcpOnly =
+    args.featureStates?.[FeatureSwitchKey.GoogleOAuthRemediation] === true;
   const keyword = args.keyword?.trim();
   const relevance = keyword ? connectorScorer(keyword) : null;
   const hits: BuiltinConnectorSearchItem[] = [];
@@ -828,7 +830,9 @@ export function connectorCatalogSearchFromSnapshot(
         return method.id;
       }),
       ...(connector.custom ? { custom: connector.custom } : {}),
-      skillAvailable: skillSlugs.has(connector.slug),
+      skillAvailable:
+        !(gmailMcpOnly && !connector.custom && connector.slug === "gmail") &&
+        skillSlugs.has(connector.slug),
       score,
     });
   };
@@ -855,9 +859,30 @@ export function connectorCatalogSearchFromSnapshot(
         a.slug.localeCompare(b.slug)
       );
     });
+    if (gmailMcpOnly) {
+      // Treat Gmail as an alias for the visible agent connector before --limit.
+      // Keep the ordinary OAuth result for workflows and reviewed access.
+      const gmail = hits.findIndex((hit) => {
+        return !hit.custom && hit.slug === "gmail";
+      });
+      const mcp = hits.findIndex((hit) => {
+        return !hit.custom && hit.slug === "google-gmail-mcp";
+      });
+      if (gmail !== -1 && mcp > gmail) {
+        const [preferred] = hits.splice(mcp, 1);
+        hits.splice(gmail, 0, { ...preferred!, score: hits[gmail]!.score });
+      }
+    }
   }
+  const connectors = hits.slice(0, limit);
+  const showGmailGuidance =
+    gmailMcpOnly &&
+    connectors.some((hit) => {
+      return !hit.custom && isGmailConnector(hit.slug);
+    });
   return {
-    connectors: hits.slice(0, limit),
+    connectors,
+    ...(showGmailGuidance ? { gmailMcpOnly: true } : {}),
     total: keyword ? hits.length : effective.length + args.custom.length,
   };
 }

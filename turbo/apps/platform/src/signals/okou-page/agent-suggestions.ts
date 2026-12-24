@@ -516,7 +516,7 @@ export const startAgentSuggestion$ = command(
         direction,
         signal,
       );
-      set(entry.sending$, sending);
+      set(entry.trackSend$, sending);
       await sending;
       return;
     }

@@ -9,7 +9,7 @@ Host the Computers directory inside the `Computers` category of [Workspace
 search](workspace-search.md) using the shared search bar (matching device
 display names and connection names), [segmented directory
 rows](../shared/components.md#tool-directories-and-actions), and [ten-minute
-catalog memory cache](../shared/state-and-feedback.md#catalog-memory-cache).
+catalog memory cache](../../../mobile/design/shared/state-and-feedback.md#catalog-memory-cache).
 Refresh an open directory once on foreground return, and invalidate immediately
 after realtime remote-device updates, owned host-presence changes, resync, or
 conversation approval card changes.
@@ -116,8 +116,10 @@ computers of the unfiltered `Computers` tab when the search query is empty: a
 Material filled card at the large (`20dp`) radius in `CardFill`, `16dp` padding:
 
 - **Header:** `Okou Cloud Computers` with supporting explanation
-  `Each running chat uses one cloud computer from your workspace.` Workspace
-  admins on finite-limit plans see a trailing `Manage limit` `TextButton` with
+  `Each running chat uses one cloud computer from your workspace.` Google Play
+  installs show the same usage information without a management action. In the
+  website APK and debug builds, workspace admins on finite-limit plans see a
+  trailing `Manage limit` `TextButton` with
   `arrow-up-right` (hidden while failed or when workspace concurrency is
   unlimited) opening the workspace Computers web page via [Authenticated
   first-party in-app
@@ -163,7 +165,7 @@ and general computer access controls off the phone entry.
 ## Computer detail
 
 Selecting a computer opens its detail screen (full screen on phone with
-[250ms horizontal slide-over](../shared/motion.md#page-transitions-and-predictive-back);
+[250ms horizontal slide-over](../../../mobile/design/shared/motion.md#page-transitions-and-predictive-back);
 right pane on wide two-pane layouts with `Select a computer` placeholder when
 none is selected). Computers shared with the current member (`Shared with me`)
 strictly hide Rename, Delete, Sharing changes, Software updates, and owner host probes.

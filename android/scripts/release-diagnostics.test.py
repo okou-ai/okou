@@ -279,7 +279,7 @@ class ReleaseDiagnosticsTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             scripts = {
-                "cmdline-tools/13114758/bin/avdmanager": "#!/bin/sh\nexit 0\n",
+                "cmdline-tools/17093898/bin/avdmanager": "#!/bin/sh\nexit 0\n",
                 "emulator/emulator": "#!/bin/sh\nexec sleep 60\n",
                 "platform-tools/adb": '''#!/usr/bin/env python3
 import os

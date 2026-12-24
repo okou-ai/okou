@@ -266,6 +266,10 @@ internal abstract class ChatComposerModelTestFixture : AppFilesFixture() {
     ) = addAttachments(draftInput(draftKey, source), uris, replacing)
 
     protected class Service : ChatComposerService {
+        override suspend fun projectSkills(
+            projectId: String,
+        ): ai.okou.android.api.generated.ProjectSkills = error("No project skills in this fixture")
+
         override var attachmentService: ChatAttachmentService? = null
         val requests = mutableListOf<SendRequestVariant1>()
         val creates = mutableListOf<CreateThreadRequest>()
@@ -1276,6 +1280,22 @@ internal class ChatComposerModelTest : ChatComposerModelTestFixture() {
 }
 
 internal class ChatComposerSuggestionDraftTest : ChatComposerModelTestFixture() {
+    @Test
+    fun removingTheDirectionNoteKeepsTheUploadButPreventsAnAttachmentOnlySend() =
+        check { service, store, create ->
+            val ready = textAttachmentRef().restoredAttachment()
+            store.persistDraft(cardTarget, "Follow up", listOf(ready), format = 5)
+            val model = openModel(create, cardTarget)
+            assertTrue(model.canSend(cardTarget))
+            model.edit(cardTarget, "")
+            assertFalse(model.canSend(cardTarget))
+            assertNull(model.sendCustom())
+            assertTrue(service.requests.isEmpty())
+            assertEquals(listOf(ready), model.attachments(cardTarget))
+            model.edit(cardTarget, "Updated note")
+            assertTrue(model.canSend(cardTarget))
+        }
+
     @Test
     fun malformedQuoteLeavesTheDraftAndSuggestionReceiptUntouched() = check { service, _, create ->
         val original =

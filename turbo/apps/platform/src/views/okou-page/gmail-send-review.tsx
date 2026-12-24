@@ -20,7 +20,6 @@ import { GoogleApprovalActions } from "./google-approval.tsx";
 
 // Gmail may ask to read the draft before asking to send it. A custom
 // question must keep its original labels and policy wording.
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.choices.selection$
 function reviewPrompt(
   choices: WorkspaceApproval,
   t: TFunction<"common">,
@@ -125,8 +124,10 @@ function DraftRecipients({ draft }: { readonly draft: GmailReview["draft"] }) {
 export function GmailSendReview({
   review$,
   visibleDraft,
+  onDeny,
 }: {
   readonly review$: Computed<GmailReview | null>;
+  readonly onDeny?: (requestId: string) => Promise<void>;
   readonly visibleDraft?: VisibleDraft;
 }) {
   const { t } = useTranslation();
@@ -155,7 +156,12 @@ export function GmailSendReview({
       choices={choices}
       action={action}
       choose={(choice) => {
-        detach(choose(choice), Reason.DomCallback);
+        detach(
+          onDeny && choice === choices.deny.value
+            ? onDeny(approval.requestId)
+            : choose(choice),
+          Reason.DomCallback,
+        );
       }}
       busy={false}
     />

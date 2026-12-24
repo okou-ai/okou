@@ -147,7 +147,7 @@
       "ignoreDependencies": ["autoprefixer"]
     },
     "packages/eslint-config": {
-      "entry": [],
+      "entry": ["*.node.js"],
       "project": ["**/*.js"]
     },
     "packages/eslint-rules": {

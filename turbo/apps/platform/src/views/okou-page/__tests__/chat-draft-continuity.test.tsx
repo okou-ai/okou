@@ -10,6 +10,7 @@ import {
   chatEventsContract,
   chatThreadDraftContract,
   chatThreadRenameContract,
+  type ChatThreadDraftRequest,
 } from "@okouai/api-contracts/contracts/chat-threads";
 import {
   startPage,
@@ -132,6 +133,104 @@ test("Editing a side chat leaves the main chat's pending draft save intact", asy
   await waitFor(() => {
     expect(committed.get(main.id)).toBe("Revised agenda");
   });
+});
+
+test("A side chat syncs its voice clips and files while the main draft is saving", async () => {
+  const main = continuityThread(773, 1, "Agenda");
+  const side = continuityThread(773, 2, "Minutes");
+  const workspace = installContinuityWorkspace(context, {
+    caseId: 773,
+    threads: [main, side],
+  });
+  const mainFile = continuityAttachment(773, 1, "agenda.txt");
+  const sideFile = continuityAttachment(773, 2, "minutes.txt");
+  const mainClips = [{ fileId: crypto.randomUUID() }];
+  const sideClips = [
+    { fileId: crypto.randomUUID() },
+    { fileId: crypto.randomUUID() },
+  ];
+  function recordedDraft(file: typeof mainFile, clips: typeof mainClips) {
+    return continuityDraft(
+      [
+        { type: "voice", clips },
+        {
+          type: "file",
+          fileId: file.id,
+          filenameSnapshot: file.filename,
+          contentType: file.contentType,
+        },
+      ],
+      [file],
+    );
+  }
+  const initial = {
+    epoch: 0,
+    revision: 1,
+    ydoc: "initial",
+    signature: "1".repeat(64),
+  };
+  const remote = {
+    epoch: 0,
+    revision: 2,
+    ydoc: "phone",
+    signature: "2".repeat(64),
+  };
+  let sideDraft = { ...textContinuityDraft("Initial minutes"), sync: initial };
+  const saving = context.mocks.deferred<void>();
+  const release = context.mocks.deferred<void>();
+  const saved = new Map<string, ChatThreadDraftRequest>();
+  context.mocks.api(chatThreadDraftContract.get, ({ params, respond }) => {
+    return respond(
+      200,
+      params.id === main.id
+        ? { ...recordedDraft(mainFile, mainClips), sync: initial }
+        : sideDraft,
+    );
+  });
+  context.mocks.api(
+    chatThreadDraftContract.sync,
+    async ({ params, body, respond, withSignal }) => {
+      if (params.id === main.id) {
+        saving.resolve();
+        await withSignal(release.promise);
+      }
+      saved.set(params.id, body);
+      return respond(200, {
+        sync: { ...remote, revision: 3, ydoc: "saved" },
+        refresh: false,
+      });
+    },
+  );
+  await setupPage({
+    context,
+    path: "/chats/" + main.id + "?pnl_type=chat&pnl_threadId=" + side.id,
+    ...workspace.pageOptions,
+    featureSwitches: { [FeatureSwitchKey.RealtimeDrafts]: true },
+  });
+  await screen.findByText("Initial minutes");
+  try {
+    click(await findAction("button", "Remove voice draft"));
+    await saving.promise;
+    sideDraft = { ...recordedDraft(sideFile, sideClips), sync: remote };
+    context.mocks.ably.trigger("draftChanged:" + side.id, remote);
+    click(await findAction("button", "Remove minutes.txt"));
+    await waitFor(() => {
+      expect(saved.get(side.id)).toMatchObject({
+        ...continuityDraft([{ type: "voice", clips: sideClips }]),
+        sync: remote,
+      });
+    });
+  } finally {
+    release.resolve();
+  }
+  await waitFor(() => {
+    expect(saved.get(main.id)).toMatchObject({
+      ...textContinuityDraft("", [mainFile]),
+      sync: initial,
+    });
+  });
+  expect(queryFastControl("button", "Remove agenda.txt")).toBeInTheDocument();
+  expect(queryFastControl("button", "Play voice message")).toBeInTheDocument();
 });
 
 test("chat-continuity-drafts-003 removing one restored attachment preserves the ordered draft and reference", async () => {

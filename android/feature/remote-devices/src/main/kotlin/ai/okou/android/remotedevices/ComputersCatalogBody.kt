@@ -239,7 +239,7 @@ fun ComputersCatalogBody(
     onScope: (ComputersDirectoryScope) -> Unit,
     onSelectDevice: (RemoteDeviceItem) -> Unit,
     onOpenChat: (String) -> Unit,
-    onManageLimit: () -> Boolean,
+    onManageLimit: (() -> Boolean)?,
     modifier: Modifier = Modifier,
     startupRecovery: (@Composable () -> Unit)? = null,
 ) {
@@ -545,12 +545,15 @@ fun ComputersCatalogBody(
                             showSkeleton = showCloudSkeleton,
                             currentUserId = currentUserId,
                             isWorkspaceAdmin = isWorkspaceAdmin,
-                            onManageLimit = {
-                                if (!onManageLimit()) {
-                                    browserUnavailable =
-                                        FeedbackReceipt(UiR.string.browser_unavailable)
-                                }
-                            },
+                            onManageLimit =
+                                onManageLimit?.let { manage ->
+                                    {
+                                        if (!manage()) {
+                                            browserUnavailable =
+                                                FeedbackReceipt(UiR.string.browser_unavailable)
+                                        }
+                                    }
+                                },
                         )
                     }
                     item(key = "section-active-chats") {
@@ -654,7 +657,7 @@ private fun CloudComputersCard(
     showSkeleton: Boolean,
     currentUserId: String?,
     isWorkspaceAdmin: Boolean,
-    onManageLimit: () -> Unit,
+    onManageLimit: (() -> Unit)?,
 ) {
     val colors = MaterialTheme.colorScheme
     val typography = MaterialTheme.typography
@@ -702,7 +705,7 @@ private fun CloudComputersCard(
                             color = colors.onSurface,
                         )
                     }
-                    if (showManageLimit) {
+                    if (showManageLimit && onManageLimit != null) {
                         OkouActionSurface(
                             treatment = OkouActionTreatment.Text,
                             onClick = onManageLimit,

@@ -115,6 +115,11 @@ class ResourcePolicyTest(unittest.TestCase):
         self.values("app/src/debug/res/values-de-night/override.xml", TITLE)
         self.assertEqual([], audit.violations(self.root))
 
+    def test_apk_only_strings_require_all_app_translations(self):
+        self.values("app/src/apk/res/values/title.xml", TITLE)
+        errors = audit.violations(self.root)
+        self.assertIn("app/src/apk/res/values-de: missing string/title", errors)
+
     def test_qualified_resources_cannot_introduce_untranslated_keys(self):
         self.values(f"{CORE}/values-night/labels.xml", TITLE)
         self.values(f"{CORE}/values-de-v31/labels.xml", COUNT)

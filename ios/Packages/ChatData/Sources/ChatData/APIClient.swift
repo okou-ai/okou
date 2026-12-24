@@ -307,8 +307,17 @@ public struct APIClient: Sendable {
     var request = URLRequest(url: url)
     request.cachePolicy = .reloadIgnoringLocalCacheData
     request.httpShouldHandleCookies = false
-    let (file, response) = try await session.download(
-      for: request, delegate: AttachmentDownloadDelegate(maximumSize: maximumSize))
+    let delegate = AttachmentDownloadDelegate(maximumSize: maximumSize)
+    let file: URL
+    let response: URLResponse
+    do {
+      (file, response) = try await session.download(for: request, delegate: delegate)
+    } catch {
+      // URLSession reports the delegate's size cutoff as cancellation.
+      try Task.checkCancellation()
+      guard delegate.exceededSizeLimit.withLock({ $0 }) else { throw error }
+      throw URLError(.dataLengthExceedsMaximum)
+    }
     do {
       try Task.checkCancellation()
       guard let response = response as? HTTPURLResponse else {
@@ -394,6 +403,7 @@ private final class AttachmentUploadProgress: NSObject, URLSessionTaskDelegate, 
 
 private final class AttachmentDownloadDelegate: NSObject, URLSessionDownloadDelegate, Sendable {
   let maximumSize: Int
+  let exceededSizeLimit = Mutex(false)
   init(maximumSize: Int) { self.maximumSize = maximumSize }
 
   func urlSession(
@@ -406,6 +416,7 @@ private final class AttachmentDownloadDelegate: NSObject, URLSessionDownloadDele
     totalBytesWritten: Int64, totalBytesExpectedToWrite: Int64
   ) {
     if totalBytesWritten > maximumSize || totalBytesExpectedToWrite > maximumSize {
+      exceededSizeLimit.withLock { $0 = true }
       downloadTask.cancel()
     }
   }

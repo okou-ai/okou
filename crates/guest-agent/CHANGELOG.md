@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.146.3](https://github.com/okou-ai/okou/compare/guest-agent-v0.146.2...guest-agent-v0.146.3) (2026-12-24)
+
+
+### Bug Fixes
+
+* **app:** show the active harness version in technical run stats ([#59231](https://github.com/okou-ai/okou/issues/59231)) ([580bdae](https://github.com/okou-ai/okou/commit/580bdaed248a90f10587552b13af731cbb42f057))
+
 ## [0.146.2](https://github.com/okou-ai/okou/compare/guest-agent-v0.146.1...guest-agent-v0.146.2) (2026-12-23)
 
 

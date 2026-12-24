@@ -151,7 +151,7 @@ internal class ChatOptionsModelNavigationTest : ChatComposerRootTestFixture() {
         editor.performClick().performTextInput("Model draft")
         editor.performTextInputSelection(TextRange(5))
         waitExists(modelMark("GPT 5.6 Sol") and isEnabled())
-        tag("composer-model").performClick()
+        clickBeforeNextFrame(tag("composer-model"), sendButton())
         waitTag("model-picker")
         chooseModel("Claude Sonnet 5")
         modelPickerBack().performClick()
@@ -159,6 +159,7 @@ internal class ChatOptionsModelNavigationTest : ChatComposerRootTestFixture() {
         tag("chat-options-files").assertDoesNotExist()
         node(modelMark("Claude Sonnet 5") and isEnabled()).assertIsDisplayed()
         assertDraftPreserved(editor, "Model draft", TextRange(5))
+        assertTrue(app.fixture.created.isEmpty())
         assertEquals(0, app.modelFixture.writes.size)
     }
 
@@ -352,7 +353,7 @@ internal class ChatOptionsModelNavigationTest : ChatComposerRootTestFixture() {
         dismissSheet()
         waitGone(hasTestTag("connector-sheet"))
         assertDraftPreserved(editor, "Quarterly results", TextRange(4))
-        text("Report · Line chart").performClick()
+        clickBeforeNextFrame(text("Report · Line chart"), sendButton())
         awaitLabel("No preference").performScrollTo().performClick()
         node(hasText("Line chart") and inSheet).performScrollTo().assertIsOn()
         node(hasContentDescription("Back") and inSheet).performClick()

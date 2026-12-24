@@ -69,7 +69,7 @@ async function readyFeed() {
 }
 test("skill-import-dialog-001 / skill-import-dialog-002 / skill-import-dialog-010 Import skills keeps the Claude Code prompt and both uploads when reopened", async () => {
   const { trigger, upload } = await workflowPage();
-  const create = await findFastControl("button", "Create in chat");
+  const create = await findFastControl("link", "Create in chat");
   expect(trigger.nextElementSibling).toBe(create);
 
   const dialog = await show(trigger);

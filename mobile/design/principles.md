@@ -1,12 +1,12 @@
 # Mobile design principles
 
 These principles govern Okou mobile product design decisions, exception reviews,
-and trade-offs across iOS and Android, spanning all shared, feature, and
+and trade-offs across Android and iOS, spanning all shared, feature, and
 platform-specific specifications.
 
 ## Brand and visual identity
 
-Okou is warm, clear, and capable across Web, iOS, and Android. Preserve the
+Okou is warm, clear, and capable across Web, Android, and iOS. Preserve the
 shared Amber/Ink action pair, Geist and Geist Mono typography, Lucide icons
 with native optical weight, the Okou wordmark, and the default assistant
 artwork. Quiet neutral surfaces let work and agent identity lead; reserve amber
@@ -30,7 +30,7 @@ available send/stop action.
    capabilities on their owning platform.**
    Reuse the same components, copy, geometry, and motion for the same
    purpose—define each shared rule once in `shared/` and document the reason
-   and scope of any deliberate exception. iOS and Android share one Okou
+   and scope of any deliberate exception. Android and iOS share one Okou
    product design, information architecture, page hierarchy, visual tokens (Web
    semantic colors, Geist and Geist Mono type, Lucide icons), signature
    surfaces (composer, bubbles and Markdown, model and mode chips, floating
@@ -38,8 +38,6 @@ available send/stop action.
    avatars, and logo tiles), and shipped English/localized copy without
    treating either client as a copy of the other. Platform-only capabilities
    belong strictly on the platform that natively provides them:
-   - **iOS:** native Liquid Glass, `.soft` scroll-edge blur, Apple HIG system
-     chrome, system gestures, haptics, and VoiceOver/Dynamic Type mechanics.
    - **Android:** Material 3 system chrome themed with Okou tokens (switches,
      checkboxes, radio buttons, sliders, bottom sheets with drag handles,
      dialogs, Snackbars, menus, pickers, tabs, top app bars, `arrow-left` Back
@@ -47,6 +45,8 @@ available send/stop action.
      borderless, flat tonal surfaces with no blur or control shadows (only
      floating layers—menus, sheets, and dialogs—take elevation), two-pane
      layouts, App Shortcuts, home-screen widgets, and TalkBack mechanics.
+   - **iOS:** native Liquid Glass, `.soft` scroll-edge blur, Apple HIG system
+     chrome, system gestures, haptics, and VoiceOver/Dynamic Type mechanics.
    Start with each platform's native APIs and official libraries for
    navigation, gestures, keyboard/IME behavior, haptics, and accessibility.
 
@@ -58,14 +58,14 @@ available send/stop action.
 4. **Make state, feedback, and recovery explicit and safe.**
    Define when feedback appears, when writes take effect, and what the UI
    preserves while pending or on failure per
-   [State and feedback](../../android/design/shared/state-and-feedback.md), and
+   [State and feedback](shared/state-and-feedback.md), and
    document feature-specific exceptions explicitly. Run safe retries in the
    background. Explain required waits, observed outcomes, and next actions near
    their origin without guessing causes or hypothetical risks. Clearly state
    the object, scope, and impact before deletion, authorization, or public
    sharing, and offer Undo where reversal is safe.
 
-5. **Keep one authoritative product contract across iOS, Android, and Web.**
+5. **Keep one authoritative product contract across Android, iOS, and Web.**
    Treat confirmed server state as authoritative and preserve identical
    business semantics across clients. Derive visible entries, enabled choices,
    and displayed content from current permissions, capabilities, and confirmed

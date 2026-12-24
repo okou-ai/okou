@@ -411,7 +411,7 @@ internal class ChatRowSwipeTest : ContentComposeFixture() {
         ) { content ->
             CompositionLocalProvider(LocalLayoutDirection provides direction.value) {
                 val active = transition.value
-                LaunchedEffect(active) { active?.settle(exit = true, keepAction = false) {} }
+                LaunchedEffect(active) { active?.settle(exit = true) {} }
                 content()
             }
         }

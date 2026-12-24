@@ -5,7 +5,10 @@
 The chat list is workspace home on phones and wide windows, capped at `720dp`:
 a header at the top, the list, and a thumb-reach
 bottom bar. The header row keeps app-bar height (`>= 64dp`, `8dp` vertical
-padding, the shared app-bar side padding) and holds one control at each edge:
+padding, the shared app-bar side padding) and holds one control at each edge.
+Rows run on behind it and [dissolve
+there](../shared/layout-and-navigation.md#app-bars) into the `sidebar` ground;
+they pass plainly behind the bottom bar:
 
 - **Workspace switcher (start):** The
   [workspace logo](workspace.md#workspace-identity-and-switching) at `28dp`,
@@ -16,12 +19,14 @@ padding, the shared app-bar side padding) and holds one control at each edge:
   `Switch workspace, <name>`, opening the workspace switcher
   menu. Until the name is known, a `112 × 16dp` skeleton block holds its place;
   until there is a workspace to list, the control is disabled.
-- **List menu (end):** One `48dp` floating control with the `list-filter`
-  glyph (accessible name `Filter`, state the current filter). On `Chats` it is
-  a circle; on any other filter it becomes a capsule that also names the filter
-  (`16sp` Medium; `16dp` side padding, `6dp` gap), so a filtered list never
-  reads as missing chats. It opens the
-  [list menu](#filters-and-bulk-read).
+- **List menu and way back (end):** One floating capsule of `48dp` controls. The
+  first has the `list-filter` glyph (accessible name `Filter`, state the current
+  filter); any filter other than `Chats` also names itself (`16sp` Medium;
+  `16dp` side padding, `6dp` gap), so a filtered list never reads as missing
+  chats. It opens the [list menu](#filters-and-bulk-read). The second,
+  `arrow-right` (`Back to chat`), returns to the conversation opened last, or to
+  New chat when there is none or it has left the list. Beside an open
+  conversation in two panes the menu stands alone.
 - The header has no Settings, search, or More control, and no divider.
 - Place [For You](for-you.md#inbox-entry) at the top of the scrolling list in
   every filter, loaded or not, above Projects and chats. Do not add separate
@@ -100,7 +105,7 @@ illustration:
 | First read failed             | `Your chats could not be loaded. Try updating again.` with `Retry` on its baseline | —                                            |
 | No chats at all               | `Your chats will appear here.`                                                     | —                                            |
 | Only archived chats           | `Your inbox is empty`                                                              | `Show archived chats` row                    |
-| Open Project without chats    | `No chats yet` in `bodySmall`, indented with the Project's children                | `Show archived chats` row when it holds some |
+| Open Project without chats    | None (renders no placeholder rows)                                                 | —                                            |
 | `Unread`, `Archived`, `Muted` | `No unread chats`, `No archived chats`, `No muted chats`                           | `Show all chats` row                         |
 
 ### Rows
@@ -121,7 +126,7 @@ leading glyph is centered in its column and grows with the text. Chat and For
 You titles are weight `400`, rising to Medium (`500`) while unread; Project
 titles stay regular (`400`). Live same-chat title
 updates use the [200ms vertical title
-crossfade](../shared/motion.md#in-place-transitions). Current two-pane chats use
+crossfade](../../../mobile/design/shared/motion.md#in-place-transitions). Current two-pane chats use
 `SecondaryContainer` / `OnSecondaryContainer`.
 
 | Slot or state     | Specification                                                                                                                                                                                                                                                                                                                                        |
@@ -138,7 +143,7 @@ The row's state description names its status (`Active`, `Unread`, or
 decorative.
 
 Use the [shared Project expansion
-timing](../shared/motion.md#timing-curves-and-reduced-motion) for the child list
+timing](../../../mobile/design/shared/motion.md#timing-curves-and-reduced-motion) for the child list
 height and both header icons. The Lucide `folder` opens into `folder-open`.
 With the back tab and baseline fixed, the front cover pivots out from the
 bottom. Its top edge levels about 40% into the fold, then the lower-left tip
@@ -147,9 +152,8 @@ width throughout, allowing the edges to overlap. The chevron turns from the
 reading direction to down. Both icons retrace their motion on collapse. Show
 restored Projects in their saved state immediately.
 
-An expanded Project without chats (after list confirmation, counting provisional
-children as content) says so in its [empty line](#loading-and-empty-states). Its
-menu and right swipe start a chat in it.
+An expanded Project without chats renders no placeholder rows; its menu and
+right swipe start a chat in it.
 
 ### Working spinner
 
@@ -203,11 +207,8 @@ visible.
     archived Projects, and `Unread` mark read) slide out in the swipe direction
     while fading and closing their list slot, all on one decelerating `250ms`
     progress (clearing the row's unread dot and bold title immediately on
-    release for `Unread` mark read, revealing the empty-Project line in place
-    when the last Inbox child leaves, closing empty pinned separators and
+    release for `Unread` mark read, closing empty pinned separators and
     `Unread` or `Archived` Project headers cleanly with their last child,
-    moving the rows below once, in one direction, from the chat's height to the
-    empty Project's own,
     reversing smoothly if interrupted or undone, and updating directly at
     reduced motion).
 - **List changes:** Every later membership or order change
@@ -229,7 +230,7 @@ the heading. Start at the top even when the originating menu was scrolled.
   archive/restore actions first. Pair each icon with its own visible label
   underneath, with one touch and focus target per action. Use equal-width
   columns when all `labelMedium` labels fit on one line, otherwise use regular
-  panel rows. Apply the [management colors](../shared/foundations.md#color-exceptions).
+  panel rows. Apply the [management colors](../../../mobile/design/shared/foundations.md#color-exceptions).
   Separate these actions from editing with a divider. The list already
   exposes these commands directly, so omit this group there.
 - **Both origins:** Show eligible `Rename chat`, [`Chat status`](#chat-status),
@@ -239,7 +240,7 @@ the heading. Start at the top even when the originating menu was scrolled.
 - When sync adds or removes actions, keep keyboard focus on the same
   available action even if its label changes or the group switches layouts.
 - Rename, status and move use [nested
-  pages](../shared/motion.md#adaptive-panel-transitions) in this panel. Back
+  pages](../../../mobile/design/shared/motion.md#adaptive-panel-transitions) in this panel. Back
   steps out to management. Back at the root, outside dismissal or a downward
   dismissal gesture closes the panel without reopening the menu. Restore
   keyboard focus to the origin on dismissal. A completed action closes the
@@ -275,7 +276,7 @@ the heading. Start at the top even when the originating menu was scrolled.
   dismissal and repeat actions. Close on confirmation.
 - On failure, keep the panel open for retry against the latest title. Show
   `Couldn’t confirm the change to chat status.` once in the panel’s
-  [Snackbar](../shared/state-and-feedback.md#snackbar-and-undo), even if
+  [Snackbar](../../../mobile/design/shared/state-and-feedback.md#floating-feedback-and-undo), even if
   resizing hides the originating pane. Reserve no space for an absent
   message. Keep choices reachable at large font sizes and in short windows.
   Retrying or closing the panel clears the notice.
@@ -284,8 +285,8 @@ the heading. Start at the top even when the originating menu was scrolled.
 
 Show scoped cached chats, Projects, and unread snapshots immediately on entry
 or resume regardless of age, syncing list and indicators independently with
-[ongoing backoff](../shared/state-and-feedback.md#automatic-retries) and
-[list refresh priority](../shared/state-and-feedback.md#refresh-priority).
+[ongoing backoff](../../../mobile/design/shared/state-and-feedback.md#automatic-retries) and
+[list refresh priority](../../../mobile/design/shared/state-and-feedback.md#refresh-priority).
 Persist Project expansion and scroll positions locally per account and
 workspace (defaulting to `Inbox` with collapsed Projects); local persistence
 errors stay silent while preserving in-memory state.
@@ -358,9 +359,10 @@ with one pane Snackbar.
 
 - Verify the header: the workspace switcher (logo in a `48dp` floating circle
   and the name) opens the switcher and reads `Switch workspace, <name>`; the
-  list menu is a circle on `Chats` and names `Unread`, `Archived`, or `Muted`
-  otherwise. Check that update availability leaves the menu in place and
-  the avatar announces the new version.
+  list menu names `Unread`, `Archived`, or `Muted`, and `Back to chat` returns
+  to the last conversation, or to New chat before any was opened. Check that rows
+  pass behind the header's controls and are gone where its name ends, and that
+  update availability leaves the menu in place and the avatar announces the new version.
 - Verify menu order (four filters with a check on the active one, divider, `Mark
 all as read`, divider, `New project`), For You first and `Show all chats` last
   in each filter, and bulk read.

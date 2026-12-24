@@ -207,6 +207,17 @@ pub struct ExecutorConfig {
     pub home_cache: Option<HomeImageCache>,
 }
 
+impl ExecutorConfig {
+    fn mount_diagnostics(
+        &self,
+        context: &ExecutionContext,
+    ) -> Option<&crate::run_context_mounts::Sink> {
+        self.run_context_mounts
+            .as_ref()
+            .filter(|_| context.debug_run)
+    }
+}
+
 /// Per-job sandbox parameters resolved from the profile config.
 pub struct JobParams {
     /// Producer required by finalizing fallback; checked under the home entry lock.

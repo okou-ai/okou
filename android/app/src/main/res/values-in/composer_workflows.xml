@@ -8,4 +8,12 @@
     <string name="composer_workflow_empty">Tidak ada alur kerja yang tersedia</string>
     <string name="composer_workflow_no_match">Tidak ada alur kerja yang cocok</string>
     <string name="composer_workflow_read_failed">Alur kerja sementara tidak tersedia</string>
+    <string name="composer_slash_title">Alur kerja dan keahlian</string>
+    <string name="composer_slash_search">Cari alur kerja dan keahlian</string>
+    <string name="composer_slash_workflow">Alur kerja</string>
+    <string name="composer_personal_skill">Keahlian pribadi</string>
+    <string name="composer_workspace_skill">Keahlian ruang kerja</string>
+    <string name="composer_skills_loading">Memuat keahlian</string>
+    <string name="composer_skills_failed">Tidak dapat memuat keahlian</string>
+    <string name="composer_slash_no_match">Tidak ada alur kerja atau keahlian yang cocok</string>
 </resources>

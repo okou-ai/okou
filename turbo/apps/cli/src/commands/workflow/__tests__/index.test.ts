@@ -1,5 +1,6 @@
 import { beforeEach, afterEach, expect, test, vi } from "vitest";
 import { http, HttpResponse } from "msw";
+import { workflowRecapSchema } from "@okouai/api-contracts/validators/workflow-recap";
 import { server } from "../../../mocks/server";
 import { workflowCommand } from "../index";
 
@@ -212,6 +213,15 @@ test("renders workspace examples and nested help", async () => {
     subcommand?.outputHelp();
     expect(help.join("\n")).toContain(expected);
   }
+});
+
+test("shows a valid recap example for workflow saves", async () => {
+  await workflowCommand.parseAsync(["guide"], { from: "user" });
+  expect(text()).toContain("--recap-file");
+  const example = text().match(/\{.*\}/u)?.[0];
+  expect(workflowRecapSchema.safeParse(JSON.parse(example!)).success).toBe(
+    true,
+  );
 });
 
 test("guides users to check copied schedules before adding automations", async () => {

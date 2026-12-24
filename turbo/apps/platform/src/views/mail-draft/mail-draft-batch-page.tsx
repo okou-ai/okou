@@ -9,11 +9,13 @@ import { MailDraftPage } from "./mail-draft-page.tsx";
 
 export function MailDraftBatchPage({
   signals,
+  available,
 }: {
+  readonly available: boolean;
   readonly signals: MailDraftBatchSignals | null;
 }) {
-  if (!signals) {
-    return <MailDraftPage signals={null} />;
+  if (!available || !signals) {
+    return <MailDraftPage signals={null} validBatchLink={signals !== null} />;
   }
   return (
     <main className="fixed inset-0 box-border flex h-viewport max-h-viewport min-h-viewport flex-col overflow-hidden bg-background p-safe">

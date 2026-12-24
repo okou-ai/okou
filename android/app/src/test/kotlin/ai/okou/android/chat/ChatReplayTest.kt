@@ -335,7 +335,7 @@ class ChatReplayTest {
                 setOf(project.id),
                 hasConfirmedChatList = true,
             )
-        assertEquals(2, afterEmpty.firstChatRow)
+        assertEquals(1, afterEmpty.firstChatRow)
 
         val (folded, afterFolded) =
             chatListSections(groups, emptySet(), provisional, hasConfirmedChatList = true)
@@ -358,7 +358,7 @@ class ChatReplayTest {
             val cutoff = "2026-11-14T00:00:00.000Z"
             fixture.projects = {
                 jsonResponse(
-                    """{"projects":[{"id":"$CHAT_PROJECT","name":"Research","sortOrder":"a0","archived":true,"lastArchivedAt":"$cutoff","createdAt":"$CHAT_DATE","updatedAt":"$cutoff"}],"latestEventId":"$CHAT_EVENT","latestSeqId":17}""",
+                    """{"projects":[{"id":"$CHAT_PROJECT","name":"Research","sortOrder":"a0","archived":true,"lastArchivedAt":"$cutoff","createdAt":"$CHAT_DATE","updatedAt":"$cutoff","connectionId":"$CHAT_PERSONAL","path":"/project"}],"latestEventId":"$CHAT_EVENT","latestSeqId":17}""",
                 )
             }
             val sync = ProjectSync(fixture.service)
@@ -377,6 +377,8 @@ class ChatReplayTest {
             val restored = replayProjects(sync.synchronize(snapshot).checkpoint).single()
             assertEquals(false, restored.archived)
             assertEquals(cutoff, restored.lastArchivedAt)
+            assertEquals(CHAT_PERSONAL, restored.connectionId)
+            assertEquals("/project", restored.path)
             assertEquals("a0", restored.sortOrder)
             val old =
                 testConfirmedChat(

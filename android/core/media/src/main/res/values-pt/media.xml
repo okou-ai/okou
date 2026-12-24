@@ -40,6 +40,7 @@
     <string name="artifact_preview_collapse">Recolher prévia</string>
     <string name="artifact_preview_expand">Expandir prévia</string>
     <string name="artifact_preview_loading">A carregar pré-visualização…</string>
+    <string name="artifact_details_access">Acesso</string>
     <string name="artifact_preview_only">Apenas prévia</string>
     <string name="artifact_preview_source_unavailable">Fonte indisponível</string>
     <string name="artifact_preview_unavailable">Não foi possível carregar a prévia no momento</string>

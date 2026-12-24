@@ -477,9 +477,6 @@ runner_wait_for_run() {
             run_status="$(_runner_terminal_status_from_events "$response" "$run_id")"
             case "$run_status" in
                 completed)
-                    if [[ -n "${AXIOM_TOKEN_TELEMETRY:-}" ]]; then
-                        runner_e2e_run_completion_summary "$run_id" 30 && return 0
-                    fi
                     jq -cn --arg runId "$run_id" '{id: $runId, status: "completed"}'
                     return 0
                     ;;

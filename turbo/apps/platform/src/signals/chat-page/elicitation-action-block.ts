@@ -85,7 +85,6 @@ export const idleGrantStatus$ = computed((): GrantStatus | null => {
   return null;
 });
 
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.duration$
 function createGrant(
   target: ToolGrant,
   receipt$: Computed<ToolReceipt | undefined>,
@@ -102,7 +101,14 @@ function createGrant(
   });
   return {
     target,
-    duration$,
+    duration$: computed((get) => {
+      return get(duration$);
+    }),
+    selectDuration$: command(
+      ({ set }, duration: UserPermissionGrantExpiresIn) => {
+        set(duration$, duration);
+      },
+    ),
     history$: computed((get): GrantStatus => {
       const receipt = get(receipt$);
       return {
@@ -424,7 +430,6 @@ function memberNotification({
   return { callbackPrompt: message, userMessage };
 }
 
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.answerUnconfirmed$
 function createElicitationCallbackSignals(
   descriptor: ElicitationForm,
   chatQuestion: boolean,
@@ -509,7 +514,13 @@ function createElicitationCallbackSignals(
     },
   );
 
-  return { savedDecision$, prepareCallback$, answerUnconfirmed$ };
+  return {
+    savedDecision$,
+    prepareCallback$,
+    answerUnconfirmed$: computed((get) => {
+      return get(answerUnconfirmed$);
+    }),
+  };
 }
 
 export const WORKSPACE_SOURCE =
@@ -548,7 +559,6 @@ function createToolReceipt(
   });
 }
 
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.grant.duration$
 export function createElicitationActionSignals(
   descriptor: ElicitationActionDescriptor,
   receipts$?: CardInputReceipts,
@@ -612,7 +622,6 @@ export function createElicitationActionSignals(
       return confirmation;
     },
   );
-  // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.workspaceApproval.selection$
   function memberForm(confirmation: ToolConfirmation | null): FormResult {
     return (
       confirmation &&
@@ -650,7 +659,6 @@ export function createElicitationActionSignals(
       return false;
     },
   );
-  // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return<Promise>.workspaceApproval.selection$
   const read$ = command(async ({ set }, signal: AbortSignal) => {
     return memberForm(await set(readConfirmation$, signal));
   });
@@ -672,7 +680,6 @@ export function createElicitationActionSignals(
     providerMetadata$,
     questionDescriptor:
       !member && isChatQuestion(payload) ? descriptor : undefined,
-    // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.workspaceApproval.selection$
     form$: computed((get) => {
       return get(formState$);
     }),
@@ -681,7 +688,6 @@ export function createElicitationActionSignals(
   };
 }
 
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.showValidationState$
 function createQuestionSignals(
   payload: McpElicitationPayload,
   draft: ReturnType<typeof createElicitationDraftSignals>,
@@ -766,7 +772,12 @@ function createQuestionSignals(
   return {
     updateFieldValue$,
     validateSubmission$,
-    showValidationState$,
+    showValidation$: computed((get) => {
+      return get(showValidationState$);
+    }),
+    clearValidation$: command(({ set }) => {
+      set(showValidationState$, false);
+    }),
     currentStep$: computed((get) => {
       return get(step$);
     }),
@@ -805,7 +816,6 @@ function createReceiptSignal(
   });
 }
 
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.workspaceApproval.selection$
 function createElicitationFormSignals(
   descriptor: ElicitationForm,
   answeredInTranscript$: Computed<boolean>,
@@ -824,7 +834,7 @@ function createElicitationFormSignals(
   const locked$ = computed((get) => {
     return get(answered$) || get(inFlightActionState$) !== null;
   });
-  const { validateSubmission$, showValidationState$, ...steps } =
+  const { validateSubmission$, clearValidation$, ...steps } =
     createQuestionSignals(payload, draft, locked$, savedDecision$);
   const receipt$ = createReceiptSignal(descriptor, answered$);
 
@@ -889,7 +899,7 @@ function createElicitationFormSignals(
         }
         result = { action, content: validation.content };
       } else {
-        set(showValidationState$, false);
+        set(clearValidation$);
         result = { action };
       }
 
@@ -927,9 +937,6 @@ function createElicitationFormSignals(
     savedDecision$,
     ...draftSignals,
     ...steps,
-    showValidation$: computed((get) => {
-      return get(showValidationState$);
-    }),
     inFlightAction$: computed((get) => {
       return get(inFlightActionState$);
     }),
@@ -937,7 +944,6 @@ function createElicitationFormSignals(
   };
 }
 
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.register$.result.grant.duration$
 export function createElicitationActionCardSignalsRegistry(
   receipts$: CardInputReceipts,
   chatEvents$: Computed<readonly ChatEvent[]>,
@@ -976,7 +982,6 @@ export function createElicitationActionCardSignalsRegistry(
   });
   return createCardSignalsRegistry(
     elicitationActionResourceKey,
-    // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.grant.duration$
     (descriptor) => {
       return createElicitationActionSignals(descriptor, receipts$, callbacks$);
     },

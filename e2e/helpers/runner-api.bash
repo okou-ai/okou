@@ -267,9 +267,6 @@ runner_e2e_wait_for_run_status() {
         if [[ -n "$thread_id" ]] && events=$(runner_chat_event_rows "$thread_id" 2>&1); then
             run_status="$(_runner_terminal_status_from_events "$events" "$run_id")"
             if [[ "$run_status" == "$expected_status" ]]; then
-                if [[ "$expected_status" == "completed" && -n "${AXIOM_TOKEN_TELEMETRY:-}" ]]; then
-                    runner_e2e_run_completion_summary "$run_id" 30 && return 0
-                fi
                 jq -cn --arg runId "$run_id" --arg status "$run_status" '{id: $runId, status: $status}'
                 return 0
             fi

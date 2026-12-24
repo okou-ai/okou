@@ -384,7 +384,11 @@ internal class SettingsFeedbackRootTest : SettingsFeedbackRootFixture() {
             openRecoveryFailure("unsupported_model", selectedModel = "auto")
             await("Switch model")
             node(retry).assertDoesNotExist()
-            text("Switch model").performClick()
+            tag("message_input").performTextInput("Keep this until I switch models")
+            clickBeforeNextFrame(
+                text("Switch model"),
+                awaitMatch(hasContentDescription("Send") and isEnabled()),
+            )
             tag("model-picker").assertIsDisplayed()
             tag("chat-model-list").performClick()
             awaitClick("Replacement model")
@@ -395,6 +399,7 @@ internal class SettingsFeedbackRootTest : SettingsFeedbackRootFixture() {
             assertMissing(tag("model-picker"), node(retry))
             savingGate.release.countDown()
             awaitMatch(retry).assertIsEnabled()
+            tag("message_input").assertTextContains("Keep this until I switch models")
         }
     }
 

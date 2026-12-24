@@ -139,6 +139,10 @@
         return mailDraftBatchSendJSON(host: host)
       }
       if segments.count >= 3, segments[0] == "mail", segments[1] == "drafts" {
+        if Self.gmailDraftIDs.contains(segments[2]) {
+          return gmailDraftJSON(
+            id: segments[2], host: host, trash: segments.last == "trash-reviewed")
+        }
         return mailDraftJSON(id: segments[2], isSend: segments.last == "send", host: host)
       }
       if segments.count == 4, segments[0] == "mail", segments[1] == "batches",
@@ -202,6 +206,45 @@
           """
       }
       return nil
+    }
+
+    // --chat-cards --gmail-drafts exercises the native review with no signed-in account.
+    static let gmailDraftIDs = (44...46).map { "75000000-0000-4000-8000-0000000000\($0)" }
+
+    private func gmailDraftJSON(id: String, host: String, trash: Bool) -> String {
+      let status = Self.states.withLock { map -> String in
+        if request.httpMethod == "POST" {
+          map[host, default: [:]][id] = trash ? "deleted" : "sent"
+        }
+        return map[host]?[id] ?? "draft"
+      }
+      let subject: String
+      let body: String
+      let metadata: String
+      switch id {
+      case Self.gmailDraftIDs[0]:
+        subject = "Friday walkthrough"
+        body =
+          "Hi Alex,\\n\\nCan we meet at 10 on Friday to walk through the new layout?\\n\\nThanks,\\nSam"
+        metadata = #""gmailAttachmentMetadata":[],"#
+      case Self.gmailDraftIDs[1]:
+        subject = "Workshop agenda and materials"
+        body = (1...12).map {
+          "Session \($0)\\nWe’ll review the proposals, compare notes and leave time for questions."
+        }.joined(separator: "\\n\\n")
+        metadata =
+          #""gmailAttachmentMetadata":[{"filename":"Agenda.pdf"},{"filename":"Floor plan.png"},{"id":"part-3"}],"#
+      default:
+        subject = "Train times"
+        body = "The last train leaves at 8. Shall we take the earlier one?"
+        metadata = ""
+      }
+      return """
+        {"mailDraftId":"\(id)","mailDraft":{"provider":"gmail","from":"sam@example.invalid",
+        "to":["alex@example.invalid"],"cc":[],"bcc":[],"subject":"\(subject)","body":"\(body)",
+        "status":"\(status)","detailAvailable":true,"attachments":[],\(metadata)
+        "gmailMessageId":"message-\(id)","gmailReview":"\(status == "deleted" ? "trashed" : "ready")"}}
+        """
     }
 
     private func mailDraftJSON(id: String, isSend: Bool, host: String) -> String {

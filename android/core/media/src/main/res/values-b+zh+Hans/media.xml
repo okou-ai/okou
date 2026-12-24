@@ -40,6 +40,7 @@
     <string name="artifact_preview_collapse">缩回预览</string>
     <string name="artifact_preview_expand">展开预览</string>
     <string name="artifact_preview_loading">正在加载预览</string>
+    <string name="artifact_details_access">访问权限</string>
     <string name="artifact_preview_only">仅供预览</string>
     <string name="artifact_preview_source_unavailable">来源不可用</string>
     <string name="artifact_preview_unavailable">暂时无法加载预览</string>

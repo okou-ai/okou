@@ -8,7 +8,7 @@ import {
   mailContract,
   type MailDraft,
 } from "@okouai/api-contracts/contracts/mail";
-import { screen, waitFor } from "@testing-library/react";
+import { cleanup, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test } from "vitest";
 
@@ -17,7 +17,11 @@ import {
   queryAllByRoleFast,
   setupPage,
 } from "../../../__tests__/page-helper.ts";
-import { testContext } from "../../../signals/__tests__/test-helpers.ts";
+import {
+  createTestRuntime,
+  testContext,
+} from "../../../signals/__tests__/test-helpers.ts";
+import { installPlatformLifecycle } from "../../../test/platform-lifecycle.ts";
 import { browserAuthMethod } from "../../okou-page/__tests__/chat-capability-connector-test-helpers.ts";
 import {
   publicStatusItem,
@@ -469,14 +473,91 @@ function googlePrompt(message: string) {
   };
 }
 
-function openReviewedPage() {
+function openReviewedPage(runtime = context) {
   return setupPage({
-    context,
+    context: runtime,
     path: DRAFT_PATH,
     host: "app.okou.ai",
     featureSwitches: { [FeatureSwitchKey.GoogleOAuthRemediation]: true },
   });
 }
+
+test("a Gmail reply with no files has no attachment section before sending, after sending or on reload", async () => {
+  const reply = {
+    gmailReview: "ready" as const,
+    gmailAttachmentMetadata: [],
+    body: "Approved, thank you.",
+  };
+  const server = mockDraft(gmailDraft(reply));
+  context.mocks.api(mailContract.sendReviewedDraft, ({ respond }) => {
+    server.draft = gmailDraft({
+      ...reply,
+      status: "sent",
+      sentGmailMessageId: "sent-reply",
+      sentAt: TIMESTAMP,
+    });
+    return respond(200, {
+      mailDraftId: DRAFT_ID,
+      mailDraftUrl: "http://localhost" + DRAFT_PATH,
+      mailDraft: server.draft,
+    });
+  });
+  const first = createTestRuntime(context);
+  installPlatformLifecycle(first.signal);
+  await openReviewedPage(first);
+  await screen.findByText("Approved, thank you.");
+  expect(button("Load attachments")).toBeUndefined();
+  click(await findEnabledButton("Send"));
+  await screen.findByText("Sent");
+  expect(button("Load attachments")).toBeUndefined();
+  expect(screen.queryByText("No attachments")).not.toBeInTheDocument();
+
+  cleanup();
+  first.dispose();
+  const reloaded = createTestRuntime(context);
+  installPlatformLifecycle(reloaded.signal);
+  await openReviewedPage(reloaded);
+  await screen.findByText("Sent");
+  expect(screen.getByText("Approved, thank you.")).toBeInTheDocument();
+  expect(button("Load attachments")).toBeUndefined();
+  expect(providerLink("Gmail")).toBeInTheDocument();
+});
+
+test("a reviewed message keeps its Gmail guidance with remediation off", async () => {
+  mockDraft(
+    gmailDraft({
+      gmailReview: "ready",
+      gmailAttachmentMetadata: [],
+      status: "sent",
+      sentGmailMessageId: "sent-reply",
+    }),
+  );
+  await openDraftPage();
+  await screen.findByText("Open Gmail to check or download attachments.");
+  expect(providerLink("Gmail")).toBeInTheDocument();
+});
+
+test.each([
+  {
+    source: "incomplete",
+    metadata: [{ filename: "invoice.pdf" }, { id: "other" }],
+  },
+  {
+    source: "duplicate",
+    metadata: [{ filename: "plan.pdf" }, { filename: "plan.pdf" }],
+  },
+])(
+  "Gmail offers a lookup for $source names instead of an ambiguous preview",
+  async ({ metadata }) => {
+    mockDraft(
+      gmailDraft({ gmailReview: "ready", gmailAttachmentMetadata: metadata }),
+    );
+    await openReviewedPage();
+    await findEnabledButton("Load attachments");
+    expect(button("invoice.pdf")).toBeUndefined();
+    expect(button("plan.pdf")).toBeUndefined();
+  },
+);
 
 test("Gmail draft attachments load only on request and the chosen part opens locally", async () => {
   mockDraft(gmailDraft({ gmailReview: "ready" }));
@@ -551,7 +632,8 @@ test("a temporary attachment list failure allows retry without asking for OAuth"
   await screen.findByText(/Couldn’t load the attachments/u);
   expect(button("Allow and continue")).toBeUndefined();
   click(await findEnabledButton("Load attachments"));
-  await screen.findByText("No attachments");
+  await expect(screen.findByText("No attachments")).resolves.toBeVisible();
+  expect(button("Load attachments")).toBeUndefined();
 });
 
 test.each(["add", "reconnect", "cancel"] as const)(
@@ -731,13 +813,16 @@ test("resumes a Gmail preview without a second GET or a MIME part preload", asyn
   ]);
 });
 
-test.each(["revision", "mode"])(
-  "a click on a retained Gmail preview cannot trash a replacement after a %s change",
+test.each(["revision", "mode", "outlook"] as const)(
+  "a retained draft stays readable without acting on a replacement during a refresh (%s)",
   async (change) => {
     const refresh = context.mocks.deferred<void>();
     const started = context.mocks.deferred<void>();
     const writes: string[] = [];
-    let current = gmailDraft({ gmailReview: "ready" });
+    let current =
+      change === "outlook"
+        ? outlookDraft()
+        : gmailDraft({ gmailReview: "ready" });
     context.mocks.api(mailContract.getDraft, async ({ respond }) => {
       if (current.subject === "Replacement") {
         started.resolve();
@@ -761,13 +846,21 @@ test.each(["revision", "mode"])(
       return respond(204);
     });
     await openDraftPage();
-    const move = await findEnabledButton("Move to Trash");
-    current = gmailDraft({
-      subject: "Replacement",
-      ...(change === "revision"
-        ? { gmailMessageId: "replacement-id", gmailReview: "ready" as const }
-        : {}),
-    });
+    const move = await findEnabledButton(
+      change === "outlook" ? "Delete" : "Move to Trash",
+    );
+    current =
+      change === "outlook"
+        ? outlookDraft({ subject: "Replacement", to: [] })
+        : gmailDraft({
+            subject: "Replacement",
+            ...(change === "revision"
+              ? {
+                  gmailMessageId: "replacement-id",
+                  gmailReview: "ready" as const,
+                }
+              : {}),
+          });
     context.mocks.ably.triggerOnChannel(
       "user-org:test-user-123:org_default",
       `mailDraftChanged:${DRAFT_ID}`,
@@ -775,6 +868,8 @@ test.each(["revision", "mode"])(
     await started.promise;
     try {
       expect(screen.getByText("Budget review")).toBeInTheDocument();
+      expect(move).toBeDisabled();
+      expect(button("Send")).toBeDisabled();
       click(move);
     } finally {
       refresh.resolve();
@@ -782,7 +877,7 @@ test.each(["revision", "mode"])(
     await screen.findByText("Replacement");
     await findEnabledButton(change === "revision" ? "Move to Trash" : "Delete");
     expect(writes).toStrictEqual([]);
-    if (change === "mode") {
+    if (change !== "revision") {
       return;
     }
     click(await findEnabledButton("Move to Trash"));

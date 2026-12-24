@@ -148,7 +148,7 @@ internal class VoiceInput(
         return VoiceEditorSnapshot(
             currentEditor.blockId,
             edit,
-            entry.sendDestination.takeIf { voiceKey == "new:" },
+            if (voiceKey == "new:") entry.destinationFor(target) else null,
             voiceKey,
         )
     }
@@ -246,7 +246,8 @@ internal class VoiceInput(
         fun ComposerState.pendingClip(): DraftChatAttachment? {
             if (
                 draftKey(target) != draftKey ||
-                    entry(target).sendDestination != input.destination ||
+                    (input.destination != null &&
+                        entry(target).destinationFor(target) != input.destination) ||
                     draftContent() != content.copy(attachments = content.attachments + key)
             )
                 return null

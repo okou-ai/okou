@@ -17,6 +17,14 @@ final class ComputerKeyInput: ComputerKeyActions {
     self.active = active
   }
 
+  convenience init(stream: ComputerStream, desktop: ComputerDesktopInput) {
+    self.init(desktop: desktop, isMac: stream.selection.computer.isMac) { [weak stream] in
+      guard let stream else { return false }
+      return stream.acceptsInput && stream.hasVideo && stream.desktop === desktop
+        && desktop.controlling
+    }
+  }
+
   func toggleArrows() {
     guard isMac, active?() == true else { return }
     arrows.toggle()
@@ -83,12 +91,7 @@ struct ComputerKeyboard: UIViewRepresentable {
   let close: () -> Void
 
   func makeUIView(context: Context) -> Receiver {
-    let isMac = stream.selection.computer.isMac
-    let keys = ComputerKeyInput(desktop: desktop, isMac: isMac) { [weak stream, desktop] in
-      guard let stream else { return false }
-      return stream.acceptsInput && stream.hasVideo && stream.desktop === desktop
-    }
-    return Receiver(keys: keys, close: close)
+    Receiver(keys: ComputerKeyInput(stream: stream, desktop: desktop), close: close)
   }
 
   func updateUIView(_ view: Receiver, context: Context) { view.close = close }

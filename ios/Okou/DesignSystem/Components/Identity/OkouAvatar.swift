@@ -1,11 +1,50 @@
+import Observation
 import SwiftUI
+
+/// Tracks active transcript scrolling so animated `OkouAvatar` instances pause their 30 fps clock
+/// during scroll without invalidating parent views or triggering collection diffing.
+@MainActor @Observable
+final class OkouAvatarScrollActivity {
+  private(set) var isScrolling = false
+
+  func setScrolling(_ scrolling: Bool) {
+    guard isScrolling != scrolling else { return }
+    isScrolling = scrolling
+  }
+}
+
+extension EnvironmentValues {
+  @Entry var okouAvatarScrollActivity: OkouAvatarScrollActivity?
+}
+
+/// Tracks continuous playback time across off-screen and active-scroll pauses.
+struct OkouAvatarClock {
+  private(set) var played: TimeInterval = 0
+  private(set) var resumed: Date?
+
+  var isPaused: Bool { resumed == nil }
+
+  mutating func setRunning(_ running: Bool, at now: Date) {
+    if running {
+      if resumed == nil { resumed = now }
+    } else if let started = resumed {
+      played += max(0, now.timeIntervalSince(started))
+      resumed = nil
+    }
+  }
+
+  func time(for mood: OkouAvatarMood, at date: Date) -> Double {
+    mood.hero + played + (resumed.map { max(0, date.timeIntervalSince($0)) } ?? 0)
+  }
+}
 
 /// The native version of Web's `OkouAvatar`, drawn natively from the same 21-mood rig in a
 /// continuous-corner square over the brand texture, with the iOS widget's crop (the bun just
 /// inside the top edge, cut at the collar).
 ///
 /// It plays its mood by default; `.still` holds the mood's most readable frame, and Reduce
-/// Motion always does. An avatar off screen stops drawing and resumes where it left off.
+/// Motion always does. An avatar off screen or inside an actively scrolling transcript stops
+/// drawing and resumes where it left off.
 struct OkouAvatar: View {
   enum Motion {
     case animated, still
@@ -18,9 +57,6 @@ struct OkouAvatar: View {
   var label: String?
 
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
-  /// Time played before the avatar last left the screen, and when it came back.
-  @State private var played: TimeInterval = 0
-  @State private var resumed: Date?
 
   /// The frame is a 40-unit square; the artwork overhangs it, 48 units wide, 4 left and 1.5 up.
   static let frameUnits: CGFloat = 40
@@ -32,29 +68,47 @@ struct OkouAvatar: View {
   static let texture = "OkouAvatarTexture"
 
   var body: some View {
-    let animated = motion == .animated && !reduceMotion
     ZStack {
       Image(Self.texture).resizable()
-      if animated {
-        TimelineView(
-          .animation(minimumInterval: OkouMotion.avatarFrame, paused: resumed == nil)
-        ) { timeline in
-          OkouAvatarCanvas(
-            mood: mood,
-            time: mood.hero + played + (resumed.map { timeline.date.timeIntervalSince($0) } ?? 0))
-        }
+      if motion == .animated && !reduceMotion {
+        OkouAnimatedAvatar(mood: mood)
       } else {
         OkouAvatarCanvas(mood: mood, time: mood.hero)
       }
     }
     .frame(width: size, height: size)
     .clipShape(RoundedRectangle(cornerRadius: size * Self.cornerRatio, style: .continuous))
-    .onAppear { resumed = .now }
-    .onDisappear {
-      if let resumed { played += Date.now.timeIntervalSince(resumed) }
-      resumed = nil
-    }
     .modifier(OkouAvatarAccessibility(label: label))
+  }
+}
+
+/// Isolated animated canvas so `.still` and Reduce Motion avatars never observe scroll activity.
+private struct OkouAnimatedAvatar: View {
+  let mood: OkouAvatarMood
+
+  @Environment(\.okouAvatarScrollActivity) private var scrollActivity
+  @State private var isVisible = false
+  @State private var clock = OkouAvatarClock()
+
+  var body: some View {
+    let isScrolling = scrollActivity?.isScrolling == true
+    let shouldPlay = isVisible && !isScrolling
+    TimelineView(
+      .animation(minimumInterval: OkouMotion.avatarFrame, paused: !shouldPlay)
+    ) { timeline in
+      OkouAvatarCanvas(mood: mood, time: clock.time(for: mood, at: timeline.date))
+    }
+    .onAppear {
+      isVisible = true
+      clock.setRunning(scrollActivity?.isScrolling != true, at: .now)
+    }
+    .onDisappear {
+      isVisible = false
+      clock.setRunning(false, at: .now)
+    }
+    .onChange(of: isScrolling) { _, scrolling in
+      clock.setRunning(isVisible && !scrolling, at: .now)
+    }
   }
 }
 

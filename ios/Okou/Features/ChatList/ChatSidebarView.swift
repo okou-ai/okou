@@ -304,17 +304,6 @@ struct ChatSidebarView: View {
         let section = group.expandedSection(in: projectState)
         projectRow(group, expanded: section != nil)
         if let section {
-          if section.isEmpty {
-            Text("No chats yet")
-              .font(.okou(.footnote)).foregroundStyle(OkouColor.mutedForeground)
-              .listRowInsets(.horizontal, rowInset + projectIndent)
-              .listRowSeparator(.hidden)
-              .listRowBackground(Color.clear)
-            // An empty project still leads to the archived chats it holds.
-            if group.hasHiddenArchivedChats {
-              filterRow("Show archived chats", filter: .archived, indentation: projectIndent)
-            }
-          }
           // A project lists every chat it holds.
           ForEach(section.threads) { thread in
             threadRow(
@@ -374,9 +363,7 @@ struct ChatSidebarView: View {
   }
 
   /// A quiet row that switches the list's filter.
-  private func filterRow(
-    _ title: LocalizedStringKey, filter: ChatListFilter, indentation: CGFloat = 0
-  ) -> some View {
+  private func filterRow(_ title: LocalizedStringKey, filter: ChatListFilter) -> some View {
     Button {
       store.sidebar.select(filter)
     } label: {
@@ -388,7 +375,7 @@ struct ChatSidebarView: View {
     }
     .buttonStyle(.plain)
     .accessibilityIdentifier(filter == .recent ? "show-all-chats" : "show-archived-chats")
-    .listRowInsets(.horizontal, rowInset + indentation)
+    .listRowInsets(.horizontal, rowInset)
     .listRowSeparator(.hidden)
     .listRowBackground(Color.clear)
   }

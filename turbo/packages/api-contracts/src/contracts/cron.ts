@@ -493,6 +493,20 @@ export const cronCleanupSuggestionsContract = c.router({
   },
 });
 
+export const cronServiceStatusContract = c.router({
+  sync: {
+    method: "GET",
+    path: "/api/cron/sync-service-status",
+    headers: authHeadersSchema,
+    responses: {
+      200: object({ published: boolean() }),
+      401: apiErrorSchema,
+    },
+    summary:
+      "Reconcile the public service status snapshot and missed notifications",
+  },
+});
+
 export const cronPruneMemoryVersionsContract = c.router({
   prune: {
     method: "GET",

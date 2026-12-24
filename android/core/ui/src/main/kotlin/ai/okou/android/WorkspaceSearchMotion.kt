@@ -6,6 +6,7 @@ import androidx.compose.animation.core.SeekableTransitionState
 import androidx.compose.animation.core.Transition
 import androidx.compose.animation.core.rememberTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -18,6 +19,8 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.zIndex
 import androidx.navigationevent.NavigationEventInfo
 import androidx.navigationevent.compose.NavigationBackHandler
 import androidx.navigationevent.compose.rememberNavigationEventState
@@ -103,14 +106,16 @@ fun WorkspaceSearchPane(
         if (transition == null) {
             content(false)
         } else {
-            toolbar(transition)
+            // The list runs on behind the header, which keeps its own touches.
+            Box(Modifier.pointerInput(Unit) {}) { toolbar(transition) }
             LiveTransitionContent(
                 transition = transition,
                 enterMillis = WorkspaceSearchMotionMillis - WorkspacePageExitMillis,
                 enterDelayMillis = WorkspacePageExitMillis,
                 exitMillis = WorkspacePageExitMillis,
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier.zIndex(-1f).fillMaxSize(),
                 liveState = liveSearch,
+                clip = false,
                 content = content,
             )
         }

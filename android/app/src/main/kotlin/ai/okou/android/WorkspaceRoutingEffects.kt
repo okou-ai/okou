@@ -2,8 +2,9 @@ package ai.okou.android
 
 import ai.okou.android.artifacts.ArtifactQuery
 import ai.okou.android.artifacts.ArtifactVisibilityLifecycle
-import ai.okou.android.chat.ChatComposerModel
 import ai.okou.android.chat.ChatListModel
+import ai.okou.android.chat.ComposerMessagePreview
+import ai.okou.android.chat.ComposerState
 import ai.okou.android.chat.ComposerTarget
 import ai.okou.android.chat.ConfirmedChat
 import ai.okou.android.chat.ConversationFindTarget
@@ -47,7 +48,6 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -100,22 +100,74 @@ internal data class WorkspaceConversationSession(
     val copyFeedbackThreadId: String?,
     val selectedDestination: DraftSendDestination?,
     val awaitingProjectChildrenState: State<Map<String, NewProjectChild>>,
-    private val openModelDirectlyState: MutableState<Boolean>,
-) {
-    var openModelDirectly: Boolean
-        get() = openModelDirectlyState.value
-        set(value) {
-            openModelDirectlyState.value = value
+)
+
+@Composable
+internal fun rememberConversationPreviews(
+    input: State<ComposerState>?,
+    threadId: String,
+): List<ComposerMessagePreview> {
+    val previews by
+        remember(input, threadId) {
+            derivedStateOf(structuralEqualityPolicy()) {
+                input?.value?.messagesFor(threadId).orEmpty()
+            }
         }
+    return previews
 }
 
 @Composable
 internal fun WorkspaceConversationSession.runPresentation(
-    composer: ChatComposerModel?,
-): ConversationRunControls? =
-    if (runControlModel != null && runHistory != null && controlThreadId != null) {
-        conversationRunControls(runControlModel, runHistory, controlThreadId, composer)
-    } else null
+    input: State<ComposerState>?,
+): ConversationRunControls? {
+    if (runControlModel == null || runHistory == null || controlThreadId == null) return null
+    val recoveryInProgress by
+        remember(input, controlThreadId) {
+            derivedStateOf(structuralEqualityPolicy()) {
+                input?.value?.recovering?.keys?.any { it.threadId == controlThreadId } == true
+            }
+        }
+    return conversationRunControls(
+        runControlModel,
+        runHistory,
+        controlThreadId,
+        rememberConversationPreviews(input, controlThreadId),
+        recoveryInProgress,
+    )
+}
+
+private val WorkspaceState.detailPaneVisible: Boolean
+    get() =
+        navigation.settings == null &&
+            !hub.showingDirectWorkflow &&
+            !hub.showingDirectConnector &&
+            !hub.hubShowingDirectoryDetail &&
+            resourcesId == null &&
+            inlineArtifactLink == null &&
+            draftPreviewVisit == null &&
+            codeVisit == null &&
+            !showingFind &&
+            (listWidth != null || !hub.searchActive)
+
+// Routes and workspace panels can change before the next frame is composed.
+internal fun WorkspaceState.isInputVisible(
+    page: WorkspaceTarget,
+    fork: ComposerTarget? = null,
+): Boolean {
+    val composer = models.composer
+    if (target != page || composer?.replyFork != fork || composer?.draftPreviewVisit != null)
+        return false
+    if (attachmentPicker?.active == true) return false
+    val names = models.namePresentation
+    if (
+        names?.editor != null ||
+            names?.projectCreation != null ||
+            chrome.confirmingProjectDelete != null
+    )
+        return false
+    return if (page == WorkspaceTarget.ForYou) forYouVisible
+    else detailPaneVisible && models.sharing?.visit?.value == null
+}
 
 @Composable
 internal fun rememberWorkspaceConversationSession(
@@ -135,12 +187,7 @@ internal fun rememberWorkspaceConversationSession(
     val selection = state.selection
     val hub = state.hub
     val listWidth = state.listWidth
-    val resourcesId = state.resourcesId
-    val inlineArtifactLink = state.inlineArtifactLink
-    val draftPreviewVisit = state.draftPreviewVisit
-    val codeVisit = state.codeVisit
     val codeVisible = state.codeVisible
-    val showingFind = state.showingFind
     val findVisit = state.findVisit
     val findVisible = state.findVisible
     val showList = state.showList
@@ -227,17 +274,7 @@ internal fun rememberWorkspaceConversationSession(
             }
         }
     val actionableThread = thread.takeUnless { conversationMissing }
-    val detailPaneVisible =
-        settings == null &&
-            !hub.showingDirectWorkflow &&
-            !showingDirectConnector &&
-            !hub.hubShowingDirectoryDetail &&
-            resourcesId == null &&
-            inlineArtifactLink == null &&
-            draftPreviewVisit == null &&
-            codeVisit == null &&
-            !showingFind &&
-            (listWidth != null || !hub.searchActive)
+    val detailPaneVisible = state.detailPaneVisible
     val visibleConversationId =
         (actionableThread?.id
                 ?: provisionalId?.takeIf { it == controlThreadId && !conversationMissing })
@@ -312,7 +349,6 @@ internal fun rememberWorkspaceConversationSession(
                 composerInput?.value?.journal?.awaitingProjectChildren.orEmpty()
             }
         }
-    val openModelDirectlyState = remember(chats, activeComposerKey) { mutableStateOf(false) }
     return WorkspaceConversationSession(
         awaitingCreatedChat = awaitingCreatedChat,
         pendingNewChat = pendingNewChat,
@@ -348,7 +384,6 @@ internal fun rememberWorkspaceConversationSession(
         copyFeedbackThreadId = copyFeedbackThreadId,
         selectedDestination = selectedDestination,
         awaitingProjectChildrenState = awaitingProjectChildrenState,
-        openModelDirectlyState = openModelDirectlyState,
     )
 }
 

@@ -522,7 +522,7 @@ impl StoragePreparation {
         if cancel.is_cancelled() || matches!(error, RunnerError::Cancelled) {
             return;
         }
-        let Some(sink) = &config.run_context_mounts else {
+        let Some(sink) = config.mount_diagnostics(context) else {
             return;
         };
         let empty_manifest = runner_types::storage_manifest::StorageManifest::default();

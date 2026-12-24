@@ -6,7 +6,7 @@ Host the workflow catalog inside the `Workflows` category of [Workspace
 search](workspace-search.md) using the shared search bar (matching name,
 purpose, or command), [segmented directory
 rows](../shared/components.md#tool-directories-and-actions), and [ten-minute
-catalog memory cache](../shared/state-and-feedback.md#catalog-memory-cache).
+catalog memory cache](../../../mobile/design/shared/state-and-feedback.md#catalog-memory-cache).
 Expose scope filtering (`All`, `Only me`, `Workspace shared`) in the trailing
 `list-filter` [secondary-filter
 menu](../shared/components.md#search-bars-and-filters).
@@ -83,15 +83,15 @@ visible and manageable with its existing permissions.
   and credential. Reopening starts fresh.
 - **Detail layout:** Tapping any workflow row opens workflow detail directly
   (full screen on phone, detail pane on wide screens; [250ms
-  slide-over](../shared/motion.md#page-transitions-and-predictive-back) for
+  slide-over](../../../mobile/design/shared/motion.md#page-transitions-and-predictive-back) for
   direct entries, `Use in chat`, and editor transitions). Show name in Title
   3 (`20sp` SemiBold), purpose in `bodyLarge` `OnSurfaceVariant`, read-only
   command badge (`OnSurface` on the neutral `SurfaceContainerHigh` fill, small
   `8dp` shape, `bodySmall`, `4 × 8dp` padding per [color
-  exceptions](../shared/foundations.md#color-exceptions)), and sharing scope
+  exceptions](../../../mobile/design/shared/foundations.md#color-exceptions)), and sharing scope
   above pinned equal `PrimaryTabRow` tabs (`Instructions` rendered as text, and
   `Automations`, each preserving scroll position with [150ms tab body
-  fade](../shared/motion.md#in-place-transitions)). The tab row keeps Material's
+  fade](../../../mobile/design/shared/motion.md#in-place-transitions)). The tab row keeps Material's
   tabs, drawn in ink: selected label and indicator `OnSurface`, unselected
   labels `OnSurfaceVariant` (never amber, which is kept for a commit). Section
   headings inside a tab (`Instructions`, `Automations`) use the shared section
@@ -188,7 +188,7 @@ a private workflow. Editable workflows expose metadata editing (keeping display
 name separate from command): verbatim display name (`<= 256` chars), optional
 purpose (`<= 1,024` chars), and optional raw-text instructions in a multiline
 `OutlinedTextField` (including Markdown image syntax). Follow
-[shared editing and discard rules](../shared/state-and-feedback.md#editing-and-saving),
+[shared editing and discard rules](../../../mobile/design/shared/state-and-feedback.md#editing-and-saving),
 showing field errors on blur or keyboard confirm and keeping `Save` disabled
 while invalid.
 

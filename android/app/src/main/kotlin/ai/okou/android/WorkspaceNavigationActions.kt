@@ -1538,6 +1538,18 @@ internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
         openChat(chat, leftWorkflowChat = leftWorkflowChat)
     }
 
+    /** Back from the list to the chat it was opened from, or to New chat without one, as on iOS. */
+    fun returnToChat() {
+        val last = chrome.conversations.lastId
+        val chat = last?.let(models.listState.value.threads::visibleChat)
+        if (chat != null) openListChat(chat)
+        else
+            startNewChat(
+                last?.takeIf { it.startsWith("new:") }?.removePrefix("new:")?.ifEmpty { null },
+                resetDestination = false,
+            )
+    }
+
     fun openHubChat(chat: ConfirmedChat) {
         val leftWorkflowChat = leaveWorkflowChat()
         openChat(chat, fromSearch = true, leftWorkflowChat = leftWorkflowChat)
@@ -1840,14 +1852,6 @@ internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
             models.computers?.select(device.id)
         }
     }
-
-    fun manageCloudComputersLimit(): Boolean =
-        openWebLink(
-            platform.context,
-            BuildConfig.WEB_ORIGIN.toHttpUrl().newBuilder().addPathSegment("computers").build(),
-            platform.authenticatedWebOpener,
-            platform.strings.cloudComputersTitle,
-        )
 }
 
 internal fun conversationBrowserSessionUrl(

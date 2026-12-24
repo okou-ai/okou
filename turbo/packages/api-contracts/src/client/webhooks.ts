@@ -14,6 +14,7 @@ import type {
   webhookGoogleFormsContract as OriginalWebhookGoogleFormsContract,
   webhookGoogleWorkspaceEventsContract as OriginalWebhookGoogleWorkspaceEventsContract,
   webhookHeartbeatContract as OriginalWebhookHeartbeatContract,
+  webhookInstatusContract as OriginalWebhookInstatusContract,
   webhookMemoryArchiveContract as OriginalWebhookMemoryArchiveContract,
   webhookNotionContract as OriginalWebhookNotionContract,
   webhookStoragesCommitContract as OriginalWebhookStoragesCommitContract,
@@ -308,6 +309,21 @@ export const webhookHeartbeatContract: ClientDescriptor<
       401: true,
       404: true,
       500: true,
+    },
+  },
+};
+
+export const webhookInstatusContract: ClientDescriptor<
+  typeof OriginalWebhookInstatusContract
+> = {
+  post: {
+    method: "POST",
+    path: "/api/webhooks/instatus",
+    statuses: {
+      200: true,
+      400: true,
+      401: true,
+      503: true,
     },
   },
 };

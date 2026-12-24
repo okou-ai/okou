@@ -160,9 +160,6 @@ interface WorkspaceSession :
     val browserSessions: ai.okou.android.chat.BrowserSessionService?
         get() = null
 
-    val bankingActions: ai.okou.android.chat.BankingActionService?
-        get() = null
-
     val browserUserActions: ai.okou.android.chat.BrowserUserActionService?
         get() = null
 
@@ -339,8 +336,6 @@ private constructor(
             readSubscription = settingsService::personalSubscription,
             resetSubscription = settingsService::resetSubscription,
         )
-    override val bankingActions: ai.okou.android.chat.BankingActionService =
-        ai.okou.android.chat.CanonicalBankingActionService(transport, api::reverify)
     override val memberConfirmations =
         ai.okou.android.chat.MemberConfirmationService(connectors.memberConfirmations)
     override val gmailAttachments = ai.okou.android.chat.GmailAttachmentService(transport)
@@ -547,6 +542,10 @@ private constructor(
     override suspend fun createThread(request: CreateThreadRequest) = api.createThread(request)
 
     override suspend fun composerDraft(target: ServerDraftTarget) = api.composerDraft(target)
+
+    override suspend fun projectSkills(projectId: String) = api.read {
+        projectSkills(it, projectId)
+    }
 
     override suspend fun saveComposerDraft(target: ServerDraftTarget, text: String) =
         api.saveComposerDraft(target, text)

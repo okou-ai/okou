@@ -5,6 +5,7 @@ import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.OkouConfirmationDialog
 import ai.okou.android.R
+import ai.okou.android.ScrollUnderBar
 import ai.okou.android.WithButtonFocusOutline
 import ai.okou.android.WorkspaceMenu
 import ai.okou.android.WorkspaceMenuItem
@@ -29,6 +30,7 @@ import ai.okou.android.rememberContentPresentationSkeleton
 import ai.okou.android.rememberDestinationResumed
 import ai.okou.android.rememberReducedMotion
 import ai.okou.android.restoreFocusIfKeyboard
+import ai.okou.android.underFloatingBars
 import ai.okou.android.updateFocusOutline
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
@@ -119,6 +121,7 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
@@ -269,6 +272,7 @@ internal fun ChatListScreen(
     cachedRowsOpen: Boolean,
     startupPending: Boolean,
     startupRecovery: @Composable (() -> Unit)?,
+    ground: () -> Color,
     openProjectCreation: (() -> Unit)? = null,
     retryLoad: () -> Unit = {},
     forYou: ForYouEntry? = null,
@@ -395,10 +399,10 @@ internal fun ChatListScreen(
             canExit && current != null && !exit && state.pendingRowActions[id] == swipe.action
         val project = projectGroup.takeIf { exit }
         val hasPendingChild = projectId in pendingByProject
-        val needsAction =
+        val projectEmptied =
             project != null && hasConfirmedChatList && !hasPendingChild && project.threads.isEmpty()
         // Resolve overlapping exits together. If sync takes over the last child's slot,
-        // no shrinking sibling can stand in for the action or anchor the replacement.
+        // drop the departing swipe so the incoming child takes the slot without an extra row.
         val lastChild =
             if (project == null) null
             else
@@ -410,8 +414,7 @@ internal fun ChatListScreen(
         val superseded =
             when {
                 project == null -> false
-                needsAction -> lastChild == null
-                // A sibling reversing its own swipe still needs the animated handoff.
+                projectEmptied -> lastChild == null
                 lastChild != null ->
                     hasPendingChild || project.threads.any { swipes[it.id]?.leavesFilter != true }
                 else -> false
@@ -419,29 +422,21 @@ internal fun ChatListScreen(
         val retain = current != null && !superseded
         if (!retain) retained = retained - id
         if (!retain || !exit) exiting = exiting - id
-        val keepAction = swipe.replacesProjectChat && needsAction
-        if (
-            retain &&
-                swipe.leavesFilter &&
-                !waitingForProjection &&
-                (!exit || (keepAction && swipe.handoffFraction < 1f))
-        ) {
+        if (retain && swipe.leavesFilter && !waitingForProjection && !exit) {
             hasReturningSwipe = true
         }
         key(id) {
             // Layout can run before the new effect starts. A final-frame reversal
             // must keep the first visible item from scrolling out in that gap.
-            if (retain && !waitingForProjection && (!exit || keepAction)) {
+            if (retain && !waitingForProjection && !exit) {
                 SideEffect {
                     if (swipe.keepVisibleSlot()) swipeAnchor.sync(growing = true)
                 }
             }
-            LaunchedEffect(swipe, retain, exit, waitingForProjection, keepAction) {
+            LaunchedEffect(swipe, retain, exit, waitingForProjection) {
                 if (!waitingForProjection) {
                     if (retain) {
-                        swipe.settle(exit, keepAction) { growing ->
-                            swipeAnchor.sync(growing)
-                        }
+                        swipe.settle(exit) { growing -> swipeAnchor.sync(growing) }
                     }
                     activeSwipes.remove(id)
                 }
@@ -600,12 +595,10 @@ internal fun ChatListScreen(
         filterFocusPending = filter
         selectFilter(filter)
     }
-    // The groups that leave archived chats out of the inbox; null stands for the ungrouped chats.
-    val archivedChatGroups =
+    // Whether archived ungrouped chats are left out of the inbox.
+    val hasArchivedInboxChats =
         remember(state.threads) {
-            state.threads
-                .filter { it.archived && it.hidden != true }
-                .mapTo(hashSetOf()) { it.projectId }
+            state.threads.any { it.archived && it.hidden != true && it.projectId == null }
         }
     val metadataUsable = state.projectsSource != null
     val listLabel = stringResource(R.string.chat_list_title)
@@ -677,7 +670,7 @@ internal fun ChatListScreen(
             LaunchedWhenInteractive(moveFocus, moveFocusSection, pending) {
                 if (moveFocusSection?.collapsed == true) {
                     val key = projectRowKey(moveFocus.projectId)
-                    if (listState.layoutInfo.visibleItemsInfo.none { it.key == key }) {
+                    if (!listState.shows(key)) {
                         sections.findScrollAnchor(key, 0)?.let {
                             listState.requestScrollToItem(it.index)
                         }
@@ -702,7 +695,7 @@ internal fun ChatListScreen(
                     if (
                         row == null ||
                             (createdProject != null &&
-                                (row.offset < layout.viewportStartOffset ||
+                                (row.offset < 0 ||
                                     row.offset + row.size > layout.viewportEndOffset))
                     )
                         listState.requestScrollToItem(anchor.index)
@@ -736,9 +729,7 @@ internal fun ChatListScreen(
             ) {
                 val enabled =
                     if (request.rowKey == ForYouRowKey) forYou != null else chatActionsEnabled
-                val visible =
-                    enabled &&
-                        listState.layoutInfo.visibleItemsInfo.any { it.key == request.rowKey }
+                val visible = enabled && listState.shows(request.rowKey)
                 if (!visible || !undoRowFocus.requestFocus()) listFocus.requestFocus()
             }
             undoReturnFocus.finish(request)
@@ -782,10 +773,23 @@ internal fun ChatListScreen(
                 .focusable()
                 .then(restoreUndoFocus)
                 .testTag("chat_list")
-                .semantics { contentDescription = listLabel },
+                .semantics { contentDescription = listLabel }
+                // iOS blurs rows away under the header's glass; here they dissolve behind it.
+                .underFloatingBars(
+                    ground,
+                    title =
+                        with(LocalDensity.current) {
+                            MaterialTheme.typography.titleMedium.lineHeight.toDp()
+                        },
+                    above = {
+                        if (listState.firstVisibleItemIndex > 0) Int.MAX_VALUE
+                        else listState.firstVisibleItemScrollOffset
+                    },
+                ),
             contentPadding =
                 PaddingValues(
                     start = listInset,
+                    top = ScrollUnderBar,
                     end = listInset,
                     bottom = bottomSpace,
                 ),
@@ -832,7 +836,7 @@ internal fun ChatListScreen(
                                 onRetry = retryLoad,
                             )
                         showEmpty && state.filter == ChatListFilter.Inbox ->
-                            EmptyInbox(null in archivedChatGroups, showFilter)
+                            EmptyInbox(hasArchivedInboxChats, showFilter)
                         showEmpty ->
                             SidebarQuietLine(
                                 state.filter.emptyMessage(),
@@ -866,7 +870,7 @@ internal fun ChatListScreen(
                                     ),
                             ) {
                                 if (section.showsInboxEmptyLine)
-                                    EmptyInbox(null in archivedChatGroups, showFilter)
+                                    EmptyInbox(hasArchivedInboxChats, showFilter)
                             }
                         }
                     }
@@ -1018,28 +1022,8 @@ internal fun ChatListScreen(
                                 onMoveFocusFinished = onMoveFocusFinished,
                             )
                         }
-                        if (section.showsEmptyProjectAction) {
-                            item(key = projectActionKey(project.id)) {
-                                Column(
-                                    Modifier.animateItem(
-                                            fadeInSpec =
-                                                if (project.id in newlyExpanded) projectDisclosure
-                                                else rowFadeSpec,
-                                            placementSpec = placement,
-                                            fadeOutSpec = projectDisclosure,
-                                        )
-                                        .projectChildIndent(),
-                                ) {
-                                    EmptyProject(
-                                        showsArchivedChats =
-                                            !archived && project.id in archivedChatGroups,
-                                        showFilter,
-                                    )
-                                }
-                            }
-                        }
                     }
-                    if (!section.collapsed && !section.showsEmptyProjectAction) {
+                    if (!section.collapsed) {
                         val firstPending = section.pinTail + 1
                         fun confirmedIndex(index: Int) =
                             if (index < firstPending) index else index - pending.size
@@ -1089,18 +1073,8 @@ internal fun ChatListScreen(
                                 if (provisional == null) group.threads[threadIndex] else null
                             val id = provisional?.threadId ?: checkNotNull(thread).id
                             val activeSwipe = rowSwipes[id]
-                            val replacing = activeSwipe?.replacesProjectChat == true
                             val child = childModifier(swiping = activeSwipe != null)
-                            Column(
-                                if (replacing)
-                                    child.archiveSlot(
-                                        swipeAnchor,
-                                        id,
-                                        activeSwipe::handoffFraction,
-                                        sharingSpace = overlap,
-                                    )
-                                else child,
-                            ) {
+                            Column(child) {
                                 val unread = thread != null && id in unreadChatIds
                                 ChatRow(
                                     id,
@@ -1143,12 +1117,10 @@ internal fun ChatListScreen(
                                         else
                                             Modifier.archiveSlot(
                                                     swipeAnchor,
-                                                    // The action already holds this entire slot.
-                                                    id.takeUnless { replacing },
+                                                    id,
                                                     activeSwipe::slotFraction,
                                                     activeSwipe::alpha,
-                                                    sharingSpace =
-                                                        if (replacing) emptyList() else overlap,
+                                                    sharingSpace = overlap,
                                                 )
                                                 .then(
                                                     if (activeSwipe.leavesFilter)
@@ -1200,17 +1172,6 @@ internal fun ChatListScreen(
                                 ) {
                                     if (provisional != null) openProvisional(provisional)
                                     else open(checkNotNull(thread))
-                                }
-                                if (replacing) {
-                                    Column(
-                                        Modifier.replacingChat(activeSwipe).clearAndSetSemantics {},
-                                    ) {
-                                        EmptyProject(
-                                            // The chat that is leaving is one of them.
-                                            showsArchivedChats = true,
-                                            showFilter,
-                                        )
-                                    }
                                 }
                             }
                         }
@@ -1266,11 +1227,9 @@ private fun visibleSlotHeight(
 
 private class SwipeAnchor(private val list: LazyListState, active: Boolean) {
     private val offsets =
-        if (active) list.layoutInfo.visibleItemsInfo.associate { it.key to it.offset }
-        else emptyMap()
+        if (active) list.shownItems().associate { it.key to it.offset } else emptyMap()
     private val clippedKey: Any? =
-        if (active) list.layoutInfo.visibleItemsInfo.firstOrNull()?.takeIf { it.offset < 0 }?.key
-        else null
+        if (active) list.shownItems().firstOrNull()?.takeIf { it.offset < 0 }?.key else null
     private val clippedOffset: Int = clippedKey?.let { -(offsets[it] ?: 0) } ?: 0
     private var clippedFraction: (() -> Float)? = null
     private var userScrolled = false
@@ -1290,9 +1249,7 @@ private class SwipeAnchor(private val list: LazyListState, active: Boolean) {
     fun isAnchored(key: String?) =
         remember(this, key) {
             derivedStateOf(structuralEqualityPolicy()) {
-                key != null &&
-                    (key == clippedKey ||
-                        list.layoutInfo.visibleItemsInfo.firstOrNull()?.key == key)
+                key != null && (key == clippedKey || list.shownItems().firstOrNull()?.key == key)
             }
         }
 
@@ -1328,7 +1285,7 @@ private class SwipeAnchor(private val list: LazyListState, active: Boolean) {
             if (list.isScrollInProgress) markUserScrolled()
             return
         }
-        val visible = list.layoutInfo.visibleItemsInfo
+        val visible = list.shownItems()
         val clipped = clippedKey
         val fraction = clippedFraction
         if (clipped != null && fraction != null) {
@@ -1382,7 +1339,7 @@ private class SwipeAnchor(private val list: LazyListState, active: Boolean) {
             requestedKey = null
         }
         if (!returning || list.canScrollForward) return
-        for (item in list.layoutInfo.visibleItemsInfo) {
+        for (item in list.shownItems()) {
             val target = targetOffset(item.key) ?: continue
             if (item.offset <= target) return
             val index =
@@ -1427,8 +1384,7 @@ private fun Modifier.archiveSlot(
                     val siblingClip =
                         minOf(swipe.size.height, anchor.clippedHeight(swipe.thread.id))
                     val height = (swipe.size.height - siblingClip).coerceAtLeast(0)
-                    val part =
-                        if (swipe.replacesProjectChat) swipe.handoffFraction else swipe.slotFraction
+                    val part = swipe.slotFraction
                     adjustment +=
                         height * part -
                             visibleSlotHeight(height, part, siblingAnchored.value, adjustment)
@@ -1524,27 +1480,6 @@ private fun Modifier.pinnedDividerSlot(
     return archiveSlot(anchor, section.dividerKey, fraction, opacity, sharingSpace = overlap)
 }
 
-// Reveal the action from the bottom in the space vacated by the last closing child.
-private fun Modifier.replacingChat(swipe: ChatSwipeTransition): Modifier =
-    clipToBounds()
-        .layout { measurable, constraints ->
-            val child = measurable.measure(constraints)
-            val remaining = (child.height * swipe.slotFraction).roundToInt()
-            layout(child.width, child.height - remaining) { child.place(0, -remaining) }
-        }
-        .graphicsLayer { alpha = 1f - swipe.alpha() }
-
-/**
- * An open project without chats, as iOS words it: a quiet footnote under its name, and the way to
- * the archived chats it still holds. Its menu and swipe start a chat in it.
- */
-@Composable
-private fun EmptyProject(showsArchivedChats: Boolean, showFilter: (ChatListFilter) -> Unit) {
-    SidebarQuietLine(R.string.chat_project_empty, MaterialTheme.typography.bodySmall)
-    if (showsArchivedChats)
-        SidebarFilterRow(R.string.chat_show_archived) { showFilter(ChatListFilter.Archived) }
-}
-
 /**
  * An inbox without chats of its own. It is only empty when archived chats are one filter away;
  * otherwise it waits for the first chat.
@@ -1627,10 +1562,16 @@ private fun ChatListFilter.emptyMessage(): Int =
 
 private data class ChatListScrollAnchor(val index: Int, val offset: Int)
 
+/** The rows below the header. Those before them may still pass behind the header. */
+private fun LazyListState.shownItems(): List<LazyListItemInfo> =
+    layoutInfo.visibleItemsInfo.filter { it.index >= firstVisibleItemIndex }
+
+private fun LazyListState.shows(key: Any): Boolean = shownItems().any { it.key == key }
+
 private suspend fun LazyListState.revealMovedProject(key: String, index: Int, previousSize: Int) {
     val layout = layoutInfo
     val item = layout.visibleItemsInfo.firstOrNull { it.key == key && it.index == index }
-    val start = layout.viewportStartOffset
+    val start = 0 // The rows' resting edge. The viewport starts higher, behind the header.
     val end =
         maxOf(
             start + (item?.size ?: previousSize),
@@ -1720,8 +1661,6 @@ private fun List<ChatListSection>.findScrollAnchor(
         if (project != null) {
             if (key == projectRowKey(project.id)) return ChatListScrollAnchor(row, offset)
             row++
-            if (section.showsEmptyProjectAction && key == projectActionKey(project.id))
-                return ChatListScrollAnchor(row, offset)
         }
         if (key == section.dividerKey)
             return ChatListScrollAnchor(row + section.pinTail + 1, offset)
@@ -1859,8 +1798,6 @@ private fun ProjectsDivider(modifier: Modifier, empty: @Composable () -> Unit) {
         empty()
     }
 }
-
-private fun projectActionKey(id: String) = "project_actions_$id"
 
 @Composable
 private fun ProjectRow(

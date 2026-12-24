@@ -189,16 +189,7 @@ final class ComposerEditor {
       Self.activeMention(in: view.text ?? "", caret: view.selectedRange.location) == range,
       mentionSuggestions.contains(suggestion)
     else { return }
-    let insertion = NSMutableAttributedString(
-      attributedString: ComposerAttributedDocument.attributed(
-        ChatDraftDocument(parts: [suggestion.part])))
-    let after = (view.text as NSString).substring(from: NSMaxRange(range))
-    if !after.hasPrefix(" ") {
-      insertion.append(
-        NSAttributedString(string: " ", attributes: ComposerAttributedDocument.textAttributes))
-    }
-    view.replaceCharacters(
-      in: range, with: insertion, selection: NSRange(location: range.location + 2, length: 0))
+    view.insertReference(suggestion.part, replacing: range)
     clearMention()
     input.focusRequested()
     view.scrollRangeToVisible(view.selectedRange)
@@ -288,5 +279,20 @@ final class ComposerEditor {
       }
     }
     return nil
+  }
+}
+
+extension ComposerTextView {
+  func insertReference(_ part: MessageJSON, replacing range: NSRange) {
+    let insertion = NSMutableAttributedString(
+      attributedString: ComposerAttributedDocument.attributed(
+        ChatDraftDocument(parts: [part])))
+    let after = (text as NSString).substring(from: NSMaxRange(range))
+    if !after.hasPrefix(" ") {
+      insertion.append(
+        NSAttributedString(string: " ", attributes: ComposerAttributedDocument.textAttributes))
+    }
+    replaceCharacters(
+      in: range, with: insertion, selection: NSRange(location: range.location + 2, length: 0))
   }
 }

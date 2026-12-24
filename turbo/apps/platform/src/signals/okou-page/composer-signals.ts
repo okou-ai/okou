@@ -539,14 +539,12 @@ function composerTemplateSignals(
   };
 }
 
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.voicePlayer$.result.elapsed$
 function composerDraftSignals(
   editor: WorkflowComposerSignals,
   options: CreateComposerSignalsOptions["draft"],
   fileInput: ReturnType<typeof createComposerFileInputSignals>,
 ): ComposerDraftSignals {
   const draft = options.signals;
-  // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.elapsed$
   const voicePlayer$ = computed((get) => {
     const clipIds = get(draft.voiceClipIds$);
     if (clipIds.length === 0) {
@@ -576,7 +574,6 @@ function composerDraftSignals(
   };
 }
 
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.pendingAction$
 function createComposerVoiceInput(
   options: Pick<CreateComposerSignalsOptions, "draft" | "voiceDraftTarget">,
   workflowComposer: WorkflowComposerSignals,

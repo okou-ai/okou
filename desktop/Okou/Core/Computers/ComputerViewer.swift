@@ -82,6 +82,7 @@ extension ComputerClient {
         let read: @Sendable () async throws -> ComputerDisplays? = { [first, needsCatalog] in
           try await screen.receivePicture(
             first: first, displaySwitch: switching, quality: quality,
+            cursor: { await input.receiveCursor($0) },
             display: { data, key in
               guard !needsCatalog else { throw ComputerFailure.invalidVideo }
               try await decode(data, format.codec, key)

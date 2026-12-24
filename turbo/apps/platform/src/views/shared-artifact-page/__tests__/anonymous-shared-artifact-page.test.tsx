@@ -87,6 +87,11 @@ test("anonymous-shared-artifact-page-003 offers sign-in only after the unavailab
     const target = new URL(navigation.calls[0] ?? "", address);
     expect(target.origin).toBe(location.origin);
     expect(target.pathname).toBe("/sign-in");
+    expect(Object.fromEntries(target.searchParams)).toMatchObject({
+      utm_source: "artifact",
+      utm_medium: "referral",
+      utm_campaign: "shared_access",
+    });
     expect(
       new URLSearchParams(target.hash.split("?")[1]).get("redirect_url"),
     ).toBe(address);

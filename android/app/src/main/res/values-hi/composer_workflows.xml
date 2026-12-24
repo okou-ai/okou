@@ -8,4 +8,12 @@
     <string name="composer_workflow_empty">कोई वर्कफ़्लो उपलब्ध नहीं है</string>
     <string name="composer_workflow_no_match">कोई मेल खाता वर्कफ़्लो नहीं मिला</string>
     <string name="composer_workflow_read_failed">वर्कफ़्लो कुछ समय के लिए उपलब्ध नहीं हैं</string>
+    <string name="composer_slash_title">वर्कफ़्लो और स्किल</string>
+    <string name="composer_slash_search">वर्कफ़्लो और स्किल खोजें</string>
+    <string name="composer_slash_workflow">वर्कफ़्लो</string>
+    <string name="composer_personal_skill">निजी स्किल</string>
+    <string name="composer_workspace_skill">वर्कस्पेस की स्किल</string>
+    <string name="composer_skills_loading">स्किल लोड हो रही हैं</string>
+    <string name="composer_skills_failed">स्किल लोड नहीं हो सकीं</string>
+    <string name="composer_slash_no_match">कोई मेल खाता वर्कफ़्लो या स्किल नहीं मिला</string>
 </resources>

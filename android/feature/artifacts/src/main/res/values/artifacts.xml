@@ -204,7 +204,6 @@
     <string name="artifact_details">Details</string>
     <string name="artifact_details_kind">Kind</string>
     <string name="artifact_details_created">Created</string>
-    <string name="artifact_details_access">Access</string>
     <string name="artifact_details_source">Source conversation</string>
     <string name="artifact_website_no_cover">No preview is available for this website</string>
 </resources>

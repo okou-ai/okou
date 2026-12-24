@@ -13,11 +13,11 @@
     <string name="chat_mark_all_read">모두 읽음으로 표시</string>
     <string name="chat_mark_all_read_failed">채팅을 읽음으로 표시하지 못했습니다.</string>
     <string name="chat_filter">필터</string>
+    <string name="chat_return">채팅으로 돌아가기</string>
     <string name="chat_unread">읽지 않음</string>
     <string name="chat_has_draft">초안 있음</string>
     <string name="chat_archived">보관됨</string>
     <string name="chat_muted">음소거됨</string>
-    <string name="chat_project_empty">아직 채팅이 없습니다</string>
     <string name="chat_empty">채팅이 여기에 표시됩니다.</string>
     <string name="chat_empty_unread">읽지 않은 채팅이 없습니다</string>
     <string name="chat_empty_archived">보관된 채팅이 없습니다</string>

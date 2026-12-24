@@ -5,6 +5,8 @@
  * Import handlers from individual files and combine them here.
  */
 
+import { http, HttpResponse } from "msw";
+import { now } from "../../lib/time.ts";
 import { resetAblySubscriptions } from "../ably.ts";
 import { chatThreadHandlers } from "./api-chat-threads.ts";
 import { apiAuditEventsHandlers } from "./api-audit-events.ts";
@@ -157,6 +159,16 @@ export const handlers = [
   ...apiGetStartedHandlers,
   ...apiFeatureGuidesHandlers,
   ...apiRealtimeHandlers,
+  http.get("https://static.okou.io/service-status/v1.json", () => {
+    return HttpResponse.json({
+      checkedAt: now(),
+      summary: {
+        page: { url: "https://status.okou.ai", status: "UP" },
+        activeIncidents: [],
+        activeMaintenances: [],
+      },
+    });
+  }),
   ...apiVoiceIoHandlers,
   ...apiWalletHandlers,
   ...apiWebFilesHandlers,

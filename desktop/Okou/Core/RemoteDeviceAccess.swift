@@ -75,6 +75,8 @@ public struct RemoteDeviceAccessState: Equatable, Sendable {
   public let ownerAccess: Bool
   public let services: [ServicePolicy]
   public let serviceOptions: [ServiceAccessOption]
+  private let deadlines: [Date]
+  private let permanentCount: Int
 
   public init(
     deviceId: String,
@@ -85,6 +87,10 @@ public struct RemoteDeviceAccessState: Equatable, Sendable {
   ) {
     self.ownerAccess = ownerAccess
     self.services = services.filter { [.exec, .fs, .desktop, .resources].contains($0.service) }
+    // Only an absent expiry grants permanent access. Ignore malformed dates.
+    let allowed = self.services.filter { $0.action == .allow }
+    permanentCount = allowed.count { $0.expiresAt == nil }
+    deadlines = allowed.compactMap { $0.expiresAt.flatMap(Self.parseISO8601) }.sorted()
     serviceOptions = ServiceAccessOption.allCases.filter { option in
       if option == .ask || option == .deny { return true }
       // The directory omits durations when the organization uses the default policy.
@@ -121,25 +127,42 @@ public struct RemoteDeviceAccessState: Equatable, Sendable {
     )
   }
 
-  public func accessLabel(at now: Date) -> String {
-    let active = services.filter { $0.phase(at: now).isOpen }
-    if !active.isEmpty && active.count < services.count { return "Access still active" }
-    if services.contains(where: { $0.action == .deny }) { return "Blocked" }
-    switch phase(at: now) {
-    case .off: return "Ask every time"
-    case .always: return "Always allowed"
-    case .timed(_, _, let label): return "\(label) left"
+  public struct Presentation {
+    public let phase: RemoteDeviceAccessPhase
+    public let label: String
+    public var menuItemTitle: String { "Agent access · \(label)" }
+  }
+
+  public func presentation(at now: Date) -> Presentation {
+    // A grant can outlive the group. Keep the tray lit until the last one ends.
+    let active = deadlines.drop(while: { $0 <= now })
+    let phase: RemoteDeviceAccessPhase
+    if let next = active.first {
+      phase = .timed(until: next, now: now)
+    } else {
+      phase = permanentCount > 0 ? .always : .off
     }
+    let label: String
+    if phase.isOpen && active.count + permanentCount < services.count {
+      label = "Access still active"
+    } else if services.contains(where: { $0.action == .deny }) {
+      label = "Blocked"
+    } else {
+      label = switch phase {
+      case .off: "Ask every time"
+      case .always: "Always allowed"
+      case .timed(_, _, let remaining): "\(remaining) left"
+      }
+    }
+    return Presentation(phase: phase, label: label)
+  }
+
+  public func accessLabel(at now: Date) -> String {
+    presentation(at: now).label
   }
 
   public func phase(at now: Date = Date()) -> RemoteDeviceAccessPhase {
-    // A grant can outlive the group. Keep the tray lit until the last one ends.
-    let active = services.filter { $0.phase(at: now).isOpen }
-    guard !active.isEmpty else { return .off }
-    if let next = active.compactMap({ $0.expiresAt.flatMap(Self.parseISO8601) }).min() {
-      return .timed(until: next, now: now)
-    }
-    return .always
+    presentation(at: now).phase
   }
 
   /// Formats a positive remaining duration into calm adaptive units:
@@ -161,7 +184,7 @@ public struct RemoteDeviceAccessState: Equatable, Sendable {
   }
 
   public func menuItemTitle(at now: Date = Date()) -> String {
-    "Agent access · \(accessLabel(at: now))"
+    presentation(at: now).menuItemTitle
   }
 
   /// Delay until the next visible countdown transition or expiry, avoiding 1-second polling.

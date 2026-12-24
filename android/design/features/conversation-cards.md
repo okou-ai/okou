@@ -125,8 +125,8 @@ workflows, unidentified recaps and earlier runs intact.
 - Number steps in `bodyMedium` with `OnSurfaceVariant` text. Use `OnSurface`
   for the workflow symbol and step titles, and `OnSurfaceVariant` for
   optional `bodyMedium` descriptions. Follow the
-  [recap typography](../shared/foundations.md#registered-typography-exceptions)
-  and [read-only label colors](../shared/foundations.md#color-exceptions).
+  [recap typography](../../../mobile/design/shared/foundations.md#registered-typography-exceptions)
+  and [read-only label colors](../../../mobile/design/shared/foundations.md#color-exceptions).
   Separate distinct outputs with a divider and show each with a check mark.
   Wrap long labels and descriptions at narrow widths and large font sizes.
 - Find and Copy use readable saved text, including steps and outputs. Keep
@@ -169,7 +169,7 @@ picker, and failure recovery) use the shared inline action card.
   altering card height or status.
 - **Input status for Options and non-member questions.** Check unanswered
   requests on activation and realtime resync. Duplicate cards share one
-  [bounded read](../shared/state-and-feedback.md#automatic-retries). Stop
+  [bounded read](../../../mobile/design/shared/state-and-feedback.md#automatic-retries). Stop
   retrying when the last card or panel leaves, submission starts, or a
   receipt settles the request. If temporary failures exhaust the retries,
   keep choices and drafts and politely announce
@@ -325,6 +325,11 @@ outcome, since it explains the disabled action.
   show the recorded outcome without repeating the permission change or message.
 
 ## Personal banking access
+
+In Google Play installs, keep valid bank access links inline. Preserve the
+label and destination and open the link normally, without an account sheet.
+Invalid or cross-chat requests remain unavailable. The following card and
+sheet apply to the website APK and debug builds.
 
 Show `Personal banking access` as a
 [summary card](#conversation-action-cards) with the current state and the
@@ -491,7 +496,7 @@ table links inline):
   and nested action/artifact/HTML-preview cards disabled. Highlight non-blank
   `{{template variable}}` spans outside code with `TertiaryContainer` /
   `OnTertiaryContainer` (`Medium` weight; see
-  [color exceptions](../shared/foundations.md#color-exceptions)), followed by
+  [color exceptions](../../../mobile/design/shared/foundations.md#color-exceptions)), followed by
   any optional note in `bodySmall` `OnSurfaceVariant`.
 - **Actions, prefill, and reconciliation:** While checking uncached input status
   for the request, keep the preview visible with the `250ms` footer skeleton.
@@ -502,7 +507,7 @@ table links inline):
   and inserts/focuses the composer without auto-sending. Confirming submits a
   deterministic selection message keyed to the request. Settled cards lock
   controls and pair the submitted label (or `Selection submitted`) with a
-  [decorative check](../shared/foundations.md#color-exceptions) in a single
+  [decorative check](../../../mobile/design/shared/foundations.md#color-exceptions) in a single
   polite live region. Rejected and revoked receipts use shared follow-up notes.
   Failed writes show an `Error` live-region note and keep the chosen option
   ready for retry.
@@ -594,6 +599,13 @@ and a primary filled `Choose file` button:
   uncertain outcomes (distinguishing already-redeemed requests).
 
 ## Billing and Link Wallet handoffs
+
+In Google Play installs, show plan, presentation upgrade, checkout and wallet
+links from the agent as ordinary links. Keep their text and full destinations
+in live and reopened chats, including relative plan links with query
+parameters in any order. Do not add payment cards, status checks or
+continuation controls. The following cards apply to the website APK and debug
+builds.
 
 - **Workspace plan card:** Displays current plan name, refreshes on billing
   changes or resync (`Couldn’t check the workspace plan.` on read failure), and

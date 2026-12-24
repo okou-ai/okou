@@ -461,7 +461,10 @@ internal class ConversationMarkdownRichInlineLayoutTest : ActivityComposeFixture
     fun keyColumnLeavesRoomForLongValuesAndCopyTakesTheColumnsScrolledAway() {
         val task = "Update the release notes before publishing"
         showTable(
-            "| ID | Task | Due |\n| --- | --- | --- |\n| 1 | $task | Fri |\n| 2 | Draft | Mon |",
+            "| ID | Task | Owner | Status | Due |\n" +
+                "| --- | --- | --- | --- | --- |\n" +
+                "| 1 | $task | Release engineering | Pending review | Fri |\n" +
+                "| 2 | Draft | Platform team | Ready to ship | Mon |",
         )
         val key = text("ID").getUnclippedBoundsInRoot()
         val value = text("Task").getUnclippedBoundsInRoot()
@@ -478,7 +481,12 @@ internal class ConversationMarkdownRichInlineLayoutTest : ActivityComposeFixture
         text("Fri").assertIsDisplayed()
         copyTable()
         compose.waitUntil(5_000) { clipboard() != null }
-        assertEquals("ID\tTask\tDue\n1\t$task\tFri\n2\tDraft\tMon", clipboard())
+        assertEquals(
+            "ID\tTask\tOwner\tStatus\tDue\n" +
+                "1\t$task\tRelease engineering\tPending review\tFri\n" +
+                "2\tDraft\tPlatform team\tReady to ship\tMon",
+            clipboard(),
+        )
         assertTrue(notices.isEmpty())
     }
 

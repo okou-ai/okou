@@ -4,11 +4,14 @@ import UIKit
 /// Native editing inside `OkouSearchBar`, without a search controller's activation/cancel
 /// state. Initial focus belongs to this presentation, never a query or filter update.
 struct OkouSearchField: UIViewControllerRepresentable {
+  enum Placement { case page, inline }
+
   @Binding var text: String
   let prompt: LocalizedStringResource
+  var placement: Placement = .page
 
   func makeUIViewController(context: Context) -> Controller {
-    Controller(text: $text)
+    Controller(text: $text, placement: placement)
   }
 
   func updateUIViewController(_ controller: Controller, context: Context) {
@@ -29,10 +32,12 @@ struct OkouSearchField: UIViewControllerRepresentable {
   final class Controller: UIViewController, UITextFieldDelegate {
     let field = UITextField()
     var text: Binding<String>
+    private let placement: Placement
     private var requestedInitialFocus = false
 
-    init(text: Binding<String>) {
+    init(text: Binding<String>, placement: Placement) {
       self.text = text
+      self.placement = placement
       super.init(nibName: nil, bundle: nil)
     }
 
@@ -49,8 +54,8 @@ struct OkouSearchField: UIViewControllerRepresentable {
       field.autocapitalizationType = .none
       field.autocorrectionType = .no
       field.returnKeyType = .search
-      field.clearButtonMode = .never
-      field.accessibilityIdentifier = "search-field"
+      field.clearButtonMode = placement == .inline ? .always : .never
+      field.accessibilityIdentifier = placement == .inline ? "inline-search-field" : "search-field"
       field.delegate = self
       field.addTarget(self, action: #selector(editingChanged), for: .editingChanged)
       field.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
@@ -66,7 +71,7 @@ struct OkouSearchField: UIViewControllerRepresentable {
 
     override func viewIsAppearing(_ animated: Bool) {
       super.viewIsAppearing(animated)
-      guard !requestedInitialFocus else { return }
+      guard placement == .page, !requestedInitialFocus else { return }
       requestedInitialFocus = true
       // The field is in a window and laid out, but the sheet is still transitioning in.
       // Do not wait for viewDidAppear or refocus after returning from an artifact preview.

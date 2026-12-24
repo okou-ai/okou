@@ -1333,7 +1333,6 @@ struct DesktopView: View {
 private struct ChromeSettingsSection: View {
   @ObservedObject var model: DesktopModel
   @State private var panel: ChromeSetupPanel?
-  @State private var showAccess = false
 
   private static let chromeIcon = NSWorkspace.shared.urlForApplication(
     withBundleIdentifier: "com.google.Chrome"
@@ -1362,9 +1361,7 @@ private struct ChromeSettingsSection: View {
           }
           VStack(alignment: .leading, spacing: 2) {
             Text("Okou extension")
-            if canConnect {
-              accessButton
-            } else {
+            if !canConnect {
               Text(model.online ? model.statusLabel : "Go online to connect Chrome.")
                 .font(.caption).foregroundStyle(.secondary)
             }
@@ -1385,7 +1382,6 @@ private struct ChromeSettingsSection: View {
       HStack {
         Text("Chrome")
         if hasProfiles {
-          accessButton
           Spacer()
           Button("Add profile…", action: openGuide).buttonStyle(.link)
         }
@@ -1396,25 +1392,6 @@ private struct ChromeSettingsSection: View {
       if !online { closeGuide() }
     }
     .onDisappear { closeGuide() }
-  }
-
-  private var accessButton: some View {
-    Button {
-      showAccess.toggle()
-    } label: {
-      HStack(spacing: 4) {
-        Text("Uses Computer Control")
-        Image(systemName: "info.circle")
-      }
-    }
-    .font(.caption).foregroundStyle(.secondary).buttonStyle(.plain)
-    .popover(isPresented: $showAccess) {
-      Text(
-        "While Computer Control is on, Okou can use signed-in pages, read history and bookmarks, "
-          + "and transfer files without asking again in Chrome."
-      )
-      .frame(width: 285, alignment: .leading).padding()
-    }
   }
 
   private func openGuide() {

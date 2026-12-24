@@ -45,8 +45,7 @@
     "peak": "Spitze {{rate}}",
     "plan": {
       "inProgress": "In Arbeit",
-      "pending": "Ausstehend",
-      "title": "Plan"
+      "pending": "Ausstehend"
     },
     "rate": "{{rate}} t/s",
     "secondsAgo": "Vor 30 s",
@@ -62,7 +61,6 @@
       "running": "Aktiv",
       "search": "Suchen",
       "thinking": "Nachdenken",
-      "title": "Unteragenten",
       "tool": "Werkzeug verwenden",
       "writing": "Schreiben"
     },
@@ -587,6 +585,7 @@
       "desktop": "Desktop",
       "ios": "iOS",
       "ssh": "SSH",
+      "standalone": "Eigenständiger Node",
       "vnc": "VNC"
     },
     "current": {
@@ -600,7 +599,6 @@
       "today": "Heute, {{date}}",
       "yesterday": "Gestern, {{date}}"
     },
-    "deletedMarker": "Gelöscht",
     "description": "Deine Identitätsprüfungen, Connector-Berechtigungen, Konten und Gerätezugriffe in diesem Arbeitsbereich.",
     "detail": {
       "access": "Zugriff",
@@ -659,7 +657,7 @@
       "allEvents": "Alle Ereignisse",
       "allResources": "Alle Ressourcen",
       "clearRunFilter": "Ausführungsfilter entfernen",
-      "deletedResourceOption": "{{name}} (Gelöscht)",
+      "deletedResourceOption": "Gelöscht · {{name}}",
       "eventLabel": "Ereignis",
       "resourceLabel": "Konnektor oder Gerät",
       "runChip": "Ausführung {{id}}",
@@ -1800,6 +1798,8 @@
         "createDraft": "E-Mail-Entwürfe erstellen",
         "createFilter": "Filter erstellen",
         "createLabel": "Label erstellen",
+        "forwardAllowed": "Weiterleitung erlaubt",
+        "forwardEmail": "E-Mail weiterleiten",
         "name": "Gmail",
         "policyReason": "Deine Organisation verlangt eine Genehmigung, bevor Okou diese E-Mails lesen kann.",
         "readConversation": "Eine E-Mail-Unterhaltung lesen",
@@ -1961,10 +1961,13 @@
       "unavailable": "Abruf fehlgeschlagen. Prüfe Gmail-Konto, Absender, Dateinamen und Größe (insgesamt max. 25 MB)."
     },
     "gmailTrigger": {
-      "authorize": "Verbinden und erstellen",
-      "create": "Auslöser erstellen",
-      "created": "Gmail-Auslöser erstellt",
+      "authorize": "Verbinden und überwachen",
+      "create": "Posteingang überwachen",
+      "created": "Überwachung eingerichtet",
       "followup": "Der Gmail-Auslöser wurde erstellt. Prüfe, ob er aktiv ist, und fahre fort.",
+      "inbox": "Posteingang",
+      "inboxAddress": "diese Postfachadresse",
+      "runOnMatch": "Bei passenden E-Mails „{{workflow}}“ ausführen",
       "wrongMailbox": "Wähle das angezeigte Gmail-Konto und versuche es erneut."
     },
     "holidayTemplates": {
@@ -1980,6 +1983,7 @@
       },
       "cardPrompt": "Hilf mir, dieses Weihnachtsmotiv anzupassen. Frag mich zuerst, was ich ändern möchte. {{url}}",
       "cards": "Karte gestalten",
+      "christmas": "Weihnachten",
       "fill": "Beispiel einfügen",
       "fireworks": {
         "description": "Lass Fotos und Wünsche am Himmel erstrahlen.",
@@ -1987,6 +1991,27 @@
         "title": "Wunschfeuerwerk"
       },
       "hint": "Was möchtest du ändern?",
+      "holidayTitle": "Festtagswerkstatt",
+      "newYear": "Neujahr",
+      "newYearCardPrompt": "Hilf mir, dieses Neujahrsmotiv anzupassen. Frag mich zuerst, was ich ändern möchte. {{url}}",
+      "newYearSites": {
+        "fortune": {
+          "description": "Dreh für deine 2027-Glückskapsel",
+          "sample": "Passe diese Glücksmaschine für unsere Teamfeier mit Insider-Witzen und eigener 2027-Goldkarte an.",
+          "title": "Golden Fortune 2027"
+        },
+        "maison": {
+          "description": "Wisch das Glas für Pariser Feuerwerk",
+          "sample": "Verwandle dieses Pariser Kristallschaufenster in einen Neujahrs-Geschenkshop für mein Studio.",
+          "title": "Maison Verre 2027"
+        },
+        "pinball": {
+          "description": "Triff 2-0-2-7 für Multiball",
+          "sample": "Erstelle einen Neujahrs-Flipper für meine Freunde mit unseren Namen auf den Bumpern und Highscore-Ticket.",
+          "title": "Midnight Pinball 2027"
+        }
+      },
+      "newYearTitle": "Neujahrswerkstatt",
       "open": "Website öffnen",
       "reference": "Erstelle eine Website nach dem Vorbild von {{title}} ({{url}}).",
       "request": "Deine Wünsche",
@@ -2225,6 +2250,7 @@
         "resultStopped": "{{succeeded}} abgeschlossen · {{remaining}} nicht gesendet",
         "resultStoppedAwaiting": "{{succeeded}} abgeschlossen · {{failed}} fehlgeschlagen · {{awaitingConfirmation}} Sendebestätigung ausstehend · {{remaining}} nicht gesendet",
         "resultStoppedFailed": "{{succeeded}} abgeschlossen · {{failed}} fehlgeschlagen · {{remaining}} nicht gesendet",
+        "resultWithSkipped": "{{summary}} · {{skipped}} übersprungen",
         "search": "Nach Betreff oder Absender suchen",
         "selectAll": "Alle auswählen",
         "selected": "{{quantity}} ausgewählt",
@@ -2249,6 +2275,7 @@
       "reconnectProvider": "{{provider}} erneut verbinden",
       "reconnectToAccess": "{{provider}} erneut verbinden, um auf E-Mail zuzugreifen: {{subject}}",
       "refreshStatus": "Status aktualisieren",
+      "reviewUnavailable": "Diese Überprüfung ist in diesem Arbeitsbereich nicht verfügbar.",
       "sendingDescription": "Der Versand konnte nicht bestätigt werden. Prüfen Sie Outlook, bevor Sie es erneut versuchen.",
       "sentToast": "E-Mail gesendet",
       "status": {
@@ -2259,6 +2286,7 @@
         "sending": "Wird gesendet",
         "sent": "Gesendet"
       },
+      "switchFailed": "Der Arbeitsbereich konnte nicht gewechselt werden. Versuche es erneut.",
       "toRecipients": "An: {{recipients}}",
       "unavailable": "Diese E-Mail ist nicht mehr verfügbar."
     },
@@ -5278,7 +5306,6 @@
     "deleteTitle": "Projekt löschen?",
     "deletingThreads": "Wird gelöscht…",
     "description": "Bündle zusammengehörige Chats.",
-    "empty": "Noch keine Chats",
     "expand": "Ausklappen",
     "fromChat": "Projekt aus diesem Chat erstellen",
     "hidePath": "Pfad ausblenden",
@@ -6922,9 +6949,6 @@
       "workflow": "Workflow",
       "workflows": "Workflows"
     },
-    "createDialog": {
-      "createWorkflow": "Workflow erstellen"
-    },
     "detail": {
       "access": {
         "editorHelp": "Mitglieder können Inhalte und Dateien bearbeiten",
@@ -7053,7 +7077,6 @@
     "workspace": {
       "copyDescription": "Erstelle deinen eigenen privaten Workflow in diesem Workspace. Nur deine Automatisierungen werden kopiert.",
       "copyExists": "Du hast bereits einen privaten Workflow mit diesem Namen. Öffne ihn, um weiterzuarbeiten.",
-      "createDescription": "Erstelle einen Workflow mit deinem persönlichen Okou in diesem Workspace.",
       "descriptionHelp": "Sag Okou, wann dieser Workflow verwendet werden soll.",
       "makePrivateCopy": "Private Kopie erstellen",
       "openPrivateCopy": "Private Kopie öffnen",

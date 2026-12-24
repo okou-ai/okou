@@ -469,10 +469,22 @@ async function recurringSchedule(schedule: WorkflowSchedule) {
   async function nextRun() {
     const execution = await runs.nextReceivedExecution(owner.runnerGroup);
     owner.rememberExecution(execution.runId, execution.sandboxToken);
-    return async () => {
+    return async (
+      outcome: "completed" | "failed" | "cancelled" = "completed",
+    ) => {
+      const { runId, sandboxToken } = execution;
+      if (outcome === "cancelled") {
+        await runs.requestCancelRun(actor, runId, [200]);
+      }
       await callbacks.requestAgentComplete(
-        { runId: execution.runId, exitCode: 0, completion: {} },
-        { authorization: `Bearer ${execution.sandboxToken}` },
+        outcome === "completed"
+          ? { runId, exitCode: 0, completion: {} }
+          : {
+              runId,
+              exitCode: 1,
+              error: outcome === "cancelled" ? "Run cancelled" : "Step failed",
+            },
+        { authorization: `Bearer ${sandboxToken}` },
         [200],
       );
     };
@@ -537,6 +549,55 @@ const cron = {
   cronExpression: "*/5 * * * *",
   timezone: "UTC",
 } as const;
+
+test(
+  "stopping a scheduled run preserves the two failures before it",
+  { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    const scene = await recurringSchedule(cron);
+    for (const minute of [5, 10, 15]) {
+      scene.at(minute);
+      await scene.tick();
+      const finish = await scene.nextRun();
+      await finish(minute === 15 ? "cancelled" : "failed");
+    }
+    await expect(scene.read()).resolves.toMatchObject({
+      enabled: true,
+      lastOccurrence: { status: "cancelled" },
+      nextRunAt: "2019-01-01T12:20:00.000Z",
+    });
+
+    scene.at(20);
+    await scene.tick();
+    const finish = await scene.nextRun();
+    await finish("failed");
+    await expect(scene.read()).resolves.toMatchObject({
+      enabled: false,
+      lastOccurrence: { status: "failed" },
+      nextRunAt: null,
+    });
+  },
+);
+
+test(
+  "stopping a manual run keeps the next loop occurrence at its original time",
+  { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    const scene = await recurringSchedule(loop);
+    const first = await scene.startManual();
+    await first.finish();
+    const nextRunAt = "2019-01-01T12:05:00.000Z";
+    expect((await scene.read()).nextRunAt).toBe(nextRunAt);
+
+    const manual = await scene.startManual();
+    scene.at(2);
+    await manual.finish("cancelled");
+    await expect(scene.read()).resolves.toMatchObject({
+      enabled: true,
+      nextRunAt,
+    });
+  },
+);
 
 test.each([
   { schedule: loop, next: "2019-01-01T12:11:00.000Z" },

@@ -8,4 +8,12 @@
     <string name="composer_workflow_empty">Aucun workflow disponible</string>
     <string name="composer_workflow_no_match">Aucun workflow correspondant</string>
     <string name="composer_workflow_read_failed">Les workflows sont temporairement indisponibles</string>
+    <string name="composer_slash_title">Workflows et compétences</string>
+    <string name="composer_slash_search">Rechercher des workflows et des compétences</string>
+    <string name="composer_slash_workflow">Workflow</string>
+    <string name="composer_personal_skill">Compétence personnelle</string>
+    <string name="composer_workspace_skill">Compétence de l’espace de travail</string>
+    <string name="composer_skills_loading">Chargement des compétences</string>
+    <string name="composer_skills_failed">Impossible de charger les compétences</string>
+    <string name="composer_slash_no_match">Aucun workflow ni compétence ne correspond</string>
 </resources>

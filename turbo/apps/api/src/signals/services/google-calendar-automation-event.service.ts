@@ -9,6 +9,7 @@ import { command } from "ccstate";
 import { and, eq, inArray } from "drizzle-orm";
 import { createHash } from "node:crypto";
 import { uuid, type infer as zInfer } from "zod";
+import { canonicalJsonString } from "../../lib/canonical-json";
 import { nowDate } from "../../lib/time";
 import { writeDb$ } from "../external/db";
 import { settle } from "../utils";
@@ -170,8 +171,8 @@ function eventRevisionChanged(args: {
 
   return (
     !args.previous.snapshot ||
-    JSON.stringify(args.previous.snapshot) !==
-      JSON.stringify(args.currentSnapshot)
+    changedCalendarEventFields(args.previous.snapshot, args.currentSnapshot)
+      .length > 0
   );
 }
 
@@ -189,10 +190,13 @@ function changedCalendarEventFields(
   ]);
   return Array.from(fields)
     .filter((field) => {
-      return (
-        JSON.stringify(previousSnapshot[field]) !==
-        JSON.stringify(currentSnapshot[field])
-      );
+      const previous = previousSnapshot[field];
+      const current = currentSnapshot[field];
+      if (previous === undefined || current === undefined) {
+        return previous !== current;
+      }
+      // JSONB can reorder object keys inside organizers and attendees.
+      return canonicalJsonString(previous) !== canonicalJsonString(current);
     })
     .sort();
 }

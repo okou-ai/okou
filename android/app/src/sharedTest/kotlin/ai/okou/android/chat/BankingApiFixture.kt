@@ -25,7 +25,7 @@ internal const val BANK_REASON = "Review this month’s cash flow"
 internal val bankingRequest =
     BankingAccessRequest(CHAT_PERSONAL, BANK_REASON, "Continue the cash flow review")
 internal val bankingBlock =
-    ConversationActionBlock.Banking(
+    BankingAction(
         "/banking/access?reason=Review+this+month%E2%80%99s+cash+flow&threadId=$CHAT_PERSONAL&callbackPrompt=Continue+the+cash+flow+review",
         bankingRequest,
     )
@@ -144,7 +144,7 @@ internal class BankingApiFixture : Closeable {
 
     fun actionModel(scope: CoroutineScope, history: StateFlow<ConversationUiState>? = null) =
         BankingActionModel(
-            checkNotNull(composer.service.bankingActions),
+            composer.service.conversationActions.bankingService(),
             ChatActionContinuation(composer.service, history),
             {},
             { throw it },

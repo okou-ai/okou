@@ -113,7 +113,7 @@ async function reviewMailbox(
   };
 }
 
-test("reads only review headers in batches and separates sent attachment metadata from body content", async () => {
+test("keeps Gmail attachments out of batch headers and scoped to each full message", async () => {
   const box = await reviewMailbox(({ name }) => {
     if (name === "send_message") {
       return complete({ id: "sent-id", threadId });
@@ -134,7 +134,7 @@ test("reads only review headers in batches and separates sent attachment metadat
         attachmentIds: ["a", "b"],
       });
     }
-    return complete(draft);
+    return complete({ ...draft, attachments: [{ filename: "estimate.pdf" }] });
   });
   const { headers, params, thread } = box;
   const batch = await accept(
@@ -169,14 +169,17 @@ test("reads only review headers in batches and separates sent attachment metadat
     },
   });
   expect(line).not.toContain(draft.plaintextBody);
+  expect(line).not.toContain("estimate.pdf");
   const preview = await accept(box.get(), [200]);
   expect(preview.body.mailDraft).toMatchObject({
     attachments: [],
     gmailReview: "ready",
     body: draft.plaintextBody,
     bodyHtml: draft.htmlBody,
+    gmailAttachmentMetadata: [{ filename: "estimate.pdf" }],
   });
-  await accept(mail.sendReviewedDraft(box.input()), [200]);
+  const receipt = await accept(mail.sendReviewedDraft(box.input()), [200]);
+  expect(receipt.body.mailDraft).not.toHaveProperty("gmailAttachmentMetadata");
   const sent = await accept(box.get(), [200]);
   expect(sent.body.mailDraft).toMatchObject({
     status: "sent",
@@ -200,6 +203,47 @@ test("reads only review headers in batches and separates sent attachment metadat
     ["get_message", { messageId: "sent-id", messageFormat: "FULL_CONTENT" }],
   ]);
   expect(box.rest).toStrictEqual([]);
+});
+
+test("preserves explicit empty Gmail lists for a draft, send and reopen", async () => {
+  const box = await reviewMailbox(({ name }) => {
+    return complete(
+      name === "get_draft"
+        ? { ...draft, attachments: [] }
+        : { id: "sent-id", threadId, attachments: [], attachmentIds: [] },
+    );
+  });
+  const preview = await accept(box.get(), [200]);
+  expect(preview.body.mailDraft).toMatchObject({
+    status: "draft",
+    gmailAttachmentMetadata: [],
+  });
+  const receipt = await accept(mail.sendReviewedDraft(box.input()), [200]);
+  const reopened = await accept(box.get(), [200]);
+  for (const response of [receipt, reopened]) {
+    expect(response.body.mailDraft).toMatchObject({
+      status: "sent",
+      sentGmailMessageId: "sent-id",
+      gmailAttachmentMetadata: [],
+    });
+  }
+  expect(box.rest).toStrictEqual([]);
+});
+
+test("retains IDs even when Gmail omits attachment names or reports an empty list", async () => {
+  const box = await reviewMailbox(({ name }) => {
+    if (name === "get_draft") {
+      return complete({ ...draft, attachments: [], attachmentIds: ["file"] });
+    }
+    return complete({ id: "sent-id", threadId });
+  });
+  const preview = await accept(box.get(), [200]);
+  expect(preview.body.mailDraft).toMatchObject({
+    gmailAttachmentMetadata: [{ id: "file" }],
+  });
+  await accept(mail.sendReviewedDraft(box.input()), [200]);
+  const reopened = await accept(box.get(), [200]);
+  expect(reopened.body.mailDraft).not.toHaveProperty("gmailAttachmentMetadata");
 });
 
 test.each(["draft", "sent"])(
