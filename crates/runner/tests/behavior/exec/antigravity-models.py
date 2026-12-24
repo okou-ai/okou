@@ -25,13 +25,10 @@ class InferenceHandler(BaseHTTPRequestHandler):
         )
         instruction_parts = body.get("systemInstruction", {}).get("parts", [])
         finish_reason = "STOP"
-        # agy 1.5.29 switched independent ACP titles from preview to stable Flash-Lite.
+        # agy 1.6.3 uses LOW thinking for independent ACP title requests.
         if (
-            path in (
-                "/v1beta/models/gemini-3.1-flash-lite-preview:streamGenerateContent",
-                "/v1beta/models/gemini-3.1-flash-lite:streamGenerateContent",
-            )
-            and effort is None
+            path == "/v1beta/models/gemini-3.1-flash-lite:streamGenerateContent"
+            and effort == "LOW"
             and not body.get("tools")
             and any(
                 part.get("text", "").startswith("You are a conversation title generator.")
