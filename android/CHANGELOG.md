@@ -1,5 +1,37 @@
 # Changelog
 
+## [0.214.1](https://github.com/okou-ai/okou/compare/android-v0.214.0...android-v0.214.1) (2026-12-24)
+
+
+### Bug Fixes
+
+* **android:** pre-rasterize thinking mark sweep and report lost instrumentation ([#59521](https://github.com/okou-ai/okou/issues/59521)) ([c13758f](https://github.com/okou-ai/okou/commit/c13758f6795cf5719517434417ae2ebfb12bd358))
+
+
+### Refactoring
+
+* **android:** align animations, voice playback, and page transitions ([#59505](https://github.com/okou-ai/okou/issues/59505)) ([a2cc82a](https://github.com/okou-ai/okou/commit/a2cc82a928e0a21acf6de570bcfa0d66d8bbc2fb))
+* **android:** consolidate chat card button and unify shared animation clock ([#59531](https://github.com/okou-ai/okou/issues/59531)) ([f789a46](https://github.com/okou-ai/okou/commit/f789a466966eeaa182393e8bf6bc6b890fb98d82))
+* **android:** decouple computer mentions and chrome profile selection from remote device models ([#59490](https://github.com/okou-ai/okou/issues/59490)) ([1197506](https://github.com/okou-ai/okou/commit/11975061f5828dfad061cc5c0c19392fec45a20c))
+* **android:** extract chat list and projects into :feature:chat-list ([#59504](https://github.com/okou-ai/okou/issues/59504)) ([e3e27ef](https://github.com/okou-ai/okou/commit/e3e27ef815656ba24d5686861c648f7cf057d4a1))
+* **android:** isolate slash workflow suggestions from workflow repository ([#59487](https://github.com/okou-ai/okou/issues/59487)) ([c16babf](https://github.com/okou-ai/okou/commit/c16babf61df3f74a8eb81ba9c6ea535492e5ecab))
+* **android:** prune stale check-compose-effects allowlists and add stale-entry check ([#59516](https://github.com/okou-ai/okou/issues/59516)) ([eb3148e](https://github.com/okou-ai/okou/commit/eb3148e8a87409ecd2f9236a03e094c168c2566f))
+* **android:** remove avoidable lint suppressions for Scaffold, FirebaseInitProvider, and thinking_texture ([#59493](https://github.com/okou-ai/okou/issues/59493)) ([46e2f7c](https://github.com/okou-ai/okou/commit/46e2f7c44d908c66b2b15a3a007651d7ed6dfbe0))
+* **android:** remove redundant unused-resource ignores and enforce cross-module usage check ([#59462](https://github.com/okou-ai/okou/issues/59462)) ([ddc5248](https://github.com/okou-ai/okou/commit/ddc5248055fdaef983433b5781c0196239b70ac2))
+
+
+### Performance Improvements
+
+* **android:** add background single-archive l1 seed to r2 gradle build cache proxy ([#59427](https://github.com/okou-ai/okou/issues/59427)) ([f992837](https://github.com/okou-ai/okou/commit/f9928373609ccb522682649be68721410de2b02e))
+* **android:** eliminate thinking mark offscreen layer and pause underlay clock ([#59470](https://github.com/okou-ai/okou/issues/59470)) ([36d47c6](https://github.com/okou-ai/okou/commit/36d47c662475572a197243be3ab4aaa872ad539b))
+* **android:** isolate conversation route scroll recompositions and lazily mount work disclosure ([#59489](https://github.com/okou-ai/okou/issues/59489)) ([56b1d0f](https://github.com/okou-ai/okou/commit/56b1d0fb26cb443d5ec258581b5a3c0ab2b9cf1f))
+* **android:** replace androidview avatar avd with scroll-pausing compose canvas ([#59426](https://github.com/okou-ai/okou/issues/59426)) ([2e949c3](https://github.com/okou-ai/okou/commit/2e949c3b728df97a214bdfe6c8eeac44117d9053))
+* **ci:** add background single-archive l1 seed to r2 sccache proxy ([#59511](https://github.com/okou-ai/okou/issues/59511)) ([8eeb068](https://github.com/okou-ai/okou/commit/8eeb068ff1d9108ed78d6c7cb1056e86c2b7cc9d))
+
+### Release Dependencies
+
+* Release of `crates/okou-node-android`
+
 ## [0.214.0](https://github.com/okou-ai/okou/compare/android-v0.213.3...android-v0.214.0) (2026-12-24)
 
 

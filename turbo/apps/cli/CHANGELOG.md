@@ -1,5 +1,21 @@
 # Changelog
 
+## [11.62.17](https://github.com/okou-ai/okou/compare/cli-v11.62.16...cli-v11.62.17) (2026-12-24)
+
+
+### Bug Fixes
+
+* **cli:** classify sdk request timeout as mcp command deadline ([#59408](https://github.com/okou-ai/okou/issues/59408)) ([7e799a4](https://github.com/okou-ai/okou/commit/7e799a40e22350df0a55b1beb0393426bca13923))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 3.110.1
+    * @okouai/core bumped to 8.1033.1
+    * @okouai/pi-agent-runtime bumped to 1.59.57
+
 ## [11.62.16](https://github.com/okou-ai/okou/compare/cli-v11.62.15...cli-v11.62.16) (2026-12-24)
 
 

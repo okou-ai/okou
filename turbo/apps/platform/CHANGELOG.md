@@ -14,6 +14,30 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1359.0](https://github.com/okou-ai/okou/compare/app-v0.1358.0...app-v0.1359.0) (2026-12-24)
+
+
+### Features
+
+* **node,desktop,app:** manage local coding agent hooks in desktop and tailor web hints ([#59508](https://github.com/okou-ai/okou/issues/59508)) ([5f02c23](https://github.com/okou-ai/okou/commit/5f02c2340188bfff37b5519c27d8301f77653419))
+* **platform:** document, review and lint recurring frontend mistakes ([#59454](https://github.com/okou-ai/okou/issues/59454)) ([4ff20e5](https://github.com/okou-ai/okou/commit/4ff20e5df64d5e72f5147e6c0d29a9d183c50b50))
+
+
+### Refactoring
+
+* **app:** keep browser controller and selected session state private ([#59441](https://github.com/okou-ai/okou/issues/59441)) ([d56e91d](https://github.com/okou-ai/okou/commit/d56e91d516b66b1a167512ca1e00415d2059db67)) [#59208](https://github.com/okou-ai/okou/issues/59208)
+* **app:** keep image size choices and chat selections private ([#59452](https://github.com/okou-ai/okou/issues/59452)) ([fc5380b](https://github.com/okou-ai/okou/commit/fc5380b57cf209e131366404f3767da344a7c864)) [#59208](https://github.com/okou-ai/okou/issues/59208)
+* **app:** keep response feedback drafts private to each chat thread ([#59514](https://github.com/okou-ai/okou/issues/59514)) ([68a653c](https://github.com/okou-ai/okou/commit/68a653cb88b02cc853bc76b3bb2b429b7b6e7801)) [#59208](https://github.com/okou-ai/okou/issues/59208)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.110.1
+    * @okouai/core bumped to 8.1033.1
+    * @okouai/ui bumped to 1.35.0
+
 ## [0.1358.0](https://github.com/okou-ai/okou/compare/app-v0.1357.4...app-v0.1358.0) (2026-12-24)
 
 

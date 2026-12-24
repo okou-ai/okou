@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.46.0](https://github.com/okou-ai/okou/compare/okou-node-v1.45.0...okou-node-v1.46.0) (2026-12-24)
+
+
+### Features
+
+* **node,desktop,app:** manage local coding agent hooks in desktop and tailor web hints ([#59508](https://github.com/okou-ai/okou/issues/59508)) ([5f02c23](https://github.com/okou-ai/okou/commit/5f02c2340188bfff37b5519c27d8301f77653419))
+
+
+### Bug Fixes
+
+* **okou-node:** brace shell variables before non-ASCII bytes in install.sh ([#59496](https://github.com/okou-ai/okou/issues/59496)) ([644a737](https://github.com/okou-ai/okou/commit/644a737992ffb9d8c7a1a26290bb1e1c0305803d))
+
 ## [1.45.0](https://github.com/okou-ai/okou/compare/okou-node-v1.44.1...okou-node-v1.45.0) (2026-12-24)
 
 
