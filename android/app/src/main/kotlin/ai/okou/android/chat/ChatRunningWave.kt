@@ -32,6 +32,9 @@ import kotlin.math.abs
 import kotlinx.coroutines.flow.collectLatest
 
 internal const val STATIC_RUNNING_FRAME = -1L
+// Pace shared running indicators at ~30 fps across 60/90/120 Hz vsyncs (matching iOS
+// `OkouThinkingMark`'s 1/30 s interval) without dropping to 20 fps on slight vsync jitter.
+private const val RUNNING_FRAME_INTERVAL_NANOS = 30_000_000L
 private const val WAVE_ROWS = 12
 private const val ROW_DELAY_NANOS = 200_000_000L
 private const val CYCLE_NANOS = WAVE_ROWS * ROW_DELAY_NANOS
@@ -73,7 +76,19 @@ internal fun rememberRunningWaveFrame(
                 .collectLatest { animate ->
                     if (animate) {
                         try {
-                            while (true) withInfiniteAnimationFrameNanos { frame.longValue = it }
+                            var lastPublished = STATIC_RUNNING_FRAME
+                            while (true) {
+                                withInfiniteAnimationFrameNanos { now ->
+                                    if (
+                                        lastPublished == STATIC_RUNNING_FRAME ||
+                                            now - lastPublished >= RUNNING_FRAME_INTERVAL_NANOS ||
+                                            now < lastPublished
+                                    ) {
+                                        lastPublished = now
+                                        frame.longValue = now
+                                    }
+                                }
+                            }
                         } finally {
                             frame.longValue = STATIC_RUNNING_FRAME
                         }
