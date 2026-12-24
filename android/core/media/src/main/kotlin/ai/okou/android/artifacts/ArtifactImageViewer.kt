@@ -342,8 +342,7 @@ fun ImageViewerPage(
             else -> null
         }
     val previewOnlyDetails =
-        image != null &&
-            (source.previewOnly || source.svgPreview || (source.hasCatalog && problem != null))
+        image != null && (source.svgPreview || (source.hasCatalog && problem != null))
     if (
         !adjacent &&
             !unavailable &&

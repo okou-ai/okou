@@ -65,10 +65,10 @@ access revocation) and the
   - Omit missing optional values and empty groups (omitting the group heading
     when only Basic information is present). Read details on demand from the
     current original; keep known fields if metadata is unreadable. If only a
-    thumbnail or external preview is available or the original is not an
-    identifiable image, explain that original image details are unavailable
-    without substituting preview dimensions while still showing `Access: Preview
-    only` when restricted.
+    thumbnail is available or the original is not an identifiable image,
+    explain that original image details are unavailable without substituting
+    preview dimensions while still showing `Access: Preview only` when
+    restricted.
 
 ## Video and audio playback
 

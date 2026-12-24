@@ -713,15 +713,16 @@ internal class ArtifactPdfViewerTest : ArtifactPreviewFixture() {
         val (cachedFile, handle) = pdfHandle("restricted.pdf")
         val item = pdfItem("pdf-preview-only-1", "Restricted.pdf")
         val preview =
-            pdfPreview(item, cachedFile, "k-preview-only").copy(
-                access =
-                    ArtifactAccess(
-                        url = null,
-                        type = "application/pdf",
-                        name = item.title,
-                        previewOnly = true,
-                    ),
-            )
+            pdfPreview(item, cachedFile, "k-preview-only")
+                .copy(
+                    access =
+                        ArtifactAccess(
+                            url = null,
+                            type = "application/pdf",
+                            name = item.title,
+                            previewOnly = true,
+                        ),
+                )
         showPdf(
             { ViewerMediaSource.Artifact(preview, model = null) },
             item.title,
