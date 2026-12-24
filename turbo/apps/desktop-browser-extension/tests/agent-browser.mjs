@@ -414,6 +414,54 @@ test(
         );
       },
     );
+    await t.test(
+      "the activity glow is smooth on a wide Retina display",
+      async () => {
+        // Start on a blank page with a still glow and no interaction markers.
+        await page.emulateMedia({ reducedMotion: "reduce" });
+        await page.bringToFront();
+        const session = await browser.newCDPSession(page);
+        await session.send("Emulation.setDeviceMetricsOverride", {
+          width: 1920,
+          height: 960,
+          deviceScaleFactor: 2,
+          mobile: false,
+        });
+        await page.route("https://shop.test/glow", (route) =>
+          route.fulfill({
+            contentType: "text/html",
+            body: "<!doctype html><title>Glow</title>",
+          }),
+        );
+        await page.goto("https://shop.test/glow");
+        await page.locator("html > [inert]").waitFor();
+        // Capture the user's view. The driver's own screenshot hides the glow.
+        const { data } = await session.send("Page.captureScreenshot");
+        const { contrast, corner, edge } = await page.evaluate(async (png) => {
+          const img = new Image();
+          img.src = "data:image/png;base64," + png;
+          await img.decode();
+          const ctx = new OffscreenCanvas(img.width, 80).getContext("2d");
+          ctx.drawImage(img, 0, 0);
+          const { data } = ctx.getImageData(0, 0, img.width, 80);
+          const red = (x, y) => data[4 * (y * img.width + x)];
+          // Across the diagonal the two neighbors lie tangent to the curve.
+          // A stair step or a double-painted join creates a local spike.
+          let corner = 0;
+          for (let i = 1; i < 64; i++) {
+            const mean = (red(i - 1, i + 1) + red(i + 1, i - 1)) / 2;
+            corner = Math.max(corner, Math.abs(red(i, i) - mean));
+          }
+          let edge = 0;
+          for (let x = 150; x < img.width - 150; x++)
+            edge = Math.max(edge, Math.abs(red(x, 6) - red(x - 1, 6)));
+          return { contrast: red(60, 60) - red(0, 0), corner, edge };
+        }, data);
+        assert.ok(contrast > 100, "the blue rim fades into the page");
+        assert.ok(corner <= 2.5, `corner spike: ${corner}`);
+        assert.ok(edge <= 3, `edge color jump: ${edge}`);
+      },
+    );
     await cli("close");
     await request("release");
     assert.equal(page.isClosed(), false);
