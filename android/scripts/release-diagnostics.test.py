@@ -857,25 +857,38 @@ while True:
                             runner.wait()
 
     def test_runner_reports_lost_instrumentation_and_separates_app_failures(self):
+        startup = (
+            "12-24 16:17:01.000   534  1490 I am_anr  : [0,870,com.android.systemui,818462221,"
+            "Process ProcessRecord{1e7678a 870:com.android.systemui/u0a123} failed to complete startup]\n"
+        )
+        dialog = (
+            "12-24 16:17:02.000   534   654 I input_focus: [Focus entering 85470df "
+            "Application Not Responding: com.android.systemui (server),reason=setFocusedWindow]\n"
+        )
         start = "12-24 16:17:40.946  2271  2290 I TestRunner: started: gallery(CaptureScenario)\n"
+        failure = "12-24 16:17:45.000  2271  2290 E TestRunner: failed: gallery(CaptureScenario)\n"
         finished = "12-24 16:17:58.000  2271  2290 I TestRunner: finished: gallery(CaptureScenario)\n"
+        start_second = "12-24 16:17:59.000  2271  2290 I TestRunner: started: paging(CaptureScenario)\n"
         other_died = "12-24 16:17:50.000   534   614 I am_proc_died: [0,1322,com.android.inputmethod.latin,0,7]\n"
         app_died = "12-24 16:17:50.000   534   614 I am_proc_died: [0,2271,ai.okou.android.debug,0,7]\n"
         app_crash = "12-24 16:17:50.000   534   614 I am_crash: [0,2271,ai.okou.android.debug,1,RuntimeException,boom]\n"
         app_anr = "12-24 16:17:50.000   534   614 I am_anr  : [0,2271,ai.okou.android.debug,1,Input dispatching timed out]\n"
         fatal_java = "12-24 16:17:50.000  2271  2290 E AndroidRuntime: FATAL EXCEPTION: main\n"
         fatal_native = "12-24 16:17:50.000  2271  2365 F libc    : Fatal signal 11 (SIGSEGV), code 1\n"
-        for outcome, streams, expect_lost in (
-            ("lost", [start], True),
-            ("lost-after-reconnect", [start, ""], True),
-            ("lost-with-unrelated-death", [start + other_died], True),
-            ("finished-then-teardown-fail", [start + finished], False),
-            ("later-stream-finished", [start, start + finished], False),
-            ("app-proc-died", [start + app_died], False),
-            ("app-crash", [start + app_crash], False),
-            ("app-anr", [start + app_anr], False),
-            ("fatal-java", [start + fatal_java], False),
-            ("fatal-native", [start + fatal_native], False),
+        for outcome, streams, expected_markers in (
+            ("lost", [start], (b"Android instrumentation lost", b"gallery(CaptureScenario)")),
+            ("lost-after-reconnect", [start, ""], (b"Android instrumentation lost", b"gallery(CaptureScenario)")),
+            ("lost-with-unrelated-death", [start + other_died], (b"Android instrumentation lost", b"gallery(CaptureScenario)")),
+            ("second-test-lost", [start + finished + start_second], (b"Android instrumentation lost", b"paging(CaptureScenario)")),
+            ("system-ui-precedence", [startup + dialog + start + failure + start_second], (b"System UI",)),
+            ("stale-preexisting-only", [""], ()),
+            ("finished-then-teardown-fail", [start + finished], ()),
+            ("later-stream-finished", [start, start + finished], ()),
+            ("app-proc-died", [start + app_died], ()),
+            ("app-crash", [start + app_crash], ()),
+            ("app-anr", [start + app_anr], ()),
+            ("fatal-java", [start + fatal_java], ()),
+            ("fatal-native", [start + fatal_native], ()),
         ):
             with self.subTest(outcome=outcome), tempfile.TemporaryDirectory() as temporary:
                 root = Path(temporary)
@@ -927,10 +940,10 @@ sys.exit(7)
                 )
                 self.assertEqual(result.returncode, 7, (result.stdout, result.stderr))
                 self.assertEqual((logs / "emulator-5554.log").read_text(), start + "".join(streams))
-                self.assertEqual(result.stderr.count(b"::error"), int(expect_lost), result.stderr)
-                if expect_lost:
-                    self.assertIn(b"Android instrumentation lost", result.stderr)
-                    self.assertIn(b"gallery(CaptureScenario)", result.stderr)
+                self.assertEqual(result.stderr.count(b"::error"), int(bool(expected_markers)), result.stderr)
+                for marker in expected_markers:
+                    self.assertIn(marker, result.stderr)
+                if expected_markers:
                     self.assertIn(b"emulator-5554.log", result.stderr)
 
 
