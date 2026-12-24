@@ -632,7 +632,8 @@ test("a temporary attachment list failure allows retry without asking for OAuth"
   await screen.findByText(/Couldn’t load the attachments/u);
   expect(button("Allow and continue")).toBeUndefined();
   click(await findEnabledButton("Load attachments"));
-  await screen.findByText("No attachments");
+  await expect(screen.findByText("No attachments")).resolves.toBeVisible();
+  expect(button("Load attachments")).toBeUndefined();
 });
 
 test.each(["add", "reconnect", "cancel"] as const)(

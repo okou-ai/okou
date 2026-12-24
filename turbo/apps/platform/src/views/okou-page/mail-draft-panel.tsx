@@ -1349,6 +1349,15 @@ function GmailPreviewAttachments({
   const { busy, prompt, selected, failed } =
     useGmailAttachmentOperation(signals);
   const listing = selected !== undefined && !selected.file;
+  if (listed?.length === 0) {
+    return (
+      <div ref={mount} role="status" className="text-sm text-muted-foreground">
+        {t(($) => {
+          return $.chat.mail.noAttachments;
+        })}
+      </div>
+    );
+  }
   const files = listed ?? initialFiles;
   return (
     <div
@@ -1391,13 +1400,6 @@ function GmailPreviewAttachments({
             </Button>
           );
         })}
-        {listed?.length === 0 && (
-          <span className="text-muted-foreground" role="status">
-            {t(($) => {
-              return $.chat.mail.noAttachments;
-            })}
-          </span>
-        )}
         {!listed && (!files || failed || listing) && !prompt && (
           <Button
             type="button"
