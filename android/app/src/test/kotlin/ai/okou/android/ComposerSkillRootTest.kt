@@ -32,6 +32,7 @@ import androidx.compose.ui.unit.dp
 import java.util.concurrent.CountDownLatch
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
+import okhttp3.mockwebserver.MockResponse
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -258,11 +259,24 @@ internal class ComposerSkillRootTest : ChatComposerRootTestFixture() {
 
     @Test
     fun aLateWorkflowWithTheSameNameKeepsTheKeyboardSelectedSkill() =
+        assertSkillSelectionSurvivesWorkflowRead("Workflow")
+
+    @Test
+    fun losingWorkflowAccessKeepsTheKeyboardSelectedSkill() =
+        assertSkillSelectionSurvivesWorkflowRead(
+            "Workflows are temporarily unavailable",
+            errorResponse("FORBIDDEN", "Unavailable", 403),
+        )
+
+    private fun assertSkillSelectionSurvivesWorkflowRead(
+        expectedLabel: String,
+        response: MockResponse? = null,
+    ) =
         withTouchMode(false) {
             val catalog = LatchGate()
             app.fixture.chats.interceptCommandPath("/api/workflows/for-composer") {
                 catalog.hold()
-                null
+                response
             }
             releaseLatches(catalog.release) {
                 openProjectChat()
@@ -272,7 +286,7 @@ internal class ComposerSkillRootTest : ChatComposerRootTestFixture() {
                 waitExists(hasText("Workspace skill"))
                 input().performKeyInput { pressKey(Key.DirectionDown) }
                 catalog.release.countDown()
-                waitExists(hasText("Workflow"))
+                waitExists(hasText(expectedLabel))
                 input().performKeyInput { pressKey(Key.Enter) }
                 awaitConversation {
                     model.uiState.value.mentions(target).singleOrNull()?.target == workspace
