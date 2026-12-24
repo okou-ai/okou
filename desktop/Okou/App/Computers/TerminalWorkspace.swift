@@ -33,7 +33,14 @@ struct TerminalWorkspace: View {
         }
       }
       Divider()
-      ViewerFooter(session: session)
+      HStack(spacing: 10) {
+        Label("Anyone with access to this computer can see this terminal.", systemImage: "person.2")
+          .fixedSize(horizontal: false, vertical: true)
+        Spacer(minLength: 0)
+        ConnectionReadout(session: session).fixedSize()
+      }
+      .font(.caption).foregroundStyle(.secondary).padding(.horizontal, 16)
+      .padding(.vertical, 6).frame(minHeight: 36)
     }
     .onChange(of: terminal.finished, initial: true) {
       if terminal.finished && directory.viewer === session { directory.disconnect() }

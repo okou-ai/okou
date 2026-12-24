@@ -263,7 +263,7 @@ struct ComputersView: View {
     -> some View
   {
     Button {
-      guard !active else { return }
+      guard !active || directory.viewer?.mode == .desktop else { return }
       directory.disconnect()
       inventory.selection = computer.id
     } label: {
@@ -335,7 +335,7 @@ private struct ComputerDetail: View {
 
   var body: some View {
     VStack(spacing: 0) {
-      if !directory.fullScreen {
+      if !directory.fullScreen && directory.viewer?.mode != .desktop {
         header
         HStack(spacing: 24) {
           tab("Dashboard", symbol: "square.grid.2x2", mode: nil)
@@ -345,7 +345,9 @@ private struct ComputerDetail: View {
         }.overlay(alignment: .bottom) { Divider() }.padding(.horizontal, 24)
       }
       if let viewer = directory.viewer, viewer.computer.connection.id == computer.connection.id {
-        ViewerView(session: viewer, directory: directory).id(ObjectIdentifier(viewer))
+        ViewerView(session: viewer, directory: directory) {
+          desktopNavigation
+        }.id(ObjectIdentifier(viewer))
       } else {
         ComputerDashboard(
           computer: computer, client: client, presence: presence, loading: inventory.loading,
@@ -374,21 +376,59 @@ private struct ComputerDetail: View {
         .help("Refresh computers")
       Button("Computer information", systemImage: "info.circle") { showInfo.toggle() }
         .help("Computer information")
-        .popover(isPresented: $showInfo) {
-          VStack(alignment: .leading, spacing: 10) {
-            Text(computer.name).font(.headline)
-            Text(computer.shared ? "Shared with me" : "My computers").foregroundStyle(.secondary)
-            if let os = system ?? presence?.osVersion { LabeledContent("System", value: os) }
-            if let hostname { LabeledContent("Host", value: hostname) }
-            Divider()
-            capability("Resource monitoring", available: computer.supportsResources)
-            capability("Terminal", available: computer.supportsTerminal)
-            capability("Desktop", available: computer.supportsDesktop)
-          }.padding().frame(width: 290).textSelection(.enabled)
-        }
+        .popover(isPresented: $showInfo) { information }
     }
     .buttonStyle(.borderless).labelStyle(.iconOnly)
     .padding(.horizontal, 24).padding(.top, 20).padding(.bottom, 14)
+  }
+
+  private var desktopNavigation: some View {
+    HStack(spacing: 7) {
+      Button {
+        showInfo.toggle()
+      } label: {
+        Text(computer.name).font(.headline).lineLimit(1).truncationMode(.middle)
+          .frame(maxWidth: 146).fixedSize()
+      }
+      .help("Computer information · \(computer.name)")
+      .popover(isPresented: $showInfo) {
+        information
+      }
+      Text("/").foregroundStyle(.tertiary)
+      Menu {
+        Button("Dashboard", systemImage: "square.grid.2x2", action: directory.disconnect)
+        if computer.supportsTerminal {
+          Button("Terminal", systemImage: "terminal") {
+            directory.open(computer, client: client, mode: .terminal)
+          }.disabled(!computer.reachable(presence))
+        }
+        Divider()
+        Text("Switching ends this desktop session.")
+      } label: {
+        HStack(spacing: 5) {
+          Text("Desktop")
+          Image(systemName: "chevron.down").font(.caption2)
+        }
+      }
+      .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+      .help("Switch to Dashboard or Terminal")
+    }
+  }
+
+  private var information: some View {
+    VStack(alignment: .leading, spacing: 10) {
+      Text(computer.name).font(.headline)
+      Text(computer.shared ? "Shared with me" : "My computers").foregroundStyle(.secondary)
+      if let os = system ?? presence?.osVersion { LabeledContent("System", value: os) }
+      if let hostname { LabeledContent("Host", value: hostname) }
+      Divider()
+      capability("Resource monitoring", available: computer.supportsResources)
+      capability("Terminal", available: computer.supportsTerminal)
+      capability("Desktop", available: computer.supportsDesktop)
+      Divider()
+      Button("Refresh computers", systemImage: "arrow.clockwise", action: refresh)
+        .buttonStyle(.borderless).labelStyle(.titleAndIcon)
+    }.padding().frame(width: 290).textSelection(.enabled)
   }
 
   private func capability(_ label: String, available: Bool) -> some View {

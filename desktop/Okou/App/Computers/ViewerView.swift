@@ -2,30 +2,26 @@ import AppKit
 import OkouCore
 import SwiftUI
 
-struct ViewerView: View {
+struct ViewerView<Navigation: View>: View {
   @Bindable var session: ViewerSession
   @ObservedObject var directory: ComputersModel
-  @State private var center = false
+  @ViewBuilder let navigation: () -> Navigation
   @State private var pasteboard: ViewerPasteboard?
-  @State private var clipboard = false
+  @State private var showShortcuts = false
   @State private var explainChange = false
   @AppStorage("viewer.didExplainShortcutChange") private var explainedChange = false
   @AppStorage("viewer.shortcutTarget") private var target: ViewerShortcutTarget = .remote
-
-  private var remoteShortcuts: Binding<Bool> {
-    Binding(get: { target == .remote }, set: { target = $0 ? .remote : .local })
-  }
 
   var body: some View {
     Group {
       if let error = session.error {
         ContentUnavailableView {
-          Label("Disconnected", systemImage: "wifi.slash")
+          Label("Disconnected from \(session.computer.name)", systemImage: "wifi.slash")
         } description: {
           Text(error)
         } actions: {
-          Button("Reconnect") { session.start() }
           Button("Dashboard") { directory.disconnect() }
+          Button("Reconnect") { session.start() }.buttonStyle(.borderedProminent)
         }
       } else if session.mode == .desktop {
         VStack(spacing: 0) {
@@ -45,53 +41,36 @@ struct ViewerView: View {
   }
 
   private var toolbar: some View {
-    let input = session.input
-    let control = input?.controlling == true
-    return HStack(spacing: 14) {
-      if directory.fullScreen { Text(session.computer.name).lineLimit(1).fontWeight(.medium) }
-      if input?.hasVideo != true {
-        Text("Connecting…")
-      } else if control {
-        Menu {
-          Button("Switch to view only") { input?.control(false) }
-        } label: {
-          HStack(spacing: 6) {
-            Circle().fill(.green).frame(width: 7, height: 7)
-            Text("In control")
-          }
-        }.menuStyle(.borderlessButton).fixedSize()
-      } else {
-        Text("View only").foregroundStyle(.secondary)
-        Button("Take control") {
-          input?.control(true)
-          session.surface?.focus()
-        }
-      }
-      Spacer()
-      Toggle(isOn: remoteShortcuts) {
-        Label("Remote shortcuts", systemImage: "keyboard")
-      }
-      .toggleStyle(.switch).controlSize(.small)
-      .help("Send shortcuts to the remote computer while controlling the focused desktop.")
-      Button("Clipboard", systemImage: "clipboard") { clipboard.toggle() }
-        .labelStyle(.iconOnly).help("Clipboard").disabled(input?.hasVideo != true)
-        .popover(isPresented: $clipboard) {
-          if let input {
-            ClipboardPanel(input: input, name: session.computer.name, board: pasteboard)
-          }
-        }
-      Button("Control Center", systemImage: "slider.horizontal.3") { center.toggle() }
-        .labelStyle(.iconOnly).help("Control Center")
-        .popover(isPresented: $center) { controlCenter }
-      FullScreenButton(directory: directory)
-      Divider().frame(height: 18)
-      Button("Disconnect", systemImage: "rectangle.portrait.and.arrow.right") {
+    ViewerToolbar(
+      input: session.input, paused: session.shortcutStatus == .paused,
+      fullScreen: directory.fullScreen, canPan: session.canPan, hand: $session.hand,
+      focus: { session.surface?.focus() }, toggleFullScreen: directory.toggleFullScreen,
+      disconnect: {
         session.stop()
-        session.error = "You’ve released control of \(session.computer.name)."
+        session.error = "This session has ended. Input stays on this Mac."
         if directory.fullScreen { directory.toggleFullScreen() }
+      }, navigation: navigation, panel: panel)
+  }
+
+  private func panel(_ item: ViewerPanel) -> some View {
+    Group {
+      switch item {
+      case .shortcuts:
+        shortcuts
+      case .clipboard:
+        if let input = session.input {
+          ClipboardPanel(input: input, name: session.computer.name, board: pasteboard)
+            .onAppear { session.surface?.suspend() }
+        }
+      case .display:
+        DisplayPanel(session: session)
       }
     }
-    .buttonStyle(.borderless).padding(.horizontal, 18).frame(height: 46)
+    .buttonStyle(.automatic)
+  }
+
+  private var shortcuts: some View {
+    ShortcutPanel(session: session, target: $target, fullScreen: directory.fullScreen)
   }
 
   private var desktop: some View {
@@ -102,7 +81,10 @@ struct ViewerView: View {
         Color.black
         RemoteCanvas(session: session, controlling: controlling, target: target)
         if input?.displays?.active == 0, input?.selecting != true {
-          Text("Display unavailable. Select another display.").foregroundStyle(.white)
+          ContentUnavailableView(
+            "Display unavailable", systemImage: "display",
+            description: Text("Open Display and select another screen.")
+          ).colorScheme(.dark)
         } else if input?.hasVideo != true {
           ProgressView(input == nil ? "Connecting…" : "Waiting for screen…").colorScheme(.dark)
         } else if let input {
@@ -120,20 +102,33 @@ struct ViewerView: View {
               .regularMaterial, in: RoundedRectangle(cornerRadius: 12)
             )
             .allowsHitTesting(false)
+          } else if controlling && session.shortcutStatus == .paused {
+            Text(
+              session.hand
+                ? "Drag to pan. Choose Resume to control." : "Click the desktop to resume input."
+            )
+            .font(.callout).padding(.horizontal, 12).padding(.vertical, 7)
+            .background(.regularMaterial, in: Capsule())
+            .padding(.bottom, 16).frame(maxHeight: .infinity, alignment: .bottom)
+            .allowsHitTesting(false)
           }
         }
       }.clipped()
-      ViewerFooter(session: session)
+      HStack(spacing: 16) {
+        Label("Shared desktop", systemImage: "person.2")
+          .help("Anyone with access to this computer can see this desktop.")
+          .accessibilityLabel("Anyone with access to this computer can see this desktop.")
+        Spacer(minLength: 0)
+        if input?.hasVideo == true { shortcutStatus }
+        ConnectionReadout(session: session).fixedSize()
+      }
+      .font(.caption).foregroundStyle(.secondary).padding(.horizontal, 16)
+      .frame(minHeight: 34).lineLimit(1)
     }
     .onChange(of: controlling, initial: true) {
       pasteboard = controlling && input?.clipboard != nil ? ViewerPasteboard() : nil
-      if !controlling {
-        session.hand = false
-        clipboard = false
-      }
+      if !controlling { session.hand = false }
     }
-    .onChange(of: clipboard) { if clipboard { session.surface?.suspend() } }
-    .onChange(of: center) { if center { session.surface?.suspend() } }
     .onAppear {
       let defaults = UserDefaults.standard
       if !explainedChange,
@@ -147,61 +142,32 @@ struct ViewerView: View {
       Button("Got it") { explainedChange = true }
     } message: {
       Text(
-        "Remote shortcuts now include ⌘Tab, ⌘Space, ⌘W and ⌘Q. Turn the switch off to keep shortcuts on this Mac."
+        "Remote shortcuts now include ⌘Tab, ⌘Space, ⌘W and ⌘Q. Choose This Mac in Shortcuts to keep them here."
       )
     }
   }
 
-  private var controlCenter: some View {
-    let input = session.input
-    return VStack(alignment: .leading, spacing: 12) {
-      Text("Control Center").font(.headline)
-      if let catalog = input?.displays, !catalog.displays.isEmpty {
-        Divider()
-        Text("Displays").fontWeight(.medium)
-        ScrollView(.horizontal) {
-          HStack {
-            ForEach(Array(catalog.displays.enumerated()), id: \.element.id) { index, display in
-              Button {
-                input?.select(display.id)
-              } label: {
-                VStack {
-                  Image(
-                    systemName: display.id == catalog.active ? "display.and.arrow.down" : "display")
-                  Text("Display \(index + 1)")
-                  Text("\(display.width) × \(display.height)").font(.caption)
-                }.frame(width: 118).padding(.vertical, 4)
-              }
-              .buttonStyle(.bordered)
-              .tint(display.id == catalog.active ? Color.accentColor : nil)
-              .disabled(input?.selecting == true)
-            }
+  private var shortcutStatus: some View {
+    let remote = session.shortcutStatus == .remote || session.shortcutStatus == .partial
+    return HStack(spacing: 12) {
+      if remote { Text("Hold Esc to stop control").fixedSize() }
+      Button {
+        showShortcuts.toggle()
+      } label: {
+        HStack(spacing: 6) {
+          if session.shortcutStatus == .partial {
+            Label("Some shortcuts stay local", systemImage: "exclamationmark.triangle")
+              .foregroundStyle(.orange)
+          } else {
+            Label("Shortcuts", systemImage: "keyboard")
+            Image(systemName: "arrow.right")
+            Text(remote ? session.computer.name : "This Mac")
+              .fontWeight(.semibold).foregroundStyle(.primary).truncationMode(.middle)
           }
-        }.fixedSize(horizontal: false, vertical: true)
-      }
-      Divider()
-      Text("Video quality").fontWeight(.medium)
-      Picker("Capture ceiling", selection: $session.quality) {
-        ForEach(DesktopQuality.allCases, id: \.self) { quality in
-          Text(String(quality.height) + "p").tag(quality)
+          Image(systemName: "chevron.up").font(.caption2)
         }
-      }.pickerStyle(.segmented).labelsHidden()
-      Text("Changing quality reconnects in view-only mode.").font(.caption).foregroundStyle(
-        .secondary)
-      Divider()
-      if let input, input.hasVideo {
-        Text("Zoom").fontWeight(.medium)
-        ZoomControls(session: session, controlling: input.controlling)
-        Divider()
-      }
-      Text(
-        target == .remote
-          ? "Click the desktop to send shortcuts. Press Esc to send it, or hold for 0.6 seconds to stop control."
-          : "Shortcuts stay on this Mac."
-      ).font(.caption).foregroundStyle(.secondary)
-      Divider()
-      ConnectionReadout(session: session)
-    }.padding().frame(width: 328).toggleStyle(.switch)
+      }.buttonStyle(.plain).popover(isPresented: $showShortcuts) { shortcuts }
+    }
   }
 }
 
@@ -217,52 +183,5 @@ struct FullScreenButton: View {
       action: directory.toggleFullScreen
     )
     .labelStyle(.iconOnly).help(title)
-  }
-}
-
-struct ViewerFooter: View {
-  let session: ViewerSession
-
-  var body: some View {
-    HStack(spacing: 10) {
-      VStack(alignment: .leading, spacing: 4) {
-        if session.mode == .desktop, session.input?.hasVideo == true {
-          shortcutStatus
-        }
-        Label(
-          session.mode == .terminal
-            ? "Anyone with access to this computer can see this terminal."
-            : "Anyone with access to this computer can see this desktop.", systemImage: "person.2"
-        )
-        .fixedSize(horizontal: false, vertical: true)
-      }
-      Spacer(minLength: 0)
-      if let input = session.input, input.hasVideo {
-        Text("\(input.format.width) × \(input.format.height)").fixedSize()
-      }
-      ConnectionReadout(session: session).fixedSize()
-    }
-    .font(.caption).foregroundStyle(.secondary).padding(.horizontal, 16)
-    .padding(.vertical, 6).frame(minHeight: 36)
-  }
-
-  @ViewBuilder private var shortcutStatus: some View {
-    switch session.shortcutStatus {
-    case .local:
-      Label("Shortcuts stay on this Mac", systemImage: "keyboard")
-    case .remote:
-      HStack {
-        Label("Shortcuts to \(session.computer.name)", systemImage: "keyboard")
-          .lineLimit(1).truncationMode(.middle)
-        Text("Hold Esc to stop control").fixedSize()
-      }
-    case .partial:
-      Label(
-        "Some system shortcuts stay on this Mac. Hold Esc to stop control.",
-        systemImage: "exclamationmark.triangle"
-      )
-      .foregroundStyle(.orange)
-      .help("Check Accessibility permission for Okou on this Mac.")
-    }
   }
 }

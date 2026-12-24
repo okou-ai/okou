@@ -10,7 +10,7 @@ final class ViewerSession {
   private(set) var recent: [String]
   var quality = DesktopQuality.fullHD {
     didSet {
-      if oldValue != quality { start(control: false) }
+      if oldValue != quality { start() }
     }
   }
   private(set) var terminal: RemoteTerminal?
@@ -18,12 +18,14 @@ final class ViewerSession {
   let performance = ViewerPerformance()
   var viewport = DesktopViewport()
   var hand = false
+  var canPan = false
   let computer: RemoteComputer
   private let client: ComputerClient
   private(set) var input: ComputerInput?
   var error: String?
-  enum ShortcutStatus { case local, remote, partial }
-  var shortcutStatus: ShortcutStatus = .local
+  enum ShortcutStatus { case paused, local, remote, partial }
+  var shortcutStatus: ShortcutStatus = .paused
+  var limitedShortcuts = false
   @ObservationIgnored weak var surface: RemoteSurface?
   @ObservationIgnored private var task: Task<Void, Never>?
   @ObservationIgnored private var decoder = ComputerVideoDecoder()
@@ -36,7 +38,7 @@ final class ViewerSession {
     self.client = client
   }
 
-  func start(control: Bool = true) {
+  func start() {
     stop()
     error = nil
     let network: @MainActor @Sendable (ComputerNetwork) -> Void = { [weak self] sample in
@@ -55,7 +57,7 @@ final class ViewerSession {
           return
         }
         try await client.view(
-          computer, control: control, quality: quality, network: network,
+          computer, quality: quality, network: network,
           connected: { [weak self] input in
             try Task.checkCancellation()
             self?.input = input
@@ -98,6 +100,7 @@ final class ViewerSession {
     task?.cancel()
     task = nil
     surface?.suspend()
+    shortcutStatus = .paused
     input?.close()
     input = nil
     if let terminal { recent = terminal.recent }
