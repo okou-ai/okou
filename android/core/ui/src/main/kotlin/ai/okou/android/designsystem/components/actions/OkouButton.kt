@@ -10,37 +10,48 @@ import ai.okou.android.designsystem.foundations.OkouSpace
 import ai.okou.android.rememberReducedMotion
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.HoverInteraction
 import androidx.compose.foundation.interaction.Interaction
 import androidx.compose.foundation.interaction.InteractionSource
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonColors
-import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -143,27 +154,96 @@ internal enum class OkouButtonKind {
 /**
  * A control's fill as iOS presses it: over 150 ms it deepens from [container] to [pressedContainer]
  * (`primary-pressed` on amber, the `state-pressed` layer on a neutral fill), under Material's own
- * ripple. Every Okou button takes its fill from here, so a card's buttons, a form's and the
- * floating controls answer a finger alike.
+ * ripple. Interpolation stays in the draw phase so animation frames do not recompose the control.
  */
 @Composable
-internal fun okouPressedFill(
+internal fun Modifier.okouPressedBackground(
     container: Color,
     pressedContainer: Color,
     interactions: InteractionSource,
     enabled: Boolean = true,
-): Color {
+): Modifier {
+    if (container == pressedContainer) {
+        return if (container == Color.Transparent) this else this.background(container)
+    }
     val pressed by interactions.collectIsPressedAsState()
-    val press by
+    return this.okouPressedBackground(container, pressedContainer, pressed, enabled)
+}
+
+@Composable
+internal fun Modifier.okouPressedBackground(
+    container: Color,
+    pressedContainer: Color,
+    pressed: Boolean,
+    enabled: Boolean = true,
+): Modifier {
+    if (container == pressedContainer) {
+        return if (container == Color.Transparent) this else this.background(container)
+    }
+    val press =
         animateFloatAsState(
             if (pressed && enabled) 1f else 0f,
             if (rememberReducedMotion()) snap() else OkouMotion.press(),
             label = "Press",
         )
-    return lerp(container, pressedContainer, press)
+    return this.drawBehind { drawRect(lerp(container, pressedContainer, press.value)) }
 }
 
-/** The one Material button behind `OkouActionButton` and its siblings. */
+/**
+ * Flat Material-aligned button container whose pressed fill animates in the draw phase, keeping the
+ * 48 dp interactive touch target outside the clipped visual shape and Material ripple/focus ring.
+ */
+@Composable
+internal fun OkouButtonContainer(
+    onClick: () -> Unit,
+    modifier: Modifier,
+    enabled: Boolean,
+    shape: Shape,
+    containerColor: Color,
+    pressedContainerColor: Color,
+    contentColor: Color,
+    pressedEnabled: Boolean,
+    contentPadding: PaddingValues,
+    textStyle: TextStyle,
+    interactionSource: MutableInteractionSource,
+    content: @Composable RowScope.() -> Unit,
+) {
+    CompositionLocalProvider(
+        LocalContentColor provides contentColor,
+        LocalTextStyle provides textStyle,
+    ) {
+        Box(
+            modifier =
+                modifier
+                    .semantics { role = Role.Button }
+                    .minimumInteractiveComponentSize()
+                    .clip(shape)
+                    .okouPressedBackground(
+                        container = containerColor,
+                        pressedContainer = pressedContainerColor,
+                        interactions = interactionSource,
+                        enabled = pressedEnabled,
+                    )
+                    .clickable(
+                        interactionSource = interactionSource,
+                        indication = ripple(focusRingShape = shape),
+                        enabled = enabled,
+                        onClick = onClick,
+                    ),
+            propagateMinConstraints = true,
+        ) {
+            Row(
+                Modifier.defaultMinSize(ButtonDefaults.MinWidth, ButtonDefaults.MinHeight)
+                    .padding(contentPadding),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically,
+                content = content,
+            )
+        }
+    }
+}
+
+/** The one flat button container behind `OkouActionButton` and its siblings. */
 @Composable
 internal fun OkouButtonFrame(
     kind: OkouButtonKind,
@@ -192,26 +272,14 @@ internal fun OkouButtonFrame(
         }
     // A pending write stays enabled for Material, so it keeps keyboard focus, but it is drawn and
     // announced as disabled and its click does nothing.
-    val shownColors =
-        if (pending) {
-            ButtonColors(
-                containerColor = colors.disabledContainerColor,
-                contentColor = colors.disabledContentColor,
-                disabledContainerColor = colors.disabledContainerColor,
-                disabledContentColor = colors.disabledContentColor,
-            )
-        } else colors
+    val containerColor = if (active) colors.containerColor else colors.disabledContainerColor
+    val contentColor = if (active) colors.contentColor else colors.disabledContentColor
     val pressedContainer =
         when (kind) {
             OkouButtonKind.Primary -> okou.primaryActionPressed
             OkouButtonKind.Tonal -> okou.tokens.statePressed.compositeOver(colors.containerColor)
             OkouButtonKind.Text -> colors.containerColor
         }
-    val frameColors =
-        shownColors.copy(
-            containerColor =
-                okouPressedFill(shownColors.containerColor, pressedContainer, interactions, active),
-        )
     val focusRing =
         if (active && kind == OkouButtonKind.Primary) okou.onPrimaryAction
         else MaterialTheme.colorScheme.onSurface
@@ -226,50 +294,21 @@ internal fun OkouButtonFrame(
                     }
                 } else Modifier,
             )
-    val activate = { if (active) onClick() }
-    val materialEnabled = enabled || pending
-    val label: @Composable RowScope.() -> Unit = {
-        val row = this
-        CompositionLocalProvider(LocalTextStyle provides textStyle) { row.content() }
-    }
     WithButtonFocusOutline(focusRing) {
-        when (kind) {
-            OkouButtonKind.Primary ->
-                Button(
-                    onClick = activate,
-                    modifier = frameModifier,
-                    enabled = materialEnabled,
-                    shape = shape,
-                    colors = frameColors,
-                    elevation = null,
-                    contentPadding = contentPadding,
-                    interactionSource = interactions,
-                    content = label,
-                )
-            OkouButtonKind.Tonal ->
-                FilledTonalButton(
-                    onClick = activate,
-                    modifier = frameModifier,
-                    enabled = materialEnabled,
-                    shape = shape,
-                    colors = frameColors,
-                    elevation = null,
-                    contentPadding = contentPadding,
-                    interactionSource = interactions,
-                    content = label,
-                )
-            OkouButtonKind.Text ->
-                TextButton(
-                    onClick = activate,
-                    modifier = frameModifier,
-                    enabled = materialEnabled,
-                    shape = shape,
-                    colors = frameColors,
-                    contentPadding = contentPadding,
-                    interactionSource = interactions,
-                    content = label,
-                )
-        }
+        OkouButtonContainer(
+            onClick = { if (active) onClick() },
+            modifier = frameModifier,
+            enabled = enabled || pending,
+            shape = shape,
+            containerColor = containerColor,
+            pressedContainerColor = pressedContainer,
+            contentColor = contentColor,
+            pressedEnabled = active,
+            contentPadding = contentPadding,
+            textStyle = textStyle,
+            interactionSource = interactions,
+            content = content,
+        )
     }
 }
 
