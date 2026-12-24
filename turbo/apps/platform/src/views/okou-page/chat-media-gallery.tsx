@@ -441,16 +441,16 @@ function GalleryViewport({ gallery }: { gallery: ChatMediaRow }) {
       ? Math.max(widest, galleryFrameRatio(media.ratio))
       : widest;
   }, 0);
-  // Unsized photos reserve a square. Once every thumbnail is a portrait,
-  // bring the strip up to the widest picture. Scale width and aspect ratio
-  // together so loading or switching a photo never moves the text below.
+  // Reserve the same landscape cover as native clients for legacy previews.
+  // Narrow the whole strip to the widest decoded photo without changing height.
+  const coverRatio = 16 / 9;
   const width =
     !ratio && multiple
       ? items.reduce((widest, media) => {
-          return Math.max(widest, thumbnails.get(media.url) ?? 1);
+          return Math.max(widest, thumbnails.get(media.url) ?? coverRatio);
         }, minimumGalleryRatio)
-      : 1;
-  const scale = Math.min(1, width);
+      : coverRatio;
+  const scale = Math.min(1, width / coverRatio);
   return (
     <div
       className={cn(
@@ -458,7 +458,7 @@ function GalleryViewport({ gallery }: { gallery: ChatMediaRow }) {
         multiple && item.kind === "image" && "touch-pan-y touch-pinch-zoom",
       )}
       style={{
-        aspectRatio: ratio || (items[0]?.kind === "video" ? 16 / 9 : scale),
+        aspectRatio: ratio || coverRatio * scale,
         width: `${scale * 100}%`,
         flexGrow: scale,
         maxWidth:

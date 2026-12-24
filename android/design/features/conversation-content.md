@@ -135,7 +135,7 @@ Personal Instructions, and workflow editors.
   once per group. Images wrapped in links keep their own tile and destination.
 - **Gallery grouping.** Compare consecutive previews at the same width. Start
   a new group when the tallest preview would exceed the shortest by more than
-  10%. Images without dimensions and video posters share a separate square
+  10%. Images without dimensions and video posters share a separate 16:9
   frame up to `480dp` wide. Preserve the original viewer order across groups.
 - **Gallery layout.** Start on the first item and use the shortest preview's
   height throughout each group. Limit portraits and squares to `400dp` wide

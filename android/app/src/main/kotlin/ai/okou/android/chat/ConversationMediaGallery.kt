@@ -175,7 +175,7 @@ private fun GalleryPager(
     }
     val current = pager.settledPage.coerceIn(items.indices)
     val interactive = LocalDestinationInteractive.current
-    val ratio = items.maxOf { it.frameRatio ?: 1.0 }.toFloat()
+    val ratio = items.maxOf { it.frameRatio ?: (16.0 / 9) }.toFloat()
     val width =
         when {
             ratio >= 2f -> Modifier
