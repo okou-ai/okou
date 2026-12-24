@@ -10,6 +10,7 @@ import flow_metadata
 import flow_metadata_keys as metadata_keys
 import logging_utils
 import registry
+import run_usage
 
 # TCP message-drain state.
 # Creator: message() and _drain_tcp_messages().
@@ -109,18 +110,19 @@ def _drain_tcp_messages(flow: tcp.TCPFlow) -> None:
 
 
 def _finish(flow: tcp.TCPFlow) -> None:
-    if not flow_metadata.run_id(flow.metadata):
+    run_id = flow_metadata.run_id(flow.metadata)
+    if not run_id:
         return
     # End and error can precede the scheduled callback.
     _drain_tcp_messages(flow)
+    start_time = flow.metadata.get(metadata_keys.TCP_START_MONOTONIC)
+    latency_ms = logging_utils.elapsed_ms(start_time)
+    request_size, response_size = byte_totals(flow)
+    run_usage.observe_traffic(flow.metadata, request_size, response_size, latency_ms)
+
     network_log_path = flow_metadata.network_log_path(flow.metadata)
     if not network_log_path:
         return
-
-    start_time = flow.metadata.get(metadata_keys.TCP_START_MONOTONIC)
-    latency_ms = logging_utils.elapsed_ms(start_time)
-
-    request_size, response_size = byte_totals(flow)
 
     server_addr = flow.server_conn.address if flow.server_conn else None
     host = server_addr[0] if server_addr else "unknown"

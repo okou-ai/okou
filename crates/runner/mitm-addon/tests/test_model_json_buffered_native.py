@@ -200,6 +200,8 @@ async def test_native_terminal_hook_owns_inspection_until_completion_or_cancella
         )
         usage.flush_usage_events(trigger="test")
         result = _read_usage(control)
+        assert result["traffic"]["connCount"] == 1
+        assert result["traffic"]["netRxBytes"] == len(wire)
         assert result["observedResponses"] == (0 if cancel else 1)
         assert result["outstandingResponses"] == 0
         assert result["totals"]["input"] == (0 if cancel else 50)

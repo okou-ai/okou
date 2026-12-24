@@ -37,8 +37,8 @@ const LOG: &str = concat!(
 );
 
 #[tokio::test]
-async fn deferred_network_upload_keeps_attribution_and_excludes_dns_from_summary() {
-    let server = RawHttpTestServer::spawn(vec![accepted(5), accepted(3)]).await;
+async fn deferred_network_upload_emits_only_attributed_provider_requests() {
+    let server = RawHttpTestServer::spawn(vec![accepted(5), accepted(2)]).await;
     let context = context();
     let direct = Sink::new(&server.url(), "host-only", "dev", "session".into())
         .unwrap()
@@ -81,8 +81,8 @@ async fn deferred_network_upload_keeps_attribution_and_excludes_dns_from_summary
     assert_eq!(timeout.get("error"), Some(&json!("timed out")));
     assert!(!operations.contains("private"));
     let ops = rows(operations, "sandbox-op-log");
-    let [request, interrupted, summary] = ops.as_slice() else {
-        panic!("expected two model requests and a traffic summary")
+    let [request, interrupted] = ops.as_slice() else {
+        panic!("expected the two model requests")
     };
     assert_eq!(
         request.get("op_type"),
@@ -96,14 +96,6 @@ async fn deferred_network_upload_keeps_attribution_and_excludes_dns_from_summary
         request.get("subscription_provider_type"),
         Some(&json!("codex-oauth-token"))
     );
-    assert_eq!(
-        summary.get("op_type"),
-        Some(&json!("sandbox_network_summary"))
-    );
-    assert_eq!(summary.get("conn_count"), Some(&json!(4)));
-    assert_eq!(summary.get("net_tx_bytes"), Some(&json!(14.0)));
-    assert_eq!(summary.get("net_rx_bytes"), Some(&json!(22.0)));
-    assert_eq!(summary.get("max_conn_duration_ms"), Some(&json!(30.0)));
 }
 
 #[tokio::test]

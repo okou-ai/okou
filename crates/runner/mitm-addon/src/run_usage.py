@@ -34,6 +34,8 @@ RETIRED_SECONDS = 300
 _SECOND = 1_000_000_000
 _HISTORY_SECONDS = 30
 _FLOW_STATE = "_run_usage_state"
+# Response and error can both arrive for one flow. Keep the marker until flow disposal.
+_TRAFFIC_OBSERVED = "_run_traffic_observed"
 
 type Reason = Literal[
     "history_lost",
@@ -53,6 +55,10 @@ type Reason = Literal[
 class _Run:
     run_id: str
     auth_failures: dict[network_auth.Provider, network_auth.Failure] = field(default_factory=dict)
+    tx_bytes: int = 0
+    rx_bytes: int = 0
+    connections: int = 0
+    longest_ms: int = 0
     connectors: dict[str, None] = field(default_factory=dict)
     responses: dict[tuple[str, str], dict[str, int]] = field(default_factory=dict)
     totals: dict[str, int] = field(default_factory=lambda: dict.fromkeys(MODEL_USAGE_CATEGORIES, 0))
@@ -492,6 +498,24 @@ def observe_terminal_http(flow: http.HTTPFlow, *, interrupted: bool = False) -> 
     finish(flow, interrupted=interrupted)
 
 
+def observe_traffic(
+    metadata: dict[str, object], request_size: int, response_size: int, latency_ms: int
+) -> None:
+    """Count the first terminal observation of an HTTP request or TCP flow."""
+    if _TRAFFIC_OBSERVED in metadata:
+        return
+    metadata[_TRAFFIC_OBSERVED] = True
+    run_id = flow_metadata.run_id(metadata)
+    with _lock:
+        run = _runs.get(run_id)
+        if run is None or "history_lost" in run.reasons:
+            return
+        run.tx_bytes = min(MAX_USAGE_QUANTITY, run.tx_bytes + request_size)
+        run.rx_bytes = min(MAX_USAGE_QUANTITY, run.rx_bytes + response_size)
+        run.connections = min(MAX_USAGE_QUANTITY, run.connections + 1)
+        run.longest_ms = max(run.longest_ms, min(MAX_USAGE_QUANTITY, latency_ms))
+
+
 def observe_network_auth(flow: http.HTTPFlow, status: int) -> None:
     """Observe discovery and local failures even when no inference was admitted."""
     decision = network_auth.outcome(flow, status)
@@ -529,6 +553,18 @@ def snapshot(run_id: str) -> dict[str, object]:
             "runId": run_id,
             "revision": run.revision,
             "sampledAtMs": time.time_ns() // 1_000_000,
+            **(
+                {
+                    "traffic": {
+                        "netTxBytes": run.tx_bytes,
+                        "netRxBytes": run.rx_bytes,
+                        "connCount": run.connections,
+                        "maxConnDurationMs": run.longest_ms,
+                    }
+                }
+                if run.connections
+                else {}
+            ),
             **(
                 {"firstLlmRequestAtMs": run.first_llm_request_at_ms}
                 if run.first_llm_request_at_ms is not None
