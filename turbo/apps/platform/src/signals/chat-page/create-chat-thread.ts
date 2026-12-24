@@ -1905,11 +1905,13 @@ function createEventChangeEffects({
 function createChatEventPresentationLifecycle({
   chatEvents,
   eventChangeHandler,
+  subscribeEstimates$,
   syncVisibleEventTrees$,
   initialEventsReady$,
 }: {
   readonly chatEvents: ChatEventSignals;
   readonly eventChangeHandler: ChatEventChangeHandler;
+  readonly subscribeEstimates$: Command<void, [AbortSignal]>;
   readonly syncVisibleEventTrees$: Command<
     Promise<void>,
     [boolean, AbortSignal]
@@ -1924,6 +1926,7 @@ function createChatEventPresentationLifecycle({
         eventChangeHandler,
         signal,
       );
+      set(subscribeEstimates$, signal);
       await set(syncVisibleEventTrees$, false, signal);
       // eslint-disable-next-line ccstate/no-settle -- Legacy 20261029: existing settle only; do not add new usages.
       const result = await settle(set(chatEvents.setup$, signal), signal);
@@ -2008,10 +2011,7 @@ function createChatThreadMessagePipeline({
     chatEvents,
     prefillComposer$,
   });
-  const usage = createChatRunUsageSignals(
-    threadId,
-    chatEvents.terminatedRunIds$,
-  );
+  const usage = createChatRunUsageSignals(chatEvents);
   const projections = createPagedEventProjections({
     chatEvents,
     thinkingSources: {
@@ -2069,6 +2069,7 @@ function createChatThreadMessagePipeline({
   const lifecycle = createChatEventPresentationLifecycle({
     chatEvents,
     eventChangeHandler: effects.eventChangeHandler,
+    subscribeEstimates$: usage.subscribeEstimates$,
     syncVisibleEventTrees$: renderWindow.ensureVisibleEventTrees$,
     initialEventsReady$,
   });

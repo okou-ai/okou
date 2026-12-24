@@ -3,6 +3,7 @@ import {
   DEFAULT_IMAGE_MODEL,
   isImageModelId,
 } from "@okouai/api-contracts/contracts/image-models";
+import { chatThreadEstimatesChangedEvent } from "@okouai/api-contracts/validators/realtime";
 import { isAutoSelectedModel } from "@okouai/core/auto-run-model";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { isFeatureEnabled } from "@okouai/core/feature-switch";
@@ -33,6 +34,7 @@ import {
 } from "zod";
 import { logger } from "../../lib/log";
 import { db$, writeDb$ } from "../external/db";
+import { publishMemberSignal$ } from "../external/realtime";
 import { OPENROUTER_TEXT_MODEL } from "../external/openrouter-models";
 import {
   OPENROUTER_AUXILIARY_MAX_TOKENS,
@@ -40,6 +42,7 @@ import {
 } from "../external/openrouter-text";
 import { safeJsonParse, tapError } from "../utils";
 import { generateAuxiliary } from "./auxiliary-generation.service";
+import { visibleChatBroadcastTargets$ } from "./chat-event-publication.service";
 import { loadUserFeatureSwitchContext$ } from "./feature-switches.service";
 import {
   estimateImageUnitCredits,
@@ -417,7 +420,7 @@ export const estimateLaunchedRun$ = command(
           .limit(1);
         signal.throwIfAborted();
         const rates = published ?? INITIAL_RUN_ESTIMATE_RATES[workload.kind];
-        await db
+        const inserted = await db
           .insert(runEstimates)
           .values({
             runId: args.runId,
@@ -435,6 +438,23 @@ export const estimateLaunchedRun$ = command(
             ...predictRunEstimate(workload, rates, creditsPerImage),
           })
           .onConflictDoNothing({ target: runEstimates.runId });
+        signal.throwIfAborted();
+        if (inserted.rowCount) {
+          const [target] = await set(
+            visibleChatBroadcastTargets$,
+            args.orgId,
+            [{ userId: args.userId, threadId: args.threadId }],
+            signal,
+          );
+          signal.throwIfAborted();
+          if (target) {
+            await set(
+              publishMemberSignal$,
+              { orgId: args.orgId, userId: target.userId },
+              chatThreadEstimatesChangedEvent(target.threadId),
+            );
+          }
+        }
       })(),
       (err) => {
         log.warn("Run estimate failed", { runId: args.runId, err });
