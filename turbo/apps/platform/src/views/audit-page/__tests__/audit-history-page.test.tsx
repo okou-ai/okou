@@ -413,6 +413,60 @@ test("names the granted permissions and expands their details in place", async (
   expect(item.getByLabelText("Copy request ID")).toBeInTheDocument();
 });
 
+test("shows recorded device kinds alongside actions and keeps names from the event", async () => {
+  mockDevices();
+  const events: AuditEvent[] = [
+    {
+      ...SAMPLE_EVENTS[2],
+      connectionId: DEVICE_MAC,
+      connectionKind: "android",
+      deviceName: "Renamed phone",
+      details: { displayName: "Pixel", allowed: true },
+    },
+    {
+      ...SAMPLE_EVENTS[4],
+      action: "connection.node_removed",
+      connectionId: DEVICE_BUILD,
+      connectionKind: "standalone",
+      deviceName: null,
+      details: { displayName: "Build server" },
+    },
+    ...(["desktop", "ssh", "vnc", "ios", null] as const).map(
+      (connectionKind) => {
+        return {
+          ...SAMPLE_EVENTS[0],
+          id: crypto.randomUUID(),
+          connectionId: connectionKind ? crypto.randomUUID() : null,
+          connectionKind,
+        };
+      },
+    ),
+  ];
+  context.mocks.api(auditEventsContract.list, ({ respond }) => {
+    return respond(200, { events, nextCursor: null });
+  });
+
+  const dialog = await openAccessHistory();
+  await findControl(
+    "button",
+    /^Pixel.*Device access approved · Android phone.*Review deployment/u,
+    dialog,
+  );
+  getControl(
+    "button",
+    /^Build server.*Computer removed · Standalone node/u,
+    dialog,
+  );
+  for (const label of ["Desktop", "SSH", "VNC", "iOS"]) {
+    expect(
+      within(dialog).getByText(`Connection access allowed · ${label}`),
+    ).toBeInTheDocument();
+  }
+  expect(
+    within(dialog).getByText("Connection access allowed"),
+  ).toBeInTheDocument();
+});
+
 test("names account and computer events by what they changed", async () => {
   mockNow(new Date("2026-12-09T10:30:00.000Z"), context.signal);
   mockDevices();

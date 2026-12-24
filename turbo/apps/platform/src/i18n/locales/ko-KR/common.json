@@ -586,6 +586,7 @@
       "desktop": "데스크톱",
       "ios": "iOS",
       "ssh": "SSH",
+      "standalone": "독립 실행형 노드",
       "vnc": "VNC"
     },
     "current": {
@@ -599,7 +600,6 @@
       "today": "오늘, {{date}}",
       "yesterday": "어제, {{date}}"
     },
-    "deletedMarker": "삭제됨",
     "description": "이 워크스페이스에서의 본인 인증, 커넥터 권한, 계정 및 기기 접근 기록입니다.",
     "detail": {
       "access": "액세스",

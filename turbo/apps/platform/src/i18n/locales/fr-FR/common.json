@@ -589,6 +589,7 @@
       "desktop": "Bureau",
       "ios": "iOS",
       "ssh": "SSH",
+      "standalone": "Nœud autonome",
       "vnc": "VNC"
     },
     "current": {
@@ -602,7 +603,6 @@
       "today": "Aujourd’hui, {{date}}",
       "yesterday": "Hier, {{date}}"
     },
-    "deletedMarker": "Supprimé",
     "description": "Vos vérifications d’identité, autorisations de connecteurs, comptes et accès aux appareils dans cet espace de travail.",
     "detail": {
       "access": "Accès",

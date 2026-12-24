@@ -514,6 +514,16 @@ export function auditConnectionKindText(
         return $.auditHistory.connectionKinds.desktop;
       });
     }
+    case "standalone": {
+      return i18n.t(($) => {
+        return $.auditHistory.connectionKinds.standalone;
+      });
+    }
+    case "android": {
+      return i18n.t(($) => {
+        return $.remoteDevices.androidPhone;
+      });
+    }
     case "ios": {
       return i18n.t(($) => {
         return $.auditHistory.connectionKinds.ios;

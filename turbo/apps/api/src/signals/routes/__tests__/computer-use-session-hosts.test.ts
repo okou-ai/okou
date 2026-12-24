@@ -1970,6 +1970,39 @@ describe("Native Computer Use session authentication", () => {
     await api.startComputerUseHost(owner);
   });
 
+  it("does not resolve an audited Node name across the same user's workspaces", async () => {
+    const { owner, oauthHeaders } = standaloneOwner();
+    const connectionId = await registerShareableNode(oauthHeaders);
+    const app = setupApp({
+      context,
+      routes: [...nodeTunnelRoutes, ...auditEventsRoutes],
+    });
+    const headers = sessionHeaders;
+    const history = async () => {
+      const result = await accept(
+        app(auditEventsContract).list({ headers, query: { connectionId } }),
+        [200],
+      );
+      return result.body.events;
+    };
+    signInDesktop(owner);
+    await expect(history()).resolves.toMatchObject([
+      { action: "connection.node_added", deviceName: "Shared Linux" },
+    ]);
+
+    signInDesktop(createBddApi(context).user({ userId: owner.userId }));
+    await accept(
+      app(nodeTunnelContract).authorizeStream({
+        headers,
+        body: { connectionId, operation: "terminal", sessionId: randomUUID() },
+      }),
+      [404],
+    );
+    await expect(history()).resolves.toMatchObject([
+      { action: "connection.accessed", outcome: "denied", deviceName: null },
+    ]);
+  });
+
   it("keeps Node additions, shares and removals in the owner's history only", async () => {
     const { owner, oauthHeaders } = standaloneOwner();
     const recipient = {
@@ -3010,6 +3043,9 @@ describe("Native Computer Use session authentication", () => {
       }),
       [200],
     );
+    for (const event of history.body.events) {
+      expect(event.deviceName).toBeNull();
+    }
     expect(
       history.body.events.map(({ actorUserId, outcome, details }) => {
         return { actorUserId, outcome, details };

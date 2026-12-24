@@ -188,7 +188,6 @@ export function formatConnectorSlug(slug: string): string {
 
 interface ResolvedPrimaryResource {
   readonly name: string;
-  readonly secondary: string | null;
   readonly deleted: boolean;
 }
 
@@ -212,7 +211,6 @@ function resolveRemoteDeviceResource(
     formatFallbackResource(fallbackDevice, event.deviceId);
   return {
     name,
-    secondary: snapshot && snapshot !== name ? snapshot : null,
     deleted: event.deviceId !== null && event.deviceName === null,
   };
 }
@@ -232,7 +230,6 @@ function resolveConnectorResource(
     formatFallbackResource(fallbackConnector, event.customConnectorId);
   return {
     name,
-    secondary: snapshot && snapshot !== name ? snapshot : null,
     deleted:
       event.customConnectorId !== null && event.customConnectorName === null,
   };

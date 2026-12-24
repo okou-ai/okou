@@ -586,6 +586,7 @@
       "desktop": "デスクトップ",
       "ios": "iOS",
       "ssh": "SSH",
+      "standalone": "スタンドアロンノード",
       "vnc": "VNC"
     },
     "current": {
@@ -599,7 +600,6 @@
       "today": "今日、{{date}}",
       "yesterday": "昨日、{{date}}"
     },
-    "deletedMarker": "削除済み",
     "description": "このワークスペースでの本人確認、コネクタの権限、アカウント、デバイスへのアクセスの記録です。",
     "detail": {
       "access": "アクセス",

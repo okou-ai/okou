@@ -589,6 +589,7 @@
       "desktop": "Escritorio",
       "ios": "iOS",
       "ssh": "SSH",
+      "standalone": "Nodo independiente",
       "vnc": "VNC"
     },
     "current": {
@@ -602,7 +603,6 @@
       "today": "Hoy, {{date}}",
       "yesterday": "Ayer, {{date}}"
     },
-    "deletedMarker": "Eliminado",
     "description": "Tus verificaciones de identidad, permisos de conectores, cuentas y accesos a dispositivos en este espacio de trabajo.",
     "detail": {
       "access": "Acceso",

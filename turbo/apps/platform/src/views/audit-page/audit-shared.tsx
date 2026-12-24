@@ -13,6 +13,7 @@ import {
   Laptop,
   Monitor,
   Plug,
+  Server,
   Settings2,
   ShieldCheck,
   Smartphone,
@@ -32,7 +33,6 @@ import { CustomConnectorIcon } from "../okou-page/components/settings/custom-con
 import { detach, Reason } from "../../signals/utils.ts";
 import {
   auditActorText,
-  auditConnectionKindText,
   auditOutcomeText,
   verificationLabel,
 } from "./audit-labels.ts";
@@ -154,16 +154,17 @@ export function ViewConnectorsLink() {
   );
 }
 
-export function useAuditResourceLine(event: AuditEvent): {
+export function useAuditResource(event: AuditEvent): {
   readonly primary: string;
-  readonly line: string;
   readonly deleted: boolean;
 } {
   const { t } = useTranslation();
   const connector = useAuditConnector(event);
   if (event.type === "security") {
-    const primary = verificationLabel(event.details.operation);
-    return { primary, line: primary, deleted: false };
+    return {
+      primary: verificationLabel(event.details.operation),
+      deleted: false,
+    };
   }
   const fromRecord = resolveEventPrimaryResource(
     event,
@@ -176,31 +177,11 @@ export function useAuditResourceLine(event: AuditEvent): {
   );
   // The catalog spells a built-in connector's name ("GitHub"); the record
   // only has its slug.
-  const resolved =
+  const primary =
     event.type === "connector" && !event.customConnectorId && connector?.label
-      ? { ...fromRecord, name: connector.label }
-      : fromRecord;
-  const kindLabel = event.connectionKind
-    ? auditConnectionKindText(event.connectionKind)
-    : null;
-  const parts = [resolved.name];
-  if (resolved.secondary) {
-    parts.push(resolved.secondary);
-  } else if (kindLabel && event.type === "remote_device") {
-    parts.push(kindLabel);
-  }
-  if (resolved.deleted) {
-    parts.push(
-      t(($) => {
-        return $.auditHistory.deletedMarker;
-      }),
-    );
-  }
-  return {
-    primary: resolved.name,
-    line: parts.join(" · "),
-    deleted: resolved.deleted,
-  };
+      ? connector.label
+      : fromRecord.name;
+  return { primary, deleted: fromRecord.deleted };
 }
 
 export function useAuditConnector(event: AuditEvent) {
@@ -217,11 +198,18 @@ const AUDIT_CONNECTION_ICONS = {
   vnc: Monitor,
   ios: Smartphone,
   desktop: Laptop,
+  standalone: Server,
+  android: Smartphone,
 } as const;
 
-export function AuditResourceIcon({ event }: { readonly event: AuditEvent }) {
+export function AuditResourceIcon({
+  event,
+  name,
+}: {
+  readonly event: AuditEvent;
+  readonly name: string;
+}) {
   const connector = useAuditConnector(event);
-  const resource = useAuditResourceLine(event);
   const Icon =
     event.type === "security"
       ? ShieldCheck
@@ -234,13 +222,13 @@ export function AuditResourceIcon({ event }: { readonly event: AuditEvent }) {
   return (
     <span
       aria-hidden="true"
-      title={connector?.label ?? resource.primary}
+      title={connector?.label ?? name}
       className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-nested-fill text-muted-foreground"
     >
       {event.type === "connector" && event.customConnectorId ? (
         <CustomConnectorIcon
           id={event.customConnectorId}
-          displayName={event.customConnectorName ?? resource.primary}
+          displayName={event.customConnectorName ?? name}
           size={20}
         />
       ) : event.type === "connector" && connector ? (

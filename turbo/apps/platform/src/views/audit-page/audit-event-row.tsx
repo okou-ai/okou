@@ -8,14 +8,14 @@ import { nowDate } from "../../lib/time.ts";
 import type { AuditFormatters } from "../../signals/locale-formatters.ts";
 import { serviceLabel } from "../okou-page/remote-service-permissions.tsx";
 import { AuditEventDetail } from "./audit-event-detail.tsx";
-import { auditEventHeading } from "./audit-labels.ts";
+import { auditConnectionKindText, auditEventHeading } from "./audit-labels.ts";
 import {
   AUDIT_ROW_CLASS,
   AUDIT_ROW_TRIGGER_CLASS,
   AuditOutcome,
   AuditResourceIcon,
   useAuditConnector,
-  useAuditResourceLine,
+  useAuditResource,
 } from "./audit-shared.tsx";
 
 function deviceLabel(event: AuditEvent, fallback: string) {
@@ -69,7 +69,7 @@ function accessExpiry(event: AuditEvent): string | null {
  */
 function useAuditEventPresentation(event: AuditEvent) {
   const { t } = useTranslation();
-  const resource = useAuditResourceLine(event);
+  const resource = useAuditResource(event);
   const connector = useAuditConnector(event);
   const heading = auditEventHeading(event);
   const snapshot = event.details.displayName?.trim() || null;
@@ -83,7 +83,9 @@ function useAuditEventPresentation(event: AuditEvent) {
           : deviceLabel(event, snapshot || resource.primary),
       heading,
       resource,
-      context: null,
+      context: event.connectionKind
+        ? auditConnectionKindText(event.connectionKind)
+        : null,
       account: null,
       grants: null,
     };
@@ -200,7 +202,7 @@ export function AuditEventRow({
       className={AUDIT_ROW_CLASS}
     >
       <Collapsible.Trigger className={AUDIT_ROW_TRIGGER_CLASS}>
-        <AuditResourceIcon event={event} />
+        <AuditResourceIcon event={event} name={summary.resource.primary} />
         <span className="flex min-w-0 flex-1 flex-col gap-0.5">
           <span className="flex min-w-0 items-center gap-2">
             {/* A phone wraps the title rather than cutting a permission's name

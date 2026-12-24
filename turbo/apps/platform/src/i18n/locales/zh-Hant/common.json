@@ -586,6 +586,7 @@
       "desktop": "桌面",
       "ios": "iOS",
       "ssh": "SSH",
+      "standalone": "獨立節點",
       "vnc": "VNC"
     },
     "current": {
@@ -599,7 +600,6 @@
       "today": "今天，{{date}}",
       "yesterday": "昨天，{{date}}"
     },
-    "deletedMarker": "已刪除",
     "description": "你在此工作區的身分驗證、連接器權限、帳號和裝置存取紀錄。",
     "detail": {
       "access": "存取狀態",
