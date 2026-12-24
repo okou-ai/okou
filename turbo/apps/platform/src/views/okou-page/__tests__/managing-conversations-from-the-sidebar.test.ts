@@ -13,6 +13,7 @@ import {
 import {
   click,
   setupPage,
+  startPage,
   queryAllByRoleFast,
 } from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
@@ -203,6 +204,54 @@ test.each([
     expect(screen.queryByText("Chat thread not found")).toBeNull();
   },
 );
+
+test("A late startup refresh keeps the deletion confirmed by a newer list sync", async () => {
+  const started = context.mocks.deferred<void>();
+  const finish = context.mocks.deferred<void>();
+  const { pageOptions } = installContinuityWorkspace(context, {
+    caseId: 864,
+    threads: [release, incident, archived],
+  });
+  let deleted = false;
+  context.mocks.api(chatThreadsContract.events, async ({ respond }) => {
+    if (!deleted) {
+      started.resolve();
+      await finish.promise;
+      return respond(200, { events: [], hasMore: false });
+    }
+    return respond(200, {
+      events: [chatListEvent(864, 2, "deleted", release.id)],
+      hasMore: false,
+    });
+  });
+  context.mocks.api(chatThreadByIdContract.delete, ({ respond }) => {
+    deleted = true;
+    return respond(404, {
+      error: { code: "NOT_FOUND", message: "Chat thread not found" },
+    });
+  });
+  const page = await startPage({
+    context,
+    ...pageOptions,
+    path: route(incident.id),
+  });
+  try {
+    await started.promise;
+    await titles("Release plan", "Incident notes");
+    const dialog = await deletion("Release plan");
+    click(await findFastControl("button", "Delete", dialog));
+    await titles("Incident notes");
+  } finally {
+    finish.resolve();
+  }
+  await page.ready;
+  await filter("All");
+  await screen.findByText("Archived context");
+  expect(sidebarThreadTitles()).toStrictEqual([
+    "Incident notes",
+    "Archived context",
+  ]);
+});
 
 test("A rejected deletion keeps the still-visible chat accessible", async () => {
   const dialog = await missingChatDialog(release.id);

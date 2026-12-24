@@ -1,5 +1,6 @@
 import { syncVisibleGitFolders$ } from "../projects/project-git.ts";
 import { sameMetadataEvents } from "../chat-database/same-metadata-events.ts";
+import { metadataEventCursor } from "../external/idb-metadata-event-store.ts";
 import { createOptimisticEdits } from "../chat-database/optimistic-edits.ts";
 import { activeRoute$ } from "../active-route.ts";
 import { apiClient$ } from "../api-client.ts";
@@ -35,10 +36,6 @@ import type {
   OptimisticChatThreadEvent,
   OptimisticChatThreadEventInput,
 } from "./chat-thread-event-types.ts";
-
-type ChatThreadEventState = ChatThreadEventQueryResult & {
-  readonly latestSeqId: number | null;
-};
 
 export interface ThreadMeta {
   readonly id: string;
@@ -91,10 +88,9 @@ interface ThreadMetadataShortcutResponse {
   >;
 }
 
-const chatThreadEventState$ = state<ChatThreadEventState>({
+const chatThreadEventState$ = state<ChatThreadEventQueryResult>({
   snapshot: null,
   events: [],
-  latestSeqId: null,
 });
 /** Membership without optimistic moves, for server-backed Project directories. */
 export const canonicalProjectChatThreads$ = computed((get) => {
@@ -243,15 +239,19 @@ const applyPersistedChatThreadEventResult$ = command(
     result: ChatThreadEventQueryResult,
     signal: AbortSignal,
   ): void => {
+    const current = get(chatThreadEventState$);
+    // A slow refresh with no new events can return its original cache after
+    // another refresh has already applied a deletion.
+    if (
+      (metadataEventCursor(result) ?? 0) < (metadataEventCursor(current) ?? 0)
+    ) {
+      return;
+    }
     if (
       result.compactedEventIds?.length ||
-      !sameMetadataEvents(get(chatThreadEventState$), result)
+      !sameMetadataEvents(current, result)
     ) {
-      set(chatThreadEventState$, {
-        ...result,
-        latestSeqId:
-          result.events.at(-1)?.seqId ?? result.snapshot?.latestSeqId ?? null,
-      });
+      set(chatThreadEventState$, result);
     } else if (
       !get(threadEdits.edits$).length &&
       !get(bootstrapThreadMetaState$).size
@@ -291,7 +291,7 @@ const hydrateChatThreadEventCache$ = command(
 export const catchUpChatThreadEventSource$ = command(
   async ({ get, set }, signal: AbortSignal): Promise<void> => {
     signal.throwIfAborted();
-    const currentSeqId = get(chatThreadEventState$).latestSeqId;
+    const currentSeqId = metadataEventCursor(get(chatThreadEventState$));
     const result = await set(
       queryChatThreadEventDatabase$,
       {
