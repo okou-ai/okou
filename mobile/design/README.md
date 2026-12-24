@@ -121,8 +121,7 @@ against the spec. Design and implementation may share one PR.
     feature lists inside `shared/`.
   - Keep Android-only or iOS-only capabilities in `platform/android/` or
     `platform/ios/` (or in brief `### Android` / `### iOS` callouts inside a
-    shared feature chapter when the divergence is small). Always order platform
-    callouts and comparisons as **Android first, then iOS**.
+    shared feature chapter when the divergence is small).
   - Never keep two copies of the same chapter across `mobile/design/` and
     `android/design/`.
 - **Describe behavior, not plumbing:**
