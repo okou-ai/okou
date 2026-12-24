@@ -599,7 +599,7 @@ const registerInstallation$ = command(
       LIMIT GREATEST(0, (SELECT ${plan.maxHosts} FROM ${plan}) - (SELECT count(*) FROM ${active}))
       ON CONFLICT DO NOTHING
       RETURNING id, connection_generation,
-        ${remoteConnectionAuditSql(hosts, "desktop", node ? "connection.node_added" : "connection.created")} AS audit_event_id
+        ${remoteConnectionAuditSql(node ? "connection.node_added" : "connection.created")} AS audit_event_id
     `);
     const [row] = await db
       .with(plan, active, inserted)
@@ -652,11 +652,8 @@ const registerInstallation$ = command(
       )
       .returning({
         ...fields,
-        auditEventId: remoteConnectionAuditSql(
-          hosts,
-          "desktop",
-          "connection.updated",
-        ).as("audit_event_id"),
+        auditEventId:
+          remoteConnectionAuditSql("connection.updated").as("audit_event_id"),
       });
     signal.throwIfAborted();
     if (host) {
@@ -984,8 +981,6 @@ export const revokeNodeComputerUseHost$ = command(
       )
       .returning({
         auditEventId: remoteConnectionAuditSql(
-          computerUseHosts,
-          "desktop",
           "connection.node_removed",
           eq(computerUseHosts.hostKind, "standalone"),
         ).as("audit_event_id"),
@@ -1020,6 +1015,7 @@ function hostTransport(host: ComputerUseHostRow) {
   const irohTransport = host.irohTransport ?? null;
   return {
     ownerId: host.userId,
+    hostKind: host.hostKind,
     serviceSessions: supportsV3ServiceSessions(
       host.supportedCapabilities,
       host.hostKind,
@@ -1130,6 +1126,7 @@ export const resolveGrantedNodeAccess$ = command(
     | {
         readonly status: "allowed";
         readonly hostId: string;
+        readonly hostKind: ComputerUseHostKind;
         readonly connectionGeneration: number;
         readonly ownerId: string;
         readonly managed: boolean;
@@ -1200,6 +1197,7 @@ export const resolveBrowserNodeAccess$ = command(
     | {
         readonly status: "allowed";
         readonly hostId: string;
+        readonly hostKind: ComputerUseHostKind;
         readonly connectionGeneration: number;
         readonly ownerId: string;
         readonly managed: boolean;
@@ -1335,11 +1333,8 @@ export const stopComputerUseHost$ = command(
       })
       .where(computerUseHostAuthorityCondition(params))
       .returning({
-        auditEventId: remoteConnectionAuditSql(
-          computerUseHosts,
-          "desktop",
-          "session.ended",
-        ).as("audit_event_id"),
+        auditEventId:
+          remoteConnectionAuditSql("session.ended").as("audit_event_id"),
         id: computerUseHosts.id,
         userId: computerUseHosts.userId,
       });
