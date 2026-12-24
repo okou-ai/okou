@@ -1,7 +1,13 @@
 import { findNamedMenuItem } from "./chat-attachment-test-helpers.ts";
-import { test, expect, vi } from "vitest";
+import { test, expect } from "vitest";
 import { HttpResponse } from "msw";
-import { screen, waitFor, within, fireEvent } from "@testing-library/react";
+import {
+  act,
+  screen,
+  waitFor,
+  within,
+  fireEvent,
+} from "@testing-library/react";
 import { click, queryAllByRoleFast } from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import {
@@ -291,14 +297,27 @@ test("A voice-only message offers no Copy, while a voice message with text keeps
   ).resolves.toBeInTheDocument();
 });
 
+async function playVoiceClip(player: HTMLElement, url: string) {
+  const audio = player.querySelector<HTMLAudioElement>(
+    "audio:not([preload=metadata])",
+  );
+  if (!audio) {
+    throw new Error("Voice note has no playback element");
+  }
+  click(player);
+  await waitFor(() => {
+    expect(audio.src).toBe(url);
+    expect(audio.paused).toBeFalsy();
+  });
+  return audio;
+}
+
 test("A voice note resumes the current recording and advances through its clips in one player", async () => {
   const clips = [
     attachment("trailhead.wav", "audio/wav"),
     attachment("summit.wav", "audio/wav"),
   ];
   serveUploaded(context, clips);
-  vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue();
-  vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
   await conversation(context, {
     chatEvents: [
       userRow([
@@ -318,13 +337,8 @@ test("A voice note resumes the current recording and advances through its clips 
     }),
   ).toHaveLength(1);
   const read = within(play);
-  const track = play.querySelector<HTMLAudioElement>(
-    "audio:not([preload=metadata])",
-  );
-  if (!track) {
-    throw new Error("Voice note has no playback element");
-  }
-  const lengths = [18, 9];
+  // The first clip's final duration corrects the initial metadata.
+  const lengths = [16, 9];
   for (const [i, audio] of Array.from(
     play.querySelectorAll("audio[preload=metadata]"),
   ).entries()) {
@@ -334,19 +348,17 @@ test("A voice note resumes the current recording and advances through its clips 
     });
     fireEvent.durationChange(audio);
   }
-  await read.findByText("0:27");
-  click(play);
+  await read.findByText("0:25");
+  const track = await playVoiceClip(play, clips[0]!.url);
   const pause = await findAction("button", "Pause voice message");
-  await waitFor(() => {
-    return expect(track.src).toBe(clips[0]!.url);
-  });
   track.currentTime = 7;
   fireEvent.timeUpdate(track);
   await read.findByText("0:07");
   click(pause);
   const resume = await findAction("button", "Play voice message");
   expect(resume).toHaveTextContent("0:07");
-  click(resume);
+  expect(track.paused).toBeTruthy();
+  await playVoiceClip(resume, clips[0]!.url);
   await findAction("button", "Pause voice message");
   expect(track.currentTime).toBe(7);
   Object.defineProperty(track, "duration", { configurable: true, value: 18 });
@@ -362,4 +374,89 @@ test("A voice note resumes the current recording and advances through its clips 
   await expect(
     findAction("button", "Play voice message"),
   ).resolves.toHaveTextContent("0:27");
+});
+
+test("Retrying a voice draft preserves the paused position of the same recording in chat", async () => {
+  const clip = attachment("standup.wav", "audio/wav");
+  const voice = { type: "voice" as const, clips: [{ fileId: clip.id }] };
+  serveUploaded(context, [clip]);
+  await conversation(context, {
+    chatEvents: [userRow([voice, { type: "text", text: "Daily update" }])],
+    draft: {
+      draftUserMessage: { version: 1, parts: [voice] },
+      draftAttachments: null,
+    },
+  });
+  const row = (await screen.findByText("Daily update")).closest(
+    '[data-role="user"]',
+  )!;
+  const remove = await findAction("button", "Remove voice draft");
+  const draft = remove.closest('[data-slot="composer-voice-draft"]')!;
+  const sentPlayer = await findAction("button", "Play voice message", row);
+  const draftPlayer = await findAction("button", "Play voice message", draft);
+  const sentAudio = await playVoiceClip(sentPlayer, clip.url);
+  sentAudio.currentTime = 5;
+  fireEvent.timeUpdate(sentAudio);
+  await within(sentPlayer).findByText("0:05");
+  act(() => {
+    sentAudio.pause();
+  });
+  await expect(
+    findAction("button", "Play voice message", row),
+  ).resolves.toHaveTextContent("0:05");
+
+  const draftAudio = await playVoiceClip(draftPlayer, clip.url);
+  fireEvent.error(draftAudio);
+  act(() => {
+    draftAudio.pause();
+  });
+  const retry = await findAction("button", "Retry voice playback", draft);
+  await playVoiceClip(retry, clip.url);
+  await expect(
+    findAction("button", "Pause voice message", draft),
+  ).resolves.toHaveTextContent("0:00");
+  expect(sentPlayer).toHaveAttribute("aria-label", "Play voice message");
+  expect(sentPlayer).toHaveTextContent("0:05");
+  click(remove);
+  await waitFor(() => {
+    expect(draftAudio.src).toBe("");
+  });
+  await playVoiceClip(sentPlayer, clip.url);
+  await expect(
+    findAction("button", "Pause voice message", row),
+  ).resolves.toHaveTextContent("0:05");
+});
+
+test("Leaving a chat on the second clip stops playback and replay starts at the first clip", async () => {
+  const first = attachment("intro.wav", "audio/wav");
+  const second = attachment("outro.wav", "audio/wav");
+  serveUploaded(context, [first, second]);
+  await conversation(context, {
+    chatEvents: [
+      userRow([
+        { type: "voice", clips: [{ fileId: first.id }, { fileId: second.id }] },
+      ]),
+    ],
+  });
+  const play = await findAction("button", "Play voice message");
+  const audio = await playVoiceClip(play, first.url);
+  audio.currentTime = 12;
+  fireEvent.ended(audio);
+  await waitFor(() => {
+    expect(audio.src).toBe(second.url);
+  });
+  audio.currentTime = 3;
+  fireEvent.timeUpdate(audio);
+  await within(play).findByText("0:15");
+
+  click(screen.getByText("New chat", { selector: "a span" }));
+  await waitFor(() => {
+    expect(location.pathname).toBe("/");
+    expect(audio.paused).toBeTruthy();
+    expect(audio.src).toBe("");
+  });
+  window.history.back();
+  const replay = await findAction("button", "Play voice message");
+  await playVoiceClip(replay, first.url);
+  expect(replay).toHaveTextContent("0:00");
 });
