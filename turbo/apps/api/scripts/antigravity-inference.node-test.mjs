@@ -185,7 +185,9 @@ test(
   },
 );
 
+const doubleSlashQuota = `https://${cloudCode}//extra${quotaPath}`;
 for (const [target, expected] of [
+  [doubleSlashQuota, `POST ${doubleSlashQuota}`],
   ["http://quota.invalid/summary", "POST http://quota.invalid/summary"],
   ["https://quota.invalid/summary", "CONNECT quota.invalid:443"],
 ]) {

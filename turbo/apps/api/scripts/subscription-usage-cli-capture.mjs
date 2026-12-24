@@ -375,22 +375,19 @@ async function withConnectMitmProxy(tlsMaterial, options, capture) {
   const sockets = new Set();
 
   const innerHttpServer = createHttpServer((req, res) => {
-    const rawHost =
-      req.socket.__targetHost ??
-      (typeof req.headers.host === "string" ? req.headers.host : "");
-    const host = rawHost.replace(/:443$/, "");
-    const urlPath = req.url ?? "/";
+    // CONNECT supplies the host. Even a leading // belongs to the request path.
+    const host = req.socket.__targetHost;
+    const [pathname] = req.url.split("?", 1);
     const chunks = [];
     req.on("data", (chunk) => {
       chunks.push(chunk);
     });
     req.once("end", () => {
       const rawBody = Buffer.concat(chunks).toString("utf8");
-      const parsedUrl = new URL(urlPath, `https://${host}`);
       const request = {
-        method: req.method ?? "GET",
-        url: `${parsedUrl.origin}${parsedUrl.pathname}${parsedUrl.search}`,
-        pathname: parsedUrl.pathname,
+        method: req.method,
+        url: `https://${host}${req.url}`,
+        pathname,
         host,
         headers: Object.fromEntries(
           Object.entries(req.headers).map(([key, value]) => {
