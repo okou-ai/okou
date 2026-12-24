@@ -1,6 +1,7 @@
 package ai.okou.android
 
 import android.graphics.Insets
+import android.provider.Settings
 import android.util.TypedValue
 import android.view.ContextThemeWrapper
 import android.view.WindowInsets
@@ -14,6 +15,7 @@ import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
@@ -101,6 +103,83 @@ internal class PageGroundRootTest : ArtifactCatalogRootTestFixture() {
     @Config(qualifiers = "en-rUS-w400dp-h800dp-night")
     fun launchWindowSharesTheDarkPageGround() =
         assertLaunchWindow(Color(0xFF242321), lightBars = false)
+
+    @Test
+    @Config(qualifiers = "en-rUS-w400dp-h800dp-night")
+    fun searchGroundTracksTransitionAndPredictiveBack() {
+        val inbox = Color(0xFF353332)
+        val search = Color(0xFF242321)
+        openInbox()
+        assertEdges("Inbox", inbox)
+
+        val openSearch = tag("workspace_search_entry").clickAction()
+        compose.runWithManualClock {
+            compose.runOnUiThread { assertTrue(openSearch()) }
+            val midTransition =
+                (1..8).any {
+                    advance(32)
+                    val pixel = edgeRows().first().second.first()
+                    pixel != inbox && pixel != search
+                }
+            assertTrue("Search open ground never animated between Inbox and Search", midTransition)
+            advance(WorkspaceSearchMotionMillis.toLong())
+        }
+        tag("chat_search").assertIsDisplayed()
+        assertEdges("Search", search)
+
+        val back = PredictiveBackGesture(compose)
+        back.start(progress = 0.11f)
+        val dragged = edgeRows().first().second.first()
+        assertTrue(
+            "Expected predictive back ground between $search and $inbox, saw $dragged",
+            dragged != search && dragged != inbox,
+        )
+        assertEdges("Predictive back", dragged)
+        back.cancel()
+        assertEdges("Cancelled predictive back", search)
+
+        back.start(progress = 0.11f)
+        back.commit()
+        tag("chat_list").assertIsDisplayed()
+        assertEdges("Inbox after back", inbox)
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w400dp-h800dp-night")
+    fun reducedMotionSnapsSearchGroundWithoutIntermediateFrames() {
+        val inbox = Color(0xFF353332)
+        val search = Color(0xFF242321)
+        val resolver = RuntimeEnvironment.getApplication().contentResolver
+        val setting = Settings.Global.ANIMATOR_DURATION_SCALE
+        val originalScale = Settings.Global.getString(resolver, setting)
+        try {
+            openInbox()
+            updateAndSettle { Settings.Global.putFloat(resolver, setting, 0f) }
+            assertEdges("Inbox", inbox)
+
+            val openSearch = tag("workspace_search_entry").clickAction()
+            compose.runWithManualClock {
+                compose.runOnUiThread { assertTrue(openSearch()) }
+                advanceFrame()
+                assertEdges("Reduced-motion Search", search)
+            }
+            tag("chat_search").assertIsDisplayed()
+
+            val backNode = node(hasContentDescription("Back") and inTag("chat_search"))
+            val back = backNode.clickAction()
+            compose.runWithManualClock {
+                compose.runOnUiThread { assertTrue(back()) }
+                advanceFrame()
+                assertEdges("Reduced-motion Inbox", inbox)
+            }
+            tag("chat_list").assertIsDisplayed()
+        } finally {
+            Settings.Global.putString(resolver, setting, originalScale)
+        }
+    }
+
+    private fun SemanticsNodeInteraction.clickAction(): () -> Boolean =
+        checkNotNull(fetchSemanticsNode().config[SemanticsActions.OnClick].action)
 
     private fun assertInboxAndSettingsGrounds(inbox: Color, grouped: Color) {
         openInbox()
