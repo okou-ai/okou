@@ -14,6 +14,24 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1354.3](https://github.com/okou-ai/okou/compare/app-v0.1354.2...app-v0.1354.3) (2026-12-24)
+
+
+### Bug Fixes
+
+* **app:** open an email from contact sales on the enterprise plan ([#59147](https://github.com/okou-ai/okou/issues/59147)) ([8641abf](https://github.com/okou-ai/okou/commit/8641abfaa1754c830aa6c3a0b9666445b545a976))
+* **app:** reconcile device approval errors with live access and chat receipts ([#59144](https://github.com/okou-ai/okou/issues/59144)) ([37d7bc6](https://github.com/okou-ai/okou/commit/37d7bc665ca5773a0dbe1ae066439a89847d3d0c))
+* **app:** unify workspace panel sizing and headers ([#59145](https://github.com/okou-ai/okou/issues/59145)) ([8871c57](https://github.com/okou-ai/okou/commit/8871c57e0809b05fe56148f40a14706892bc5386))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.107.0
+    * @okouai/core bumped to 8.1030.2
+    * @okouai/ui bumped to 1.34.4
+
 ## [0.1354.2](https://github.com/okou-ai/okou/compare/app-v0.1354.1...app-v0.1354.2) (2026-12-24)
 
 
