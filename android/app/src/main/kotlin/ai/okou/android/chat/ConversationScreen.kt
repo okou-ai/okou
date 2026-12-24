@@ -100,6 +100,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -1246,6 +1247,9 @@ internal fun ConversationRoute(
                             ConversationHtmlViewport(position) { startChatWebView(context) }
                         }
                     } else null
+                val tableWidthCache = remember(model, threadId) { MarkdownTableWidthCache() }
+                DisposableEffect(tableWidthCache) { onDispose { tableWidthCache.clear() } }
+                val tableTextMeasurer = rememberTextMeasurer()
                 Column(modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
                     BoxWithConstraints(
                         Modifier.weight(1f).fillMaxWidth(),
@@ -1258,6 +1262,8 @@ internal fun ConversationRoute(
                             LocalConversationBrowserUnavailable provides browserUnavailable,
                             LocalConversationOverlayEpoch provides overlayDismissEpoch,
                             LocalHtmlViewport provides htmlViewport,
+                            LocalMarkdownTableWidthCache provides tableWidthCache,
+                            LocalMarkdownTextMeasurer provides tableTextMeasurer,
                         ) {
                             val dayLabels =
                                 rememberConversationDayLabels(

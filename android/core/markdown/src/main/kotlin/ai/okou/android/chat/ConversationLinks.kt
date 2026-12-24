@@ -147,6 +147,12 @@ private val LinkStyle = SpanStyle()
 private fun Density.chatLinkPlaceholder() =
     Placeholder(20.dp.toSp(), 16.dp.toSp(), PlaceholderVerticalAlign.TextCenter)
 
+internal fun AnnotatedString.hasWidthAffectingAnnotations(includeInteractive: Boolean): Boolean =
+    hasStringAnnotations(ConversationColorAnnotation, 0, length) ||
+        (includeInteractive &&
+            (hasStringAnnotations(ConversationLinkAnnotation, 0, length) ||
+                hasStringAnnotations(MarkdownFootnoteAnnotation, 0, length)))
+
 // TextMeasurer does not apply TextLinkStyles or insert the decorations drawn by Text.
 internal fun TextMeasurer.conversationTextWidth(
     text: AnnotatedString,
@@ -155,9 +161,24 @@ internal fun TextMeasurer.conversationTextWidth(
     density: Density,
     actions: ConversationLinkActions?,
 ): Int {
-    val annotations = text.getStringAnnotations(0, text.length)
-    if (annotations.isEmpty())
-        return measure(text, style, softWrap = false, constraints = constraints).size.width
+    if (!text.hasWidthAffectingAnnotations(actions != null))
+        return measure(
+                text,
+                style,
+                softWrap = false,
+                constraints = constraints,
+                density = density,
+            )
+            .size
+            .width
+    val annotations = buildList {
+        addAll(text.getStringAnnotations(ConversationColorAnnotation, 0, text.length))
+        if (actions != null) {
+            addAll(text.getStringAnnotations(ConversationLinkAnnotation, 0, text.length))
+            addAll(text.getStringAnnotations(MarkdownFootnoteAnnotation, 0, text.length))
+        }
+    }
+    val ordered = if (annotations.size > 1) annotations.sortedBy { it.start } else annotations
     val placeholders = mutableListOf<AnnotatedString.Range<Placeholder>>()
     val sample = buildAnnotatedString {
         var start = 0
@@ -169,7 +190,7 @@ internal fun TextMeasurer.conversationTextWidth(
             placeholders.add(AnnotatedString.Range(placeholder, length, length + 1))
             append('\u2060')
         }
-        for (range in annotations.sortedBy { it.start }) {
+        for (range in ordered) {
             when (range.tag) {
                 ConversationColorAnnotation -> {
                     appendUntil(range.end)
@@ -201,6 +222,7 @@ internal fun TextMeasurer.conversationTextWidth(
             softWrap = false,
             placeholders = placeholders,
             constraints = constraints,
+            density = density,
         )
         .size
         .width
