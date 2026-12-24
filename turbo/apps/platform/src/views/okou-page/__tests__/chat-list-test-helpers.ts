@@ -108,6 +108,21 @@ export function cachedChatListEvents(
   };
 }
 
+/** The next event crosses the list's 100-event snapshot refresh threshold. */
+export function cachedChatListAtRefreshThreshold(
+  caseId: number,
+  thread: ChatThreadSnapshotProjection,
+) {
+  const history = Array.from({ length: 100 }, (_, index) => {
+    return chatListEvent(caseId, index + 2, "sort_touched", thread.id, {
+      createdAt: new Date(
+        Date.parse(thread.createdAt) + index * 1000,
+      ).toISOString(),
+    });
+  });
+  return cachedChatListEvents(caseId, [thread], history);
+}
+
 interface ChatListStreamOptions {
   readonly caseId: number;
   readonly snapshot: readonly ChatThreadSnapshotProjection[];

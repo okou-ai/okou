@@ -13,6 +13,7 @@ import {
   testContext,
 } from "../../../signals/__tests__/test-helpers.ts";
 import {
+  cachedChatListAtRefreshThreshold,
   cachedChatListEvents,
   chatListEvent,
   chatListThread,
@@ -370,14 +371,8 @@ test("chat-list-optimistic-007 reconciles the temporary sidebar destination with
   );
 });
 
-test("A new chat stays deletable when a newer snapshot covers its creation and a peer rename", async () => {
+async function createChatAcrossSnapshot(state: "visible" | "deleted") {
   const peer = chatListThread(1, "Other chat");
-  // Two more events take this cached list past the snapshot refresh threshold.
-  const history = Array.from({ length: 99 }, (_, i) => {
-    return chatListEvent(293, i + 2, "sort_touched", peer.id, {
-      createdAt: new Date(Date.parse(peer.createdAt) + i * 1000).toISOString(),
-    });
-  });
   const created = context.mocks.deferred<ChatThreadEvent>();
   createChatRunFixtures(context).installRunChat({
     selectedModel: "claude-sonnet-5",
@@ -386,7 +381,7 @@ test("A new chat stays deletable when a newer snapshot covers its creation and a
         throw new Error("Missing client identity on create");
       }
       created.resolve(
-        chatListEvent(293, 101, "created", clientThreadId, {
+        chatListEvent(293, 102, "created", clientThreadId, {
           id: eventId,
           title: "New chat",
           createdAt: "2026-08-01T02:00:00Z",
@@ -399,19 +394,22 @@ test("A new chat stays deletable when a newer snapshot covers its creation and a
     caseId: 293,
     snapshot: [peer],
   });
-  const renamed = chatListEvent(293, 102, "renamed", peer.id, {
+  const renamed = chatListEvent(293, 104, "renamed", peer.id, {
     title: "Updated peer",
     createdAt: "2026-08-01T02:01:00Z",
   });
   context.mocks.api(chatThreadsContract.snapshot, async ({ respond }) => {
     const event = await created.promise;
+    const chatThreads = [{ ...peer, title: renamed.title }];
+    if (state === "visible") {
+      chatThreads.push(
+        chatListThread(2, "New chat", { id: event.chatThreadId }),
+      );
+    }
     return respond(
       200,
       mockChatThreadSnapshotResponse(context, {
-        chatThreads: [
-          chatListThread(2, "New chat", { id: event.chatThreadId }),
-          { ...peer, title: renamed.title },
-        ],
+        chatThreads,
         latestEventId: renamed.id,
         latestSeqId: renamed.seqId,
       }),
@@ -420,7 +418,7 @@ test("A new chat stays deletable when a newer snapshot covers its creation and a
   await setupPage({
     context,
     path: "/",
-    cachedChatThreadEvents: cachedChatListEvents(293, [peer], history),
+    cachedChatThreadEvents: cachedChatListAtRefreshThreshold(293, peer),
   });
   await composerModelTrigger("Claude Sonnet 5");
   await fill(
@@ -428,9 +426,22 @@ test("A new chat stays deletable when a newer snapshot covers its creation and a
     "Start a chat",
   );
   click(await findEnabledButton("Send"));
-  stream.setEvents([await created.promise, renamed]);
+  const event = await created.promise;
+  const events = [event];
+  if (state === "deleted") {
+    events.push(
+      chatListEvent(293, 103, "deleted", event.chatThreadId, {
+        createdAt: "2026-08-01T02:00:30Z",
+      }),
+    );
+  }
+  stream.setEvents([...events, renamed]);
   context.mocks.ably.trigger("threadListChanged");
   await screen.findByText("Updated peer");
+}
+
+test("A new chat stays deletable when a newer snapshot covers its creation and a peer rename", async () => {
+  await createChatAcrossSnapshot("visible");
   openThreadMenu("New chat");
   await waitFor(() => {
     expect(menuItemByText("Delete")).not.toHaveAttribute(
@@ -438,6 +449,11 @@ test("A new chat stays deletable when a newer snapshot covers its creation and a
       "true",
     );
   });
+});
+
+test("A new chat deleted elsewhere before the snapshot stays out of the sidebar", async () => {
+  await createChatAcrossSnapshot("deleted");
+  expect(sidebarThreadTitles()).toStrictEqual(["Updated peer"]);
 });
 
 test("The pending conversation plays its inline QuickTime recording before its artifact catalog exists", async () => {

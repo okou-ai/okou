@@ -213,6 +213,25 @@ function threadFieldKind(event: OptimisticChatThreadEvent): string | null {
   }
 }
 
+const reconcileThreadEdits$ = command(({ get, set }) => {
+  const pending = get(threadEdits.pending$);
+  const { snapshot } = get(chatThreadEventState$);
+  // A snapshot retains the client thread ID but not the individual event
+  // IDs. Only creation is proven by the presence of the thread itself.
+  const remaining = pending.filter((edit) => {
+    return (
+      edit.kind !== "created" ||
+      !snapshot?.chatThreads.some((thread) => {
+        return thread.id === edit.chatThreadId;
+      })
+    );
+  });
+  set(
+    threadEdits.edits$,
+    remaining.length === pending.length ? pending : remaining,
+  );
+});
+
 const applyPersistedChatThreadEventResult$ = command(
   (
     { get, set },
@@ -231,7 +250,7 @@ const applyPersistedChatThreadEventResult$ = command(
     ) {
       return;
     }
-    set(threadEdits.reconcile$);
+    set(reconcileThreadEdits$);
     set(syncVisibleGitFolders$);
     set(syncCurrentChatThreadDocumentTitle$, signal);
   },
@@ -605,7 +624,7 @@ export const registerOptimisticChatThreadEvent$ = command(
       set(threadEdits.append$, event);
     }
     // A custom follow-up can receive its creation event while awaiting send.
-    set(threadEdits.reconcile$);
+    set(reconcileThreadEdits$);
     set(syncVisibleGitFolders$);
   },
 );

@@ -20,6 +20,7 @@ import { expect, test, vi } from "vitest";
 import { setupPage, click, fill } from "../../../__tests__/page-helper.ts";
 import {
   createTestRuntime,
+  mockChatThreadSnapshotResponse,
   testContext,
 } from "../../../signals/__tests__/test-helpers.ts";
 import userEvent from "@testing-library/user-event";
@@ -30,13 +31,17 @@ import {
   promptEvent,
 } from "./chat-run-test-fixtures.ts";
 import {
+  cachedChatListAtRefreshThreshold,
   chatListEvent,
+  chatListThread,
   installChatListStream,
   sidebarThreadTitles,
 } from "./chat-list-test-helpers.ts";
 import { menuItemByText, openThreadMenu } from "./sidebar-test-helpers.tsx";
 import {
   chatThreadDraftContract,
+  chatThreadsContract,
+  type ChatThreadEvent,
   type UserMessageDocument,
 } from "@okouai/api-contracts/contracts/chat-threads";
 import {
@@ -840,34 +845,68 @@ test("agent-suggestions-027 feedback on two independent cards can finish in oppo
   await expect(activeCard(one)).resolves.toBeVisible();
   await expect(undone.promise).resolves.toBe(original);
 });
-test("agent-suggestions-037 a chat confirmed before a custom send finishes stays deletable on For you", async () => {
+async function sendCustomDirection(confirmation: "event" | "snapshot") {
   const launch = proposal("Launch plan", 40),
     second = proposal("Revisit estimates", 10);
   feed([launch, second]);
   const wrote = context.mocks.deferred<UserMessageDocument | undefined>();
   const finishSend = context.mocks.deferred<void>();
+  const peer = chatListThread(1, "Other chat");
+  const created = context.mocks.deferred<ChatThreadEvent>();
   createChatRunFixtures(context).installRunChat({
     onThreadCreate: ({ clientThreadId, eventId, title }) => {
       if (!clientThreadId || !eventId) {
         throw new Error("Missing client identity on create");
       }
-      stream.setEvents([
-        chatListEvent(943, 2, "created", clientThreadId, {
+      created.resolve(
+        chatListEvent(943, 102, "created", clientThreadId, {
           id: eventId,
           title,
+          createdAt: "2026-08-01T02:00:00Z",
         }),
-      ]);
+      );
     },
     sendGate: finishSend.promise,
     onSendRequest: (body) => {
       return wrote.resolve(body.userMessage);
     },
   });
-  const stream = installChatListStream(context, { caseId: 943, snapshot: [] });
+  const stream = installChatListStream(context, {
+    caseId: 943,
+    snapshot: [peer],
+  });
+  let renamePeer = false;
+  context.mocks.api(chatThreadsContract.snapshot, async ({ respond }) => {
+    const chat = await created.promise;
+    // The peer rename arrives between reading the snapshot and its tail.
+    if (renamePeer) {
+      stream.setEvents([
+        chatListEvent(943, 103, "renamed", peer.id, {
+          title: "Updated peer",
+          createdAt: "2026-08-01T02:01:00Z",
+        }),
+      ]);
+    }
+    return respond(
+      200,
+      mockChatThreadSnapshotResponse(context, {
+        chatThreads: [
+          peer,
+          chatListThread(2, launch.content.title, { id: chat.chatThreadId }),
+        ],
+        latestEventId: chat.id,
+        latestSeqId: chat.seqId,
+      }),
+    );
+  });
   context.mocks.api(feedContract.consume, ({ respond }) => {
     return respond(200, launch);
   });
-  await openDeck();
+  await setupPage({
+    context,
+    path: "/for-you",
+    cachedChatThreadEvents: cachedChatListAtRefreshThreshold(943, peer),
+  });
   click(
     await findFastControl(
       "button",
@@ -894,10 +933,16 @@ test("agent-suggestions-037 a chat confirmed before a custom send finishes stays
   );
   const doc = await wrote.promise;
   try {
+    stream.setEvents([await created.promise]);
     context.mocks.ably.trigger("threadListChanged");
     await waitFor(() => {
       expect(sidebarThreadTitles()).toContain(launch.content.title);
     });
+    if (confirmation === "snapshot") {
+      renamePeer = true;
+      context.mocks.ably.trigger("threadListChanged");
+      await screen.findByText("Updated peer");
+    }
   } finally {
     finishSend.resolve();
   }
@@ -906,13 +951,21 @@ test("agent-suggestions-037 a chat confirmed before a custom send finishes stays
   await expect(activeCard(second)).resolves.toBeVisible();
   expect(location.pathname).toBe("/for-you");
   openThreadMenu(launch.content.title);
-  await waitFor(() => {
-    expect(menuItemByText("Delete")).not.toHaveAttribute(
-      "aria-disabled",
-      "true",
-    );
-  });
-});
+}
+
+test.each(["event", "snapshot"] as const)(
+  "agent-suggestions-037 a chat confirmed by a list %s before a custom send finishes stays deletable on For you",
+  async (confirmation) => {
+    await sendCustomDirection(confirmation);
+    await waitFor(() => {
+      expect(menuItemByText("Delete")).not.toHaveAttribute(
+        "aria-disabled",
+        "true",
+      );
+    });
+  },
+);
+
 test("a repeated tap on an acknowledged credit reminder does not handle the suggestion beneath it", async () => {
   const next = proposal("Review the shipping estimate");
   const deadline = new Date(
