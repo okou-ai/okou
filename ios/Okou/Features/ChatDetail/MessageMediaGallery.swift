@@ -7,33 +7,31 @@ extension MessageArtifactBody {
   struct MediaRow: Identifiable {
     let id: ChatArtifact.Source
     var items: [Media]
-    var ratio: CGFloat?
+    var ratio: CGFloat
   }
 
   /// Compare the whole range so a series of small differences cannot stretch a row.
-  /// Unmeasured previews stay in order until their existing thumbnail read completes.
-  static func mediaRows(_ items: [Media], ratios: [ChatArtifact.Source: CGFloat]) -> [MediaRow] {
+  /// Only the message supplies dimensions. Adjacent unsized items share a fixed frame.
+  static func mediaRows(_ items: [Media]) -> [MediaRow] {
     // Allow for rounding both aspect ratios at the inclusive 10% boundary.
     let maximumHeightRatio = 1.1 + 2 * CGFloat.ulpOfOne
     var rows: [MediaRow] = []
     var narrowest = CGFloat.infinity
     var widest: CGFloat = 0
     for item in items {
-      let ratio = (item.ratio ?? ratios[item.id]).map { min(8, max(9.0 / 16, $0)) }
-      if let ratio {
-        narrowest = min(narrowest, ratio)
-        widest = max(widest, ratio)
-      }
+      let ratio = item.ratio.map { min(8, max(9.0 / 16, $0)) } ?? OkouControl.coverAspect
+      narrowest = min(narrowest, ratio)
+      widest = max(widest, ratio)
       if rows.isEmpty || widest > narrowest * maximumHeightRatio
         || (rows.last?.items.first?.ratio == nil) != (item.ratio == nil)
       {
         rows.append(MediaRow(id: item.id, items: [item], ratio: ratio))
-        narrowest = ratio ?? .infinity
-        widest = ratio ?? 0
+        narrowest = ratio
+        widest = ratio
       } else {
         let last = rows.count - 1
         rows[last].items.append(item)
-        if widest > 0 { rows[last].ratio = widest }
+        rows[last].ratio = widest
       }
     }
     return rows
@@ -45,32 +43,23 @@ struct MessageMediaGallery: View {
   let items: [MessageArtifactBody.Media]
   let card: MessageArtifactCard
   let reads: MessageArtifactResources
-  @State private var ratios: [ChatArtifact.Source: CGFloat] = [:]
 
   var body: some View {
     let images = items.map(\.resource).filter { $0.kind == .image }
     VStack(alignment: .leading, spacing: OkouSpace.md) {
-      ForEach(MessageArtifactBody.mediaRows(items, ratios: ratios)) { row in
-        GalleryRow(
-          items: row.items, ratio: row.ratio, images: images, card: card, reads: reads,
-          measured: record)
+      ForEach(MessageArtifactBody.mediaRows(items)) { row in
+        GalleryRow(items: row.items, ratio: row.ratio, images: images, card: card, reads: reads)
       }
     }
-  }
-
-  private func record(_ id: ChatArtifact.Source, _ size: CGSize) {
-    guard ratios[id] == nil, size.width > 0, size.height > 0 else { return }
-    ratios[id] = size.width / size.height
   }
 }
 
 private struct GalleryRow: View {
   let items: [MessageArtifactBody.Media]
-  let ratio: CGFloat?
+  let ratio: CGFloat
   let images: [ChatArtifact]
   let card: MessageArtifactCard
   let reads: MessageArtifactResources
-  let measured: (ChatArtifact.Source, CGSize) -> Void
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @State private var selection: ChatArtifact.Source?
   @State private var position: ChatArtifact.Source?
@@ -79,34 +68,37 @@ private struct GalleryRow: View {
   var body: some View {
     if let selected = items.first(where: { $0.id == selection }) ?? items.first {
       VStack(alignment: .leading, spacing: OkouSpace.sm) {
-        if card.loadsContent {
-          let frame = reads.card(selected.resource, size: .frame(for: selected.ratio))
-          GalleryPages(
-            items: items, selected: selected, ratio: ratio, reads: reads, frame: frame,
-            placeholder: items.count > 1
-              ? reads.card(selected.resource, size: .galleryStrip) : frame,
-            position: $position, phase: $phase
-          ) { resolved, data in
-            if resolved.kind == .image, images.count > 1 {
-              card.viewer.open(resolved, images: images, group: .imageStack, thumbnail: data)
+        Color.clear.aspectRatio(ratio, contentMode: .fit)
+          .overlay {
+            if card.loadsContent {
+              let frame = reads.card(selected.resource, size: .frame(for: selected.ratio))
+              GalleryPages(
+                items: items, selected: selected, reads: reads, frame: frame,
+                placeholder: items.count > 1
+                  ? reads.card(selected.resource, size: .galleryStrip) : frame,
+                position: $position, phase: $phase
+              ) { resolved, data in
+                if resolved.kind == .image, images.count > 1 {
+                  card.viewer.open(resolved, images: images, group: .imageStack, thumbnail: data)
+                } else {
+                  card.viewer.open(
+                    resolved, images: card.images, group: card.group, thumbnail: data)
+                }
+              }
+              .onChange(of: position) { _, _ in
+                if phase == .idle { selection = position }
+              }
+              .onChange(of: phase) { _, newPhase in
+                if newPhase == .idle { selection = position }
+              }
             } else {
-              card.viewer.open(resolved, images: card.images, group: card.group, thumbnail: data)
+              GalleryPicture(image: nil, item: selected, thumbnail: false, loading: true)
             }
           }
-          .onChange(of: position) { _, _ in
-            if phase == .idle { selection = position }
-          }
-          .onChange(of: phase) { _, newPhase in
-            if newPhase == .idle { selection = position }
-          }
-        } else {
-          GalleryPicture(image: nil, resource: selected.resource, thumbnail: false, loading: true)
-            .aspectRatio(ratio ?? 16.0 / 9, contentMode: .fit)
-        }
         if items.count > 1 { strip(selected) }
       }
       .frame(
-        maxWidth: (ratio ?? 1) < 1.01 ? 400 : (ratio ?? 1) < 2 ? 480 : .infinity,
+        maxWidth: ratio < 1.01 ? 400 : ratio < 2 ? 480 : .infinity,
         alignment: .leading)
     }
   }
@@ -122,12 +114,9 @@ private struct GalleryRow: View {
             } label: {
               Group {
                 if card.loadsContent {
-                  GalleryThumbnail(
-                    item: item, reads: reads, thumbnail: true,
-                    measured: item.ratio == nil ? measured : nil)
+                  GalleryThumbnail(item: item, reads: reads, thumbnail: true)
                 } else {
-                  GalleryPicture(
-                    image: nil, resource: item.resource, thumbnail: true, loading: true)
+                  GalleryPicture(image: nil, item: item, thumbnail: true, loading: true)
                 }
               }
               .padding(OkouSpace.xs)
@@ -169,25 +158,21 @@ private struct GalleryPages: View {
   let items: [MessageArtifactBody.Media]
   let selected: MessageArtifactBody.Media
   let reads: MessageArtifactResources
-  let rowRatio: CGFloat?
   let frame: MessageArtifactCardRead
   @Binding var position: ChatArtifact.Source?
   @Binding var phase: ScrollPhase
-  @State private var displayedRatio: CGFloat?
   let open: (ChatArtifact, Data?) -> Void
-  @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @LoadableValue private var value: Loadable<MessageArtifactStore.Card>
   @LoadableValue private var placeholder: Loadable<MessageArtifactStore.Card>
 
   init(
-    items: [MessageArtifactBody.Media], selected: MessageArtifactBody.Media, ratio: CGFloat?,
+    items: [MessageArtifactBody.Media], selected: MessageArtifactBody.Media,
     reads: MessageArtifactResources, frame: MessageArtifactCardRead,
     placeholder: MessageArtifactCardRead, position: Binding<ChatArtifact.Source?>,
     phase: Binding<ScrollPhase>, open: @escaping (ChatArtifact, Data?) -> Void
   ) {
     self.items = items
     self.selected = selected
-    rowRatio = ratio
     self.reads = reads
     self.frame = frame
     _position = position
@@ -201,51 +186,30 @@ private struct GalleryPages: View {
     let data =
       value.data?.thumbnail ?? (value.state == .loading ? placeholder.data?.thumbnail : nil)
     let image = data.flatMap(UIImage.init(data:))
-    let standalone = items.count == 1 ? image?.size : nil
-    let ratio = min(
-      8,
-      max(
-        9.0 / 16, rowRatio ?? standalone.map { $0.width / max(1, $0.height) } ?? 16.0 / 9))
-    Color.clear.aspectRatio(displayedRatio ?? ratio, contentMode: .fit)
-      .overlay {
-        if items.count == 1 {
-          page(image, data: data)
-        } else {
-          ScrollView(.horizontal) {
-            LazyHStack(spacing: 0) {
-              ForEach(items) { item in
-                Group {
-                  if item.id == selected.id {
-                    page(image, data: data)
-                  } else {
-                    GalleryThumbnail(item: item, reads: reads, thumbnail: false)
-                  }
-                }
-                .containerRelativeFrame(.horizontal)
-                .accessibilityHidden(item.id != selected.id)
+    if items.count == 1 {
+      page(image, data: data)
+    } else {
+      ScrollView(.horizontal) {
+        LazyHStack(spacing: 0) {
+          ForEach(items) { item in
+            Group {
+              if item.id == selected.id {
+                page(image, data: data)
+              } else {
+                GalleryThumbnail(item: item, reads: reads, thumbnail: false)
               }
             }
-            .scrollTargetLayout()
+            .containerRelativeFrame(.horizontal)
+            .accessibilityHidden(item.id != selected.id)
           }
-          .scrollIndicators(.hidden)
-          .scrollTargetBehavior(.viewAligned(limitBehavior: .alwaysByOne))
-          .scrollPosition(id: $position, anchor: .center)
-          .onScrollPhaseChange { _, newPhase in scrollingChanged(to: newPhase) }
         }
+        .scrollTargetLayout()
       }
-      .onChange(of: ratio, initial: true) { _, next in
-        resize(to: next)
-      }
-  }
-
-  // Only the first measurement changes the frame. Paging leaves it untouched.
-  private func resize(to ratio: CGFloat) {
-    guard displayedRatio != nil else {
-      displayedRatio = ratio
-      return
+      .scrollIndicators(.hidden)
+      .scrollTargetBehavior(.viewAligned(limitBehavior: .alwaysByOne))
+      .scrollPosition(id: $position, anchor: .center)
+      .onScrollPhaseChange { _, newPhase in scrollingChanged(to: newPhase) }
     }
-    guard ratio != displayedRatio else { return }
-    withAnimation(reduceMotion ? nil : OkouMotion.transition) { displayedRatio = ratio }
   }
 
   private func scrollingChanged(to nextPhase: ScrollPhase) {
@@ -255,7 +219,7 @@ private struct GalleryPages: View {
   private func page(_ image: UIImage?, data: Data?) -> some View {
     let activate = { open(value.data?.artifact ?? selected.resource, data) }
     return GalleryPicture(
-      image: image, resource: selected.resource, thumbnail: false, loading: value.state == .loading
+      image: image, item: selected, thumbnail: false, loading: value.state == .loading
     )
     .onTapGesture(perform: activate)
     .accessibilityRepresentation {
@@ -273,13 +237,7 @@ private struct GalleryThumbnail: View {
   let thumbnail: Bool
   @LoadableValue private var value: Loadable<MessageArtifactStore.Card>
 
-  let measured: ((ChatArtifact.Source, CGSize) -> Void)?
-
-  init(
-    item: MessageArtifactBody.Media, reads: MessageArtifactResources, thumbnail: Bool,
-    measured: ((ChatArtifact.Source, CGSize) -> Void)? = nil
-  ) {
-    self.measured = measured
+  init(item: MessageArtifactBody.Media, reads: MessageArtifactResources, thumbnail: Bool) {
     self.item = item
     self.thumbnail = thumbnail
     _value = LoadableValue(task: reads.card(item.resource, size: .galleryStrip).value)
@@ -287,54 +245,51 @@ private struct GalleryThumbnail: View {
 
   var body: some View {
     let image = value.data?.thumbnail.flatMap(UIImage.init(data:))
-    GalleryPicture(
-      image: image, resource: item.resource, thumbnail: thumbnail, loading: value.state == .loading
-    )
-    .onChange(of: image?.size, initial: true) { _, size in
-      if let size { measured?(item.id, size) }
-    }
+    GalleryPicture(image: image, item: item, thumbnail: thumbnail, loading: value.state == .loading)
   }
 }
 
 private struct GalleryPicture: View {
   let image: UIImage?
-  let resource: ChatArtifact
+  let item: MessageArtifactBody.Media
   let thumbnail: Bool
   let loading: Bool
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
   var body: some View {
-    let crop = thumbnail || (image.map { $0.size.width * 16 < $0.size.height * 9 } ?? false)
+    let tall = image.map { $0.size.width * 16 < $0.size.height * 9 } ?? false
+    let crop = thumbnail || (item.ratio != nil && tall)
+    let side = thumbnail ? OkouControl.largeHeight : nil
+    let background =
+      thumbnail || image == nil || item.ratio == nil ? OkouColor.stateHover : Color.clear
     let outline = RoundedRectangle(cornerRadius: thumbnail ? OkouRadius.small : OkouRadius.chat)
-    Group {
-      if thumbnail {
-        OkouColor.stateHover.frame(width: OkouControl.largeHeight, height: OkouControl.largeHeight)
-      } else {
-        if image == nil { OkouColor.stateHover } else { Color.clear }
+    background.frame(width: side, height: side)
+      .overlay(alignment: crop ? .top : .center) {
+        if let image {
+          Image(uiImage: image).resizable().aspectRatio(contentMode: crop ? .fill : .fit)
+            .clipShape(outline)
+            .transition(.opacity)
+        } else if loading {
+          OkouPictureLoading(icon: item.resource.symbol)
+        } else {
+          OkouIcon(item.resource.symbol, size: OkouIconSize.large)
+            .foregroundStyle(OkouColor.mutedForeground)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
       }
-    }
-    .overlay(alignment: crop ? .top : .center) {
-      if let image {
-        Image(uiImage: image).resizable().aspectRatio(contentMode: crop ? .fill : .fit)
-          .clipShape(outline)
-      } else if loading {
-        OkouPictureLoading(icon: resource.symbol)
-      } else {
-        OkouIcon(resource.symbol, size: OkouIconSize.large)
-          .foregroundStyle(OkouColor.mutedForeground)
-          .frame(maxWidth: .infinity, maxHeight: .infinity)
+      // Animate the first picture only. A cached first render or a sharper replacement stays put.
+      .animation(reduceMotion || image == nil ? nil : .easeOut(duration: 0.12), value: image != nil)
+      .clipShape(outline)
+      .overlay {
+        if thumbnail { outline.strokeBorder(OkouColor.border, lineWidth: OkouSpace.hairline) }
       }
-    }
-    .clipShape(outline)
-    .overlay {
-      if thumbnail { outline.strokeBorder(OkouColor.border, lineWidth: OkouSpace.hairline) }
-    }
-    .overlay {
-      if resource.kind == .video, image != nil {
-        OkouIcon("circle-play", size: thumbnail ? OkouIconSize.large : OkouIconSize.mediaOverlay)
-          .foregroundStyle(OkouMediaColor.foreground)
-          .background(OkouMediaColor.scrim.opacity(0.55), in: Circle())
+      .overlay {
+        if item.resource.kind == .video, image != nil {
+          OkouIcon("circle-play", size: thumbnail ? OkouIconSize.large : OkouIconSize.mediaOverlay)
+            .foregroundStyle(OkouMediaColor.foreground)
+            .background(OkouMediaColor.scrim.opacity(0.55), in: Circle())
+        }
       }
-    }
-    .contentShape(outline)
+      .contentShape(outline)
   }
 }
