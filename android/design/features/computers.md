@@ -163,7 +163,7 @@ and general computer access controls off the phone entry.
 ## Computer detail
 
 Selecting a computer opens its detail screen (full screen on phone with
-[250ms horizontal slide-over](../shared/motion.md#page-transitions-and-predictive-back);
+[250ms horizontal slide-over](../../../mobile/design/shared/motion.md#page-transitions-and-predictive-back);
 right pane on wide two-pane layouts with `Select a computer` placeholder when
 none is selected). Computers shared with the current member (`Shared with me`)
 strictly hide Rename, Delete, Sharing changes, Software updates, and owner host probes.

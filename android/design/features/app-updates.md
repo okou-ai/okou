@@ -27,7 +27,7 @@
 
 Use the primary treatment for download and install, and the outline
 treatment for checks. Replace the action in place while it works. Use tabular progress
-and the [registered progress treatment](../shared/foundations.md#color-exceptions).
+and the [registered progress treatment](../../../mobile/design/shared/foundations.md#color-exceptions).
 Show transferred size, total and a fraction only with a known positive total.
 Keep an indeterminate
 state while waiting. Never start another download from a progress indicator.

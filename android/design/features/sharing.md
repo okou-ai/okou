@@ -43,7 +43,7 @@ Keep the chat in the same pane at its current reading anchor, crossfading the
 app bar (`Close`, `N selected`, `Select all` / `Deselect all` `TextButton`) and
 the composer's place (a note that only selected messages are included, the
 audience menu, and a filled `Share` button, disabled at zero) over
-[150ms](../shared/motion.md#in-place-transitions). Preserve the composer draft
+[150ms](../../../mobile/design/shared/motion.md#in-place-transitions). Preserve the composer draft
 and reading anchor on exit.
 
 - Start with nothing selected. Eligible items are persisted delivered prompts,
@@ -97,7 +97,7 @@ future messages.
   for `Who can view` with the confirmed scope, `Copy link`, and `Share link`
   (when others can view). A new link is copied once as it opens. `Who can view`
   opens `Manage access` (a child panel level with [compact horizontal
-  transition](../shared/motion.md#adaptive-panel-transitions)). Completed links
+  transition](../../../mobile/design/shared/motion.md#adaptive-panel-transitions)). Completed links
   also appear in Conversation Resources. Closing the panel returns to the chat.
 
 ## Artifact sharing, export, and access

@@ -16,8 +16,8 @@ connectors such as Feishu are excluded from catalog, search, and detail):
   `Discover connectors` (resetting scope to `All`).
 - **Marks & monograms:** Render the connector's validated PNG icon, or a
   deterministic monogram circle using the registered
-  [monogram typography](../shared/foundations.md#registered-typography-exceptions)
-  and [categorical color palette](../shared/foundations.md#color-exceptions).
+  [monogram typography](../../../mobile/design/shared/foundations.md#registered-typography-exceptions)
+  and [categorical color palette](../../../mobile/design/shared/foundations.md#color-exceptions).
 - **Detail header:** In the shared [hero
   card](connectors.md#service-detail-and-accounts), show the protocol · target
   summary and the workspace access label (`Only me`, `Workspace · Can view`, or

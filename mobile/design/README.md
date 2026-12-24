@@ -44,10 +44,10 @@ iOS alignment. Each chapter exists in one tree only.
 
 | Chapter                                                                       | Status                | Scope                                                                                      |
 | ----------------------------------------------------------------------------- | --------------------- | ------------------------------------------------------------------------------------------ |
-| [Foundations](../../android/design/shared/foundations.md)                     | Pending iOS alignment | Value sources, typography, spacing, accessibility, color roles & exceptions, core icons    |
+| [Foundations](shared/foundations.md)                                          | Unified               | Value sources, typography, spacing, accessibility, color roles & exceptions, core icons    |
 | [Layout and navigation](../../android/design/shared/layout-and-navigation.md) | Pending iOS alignment | Panes, insets, app bars, full-screen entry screens, external/in-app links, Back, stability |
 | [Components](../../android/design/shared/components.md)                       | Pending iOS alignment | Platform component selections and Okou overrides for lists, search, forms, and panels      |
-| [Motion](../../android/design/shared/motion.md)                               | Pending iOS alignment | Timing curves, page slide-over, predictive Back, in-place transitions, and reduced motion  |
+| [Motion](shared/motion.md)                                                    | Unified               | Timing curves, page slide-over, predictive Back, in-place transitions, and reduced motion  |
 | [State and feedback](../../android/design/shared/state-and-feedback.md)       | Pending iOS alignment | Data patterns, caches, retries, loading/empty/error states, saving, feedback, and copy     |
 
 ### 3. Feature specifications
@@ -113,7 +113,7 @@ against the spec. Design and implementation may share one PR.
   - Put reusable geometry, typography, color exceptions, motion, retries,
     feedback, and copy patterns once in `shared/`. Register every deliberate
     color, typography, or touch-target override in
-    [Foundations](../../android/design/shared/foundations.md).
+    [Foundations](shared/foundations.md).
   - Put surface-specific flows, state transitions, copy, feature-specific
     icons, and feature-scoped exceptions in `features/`, linking to `shared/`
     instead of repeating shared spacing, touch targets, Dynamic Type / 200%

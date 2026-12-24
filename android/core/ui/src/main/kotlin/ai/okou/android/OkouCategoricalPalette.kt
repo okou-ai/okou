@@ -5,7 +5,7 @@ import androidx.compose.ui.graphics.Color
 import kotlin.math.abs
 
 /**
- * Shared 12-color categorical palette registered in `android/design/shared/foundations.md`.
+ * Shared 12-color categorical palette registered in `mobile/design/shared/foundations.md`.
  *
  * Every light swatch maintains >= 4.5:1 contrast with white foreground text and >= 3:1 contrast
  * against light surfaces across all 8 palettes; every dark swatch maintains >= 4.5:1 contrast with
