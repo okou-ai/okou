@@ -1,4 +1,10 @@
-import { command, state, type Command, type Computed } from "ccstate";
+import {
+  command,
+  state,
+  type Command,
+  type Computed,
+  type State,
+} from "ccstate";
 import type { Protocol } from "devtools-protocol";
 import type { ProtocolMapping } from "devtools-protocol/types/protocol-mapping";
 import {
@@ -102,15 +108,20 @@ function hasPendingReceipts(
 }
 
 /** Private semantic queue state; no native effects or captured accessors. */
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.jobs$
+interface QueueState {
+  readonly jobs$: State<readonly QueuedJob[]>;
+  readonly active$: State<ActiveJob | null>;
+  readonly idleWaiters$: State<ReadonlySet<DeferredPromise<void>>>;
+  readonly pending$: State<ReadonlyMap<object, PendingReceipt>>;
+  readonly preparation$: State<DeferredPromise<void> | null>;
+}
+
 function createQueueOwnership(
   lifecycle: InputLifecycle,
   isCurrent$: Computed<boolean>,
+  queue: QueueState,
 ) {
-  const jobs$ = state<readonly QueuedJob[]>([]);
-  const active$ = state<ActiveJob | null>(null);
-  const lane$ = state<object | null>(null);
-  const idleWaiters$ = state<ReadonlySet<DeferredPromise<void>>>(new Set());
+  const { jobs$, active$, idleWaiters$, preparation$ } = queue;
   const wake$ = command(({ get, set }) => {
     const waiters = get(idleWaiters$);
     set(idleWaiters$, new Set());
@@ -120,9 +131,6 @@ function createQueueOwnership(
       }
     }
   });
-  const pending$ = state<ReadonlyMap<object, PendingReceipt>>(new Map());
-  const preparation$ = state<DeferredPromise<void> | null>(null);
-
   const owns$ = command(({ get, set }, owner: InputOwner): boolean => {
     return get(isCurrent$) && set(lifecycle.owns$, owner);
   });
@@ -163,13 +171,7 @@ function createQueueOwnership(
     }
   });
   return {
-    jobs$,
-    active$,
-    lane$,
-    idleWaiters$,
     wake$,
-    pending$,
-    preparation$,
     owns$,
     cancel$,
     cancelPreparation$,
@@ -272,7 +274,8 @@ function createQueueProtocol(
 
   return { write$, layout$, createWorld$, caret$, selection$, callFunction$ };
 }
-type QueueGraph = QueueOwnership &
+type QueueGraph = QueueState &
+  QueueOwnership &
   ReturnType<typeof createQueueProtocol> & {
     readonly lifecycle: InputLifecycle;
     readonly client: CdpClient;
@@ -453,10 +456,10 @@ function createQueueLane(
   graph: QueueGraph,
   runner: ReturnType<typeof createQueueRunner>,
 ) {
+  const lane$ = state<object | null>(null);
   const {
     jobs$,
     active$,
-    lane$,
     idleWaiters$,
     wake$,
     pending$,
@@ -760,10 +763,17 @@ export function createInputQueue(
   isCurrent$: Computed<boolean>,
   failed$: Command<void, [unknown?]>,
 ) {
-  const ownership = createQueueOwnership(lifecycle, isCurrent$);
+  const queue: QueueState = {
+    jobs$: state([]),
+    active$: state(null),
+    idleWaiters$: state(new Set()),
+    pending$: state(new Map()),
+    preparation$: state(null),
+  };
+  const ownership = createQueueOwnership(lifecycle, isCurrent$, queue);
   const native = { ...ownership, client, effects };
   const protocol = createQueueProtocol(native);
-  const graph = { ...native, ...protocol, lifecycle, failed$ };
+  const graph = { ...queue, ...native, ...protocol, lifecycle, failed$ };
   const receipts = createQueueReceipts(graph);
   const runner = createQueueRunner(graph);
   const lane = createQueueLane(graph, runner);

@@ -159,6 +159,13 @@ function createInputBinding(
 }
 export type InputBinding = ReturnType<typeof createInputBinding>;
 type Pending = ContinuousSample & { readonly input: InputBinding };
+interface PointerPress {
+  readonly clientX: number;
+  readonly clientY: number;
+  readonly modifiers: number;
+  readonly composing: boolean;
+  readonly heldButtons: number;
+}
 
 /** Continuous samples combine only within their original captured capability. */
 function createPendingCoalescing(pending$: State<Pending | null>) {
@@ -201,7 +208,6 @@ function createPendingCoalescing(pending$: State<Pending | null>) {
 }
 
 /** One animation-frame buffer preserves captured capability and sample ordering. */
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.pending$
 function createContinuousIngress(
   canvas$: Computed<HTMLCanvasElement | null>,
   current$: Command<InputBinding | null, []>,
@@ -279,7 +285,21 @@ function createContinuousIngress(
       }
     },
   );
-  return { pending$, reset$, flush$, continuous$ };
+  const discardMatchingHover$ = command(({ get, set }, press: PointerPress) => {
+    const pending = get(pending$);
+    // The press already supplies the identical unheld hover position.
+    if (
+      pending?.type === "mouseMoved" &&
+      press.heldButtons === 0 &&
+      pending.details.buttons === 0 &&
+      pending.details.modifiers === press.modifiers &&
+      pending.clientX === press.clientX &&
+      pending.clientY === press.clientY
+    ) {
+      set(pending$, null);
+    }
+  });
+  return { discardMatchingHover$, reset$, flush$, continuous$ };
 }
 
 /** Discrete native boundaries flush samples before accepting their owner. */
@@ -289,7 +309,7 @@ function createIngressAdmission(
   current$: Command<InputBinding | null, []>,
   continuous: ReturnType<typeof createContinuousIngress>,
 ) {
-  const { pending$, flush$ } = continuous;
+  const { discardMatchingHover$, flush$ } = continuous;
   const boundary$ = command(
     (
       { get, set },
@@ -312,37 +332,11 @@ function createIngressAdmission(
     },
   );
   const pointerBoundary$ = command(
-    (
-      { get, set },
-      {
-        clientX,
-        clientY,
-        modifiers,
-        composing,
-        heldButtons,
-      }: {
-        clientX: number;
-        clientY: number;
-        modifiers: number;
-        composing: boolean;
-        heldButtons: number;
-      },
-    ): InputBinding | null => {
+    ({ get, set }, press: PointerPress): InputBinding | null => {
       const original = set(current$);
-      const pending = get(pending$);
-      // The press already supplies the identical unheld hover position.
-      if (
-        pending?.type === "mouseMoved" &&
-        heldButtons === 0 &&
-        pending.details.buttons === 0 &&
-        pending.details.modifiers === modifiers &&
-        pending.clientX === clientX &&
-        pending.clientY === clientY
-      ) {
-        set(pending$, null);
-      }
+      set(discardMatchingHover$, press);
       const input = set(boundary$, undefined, original);
-      if (!input || !composing) {
+      if (!input || !press.composing) {
         return input;
       }
       if (input !== original) {

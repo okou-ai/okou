@@ -1,4 +1,4 @@
-import { command, computed, state, type Computed } from "ccstate";
+import { command, computed, state, type Computed, type State } from "ccstate";
 import {
   createDeferredPromise,
   detach,
@@ -31,16 +31,20 @@ interface CopyAttempt extends ClipboardOrigin {
 }
 
 /** Clipboard snapshots and their original input identity are private atoms. */
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.attempt$
+interface ClipboardSnapshots {
+  readonly attempt$: State<CopyAttempt | null>;
+  readonly internalRecovery$: State<
+    (ClipboardOrigin & { readonly value: ClipboardRecovery }) | null
+  >;
+}
+
 function createClipboardObservation(
   surface$: Computed<HTMLElement | null>,
   input$: Computed<NativeInputPort | null>,
   ingress: InputIngress,
+  snapshots: ClipboardSnapshots,
 ) {
-  const attempt$ = state<CopyAttempt | null>(null);
-  const internalRecovery$ = state<
-    (ClipboardOrigin & { readonly value: ClipboardRecovery }) | null
-  >(null);
+  const { attempt$, internalRecovery$ } = snapshots;
   // This projection invalidates recovery eagerly when remote input changes,
   // without a Store subscription or a callback back into the session graph.
   const recovery$ = computed((get): ClipboardRecovery | null => {
@@ -139,8 +143,6 @@ function createClipboardObservation(
     }
   });
   return {
-    attempt$,
-    internalRecovery$,
     recovery$,
     reset$,
     synchronize$,
@@ -149,7 +151,8 @@ function createClipboardObservation(
     failed$,
   };
 }
-type ClipboardObservation = ReturnType<typeof createClipboardObservation>;
+type ClipboardObservation = ClipboardSnapshots &
+  ReturnType<typeof createClipboardObservation>;
 
 /** Starts inside the trusted gesture; an unavailable API rejects like a denial. */
 async function writeClipboardData(data: Promise<Blob>): Promise<void> {
@@ -396,7 +399,14 @@ export function createNativeClipboard(
   ingress: InputIngress,
   composing$: Computed<boolean>,
 ) {
-  const observation = createClipboardObservation(surface$, input$, ingress);
+  const snapshots: ClipboardSnapshots = {
+    attempt$: state(null),
+    internalRecovery$: state(null),
+  };
+  const observation = {
+    ...snapshots,
+    ...createClipboardObservation(surface$, input$, ingress, snapshots),
+  };
   const transfer = createClipboardTransfer(observation);
   const actions = createClipboardActions(
     observation,
