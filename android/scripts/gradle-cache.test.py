@@ -548,12 +548,13 @@ class CacheTest(unittest.TestCase):
         self.assertTrue((pr_home / stale_jar).is_file())
 
         b2_home, b2_m2, b2_tmp = self.root / "b2", self.root / "b2-m2", self.root / "b2-tmp"
-        out2, _, _ = self.run_cli(
+        out2, b2_stdout, _ = self.run_cli(
             "restore", b2_home, GITHUB_JOB="build", GRADLE_INPUTS="next",
             OKOU_M2_REPOSITORY=str(b2_m2), RUNNER_TEMP=str(b2_tmp),
         )
         self.assertEqual(out2.get("test-refresh"), "true")
         self.assertEqual(out2.get("test-inputs"), "next")
+        self.assertIn("Android unit-test dependencies: compatible R2 seed skipped for refresh (", b2_stdout)
         self.assertFalse((b2_home / stale_jar).exists())
         self.write_files(b2_home, [fresh_jar])
         self.run_cli(
@@ -626,6 +627,25 @@ class CacheTest(unittest.TestCase):
             ROBOLECTRIC_REFRESH="true",
         )
         self.assertTrue(self.robolectric_seed_path("4.18.1").is_file())
+
+        # Transient R2 error during restore must not write ROBOLECTRIC_MANIFEST or trigger
+        # an unnecessary robolectric-v1 republish during publish-test.
+        err_home, err_m2, err_tmp = self.root / "err-home", self.root / "err-m2", self.root / "err-tmp"
+        err_out, err_stdout, _ = self.run_cli(
+            "restore", err_home, GITHUB_JOB="build", OKOU_M2_REPOSITORY=str(err_m2),
+            RUNNER_TEMP=str(err_tmp), DENY="1",
+        )
+        self.assertEqual(err_out, {})
+        self.assertIn("Android Robolectric cache restore skipped (CalledProcessError;", err_stdout)
+        self.write_files(err_m2, [sdk_jar])
+        (self.root / "aws-called").unlink(missing_ok=True)
+        _, err_pub_stdout, _ = self.run_cli(
+            "publish-test", err_home, GITHUB_JOB="build", OKOU_M2_REPOSITORY=str(err_m2),
+            RUNNER_TEMP=str(err_tmp), GRADLE_INPUTS="", GRADLE_TEST_REFRESH="",
+            ROBOLECTRIC_REFRESH="",
+        )
+        self.assertIn("Android unit-test dependencies: seeds up to date (", err_pub_stdout)
+        self.assertFalse((self.root / "aws-called").exists())
 
         # Symlink inside M2_REPO fails validation before upload and preserves prior seed.
         bad_m2 = self.root / "bad-m2"

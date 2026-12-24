@@ -634,7 +634,7 @@ def run_restore(inputs):
                     if is_test_seed_writer() and base_manifest_written:
                         write_github_outputs(**{"test-refresh": "true", "test-inputs": inputs})
                     summary = format_metrics(unit_res["metrics"], unit_res["start"])
-                    print(f"Android unit-test dependencies: {hit} R2 hit ({summary})")
+                    print(f"Android unit-test dependencies: {hit} R2 seed skipped for refresh ({summary})")
                 else:
                     try:
                         merge_staged_files(unit_res["stage"] / FILES_2_1, HOME / FILES_2_1)
@@ -654,7 +654,6 @@ def run_restore(inputs):
             )
         elif want_robolectric:
             robo_res = results["robolectric"]
-            restored_jars = set()
             if robo_res["error"] is not None:
                 error = robo_res["error"]
                 if isinstance(error, (ValueError, tarfile.TarError)) and is_test_seed_writer():
@@ -676,13 +675,12 @@ def run_restore(inputs):
                     summary = format_metrics(robo_res["metrics"], robo_res["start"])
                     print(f"::warning::Android Robolectric cache restore skipped ({type(error).__name__}; {summary})")
                 else:
-                    restored_jars = staged_jars
                     if hit != "exact" and is_test_seed_writer():
                         write_github_outputs(**{"robolectric-refresh": "true"})
+                    if is_test_seed_writer():
+                        write_manifest(ROBOLECTRIC_MANIFEST, staged_jars)
                     summary = format_metrics(robo_res["metrics"], robo_res["start"])
                     print(f"Android Robolectric SDKs: {hit} R2 hit ({summary})")
-            if is_test_seed_writer():
-                write_manifest(ROBOLECTRIC_MANIFEST, restored_jars)
 
 
 def upload(archive, roots, inputs, metrics):

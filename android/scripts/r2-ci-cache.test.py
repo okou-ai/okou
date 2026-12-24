@@ -1079,7 +1079,7 @@ class R2CiCacheTest(unittest.TestCase):
                         200,
                         "GET",
                         f"{coil_base}/coil-android-3.6.3.aar.sha1",
-                        expected=hashlib.sha1(aar_bytes).hexdigest().encode("ascii"),
+                        expected=b"60569c50a26ac62e7fe52fbad3142e5f2616d55c",
                     )
                     self.assert_request(
                         conn, 200, "GET", f"{coil_base}/coil-android-3.6.3.aar", expected=aar_bytes
