@@ -2,7 +2,6 @@ import { auditEventsContract } from "@okouai/api-contracts/contracts/audit-event
 import {
   chatSearchContract,
   chatThreadDraftContract,
-  chatThreadSnapshotArchiveSchema,
   chatThreadMetadataContract,
   chatThreadUsageContract,
   chatThreadsContract,
@@ -61,7 +60,6 @@ import { strFromU8, unzipSync } from "fflate";
 import { DomUtils, parseDocument } from "htmlparser2";
 import { HttpResponse, http } from "msw";
 import { createHash, randomUUID } from "node:crypto";
-import { gunzipSync } from "node:zlib";
 import {
   beforeEach,
   describe,
@@ -591,16 +589,80 @@ describe("usage compaction", () => {
 
 describe("chat event snapshots", () => {
   const context = testContext();
+  const mcp = createMcpWebApi(context);
   const { bdd, chat, headers, events, sendAuto, coldStartRows } =
     createChatEventSnapshotFixture(context);
   const { shares, signIn, threadWithMessage, setupVisibilityStorage } =
     createThreadSharingFixture(context);
-  it("shares a selected archived message and snapshots the replaying thread only after a new event", async () => {
+
+  async function expectThreadReplay(
+    owner: ApiTestUser,
+    threadId: string,
+    compact: () => Promise<{ scopes: number }>,
+  ) {
+    const title = '\uFEFF项目 "Updated" \\ 🌏';
+    await chat.renameThread(owner, threadId, title);
+    await expect(
+      withMockNowForTest(now() + 8 * 24 * 60 * 60 * 1000, compact),
+    ).resolves.toMatchObject({ scopes: 1 });
+    const head = await chat.getThreadSnapshot(owner);
+    if (head.latestSeqId === null) {
+      throw new Error("Expected a compacted sidebar");
+    }
+    expect(head.chatThreads).toContainEqual(
+      expect.objectContaining({ id: threadId, title }),
+    );
+    const stale = { sinceSeqId: 1 };
+    const expired = await chat.requestThreadEvents(owner, stale, [410]);
+    await chat.renameThread(owner, threadId, "After compaction");
+    // A fresh change must stay in the tail across the next compaction tick.
+    await expect(compact()).resolves.toMatchObject({ scopes: 0 });
+    const cursor = { sinceSeqId: head.latestSeqId };
+    const delta = await chat.requestThreadEvents(owner, cursor, [200]);
+    if (delta.status !== 200) {
+      throw new Error("Expected a valid cursor");
+    }
+    expect(delta.body.events).toMatchObject([
+      { kind: "renamed", chatThreadId: threadId, title: "After compaction" },
+    ]);
+    const tail = delta.body.events.map(({ id, chatThreadId, ...event }) => {
+      return { ...event, eventId: id, threadId: chatThreadId };
+    });
+    const token = mcp.authorize(owner)();
+    const name = "get_chat_thread_list";
+    const initial = await mcp.call(token, name);
+    expect(initial.structuredContent).toStrictEqual({
+      snapshot: {
+        ...head,
+        chatThreads: head.chatThreads.map(({ id, ...row }) => {
+          return { ...row, threadId: id };
+        }),
+      },
+      events: tail,
+      hasMore: false,
+    });
+    expect(initial.content).toStrictEqual([
+      { type: "text", text: JSON.stringify(initial.structuredContent) },
+    ]);
+    await expect(
+      mcp.rpc(token, "tools/call", { name, arguments: {} }, false),
+    ).resolves.toMatchObject({ result: initial });
+    await expect(mcp.call(token, name, cursor)).resolves.toMatchObject({
+      structuredContent: { snapshot: null, events: tail, hasMore: false },
+    });
+    await expect(mcp.call(token, name, stale)).resolves.toMatchObject({
+      isError: true,
+      structuredContent: expired.body,
+    });
+  }
+
+  it("replays message and MCP sidebar snapshots with their own cursors and shares an archived message", async () => {
     const operator = await setupApp({
       context,
       routes: [
         ...cronProjectChatEventSearchRoutes,
         ...cronSnapshotChatEventsRoutes,
+        ...cronCompactChatThreadSnapshotsRoutes,
       ],
       isolatePg: true,
     });
@@ -675,6 +737,16 @@ describe("chat event snapshots", () => {
       published.body,
     );
     expect(tail[0]).toMatchObject({ id: nextId, eventType: "input.prompt" });
+
+    await expectThreadReplay(owner, threadId, async () => {
+      const result = await accept(
+        operator(cronCompactChatThreadSnapshotsContract).compact({
+          headers: cronHeaders,
+        }),
+        [200],
+      );
+      return result.body;
+    });
 
     // A missing ID forces an archive read. UUID casing must work as it does in SQL.
     const created = await accept(
@@ -5043,7 +5115,6 @@ describe("proactive billing", () => {
 
 describe("Morning Brief dispatch", () => {
   const context = testContext();
-  const mcp = createMcpWebApi(context);
   const callbacks = createChatCallbacksApi(context);
   const headers = Object.freeze({ authorization: "Bearer clerk-session" });
   const { deliverOrganizationCreated, morningBrief } =
@@ -5266,23 +5337,17 @@ describe("Morning Brief dispatch", () => {
         }),
         [204],
       );
-      const title = '\uFEFF项目 "Updated" \\ 🌏';
-      await chats.renameThread(actor, added.id, title);
+      await chats.renameThread(actor, added.id, "Updated");
       await chats.requestSetThreadArchived(actor, added.id, true, [204]);
-      await expect(compact()).resolves.toMatchObject({ scopes: 0 });
       clearMockNow();
       mockNow(now() + 8 * 24 * 60 * 60 * 1000);
       const result = await compact();
       expect(result.scopes).toBe(1);
       expect(result.eventsPruned).toBeGreaterThan(0);
-      const { body } = await accept(threadsApi.snapshot({ headers }), [200]);
-      if (!("url" in body) || body.latestSeqId === null) {
+      const archive = await chats.getThreadSnapshot(actor);
+      if (archive.latestSeqId === null) {
         throw new Error("Expected a compacted sidebar");
       }
-      const response = await fetch(body.url);
-      const archive = chatThreadSnapshotArchiveSchema.parse(
-        JSON.parse(gunzipSync(await response.arrayBuffer()).toString("utf8")),
-      );
       expect(
         archive.chatThreads
           .map(({ id }) => {
@@ -5300,7 +5365,7 @@ describe("Morning Brief dispatch", () => {
       expect(archive.chatThreads).toContainEqual(
         expect.objectContaining({
           id: added.id,
-          title,
+          title: "Updated",
           archived: true,
           hasDraft: true,
           renamedAt: expect.stringMatching(/\.\d{3}Z$/u),
@@ -5309,60 +5374,16 @@ describe("Morning Brief dispatch", () => {
           cloudBrowserEnabled: true,
         }),
       );
-      const expired = await chats.requestThreadEvents(
+      await chats.requestThreadEvents(
         actor,
         { sinceSeqId: hiddenCreated.seqId },
         [410],
       );
-      await chats.renameThread(actor, added.id, "After compaction");
-      const delta = await chats.requestThreadEvents(
+      await chats.requestThreadEvents(
         actor,
-        { sinceSeqId: body.latestSeqId },
+        { sinceSeqId: archive.latestSeqId },
         [200],
       );
-      if (delta.status !== 200) {
-        throw new Error("Expected a valid cursor");
-      }
-      expect(delta.body.events).toMatchObject([
-        { kind: "renamed", chatThreadId: added.id, title: "After compaction" },
-      ]);
-
-      // Both MCP transports must replay exactly this compacted sidebar and tail.
-      clearMockNow();
-      const token = mcp.authorize(actor)();
-      const name = "get_chat_thread_list";
-      const tail = delta.body.events.map(({ id, chatThreadId, ...event }) => {
-        return { ...event, eventId: id, threadId: chatThreadId };
-      });
-      const initial = await mcp.call(token, name);
-      expect(initial.structuredContent).toStrictEqual({
-        snapshot: {
-          chatThreads: archive.chatThreads.map(({ id, ...row }) => {
-            return { ...row, threadId: id };
-          }),
-          latestEventId: body.latestEventId,
-          latestSeqId: body.latestSeqId,
-        },
-        events: tail,
-        hasMore: false,
-      });
-      expect(initial.content).toStrictEqual([
-        { type: "text", text: JSON.stringify(initial.structuredContent) },
-      ]);
-      await expect(
-        mcp.rpc(token, "tools/call", { name, arguments: {} }, false),
-      ).resolves.toMatchObject({ result: initial });
-      await expect(
-        mcp.call(token, name, { sinceSeqId: body.latestSeqId }),
-      ).resolves.toMatchObject({
-        structuredContent: { snapshot: null, events: tail, hasMore: false },
-      });
-      await expect(
-        mcp.call(token, name, { sinceSeqId: hiddenCreated.seqId }),
-      ).resolves.toMatchObject({
-        isError: true,
-        structuredContent: expired.body,
-      });
     },
   );
 

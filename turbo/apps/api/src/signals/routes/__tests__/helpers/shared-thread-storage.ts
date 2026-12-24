@@ -187,6 +187,10 @@ export function installSharedThreadStorage(context: TestContext) {
           .filter(([path]) => {
             return path.startsWith(prefix);
           })
+          // Snapshot GC advances through S3 keys in UTF-8 byte order.
+          .sort(([left], [right]) => {
+            return Buffer.compare(Buffer.from(left), Buffer.from(right));
+          })
           .map(([path, object]) => {
             return {
               Key: path.slice(`${bucket}/`.length),
