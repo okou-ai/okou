@@ -17,6 +17,10 @@ inputs:
   r2-bucket-name:
     description: "R2 bucket for shared compiler outputs"
     required: true
+  seed-family:
+    description: "Optional L1 seed family name (e.g. check, coverage, musl-release, desktop); omit for direct R2"
+    required: false
+    default: ""
 
 outputs:
   started:
@@ -46,6 +50,7 @@ runs:
         SCCACHE_GHA_ENABLED: "false"
         SCCACHE_IDLE_TIMEOUT: "0"
         SCCACHE_REGION: auto
+        SCCACHE_SEED_FAMILY: ${{ inputs.seed-family }}
       run: |
         : "${AWS_ACCESS_KEY_ID:?missing R2 access key}"
         : "${AWS_SECRET_ACCESS_KEY:?missing R2 secret key}"
@@ -57,17 +62,70 @@ runs:
           *) echo "unsupported sccache architecture: ${SCCACHE_ARCHITECTURE}" >&2; exit 2 ;;
         esac
 
-        export SCCACHE_ENDPOINT="https://${R2_ACCOUNT_ID}.r2.cloudflarestorage.com"
-        export SCCACHE_S3_KEY_PREFIX="runner-sccache/${SCCACHE_ARCHITECTURE}/"
         SCCACHE_CONF_PATH="${RUNNER_TEMP:-/tmp}/sccache.toml"
         cat > "$SCCACHE_CONF_PATH" <<'EOF'
         server_startup_timeout_ms = 60000
         EOF
 
-        # Share compiler outputs across PR and merge-group refs without the
-        # GitHub cache quota. Keep the server alive for this job: a restart
-        # from a build step would not inherit the startup-only credentials.
-        SCCACHE_CONF="$SCCACHE_CONF_PATH" sccache --start-server
+        if [[ -n "$SCCACHE_SEED_FAMILY" ]]; then
+          PROXY_SCRIPT="${GITHUB_ACTION_PATH}/r2-sccache-proxy.py"
+          PROXY_CONTROL_FILE="${RUNNER_TEMP:-/tmp}/r2-sccache-proxy.json"
+          if [[ ! -f "$PROXY_SCRIPT" ]]; then
+            echo "missing sccache L1 seed proxy script: ${PROXY_SCRIPT}" >&2
+            exit 1
+          fi
+          command -v python3 >/dev/null || {
+            echo "python3 must be installed on PATH for sccache L1 seed proxy" >&2
+            exit 1
+          }
+
+          configure_succeeded=false
+          cleanup_proxy() {
+            if [[ "$configure_succeeded" != "true" && -f "$PROXY_CONTROL_FILE" ]]; then
+              SCCACHE_CONF="$SCCACHE_CONF_PATH" sccache --stop-server >/dev/null 2>&1 || true
+              python3 -I "$PROXY_SCRIPT" stop --control-file "$PROXY_CONTROL_FILE" >/dev/null 2>&1 || true
+            fi
+          }
+          trap cleanup_proxy EXIT
+
+          python3 -I "$PROXY_SCRIPT" start --control-file "$PROXY_CONTROL_FILE"
+
+          proxy_port=""
+          proxy_cache_token=""
+          IFS=' ' read -r proxy_port proxy_cache_token < <(
+            python3 -I - "$PROXY_CONTROL_FILE" <<'PY'
+        import json, sys
+        with open(sys.argv[1], encoding="utf-8") as fh:
+            info = json.load(fh)
+        print(info["port"], info["cache_token"])
+        PY
+          )
+          : "${proxy_port:?missing sccache proxy port}"
+          : "${proxy_cache_token:?missing sccache proxy cache token}"
+
+          # Keep real R2 credentials isolated inside the loopback proxy process.
+          # sccache v0.18.0 rejects SCCACHE_S3_NO_CREDENTIALS=true if AWS_* env vars remain set.
+          env \
+            -u AWS_ACCESS_KEY_ID \
+            -u AWS_SECRET_ACCESS_KEY \
+            SCCACHE_ENDPOINT="http://127.0.0.1:${proxy_port}" \
+            SCCACHE_S3_USE_SSL="false" \
+            SCCACHE_S3_NO_CREDENTIALS="true" \
+            SCCACHE_SKIP_CACHE_CHECK="true" \
+            SCCACHE_BUCKET="$proxy_cache_token" \
+            SCCACHE_REGION="auto" \
+            SCCACHE_S3_KEY_PREFIX="runner-sccache/${SCCACHE_ARCHITECTURE}/" \
+            SCCACHE_CONF="$SCCACHE_CONF_PATH" \
+            sccache --start-server
+        else
+          export SCCACHE_ENDPOINT="https://${R2_ACCOUNT_ID}.r2.cloudflarestorage.com"
+          export SCCACHE_S3_KEY_PREFIX="runner-sccache/${SCCACHE_ARCHITECTURE}/"
+
+          # Share compiler outputs across PR and merge-group refs without the
+          # GitHub cache quota. Keep the server alive for this job: a restart
+          # from a build step would not inherit the startup-only credentials.
+          SCCACHE_CONF="$SCCACHE_CONF_PATH" sccache --start-server
+        fi
 
         {
           echo "CARGO_INCREMENTAL=0"
@@ -75,3 +133,4 @@ runs:
           echo "RUSTC_WRAPPER=sccache"
         } >> "$GITHUB_ENV"
         echo "started=true" >> "$GITHUB_OUTPUT"
+        configure_succeeded=true
