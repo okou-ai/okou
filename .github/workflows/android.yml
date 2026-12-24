@@ -750,13 +750,15 @@ jobs:
         run: |
           set -euo pipefail
           shopt -s nullglob
+          status=0
           for format in apk aab; do
             dir="release-evidence/$format"
             [[ -d "$dir" ]] || continue
             releases=("$dir"/run.*/)
             if (( ${#releases[@]} != 1 )); then
               echo "::warning::Expected one $format build in the retained Android diagnostics"
-              exit 1
+              status=1
+              continue
             fi
             release=${releases[0]%/}
             logcat="$release/release-smoke-logcat.log"
@@ -768,13 +770,18 @@ jobs:
             maps=("$release"/okou-android-*-mapping.txt.gz)
             if (( ${#maps[@]} != 1 )); then
               echo "::warning::Expected one R8 mapping in the retained $format smoke evidence"
-              exit 1
+              status=1
+              continue
             fi
-            timeout --kill-after=2s 28s python3 android/scripts/retrace-release.py \
-              "$package" "${maps[0]}" "$logcat" "retraced/$format" --ci-logcat
+            if ! timeout --kill-after=2s 28s python3 android/scripts/retrace-release.py \
+              "$package" "${maps[0]}" "$logcat" "retraced/$format" --ci-logcat; then
+              echo "::warning::Retrace failed for $format smoke evidence"
+              status=1
+            fi
           done
+          exit "$status"
       - name: Retain restored Android stack traces
-        if: ${{ !cancelled() && steps.retrace.outcome == 'success' }}
+        if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: android-retraced-api35-${{ github.sha }}${{ github.run_attempt != '1' && format('-attempt-{0}', github.run_attempt) || '' }}

@@ -230,6 +230,54 @@ class ReleaseDexHealthTest(unittest.TestCase):
                     DEX["check_package"](apk, mapping)
             self.assertIn("ChatComposerFieldKt.ChatComposerField", stderr.getvalue())
 
+    def test_resolves_same_package_synthetics_horizontally_merged_lambdas_and_ignores_static_merged_third_party(self):
+        dex = build_dex(
+            [
+                # Horizontally merged synthetic lambda: first PC range is a third-party lambda,
+                # second PC range is an app-owned Compose lambda with different source arity.
+                ("Lzl7;", "e", ("Ljava/lang/Object;", "Ljava/lang/Object;"), 40, 12000),
+                # Synthetic-only app lambda whose R8 mapping uses same-package SimpleClass.method.
+                ("Ljv;", "o", ("Ljava/lang/Object;",), 260, 1200),
+                # Third-party method statically merged into an ai.okou.android.* host class with
+                # a synthesized outer wrapper whose marker is only emitted on the first range.
+                ("Lqn;", "c", ("I",), 80, 18000),
+            ]
+        )
+        mapping_text = (
+            "ai.okou.android.remotedevices.DesktopViewerKt$$ExternalSyntheticLambda0 -> zl7:\n"
+            "    1:10:java.lang.Object DesktopViewerKt$$ExternalSyntheticLambda0.invoke(java.lang.Object,java.lang.Object):0:0 -> e\n"
+            '      # {"id":"com.android.tools.r8.synthesized"}\n'
+            "    11:20:void com.thirdparty.Widget.render(int,int,int):10:10 -> e\n"
+            "    11:20:java.lang.Object DesktopViewerKt$$ExternalSyntheticLambda0.invoke(java.lang.Object,java.lang.Object):0 -> e\n"
+            "    21:30:void ai.okou.android.chat.MarkdownBlocksKt.MarkdownTable$lambda$1(java.lang.String,int,boolean,int):1230:1230 -> e\n"
+            "    21:30:java.lang.Object DesktopViewerKt$$ExternalSyntheticLambda0.invoke(java.lang.Object,java.lang.Object):0 -> e\n"
+            "ai.okou.android.AppUpdateHost$$ExternalSyntheticLambda0 -> jv:\n"
+            "    1:8:java.lang.Object AppUpdateHost$$ExternalSyntheticLambda0.invoke(java.lang.Object):0:0 -> o\n"
+            '      # {"id":"com.android.tools.r8.synthesized"}\n'
+            "ai.okou.android.artifacts.AnimatedImageSupportKt -> qn:\n"
+            "    1:1:void build.raft.mermaid.FlowCompoundLayeringKt.flowCompoundLayering(int):10:10 -> c\n"
+            "    1:1:void AnimatedImageSupportKt.flowCompoundLayering(int):0 -> c\n"
+            '      # {"id":"com.android.tools.r8.synthesized"}\n'
+            "    2:5:void AnimatedImageSupportKt.flowCompoundLayering(int):0:0 -> c\n"
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            aab = root / "app-play.aab"
+            self.write_package(aab, dex, is_aab=True)
+            mapping = root / "mapping.txt"
+            mapping.write_text(mapping_text, encoding="utf-8")
+            stderr = StringIO()
+            with unittest.mock.patch("sys.stderr", stderr):
+                summary = DEX["check_package"](aab, mapping)
+            self.assertEqual(len(summary["warnings"]), 2)
+            output = stderr.getvalue()
+            # App-owned merged lambda is surfaced first and not masked by third-party or synthesized frames.
+            self.assertIn("ai.okou.android.chat.MarkdownBlocksKt.MarkdownTable$lambda$1", output)
+            # Same-package 1-dot synthetic preserves ai.okou.android. ownership.
+            self.assertIn("ai.okou.android.AppUpdateHost$$ExternalSyntheticLambda0.invoke", output)
+            # Third-party method statically merged into an app host class must NOT trigger a false failure.
+            self.assertNotIn("flowCompoundLayering", output)
+
     def test_fails_closed_when_dex_missing_or_corrupt(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -243,6 +291,14 @@ class ReleaseDexHealthTest(unittest.TestCase):
             self.write_package(corrupt, b"not-a-dex", is_aab=True)
             with self.assertRaisesRegex(ValueError, "Invalid DEX header"):
                 DEX["check_package"](corrupt)
+
+            truncated = root / "truncated.apk"
+            valid = build_dex([("La/b;", "c", (), 4, 10)])
+            self.write_package(truncated, valid[:120])
+            stderr = StringIO()
+            with unittest.mock.patch("sys.stderr", stderr), self.assertRaises(SystemExit) as raised:
+                DEX["main"]([str(truncated)])
+            self.assertEqual(raised.exception.code, 1)
 
 
 if __name__ == "__main__":

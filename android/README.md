@@ -874,10 +874,12 @@ split APKs matching the emulator's `device-spec.json` and installs them via
 `adb install-multiple`. CI uses the same public Sentry DSN as publishing for
 both APK and Play AAB. The harness blocks outbound IPv4 and IPv6 in the
 disposable guest before installing so emulator provisioning cannot restore
-access to live services. Immediately after install, the harness forces full-package
-ART bytecode verification across 100% of `.dex` classes (`cmd package compile -m verify -f ai.okou.android`
-with `dalvik.vm.dex2oat-flags=--abort-on-hard-verifier-error`) and checks `artd`
-logcat proof so R8 bytecode verification bugs fail even on unexecuted screens.
+access to live services. Immediately after install, the harness deletes install-time dexopt artifacts
+(`cmd package delete-dexopt ai.okou.android`) and forces full-package ART
+bytecode verification across 100% of `.dex` classes (`cmd package compile -m verify -f ai.okou.android`
+with `dalvik.vm.dex2oat-flags=--abort-on-hard-verifier-error`), checking `artd`
+logcat proof that `dex2oat` verified `ai.okou.android` without `--input-vdex`
+fast-verify so R8 bytecode verification bugs fail even on unexecuted screens.
 Both launches must reach the signed-out surface with the production Application.
 A third launch restores a controlled, persisted minimum-version decision on the
 same installed package (self-update preference for APK, `play-updates` DataStore

@@ -385,6 +385,8 @@ class ReleaseDiagnosticsTest(unittest.TestCase):
             ("rejected", "existing-flag"),
             ("compile-fail", "existing-flag"),
             ("missing-flag-proof", "existing-flag"),
+            ("wrong-package-proof", "existing-flag"),
+            ("reused-input-vdex", "existing-flag"),
             ("missing-marker", "existing-flag"),
             ("setprop-ignored", "existing-flag"),
         ]
@@ -395,9 +397,11 @@ class ReleaseDiagnosticsTest(unittest.TestCase):
                 prop = initial_prop
                 setprop_history = []
                 marker_seen = []
+                commands = []
 
                 def device(*args, **_options):
                     nonlocal prop
+                    commands.append(args)
                     if args == ("shell", "getprop", "dalvik.vm.dex2oat-flags"):
                         return subprocess.CompletedProcess(args, 0, prop + "\n", "")
                     if args[:4] == ("shell", "su", "0", "setprop") and args[4] == "dalvik.vm.dex2oat-flags":
@@ -408,6 +412,8 @@ class ReleaseDiagnosticsTest(unittest.TestCase):
                         if mode != "setprop-ignored":
                             prop = parsed[0]
                         return subprocess.CompletedProcess(args, 0, "", "")
+                    if args == ("shell", "cmd", "package", "delete-dexopt", "ai.okou.android"):
+                        return subprocess.CompletedProcess(args, 0, "Freed 655152 bytes\n", "")
                     if args[:3] == ("shell", "log", "-t"):
                         marker_seen.append(args[4])
                         return subprocess.CompletedProcess(args, 0, "", "")
@@ -419,16 +425,33 @@ class ReleaseDiagnosticsTest(unittest.TestCase):
                         marker = marker_seen[-1]
                         lines = [
                             "12-24 10:00:00.000 100 100 I artd: Running dex2oat: "
-                            "--compiler-filter=verify --abort-on-hard-verifier-error",
+                            "--compiler-filter=verify --abort-on-hard-verifier-error "
+                            "--comments=app-name:ai.okou.android,app-version-name:0.0.1",
                         ]
                         if mode != "missing-marker":
                             lines.append(f"12-24 10:00:01.000 100 100 I OkouReleaseSmoke: {marker}")
                         if mode == "missing-flag-proof":
-                            lines.append("12-24 10:00:02.000 100 100 I artd: Running dex2oat: --compiler-filter=verify")
+                            lines.append(
+                                "12-24 10:00:02.000 100 100 I artd: Running dex2oat: "
+                                "--compiler-filter=verify --comments=app-name:ai.okou.android"
+                            )
+                        elif mode == "wrong-package-proof":
+                            lines.append(
+                                "12-24 10:00:02.000 100 100 I artd: Running dex2oat: "
+                                "--compiler-filter=verify --abort-on-hard-verifier-error "
+                                "--comments=app-name:com.other.app"
+                            )
+                        elif mode == "reused-input-vdex":
+                            lines.append(
+                                "12-24 10:00:02.000 100 100 I artd: Running dex2oat: "
+                                "--input-vdex-fd=13 --compiler-filter=verify --abort-on-hard-verifier-error "
+                                "--comments=app-name:ai.okou.android"
+                            )
                         else:
                             lines.append(
                                 "12-24 10:00:02.000 100 100 I artd: Running dex2oat: "
-                                "--compiler-filter=verify --abort-on-hard-verifier-error"
+                                "--compiler-filter=verify --abort-on-hard-verifier-error "
+                                "--comments=app-name:ai.okou.android"
                             )
                         if mode == "rejected":
                             lines.append("12-24 10:00:02.100 101 101 W dex2oat64: Verifier rejected class uz1: bad")
@@ -438,6 +461,9 @@ class ReleaseDiagnosticsTest(unittest.TestCase):
                 if mode.startswith("pass-"):
                     verify(device, artifacts)
                     self.assertIn("--abort-on-hard-verifier-error", (artifacts / "art-verify.txt").read_text())
+                    delete_idx = commands.index(("shell", "cmd", "package", "delete-dexopt", "ai.okou.android"))
+                    compile_idx = commands.index(("shell", "cmd", "package", "compile", "-m", "verify", "-f", "ai.okou.android"))
+                    self.assertLess(delete_idx, compile_idx)
                 else:
                     with self.assertRaises(RuntimeError):
                         verify(device, artifacts)

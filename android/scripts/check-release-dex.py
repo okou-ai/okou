@@ -46,6 +46,8 @@ def read_uleb128(data, offset):
     value = 0
     shift = 0
     while True:
+        if offset >= len(data):
+            raise ValueError("Truncated ULEB128 encoding in DEX file")
         byte = data[offset]
         offset += 1
         value |= (byte & 0x7F) << shift
@@ -71,6 +73,33 @@ def descriptor_to_java(descriptor, obf_to_orig=None):
     return base + "[]" * arrays
 
 
+def qualify_method(current_orig, orig_method):
+    if "." not in orig_method:
+        return f"{current_orig}.{orig_method}"
+    # R8 abbreviates same-package synthetic/merged class names as SimpleClass.method.
+    if orig_method.count(".") == 1 and "." in current_orig:
+        package = current_orig.rsplit(".", 1)[0]
+        return f"{package}.{orig_method}"
+    return orig_method
+
+
+def _record_owner(table, key, qualified, is_synthesized):
+    entry = table.get(key)
+    if entry is None:
+        entry = ([], [])
+        table[key] = entry
+    bucket = entry[1] if is_synthesized else entry[0]
+    if qualified not in bucket:
+        bucket.append(qualified)
+
+
+def _pick_owners(entry):
+    if entry is None:
+        return None
+    real, synthesized = entry
+    return real if real else synthesized
+
+
 def load_mapping(mapping_path):
     if mapping_path is None:
         return None
@@ -86,29 +115,47 @@ def load_mapping(mapping_path):
     pending_key = None
     pending_frames = []
     pending_residual = None
+    synthesized_sigs = set()
+    last_method_key = None
+    last_residual = None
 
     def flush_pending():
-        nonlocal pending_key, pending_frames, pending_residual
+        nonlocal pending_key, pending_frames, pending_residual, last_method_key, last_residual
         if not pending_frames:
             return
         # Consecutive lines with the same bytecode range form an inline stack
         # (innermost -> outermost). Pick the outermost non-synthesized frame so
-        # R8 merged/synthesized ":0" wrappers map back to the real source owner.
-        chosen = pending_frames[-1]
+        # R8 merged/synthesized wrappers map back to the real source owner, while
+        # keying exact/arity lookups by the compiled outer frame's parameters.
+        outer = pending_frames[-1]
+        chosen = outer
+        chosen_synthesized = True
         for frame in reversed(pending_frames):
-            if not frame[4]:
+            _, obf_m, qual, params, explicit_synth = frame
+            if not explicit_synth and (obf_m, qual, params) not in synthesized_sigs:
                 chosen = frame
+                chosen_synthesized = False
                 break
-        obf_cls, obf_method, qualified, params, _ = chosen
+        obf_cls, obf_method, qualified, _, _ = chosen
+        outer_params = outer[3]
+        method_key = (obf_method, outer_params)
         if pending_residual:
-            residual_methods.setdefault((obf_cls, obf_method, pending_residual), qualified)
-        exact_methods.setdefault((obf_cls, obf_method, params), qualified)
-        arity_bucket = arity_methods.setdefault((obf_cls, obf_method, len(params)), [])
-        if qualified not in arity_bucket and len(arity_bucket) < 3:
-            arity_bucket.append(qualified)
-        fallback_bucket = fallback_methods.setdefault((obf_cls, obf_method), [])
-        if qualified not in fallback_bucket and len(fallback_bucket) < 3:
-            fallback_bucket.append(qualified)
+            res_sig = pending_residual
+            last_method_key = method_key
+            last_residual = pending_residual
+        elif method_key == last_method_key:
+            res_sig = last_residual
+        else:
+            res_sig = None
+            last_method_key = method_key
+            last_residual = None
+        if res_sig:
+            _record_owner(
+                residual_methods, (obf_cls, obf_method, res_sig), qualified, chosen_synthesized
+            )
+        _record_owner(exact_methods, (obf_cls, obf_method, outer_params), qualified, chosen_synthesized)
+        _record_owner(arity_methods, (obf_cls, obf_method, len(outer_params)), qualified, chosen_synthesized)
+        _record_owner(fallback_methods, (obf_cls, obf_method), qualified, chosen_synthesized)
         pending_key = None
         pending_frames = []
         pending_residual = None
@@ -122,6 +169,9 @@ def load_mapping(mapping_path):
                 if stripped.startswith("#"):
                     continue
                 flush_pending()
+                synthesized_sigs.clear()
+                last_method_key = None
+                last_residual = None
                 match = MAPPING_CLASS.match(stripped)
                 if match:
                     current_orig, current_obf = match.groups()
@@ -144,6 +194,7 @@ def load_mapping(mapping_path):
                         if meta_id == "com.android.tools.r8.synthesized":
                             cls_o, m_o, qual_o, params_o, _ = pending_frames[-1]
                             pending_frames[-1] = (cls_o, m_o, qual_o, params_o, True)
+                            synthesized_sigs.add((m_o, qual_o, params_o))
                         elif meta_id == "com.android.tools.r8.residualsignature":
                             sig = meta.get("signature")
                             if isinstance(sig, str):
@@ -151,12 +202,12 @@ def load_mapping(mapping_path):
                 continue
             method = MAPPING_METHOD.match(stripped)
             if not method:
+                flush_pending()
                 continue
-            pc_range, orig_method, params_raw, orig_line, obf_method = method.groups()
+            pc_range, orig_method, params_raw, _, obf_method = method.groups()
             params = tuple(p for p in params_raw.split(",") if p) if params_raw else ()
-            qualified = orig_method if "." in orig_method else f"{current_orig}.{orig_method}"
-            is_synthetic = orig_line == "0"
-            frame = (current_obf, obf_method, qualified, params, is_synthetic)
+            qualified = qualify_method(current_orig, orig_method)
+            frame = (current_obf, obf_method, qualified, params, False)
             if pc_range is None:
                 flush_pending()
                 pending_frames = [frame]
@@ -256,7 +307,19 @@ class DexReader:
                     yield method_idx, regs, ins, outs, insns
 
 
-def resolve_method(dex, method_idx, mapping):
+def _format_owners(candidates, obf_class, method_name, param_count, app_prefix=""):
+    ordered = (
+        [name for name in candidates if name.startswith(app_prefix)]
+        + [name for name in candidates if not name.startswith(app_prefix)]
+        if app_prefix
+        else list(candidates)
+    )
+    shown = ordered[:3]
+    suffix = ", ..." if len(ordered) > 3 else ""
+    return f"{' | '.join(shown)}{suffix} ({obf_class}.{method_name}, {param_count} params)"
+
+
+def resolve_method(dex, method_idx, mapping, *, app_prefix=""):
     class_desc, method_name, param_descs, ret_desc = dex.method_info(method_idx)
     obf_class = descriptor_to_java(class_desc)
     if mapping is None:
@@ -264,21 +327,17 @@ def resolve_method(dex, method_idx, mapping):
 
     obf_to_orig, residual_methods, exact_methods, arity_methods, fallback_methods = mapping
     dex_sig = f"({''.join(param_descs)}){ret_desc}"
-    residual = residual_methods.get((obf_class, method_name, dex_sig))
-    if residual:
-        return [residual], f"{residual} ({obf_class}.{method_name}, {len(param_descs)} params)"
     orig_params = tuple(descriptor_to_java(desc, obf_to_orig) for desc in param_descs)
-    exact = exact_methods.get((obf_class, method_name, orig_params))
-    if exact:
-        return [exact], f"{exact} ({obf_class}.{method_name}, {len(param_descs)} params)"
-    arity = arity_methods.get((obf_class, method_name, len(param_descs)))
-    if arity:
-        suffix = ", ..." if len(arity) == 3 else ""
-        return arity, f"{' | '.join(arity)}{suffix} ({obf_class}.{method_name}, {len(param_descs)} params)"
-    candidates = fallback_methods.get((obf_class, method_name))
-    if candidates:
-        suffix = ", ..." if len(candidates) == 3 else ""
-        return candidates, f"{' | '.join(candidates)}{suffix} ({obf_class}.{method_name}, {len(param_descs)} params)"
+    for candidates in (
+        _pick_owners(residual_methods.get((obf_class, method_name, dex_sig))),
+        _pick_owners(exact_methods.get((obf_class, method_name, orig_params))),
+        _pick_owners(arity_methods.get((obf_class, method_name, len(param_descs)))),
+        _pick_owners(fallback_methods.get((obf_class, method_name))),
+    ):
+        if candidates:
+            return candidates, _format_owners(
+                candidates, obf_class, method_name, len(param_descs), app_prefix=app_prefix
+            )
     orig_class = obf_to_orig.get(obf_class, obf_class)
     if orig_class != obf_class:
         qualified = f"{orig_class}.{method_name}"
@@ -320,7 +379,7 @@ def check_package(package_path, mapping_path=None, *, app_prefix=APP_PACKAGE_PRE
                     max_regs = (regs, insns, outs, dex, method_idx)
                 if insns <= ART_HUGE_METHOD_INSNS and regs <= DEX_8BIT_REGISTER_LIMIT:
                     continue
-                resolved, label = resolve_method(dex, method_idx, mapping)
+                resolved, label = resolve_method(dex, method_idx, mapping, app_prefix=effective_prefix)
                 if not is_app_owned(resolved, effective_prefix):
                     continue
                 if insns >= ART_PATHOLOGICAL_INSNS:
@@ -341,8 +400,8 @@ def check_package(package_path, mapping_path=None, *, app_prefix=APP_PACKAGE_PRE
     if total_methods == 0:
         raise ValueError(f"No compiled DEX methods found in {package.name}")
 
-    _, max_insns_label = resolve_method(max_insns[3], max_insns[4], mapping)
-    _, max_regs_label = resolve_method(max_regs[3], max_regs[4], mapping)
+    _, max_insns_label = resolve_method(max_insns[3], max_insns[4], mapping, app_prefix=effective_prefix)
+    _, max_regs_label = resolve_method(max_regs[3], max_regs[4], mapping, app_prefix=effective_prefix)
     print(
         f"Checked {total_methods} DEX methods across {dex_count} DEX file(s) in {package.name}: "
         f"max insns={max_insns[0]} ({max_insns_label}), "
@@ -377,7 +436,7 @@ def main(argv=None):
         raise SystemExit("Usage: check-release-dex.py PACKAGE [MAPPING]")
     try:
         check_package(args[0], args[1] if len(args) == 2 else None)
-    except (OSError, ValueError, zipfile.BadZipFile) as error:
+    except (OSError, ValueError, struct.error, zipfile.BadZipFile) as error:
         print(str(error), file=sys.stderr)
         raise SystemExit(1) from error
 

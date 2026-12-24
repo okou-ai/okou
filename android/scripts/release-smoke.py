@@ -243,6 +243,10 @@ def verify_all_classes(device, artifacts):
             raise RuntimeError(
                 f"Failed to apply dalvik.vm.dex2oat-flags={target!r} (observed {applied!r})"
             )
+        # Discard install-time odex/vdex created before ART_VERIFY_FLAG was set;
+        # otherwise artd passes --input-vdex-fd and dex2oat's FastVerify skips
+        # re-verifying classes without triggering --abort-on-hard-verifier-error.
+        delete_result = device("shell", "cmd", "package", "delete-dexopt", PACKAGE)
         device("shell", "log", "-t", ART_VERIFY_LOG_TAG, marker)
         result = device(
             "shell", "cmd", "package", "compile", "-m", "verify", "-f", PACKAGE,
@@ -266,6 +270,8 @@ def verify_all_classes(device, artifacts):
         if "dex2oat" in line or "artd" in line or "Verifier rejected" in line
     ]
     (artifacts / "art-verify.txt").write_text(
+        f"delete-dexopt stdout:\n{delete_result.stdout}"
+        f"delete-dexopt stderr:\n{delete_result.stderr}"
         f"compile exit: {result.returncode}\n"
         f"stdout:\n{result.stdout}"
         f"stderr:\n{result.stderr}"
@@ -282,9 +288,22 @@ def verify_all_classes(device, artifacts):
             f"Full-package ART verification failed (exit {result.returncode}): "
             f"{result.stdout.strip()} {result.stderr.strip()}".strip()
         )
-    if not any(ART_VERIFY_FLAG in line for line in dex2oat_lines):
+    package_comment = re.compile(rf"app-name:{re.escape(PACKAGE)}(?:,|\s|$)")
+    running_lines = [
+        line for line in dex2oat_lines
+        if "Running dex2oat:" in line and package_comment.search(line)
+    ]
+    if not any(
+        "--compiler-filter=verify" in line and ART_VERIFY_FLAG in line
+        for line in running_lines
+    ):
         raise RuntimeError(
-            f"Full-package ART verification did not confirm {ART_VERIFY_FLAG} in artd/dex2oat logcat"
+            f"Full-package ART verification did not confirm --compiler-filter=verify and "
+            f"{ART_VERIFY_FLAG} for {PACKAGE} in artd logcat"
+        )
+    if any("--input-vdex" in line for line in running_lines):
+        raise RuntimeError(
+            f"Full-package ART verification reused an existing vdex (--input-vdex) for {PACKAGE}"
         )
     print("Release smoke passed: full-package ART class verification", flush=True)
 
