@@ -497,22 +497,23 @@ assert '!name.startsWith("lintAnalyze")' in root_build_gradle
 assert '!(name.startsWith("minify") && name.endsWith("WithR8"))' in root_build_gradle
 assert 'outputs.doNotCacheIf(' in root_build_gradle
 
-# Only the two R8 validation checkouts use a fixed version name and code.
-ci_version, = (s for s in android['release-smoke']['steps'] if s.get('name') == 'Set stable Android CI version')
+# Only Debug lint and the two R8 validation checkouts use a fixed version name and code.
+ci_version, = (s for s in android['lint']['steps'] if s.get('name') == 'Set stable Android CI version')
 assert 'if' not in ci_version and not ci_version.get('continue-on-error', False)
-r8_builds = {'release-smoke': smoke, 'play-bundle': play_step}
-for r8_job_name, build_step in r8_builds.items():
-    r8_job = android[r8_job_name]
-    steps = r8_job['steps']
+lint_step, = (step for step in android['lint']['steps'] if step.get('name') == 'Run source checks and Debug lint')
+ci_version_jobs = {'lint': lint_step, 'release-smoke': smoke, 'play-bundle': play_step}
+for ci_job_name, build_step in ci_version_jobs.items():
+    ci_job = android[ci_job_name]
+    steps = ci_job['steps']
     checkout_step, = (s for s in steps if s.get('uses', '').startswith('actions/checkout@'))
     assert steps.count(ci_version) == 1
     assert steps.index(checkout_step) < steps.index(ci_version) < steps.index(build_step)
-    assert r8_job.get('env', {}).get('OKOU_ANDROID_CI_VERSION_CODE') == '1', r8_job_name
+    assert ci_job.get('env', {}).get('OKOU_ANDROID_CI_VERSION_CODE') == '1', ci_job_name
     assert all(
         s.get('name') != 'Fetch complete history for versioned builds'
         and '--unshallow' not in s.get('run', '')
         for s in steps
-    ), r8_job_name
+    ), ci_job_name
 
 with tempfile.TemporaryDirectory() as work:
     version_file = Path(work) / 'android/version.txt'
@@ -532,7 +533,7 @@ with tempfile.TemporaryDirectory() as work:
 for config in (android_workflow, capture_workflow, workflow, manual_workflow):
     assert 'OKOU_ANDROID_CI_VERSION_CODE' not in config.get('env', {})
     for job_name, spec in config['jobs'].items():
-        if config is android_workflow and job_name in r8_builds:
+        if config is android_workflow and job_name in ci_version_jobs:
             continue
         assert 'OKOU_ANDROID_CI_VERSION_CODE' not in str(spec), job_name
         assert all(step.get('run') != ci_version['run'] for step in spec.get('steps', [])), job_name
@@ -1095,6 +1096,18 @@ validate_source, = (s for s in node_steps if s.get('name') == 'Validate immutabl
 node_checkout, = (s for s in node_steps if s.get('uses', '').startswith('actions/checkout@'))
 assert node_checkout['with']['ref'] == '${{ inputs.source_sha }}'
 assert node_checkout['with']['persist-credentials'] is False
+assert node_checkout['with'].get('sparse-checkout-cone-mode', True) is True
+node_sparse_paths = node_checkout['with'].get('sparse-checkout', '').splitlines()
+assert node_sparse_paths == [
+    '.cargo',
+    '.github/actions/setup-r2-sccache',
+    '.github/scripts',
+    'android/scripts',
+    'crates',
+], node_sparse_paths
+assert not any(
+    p.startswith(('turbo', 'ios', 'android/app', 'desktop')) for p in node_sparse_paths
+), node_sparse_paths
 ndk_version_text = (root / 'android/ndk-version.txt').read_text().strip()
 assert ndk_version_text and len(ndk_version_text.split('.')) == 3 and all(p.isdigit() for p in ndk_version_text.split('.')), ndk_version_text
 app_build_lines = [line.strip() for line in (root / 'android/app/build.gradle.kts').read_text().splitlines()]
@@ -1619,8 +1632,7 @@ assert 'continue-on-error' not in jvm_step
 assert set(validation_jobs) <= set(android['ci-gate-android']['needs'])
 build_step, = (step for step in build_steps if step.get('name') == 'Run Spotless and module tests')
 lint_steps = android['lint']['steps']
-lint_step, = (step for step in lint_steps if step.get('name') == 'Run source checks and Debug lint')
-assert lint_steps.index(history) < lint_steps.index(lint_step)
+assert history not in lint_steps
 java, = (s for s in lint_steps if s.get('uses', '').startswith('actions/setup-java@'))
 sdk, = (s for s in lint_steps if s.get('name') == 'Install Android SDK')
 node_setup, = (s for s in build_steps + lint_steps if s.get('uses', '').startswith('actions/setup-node@'))
