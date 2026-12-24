@@ -397,31 +397,24 @@ internal class VoicePlaybackTest : ActivityComposeFixture() {
             clip("0:00").assertIsDisplayed()
 
             val looper = shadowOf(Looper.getMainLooper())
-            compose.mainClock.autoAdvance = false
-            try {
-                // Step in 5 ms increments to align to a fresh 50 ms handler tick.
-                compose.runOnIdle { checkNotNull(players.current).advancePosition(1_100L) }
-                val oneSecond = clipMatcher("0:01")
-                repeat(12) {
-                    if (!hasAny(oneSecond)) {
-                        looper.idleFor(5, TimeUnit.MILLISECONDS)
-                        compose.waitForIdle()
-                    }
-                }
-                clip("0:01").assertIsDisplayed()
-
-                // Simulate continuous playback without emitting a player event: advancing a single
-                // animation frame must not poll position, while the 50 ms step handler picks it up.
-                compose.runOnIdle { checkNotNull(players.current).advancePosition(2_100L) }
-                advanceFrame()
-                clip("0:01").assertIsDisplayed()
-
-                looper.idleFor(50, TimeUnit.MILLISECONDS)
-                compose.waitForIdle()
-                clip("0:02").assertIsDisplayed()
-            } finally {
-                compose.mainClock.autoAdvance = true
+            // Step in 5 ms increments with autoAdvance enabled so each handler tick recomposes
+            // and schedules the next 50 ms tick a full interval ahead.
+            compose.runOnIdle { checkNotNull(players.current).advancePosition(1_100L) }
+            val oneSecond = clipMatcher("0:01")
+            var steps = 0
+            while (!hasAny(oneSecond) && steps++ < 12) {
+                looper.idleFor(5, TimeUnit.MILLISECONDS)
             }
+            clip("0:01").assertIsDisplayed()
+
+            // Simulate continuous playback without emitting a player event: advancing a single
+            // animation frame must not poll position, while the 50 ms step handler picks it up.
+            compose.runOnIdle { checkNotNull(players.current).advancePosition(2_100L) }
+            advanceFrame()
+            clip("0:01").assertIsDisplayed()
+
+            looper.idleFor(50, TimeUnit.MILLISECONDS)
+            clip("0:02").assertIsDisplayed()
 
             // An explicit seek fires Player.Listener.onEvents and reflects immediately.
             compose.runOnIdle { checkNotNull(players.current).seekTo(4_200L) }
