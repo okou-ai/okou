@@ -37,11 +37,19 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.github.panpf.zoomimage.compose.ZoomState
 import com.github.panpf.zoomimage.compose.rememberZoomState
 import kotlinx.coroutines.launch
+
+enum class ViewerCountMode {
+    Visible,
+    AccessibilityOnly,
+    Unknown,
+}
 
 @Composable
 fun ImageViewerGroup(
@@ -51,7 +59,7 @@ fun ImageViewerGroup(
     mixedTypes: Boolean = false,
     keepNeighbors: Boolean = false,
     lockPaging: Boolean = false,
-    showCount: Boolean = true,
+    countMode: ViewerCountMode = ViewerCountMode.Visible,
     settlement: PagerSettlement = rememberPagerSettlement(pager),
     activeKey: Any = settlement.settledPage,
     itemKey: ((Int) -> Any)? = null,
@@ -120,7 +128,12 @@ fun ImageViewerGroup(
                 if (selected > 0) add(CustomAccessibilityAction(previous) { move(-1) })
                 if (selected + 1 < count) add(CustomAccessibilityAction(next) { move(1) })
             }
-            val counted = showCount && count > 1
+            val counted = countMode == ViewerCountMode.Visible && count > 1
+            val position =
+                if (countMode == ViewerCountMode.AccessibilityOnly && count > 1) {
+                    val label = viewerCountLabel(selected, count)
+                    Modifier.semantics { stateDescription = label }
+                } else Modifier
             val bottomControls = remember { mutableStateOf(0.dp) }
             Box(modifier.fillMaxSize()) {
                 CompositionLocalProvider(
@@ -136,6 +149,7 @@ fun ImageViewerGroup(
                         modifier =
                             Modifier.fillMaxSize()
                                 .testTag("image_viewer_pager")
+                                .then(position)
                                 .then(
                                     if (mixedTypes) Modifier.onKeyEvent(::pageKey)
                                     else Modifier.onPreviewKeyEvent(::pageKey),

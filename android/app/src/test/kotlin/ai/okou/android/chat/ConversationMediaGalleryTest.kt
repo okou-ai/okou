@@ -23,10 +23,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.StateRestorationTester
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import okhttp3.mockwebserver.MockResponse
 import okio.Buffer
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.robolectric.annotation.Config
 
@@ -51,10 +53,10 @@ internal class ConversationMediaGalleryTest : ActivityComposeFixture() {
                 val top = anchor()
                 compose.runOnIdle { media += "[Second](https://a.okou.io/bbbbbbbbbb.png) " }
                 waitDesc("Media thumbnails, 1 of 2")
-                assertEquals(top, anchor())
+                assertEquals(top + 64.dp, anchor())
                 compose.runOnIdle { media += "\n\n![Third](/artifacts/cccccccccc.png) " }
                 waitDesc("Media thumbnails, 1 of 3")
-                assertEquals(top, anchor())
+                assertEquals(top + 64.dp, anchor())
             }
         }
     }
@@ -69,7 +71,6 @@ internal class ConversationMediaGalleryTest : ActivityComposeFixture() {
             val source =
                 "![](/artifacts/${fixture.readyReference}) ![](/artifacts/${fixture.deniedReference}) ![](/artifacts/recording1.mp4)"
             withGallery(api, { source }) {
-                text("1/3").performClick()
                 waitExists(hasContentDescription(fixture.filename) and isSelected(), 5_000)
                 node(hasContentDescription("Video") and isNotSelected()).assertIsDisplayed()
                 node(hasContentDescription("Image") and isNotSelected()).performClick()
@@ -79,14 +80,56 @@ internal class ConversationMediaGalleryTest : ActivityComposeFixture() {
         }
     }
 
-    private fun withGallery(api: ChatListApiFixture, source: () -> String, verify: () -> Unit) {
+    @Test
+    fun resizingAndSwipingRevealTheSelectedThumbnailInALongRow() {
+        ChatListApiFixture().use { api ->
+            api.interceptCommand { MockResponse().setResponseCode(404) }
+            val source =
+                ('a'..'f').joinToString(" ") {
+                    "![Photo $it](/artifacts/${it.toString().repeat(10)}.png)"
+                }
+            var width by mutableStateOf(240.dp)
+            withGallery(api, { source }, width = { width }) {
+                fun assertFullyVisible(label: String, position: Int) {
+                    val selected = node(hasContentDescription(label) and isSelected())
+                    selected.assertIsDisplayed()
+                    val bounds = selected.getUnclippedBoundsInRoot()
+                    val row = desc("Media thumbnails, $position of 6")
+                    row.assertWidthIsEqualTo(width)
+                    val strip = row.getUnclippedBoundsInRoot()
+                    assertTrue(bounds.left >= strip.left && bounds.right <= strip.right)
+                }
+                val row = desc("Media thumbnails, 1 of 6")
+                row.assertWidthIsEqualTo(240.dp).performScrollToIndex(5)
+                desc("Photo f").performClick()
+                waitDesc("Media thumbnails, 6 of 6")
+                assertFullyVisible("Photo f", 6)
+                compose.runOnIdle { width = 180.dp }
+                assertFullyVisible("Photo f", 6)
+
+                desc("Media thumbnails, 6 of 6").performScrollToIndex(0)
+                desc("Photo a").assertIsDisplayed()
+                val page = SemanticsMatcher.keyNotDefined(SemanticsProperties.Selected)
+                node(hasContentDescription("Photo f") and page).performTouchInput { swipeRight() }
+                waitDesc("Media thumbnails, 5 of 6")
+                assertFullyVisible("Photo e", 5)
+            }
+        }
+    }
+
+    private fun withGallery(
+        api: ChatListApiFixture,
+        source: () -> String,
+        width: () -> Dp = { 240.dp },
+        verify: () -> Unit,
+    ) {
         compose.withViewModel(
             "gallery",
             { ArtifactCatalogModel(api.service.artifacts) { throw it } },
         ) { catalog ->
             compose.setContent {
                 OkouTheme {
-                    Column(Modifier.width(240.dp)) {
+                    Column(Modifier.width(width())) {
                         HistoryMarkdown(
                             source = source(),
                             style = MaterialTheme.typography.bodyLarge,
@@ -166,8 +209,9 @@ internal class ConversationMediaGalleryTest : ActivityComposeFixture() {
                     }
                     val anchor =
                         text("Reading anchor").performScrollTo().fetchSemanticsNode().boundsInRoot
-                    val frame = desc("Wide").getUnclippedBoundsInRoot()
                     val page = SemanticsMatcher.keyNotDefined(SemanticsProperties.Selected)
+                    val frame =
+                        node(hasContentDescription("Wide") and page).getUnclippedBoundsInRoot()
                     fun assertStable(label: String) {
                         assertEquals(
                             anchor,
@@ -180,7 +224,6 @@ internal class ConversationMediaGalleryTest : ActivityComposeFixture() {
                         node(hasContentDescription(label) and isSelected()).assertIsDisplayed()
                     }
                     restoration.emulateSavedInstanceStateRestore()
-                    text("1/2").performClick()
                     assertStable("Wide")
                     fun release(source: String, gate: TestGate) {
                         gate.open()

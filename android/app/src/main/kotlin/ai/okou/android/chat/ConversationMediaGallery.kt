@@ -3,19 +3,17 @@ package ai.okou.android.chat
 import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.LiveTransitionVisibility
 import ai.okou.android.LocalDestinationInteractive
-import ai.okou.android.OkouActionButton
-import ai.okou.android.OkouActionTreatment
 import ai.okou.android.R
 import ai.okou.android.artifacts.ArtifactKind
 import ai.okou.android.artifacts.InlineImageRequest
 import ai.okou.android.artifacts.InlineImageState
 import ai.okou.android.artifacts.inlineImageSource
 import ai.okou.android.artifacts.parseMessageArtifact
-import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.components.content.OkouPlayMark
 import ai.okou.android.designsystem.foundations.OkouMotion
 import ai.okou.android.designsystem.foundations.OkouRadius
 import ai.okou.android.rememberReducedMotion
+import ai.okou.android.retainLivePageContent
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.updateTransition
 import androidx.compose.foundation.Image
@@ -23,9 +21,10 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -37,8 +36,8 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -50,11 +49,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onVisibilityChanged
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 
@@ -159,10 +158,10 @@ private fun GalleryPager(
     }
     val current = pager.settledPage.coerceIn(items.indices)
     val interactive = LocalDestinationInteractive.current
-    Box(Modifier.widthIn(max = 480.dp).aspectRatio(1f)) {
+    Column(Modifier.widthIn(max = 480.dp)) {
         HorizontalPager(
             state = pager,
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.aspectRatio(1f),
             userScrollEnabled = interactive && items.size > 1,
             key = { items[it].focusKey },
         ) { index ->
@@ -191,49 +190,27 @@ private fun GalleryPager(
                 }
             }
         }
-        if (items.size > 1) {
-            var expanded by remember { mutableStateOf(false) }
-            val label = stringResource(R.string.inline_media_thumbnails, current + 1, items.size)
-            val state =
-                stringResource(
-                    if (expanded) UiR.string.okou_expanded else UiR.string.okou_collapsed,
-                )
-            OkouActionButton(
-                label = stringResource(R.string.inline_media_position, current + 1, items.size),
-                onClick = { expanded = !expanded },
-                enabled = interactive,
-                treatment = OkouActionTreatment.Outline,
-                modifier =
-                    Modifier.align(Alignment.TopEnd).padding(8.dp).semantics {
-                        contentDescription = label
-                        stateDescription = state
-                    },
-            )
+        val showStrip = items.size > 1
+        LiveTransitionVisibility(
+            transition = updateTransition(!showStrip, label = "Gallery strip hidden"),
+            enterMillis = OkouMotion.pressMillis,
+            enterDelayMillis = 0,
+            exitMillis = OkouMotion.pressMillis,
+            modifier = Modifier,
+            liveVisible = showStrip,
+        ) {
+            val (entries, selected) = retainLivePageContent(showStrip, items to current)
             val scope = rememberCoroutineScope()
-            LiveTransitionVisibility(
-                transition = updateTransition(!expanded, label = "Gallery strip hidden"),
-                enterMillis = OkouMotion.pressMillis,
-                enterDelayMillis = 0,
-                exitMillis = OkouMotion.pressMillis,
-                modifier = Modifier.align(Alignment.BottomCenter).padding(8.dp),
-                liveVisible = expanded,
-            ) {
-                val reducedMotion = rememberReducedMotion()
-                Surface(shape = RoundedCornerShape(OkouRadius.chat)) {
-                    GalleryStrip(items, current, artifacts, reducedMotion) { index ->
-                        scope.launch {
-                            if (reducedMotion) pager.scrollToPage(index)
-                            else
-                                pager.animateScrollToPage(
-                                    index,
-                                    animationSpec =
-                                        tween(
-                                            OkouMotion.transitionMillis,
-                                            easing = OkouMotion.standard,
-                                        ),
-                                )
-                        }
-                    }
+            val reducedMotion = rememberReducedMotion()
+            GalleryStrip(entries, selected, artifacts, reducedMotion) { index ->
+                scope.launch {
+                    if (reducedMotion) pager.scrollToPage(index)
+                    else
+                        pager.animateScrollToPage(
+                            index,
+                            animationSpec =
+                                tween(OkouMotion.transitionMillis, easing = OkouMotion.standard),
+                        )
                 }
             }
         }
@@ -249,7 +226,8 @@ private fun GalleryStrip(
     select: (Int) -> Unit,
 ) {
     val strip = rememberLazyListState(initialFirstVisibleItemIndex = current)
-    LaunchedWhenInteractive(current, strip) {
+    val viewportWidth by remember(strip) { derivedStateOf { strip.layoutInfo.viewportSize.width } }
+    LaunchedWhenInteractive(current, strip, viewportWidth, enabled = viewportWidth > 0) {
         val layout = strip.layoutInfo
         val visible =
             layout.visibleItemsInfo.any {
@@ -261,28 +239,33 @@ private fun GalleryStrip(
             if (reducedMotion) strip.scrollToItem(current) else strip.animateScrollToItem(current)
         }
     }
+    val description = stringResource(R.string.inline_media_thumbnails, current + 1, items.size)
     LazyRow(
         state = strip,
-        contentPadding = PaddingValues(4.dp),
+        modifier =
+            Modifier.fillMaxWidth().padding(top = 8.dp).semantics {
+                contentDescription = description
+            },
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         itemsIndexed(items, key = { _, entry -> entry.focusKey }) { index, entry ->
-            val state = galleryThumbnailState(entry, artifacts)
+            var visible by remember { mutableStateOf(false) }
+            val state = galleryThumbnailState(entry, artifacts, fetch = visible)
             val label = inlineMediaDescription(entry.label, entry.source, state?.grant)
+            val shape = RoundedCornerShape(OkouRadius.control)
             val border =
                 if (current == index)
                     Modifier.border(
                         2.dp,
                         MaterialTheme.colorScheme.primary,
-                        RoundedCornerShape(OkouRadius.control),
+                        shape,
                     )
                 else Modifier
             Box(
                 Modifier.size(56.dp)
+                    .onVisibilityChanged(minFractionVisible = 0.01f) { visible = it }
+                    .clip(shape)
                     .then(border)
-                    .padding(4.dp)
-                    .clip(RoundedCornerShape(OkouRadius.small))
-                    .background(MaterialTheme.colorScheme.surfaceVariant)
                     .semantics { contentDescription = label }
                     .selectable(
                         current == index,
@@ -290,7 +273,10 @@ private fun GalleryStrip(
                         role = Role.Button,
                     ) {
                         select(index)
-                    },
+                    }
+                    .padding(4.dp)
+                    .clip(RoundedCornerShape(OkouRadius.small))
+                    .background(MaterialTheme.colorScheme.surfaceVariant),
                 contentAlignment = Alignment.Center,
             ) {
                 GalleryThumbnail(state, crop = true)

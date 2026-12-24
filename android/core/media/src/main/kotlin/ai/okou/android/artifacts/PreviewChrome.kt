@@ -148,13 +148,18 @@ internal fun viewerCountHeight(): Dp =
 
 private val CountLineHeight = 16.sp
 
+@Composable
+internal fun viewerCountLabel(index: Int, count: Int): String {
+    val locale = LocalLocale.current.platformLocale
+    val numbers = remember(locale) { NumberFormat.getIntegerInstance(locale) }
+    return "${numbers.format(index + 1)} / ${numbers.format(count)}"
+}
+
 /** Which of several items is open, as iOS draws it over the bottom of the picture. */
 @Composable
 internal fun ViewerCount(index: Int, count: Int, modifier: Modifier = Modifier) {
-    val locale = LocalLocale.current.platformLocale
-    val numbers = remember(locale) { NumberFormat.getIntegerInstance(locale) }
     Text(
-        "${numbers.format(index + 1)} / ${numbers.format(count)}",
+        viewerCountLabel(index, count),
         modifier
             .testTag("artifact_preview_count")
             .okouFloatingContainer()

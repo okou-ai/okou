@@ -184,8 +184,11 @@ navigation.
 - **Count:** More than one item shows `2 / 5` as iOS does: a `12sp` tabular
   caption in a flat floating capsule (`12dp` by `4dp` padding) `8dp` above the
   bottom inset, or above video controls and the diff bar. It takes no touches,
-  and feedback pills stay above it. A list that can still load more shows no
-  count, because its total is unknown.
+  and feedback pills stay above it. When opened from a
+  [reply gallery](conversation-content.md#inline-images-and-video), omit the
+  capsule and expose the settled position to accessibility services on the
+  pager. A list that can still load more shows no count because its total is
+  unknown.
 - **Paging & gesture handoff:** Swipe continuously between items while letting
   zoomed images, zoomed/selecting PDFs, horizontal scroll regions (tables, code
   cards, wide math, CSV/TSV, JSON, hosted presentations), and media scrubbers

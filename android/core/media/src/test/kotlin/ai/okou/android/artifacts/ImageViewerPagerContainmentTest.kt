@@ -27,9 +27,11 @@ import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertTextEquals
@@ -102,6 +104,7 @@ class ImageViewerPagerContainmentTest {
         pager: PagerState,
         platformScale: MutableFloatState? = null,
         page0PresentationUrl: String? = null,
+        countMode: ViewerCountMode = ViewerCountMode.Visible,
         onRootView: (View) -> Unit = {},
         onSettlement: (PagerSettlement) -> Unit = {},
         imagePage: (Int) -> Pair<Bitmap?, String>,
@@ -118,6 +121,7 @@ class ImageViewerPagerContainmentTest {
                             wide = false,
                             activeUnavailable = page0PresentationUrl != null,
                             mixedTypes = page0PresentationUrl != null,
+                            countMode = countMode,
                             keepNeighbors = true,
                             settlement = settlement,
                             toolbar = { _, _ -> },
@@ -246,6 +250,23 @@ class ImageViewerPagerContainmentTest {
             )
             .assertIsDisplayed()
             .assertIsFocused()
+    }
+
+    @Test
+    fun accessibleCountFollowsTheSettledPageWithoutCoveringTheImage() {
+        val pager = PagerState(currentPage = 0) { 2 }
+        val bitmap = testBitmap()
+        renderImagePager(pager, countMode = ViewerCountMode.AccessibilityOnly) { index ->
+            bitmap to "Photo $index"
+        }
+        val pages = compose.onNodeWithTag("image_viewer_pager")
+        fun checkPosition(label: String) {
+            compose.onNodeWithTag("artifact_preview_count").assertDoesNotExist()
+            pages.assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, label))
+        }
+        checkPosition("1 / 2")
+        pages.performTouchInput { swipeLeft() }
+        checkPosition("2 / 2")
     }
 
     @Test

@@ -131,21 +131,26 @@ Personal Instructions, and workflow editors.
 - **Gallery layout.** Give each group one square frame up to `480dp` wide,
   starting with the first item. Fit the entire image or video poster in the
   center, allowing space around it. Use a small preview when available while
-  the selected image loads. Loading, failures, paging and additional items
-  in the same group keep the frame and surrounding text in place.
-- **Gallery interaction.** A single item has no paging controls. For multiple
-  items, swipe to change pages. The top-end tonal button (`1/5`)
-  toggles a horizontal thumbnail strip over the bottom of the image,
-  initially hidden. Inset both controls by `8dp`. Fade the strip in and out
-  in place over `150ms` each, with decelerating entry and accelerating exit.
-  On dismissal, release input and accessibility focus immediately. Reverse
-  from the current opacity if interrupted and skip fades under reduced motion.
-  Announce the button as `Media thumbnails, 1 of 5` with its expanded or
-  collapsed state. Tap a thumbnail to change pages. Keep the current
-  thumbnail visible and announce its label and selection. Use `56dp` buttons
-  with `48dp` cropped previews, `4dp` gaps and a `2dp` Primary selection border.
-  Skip animated paging under reduced motion. Tap the main preview to open
-  that item in the viewer. Preserve the original order and return focus.
+  the selected image loads. A single item has no thumbnail row or extra space.
+  When a second distinct item joins the group, add one `56dp` row `8dp` below
+  the frame. Later appends, loads, failures and page changes keep the frame,
+  row and surrounding text in place.
+- **Gallery interaction.** For multiple items, swipe the main preview or tap
+  a thumbnail. Keep the horizontal thumbnail row visible across the full frame
+  width. Use a `2dp` Primary border to mark the selected item. Keep the entire
+  preview clear of navigation controls and omit visible page counters.
+  Use `56dp` buttons with `48dp` cropped previews and `4dp` gaps. Scroll the
+  selected thumbnail fully into view when the page or available width changes.
+  Let people scroll the row independently between those changes. Announce the
+  row as `Media thumbnails, 1 of 5` and each item's label and selection.
+  Fade the row in when a second item arrives and out when one remains, over
+  `150ms` each with decelerating entry and accelerating exit. Release input and
+  accessibility focus when exit starts. Reverse interrupted fades from the
+  current opacity. Skip fades and animated paging under reduced motion.
+  Tap the main preview to open that item in the viewer. Keep the viewer's
+  page position accessible without displaying a counter. Preserve the original
+  link (including its fragment), page order and return focus. When a link
+  repeats, open it at the first position with the tapped label.
 - **Access & loading:** Describe media using alt text, else authorized
   filename, else `Image` or `Video`. Load thumbnails and video posters on
   viewport entry using the shared disposable media cache without downloading
@@ -282,8 +287,9 @@ contrast).
   headers with iOS side by side in light and dark.
 - Verify mixed media stay grouped and nearby text stays in place as previews
   arrive out of order, items stream in and pages change. Check both strip
-  fades, rapid toggles, reduced motion, the counter, selection, viewer order,
-  return focus and individual tiles with galleries disabled.
+  fades, rapid toggles, reduced motion, selection, viewer order and return
+  focus. Verify that page positions are accessible without visible counters
+  in the gallery and its viewer. Check individual tiles with galleries disabled.
 - Verify 12-line code truncation, Full Code expand/collapse and Back focus,
   Mermaid rendering/PNG export/error fallback, and `html-preview` lazy loading
   with immediate code fallback when disabled. Verify Copy reply preserves

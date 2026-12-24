@@ -173,6 +173,7 @@ internal fun ConversationInlineImage(
         val description = inlineMediaDescription(alt, source, grant)
         val outerArtifact = outerLink?.let { parseMessageArtifact(it)?.previewLink }
         val outer = outerLink?.let(::conversationLink)?.takeIf { links?.canOpen(it) == true }
+        val openGalleryItem = artifacts.openGalleryItem
         val action: (() -> Unit)? =
             when {
                 grant == null || focusKey == null -> null
@@ -183,6 +184,9 @@ internal fun ConversationInlineImage(
                     { links.open(outer, focusKey) }
                 }
                 !artifacts.canOpenInlineMedia -> null
+                gallery && openGalleryItem != null -> {
+                    { openGalleryItem(grant.previewId, focusKey, isVideo) }
+                }
                 isVideo -> {
                     {
                         (artifacts.openInlineVideo ?: artifacts.openInlineImage ?: artifacts.open)(
