@@ -26,6 +26,7 @@ import {
   createCardSignalsRegistry,
   type CardSignalsRegistry,
 } from "./card-signal-map.ts";
+import { createGmailBounceAccess } from "./gmail-bounce-access.ts";
 import { onRef } from "../utils.ts";
 import {
   createTextPreviewComputedFromBlob,
@@ -162,6 +163,7 @@ export interface MailDraftSignals extends MailDraftDescriptor {
   readonly reloadVersion$: Computed<number>;
   /** Re-read this draft after provider edits or mail connector changes. */
   readonly subscribeChanges$: Command<void, [AbortSignal]>;
+  readonly bounceAccess: ReturnType<typeof createGmailBounceAccess>;
   /** Shared across single cards, batch rows and their panels. */
   readonly approval$: Computed<GmailReview | null>;
   readonly outcome$: Computed<MailDraftOutcome | null>;
@@ -838,6 +840,9 @@ export function createMailDraftSignals(
     reviewed,
   });
   const attachmentPreviews = createAttachmentPreviews(descriptor, draft$);
+  const reloadVersion$ = computed((get) => {
+    return get(draftReloadVersion$);
+  });
 
   return {
     mailDraftId: descriptor.mailDraftId,
@@ -845,12 +850,16 @@ export function createMailDraftSignals(
     href: descriptor.href,
     threadId,
     draft$,
+    bounceAccess: createGmailBounceAccess(
+      descriptor.mailDraftId,
+      draft$,
+      reloadVersion$,
+      limitReads,
+    ),
     ...attachmentPreviews,
     gmailAttachments: createGmailPreviewAttachments(descriptor.mailDraftId),
     reloadDraft$,
-    reloadVersion$: computed((get) => {
-      return get(draftReloadVersion$);
-    }),
+    reloadVersion$,
     subscribeChanges$,
     approval$: reviewed.approval$,
     readGmail$,

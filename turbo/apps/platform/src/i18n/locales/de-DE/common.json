@@ -2156,6 +2156,13 @@
         "unknownDescription": "Prüfe vor einem erneuten Versuch den Status beim E-Mail-Anbieter. Diese E-Mail wird nicht automatisch erneut gesendet."
       },
       "bcc": "BCC",
+      "bounceAccess": {
+        "account": "{{email}} bleibt nach deiner Freigabe mit Okou verbunden.",
+        "description": "Darf ich in Gmail nach Rückläufern sehen?",
+        "enable": "Zustellfehler prüfen",
+        "enabled": "Ab der nächsten Prüfung achte ich auf Zustellfehler.",
+        "unconfirmed": "Ich konnte den Zugriff auf {{email}} nicht bestätigen. Die E-Mail wurde bereits gesendet."
+      },
       "bounceAll_one": "{{count}} Empfänger unzustellbar",
       "bounceAll_other": "Alle {{count}} Empfänger unzustellbar",
       "bounceMore_one": "{{count}} weitere unzustellbare Adresse",

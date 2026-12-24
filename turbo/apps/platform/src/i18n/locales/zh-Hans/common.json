@@ -2142,6 +2142,13 @@
         "unknownDescription": "请先在邮件服务中确认状态，再决定是否重试。此邮件不会自动重新发送。"
       },
       "bcc": "密送",
+      "bounceAccess": {
+        "account": "授权后，{{email}} 会与 Okou 保持连接。",
+        "description": "允许我查看 Gmail，我就能帮你留意退信。",
+        "enable": "开启退信检测",
+        "enabled": "已开启退信检测，我会从下一次检查开始留意。",
+        "unconfirmed": "我还没拿到 {{email}} 的授权。邮件已经发出，无需重发。"
+      },
       "bounceAll_other": "全部 {{count}} 个收件人退信",
       "bounceMore_other": "另外 {{count}} 个地址退信",
       "bounceReason": {

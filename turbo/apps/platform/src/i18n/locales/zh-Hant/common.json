@@ -2142,6 +2142,13 @@
         "unknownDescription": "請先在郵件服務中確認狀態，再決定是否重試。此郵件不會自動重新傳送。"
       },
       "bcc": "密送",
+      "bounceAccess": {
+        "account": "授權後，{{email}} 會與 Okou 保持連線。",
+        "description": "允許我查看 Gmail，我就能幫你留意退信。",
+        "enable": "開啟退信偵測",
+        "enabled": "已開啟退信偵測，我會從下一次檢查開始留意。",
+        "unconfirmed": "我還沒取得 {{email}} 的授權。郵件已寄出，不必重寄。"
+      },
       "bounceAll_other": "全部 {{count}} 位收件人退信",
       "bounceMore_other": "另外 {{count}} 個地址退信",
       "bounceReason": {

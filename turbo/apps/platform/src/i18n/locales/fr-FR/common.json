@@ -2182,6 +2182,13 @@
         "unknownDescription": "Vérifiez l’état chez le fournisseur avant de réessayer. Cet e-mail ne sera pas renvoyé automatiquement."
       },
       "bcc": "bcc",
+      "bounceAccess": {
+        "account": "Après autorisation, {{email}} restera connecté à Okou.",
+        "description": "Puis-je vérifier les rejets dans Gmail ?",
+        "enable": "Détecter les rejets",
+        "enabled": "Je vérifierai les rejets lors du prochain contrôle prévu.",
+        "unconfirmed": "Je n’ai pas pu confirmer l’accès à {{email}}. Votre e-mail est déjà parti."
+      },
       "bounceAll_one": "Non remis à {{count}} destinataire",
       "bounceAll_many": "Non remis aux {{count}} destinataires",
       "bounceAll_other": "Non remis aux {{count}} destinataires",

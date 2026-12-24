@@ -2142,6 +2142,13 @@
         "unknownDescription": "再試行する前にメールサービスで状態を確認してください。このメールが自動的に再送信されることはありません。"
       },
       "bcc": "BCC",
+      "bounceAccess": {
+        "account": "許可すると、{{email}} は Okou に接続されたままになります。",
+        "description": "Gmail で配信エラーを確認してもいいですか？",
+        "enable": "返送の確認を有効にする",
+        "enabled": "次回の確認からメールの返送をチェックします。",
+        "unconfirmed": "{{email}} へのアクセスを確認できませんでした。メールは送信済みです。"
+      },
       "bounceAll_other": "宛先 {{count}} 件すべてが配信失敗",
       "bounceMore_other": "ほか {{count}} 件のアドレスが配信失敗",
       "bounceReason": {

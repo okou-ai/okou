@@ -2142,6 +2142,13 @@
         "unknownDescription": "재시도하기 전에 메일 서비스에서 상태를 확인하세요. 이 이메일은 자동으로 다시 발송되지 않습니다."
       },
       "bcc": "숨은 참조",
+      "bounceAccess": {
+        "account": "허용하면 {{email}} 계정은 Okou에 계속 연결돼요.",
+        "description": "Gmail에서 반송 여부를 확인해도 될까요?",
+        "enable": "반송 확인 켜기",
+        "enabled": "다음 예정된 확인부터 반송 여부를 살펴볼게요.",
+        "unconfirmed": "{{email}} 접근 권한을 확인할 수 없어요. 메일은 이미 전송됐어요."
+      },
       "bounceAll_other": "수신자 {{count}}명 모두 반송됨",
       "bounceMore_other": "외 {{count}}개 주소 반송됨",
       "bounceReason": {
