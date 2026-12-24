@@ -72,7 +72,7 @@ type CallbackReceipt = {
   prompt?: string;
   clientEventId?: string;
 };
-async function open(
+function installChat(
   text: string,
   onSendRequest?: (body: CallbackReceipt) => void,
 ) {
@@ -81,11 +81,17 @@ async function open(
     assistantEvent({ id: "review-copy", runId, seqId: 1, text }),
     completedEvent({ id: "review-done", runId, seqId: 2 }),
   ];
-  const lifecycle = createChatRunFixtures(context).installRunChat({
+  return createChatRunFixtures(context).installRunChat({
     threadId: RUN_THREAD_ID,
     chatEvents: events,
     ...(onSendRequest ? { onSendRequest } : {}),
   });
+}
+async function open(
+  text: string,
+  onSendRequest?: (body: CallbackReceipt) => void,
+) {
+  const lifecycle = installChat(text, onSendRequest);
   await setupPage({ context, path: RUN_PATH, host: "app.okou.ai" });
   return lifecycle;
 }
@@ -805,7 +811,7 @@ test("Retrying a failed continuation completes only the selected card for a shar
   });
   const first = "Resume the release audit";
   const second = "Resume the issue search";
-  await open(
+  installChat(
     [first, second]
       .map((callbackPrompt) => {
         return connectorActionUrl({ slug: "github", callbackPrompt });
@@ -822,6 +828,7 @@ test("Retrying a failed continuation completes only the selected card for a shar
     }
     return respond(201, { threadId: RUN_THREAD_ID });
   });
+  await setupPage({ context, path: RUN_PATH, host: "app.okou.ai" });
   const [audit, search] = await connectorCardPair("connector-action-card");
   click(await findEnabledButton("Continue", audit));
   await screen.findByText("Run dispatch busy");
