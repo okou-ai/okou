@@ -1,71 +1,102 @@
 import { artifactLandingParams } from "@okouai/core/artifact-referral";
-import { command } from "ccstate";
+import { command, state } from "ccstate";
 import { ignoresPlausible } from "../signals/external/local-storage.ts";
-import {
-  pathname$,
-  replaceSearchParams$,
-  searchParams$,
-} from "../signals/route.ts";
 import { detach, Reason } from "../signals/utils.ts";
+import { resolvePlatformPlausibleConfig } from "./platform-host.ts";
 import { fetchResource } from "./resource-fetch.ts";
 
-// Artifact links bypass www. Only this landing, never subsequent App routes,
-// contributes a cookieless pageview to the same Plausible site.
-async function sendLanding(url: string) {
-  if (ignoresPlausible()) {
+interface Landing {
+  readonly path: string;
+  readonly tags: URLSearchParams;
+}
+
+export function artifactLanding(
+  path: string,
+  params: URLSearchParams,
+): Landing | null {
+  const tags = artifactLandingParams(path, params);
+  if (tags) {
+    return { path, tags };
+  }
+  // A signed-out background tab can reach sign-in before home was visible.
+  // Only accept a transferred home campaign for an actual local home return.
+  if (path !== "/sign-in") {
+    return null;
+  }
+  const home = artifactLandingParams("/", params);
+  const returns = params.getAll("redirect_url");
+  if (!home || returns.length !== 1 || !URL.canParse(returns[0])) {
+    return null;
+  }
+  const target = new URL(returns[0]);
+  return target.origin === location.origin && target.pathname === "/"
+    ? { path: "/", tags: home }
+    : null;
+}
+
+// The first visible document owns the pageview. A redirect can transfer
+// the unsent tags, but the old document must then relinquish them.
+const pendingLanding$ = state<Landing | null>(null);
+
+export const transferHomeReferral$ = command(({ get, set }, signIn: URL) => {
+  const landing = get(pendingLanding$);
+  if (landing?.path !== "/") {
     return;
   }
-  // The browser may immediately leave for sign-in. Let this request finish
-  // without waiting for it or attaching App credentials.
-  await fetchResource("https://plausible.io/api/event", {
+  set(pendingLanding$, null);
+  for (const [key, value] of landing.tags) {
+    signIn.searchParams.set(key, value);
+  }
+});
+
+// Plausible's Events API requires this exact event name in every locale.
+const PLAUSIBLE_PAGEVIEW = "pageview";
+
+async function sendLanding(landing: Landing) {
+  const config = resolvePlatformPlausibleConfig(location.origin);
+  if (!config || ignoresPlausible()) {
+    return;
+  }
+  // A visible page can leave immediately for sign-in. Keep this sanitized
+  // request alive across document unload without attaching App credentials.
+  await fetchResource(config.endpoint, {
     method: "POST",
     referrerPolicy: "no-referrer",
     keepalive: true,
     headers: { "Content-Type": "text/plain" },
     body: JSON.stringify({
-      name: "pageview",
-      domain: "okou.ai",
-      url,
+      name: PLAUSIBLE_PAGEVIEW,
+      domain: config.domain,
+      url: location.origin + landing.path + "?" + landing.tags,
       referrer: null,
     }),
   });
 }
 
-export const captureArtifactReferral$ = command(
-  ({ get, set }, signal: AbortSignal) => {
-    const params = get(searchParams$);
-    const path = get(pathname$);
-    const referral = artifactLandingParams(path, params);
-    if (!referral) {
+const reportVisibleLanding$ = command(({ get, set }) => {
+  const pending = get(pendingLanding$);
+  if (pending && document.visibilityState === "visible") {
+    set(pendingLanding$, null);
+    detach(sendLanding(pending), Reason.DomCallback, "artifact referral");
+  }
+});
+
+export const scheduleArtifactLanding$ = command(
+  ({ set }, landing: Landing, signal: AbortSignal) => {
+    if (window.top !== window || navigator.webdriver) {
       return;
     }
-
-    // Consume only our own markers before Clerk builds the return URL. A login
-    // round trip must not count the same referral twice.
-    const remaining = new URLSearchParams(params);
-    for (const key of referral.keys()) {
-      remaining.delete(key);
-    }
-    set(replaceSearchParams$, remaining);
-
-    if (
-      location.origin !== "https://app.okou.ai" ||
-      window.top !== window ||
-      navigator.webdriver
-    ) {
+    if (document.visibilityState === "visible") {
+      detach(sendLanding(landing), Reason.Daemon, "artifact referral");
       return;
     }
-    const url = location.origin + path + "?" + referral;
-    function report() {
-      detach(sendLanding(url), Reason.Daemon, "artifact referral");
-    }
-    if (document.visibilityState === "hidden") {
-      document.addEventListener("visibilitychange", report, {
-        once: true,
-        signal,
-      });
-    } else {
-      report();
-    }
+    set(pendingLanding$, landing);
+    document.addEventListener(
+      "visibilitychange",
+      () => {
+        set(reportVisibleLanding$);
+      },
+      { once: true, signal },
+    );
   },
 );

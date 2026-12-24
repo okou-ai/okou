@@ -1,7 +1,11 @@
-import { screen, waitFor } from "@testing-library/react";
+import { cleanup, screen, waitFor } from "@testing-library/react";
 import { expect, test, vi } from "vitest";
 import { setupPage, startPage } from "../../../__tests__/page-helper.ts";
-import { testContext } from "../../../signals/__tests__/test-helpers.ts";
+import {
+  createTestRuntime,
+  testContext,
+} from "../../../signals/__tests__/test-helpers.ts";
+import { installPlatformLifecycle } from "../../../test/platform-lifecycle.ts";
 
 const context = testContext();
 const host = "app.okou.ai";
@@ -30,8 +34,10 @@ test("continuing a shared artifact keeps the prompt through login but reports on
   await waitFor(() => {
     expect(location.pathname).toBe("/sign-in");
   });
-  expect(new URL(location.href).searchParams.get("redirect_url")).toBe(
-    "https://app.okou.ai/?" + query + "#detail",
+  expect(Object.fromEntries(new URL(location.href).searchParams)).toStrictEqual(
+    {
+      redirect_url: "https://app.okou.ai/?" + query + "#detail",
+    },
   );
   expect(requests).toHaveLength(1);
   expect(requests[0].credentials).toBe("omit");
@@ -40,6 +46,53 @@ test("continuing a shared artifact keeps the prompt through login but reports on
     domain: "okou.ai",
     name: "pageview",
     url: "https://app.okou.ai/?" + tag + "shared_continue",
+    referrer: null,
+  });
+});
+
+test("a background Continue counts once when the reader opens the redirected sign-in tab", async () => {
+  const requests = pageviews();
+  const tab = context.mocks.browser.visibilityState("hidden");
+  const target = "https://app.okou.ai/?prompt=Private#detail";
+  const departure = createTestRuntime(context);
+  installPlatformLifecycle(departure.signal);
+  await startPage({
+    context: departure,
+    host,
+    auth: null,
+    path: "/?" + tag + "hosted_continue&prompt=Private#detail",
+  });
+  await waitFor(() => {
+    expect(location.pathname).toBe("/sign-in");
+  });
+  const address = location.href;
+  expect(new URL(address).searchParams.get("redirect_url")).toBe(target);
+  expect(requests).toHaveLength(0);
+
+  cleanup();
+  vi.mocked(history.replaceState).mockRestore();
+  departure.dispose();
+  const arrival = createTestRuntime(context);
+  installPlatformLifecycle(arrival.signal);
+  await setupPage({ context: arrival, host, auth: null, path: address });
+  await expect(screen.findByTestId("clerk-sign-in")).resolves.toHaveAttribute(
+    "data-clerk-force-redirect-url",
+    target,
+  );
+  expect(location.search).toBe(
+    "?" + new URLSearchParams({ redirect_url: target }),
+  );
+  expect(requests).toHaveLength(0);
+  tab.changeTo("visible");
+  tab.changeTo("hidden");
+  tab.changeTo("visible");
+  await waitFor(() => {
+    expect(requests).toHaveLength(1);
+  });
+  await expect(requests[0].json()).resolves.toStrictEqual({
+    domain: "okou.ai",
+    name: "pageview",
+    url: "https://app.okou.ai/?" + tag + "hosted_continue",
     referrer: null,
   });
 });
@@ -103,6 +156,8 @@ test.each([
   [host, "utm_source=google&utm_medium=referral&utm_campaign=shared_access"],
   [host, "utm_source=artifact&utm_medium=cpc&utm_campaign=shared_access"],
   [host, tag + "shared_logo"],
+  [host, tag + "shared_continue&redirect_url=https://other.example/"],
+  [host, tag + "hosted_continue&redirect_url=https://app.okou.ai/settings"],
   [host, tag + "unknown"],
   [host, tag + "shared_access&utm_campaign=private"],
   ["staging-app.omby.ai", tag + "shared_access"],

@@ -1,5 +1,4 @@
 import { setupAttachmentNavigation$ } from "./attachment-navigation.ts";
-import { captureArtifactReferral$ } from "../lib/artifact-referral.ts";
 import { setupEmailConnectPage$ } from "./okou-page/email-connect-page.ts";
 import {
   setFriendReferralOpen$,
@@ -27,6 +26,7 @@ import { setupMailBatchReader$ } from "./chat-page/mail-draft-batch.ts";
 import { setRootSignal$ } from "./root-signal.ts";
 import { setupChatDatabase$ } from "./chat-database/signals.ts";
 import {
+  captureArtifactReferral$,
   initRoutes$,
   detachedNavigateTo$,
   setupPageWrapper,
