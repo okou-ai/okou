@@ -91,8 +91,11 @@ function createModelValues(
     faviconState$,
     spaceState$,
   } = atoms;
-  const inventory$ = computed((get) => {
+  const projection$ = computed((get) => {
     return inventorySnapshot(get(inventoryInternal$));
+  });
+  const inventory$ = computed((get) => {
+    return get(projection$).inventory;
   });
   const targets$ = computed((get) => {
     return get(inventory$).targets;
@@ -155,7 +158,12 @@ function createModelValues(
     return get(navigationScopeSource$);
   });
   const tabLayout$ = computed((get) => {
-    return layoutTabs(get(tabs$), get(selectedTabId$), get(spaceState$));
+    return layoutTabs(
+      get(tabs$),
+      get(projection$).tabKeys,
+      get(selectedTabId$),
+      get(spaceState$),
+    );
   });
   return {
     snapshot$,

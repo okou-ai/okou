@@ -9,6 +9,7 @@ export interface TabSpace {
 /** Only admission is data-dependent; CSS owns the admitted tabs' widths. */
 export function layoutTabs(
   targets: readonly BrowserTab[],
+  tabKeys: readonly string[],
   selectedId: string | null,
   space: TabSpace | null,
 ): {
@@ -35,13 +36,16 @@ export function layoutTabs(
         Math.max(0, Math.floor((budget + gap) / (minimum + gap))),
       )
     : targets.length;
-  // Keep each tab's action owner in order even when only its menu entry
-  // fits. Reserve the last visible slot for the selection when necessary.
-  const leading = count > 0 && selected >= count ? count - 1 : count;
+  // Keep feedback in inventory order even if a window check fails or the
+  // strip shrinks. Only currently verified targets can supply controls.
   const items = new Map<string, BrowserTab | null>();
-  for (const [index, target] of targets.entries()) {
-    const visible = index < leading || (count > 0 && index === selected);
-    items.set(target.id, visible ? target : null);
+  for (const id of tabKeys) {
+    items.set(id, null);
+  }
+  for (let index = 0; index < count; index++) {
+    const target =
+      targets[index === count - 1 && selected >= count ? selected : index]!;
+    items.set(target.id, target);
   }
   return { overflow, items };
 }

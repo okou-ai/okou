@@ -23,7 +23,6 @@ import type {
   AddressSubmitNotice,
   BrowserConnection,
   BrowserSignals,
-  BrowserTab,
 } from "./browser.ts";
 import { CdpFault } from "./cdp/errors.ts";
 import { monotonicNow } from "../../lib/time.ts";
@@ -1262,28 +1261,6 @@ function createTabActions(context: RuntimeState, graph: RuntimeGraph) {
       ? get(lease.controller.selectableTabIds$)
       : new Set<string>();
   });
-  const tabLayout$ = computed((get) => {
-    const layout = get(context.model.tabLayout$);
-    const lease = get(context.installed$);
-    const closing = lease && get(lease.controller.closingTabIds$);
-    if (
-      !closing ||
-      [...closing].every((id) => {
-        return layout.items.has(id);
-      })
-    ) {
-      return layout;
-    }
-    // A failed window lookup hides a tab. Retain only the key of an active
-    // close in inventory order, so its feedback does not move or unmount.
-    const items = new Map<string, BrowserTab | null>();
-    for (const id of get(context.model.knownTargetIds$)) {
-      if (layout.items.has(id) || closing.has(id)) {
-        items.set(id, layout.items.get(id) ?? null);
-      }
-    }
-    return { ...layout, items };
-  });
   const confirmLease$ = command(
     ({ set }, lease: NativeLease, signal: AbortSignal) => {
       if (set(requireController$, signal) !== lease) {
@@ -1358,13 +1335,7 @@ function createTabActions(context: RuntimeState, graph: RuntimeGraph) {
       set(focus.closed$, token);
     },
   );
-  return {
-    selectableTabIds$,
-    tabLayout$,
-    selectTab$,
-    createTab$,
-    closeTab$,
-  };
+  return { selectableTabIds$, selectTab$, createTab$, closeTab$ };
 }
 
 function createNavigationActions(context: RuntimeState, graph: RuntimeGraph) {
@@ -1876,6 +1847,7 @@ export function createBrowserRuntime(
     windowSizeSync$: model.windowSizeSync$,
     clipboardRecovery$: graph.native.recovery$,
     proxyType$: graph.native.proxyType$,
+    tabLayout$: model.tabLayout$,
     rejectFavicon$: model.rejectFavicon$,
     resetAddress$: model.resetAddress$,
     beginAddressEdit$: model.beginAddressEdit$,

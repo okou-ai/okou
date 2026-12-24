@@ -654,15 +654,11 @@ export function createTabLifecycle(
   const isClosing$ = command(({ get }, targetId: string) => {
     return get(closingTargets$).has(targetId);
   });
-  const closingTabIds$ = computed((get): ReadonlySet<string> => {
-    return new Set(get(closingTargets$).keys());
-  });
   return {
     ...createTabCreationGraph(actions),
     ...createTabClosingGraph(actions),
     cancelCreation$,
     revokeTabAdmission$,
-    closingTabIds$,
     isClosing$,
     selectableTabIds$: tabs.selectableTabIds$,
     firstSelectableTabId$: tabs.firstSelectableTabId$,

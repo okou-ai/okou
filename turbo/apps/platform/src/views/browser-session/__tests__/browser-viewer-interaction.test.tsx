@@ -2363,7 +2363,7 @@ test("A tab awaiting a close reply cannot be selected from All tabs or by Chrome
     expect(screen.queryByLabelText("Close Other")).toBeNull();
   });
 });
-test("A tab awaiting a close reply stays reserved across a failed window lookup", async () => {
+async function hideOtherDuringRefusedClose() {
   const remote = await localPair();
   remote.failNext("Target.closeTarget", "Close refused");
   const close = remote.holdNext("Target.closeTarget", "notes");
@@ -2376,6 +2376,10 @@ test("A tab awaiting a close reply stays reserved across a failed window lookup"
   await waitFor(() => {
     expect(screen.queryByLabelText("Close Other")).toBeNull();
   });
+  return { remote, close };
+}
+test("A tab awaiting a close reply stays reserved across a failed window lookup", async () => {
+  const { remote, close } = await hideOtherDuringRefusedClose();
   remote.duplicate("main");
   await expect(screen.findByLabelText("Close Other")).resolves.toBeDisabled();
   expect(tab("Other")).toHaveAttribute("aria-disabled", "true");
@@ -2384,6 +2388,17 @@ test("A tab awaiting a close reply stays reserved across a failed window lookup"
   expect(screen.getByLabelText("Close Other")).toBeEnabled();
   await pickPage("Other", other);
   await sendTo(remote, "notes", "after revalidation");
+});
+test("A refused close is reported before the next successful window lookup", async () => {
+  const { remote, close } = await hideOtherDuringRefusedClose();
+  await close.release();
+  await screen.findByText(/The browser action could not be completed/);
+  expect(screen.queryByLabelText("Close Other")).toBeNull();
+  await sendTo(remote, "main", "while unverified");
+  remote.duplicate("main");
+  await expect(screen.findByLabelText("Close Other")).resolves.toBeEnabled();
+  await pickPage("Other", other);
+  await sendTo(remote, "notes", "after refusal");
 });
 test("A refused close remains visible while Other is in the tab menu", async () => {
   const remote = await localPair();

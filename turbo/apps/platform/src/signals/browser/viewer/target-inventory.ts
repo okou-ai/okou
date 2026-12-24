@@ -9,6 +9,8 @@ interface Membership {
   readonly order: number;
   /** A failed background read is unavailable, not proof of foreign membership. */
   readonly member: boolean | null;
+  /** Retain the key for action feedback until target retirement. Never a scope proof. */
+  readonly seenInWindow: boolean;
 }
 
 interface InventoryEntry {
@@ -101,25 +103,41 @@ export function currentObservation(
   );
 }
 
-export function inventorySnapshot(state: TargetInventory): ViewerInventory {
+export function inventorySnapshot(state: TargetInventory): {
+  readonly inventory: ViewerInventory;
+  readonly tabKeys: readonly string[];
+} {
   if (state.coverage === "pending") {
-    return { status: "pending", targets: Object.freeze([]) };
+    return {
+      inventory: { status: "pending", targets: Object.freeze([]) },
+      tabKeys: [],
+    };
   }
   const targets: ViewerTarget[] = [];
+  const tabKeys: string[] = [];
   let unproved = false;
-  for (const entry of state.entries.values()) {
+  for (const [id, entry] of state.entries) {
     if (!entry.target) {
       continue;
     }
     if (!entry.membership) {
       unproved = true;
-    } else if (entry.membership.member) {
+      continue;
+    }
+    if (entry.membership.seenInWindow) {
+      tabKeys.push(id);
+    }
+    if (entry.membership.member) {
       targets.push(entry.target);
     }
   }
   return {
-    status: state.coverage === "complete" && !unproved ? "complete" : "partial",
-    targets: Object.freeze(targets),
+    inventory: {
+      status:
+        state.coverage === "complete" && !unproved ? "complete" : "partial",
+      targets: Object.freeze(targets),
+    },
+    tabKeys,
   };
 }
 
@@ -321,6 +339,7 @@ function updateInventoryMembership(
   if (event.type === "membership" && !current) {
     return state;
   }
+  const member = event.type === "created" || event.member;
   const entries = new Map(state.entries);
   entries.set(observation.id, {
     ...previous,
@@ -335,7 +354,9 @@ function updateInventoryMembership(
     membership: current
       ? {
           order: observation.order,
-          member: event.type === "created" || event.member,
+          member,
+          seenInWindow:
+            member === true || previous.membership?.seenInWindow === true,
         }
       : previous.membership,
   });
