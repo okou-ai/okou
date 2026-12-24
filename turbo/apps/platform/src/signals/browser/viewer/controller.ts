@@ -34,8 +34,8 @@ import {
 import { diagnostic, isImageFailure } from "./diagnostic.ts";
 import type { ImageEvent } from "./image-recovery.ts";
 import { i18n } from "../../../i18n/index.ts";
-import { createTargetDirectory, pageTarget } from "../cdp/targets.ts";
-import { CreatedTabFault, createTabCreation } from "../cdp/tabs.ts";
+import { createTargetDirectory } from "../cdp/targets.ts";
+import { createTabLifecycle, type TabDependencies } from "./tab-lifecycle.ts";
 import {
   changesMembership,
   connectNative,
@@ -556,17 +556,11 @@ function createSessionRefreshGraph(nodes: SessionRefreshNodes) {
   return { refresh$, prepareRetry$ };
 }
 
-interface ControllerLinks {
-  readonly canRetryDiscovery$: Computed<boolean>;
-  readonly retryDiscovery$: Command<Promise<void>, [AbortSignal]>;
+interface ControllerLinks extends TabDependencies {
   readonly imageEvent$: Command<void, [ImageEvent]>;
   readonly nativeEvent$: Command<void, [NativeEvent]>;
   readonly beginClosing$: Command<void, []>;
   readonly waitForClosed$: Command<Promise<void>, [AbortSignal]>;
-  readonly discoveryChanged$: Command<void, [AbortSignal]>;
-  readonly discovery$: Computed<ReturnType<
-    typeof createTargetDiscovery
-  > | null>;
   readonly captureFailed$: Command<
     Promise<void>,
     [SelectionOwner, unknown, AbortSignal]
@@ -576,7 +570,6 @@ interface ControllerLinks {
   readonly displayGraph$: Computed<ReturnType<typeof createDisplaySync> | null>;
   readonly display$: Computed<DisplayState>;
   readonly input$: Computed<ReturnType<typeof createInputSession> | null>;
-  readonly canCreate$: Computed<boolean>;
   readonly navigation$: Computed<ViewerNavigation | null>;
   readonly history$: Computed<Promise<ViewerHistory | null>>;
   readonly navigationScope$: Computed<object | null>;
@@ -606,7 +599,6 @@ interface ControllerLinks {
     Promise<void>,
     [SelectionOwner, AbortSignal]
   >;
-  readonly selectTab$: Command<Promise<void>, [string, AbortSignal]>;
   readonly select$: Command<Promise<SelectionOutcome>, [string, AbortSignal]>;
   readonly revalidateSelection$: Command<void, [SelectionOwner]>;
   readonly refreshFavicon$: Command<
@@ -619,9 +611,6 @@ interface ControllerLinks {
   readonly sampleFrameLatency$: Command<void, []>;
   readonly ensureFrames$: Command<Promise<CdpClient>, [AbortSignal]>;
   readonly start$: Command<Promise<void>, [AbortSignal]>;
-  readonly createTab$: Command<Promise<string>, [AbortSignal]>;
-  readonly creatingTab$: Computed<boolean>;
-  readonly closeTab$: Command<Promise<void>, [string, AbortSignal]>;
   readonly navigate$: Command<
     Promise<NavigationReceipt>,
     [NavigationAction, AbortSignal]
@@ -637,7 +626,6 @@ interface ControllerLinks {
   >;
   readonly measure$: Command<void, [DisplaySize | null]>;
   readonly syncDisplay$: Command<Promise<void>, [AbortSignal]>;
-  readonly restoreSelection$: Command<Promise<void>, [AbortSignal]>;
   readonly reconcileSelection$: Command<
     Promise<SelectionOutcome>,
     [AbortSignal]
@@ -649,17 +637,11 @@ interface ControllerLinks {
   readonly dispose$: Command<void, []>;
 }
 
-type ClosingTargets = ReadonlyMap<
-  string,
-  { readonly preceding: ReadonlySet<string>; readonly keepsWindow: boolean }
->;
-
 // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.clientState$
 function createControllerAtoms(canvas: HTMLCanvasElement) {
   const resetOwner$ = resetSignal();
   const resetSelection$ = resetSignal();
   const resetReloadReceipt$ = resetSignal();
-  const resetCreate$ = resetSignal();
   const sink = createCanvasRenderer(canvas);
   const clientState$ = state<CdpClient | null>(null);
   const nativeState$ = state<OkouBrowserClient | null>(null);
@@ -688,15 +670,10 @@ function createControllerAtoms(canvas: HTMLCanvasElement) {
   const extensionRevision$ = state(0);
   const readinessFailure$ = state<unknown>(null);
   const authorityRevoked$ = state(false);
-  // Keep the original left neighbors until either destruction or the close
-  // reply removes the tab from discovery.
-  const closingTargets$ = state<ClosingTargets>(new Map());
-  const creationOwner$ = state<object | null>(null);
   return {
     resetOwner$,
     resetSelection$,
     resetReloadReceipt$,
-    resetCreate$,
     sink,
     clientState$,
     nativeState$,
@@ -727,55 +704,7 @@ function createControllerAtoms(canvas: HTMLCanvasElement) {
     extensionRevision$,
     readinessFailure$,
     authorityRevoked$,
-    closingTargets$,
-    creationOwner$,
   };
-}
-
-function createTabOpeningGraph(
-  model: ViewerSignals,
-  creation$: Computed<ReturnType<typeof createTabCreation> | null>,
-) {
-  const openings$ = state<ReadonlyMap<object, ReadonlySet<string>>>(new Map());
-  const established$ = computed((get) => {
-    const targets = get(model.targets$);
-    const openings = [...get(openings$).values()];
-    if (!openings.length) {
-      return targets;
-    }
-    return targets.filter(({ id }) => {
-      return openings.every((keepers) => {
-        return keepers.has(id);
-      });
-    });
-  });
-  const open$ = command(async ({ get, set }, signal: AbortSignal) => {
-    const opening = {};
-    // Known identities predate this opening even before membership settles.
-    // Close decisions still require their current authoritative scope proof.
-    const existing = get(model.knownTargetIds$);
-    set(openings$, new Map(get(openings$)).set(opening, existing));
-    using _opening = {
-      [Symbol.dispose]: () => {
-        const openings = new Map(get(openings$));
-        openings.delete(opening);
-        set(openings$, openings);
-      },
-    };
-    // New candidates cannot keep a window alive until preparation or cleanup ends.
-    const targetId = await set(get(creation$)!.open$, signal);
-    // A confirmed tab is a keeper for every concurrent native opening.
-    set(
-      openings$,
-      new Map(
-        [...get(openings$)].map(([owner, keepers]) => {
-          return [owner, new Set(keepers).add(targetId)];
-        }),
-      ),
-    );
-    return targetId;
-  });
-  return { open$, established$ };
 }
 
 interface ControllerOwner {
@@ -788,80 +717,13 @@ interface ControllerOwner {
   readonly frameCleared$: Command<void, []>;
 }
 
-function createTabAdmission() {
-  const listeners = new Set<() => void>();
-  return {
-    onRevoked(listener: () => void) {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
-    revoke() {
-      for (const listener of listeners) {
-        listener();
-      }
-      listeners.clear();
-    },
-  };
-}
-
-function createAdmissionChecks(
-  available$: Computed<boolean>,
-  model: ViewerSignals,
-  atoms: Pick<
-    ReturnType<typeof createControllerAtoms>,
-    "creationOwner$" | "resetCreate$"
-  >,
-) {
-  const cancelCreation$ = command(({ get, set }) => {
-    const creation = get(atoms.creationOwner$);
-    if (creation) {
-      set(atoms.resetCreate$);
-      set(atoms.creationOwner$, null);
-      set(model.cancelAddressCreation$, creation);
-    }
-  });
-  // Concurrent tab actions share admission. Restoring control cannot revive old work.
-  const admissionState$ = state(createTabAdmission());
-  const revokeTabAdmission$ = command(({ get, set }) => {
-    const admission = get(admissionState$);
-    set(admissionState$, createTabAdmission());
-    admission.revoke();
-    set(cancelCreation$);
-  });
-  const assertAvailable$ = command(({ get }, signal: AbortSignal) => {
-    signal.throwIfAborted();
-    if (!get(available$)) {
-      throw cancelled();
-    }
-  });
-  const assertTabCurrent$ = command(
-    ({ get, set }, admission: object, signal: AbortSignal) => {
-      set(assertAvailable$, signal);
-      if (get(admissionState$) !== admission) {
-        throw cancelled();
-      }
-    },
-  );
-  return {
-    assertAvailable$,
-    assertTabCurrent$,
-    cancelCreation$,
-    tabAdmission$: computed((get) => {
-      return get(admissionState$);
-    }),
-    revokeTabAdmission$,
-  };
-}
-
 // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.clientState$
 function createControllerState(
   model: ViewerSignals,
   connection: BrowserConnection,
   canvas: HTMLCanvasElement,
   owner: ControllerOwner,
-  links$: ControllerDependencies<"discovery$">,
+  links$: Computed<TabDependencies>,
 ) {
   const { authority$, nativeHost, preferredTargetId } = owner;
   const atoms = createControllerAtoms(canvas);
@@ -937,26 +799,17 @@ function createControllerState(
       signal.throwIfAborted();
     },
   );
-  const checks = createAdmissionChecks(available$, model, atoms);
+  const assertAvailable$ = command(({ get }, signal: AbortSignal) => {
+    signal.throwIfAborted();
+    if (!get(available$)) {
+      throw cancelled();
+    }
+  });
   const directory$ = computed((get) => {
     const client = get(clientState$);
     const native = get(atoms.nativeState$);
     return client && native
       ? createTargetDirectory(client, connection.windowId, native)
-      : null;
-  });
-  const creation$ = computed((get) => {
-    const client = get(clientState$);
-    const discovery = get(get(links$).discovery$);
-    const native = get(atoms.nativeState$);
-    return client && discovery && native
-      ? createTabCreation(client, {
-          native,
-          windowId: connection.windowId,
-          admission: get(checks.tabAdmission$),
-          assertCurrent$: checks.assertTabCurrent$,
-          assertMember$: discovery.assertTabMember$,
-        })
       : null;
   });
   return {
@@ -978,9 +831,20 @@ function createControllerState(
     capturePending$,
     wake$,
     waitEvent$,
-    ...checks,
+    assertAvailable$,
     directory$,
-    tabOpening: createTabOpeningGraph(model, creation$),
+    ...createTabLifecycle(
+      {
+        model,
+        windowId: connection.windowId,
+        clientState$,
+        nativeState$: atoms.nativeState$,
+        available$,
+        assertAvailable$,
+        targetRevision$: atoms.targetRevision$,
+      },
+      links$,
+    ),
   };
 }
 type ControllerState = ReturnType<typeof createControllerState>;
@@ -1025,11 +889,11 @@ type DiscoveryContext = ControllerContext<
   | "available$"
   | "bootstrapping$"
   | "chosenOnce$"
-  | "closingTargets$"
+  | "selectionAfterLoss$"
   | "connected$"
   | "connectedState$"
   | "crashed$"
-  | "creationOwner$"
+  | "creatingTab$"
   | "directory$"
   | "model"
   | "nativeHost"
@@ -1037,7 +901,8 @@ type DiscoveryContext = ControllerContext<
   | "readinessFailure$"
   | "selectionChanged$"
   | "selectedOwner$"
-  | "tabOpening"
+  | "firstSelectableTabId$"
+  | "selectableTabIds$"
   | "wake$"
 >;
 
@@ -1147,34 +1012,6 @@ function createDiscoveryReadmission(links$: DiscoveryDependencies) {
   });
 }
 
-function predecessorsBeforeClose(
-  targets: readonly ViewerTarget[],
-  targetId: string,
-) {
-  const preceding = new Set<string>();
-  for (const target of targets) {
-    if (target.id === targetId) {
-      return preceding;
-    }
-    preceding.add(target.id);
-  }
-  throw new CdpFault(
-    "target-unavailable",
-    "The tab is no longer available in this scope.",
-  );
-}
-
-function successorAfterClose(
-  targets: readonly ViewerTarget[],
-  preceding: ReadonlySet<string>,
-) {
-  return (
-    targets.find((target) => {
-      return !preceding.has(target.id);
-    }) ?? targets.at(-1)
-  );
-}
-
 function createDiscoveryGraph(
   context: DiscoveryContext,
   links$: DiscoveryDependencies,
@@ -1186,7 +1023,6 @@ function createDiscoveryGraph(
     model,
     bootstrapping$,
     chosenOnce$,
-    closingTargets$,
     connected$,
     available$,
     wake$,
@@ -1194,7 +1030,7 @@ function createDiscoveryGraph(
     nativeHost,
   } = context;
   const canAttach$ = computed((get) => {
-    if (!get(available$) || get(context.creationOwner$)) {
+    if (!get(available$) || get(context.creatingTab$)) {
       return false;
     }
     if (!get(model.selectedTabId$)) {
@@ -1224,21 +1060,17 @@ function createDiscoveryGraph(
           return target.id === selectedTargetId;
         })
       ) {
-        const preceding = get(closingTargets$).get(selectedTargetId)?.preceding;
-        // An unfinished opening can still be removed by its own cleanup.
-        const next =
-          preceding &&
-          successorAfterClose(get(context.tabOpening.established$), preceding);
+        const close = set(context.selectionAfterLoss$, selectedTargetId);
         set(context.selectionChanged$);
         // An explicit close supersedes a pending new tab. Passive loss lets it finish.
-        set(get(links$).retireCurrent$, "target-replaced", false, !preceding);
+        set(get(links$).retireCurrent$, "target-replaced", false, !close);
         // Remember the neighbor even when visibility or authority delays attachment.
         set(
           model.transition$,
-          next
+          close?.next
             ? {
                 type: "select",
-                targetId: next.id,
+                targetId: close.next,
                 paused: get(model.intent$).paused,
               }
             : { type: "target-lost", error: null },
@@ -1246,8 +1078,12 @@ function createDiscoveryGraph(
         set(chosenOnce$, false);
       }
       const selected = get(model.selectedTabId$);
-      const targetId = selected ?? get(context.tabOpening.established$)[0]?.id;
-      if (targetId && get(canAttach$)) {
+      const targetId = selected ?? get(context.firstSelectableTabId$);
+      if (
+        targetId &&
+        get(canAttach$) &&
+        get(context.selectableTabIds$).has(targetId)
+      ) {
         detachBrowser(
           set(get(links$).selectTab$, targetId, signal),
           Reason.DomCallback,
@@ -1255,7 +1091,7 @@ function createDiscoveryGraph(
             ? "browser revalidated selection"
             : "browser discovered selection",
         );
-      } else if (!selected && !targets.length && !get(context.creationOwner$)) {
+      } else if (!selected && !targets.length && !get(context.creatingTab$)) {
         set(model.transition$, { type: "target-lost", error: null });
       }
       set(readmitted$);
@@ -1509,6 +1345,7 @@ function createDisplayGraph(
     | "connected$"
     | "connection"
     | "model"
+    | "selectableTabIds$"
   >,
   links$: ControllerDependencies<
     "discovery$" | "scheduleCapture$" | "selectedSession$"
@@ -1568,6 +1405,7 @@ function createDisplayGraph(
     const selected = get(get(links$).selectedSession$);
     const image = get(model.imageRecovery$);
     return selected &&
+      get(context.selectableTabIds$).has(selected.attached.owner.targetId) &&
       get(selected.readiness.usable$) &&
       get(selected.input.available$) &&
       (!image || image.phase === "presented")
@@ -2443,7 +2281,7 @@ function createSelectionRevalidation(
   context: ControllerContext<
     | "available$"
     | "clientState$"
-    | "closingTargets$"
+    | "isClosing$"
     | "directory$"
     | "model"
     | "selectedOwner$"
@@ -2455,15 +2293,12 @@ function createSelectionRevalidation(
     selectedOwner$,
     available$,
     directory$,
-    closingTargets$,
+    isClosing$,
     clientState$,
   } = context;
   const revalidateSelection$ = command(
     ({ get, set }, owner: SelectionOwner) => {
-      if (
-        get(selectedOwner$) !== owner ||
-        get(closingTargets$).has(owner.targetId)
-      ) {
+      if (get(selectedOwner$) !== owner || set(isClosing$, owner.targetId)) {
         return;
       }
       set(get(links$).retireCurrent$, "target-replaced", false, true);
@@ -2651,7 +2486,7 @@ function createSelectionGraph(
     | "available$"
     | "chosenOnce$"
     | "clientState$"
-    | "closingTargets$"
+    | "isClosing$"
     | "crashedSelection$"
     | "directory$"
     | "disposedState$"
@@ -2660,6 +2495,7 @@ function createSelectionGraph(
     | "presentedTarget$"
     | "readinessFailure$"
     | "resetSelection$"
+    | "selectableTabIds$"
     | "selectedOwner$"
     | "selection"
     | "selectionChanged$"
@@ -2709,6 +2545,9 @@ function createSelectionGraph(
           "target-unavailable",
           "The target is no longer available in this scope.",
         );
+      }
+      if (!get(context.selectableTabIds$).has(targetId)) {
+        throw cancelled();
       }
       const previous = get(get(links$).selectedSession$);
       if (
@@ -2989,10 +2828,10 @@ function createScreencastEvent(
 }
 
 function createDetachedEvent(
-  context: ControllerContext<"closingTargets$" | "selection">,
+  context: ControllerContext<"isClosing$" | "selection">,
   links$: ControllerDependencies<"revalidateSelection$">,
 ) {
-  const { closingTargets$, selection } = context;
+  const { isClosing$, selection } = context;
   return command(
     (
       { get, set },
@@ -3001,7 +2840,7 @@ function createDetachedEvent(
       selected: SelectedSession | null,
     ) => {
       const owner = get(selection.owner$);
-      if (!owner || get(closingTargets$).has(owner.targetId)) {
+      if (!owner || set(isClosing$, owner.targetId)) {
         return;
       }
       const matches = get(selection.sessions$).some((session) => {
@@ -3078,7 +2917,7 @@ function createRetiredSessionEvents(
 function createProtocolEventDispatch(
   context: ControllerContext<
     | "clientState$"
-    | "closingTargets$"
+    | "isClosing$"
     | "connected$"
     | "crashedSelection$"
     | "disposedState$"
@@ -3227,6 +3066,7 @@ function createActiveTargetFollowing(
     | "directory$"
     | "extensionRevision$"
     | "model"
+    | "selectableTabIds$"
     | "targetRevision$"
   >,
   links$: ControllerDependencies<"selectTab$">,
@@ -3245,12 +3085,7 @@ function createActiveTargetFollowing(
       targetId: string,
       signal: AbortSignal,
     ): Promise<void> => {
-      if (
-        !get(available$) ||
-        !get(model.snapshot$).inventory.targets.some((target) => {
-          return target.id === targetId;
-        })
-      ) {
+      if (!get(available$) || !get(context.selectableTabIds$).has(targetId)) {
         return;
       }
       const request = get(extensionRevision$) + 1;
@@ -3457,7 +3292,7 @@ function createEventsGraph(
     | "available$"
     | "clientState$"
     | "closingState$"
-    | "closingTargets$"
+    | "isClosing$"
     | "connected$"
     | "connectedState$"
     | "connection"
@@ -3471,6 +3306,7 @@ function createEventsGraph(
     | "model"
     | "readinessFailure$"
     | "retirements$"
+    | "selectableTabIds$"
     | "selectedOwner$"
     | "selection"
     | "targetRevision$"
@@ -3890,485 +3726,6 @@ function createConnectionGraph(
   return { start$ };
 }
 
-interface CreatedTabPublication {
-  readonly client: CdpClient;
-  readonly intent: ViewerIntent;
-  readonly creation: object;
-}
-
-function createTabPublication(
-  context: ControllerContext<
-    "assertAvailable$" | "creationOwner$" | "model" | "targetRevision$"
-  >,
-  links$: ControllerDependencies<
-    "discovery$" | "discoveryChanged$" | "selectTab$"
-  >,
-) {
-  const { model, creationOwner$, targetRevision$, assertAvailable$ } = context;
-  const assertCurrent$ = command(
-    ({ get, set }, publication: CreatedTabPublication, signal: AbortSignal) => {
-      set(assertAvailable$, signal);
-      if (
-        get(creationOwner$) !== publication.creation ||
-        get(model.intent$).selection !== publication.intent.selection
-      ) {
-        throw cancelled();
-      }
-    },
-  );
-  return command(
-    async (
-      { get, set },
-      createdId: string,
-      publication: CreatedTabPublication,
-      signal: AbortSignal,
-    ): Promise<string> => {
-      const { client, creation } = publication;
-      set(assertCurrent$, publication, signal);
-      const discovery = get(get(links$).discovery$)!;
-      const observation = set(discovery.beginCreation$, createdId);
-      const reply = await client.request(
-        "Target.getTargetInfo",
-        { targetId: createdId },
-        undefined,
-        undefined,
-        signal,
-      );
-      set(assertCurrent$, publication, signal);
-      const created = pageTarget(reply.targetInfo);
-      if (
-        !created ||
-        created.id !== createdId ||
-        reply.targetInfo.url !== "about:blank"
-      ) {
-        throw new CdpFault(
-          "tab",
-          "The new tab is no longer available in this scope.",
-        );
-      }
-      set(discovery.created$, created, observation, client.signal);
-      await set(discovery.refresh$, client.signal);
-      signal.throwIfAborted();
-      set(assertCurrent$, publication, signal);
-      let member = set(discovery.creationMembership$, observation);
-      if (member === null) {
-        // Only an inconclusive background lookup warrants a second read.
-        await set(discovery.refreshTarget$, createdId, client.signal);
-        signal.throwIfAborted();
-        set(assertCurrent$, publication, signal);
-        member = set(discovery.creationMembership$, observation);
-      }
-      // Hand off to selection before it retires the previous session.
-      set(creationOwner$, null);
-      if (member !== true) {
-        // Discovery deferred restoring the previous page while creation was pending.
-        set(get(links$).discoveryChanged$, client.signal);
-        if (member === "retired") {
-          throw cancelled();
-        }
-        if (member === null) {
-          throw new CdpFault(
-            "scope",
-            "Window membership could not be verified for the new tab.",
-          );
-        }
-        throw new CdpFault(
-          "target-unavailable",
-          "The new tab is no longer available in this scope.",
-        );
-      }
-      set(targetRevision$, (value) => {
-        return value + 1;
-      });
-      set(model.adoptAddressCreation$, creation, createdId);
-      await set(get(links$).selectTab$, createdId, signal);
-      return createdId;
-    },
-  );
-}
-
-function createCreationResumption(
-  context: ControllerContext<
-    "available$" | "clientState$" | "creationOwner$" | "model"
-  >,
-  links$: ControllerDependencies<"discovery$" | "restoreSelection$">,
-) {
-  const { model, creationOwner$, clientState$, available$ } = context;
-  return command(
-    async (
-      { get, set },
-      creation: object,
-      intent: ViewerIntent,
-      signal: AbortSignal,
-    ): Promise<void> => {
-      signal.throwIfAborted();
-      if (
-        get(creationOwner$) !== creation ||
-        get(model.intent$).selection !== intent.selection ||
-        !get(available$)
-      ) {
-        return;
-      }
-      const discovery = get(get(links$).discovery$);
-      const client = get(clientState$);
-      if (!discovery || !client) {
-        return;
-      }
-      // The validation itself stays on the original wire; this observer may cancel.
-      await set(discovery.refresh$, client.signal);
-      signal.throwIfAborted();
-      if (
-        get(creationOwner$) !== creation ||
-        get(model.intent$).selection !== intent.selection ||
-        !get(available$)
-      ) {
-        return;
-      }
-      set(creationOwner$, null);
-      await set(get(links$).restoreSelection$, signal);
-    },
-  );
-}
-
-function createTabCreationGraph(
-  context: ControllerContext<
-    | "assertAvailable$"
-    | "available$"
-    | "clientState$"
-    | "creationOwner$"
-    | "model"
-    | "resetCreate$"
-    | "tabOpening"
-    | "targetRevision$"
-  >,
-  links$: ControllerDependencies<
-    | "canCreate$"
-    | "discovery$"
-    | "discoveryChanged$"
-    | "restoreSelection$"
-    | "selectTab$"
-  >,
-) {
-  const {
-    model,
-    resetCreate$,
-    clientState$,
-    creationOwner$,
-    assertAvailable$,
-    tabOpening,
-  } = context;
-  const publish$ = createTabPublication(context, links$);
-  const resume$ = createCreationResumption(context, links$);
-  const creatingTab$ = computed((get) => {
-    return get(creationOwner$) !== null;
-  });
-  const createTab$ = command(
-    async ({ get, set }, signal: AbortSignal): Promise<string> => {
-      set(assertAvailable$, signal);
-      if (!get(get(links$).canCreate$)) {
-        throw cancelled();
-      }
-      const intent = get(model.intent$);
-      const client = get(clientState$)!;
-      const operation = set(resetCreate$, client.signal, signal);
-      const creation = {};
-      set(creationOwner$, creation);
-      set(model.beginAddressCreation$, creation);
-      using _creation = {
-        [Symbol.dispose]: () => {
-          set(model.cancelAddressCreation$, creation);
-          if (get(creationOwner$) === creation) {
-            set(creationOwner$, null);
-          }
-          // A page can become eligible without a new browser event when
-          // cleanup leaves it in the window and the old selection is gone.
-          if (
-            !get(model.selectedTabId$) &&
-            get(model.inventory$).status === "complete"
-          ) {
-            set(get(links$).discoveryChanged$, client.signal);
-          }
-        },
-      };
-      let createdId: string | null = null;
-      const [result] = await Promise.allSettled([
-        (async (): Promise<string> => {
-          createdId = await set(tabOpening.open$, operation);
-          return set(
-            publish$,
-            createdId,
-            {
-              client,
-              intent,
-              creation,
-            },
-            operation,
-          );
-        })(),
-      ]);
-      if (signal.aborted) {
-        if (createdId) {
-          throw new CreatedTabFault(createdId, cancelled());
-        }
-        if (
-          result.status === "rejected" &&
-          result.reason instanceof CreatedTabFault
-        ) {
-          throw result.reason;
-        }
-        throw cancelled();
-      }
-      if (result.status === "fulfilled") {
-        return result.value;
-      }
-      if (createdId === null) {
-        // Rejected native opens never authorize publication of a merely known target ID.
-        // Native invalidation may have retired Example while creation suppressed restore.
-        const [resumed] = await Promise.allSettled([
-          set(resume$, creation, intent, signal),
-        ]);
-        signal.throwIfAborted();
-        if (resumed.status === "rejected" && isAbortError(resumed.reason)) {
-          throw resumed.reason;
-        }
-      }
-      if (
-        createdId &&
-        !isAbortError(result.reason) &&
-        !(result.reason instanceof CreatedTabFault)
-      ) {
-        throw new CreatedTabFault(createdId, result.reason);
-      }
-      if (signal.aborted && !(result.reason instanceof CreatedTabFault)) {
-        throw cancelled();
-      }
-      throw result.reason;
-    },
-  );
-  return { createTab$, creatingTab$ };
-}
-
-type TabClosingContext = ControllerContext<
-  | "assertAvailable$"
-  | "assertTabCurrent$"
-  | "clientState$"
-  | "closingTargets$"
-  | "model"
-  | "tabAdmission$"
-  | "tabOpening"
-  | "targetRevision$"
->;
-
-function createReplacementGraph(
-  { assertTabCurrent$, model, tabOpening }: TabClosingContext,
-  links$: ControllerDependencies<"discovery$">,
-) {
-  // A failed background lookup hides the blank. Reuse it on the next close
-  // instead of opening a second one while its membership is still unknown.
-  const replacement$ = state<string | null>(null);
-  const unverified$ = computed((get) => {
-    const id = get(replacement$);
-    return id &&
-      get(model.inventoryState$).entries.get(id)?.membership?.member === null
-      ? id
-      : null;
-  });
-  const confirmReplacement$ = command(
-    async ({ get, set }, admission: object, signal: AbortSignal) => {
-      const id = get(unverified$);
-      if (!id) {
-        return;
-      }
-      set(assertTabCurrent$, admission, signal);
-      await set(get(get(links$).discovery$)!.refreshTarget$, id, signal);
-      set(assertTabCurrent$, admission, signal);
-      if (get(unverified$) === id) {
-        throw new CdpFault(
-          "scope",
-          "Window membership could not be verified for the new tab.",
-        );
-      }
-    },
-  );
-  const openReplacement$ = command(
-    async ({ get, set }, admission: object, signal: AbortSignal) => {
-      const discovery = get(get(links$).discovery$)!;
-      const id = await set(tabOpening.open$, signal);
-      set(replacement$, id);
-      await set(discovery.refresh$, signal);
-      await set(confirmReplacement$, admission, signal);
-    },
-  );
-  return { confirmReplacement$, openReplacement$ };
-}
-
-function createCloseDispatch(
-  {
-    model,
-    clientState$,
-    closingTargets$,
-    targetRevision$,
-    assertAvailable$,
-  }: TabClosingContext,
-  links$: ControllerDependencies<"discovery$">,
-) {
-  return command(
-    async ({ get, set }, targetId: string, signal: AbortSignal) => {
-      const client = get(clientState$)!;
-      const discovery = get(get(links$).discovery$)!;
-      const closing = get(closingTargets$);
-      const close = closing.get(targetId)!;
-      // A page with a sent close can no longer protect the window for a sibling.
-      if (close.keepsWindow) {
-        set(
-          closingTargets$,
-          new Map(closing).set(targetId, { ...close, keepsWindow: false }),
-        );
-      }
-      const receipt = await client.request(
-        "Target.closeTarget",
-        { targetId },
-        undefined,
-        undefined,
-        signal,
-      );
-      if (!receipt.success) {
-        throw new CdpFault("tab", "The browser did not close the tab.");
-      }
-      // Like targetDestroyed, a confirmed close updates discovery even while paused.
-      set(targetRevision$, (value) => {
-        return value + 1;
-      });
-      set(discovery.removed$, targetId, client.signal);
-      set(assertAvailable$, signal);
-      if (
-        get(model.snapshot$).inventory.targets.some((target) => {
-          return target.id === targetId;
-        })
-      ) {
-        throw new CdpFault(
-          "tab",
-          "The closed tab inventory could not be confirmed.",
-        );
-      }
-    },
-  );
-}
-
-function createTabClosingGraph(
-  context: TabClosingContext,
-  links$: ControllerDependencies<
-    | "canRetryDiscovery$"
-    | "discovery$"
-    | "discoveryChanged$"
-    | "retryDiscovery$"
-  >,
-) {
-  const { model, clientState$, closingTargets$, assertAvailable$ } = context;
-  const sendClose$ = createCloseDispatch(context, links$);
-  const { confirmReplacement$, openReplacement$ } = createReplacementGraph(
-    context,
-    links$,
-  );
-  const closeTab$ = command(
-    async (
-      { get, set },
-      targetId: string,
-      signal: AbortSignal,
-    ): Promise<void> => {
-      set(assertAvailable$, signal);
-      const admission = get(context.tabAdmission$);
-      const target = get(model.inventoryState$).entries.get(targetId);
-      if (!target) {
-        throw cancelled();
-      }
-      const assertCurrent = (owner: AbortSignal) => {
-        set(context.assertTabCurrent$, admission, owner);
-        const current = get(model.inventoryState$).entries.get(targetId);
-        if (
-          current?.generation !== target.generation ||
-          !current.membership?.member
-        ) {
-          throw cancelled();
-        }
-      };
-      // Input can be ready before the inventory is complete. Revalidate a failed
-      // read or join the current scan before counting survivors for a close.
-      if (get(get(links$).canRetryDiscovery$)) {
-        await set(get(links$).retryDiscovery$, signal);
-      }
-      const discovery = get(get(links$).discovery$)!;
-      const client = get(clientState$)!;
-      // A sibling can invalidate the inventory as a scan finishes. Count and
-      // act in the same turn, whether reserving, opening or sending the close.
-      const withWindow = async <T>(
-        decide: (hasSurvivor: boolean) => T,
-        owner: AbortSignal,
-      ) => {
-        while (get(model.inventory$).status !== "complete") {
-          await set(discovery.readComplete$, owner);
-        }
-        assertCurrent(owner);
-        const closing = get(closingTargets$);
-        const hasSurvivor = get(context.tabOpening.established$).some(
-          ({ id }) => {
-            const close = closing.get(id);
-            return id !== targetId && (!close || close.keepsWindow);
-          },
-        );
-        return decide(hasSurvivor);
-      };
-      const verify = async (owner: AbortSignal) => {
-        assertCurrent(owner);
-        const [proof] = await Promise.allSettled([
-          set(discovery.assertTabMember$, targetId, owner),
-        ]);
-        // Removal or loss of control supersedes a failed lookup too.
-        assertCurrent(owner);
-        if (proof.status === "rejected") {
-          throw proof.reason;
-        }
-      };
-      const keepsWindow = await withWindow((hasSurvivor) => {
-        const close = {
-          preceding: predecessorsBeforeClose(get(model.targets$), targetId),
-          keepsWindow: !hasSurvivor,
-        };
-        set(
-          closingTargets$,
-          new Map(get(closingTargets$)).set(targetId, close),
-        );
-        return close.keepsWindow;
-      }, signal);
-      using _closing = {
-        [Symbol.dispose]: () => {
-          set(get(links$).discoveryChanged$, client.signal);
-          const closing = new Map(get(closingTargets$));
-          closing.delete(targetId);
-          set(closingTargets$, closing);
-        },
-      };
-      await verify(signal);
-      if (keepsWindow) {
-        await set(confirmReplacement$, admission, signal);
-        await withWindow((hasSurvivor) => {
-          return hasSurvivor
-            ? undefined
-            : set(openReplacement$, admission, signal);
-        }, signal);
-        await verify(signal);
-      }
-      await withWindow((hasSurvivor) => {
-        if (!hasSurvivor) {
-          throw cancelled();
-        }
-        return set(sendClose$, targetId, signal);
-      }, signal);
-    },
-  );
-  return { closeTab$ };
-}
-
 type NavigationContext = ControllerContext<
   | "assertAvailable$"
   | "available$"
@@ -4750,7 +4107,8 @@ type SelectionSettingsContext = ControllerContext<
   | "readinessFailure$"
   | "revokeTabAdmission$"
   | "selectedOwner$"
-  | "tabOpening"
+  | "firstSelectableTabId$"
+  | "selectableTabIds$"
 >;
 type SelectionSettingsLinks = ControllerDependencies<
   | "cancelCapture$"
@@ -4793,7 +4151,9 @@ function createSelectionSettingsGraph(
           return target.id === targetId;
         })
       ) {
-        return set(get(links$).select$, targetId, signal);
+        return get(context.selectableTabIds$).has(targetId)
+          ? set(get(links$).select$, targetId, signal)
+          : "completed";
       }
       const discovery = get(get(links$).discovery$);
       if (discovery) {
@@ -4804,9 +4164,9 @@ function createSelectionSettingsGraph(
       if (owner) {
         return set(get(links$).waitSelection$, owner, signal);
       }
-      const first = get(context.tabOpening.established$)[0];
+      const first = get(context.firstSelectableTabId$);
       if (first && !get(chosenOnce$)) {
-        return set(get(links$).select$, first.id, signal);
+        return set(get(links$).select$, first, signal);
       }
       return "completed";
     },
@@ -5343,8 +4703,6 @@ export function createBrowserController(
     ...events,
     ...framesConnection,
     ...connectionActions,
-    ...createTabCreationGraph(context, links$),
-    ...createTabClosingGraph(context, links$),
     ...navigation,
     ...imageRetry,
     ...displaySettings,
@@ -5371,9 +4729,10 @@ export function createBrowserController(
     dispose$: graph.dispose$,
     waitForClosed$: graph.waitForClosed$,
     selectTab$: graph.selectTab$,
-    createTab$: graph.createTab$,
-    creatingTab$: graph.creatingTab$,
-    closeTab$: graph.closeTab$,
+    createTab$: context.createTab$,
+    creatingTab$: context.creatingTab$,
+    closeTab$: context.closeTab$,
+    selectableTabIds$: context.selectableTabIds$,
     navigate$: graph.navigate$,
     retryImage$: graph.retryImage$,
     changeCapture$: graph.changeCapture$,

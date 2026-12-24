@@ -958,12 +958,12 @@ function BrowserTab({
   readonly selecting: boolean;
 }) {
   const { t } = useTranslation();
-  const tabsDisabled = useGet(signals.tabsDisabled$);
+  const selectableTabIds = useGet(signals.selectableTabIds$);
   const canMutateTabs = useGet(signals.canMutateTabs$);
   const viewSignal = useViewSignal();
   const [closeOperation, closeTab] = useLoadableSet(signals.closeTab$);
   const closing = closeOperation.state === "loading";
-  const triggerDisabled = tabsDisabled || selecting || closing;
+  const triggerDisabled = !selectableTabIds.has(target.id) || selecting;
   return (
     <div
       className={cn(
@@ -1040,7 +1040,7 @@ function BrowserTabPicker({
   const { t } = useTranslation();
   const tabs = useGet(signals.tabs$);
   const selectedTabId = useGet(signals.selectedTabId$);
-  const tabsDisabled = useGet(signals.tabsDisabled$);
+  const selectableTabIds = useGet(signals.selectableTabIds$);
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
@@ -1073,7 +1073,7 @@ function BrowserTabPicker({
                 key={target.id}
                 value={target.id}
                 closeOnClick
-                disabled={tabsDisabled || selecting}
+                disabled={!selectableTabIds.has(target.id) || selecting}
               >
                 <BrowserTabIcon signals={signals} target={target} />
                 <span className="min-w-0 flex-1 truncate">

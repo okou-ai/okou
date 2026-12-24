@@ -78,7 +78,6 @@ export interface BrowserControls {
   readonly showEmptyCreate: boolean;
   readonly canMutateTabs: boolean;
   readonly canCreate: boolean;
-  readonly tabsDisabled: boolean;
   readonly canSyncDisplay: boolean;
   readonly canReload: boolean;
   readonly showImageRetry: boolean;
@@ -112,7 +111,7 @@ export interface BrowserSignals {
   readonly showBlankPage$: Computed<boolean>;
   readonly imageRecovery$: Computed<ImageRecovery | null>;
   readonly controls$: Computed<BrowserControls>;
-  readonly tabsDisabled$: Computed<boolean>;
+  readonly selectableTabIds$: Computed<ReadonlySet<string>>;
   readonly canMutateTabs$: Computed<boolean>;
   readonly canCreateTab$: Computed<boolean>;
   readonly recovering$: Computed<boolean>;

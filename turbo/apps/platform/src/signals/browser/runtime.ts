@@ -1255,6 +1255,12 @@ function createRootObservation(
 
 function createTabActions(context: RuntimeState, graph: RuntimeGraph) {
   const { requireController$, focus } = graph;
+  const selectableTabIds$ = computed((get) => {
+    const lease = get(context.installed$);
+    return lease && get(context.authority$) && get(lease.controller.connected$)
+      ? get(lease.controller.selectableTabIds$)
+      : new Set<string>();
+  });
   const confirmLease$ = command(
     ({ set }, lease: NativeLease, signal: AbortSignal) => {
       if (set(requireController$, signal) !== lease) {
@@ -1263,8 +1269,11 @@ function createTabActions(context: RuntimeState, graph: RuntimeGraph) {
     },
   );
   const selectTab$ = command(
-    async ({ set }, targetId: string, signal: AbortSignal) => {
+    async ({ get, set }, targetId: string, signal: AbortSignal) => {
       const lease = set(requireController$, signal);
+      if (!get(selectableTabIds$).has(targetId)) {
+        throw cancelled();
+      }
       set(context.cancelAutomatic$);
       const token = set(focus.beginSelect$, targetId, lease, signal);
       set(context.model.selectAddress$, targetId);
@@ -1326,7 +1335,7 @@ function createTabActions(context: RuntimeState, graph: RuntimeGraph) {
       set(focus.closed$, token);
     },
   );
-  return { selectTab$, createTab$, closeTab$ };
+  return { selectableTabIds$, selectTab$, createTab$, closeTab$ };
 }
 
 function createNavigationActions(context: RuntimeState, graph: RuntimeGraph) {
@@ -1544,9 +1553,6 @@ function createViewPredicates(
   controls$: BrowserSignals["controls$"],
   presentation$: BrowserSignals["presentation$"],
 ) {
-  const tabsDisabled$ = computed((get) => {
-    return get(controls$).tabsDisabled;
-  });
   const canMutateTabs$ = computed((get) => {
     return get(controls$).canMutateTabs;
   });
@@ -1573,7 +1579,6 @@ function createViewPredicates(
     return get(presentation$).blank;
   });
   return {
-    tabsDisabled$,
     canMutateTabs$,
     canCreateTab$,
     canvasVisible$,
@@ -1626,7 +1631,6 @@ function createPresentation(context: RuntimeState, graph: RuntimeGraph) {
       showEmptyCreate: authorized && controls.showEmptyCreate,
       canMutateTabs: authorized && controls.canMutateTabs,
       canCreate: authorized && controls.canCreate,
-      tabsDisabled: !authorized || controls.tabsDisabled,
       canSyncDisplay:
         authorized && controls.canSyncDisplay && get(display$).ready,
       canReload:

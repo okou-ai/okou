@@ -241,7 +241,6 @@ function createModelPresentation(
       canMutateTabs,
       canCreate:
         canMutateTabs && get(creationReadySource$) && (streaming || empty),
-      tabsDisabled: !get(connected$),
       canSyncDisplay: streaming,
       canReload: snapshot.error?.kind === "target-crashed" && canMutateTabs,
       showImageRetry: imageVisible && image.phase !== "blocked",

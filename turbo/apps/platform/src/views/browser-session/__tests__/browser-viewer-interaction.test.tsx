@@ -671,7 +671,7 @@ test("browser-viewer-interaction-017 Closing two established tabs never adopts t
   await expectStreamingAt("");
   selected("New tab");
 });
-test("browser-viewer-interaction-019 Concurrent closes leave one usable blank in the original window", async () => {
+async function holdBothCloses() {
   const remote = await openWindow(0, [primary, { ...sibling, windowId: 0 }]);
   const main = remote.holdNextMembership("main");
   const notes = remote.holdNextMembership("notes");
@@ -692,13 +692,35 @@ test("browser-viewer-interaction-019 Concurrent closes leave one usable blank in
       expect.objectContaining({ url: "about:blank", windowId: 0 }),
     ]),
   );
+  return { remote, first, second };
+}
+test("browser-viewer-interaction-019 Concurrent closes leave one usable blank in the original window", async () => {
+  const { remote, first, second } = await holdBothCloses();
   await second.release();
+  await waitFor(() => {
+    expect(screen.queryByLabelText("Close Other")).toBeNull();
+  });
+  expect(input()).toBeDisabled();
   await first.release();
   await expectStreamingAt("");
   selected("New tab");
   expect(remote.targets).toStrictEqual([
     expect.objectContaining({ windowId: 0, url: "about:blank" }),
   ]);
+});
+test("The prepared blank takes input while the second close is still in flight", async () => {
+  const { remote, first, second } = await holdBothCloses();
+  const blank = created(remote);
+  await first.release();
+  await expectStreamingAt("");
+  selected("New tab");
+  await sendTo(remote, blank.targetId, "between closes");
+  await second.release();
+  await waitFor(() => {
+    expect(remote.targets).toStrictEqual([blank]);
+  });
+  await expectStreamingAt("");
+  selected("New tab");
 });
 async function openThreeTabs() {
   const errors = context.mocks.sentry();
@@ -708,6 +730,24 @@ async function openThreeTabs() {
   initSentry();
   return { errors, remote, notes, third };
 }
+test("Closing the middle tab during a window refresh keeps its right neighbor", async () => {
+  const { errors, remote, notes, third } = await openThreeTabs();
+  await pickPage(notes.title, notes.url);
+  const close = remote.holdClose(notes.targetId);
+  click(screen.getByLabelText("Close Other"));
+  await close.received;
+  const refresh = remote.holdNextNative("getWindow");
+  remote.duplicate(primary.targetId);
+  await refresh.received;
+  await act(async () => {
+    await close.release();
+  });
+  await refresh.release();
+  await expectStreamingAt(third.url);
+  selected(third.title);
+  await sendTo(remote, third.targetId, "after refresh");
+  expect(errors.reports).toStrictEqual([]);
+});
 test("Closing three tabs together can prepare a blank while the first two disappear", async () => {
   const { errors, remote, notes, third } = await openThreeTabs();
   const checks: ReturnType<Remote["holdNextMembership"]>[] = [];
@@ -779,6 +819,28 @@ test.each(["New tab", "Close Example"])(
     expect(errors.reports).toStrictEqual([]);
   },
 );
+test("A cancelled replacement cannot take input before its native receipt arrives", async () => {
+  const visibility = context.mocks.browser.visibilityState("visible");
+  const remote = await openWindow();
+  const receipt = remote.holdNextNative("createTab");
+  click(screen.getByLabelText("Close Example"));
+  await receipt.received;
+  visibility.changeTo("hidden");
+  await screen.findByText("Viewing paused");
+  visibility.changeTo("visible");
+  await expectStreamingAt(home);
+  const temporary = tab("New tab");
+  await userEvent.click(temporary);
+  selected("Example");
+  expect(temporary).toHaveAttribute("aria-disabled", "true");
+  expect(screen.getByLabelText("Close New tab")).toBeEnabled();
+  await sendTo(remote, "main", "still on Example");
+  await receipt.release();
+  await waitFor(() => {
+    expect(remote.targets).toStrictEqual([primary, sibling]);
+  });
+  await expectStreamingAt(home);
+});
 test("Example accepts input on resume before the cancelled New tab receipt arrives", async () => {
   const visibility = context.mocks.browser.visibilityState("visible");
   const remote = await openWindow();
@@ -932,6 +994,9 @@ test("Resuming ignores a failed check from the previous close and allows a fresh
   await screen.findByText("Viewing paused");
   visibility.changeTo("visible");
   await expectStreamingAt(home);
+  await pickPage("Other", other);
+  await sendTo(remote, "notes", "before obsolete check returns");
+  await pickPage("Example", home);
   await act(async () => {
     await proof.releaseFailure("Window lookup failed");
   });
@@ -1850,6 +1915,7 @@ test("browser-viewer-interaction-078 A late failure restores Example without dis
   expect(tab("Example")).not.toHaveAttribute("aria-disabled", "true");
   expect(field()).toHaveFocus();
   expect(field()).toHaveValue("chosen.example/draft");
+  await sendTo(remote, "main", "after refusal");
 });
 test("browser-viewer-interaction-084 Resuming after a rejected stop requires a fresh picture", async () => {
   const visibility = context.mocks.browser.visibilityState("visible");
@@ -2257,8 +2323,7 @@ test("browser-viewer-interaction-125 The recovered frames connection keeps Other
     }),
   );
 });
-test("browser-viewer-interaction-164 Widening removes the focused picker without stealing a later draft", async () => {
-  await localPair();
+function tabStripResizer() {
   const budget = screen
     .getByLabelText("Close Example")
     .closest("[data-browser-tab-budget]");
@@ -2266,10 +2331,35 @@ test("browser-viewer-interaction-164 Widening removes the focused picker without
     throw new Error("Missing browser tab budget");
   }
   const size = vi.spyOn(budget, "getBoundingClientRect");
-  function resize(width: number) {
+  return (width: number) => {
     size.mockReturnValue(new DOMRect(0, 0, width, 44));
     window.dispatchEvent(new Event("resize"));
-  }
+  };
+}
+test("A tab awaiting a close reply cannot be selected from All tabs or by Chrome", async () => {
+  const remote = await localPair();
+  const close = remote.holdClose("notes");
+  click(screen.getByLabelText("Close Other"));
+  await close.received;
+  const resize = tabStripResizer();
+  resize(90);
+  await userEvent.click(await screen.findByLabelText("All tabs"));
+  const otherTab = await screen.findByText("Other", {
+    selector: '[role="menuitemradio"] span',
+  });
+  expect(otherTab.closest('[role="menuitemradio"]')).toHaveAttribute(
+    "aria-disabled",
+    "true",
+  );
+  await userEvent.keyboard("{Escape}");
+  remote.event("BrowserUse.activeTargetChanged", { targetId: "notes" });
+  await sendTo(remote, "main", "still on Example");
+  await close.release();
+  await expectStreamingAt(home);
+});
+test("browser-viewer-interaction-164 Widening removes the focused picker without stealing a later draft", async () => {
+  await localPair();
+  const resize = tabStripResizer();
   resize(90);
   const picker = await screen.findByLabelText("All tabs");
   picker.focus();
