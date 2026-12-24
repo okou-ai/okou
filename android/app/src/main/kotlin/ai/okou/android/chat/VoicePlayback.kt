@@ -6,8 +6,8 @@ import ai.okou.android.R
 import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.artifacts.MediaStream
 import ai.okou.android.artifacts.rememberArtifactMediaPlayer
-import androidx.compose.animation.core.withInfiniteAnimationFrameMillis
-import androidx.compose.foundation.layout.size
+import ai.okou.android.rememberDestinationResumed
+import android.os.Handler
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.derivedStateOf
@@ -174,6 +174,12 @@ internal fun VoicePlayer(
                 )
             val player = controller.player
             if (player != null) {
+                fun syncPosition() {
+                    val now = player.currentPosition
+                    if (now >= 0L && abs(now - position.longValue) >= VoicePositionStepMillis) {
+                        position.longValue = now
+                    }
+                }
                 DisposableEffect(player) {
                     fun updatePlayback() {
                         if (playback.active !== owner || index != clipIndex) return
@@ -187,10 +193,10 @@ internal fun VoicePlayer(
                                 index = 0
                                 stop()
                             }
-                        } else if (
-                            !player.playWhenReady && player.playbackState == Player.STATE_READY
-                        ) {
-                            stop()
+                        } else {
+                            if (player.playbackState == Player.STATE_READY) syncPosition()
+                            if (!player.playWhenReady && player.playbackState == Player.STATE_READY)
+                                stop()
                         }
                     }
                     val listener =
@@ -204,14 +210,26 @@ internal fun VoicePlayer(
                     updatePlayback()
                     onDispose { player.removeListener(listener) }
                 }
-                if (playing)
-                    LaunchedWhenInteractive(player) {
-                        while (true) withInfiniteAnimationFrameMillis {
-                            val now = player.currentPosition
-                            if (abs(now - position.longValue) >= VoicePositionStepMillis)
-                                position.longValue = now
+                if (playing && rememberDestinationResumed()) {
+                    DisposableEffect(player) {
+                        val handler = Handler(player.applicationLooper)
+                        var disposed = false
+                        val poll =
+                            object : Runnable {
+                                override fun run() {
+                                    if (disposed || playback.active !== owner || index != clipIndex)
+                                        return
+                                    syncPosition()
+                                    handler.postDelayed(this, VoicePositionStepMillis)
+                                }
+                            }
+                        poll.run()
+                        onDispose {
+                            disposed = true
+                            handler.removeCallbacks(poll)
                         }
                     }
+                }
             }
         }
     }
