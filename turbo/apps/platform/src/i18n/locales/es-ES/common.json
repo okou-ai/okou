@@ -1890,7 +1890,7 @@
         "continue": "Continuar",
         "filesystemFullDescription": "Este proceso no pudo guardar más archivos. Vuelve a intentarlo para continuar.",
         "filesystemFullTitle": "Este proceso se quedó sin espacio",
-        "fiveHourReset": "El límite de 5 h se restablece {{time}}",
+        "fiveHourReset": "El límite de 5 h se restablece el {{time}}",
         "googleAccountVerificationDescription": "Abre Antigravity con la misma cuenta de Google, completa la verificación y vuelve a intentarlo.",
         "googleAccountVerificationTitle": "Debes verificar tu cuenta de Google",
         "inputTooLargeDescription": "Acorta el mensaje y vuelve a enviarlo.",
@@ -1932,7 +1932,7 @@
         "usageDescription": "Puedes continuar cuando se restablezca tu límite de uso o cambiar de modelo ahora.",
         "usageFallbackTitle": "Se alcanzó el límite del proveedor de modelos",
         "usageTitle": "Se alcanzó el límite de {{framework}}",
-        "weeklyReset": "El límite semanal se restablece {{time}}"
+        "weeklyReset": "El límite semanal se restablece el {{time}}"
       },
       "runCancelled": "Ejecución pausada — continúa."
     },
@@ -2415,13 +2415,13 @@
       "done": {
         "allDone": "Todo hecho — {{time}}",
         "default": "Completado",
-        "delivered": "Entregado a {{time}}",
+        "delivered": "Entregado — {{time}}",
         "doneAndDusted": "Hecho y listo — {{time}}",
-        "finished": "Terminado a {{time}}, a tu servicio",
+        "finished": "Tarea terminada, a tu disposición — {{time}}",
         "missionComplete": "Misión cumplida, {{time}}",
-        "signedOff": "Firmado a {{time}}",
-        "wrap": "Eso fue todo — {{time}}",
-        "wrappedUp": "Terminado en {{time}}"
+        "signedOff": "Trabajo terminado — {{time}}",
+        "wrap": "Todo listo — {{time}}",
+        "wrappedUp": "Terminado — {{time}}"
       },
       "duration": {
         "hoursMinutesShort": "{{hours}} h {{minutes}} min",
@@ -2447,24 +2447,24 @@
       "fastModeWillBeOff": "El modo rápido se desactivará",
       "fastModeWillBeOn": "El modo rápido se activará",
       "justNow": "Justo ahora",
-      "keepGoing": "Sigue",
-      "keepGoingAt": "Sigue adelante · {{timestamp}}",
+      "keepGoing": "Continuar",
+      "keepGoingAt": "Continuar · {{timestamp}}",
       "modelChangedTo": "Modelo cambiado a {{model}}",
-      "modelWorkedFor": "{{model}} trabajó durante {{duration}}",
+      "modelWorkedFor": "{{model}} · Duración {{duration}}",
       "modelWorkingFor": "{{model}} lleva {{duration}} trabajando",
       "relatedArtifactCount_one": "{{formattedCount}} artefacto",
       "relatedArtifactCount_many": "{{formattedCount}} artefactos",
       "relatedArtifactCount_other": "{{formattedCount}} artefactos",
       "relatedArtifacts": "Artefactos relacionados",
-      "selectedModelAppliesAfterCurrentRun": "Tu modelo seleccionado {{model}} entrará en vigor después de esta ejecución",
+      "selectedModelAppliesAfterCurrentRun": "La próxima ejecución usará {{model}}",
       "speedChangedTo": "Velocidad cambiada a {{speed}}",
       "thinking": {
         "default": "Pensando..."
       },
       "ultrafastModelName": "{{model}} · Ultrarrápido",
       "viewLogs": "Ver registros de ejecución",
-      "workedFor": "Trabajo realizado durante {{duration}}",
-      "workingFor": "Trabajando durante {{duration}}"
+      "workedFor": "Duración · {{duration}}",
+      "workingFor": "En curso · {{duration}}"
     },
     "sharing": {
       "accessNote": "Solo tú puedes cambiar el acceso.",
@@ -5617,7 +5617,7 @@
         "limitReached": "Límite alcanzado",
         "lowUsage": "Uso de suscripciones: queda menos del 20 %",
         "modelWeeklyLimit": "Límite semanal de {{model}}",
-        "resetTimeUnavailable": "Hora de reinicio no disponible",
+        "resetTimeUnavailable": "Hora de restablecimiento no disponible",
         "updated": "Actualizado el {{date}}",
         "usage": "Uso de {{provider}}",
         "usageRemaining": "{{window}} restante de {{provider}}",
@@ -5833,7 +5833,7 @@
           "account": "Cuenta",
           "plan": "Plan",
           "remaining": "Disponible",
-          "resets": "Reinicios"
+          "resets": "Restablecimientos"
         },
         "connect": "Conectar",
         "connectAccount": "Conectar cuenta",
@@ -5841,7 +5841,7 @@
         "creditsLabel": "Créditos de {{provider}}",
         "creditsUnlimited": "Ilimitados",
         "disconnectAccount": "Desconectar cuenta",
-        "disconnectDescription": "Esto elimina la cuenta de Okou. No cancelará tu suscripción con el proveedor.",
+        "disconnectDescription": "Se quitará esta cuenta de Okou. Tu suscripción con el proveedor no se cancelará.",
         "disconnecting": "Desconectando…",
         "disconnectTitle": "¿Desconectar {{account}}?",
         "loadError": "No se pudieron cargar tus cuentas.",
@@ -5855,8 +5855,8 @@
           "fiveHour": "5h",
           "fiveHourShort": "5h",
           "left": "{{percent}} restante",
-          "modelWeekly": "{{model}} semanal",
-          "stale": "Atención",
+          "modelWeekly": "Límite semanal de {{model}}",
+          "stale": "Hay que volver a conectar",
           "week": "Semana",
           "weekShort": "S"
         },
@@ -5896,12 +5896,12 @@
         "ultrafastUsage": "Consume más de tu cuota de Codex."
       },
       "reset": {
-        "confirmDescription": "Usa un restablecimiento de Codex para reiniciar tus periodos de consumo actuales. Te quedan {{remaining}}.",
+        "confirmDescription": "El consumo de los periodos en curso volverá a cero. Se descontará un restablecimiento de Codex. {{remaining}}.",
         "progress": "Restableciendo...",
         "remaining_one": "Queda {{value}} restablecimiento",
         "remaining_many": "Quedan {{value}} restablecimientos",
         "remaining_other": "Quedan {{value}} restablecimientos",
-        "remainingUnavailable": "Reinicios no disponibles",
+        "remainingUnavailable": "No se ha podido consultar cuántos restablecimientos quedan",
         "remainingUnknown": "Restablecimientos —",
         "remainingWithExpiry_one": "Queda {{value}} restablecimiento · vence {{expiry}}",
         "remainingWithExpiry_many": "Quedan {{value}} restablecimientos · vencen {{expiry}}",
@@ -5916,14 +5916,14 @@
         "resetUnneeded": "No es necesario restablecer el uso de Codex ahora"
       },
       "usage": {
-        "inDays": "en {{days}}d",
-        "inDaysHours": "en {{days}}d {{hours}}h",
-        "inHours": "en {{hours}}h",
-        "inHoursMinutes": "en {{hours}}h {{minutes}}m",
-        "inLessThanMinute": "en <1 min",
-        "inMinutes": "en {{minutes}}m",
+        "inDays": "en {{days}} d",
+        "inDaysHours": "en {{days}} d {{hours}} h",
+        "inHours": "en {{hours}} h",
+        "inHoursMinutes": "en {{hours}} h {{minutes}} min",
+        "inLessThanMinute": "en menos de 1 min",
+        "inMinutes": "en {{minutes}} min",
         "resetsAt": "se restablece el {{date}}",
-        "resetsRaw": "se restablece {{value}}",
+        "resetsRaw": "Restablecimiento · {{value}}",
         "resetsRelative": "Se restablece {{relative}}",
         "resetTimePassed": "Ya pasó la hora de restablecimiento",
         "resetTimePassedTitle": "Ya pasó la hora de restablecimiento"

@@ -1,16 +1,9 @@
 package ai.okou.android
 
-import ai.okou.android.updates.play.PlayUpdateSettings
+import ai.okou.android.updates.play.PlayUpdateHost
 import ai.okou.android.updates.play.PlayUpdateState
 import ai.okou.android.updates.play.PlayUpdates
-import ai.okou.android.updates.play.RequiredPlayUpdate
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.safeDrawingPadding
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Modifier
 import androidx.lifecycle.Lifecycle
 
 internal fun OkouApplication.createAppUpdates() =
@@ -26,18 +19,11 @@ internal class AppUpdateHost(private val activity: MainActivity) {
         updateRequired: Boolean,
         content: @Composable (AppUpdateControls) -> Unit,
     ) {
-        if (updateRequired) {
-            RequiredPlayUpdate(activity.packageName, updateState.installedVersion)
-        } else {
-            Box(
-                Modifier.fillMaxSize()
-                    .background(MaterialTheme.colorScheme.background)
-                    .safeDrawingPadding(),
-            ) {
-                content(
-                    AppUpdateControls(settings = { PlayUpdateSettings(activity.packageName, it) }),
-                )
-            }
+        PlayUpdateHost(activity.packageName, updateState.installedVersion, updateRequired) {
+            settings,
+            available,
+            dismiss ->
+            content(AppUpdateControls(settings, available, dismiss))
         }
     }
 }

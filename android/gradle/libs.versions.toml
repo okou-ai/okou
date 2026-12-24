@@ -128,6 +128,7 @@ ratex-android = { module = "io.github.erweixin:ratex-android", version.ref = "ra
 ably-device = { module = "io.ably.pubsub:device", version.ref = "ably" }
 sentry-android-core = { module = "io.sentry:sentry-android-core", version.ref = "sentry-android" }
 firebase-messaging = { module = "com.google.firebase:firebase-messaging", version.ref = "firebase-messaging" }
+play-app-update = { module = "com.google.android.play:app-update", version = "2.1.0" }
 play-services-auth = { module = "com.google.android.gms:play-services-auth", version.ref = "play-services-auth" }
 play-services-base = { module = "com.google.android.gms:play-services-base", version.ref = "play-services-base" }
 

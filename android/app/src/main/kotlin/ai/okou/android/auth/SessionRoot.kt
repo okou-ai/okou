@@ -25,7 +25,6 @@ import ai.okou.android.SettingsRow
 import ai.okou.android.SettingsScreen
 import ai.okou.android.SettingsSection
 import ai.okou.android.SettingsTrigger
-import ai.okou.android.UpdateToolbarContent
 import ai.okou.android.WorkspaceFeedbackHost
 import ai.okou.android.WorkspaceFeedbackRequest
 import ai.okou.android.WorkspaceMenu
@@ -165,7 +164,7 @@ internal fun SessionRoot(
     appUpdates: @Composable ((SnackbarHostState) -> Unit)? = null,
     notifications: @Composable (() -> Unit)? = null,
     pushDiagnostics: @Composable (() -> Unit)? = null,
-    updateToolbarAction: UpdateToolbarContent? = null,
+    updateAvailable: Boolean = false,
     incomingShare: IncomingShare? = null,
     consumeIncomingShare: (String) -> IncomingShare? = { null },
     notificationTaps: NotificationTapInbox? = null,
@@ -465,7 +464,7 @@ internal fun SessionRoot(
                                         ready?.organization?.role?.let {
                                             it == OrganizationRole.ADMIN
                                         } ?: (workspace?.role == "org:admin"),
-                                    updateToolbarAction = updateToolbarAction,
+                                    updateAvailable = updateAvailable,
                                     incomingShare =
                                         incomingShare.takeUnless {
                                             startupRecovery != null ||
@@ -833,6 +832,7 @@ private fun WorkspaceSettingsContent(
             if (showDeveloperOptions) {
                 DeveloperOptionsPage(
                     snackbar,
+                    preferences = ready?.preferences,
                     pushDiagnostics = pushDiagnostics,
                     featureSwitches = {
                         SettingsGroup {

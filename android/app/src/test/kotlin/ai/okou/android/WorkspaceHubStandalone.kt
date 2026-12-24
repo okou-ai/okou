@@ -37,6 +37,7 @@ import ai.okou.android.state.rememberDirectoryReturnFocus
 import ai.okou.android.state.rememberWorkflowsRoute
 import ai.okou.android.state.rememberWorkspacePageState
 import ai.okou.android.workflows.WorkflowDetailHost
+import ai.okou.android.workflows.WorkflowModel
 import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.BackHandler
@@ -87,6 +88,7 @@ internal fun WorkspaceHubStandalone(
     artifacts: ArtifactCatalogModel? = null,
     connectors: ConnectorModel? = null,
     computers: RemoteDeviceDirectoryModel? = null,
+    workflows: WorkflowModel? = null,
     initialArtifactId: String? = null,
     initialWorkflowId: String? = null,
     initialComputerId: String? = null,
@@ -112,7 +114,6 @@ internal fun WorkspaceHubStandalone(
         rememberArtifactSaveLauncher(it, artifactPage)
     }
 
-    // The workflow fixture only restores the loading and recovery UI before a model is available.
     val workflowPageState = rememberWorkspacePageState()
     var workflowRoute by rememberWorkflowsRoute(initialId = initialWorkflowId)
     val workflowPosition = rememberLazyListState()
@@ -557,7 +558,7 @@ internal fun WorkspaceHubStandalone(
                     artifactReturnFocus = artifactReturnFocus,
                     artifactRefreshAnnouncements = artifactRefreshAnnouncements,
                     artifactSelectedId = artifactPage.selectedId,
-                    workflows = null,
+                    workflows = workflows,
                     workflowRoute = workflowRoute,
                     workflowPosition = workflowPosition,
                     workflowReturnFocus = workflowReturnFocus,
@@ -582,7 +583,7 @@ internal fun WorkspaceHubStandalone(
                     wide = wide,
                     workspaceReady = actionsEnabled,
                     startupRecovery = startupRecovery,
-                    searchWorkflowsAvailable = false,
+                    searchWorkflowsAvailable = workflows != null,
                     searchArtifactsAvailable = artifacts != null,
                     searchConnectorsAvailable = connectors != null,
                     searchComputersAvailable = computers != null,

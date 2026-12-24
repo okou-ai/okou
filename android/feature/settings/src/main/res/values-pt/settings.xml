@@ -189,7 +189,7 @@
     <string name="settings_proactive_loading">Carregando serviços proativos</string>
     <string name="settings_proactive_needs_timezone">Escolha um fuso horário para programar o envio.</string>
     <string name="settings_proactive_read_failed">Não foi possível carregar esta configuração agora.</string>
-    <string name="settings_proactive_refresh_failed">Não foi possível sincronizar. A última configuração confirmada está sendo exibida.</string>
+    <string name="settings_refresh_failed">Não foi possível sincronizar. A última configuração confirmada está sendo exibida.</string>
     <string name="settings_proactive_preparing">Preparando a programação…</string>
     <string name="settings_proactive_schedule_failed">Sua escolha foi salva. Verifique a programação.</string>
     <string name="settings_morning_brief">Resumo matinal</string>
@@ -222,6 +222,12 @@
     <string name="settings_notifications_unavailable_detail">As notificações push exigem o Google Play Services.</string>
     <string name="settings_developer_options">Opções do desenvolvedor</string>
     <string name="settings_developer_build_commit">Commit da compilação</string>
+    <string name="settings_debug_run_title">Logs de depuração de execuções</string>
+    <string name="settings_debug_run_warning">Apenas para engenheiros da Okou. Ao ativar os logs, você abre mão da garantia de retenção zero de dados (ZDR). Todo o conteúdo das execuções que você iniciar neste espaço de trabalho em qualquer dispositivo antes do horário limite será registrado. Desativar as opções do desenvolvedor não interrompe o registro.</string>
+    <string name="settings_debug_run_reset">Cada toque reinicia o prazo.</string>
+    <string name="settings_debug_run_no_cutoff">Nenhum horário limite definido</string>
+    <string name="settings_debug_run_cutoff">Horário limite: %1$s</string>
+    <string name="settings_debug_run_save_failed">Não foi possível confirmar o horário limite dos logs de depuração.</string>
     <string name="settings_push_diagnostics">Diagnóstico de notificações push</string>
     <string name="settings_push_diagnostics_registration">Resultado do registro</string>
     <string name="settings_push_diagnostics_receipt">Processamento push</string>

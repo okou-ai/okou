@@ -185,7 +185,7 @@
     <string name="settings_proactive_loading">正在載入主動服務</string>
     <string name="settings_proactive_needs_timezone">請先選擇時區以安排傳送。</string>
     <string name="settings_proactive_read_failed">暫時無法載入此設定。</string>
-    <string name="settings_proactive_refresh_failed">同步失敗，正在顯示上次確認的設定。</string>
+    <string name="settings_refresh_failed">同步失敗，正在顯示上次確認的設定。</string>
     <string name="settings_proactive_preparing">正在準備排程…</string>
     <string name="settings_proactive_schedule_failed">設定已儲存，排程需要處理。</string>
     <string name="settings_morning_brief">晨報</string>
@@ -218,6 +218,12 @@
     <string name="settings_notifications_unavailable_detail">推播通知需要 Google Play 服務。</string>
     <string name="settings_developer_options">開發人員選項</string>
     <string name="settings_developer_build_commit">建置提交</string>
+    <string name="settings_debug_run_title">執行偵錯日誌</string>
+    <string name="settings_debug_run_warning">僅限 Okou 工程師使用。啟用即放棄零資料保留（ZDR）保障。截止前，你從任何裝置在此工作區啟動的任務都會被完整記錄。關閉開發人員選項也不會提前停止記錄。</string>
+    <string name="settings_debug_run_reset">每次點選都會重新計時。</string>
+    <string name="settings_debug_run_no_cutoff">尚未設定截止時間</string>
+    <string name="settings_debug_run_cutoff">截止時間為 %1$s</string>
+    <string name="settings_debug_run_save_failed">無法確認執行偵錯日誌的截止時間。</string>
     <string name="settings_push_diagnostics">推播診斷</string>
     <string name="settings_push_diagnostics_registration">註冊結果</string>
     <string name="settings_push_diagnostics_receipt">推播處理</string>

@@ -96,18 +96,18 @@ internal fun WorkspaceProjectDraftRecovery(
 internal fun rememberChatDraftIds(
     threads: List<ConfirmedChat>,
     composer: State<ComposerState>?,
-    selectedChatId: String?,
+    listReadOrder: Long,
 ): State<Set<String>> {
     val confirmed = remember(threads) { threads.confirmedDraftIds() }
     val flags =
-        remember(composer, selectedChatId) {
+        remember(composer) {
             derivedStateOf(structuralEqualityPolicy()) {
-                composer?.value?.listDraftFlags(selectedChatId).orEmpty()
+                composer?.value?.listDraftFlags()
             }
         }
-    return remember(confirmed, flags) {
+    return remember(confirmed, flags, listReadOrder) {
         derivedStateOf(structuralEqualityPolicy()) {
-            draftThreadIdsFromFlags(confirmed, flags.value)
+            flags.value?.let { draftThreadIdsFromFlags(confirmed, it, listReadOrder) } ?: confirmed
         }
     }
 }
@@ -181,7 +181,7 @@ internal fun WorkspaceChatListPane(
     key(shareEpoch) {
         ChatListScreen(
             list,
-            rememberChatDraftIds(list.threads, composerInput, selectedChatId),
+            rememberChatDraftIds(list.threads, composerInput, list.draftListReadOrder),
             onOpenChat,
             list.acceptedNewChats,
             onOpenProvisionalChat,

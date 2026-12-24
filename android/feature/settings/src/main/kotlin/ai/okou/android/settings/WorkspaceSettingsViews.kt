@@ -355,6 +355,16 @@ fun WorkspaceSettingsFeedback(
                         it::dismissCatalogFailure,
                     )
                 }
+            SettingsDestination.DeveloperOptions ->
+                preferences?.let { member ->
+                    val preferenceState by member.uiState.collectAsStateWithLifecycle()
+                    settingsRefreshError(
+                        snackbar,
+                        preferenceState.debugRunRefreshFailure,
+                        R.string.settings_refresh_failed,
+                        member::dismissDebugRunRefreshFailure,
+                    )
+                }
             SettingsDestination.FeatureSwitches -> {
                 val switchesState by model.featureSwitches.state.collectAsStateWithLifecycle()
                 settingsRefreshError(
@@ -517,6 +527,7 @@ fun githubCommitUrl(commitSha: String): HttpUrl =
 fun DeveloperOptionsPage(
     snackbar: SnackbarHostState,
     commitSha: String = PackagedBuildCommit.read(LocalContext.current.assets),
+    preferences: MemberPreferencesModel? = null,
     pushDiagnostics: @Composable (() -> Unit)? = null,
     featureSwitches: @Composable (() -> Unit)? = null,
 ) {
@@ -533,6 +544,7 @@ fun DeveloperOptionsPage(
         )
     }
     featureSwitches?.invoke()
+    RunDebugLogs(preferences)
     pushDiagnostics?.invoke()
 }
 

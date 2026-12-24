@@ -130,14 +130,8 @@ private val searchMatchWeight = FontWeight.Bold
 private data class SearchSources(
     val chats: ChatListUiState,
     val remote: WorkspaceSearchResults?,
-    val workflows: SearchRead<SearchWorkflowHit>?,
-    val connectors: SearchRead<SearchConnectorHit>?,
-    val computers: SearchRead<SearchComputerHit>?,
     val workspacePreparation: SearchRead<Nothing>?,
     val recentlyOpened: List<String>,
-    val workflowReadStartedAt: TimeMark?,
-    val connectorReadStartedAt: TimeMark?,
-    val computerReadStartedAt: TimeMark?,
 )
 
 internal class WorkspaceSearchInputFocus {
@@ -267,30 +261,8 @@ internal fun WorkspaceSearchScreen(
         },
 ) {
     ObserveCommittedSearchInput(search.input, search::onComposingChange, search::commitQuery)
-    val incomingResults =
-        SearchSources(
-            state,
-            remote,
-            workflowResults,
-            connectorResults,
-            computerResults,
-            workspacePreparation,
-            recentlyOpened,
-            workflowReadStartedAt,
-            connectorReadStartedAt,
-            computerReadStartedAt,
-        )
-    val (
-        resultList,
-        displayedRemote,
-        resultWorkflows,
-        resultConnectors,
-        resultComputers,
-        resultPreparation,
-        resultRecents,
-        resultWorkflowStart,
-        resultConnectorStart,
-        resultComputerStart) =
+    val incomingResults = SearchSources(state, remote, workspacePreparation, recentlyOpened)
+    val (resultList, displayedRemote, resultPreparation, resultRecents) =
         key(
             search,
             onOpenWorkflow != null,
@@ -299,9 +271,6 @@ internal fun WorkspaceSearchScreen(
             onOpenComputer != null,
             remote?.messages == SearchRead.AccessLost,
             remote?.artifacts == SearchRead.AccessLost,
-            workflowResults == SearchRead.AccessLost,
-            connectorResults == SearchRead.AccessLost,
-            computerResults == SearchRead.AccessLost,
         ) {
             retainSearchResultsWhileComposing(incomingResults, search.hasPendingInput)
         }
@@ -358,17 +327,17 @@ internal fun WorkspaceSearchScreen(
                 }
             }
             if (onOpenWorkflow != null) {
-                resultWorkflows.settled()?.let {
+                workflowResults.settled()?.let {
                     put(WorkspaceSearchType.Workflows, SearchCount(it.rows.size))
                 }
             }
             if (onOpenConnector != null) {
-                resultConnectors.settled()?.let {
+                connectorResults.settled()?.let {
                     put(WorkspaceSearchType.Connectors, SearchCount(it.rows.size))
                 }
             }
             if (onOpenComputer != null) {
-                resultComputers.settled()?.let {
+                computerResults.settled()?.let {
                     put(WorkspaceSearchType.Computers, SearchCount(it.rows.size))
                 }
             }
@@ -499,9 +468,9 @@ internal fun WorkspaceSearchScreen(
                             resultList,
                             search,
                             resultRemote,
-                            resultWorkflows,
-                            resultConnectors,
-                            resultComputers,
+                            workflowResults,
+                            connectorResults,
+                            computerResults,
                             resultPreparation,
                             resultRecents,
                             matchingChats,
@@ -516,9 +485,9 @@ internal fun WorkspaceSearchScreen(
                             onOpenComputer,
                             resolveMessageChats,
                             restoreResultFocus,
-                            resultWorkflowStart,
-                            resultConnectorStart,
-                            resultComputerStart,
+                            workflowReadStartedAt,
+                            connectorReadStartedAt,
+                            computerReadStartedAt,
                             guardResultNavigation = guardResultNavigation,
                             actionErrors = actionErrors,
                             onSelectType = { type ->
@@ -1467,13 +1436,15 @@ private fun SearchGroup(group: SearchItem.Group, onMore: () -> Unit) {
                 },
             )
             if (count != null) {
-                Text(
-                    count,
-                    Modifier.alignByBaseline().clearAndSetSemantics {},
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    style = MaterialTheme.typography.labelMedium,
-                    maxLines = 1,
-                )
+                // The heading announces the localized count once, including lower bounds.
+                Box(Modifier.alignByBaseline().clearAndSetSemantics {}) {
+                    Text(
+                        count,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.labelMedium,
+                        maxLines = 1,
+                    )
+                }
             }
         }
         if (group.more) {

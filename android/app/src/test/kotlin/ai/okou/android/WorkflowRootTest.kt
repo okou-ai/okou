@@ -3,6 +3,7 @@ package ai.okou.android
 import ai.okou.android.chat.ChatChanges
 import ai.okou.android.chat.ChatListModel
 import ai.okou.android.chat.ComposerJournalStore
+import ai.okou.android.chat.assertSearchCount
 import ai.okou.android.designsystem.foundations.OkouLineHeightRatio
 import ai.okou.android.feature.workflows.R as WorkflowsR
 import ai.okou.android.workflows.WorkflowDraftOutcome
@@ -2845,6 +2846,53 @@ internal class WorkflowSearchRootTest : WorkflowRootTestFixture() {
         tag("search_type_All").assertIsDisplayed().assertIsSelected()
         clickBack()
         tag("workspace_search_entry").assertIsDisplayed()
+    }
+
+    @Test
+    fun workflowCountsFollowTheSameQueryAcrossBothViewsAndRespectTheDirectoryScope() {
+        app.gate.countDown()
+        openSearch("elease")
+        val personal = app.fixture.releaseTitle
+        val shared = app.fixture.sharedTitle
+        fun checkAll() {
+            assertSearchState("All", "elease")
+            assertSearchCount("Workflows", 2)
+            node(searchHit(personal)).assertIsDisplayed()
+            node(searchHit(shared)).assertIsDisplayed()
+        }
+        checkAll()
+        selectTab("Workflows")
+        assertSearchState("Workflows", "elease")
+        awaitTag("workflow_row_$WORKFLOW_RELEASE").assertTextContains(personal)
+        awaitTag("workflow_row_$WORKFLOW_SHARED").assertTextContains(shared)
+        selectScope("Only me")
+        tag("workflow_row_$WORKFLOW_RELEASE").assertIsDisplayed()
+        tag("workflow_row_$WORKFLOW_SHARED").assertDoesNotExist()
+        selectTab("All")
+        checkAll()
+    }
+
+    @Test
+    fun connectorCountsIncludeEachServiceOnceAcrossBothViews() {
+        app.gate.countDown()
+        openSearch("oogle")
+        fun checkAll() {
+            assertSearchState("All", "oogle")
+            assertSearchCount("Connectors", 2)
+            node(searchHit("Google Calendar")).assertIsDisplayed()
+            node(searchHit("Google Drive")).assertIsDisplayed()
+        }
+        checkAll()
+        selectTab("Connectors")
+        assertSearchState("Connectors", "oogle")
+        awaitTag("connector-$CONNECTOR_CALENDAR").assertTextContains("Google Calendar")
+        awaitTag("connector-google-drive").assertTextContains("Google Drive")
+        tag("connector_filter").performClick()
+        node(hasText("Connected only") and hasAnyAncestor(isPopup())).performClick()
+        tag("connector-$CONNECTOR_CALENDAR").assertIsDisplayed()
+        tag("connector-google-drive").assertDoesNotExist()
+        selectTab("All")
+        checkAll()
     }
 
     @Test

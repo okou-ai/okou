@@ -60,9 +60,9 @@ overrides:
   # zod below 4.6.6 can exhaust memory while validating oversized collections
   # (GHSA-mrhx-c7xc-m3w5). Remove when every workspace dependency requires >=4.6.6.
   zod: ^4.6.6
-  # Slack SDK 7.x still permits axios versions affected by GHSA-6746-99mh-37fc.
-  # Remove when the SDK requires axios >=1.21.1, which requires follow-redirects >=1.16.2.
-  "@slack/web-api>axios": 1.21.1
+  # Slack SDK 7.x still permits axios versions affected by GHSA-26pv-57r2-4g6r.
+  # Remove when the SDK requires axios >=1.22.0.
+  "@slack/web-api>axios": 1.22.0
   # AJV and express-rate-limit still permit vulnerable transitive releases.
   # Remove these floors when upstream requires the patched versions.
   "ajv>fast-uri": ^3.1.7

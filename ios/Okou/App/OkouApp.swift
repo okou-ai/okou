@@ -269,7 +269,7 @@ private struct WorkspaceRootView: View {
     }
     .task(id: OkouWidgetLinks.shared.requestID) {
       guard let threadID = OkouWidgetLinks.shared.takeChat(in: workspaceID) else { return }
-      if await store.openChatLink(.thread(id: threadID, runID: nil)) { closeSidebar() }
+      if await store.openChatLink(.init(threadID: threadID)) { closeSidebar() }
     }
     .modifier(
       NewChatNavigation(

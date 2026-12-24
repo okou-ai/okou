@@ -21,6 +21,7 @@ import ai.okou.android.jsonResponse
 import ai.okou.android.requireRequest
 import ai.okou.android.runChatApiTest
 import ai.okou.android.runStep
+import ai.okou.android.testConfirmedChat
 import java.net.ConnectException
 import java.net.SocketTimeoutException
 import kotlinx.coroutines.CancellationException
@@ -517,7 +518,7 @@ class ChatListSyncTest {
     }
 
     @Test
-    fun savedLocalDraftsFillTheListUntilTheIndexBecomesAuthoritative() {
+    fun localEditsAndClearsOverrideTheConfirmedListWhileSavedCopiesFollowIt() {
         val drafts =
             mapOf(
                 "thread:$CHAT_PERSONAL" to EditableComposerDraft("Cached draft"),
@@ -526,10 +527,15 @@ class ChatListSyncTest {
                 "new:" to EditableComposerDraft("New chat draft", dirty = true),
             )
         val flags = threadDraftFlags(drafts)
-        assertEquals(setOf(CHAT_PERSONAL, "edited"), draftThreadIdsFromFlags(null, flags))
+        val threads =
+            listOf(
+                testConfirmedChat(id = CHAT_PERSONAL).copy(hasDraft = false),
+                testConfirmedChat(id = CHAT_IN_PROJECT).copy(hasDraft = true),
+                testConfirmedChat(id = "remote-draft").copy(hasDraft = true),
+            )
         assertEquals(
             setOf("remote-draft", "edited"),
-            draftThreadIdsFromFlags(setOf(CHAT_IN_PROJECT, "remote-draft"), flags),
+            draftThreadIdsFromFlags(threads.confirmedDraftIds(), flags),
         )
         assertEquals(setOf("edited"), draftThreadIdsFromFlags(emptySet(), flags))
     }

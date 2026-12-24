@@ -318,7 +318,7 @@ private fun ProactiveSettingState.detail(default: Int): Int =
     when {
         confirmed?.needsTimezone == true -> R.string.settings_proactive_needs_timezone
         readFailed && confirmed == null -> R.string.settings_proactive_read_failed
-        readFailed -> R.string.settings_proactive_refresh_failed
+        readFailed -> R.string.settings_refresh_failed
         else ->
             when (confirmed?.status) {
                 ProactiveStatus.Preparing -> R.string.settings_proactive_preparing

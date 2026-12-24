@@ -20,7 +20,6 @@ struct ChatDetailView: View {
   @State private var localDay = Date.now
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @Environment(\.openURL) private var openURL
-  @Environment(\.openChatSource) private var openChatSource
   @Environment(\.chatFeedbackClearance) private var feedbackClearance
   @Environment(\.aiDataSharingGate) private var requireAIDataSharing
   @State private var scrolling: ConversationScrollCoordinator
@@ -129,7 +128,6 @@ struct ChatDetailView: View {
           .frame(maxWidth: ConversationCollectionRow.readableWidth)
           .frame(maxWidth: .infinity)
           .environment(\.openURL, openURL)
-          .environment(\.openChatSource, openChatSource)
           .environment(\.permissionWorkspaceName, workspaceName)
           .environment(\.aiDataSharingGate, requireAIDataSharing)
       }

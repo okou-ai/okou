@@ -60,9 +60,9 @@ WebView isolation, manifest security, and testing conventions, see the
 | [Models](features/models.md)                             | Model picker, subscriptions & limits, and subscription token usage                        |
 | [Credits](features/credits.md)                           | Read-only credit balance, member balances, and credit usage                               |
 | [Notifications](features/notifications.md)               | Notification setting, permission timing, tray appearance, tap routing, and sync           |
-| [Developer options](features/developer-options.md)       | Debug-gated build commit, push diagnostics, recent push records, and feature switches     |
+| [Developer options](features/developer-options.md)       | Build commit, feature switches, run debug logs, push diagnostics and recent push records  |
 | [Home screen](features/home-screen.md)                   | Quick-entry routing, App Shortcuts, Quick Settings Tiles, and home-screen widgets         |
-| [App updates](features/app-updates.md)                   | Check timing, toolbar & Settings entry, update detail, downloads, and forced update       |
+| [App updates](features/app-updates.md)                   | Check timing, Settings indicator and entry, downloads, and required updates               |
 
 ## What belongs in `android/design/`
 

@@ -2384,13 +2384,13 @@
       "done": {
         "allDone": "Alles erledigt – {{time}}",
         "default": "Erledigt",
-        "delivered": "Geliefert am {{time}}",
-        "doneAndDusted": "Vollständig erledigt – {{time}}",
-        "finished": "Fertiggestellt um {{time}}",
-        "missionComplete": "Mission abgeschlossen, {{time}}",
-        "signedOff": "Abgemeldet um {{time}}",
+        "delivered": "Geliefert – {{time}}",
+        "doneAndDusted": "Alles geschafft – {{time}}",
+        "finished": "Fertig und bereit für mehr – {{time}}",
+        "missionComplete": "Mission erfüllt – {{time}}",
+        "signedOff": "Arbeit beendet – {{time}}",
         "wrap": "Abgeschlossen – {{time}}",
-        "wrappedUp": "Abgeschlossen um {{time}}"
+        "wrappedUp": "Erledigt – {{time}}"
       },
       "duration": {
         "hoursMinutesShort": "{{hours}} h {{minutes}} min",
@@ -2416,20 +2416,20 @@
       "keepGoing": "Fortsetzen",
       "keepGoingAt": "Fortsetzen · {{timestamp}}",
       "modelChangedTo": "Modell wurde auf {{model}} geändert",
-      "modelWorkedFor": "{{model}} arbeitete {{duration}} lang",
-      "modelWorkingFor": "{{model}} arbeitet seit {{duration}}",
+      "modelWorkedFor": "{{model}} · Dauer {{duration}}",
+      "modelWorkingFor": "{{model}} läuft seit {{duration}}",
       "relatedArtifactCount_one": "{{formattedCount}} Artefakt",
       "relatedArtifactCount_other": "{{formattedCount}} Artefakte",
       "relatedArtifacts": "Zugehörige Artefakte",
-      "selectedModelAppliesAfterCurrentRun": "Ihr ausgewähltes {{model}}-Modell wird nach dieser Ausführung wirksam",
+      "selectedModelAppliesAfterCurrentRun": "Nächster Durchlauf mit {{model}}",
       "speedChangedTo": "Geschwindigkeit auf {{speed}} geändert",
       "thinking": {
         "default": "Denke nach..."
       },
       "ultrafastModelName": "{{model}} · Ultraschnell",
       "viewLogs": "Ausführungsprotokolle anzeigen",
-      "workedFor": "Ausgeführt in {{duration}}",
-      "workingFor": "Seit {{duration}} in Arbeit"
+      "workedFor": "Dauer {{duration}}",
+      "workingFor": "Läuft seit {{duration}}"
     },
     "sharing": {
       "accessNote": "Nur du kannst den Zugriff ändern.",
@@ -5563,7 +5563,7 @@
         "limitReached": "Limit erreicht",
         "lowUsage": "Abonnementnutzung: weniger als 20 % verbleibend",
         "modelWeeklyLimit": "{{model}} Wochenlimit",
-        "resetTimeUnavailable": "Rücksetzzeit nicht verfügbar",
+        "resetTimeUnavailable": "Zeitpunkt des Resets unbekannt",
         "updated": "Aktualisiert {{date}}",
         "usage": "{{provider}} Nutzung",
         "usageRemaining": "{{provider}} {{window}} übrig",
@@ -5779,7 +5779,7 @@
           "account": "Konto",
           "plan": "Tarif",
           "remaining": "Verbleibend",
-          "resets": "Zurücksetzungen"
+          "resets": "Resets"
         },
         "connect": "Verbinden",
         "connectAccount": "Konto verbinden",
@@ -5787,7 +5787,7 @@
         "creditsLabel": "{{provider}}-Credits",
         "creditsUnlimited": "Unbegrenzt",
         "disconnectAccount": "Konto trennen",
-        "disconnectDescription": "Dadurch wird das Konto aus Okou entfernt. Ihr Abonnement beim Anbieter wird nicht gekündigt.",
+        "disconnectDescription": "Das Konto wird aus Okou entfernt. Dein Abo beim Anbieter wird dadurch nicht gekündigt.",
         "disconnecting": "Verbindung wird getrennt…",
         "disconnectTitle": "{{account}} trennen?",
         "loadError": "Deine Konten konnten nicht geladen werden.",
@@ -5801,8 +5801,8 @@
           "fiveHour": "5h",
           "fiveHourShort": "5h",
           "left": "{{percent}} übrig",
-          "modelWeekly": "{{model}} Woche",
-          "stale": "Aufmerksamkeit",
+          "modelWeekly": "Wochenlimit für {{model}}",
+          "stale": "Erneute Verbindung nötig",
           "week": "Woche",
           "weekShort": "W"
         },
@@ -5842,11 +5842,11 @@
         "ultrafastUsage": "Verbraucht mehr von deinem Codex-Kontingent."
       },
       "reset": {
-        "confirmDescription": "Verwenden Sie einen Codex-Reset, um Ihre aktuellen Nutzungsfenster zurückzusetzen. Sie haben {{remaining}}.",
+        "confirmDescription": "Damit setzt du die Nutzung für alle laufenden Zeiträume zurück. Das kostet einen Codex-Reset. {{remaining}}.",
         "progress": "Zurücksetzen...",
         "remaining_one": "{{value}} Reset übrig",
         "remaining_other": "{{value}} Resets übrig",
-        "remainingUnavailable": "Verbleibende Resets nicht verfügbar",
+        "remainingUnavailable": "Anzahl der übrigen Resets unbekannt",
         "remainingUnknown": "Resets —",
         "remainingWithExpiry_one": "{{value}} Reset übrig · läuft {{expiry}} ab",
         "remainingWithExpiry_other": "{{value}} Resets übrig · laufen {{expiry}} ab",
@@ -5866,11 +5866,11 @@
         "inHoursMinutes": "in {{hours}} Std. {{minutes}} Min.",
         "inLessThanMinute": "in <1 Min.",
         "inMinutes": "in {{minutes}} Min.",
-        "resetsAt": "setzt {{date}} zurück",
-        "resetsRaw": "setzt {{value}} zurück",
-        "resetsRelative": "Setzt {{relative}} zurück",
-        "resetTimePassed": "Reset-Zeit verstrichen",
-        "resetTimePassedTitle": "Die Rücksetzzeit ist abgelaufen"
+        "resetsAt": "Reset am {{date}}",
+        "resetsRaw": "Reset – {{value}}",
+        "resetsRelative": "Reset {{relative}}",
+        "resetTimePassed": "Zeitpunkt des Resets bereits verstrichen",
+        "resetTimePassedTitle": "Zeitpunkt des Resets bereits verstrichen"
       }
     },
     "paidTools": {

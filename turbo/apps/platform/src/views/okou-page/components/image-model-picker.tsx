@@ -411,8 +411,7 @@ export function ImageModelPicker(props: ImageModelPickerProps) {
           className={
             // A narrow composer gives the task's line to its parameters, so the
             // name truncates only when that line runs out; inline at the width
-            // rule it keeps its 160px cap. Narrow sides of 6px let GPT Image 2
-            // sit beside the actions from the composer-task-inline width.
+            // rule it keeps its 160px cap.
             composer
               ? "h-8 w-auto min-w-0 max-w-none gap-1 border-transparent bg-transparent px-1.5 text-xs text-muted-foreground hover:bg-state-hover [&>[data-slot=select-icon]>svg]:size-3 composer-wide:max-w-40 composer-wide:px-2"
               : undefined

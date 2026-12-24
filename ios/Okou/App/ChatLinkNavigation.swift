@@ -3,9 +3,14 @@ import Foundation
 import SwiftUI
 
 /// Only routes owned by the configured web origin can change workspace navigation.
-enum ChatLinkDestination: Equatable {
-  case thread(id: String, runID: String?)
-  case workflow(id: String)
+struct ChatLinkDestination: Equatable {
+  let threadID: String
+  let runID: String?
+
+  init(threadID: String, runID: String? = nil) {
+    self.threadID = threadID
+    self.runID = runID
+  }
 
   init?(url: URL, webURL: URL) {
     guard let url = URLComponents(url: url, resolvingAgainstBaseURL: true),
@@ -26,15 +31,11 @@ enum ChatLinkDestination: Equatable {
         else { return nil }
         runID = String(fragment.dropFirst(4)).lowercased()
       }
-      self = .thread(id: path[1].lowercased(), runID: runID)
+      self.init(threadID: path[1].lowercased(), runID: runID)
     } else {
       return nil
     }
   }
-}
-
-extension EnvironmentValues {
-  @Entry var openChatSource: (@MainActor (ChatLinkDestination) -> Void)?
 }
 
 struct ChatLinkNavigation: ViewModifier {
@@ -59,9 +60,6 @@ struct ChatLinkNavigation: ViewModifier {
     let message = linkError ?? store.chatLinkError
     return
       content
-      .environment(\.openChatSource) { destination in
-        request = Request(destination: destination)
-      }
       .environment(
         \.openURL,
         OpenURLAction { url in

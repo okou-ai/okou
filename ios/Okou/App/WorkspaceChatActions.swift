@@ -7,7 +7,6 @@ import Foundation
 @MainActor
 final class WorkspaceChatActions {
   private weak var workspace: WorkspaceStore?
-  private let client: APIClient
   private let sync: ChatSync
   private let commands: ChatCommands
   private let lifecycleTasks: LifecycleTasks
@@ -72,7 +71,7 @@ final class WorkspaceChatActions {
   var threadPreview: ChatThreadPreviewResources? { presentation.threadPreview }
 
   init(
-    workspace: WorkspaceStore, client: APIClient, sync: ChatSync, commands: ChatCommands,
+    workspace: WorkspaceStore, sync: ChatSync, commands: ChatCommands,
     lifecycleTasks: LifecycleTasks,
     didSelect: @escaping @MainActor (ChatThread) -> Void,
     didFinishOpening: @escaping @MainActor () -> Void,
@@ -97,7 +96,6 @@ final class WorkspaceChatActions {
     forkValue = Computed(equals: { $0 === $1 }, { get in try get(state).fork })
     previewValue = Computed(equals: { $0 === $1 }, { get in try get(state).threadPreview })
     self.workspace = workspace
-    self.client = client
     self.sync = sync
     self.commands = commands
     self.lifecycleTasks = lifecycleTasks
@@ -162,56 +160,32 @@ final class WorkspaceChatActions {
     func ownsRequest() -> Bool {
       !closed && !needsUpgrade && !Task.isCancelled && chatLinkRequestID == requestID
     }
-    do {
-      let id: String
-      let runID: String?
-      switch destination {
-      case .thread(let threadID, let sourceRunID):
-        id = threadID
-        runID = sourceRunID
-      case .workflow(let workflowID):
-        let threadID = try await client.workflowChatThreadID(workflowID)
-        guard ownsRequest() else { return false }
-        guard let threadID else {
-          presentation.chatLinkError = "This workflow's chat is no longer available."
-          return false
-        }
-        id = threadID
-        runID = nil
-      }
-      await workspace.list.restoreCached()
-      guard ownsRequest() else { return false }
-      if !workspace.list.threads.contains(where: { $0.id == id }) {
-        let refreshed = await workspace.list.refresh(waitForCurrent: true)
-        guard ownsRequest(), refreshed, workspace.list.error == nil else { return false }
-      }
-      guard ownsRequest() else { return false }
-      // Keep the destination resident while its history resolves the run anchor.
-      openingThreadID = id
-      guard let conversation = workspace.conversation(for: id) else {
-        presentation.chatLinkError = "This chat is no longer available in this workspace."
-        return false
-      }
-      didSelect(conversation.thread)
-      await conversation.restoreCached()
-      guard ownsRequest() else { return false }
-      if let runID {
-        if !conversation.revealRun(runID) {
-          await conversation.refresh(waitForCurrent: true)
-          guard ownsRequest() else { return false }
-          _ = conversation.revealRun(runID)
-        }
-      }
-      guard ownsRequest() else { return false }
-      return true
-    } catch is CancellationError {
-      return false
-    } catch {
-      guard ownsRequest() else { return false }
-      presentation.chatLinkError = error.localizedDescription
-      handle(error)
+    let id = destination.threadID
+    await workspace.list.restoreCached()
+    guard ownsRequest() else { return false }
+    if !workspace.list.threads.contains(where: { $0.id == id }) {
+      let refreshed = await workspace.list.refresh(waitForCurrent: true)
+      guard ownsRequest(), refreshed, workspace.list.error == nil else { return false }
+    }
+    guard ownsRequest() else { return false }
+    // Keep the destination resident while its history resolves the run anchor.
+    openingThreadID = id
+    guard let conversation = workspace.conversation(for: id) else {
+      presentation.chatLinkError = "This chat is no longer available in this workspace."
       return false
     }
+    didSelect(conversation.thread)
+    await conversation.restoreCached()
+    guard ownsRequest() else { return false }
+    if let runID = destination.runID {
+      if !conversation.revealRun(runID) {
+        await conversation.refresh(waitForCurrent: true)
+        guard ownsRequest() else { return false }
+        _ = conversation.revealRun(runID)
+      }
+    }
+    guard ownsRequest() else { return false }
+    return true
   }
 
   func openSearchResult(_ id: String) async -> Bool {

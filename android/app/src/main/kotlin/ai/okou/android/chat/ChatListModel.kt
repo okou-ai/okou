@@ -141,6 +141,7 @@ data class ChatListUiState(
     val threads: List<ConfirmedChat> = emptyList(),
     val listPhase: ChatReadPhase = ChatReadPhase.Idle,
     val listReadFailure: ChatListReadFailure? = null,
+    internal val draftListReadOrder: Long = 0,
     internal val listSkeletonStartedAt: TimeMark? = null,
     val listRetryProgressVisible: Boolean = false,
     internal val listRefreshFailureOrder: Long? = null,
@@ -502,6 +503,7 @@ internal constructor(
         val result: ChatListSync.Result,
         val projection: ReplayedChats,
         val acknowledgedBeforeRead: Set<String>,
+        val draftListReadOrder: Long,
     )
 
     private var pendingListRead: ListReadBatch? = null
@@ -1465,6 +1467,7 @@ internal constructor(
                     rebased.result,
                     rebased.projection,
                     acknowledgedBeforeRead = rebased.acknowledgedBeforeRead,
+                    draftListReadOrder = rebased.draftListReadOrder,
                 )
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -1520,9 +1523,11 @@ internal constructor(
             val finishedActivity =
                 if (reconciliation != null) projection.completedOutgoingAttempts() else emptyMap()
             val acknowledgedBeforeRead = projection.acknowledgedEventIds(includeRenames = true)
+            val draftListReadOrder = SavedDraftMarker.currentOrder()
             val result = sync.synchronize(confirmed?.checkpoint)
             publishList(
                 result,
+                draftListReadOrder = draftListReadOrder,
                 finishedActivity = finishedActivity,
                 acknowledgedBeforeRead = acknowledgedBeforeRead,
             )
@@ -1615,11 +1620,18 @@ internal constructor(
         val acknowledgedBeforeRead = projection.acknowledgedEventIds(includeRenames = false)
         listRebaseJob = viewModelScope.launch {
             try {
+                val draftListReadOrder = SavedDraftMarker.currentOrder()
                 val rebased = sync.rebase(checkpoint) ?: return@launch
                 val projection = withContext(dispatcher) { replayChatList(rebased.checkpoint) }
                 requireCurrent()
                 readyListRebase =
-                    PreparedListRebase(checkpoint, rebased, projection, acknowledgedBeforeRead)
+                    PreparedListRebase(
+                        checkpoint,
+                        rebased,
+                        projection,
+                        acknowledgedBeforeRead,
+                        draftListReadOrder,
+                    )
                 listReadRequests.trySend(Unit)
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -1635,6 +1647,7 @@ internal constructor(
         preparedProjection: ReplayedChats? = null,
         finishedActivity: Map<String, ChatListProjection.OutgoingAttempt> = emptyMap(),
         acknowledgedBeforeRead: Set<String>,
+        draftListReadOrder: Long,
     ) {
         requireCurrent()
         result.deletedThreadIds.forEach(::confirmDeletion)
@@ -1686,6 +1699,7 @@ internal constructor(
         val state =
             previousState.copy(
                 confirmedAt = saved.confirmedAt,
+                draftListReadOrder = draftListReadOrder,
                 source = ChatListSource.Network,
                 listPhase = ChatReadPhase.Ready,
                 listReadFailure = null,

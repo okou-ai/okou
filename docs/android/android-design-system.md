@@ -728,14 +728,14 @@ the specification chapter linked from each pattern is the contract.
   (`list-filter`).
   The menu is an icon on Inbox and names any other filter ("Unread"), so a filtered list never
   reads as missing chats. It holds the filters (Inbox, Unread, Archived, Muted), a divider,
-  then Mark all as read and New Project. An available app update keeps its own amber capsule
-  8 dp before the menu. ([Inbox](../../android/design/features/inbox.md#home-toolbar))
+  then Mark all as read and New Project. ([Inbox](../../android/design/features/inbox.md#home-toolbar))
 - **Thumb-reach bottom bar**: the account's avatar (`OkouProfileAvatar` filling its own
-  48 dp target, with no circle behind it) opens Settings on the start side; a "New chat"
-  floating capsule with `square-pen`
-  fills the middle; search is the floating circle on the end side and opens search in place
-  over the header. The bar floats 16 dp above the safe bottom, with Snackbars 8 dp above it;
-  in a short window it sits inline at the start of the list.
+  48 dp target, with no circle behind it) opens Settings on the start side. It shows an unread
+  dot and announces `New version` for an
+  [available update](../../android/design/features/app-updates.md#entry-and-presentation).
+  The floating capsule with `square-pen` fills the middle. The floating circle on the end
+  side opens search in place over the header. The bar floats 16 dp above the safe bottom,
+  with Snackbars 8 dp above it. In a short window it sits inline at the start of the list.
   ([Inbox](../../android/design/features/inbox.md#bottom-bar))
 - **Rows**: For You first (its `hand-heart` in the status column, a sky unread dot, a medium
   title while unread), then Projects, then chats; pinned chats lead their group. Chat rows are

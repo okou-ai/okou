@@ -173,13 +173,23 @@ Back, and returns.
   that chat unless it already has a draft or the user started editing from
   another New Chat entry. Leave independent workspace content in New Chat.
   On creation failure, keep follow-up edits with the restored draft.
-- **Indicators & sync:** Update list draft indicators on meaningful local edits
-  (pending/queued sends do not count as drafts). Persist locally and sync
+- **Indicators & sync:** Hide the submitted draft marker immediately on Send,
+  including when returning to the list before it refreshes. Pending and queued
+  messages do not count as drafts. Show new input immediately, including
+  text and quotes added while local drafts load. If sending is rejected,
+  show the saved draft marker in both single- and two-pane layouts
+  and in the Status and Chats widget. Selecting a chat does not change its
+  marker. A local edit shows the marker, deliberately clearing the draft
+  hides it, and an unchanged editor follows the latest confirmed draft or
+  list result. A send only hides the draft it submitted. Persist locally and sync
   text, inline references, editable quotes, uploaded files, and voice clips
   silently with bounded retry. Pause sync and leave the server draft untouched
   if Android cannot edit any part of it, including unknown attachment details
-  or malformed references in the body or quote notes. An empty list of parts
-  in a saved message is invalid. Each uploaded file needs an ID, filename and
+  or malformed references in the body or quote notes. A saved message with
+  nonempty parts keeps its marker even when the editor cannot restore it,
+  such as a computer with Chrome profiles in the body or a quote note.
+  This also applies when it replaces a message still being sent. An empty list
+  of parts in a saved message is invalid. Each uploaded file needs an ID, filename and
   content type. File parts and attachment rows must agree on these fields
   and the number of copies. Each copy remains independently removable.
   A For You suggestion can keep a forwarded chat with its run, but the same
@@ -477,7 +487,10 @@ rejected, access-lost, or process exit.
   If saving the next draft replaces a sent message's draft, keep that
   replacement until its own send succeeds or the user changes it.
   If the save response is lost, check which draft is on the server before
-  retrying or clearing it.
+  retrying or clearing it. If a late save response indicates that another
+  device already sent the draft, preserve that device's next draft through
+  acceptance or retry. While its contents reload, show the new draft as soon
+  as the chat list confirms it.
   If a newer refresh is pending, check it before clearing or saving.
   When sending a draft prepared by For You, a refresh of that draft still
   allows clearing it after acceptance or saving follow-up edits after
