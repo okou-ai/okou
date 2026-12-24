@@ -310,7 +310,7 @@ internal fun SendFlightOverlay(motion: SendMotion) {
     val flight = motion.flight ?: return
     val departure = flight.departure ?: return
     val measurer = rememberTextMeasurer(cacheSize = 1)
-    val landingStyle = MaterialTheme.typography.bodyLarge
+    val landingStyle = MaterialTheme.typography.userMessageBody
     val ink = MaterialTheme.colorScheme.onSurface
     val fill = LocalOkouColors.current.tokens.gray200
     var page by remember { mutableStateOf<LayoutCoordinates?>(null) }

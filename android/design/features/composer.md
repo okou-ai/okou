@@ -14,8 +14,10 @@ and pane widths.
 - **Surface:** The branded iOS composer surface (`OkouComposerSurface`): the
   `card` fill (white in light) with the floating controls' `1dp` edge, the
   same focused or not, and no shadow or elevation, even over the scrolling
-  transcript; amber stays for `Send`. Text is `bodyLarge` `OnSurface`; the
-  single-line `What can I help with?` placeholder is `Placeholder`.
+  transcript. Reserve amber for `Send`. Use `OnSurface` text and the same
+  `bodyLarge` with `16sp` type and `24sp` line height for prose, typed
+  references and quote notes, even before the first reference is inserted.
+  The single-line `What can I help with?` placeholder is `Placeholder`.
 - **Capsule and open surface:** At one line the surface is a `48dp` capsule
   with `+` flush at its leading edge and the trailing action flush at its
   trailing edge. It opens, as iOS does, while the editor has focus or the
@@ -44,6 +46,10 @@ and pane widths.
 | Single & multiline | At one line the text region is at least `max(48dp, 1 line + 22dp)`, vertically centred, `8dp` after `+` and `4dp` before the trailing action. Open, it is at least two lines.                                                                                                                               |
 | Height cap         | The editor grows to six lines, then scrolls; the text area is also capped at `30%` of pre-IME window height (`48–160dp` at default scale), measuring attachments separately.                                                                                                                                |
 | Actions            | Leading `+` (`20dp` `OnSurface` glyph, `48dp` target, always kept in place and disabled when locked or unready), then the chosen model's mark while open. Trailing: the plain ink mic, then the primary action in a `48dp` circle. Both always show; `Send` is neutral grey while there is nothing to send. |
+
+At large font sizes, count whole lines using the scaled body text and its
+line-height ratio. When the caret reaches the end of a long draft, show
+complete lines up to the top of the editor.
 
 The primary action keeps one place and changes role in it: `Send` (amber
 `PrimaryAction`, ink `arrow-up`), `Stop` while a run is active and the draft is
@@ -395,15 +401,14 @@ unavailable`. If a full row cannot fit above the composer, open the
 Keep its device ID and name snapshot through editing, saved drafts, sends and
 failed-send recovery. Reuse inline mention styling and deletion. Preserve
 existing text, references, quotes, files and project selection. Opening the
-composer neither sends a message nor grants access. Computer references enter
-from device detail and do not expand the suggestion list.
+composer neither sends a message nor grants access.
 
-Mutually exclusive with `/`; triggers on a single caret in an ASCII `@` token
-at start or after whitespace (ignoring emails and full-width `＠`). Searches
-loaded Projects and non-hidden titled Chats (prefix before substring, up to 3
-per type filling unused slots up to 6 total, Projects before Chats per tier) in
-the shared popup (`20dp` icon and up to two lines of `bodyLarge` for chat and
-Project titles, full-screen sheet fallback when tight).
+Trigger on a single caret inside an ASCII `@` token at the start or after
+whitespace (ignoring emails and full-width `＠`). Show either `@` or `/`
+suggestions in the shared popup, using the full-screen picker when tight.
+Show a `20dp` symbol, localized type and up to two lines of `bodyLarge` for
+titles. Include the source chat title when available for an artifact.
+Announce each result as one action.
 
 For a Project, title the popup and sheet `Mention an item`. When the
 Project has a connected folder, append up to eight file and folder
@@ -416,7 +421,7 @@ Keep local suggestions available during search. Show `Searching…` while
 checking the Project connection or waiting for the keyboard to commit a
 changed query. Send only committed queries to the computer. Report file
 search progress, no matches or an unavailable search after the Project
-check. A Project without a connected folder keeps the ordinary local results.
+check. A Project without a connected folder keeps the other candidates.
 
 Keep path results when the keyboard marks an already committed word without
 changing the query. Changing the query, editor, Project or connection
@@ -426,7 +431,28 @@ path replaces the current token in the message, a gap or a quote note.
 It never uploads, grants access or sends. `+` → `Files` still picks phone
 attachments.
 
-Keep the bound `@Title` token in the draft. Show the shared
+- Rank prefixes before substrings. Within each tier keep Projects, chats,
+  computers and artifacts in that order. Loaded Projects and visible titled
+  chats share six places, reserving three per type and filling unused places.
+  Add up to three computers and three artifacts.
+- Offer linked computers the member can see, including shared and offline
+  computers. As in [computer detail](computers.md#new-chat-and-system-usage),
+  exclude phone entries and devices without a connection.
+  Offer the member’s whole artifacts from visible chats in the
+  current Project. New Message uses the selected Project. Outside Projects or
+  before a Project has a chat, omit artifacts. Quoting selected text from an
+  artifact remains a separate action.
+- Load each directory on demand. Keep other matches usable while loading or
+  if a directory is unavailable. Search larger artifact lists after a pause
+  in typing. When a search requires the server, clearing it loads the
+  current list again so an earlier result cannot replace a newer one.
+  Clear obsolete results on access, workspace or destination changes.
+  Arrow keys highlight a result. Enter or a tap inserts that exact
+  item at the active query, preserving focus and surrounding text. Choosing
+  a result never sends a message, runs a command or grants access.
+
+Keep the bound `@Title` token in the draft, or the title alone for an
+artifact. Show the shared
 [inline reference](../shared/foundations.md#inline-references) in its place,
 including in text between quotes and notes below them. Use the same
 [symbols and types as the sent message](conversation.md#structured-feedback-and-inline-references).
@@ -558,6 +584,11 @@ failure).
   on committed words and edits before IME commit. Change destination and note
   while waiting. Check equal filenames in different folders, long paths,
   keyboard selection, a folder alone and cross-device edits before retry.
+- Pick same-name computers and artifacts in New Chat, a reply, a quote note
+  and between quotes. Check keyboard selection and compact search, an empty
+  result, a delayed result after changing Projects, revoked access, and
+  a replacement with the same title. Verify the chosen identity on reopen,
+  remote refresh, rejection and retry.
 
 - Check chart-only, multiple charts, edit, clear, switching and reopen.
   Verify no shared draft write for choices alone and no choices in body

@@ -4,6 +4,7 @@ import { useLoadableSet } from "ccstate-react/experimental";
 import { useTranslation } from "react-i18next";
 import type { ConcurrencyInfo } from "@okouai/api-contracts/contracts/runs";
 import {
+  panelSurfaceClassName,
   Dialog,
   DialogContent,
   DialogDescription,
@@ -37,7 +38,7 @@ import {
   startConcurrencyCheckout$,
 } from "../../signals/okou-page/billing.ts";
 import { startQueuePlanUpgrade$ } from "../../signals/queue-page/queue-plan-upgrade.ts";
-import { ThreadPanelHeader } from "../okou-page/thread-panel.tsx";
+import { ThreadPanelHeader } from "../okou-page/workspace-panel-header.tsx";
 import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import {
   numberFormat$,
@@ -895,7 +896,7 @@ export function QueuePanel() {
     <aside
       aria-label={title}
       aria-describedby="queue-description"
-      className="flex h-full min-h-0 w-full flex-col bg-background"
+      className={panelSurfaceClassName}
     >
       <ThreadPanelHeader
         title={title}

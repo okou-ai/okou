@@ -71,6 +71,9 @@
     <string name="connector_account_unavailable">This account is no longer available.</string>
     <string name="connector_unavailable">Authorization is unavailable for this account.</string>
     <string name="connector_no_method">This service has no account setup action here.</string>
+    <string name="connector_setup_instructions">Setup instructions</string>
+    <string name="connector_field_required">Required</string>
+    <string name="connector_field_optional">Optional</string>
     <string name="connector_authorize_browser">Choose an account and review access on the provider’s page.</string>
     <string name="connector_authorize_no_auth">This service can be enabled without signing in to a provider.</string>
     <string name="connector_continue_provider">Continue to provider</string>

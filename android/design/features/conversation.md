@@ -111,9 +111,9 @@ no transcript notice.
   choices, never private instructions or an older automatic report default.
   Omit the entire row when there are no explicit choices.
 - **[Inline references](../shared/foundations.md#inline-references):** Keep
-  adjacent prose and references in a single selectable paragraph. Use
-  `bodyLarge` at `16/24sp` for the sent sentence, type and name, including
-  notes below quotes. The default inline symbol stays `18dp`. Show the
+  adjacent prose and references in a single selectable paragraph. Match the
+  editor’s `16sp` text and `24sp` line height in ordinary user bubbles and
+  quote notes. Scale the `18dp` symbol with the actual text size. Show the
   literal snapshot even for URL- or Markdown-like names. Distinguish `Chat`
   (`chat_bubble`), `Project` (`folder`), `Computer` (`computer`, including the
   selected browser profile names), `Artifact` (`description`), `Template`
@@ -123,6 +123,10 @@ no transcript notice.
   failed and confirmed messages, including notes. Keep a typed path plain.
   Reading a file or folder reference never contacts the computer.
   Match the editor’s `PrimaryContainer` fill and `OnPrimaryContainer` symbol and text.
+  Keep the selected computer name or whole artifact title from the message
+  through sending, retry and reload, including when a quote note contains the
+  reference. A whole artifact stays distinct from a file attachment and a
+  quoted passage, even with the same name.
   Leave line spacing and adjacent prose clear when a long label wraps. Keep
   the editor’s normal line breaking so a short label can move with its symbol.
   A reference can stand alone. In the message and the user's note, tap a

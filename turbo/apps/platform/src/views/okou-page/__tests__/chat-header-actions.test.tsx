@@ -175,6 +175,9 @@ test("chat-header-loading-002 empty mail and automation panels explain what will
   await choose("Manage emails", origin);
   const mail = await screen.findByRole("complementary", { name: "Emails" });
   const view = within(mail);
+  await expect(
+    view.findByRole("heading", { name: "Emails 0" }),
+  ).resolves.toBeVisible();
   await expect(view.findByText("No emails yet")).resolves.toBeInTheDocument();
   expect(
     view.getByText(
@@ -190,6 +193,9 @@ test("chat-header-loading-002 empty mail and automation panels explain what will
   await expect(
     within(panel).findByText("No automations yet"),
   ).resolves.toBeInTheDocument();
+  expect(
+    within(panel).getByRole("heading", { name: "Automations" }),
+  ).toBeVisible();
   expect(
     within(panel).getByText(
       "Automations that run in this chat will show up here.",

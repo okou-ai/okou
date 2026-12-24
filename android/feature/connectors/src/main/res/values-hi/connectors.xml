@@ -71,6 +71,9 @@
     <string name="connector_account_unavailable">यह खाता अब उपलब्ध नहीं है।</string>
     <string name="connector_unavailable">इस खाते को अनुमति नहीं दी जा सकती।</string>
     <string name="connector_no_method">इस सेवा का खाता यहाँ सेट अप नहीं किया जा सकता।</string>
+    <string name="connector_setup_instructions">सेटअप के निर्देश</string>
+    <string name="connector_field_required">ज़रूरी</string>
+    <string name="connector_field_optional">वैकल्पिक</string>
     <string name="connector_authorize_browser">सेवा प्रदाता के पेज पर खाता चुनें और ऐक्सेस की समीक्षा करें।</string>
     <string name="connector_authorize_no_auth">इस सेवा को चालू करने के लिए प्रदाता के साथ साइन इन करने की ज़रूरत नहीं है।</string>
     <string name="connector_continue_provider">सेवा प्रदाता के पेज पर जाएँ</string>

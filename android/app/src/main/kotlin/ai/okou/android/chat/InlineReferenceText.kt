@@ -18,6 +18,7 @@ import androidx.compose.foundation.text.selection.TextSelectionColors
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.Typography
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -61,11 +62,31 @@ import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.LineHeightStyle
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.text.BreakIterator
+
+// Keep the same 16/24sp paragraph metrics before, during and after inserting a reference.
+internal val Typography.userMessageBody: TextStyle
+    get() =
+        bodyLarge.copy(
+            fontSize = 16.sp,
+            lineHeight = 24.sp,
+            lineHeightStyle =
+                LineHeightStyle(
+                    alignment = LineHeightStyle.Alignment.Center,
+                    trim = LineHeightStyle.Trim.None,
+                ),
+        )
+
+// With nonlinear font scaling Compose preserves the line-to-font ratio. Converting the
+// line height independently can fit an extra, partially clipped row at 200%.
+internal fun Density.messageLineHeight(style: TextStyle) =
+    style.fontSize.toDp() * (style.lineHeight.value / style.fontSize.value)
 
 internal enum class ReferenceKind(@StringRes val label: Int, @DrawableRes val icon: Int) {
     Chat(R.string.inline_reference_chat, UiR.drawable.okou_ic_chat_bubble),

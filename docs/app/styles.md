@@ -1368,6 +1368,13 @@ Pages rendered inside a shared layout reuse that layout's outer container.
 Independent pages that already own their structure, such as `ExportPage`, keep
 their native root element. A page does not restate the shell it renders inside.
 
+For workspace side panels, `SplitPane` owns the width, resize handle, and
+divider. Use `panelSurfaceClassName` from `@okouai/ui` on the panel root to fill
+the slot and allow the body to shrink. `FullscreenPanel` applies it when docked.
+Use `ThreadPanelHeader` for titles, counts, and actions, or `panelHeaderClassName` for
+a custom toolbar. Keep filters and scrollable content below the header. Live
+browser tabs and chat retain their own controls.
+
 Viewport sizing stays on the existing native roots through
 `box-border h-full max-h-full min-h-full overflow-hidden`. Page roots reserve
 the bottom safe-area inset with `pb-(--sab)`; `SidebarLayout` uses `pb-0` so its

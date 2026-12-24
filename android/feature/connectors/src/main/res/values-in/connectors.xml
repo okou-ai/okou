@@ -71,6 +71,9 @@
     <string name="connector_account_unavailable">Akun ini tidak lagi tersedia.</string>
     <string name="connector_unavailable">Otorisasi tidak tersedia untuk akun ini.</string>
     <string name="connector_no_method">Penyiapan akun untuk layanan ini tidak tersedia di sini.</string>
+    <string name="connector_setup_instructions">Petunjuk penyiapan</string>
+    <string name="connector_field_required">Wajib</string>
+    <string name="connector_field_optional">Opsional</string>
     <string name="connector_authorize_browser">Pilih akun dan tinjau akses di halaman penyedia.</string>
     <string name="connector_authorize_no_auth">Layanan ini dapat diaktifkan tanpa masuk ke akun penyedia.</string>
     <string name="connector_continue_provider">Lanjut ke penyedia</string>

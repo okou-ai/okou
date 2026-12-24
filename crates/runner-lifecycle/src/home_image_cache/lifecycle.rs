@@ -1223,7 +1223,7 @@ impl HomeImageCache {
             &mut reader,
         )
         .await;
-        reader.warn_missing_fingerprints();
+        reader.report_missing_fingerprints();
         if inventory.omitted_groups && !inventory.incomplete {
             // A group evicted early can become recent again later in arbitrary
             // directory order. Revisit the selected groups to recover their

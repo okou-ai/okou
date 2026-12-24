@@ -225,6 +225,10 @@ test("chat-resources-realtime-005 A catalog publication adds the video to the al
   await setupPage({ context, path: "/chats/" + thread });
   const gallery = await openDetailsAndGallery(site.title);
   await within(gallery).findByText(site.title);
+  expect(within(gallery).getByText("Artifacts")).toBeVisible();
+  expect(
+    within(gallery).getByRole("heading", { name: "Artifacts 1" }),
+  ).toBeVisible();
   const topic = chatArtifactCatalogChangedEvent(thread);
   await waitFor(() => {
     return expect(context.mocks.ably.hasSubscription(topic)).toBeTruthy();
@@ -233,6 +237,9 @@ test("chat-resources-realtime-005 A catalog publication adds the video to the al
   expect(within(gallery).queryByText(video.title)).toBeNull();
   context.mocks.ably.trigger(topic, {});
   await expect(within(gallery).findByText(video.title)).resolves.toBeVisible();
+  expect(
+    within(gallery).getByRole("heading", { name: "Artifacts 2" }),
+  ).toBeVisible();
   expect(within(gallery).getByText(site.title)).toBeVisible();
 });
 test("chat-resources-002 The pending panel shows both resources together and retains them on reopening", async () => {

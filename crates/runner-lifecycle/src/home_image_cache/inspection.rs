@@ -38,7 +38,7 @@ impl HomeImageCache {
                 entries.push(entry);
             }
         }
-        scan.warn_missing_fingerprints();
+        scan.report_missing_fingerprints();
         entries.sort_unstable_by(|a, b| a.cache_key.cmp(&b.cache_key));
         let allocated = if entries
             .iter()

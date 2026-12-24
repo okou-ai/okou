@@ -1,18 +1,18 @@
 package ai.okou.android.chat
 
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.map
+import ai.okou.android.artifacts.ArtifactService
+import ai.okou.android.remotedevices.RemoteDeviceDirectoryService
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.StateFlow
 
-internal fun ChatListModel.composerMentions() =
-    ComposerMentions(
-        current = { uiState.value.let { composerMentionSource(it.projects, it.confirmedThreads) } },
-        changes =
-            uiState
-                .map { it.projects to it.confirmedThreads }
-                .distinctUntilChanged()
-                .map { (projects, chats) -> composerMentionSource(projects, chats) }
-                .distinctUntilChanged(),
-    )
+internal class ComposerMentions(
+    val chats: StateFlow<ChatListUiState>,
+    val computers: RemoteDeviceDirectoryService?,
+    val artifacts: ArtifactService,
+    val invalidations: Flow<ChatChanges>,
+    val authorized: () -> Boolean,
+    val sessionFailure: (Exception) -> Unit,
+)
 
 internal fun ChatListModel.composerSendActions() =
     ComposerSendActions(

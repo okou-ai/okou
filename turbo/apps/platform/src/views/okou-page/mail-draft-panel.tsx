@@ -1,3 +1,4 @@
+import { ThreadPanelHeader } from "./workspace-panel-header.tsx";
 import { rootSignal$ } from "../../signals/root-signal.ts";
 import { MailDraftTimeout } from "./mail-draft-timeout.tsx";
 import { GmailSendReview } from "./gmail-send-review.tsx";
@@ -14,7 +15,6 @@ import {
   Play,
   Send,
   Trash,
-  X,
 } from "lucide-react";
 import type {
   MailAttachment,
@@ -23,7 +23,13 @@ import type {
   MailInlineImage,
   ReviewedAttachmentFile,
 } from "@okouai/api-contracts/contracts/mail";
-import { Button, buttonVariants, cn } from "@okouai/ui";
+import {
+  panelHeaderClassName,
+  panelSurfaceClassName,
+  Button,
+  buttonVariants,
+  cn,
+} from "@okouai/ui";
 import { useGet, useLastLoadable, useLoadable, useSet } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import type { CSSProperties, ReactNode } from "react";
@@ -60,28 +66,18 @@ interface MailDraftPanelProps {
   readonly showCloseButton?: boolean;
 }
 
-function SidebarCloseButton({
-  close,
-}: {
-  readonly close: (() => void) | undefined;
-}) {
+function MailDraftHeader({ close }: { readonly close: () => void }) {
   const { t } = useTranslation();
-  if (!close) {
-    return null;
-  }
   return (
-    <Button
-      showTooltip
-      type="button"
-      onClick={close}
-      aria-label={t(($) => {
+    <ThreadPanelHeader
+      title={t(($) => {
+        return $.chat.mail.email;
+      })}
+      closeLabel={t(($) => {
         return $.chat.mail.closeDetails;
       })}
-      variant="quiet"
-      size="icon-sm"
-    >
-      <X size={16} />
-    </Button>
+      onClose={close}
+    />
   );
 }
 
@@ -100,19 +96,14 @@ function MailDraftSidebarSkeleton({
       aria-label={t(($) => {
         return $.chat.mail.loadingDetails;
       })}
-      className={cn(
-        "flex h-full w-full min-h-0 flex-col bg-background",
-        close && "border-l border-border/60 xl:border-l-0",
-      )}
+      className={panelSurfaceClassName}
     >
+      {showCloseButton && close && <MailDraftHeader close={close} />}
       <div className="min-h-0 flex-1 overflow-hidden px-5 py-5 animate-pulse">
         <div className="border-b border-border/60 pb-5">
-          <div className="flex items-start gap-3">
-            <div className="flex min-w-0 flex-1 items-center gap-2">
-              <div className="h-6 w-52 max-w-full rounded bg-muted/60" />
-              <div className="relative top-0.5 h-5 w-12 shrink-0 rounded-full bg-muted/50" />
-            </div>
-            {showCloseButton ? <SidebarCloseButton close={close} /> : null}
+          <div className="flex min-w-0 items-center gap-2">
+            <div className="h-6 w-52 max-w-full rounded bg-muted/60" />
+            <div className="relative top-0.5 h-5 w-12 shrink-0 rounded-full bg-muted/50" />
           </div>
           <div className="mt-4 flex items-center gap-3">
             <div className="size-9 shrink-0 rounded-full bg-muted/60" />
@@ -154,19 +145,20 @@ function UnavailableMailDraftSidebar({
       aria-label={t(($) => {
         return $.chat.mail.details;
       })}
-      className={cn(
-        "flex h-full w-full flex-col bg-background",
-        close && "border-l border-border/60 xl:border-l-0",
-      )}
+      className={panelSurfaceClassName}
     >
-      <div className="flex min-h-14 items-center border-b border-border/60 px-4">
-        <span className="min-w-0 flex-1 text-sm font-medium">
-          {t(($) => {
-            return $.chat.mail.email;
-          })}
-        </span>
-        {showCloseButton ? <SidebarCloseButton close={close} /> : null}
-      </div>
+      {showCloseButton &&
+        (close ? (
+          <MailDraftHeader close={close} />
+        ) : (
+          <header className={panelHeaderClassName}>
+            <span className="min-w-0 flex-1 text-sm font-medium">
+              {t(($) => {
+                return $.chat.mail.email;
+              })}
+            </span>
+          </header>
+        ))}
       <div className="flex flex-1 items-center justify-center px-6 text-center">
         <div className="grid max-w-sm justify-items-center gap-4">
           {typeof message === "string" ? (
@@ -207,13 +199,7 @@ function MailReconnectButton({ draft }: { readonly draft: MailDraft }) {
   );
 }
 
-function MailMessageHeader({
-  close,
-  draft,
-}: {
-  readonly close: (() => void) | undefined;
-  readonly draft: MailDraft;
-}) {
+function MailMessageHeader({ draft }: { readonly draft: MailDraft }) {
   const { t } = useTranslation();
   const active = draft.status === "draft";
   const bounced = Boolean(draft.bounces?.length);
@@ -222,41 +208,38 @@ function MailMessageHeader({
   const senderInitial = (senderName ?? draft.from).slice(0, 1).toUpperCase();
   return (
     <header className="border-b border-border/60 pb-5">
-      <div className="flex items-start gap-3">
-        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
-          <h1 className="break-words text-xl font-semibold leading-7 tracking-[-0.015em] text-foreground">
-            {draft.subject ||
-              t(($) => {
-                return $.chat.mail.noSubject;
-              })}
-          </h1>
-          {/* The same badge as the chat card and batch rows, plus an icon. */}
-          <MailDraftStatusBadge
-            status={status}
-            className="relative top-0.5"
-            icon={
-              bounced ? (
-                <CircleAlert aria-hidden="true" className="shrink-0" />
-              ) : draft.status === "sending" ? (
-                <Loader2
-                  aria-hidden="true"
-                  className="shrink-0 motion-safe:animate-spin"
-                />
-              ) : draft.status === "queued" ? (
-                <Clock aria-hidden="true" className="shrink-0" />
-              ) : active ? (
-                <Pencil aria-hidden="true" className="shrink-0" />
-              ) : (
-                <CircleCheck aria-hidden="true" className="shrink-0" />
-              )
-            }
-          >
-            {t(($) => {
-              return $.chat.mail.status[status];
+      <div className="flex min-w-0 flex-wrap items-center gap-2">
+        <h1 className="break-words text-xl font-semibold leading-7 tracking-[-0.015em] text-foreground">
+          {draft.subject ||
+            t(($) => {
+              return $.chat.mail.noSubject;
             })}
-          </MailDraftStatusBadge>
-        </div>
-        <SidebarCloseButton close={close} />
+        </h1>
+        {/* The same badge as the chat card and batch rows, plus an icon. */}
+        <MailDraftStatusBadge
+          status={status}
+          className="relative top-0.5"
+          icon={
+            bounced ? (
+              <CircleAlert aria-hidden="true" className="shrink-0" />
+            ) : draft.status === "sending" ? (
+              <Loader2
+                aria-hidden="true"
+                className="shrink-0 motion-safe:animate-spin"
+              />
+            ) : draft.status === "queued" ? (
+              <Clock aria-hidden="true" className="shrink-0" />
+            ) : active ? (
+              <Pencil aria-hidden="true" className="shrink-0" />
+            ) : (
+              <CircleCheck aria-hidden="true" className="shrink-0" />
+            )
+          }
+        >
+          {t(($) => {
+            return $.chat.mail.status[status];
+          })}
+        </MailDraftStatusBadge>
       </div>
       <div className="mt-4 flex min-w-0 items-center gap-3">
         <div className="flex size-9 shrink-0 items-center justify-center rounded-full bg-foreground/[0.07] text-sm font-semibold text-foreground/75">
@@ -1445,13 +1428,11 @@ function GmailPreviewAttachments({
 }
 
 export function MailDraftDetails({
-  close,
   compactHeader,
   draft,
   htmlBody = parseDraftHtml(draft),
   signals,
 }: {
-  readonly close: (() => void) | undefined;
   readonly compactHeader?: ReactNode;
   readonly draft: MailDraft;
   readonly htmlBody?: HTMLElement | null;
@@ -1478,7 +1459,7 @@ export function MailDraftDetails({
     <div ref={setAttachmentScopeRef} className="flex min-h-0 flex-1 flex-col">
       {compactHeader ?? (
         <div className="shrink-0 px-5 pt-5">
-          <MailMessageHeader close={close} draft={draft} />
+          <MailMessageHeader draft={draft} />
         </div>
       )}
       <div
@@ -1727,17 +1708,10 @@ function MailDraftDetail({
       })}
       data-chat-thread-container-id={signals.threadId}
       data-testid={close ? "mail-draft-sidebar" : undefined}
-      className={cn(
-        "flex h-full w-full min-h-0 flex-col bg-background",
-        close && "border-l border-border/60 xl:border-l-0",
-      )}
+      className={panelSurfaceClassName}
     >
-      <MailDraftDetails
-        close={showCloseButton ? close : undefined}
-        draft={draft}
-        htmlBody={htmlBody}
-        signals={signals}
-      />
+      {showCloseButton && close && <MailDraftHeader close={close} />}
+      <MailDraftDetails draft={draft} htmlBody={htmlBody} signals={signals} />
       {draft.status === "sending" ? (
         <p role="status" className="px-4 py-3 text-sm text-muted-foreground">
           {t(($) => {

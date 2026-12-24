@@ -12,6 +12,7 @@ import ai.okou.android.settingsRowRipple
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -54,15 +55,16 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntRect
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
-/** iOS `OkouSuggestionRow`: a body line with 8 dp above and below, at least a touch target. */
+/** Make room for at least one title line and the resource type before opening the popup. */
 @Composable
 private fun mentionRowHeight() =
     with(LocalDensity.current) {
         maxOf(
             OkouControl.minimumTarget,
-            OkouTypography.bodyLarge.lineHeight.toDp() + OkouSpace.sm * 2,
+            messageLineHeight(OkouTypography.bodyLarge) +
+                messageLineHeight(OkouTypography.bodySmall) +
+                OkouSpace.sm * 2,
         )
     }
 
@@ -71,21 +73,14 @@ internal fun mentionPanelHeight(anchor: IntRect, appBarHeight: Dp): Int? =
     composerSuggestionPanelHeight(anchor, appBarHeight, mentionRowHeight())
 
 @Composable
-internal fun currentComposerMentionSource(model: ChatComposerModel): ComposerMentionSource {
-    val source = checkNotNull(model.mentionSource)
-    val initial = remember(model) { source.current() }
-    return source.changes.collectAsStateWithLifecycle(initialValue = initial).value
-}
-
-@Composable
 internal fun ComposerMentionPickerContent(
     editor: ComposerTextController,
     projectId: String?,
+    destination: MentionDestination,
     token: MentionToken,
     picker: ComposerSuggestionPickerState,
-    select: (ComposerMentionTarget, WorkspaceMentions) -> Unit,
+    select: (ComposerMentionTarget) -> Unit,
 ) {
-    val source = currentComposerMentionSource(editor.model)
     val query = picker.committedQuery.trim()
     val paths =
         workspaceMentions(
@@ -94,12 +89,15 @@ internal fun ComposerMentionPickerContent(
             token.range.start,
             query.takeUnless { picker.hasPendingInput },
         )
-    val displayed =
-        key(picker, query) {
-                retainSearchResultsWhileComposing(source, picker.hasPendingInput)
+    val choices = currentComposerMentionSource(editor, destination, query, paths)
+    val source = choices.source
+    val current = remember(source, query) { source.candidates(query) }
+    val candidates =
+        key(editor, destination, picker, query) {
+            retainSearchResultsWhileComposing(current, picker.hasPendingInput).filter {
+                it in current
             }
-            .copy(workspace = paths)
-    val candidates = remember(displayed, query) { displayed.candidates(query) }
+        }
     ComposerSuggestionPickerLayout(
         picker,
         stringResource(
@@ -110,17 +108,16 @@ internal fun ComposerMentionPickerContent(
         mentionRowHeight(),
     ) {
         ComposerMentionRows(
-            displayed,
+            source,
             candidates,
             picker.position,
             null,
             focusableRows = true,
             select = { item ->
-                if (
+                val queryReady =
                     item !is ComposerMentionTarget.WorkspaceFile ||
                         (!picker.hasPendingInput && picker.committedQuery.trim() == query)
-                )
-                    select(item, paths)
+                if (queryReady && choices.accepts(item)) select(item)
             },
         )
     }
@@ -137,11 +134,13 @@ internal fun ComposerMentionRows(
     select: (ComposerMentionTarget) -> Unit,
 ) {
     val status =
-        source.workspace.status
-            ?: if (candidates.isEmpty()) {
-                if (source.isEmpty) R.string.composer_mention_empty
-                else R.string.composer_mention_no_match
-            } else null
+        when {
+            source.loading -> R.string.composer_mention_loading
+            source.unavailable -> R.string.composer_mention_unavailable
+            candidates.isNotEmpty() || source.workspace.status != null -> null
+            source.isEmpty -> R.string.composer_mention_empty
+            else -> R.string.composer_mention_no_match
+        }
     LazyColumn(Modifier.fillMaxWidth(), state = position) {
         items(
             candidates,
@@ -151,15 +150,17 @@ internal fun ComposerMentionRows(
                     is ComposerMentionTarget.Project -> "project:${target.projectId}"
                     is ComposerMentionTarget.WorkspaceFile ->
                         "path:${target.workspaceId}:${target.entryKind}:${target.path}"
+                    is ComposerMentionTarget.Computer -> "computer:${target.deviceId}"
+                    is ComposerMentionTarget.Artifact -> "artifact:${target.artifactId}"
                 }
             },
         ) { item ->
             MentionRow(item, item.target == highlighted, focusableRows, interactive, select)
         }
-        if (status != null)
-            item(key = "status") {
+        for (label in listOfNotNull(source.workspace.status, status)) {
+            item(key = label) {
                 Text(
-                    stringResource(status),
+                    stringResource(label),
                     Modifier.fillMaxWidth().padding(OkouSpace.lg).semantics {
                         liveRegion = LiveRegionMode.Polite
                     },
@@ -167,6 +168,7 @@ internal fun ComposerMentionRows(
                     style = MaterialTheme.typography.bodyMedium,
                 )
             }
+        }
     }
 }
 
@@ -180,14 +182,17 @@ private fun MentionRow(
 ) {
     val target = candidate.target
     val path = target is ComposerMentionTarget.WorkspaceFile
-    val type = stringResource(target.kind.label)
+    val kind = target.kind
+    val type = stringResource(kind.label)
+    val detail = candidate.sourceChat?.takeIf { it.isNotBlank() }?.let { "$type · $it" } ?: type
     val description =
         when (target) {
-            is ComposerMentionTarget.Chat ->
-                stringResource(R.string.composer_mention_chat_item, target.title)
             is ComposerMentionTarget.Project ->
                 stringResource(R.string.composer_mention_project_item, target.title)
+            is ComposerMentionTarget.Chat ->
+                stringResource(R.string.composer_mention_chat_item, target.title)
             is ComposerMentionTarget.WorkspaceFile -> "$type, ${target.title}"
+            else -> stringResource(R.string.composer_mention_resource_item, target.title, detail)
         }
     val colors = MaterialTheme.colorScheme
     val tokens = LocalOkouColors.current.tokens
@@ -242,18 +247,27 @@ private fun MentionRow(
         horizontalArrangement = Arrangement.spacedBy(OkouSpace.sm),
     ) {
         Icon(
-            painterResource(target.kind.icon),
+            painterResource(kind.icon),
             contentDescription = null,
             modifier = Modifier.size(OkouIconSize.standard),
             tint = colors.onSurfaceVariant,
         )
-        Text(
-            title,
-            Modifier.clearAndSetSemantics {},
-            style = MaterialTheme.typography.bodyLarge,
-            color = colors.onSurface,
-            maxLines = if (path) Int.MAX_VALUE else 2,
-            overflow = if (path) TextOverflow.Clip else TextOverflow.Ellipsis,
-        )
+        Column(Modifier.clearAndSetSemantics {}) {
+            Text(
+                title,
+                style = MaterialTheme.typography.bodyLarge,
+                color = colors.onSurface,
+                maxLines = if (path) Int.MAX_VALUE else 2,
+                overflow = if (path) TextOverflow.Clip else TextOverflow.Ellipsis,
+            )
+            if (!path)
+                Text(
+                    detail,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+        }
     }
 }

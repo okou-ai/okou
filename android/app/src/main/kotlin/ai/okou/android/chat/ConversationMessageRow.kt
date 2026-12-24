@@ -100,7 +100,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.filterNotNull
@@ -413,7 +412,8 @@ private fun OutgoingMessageBubble(
         }
         if (showsSending) {
             // iOS keeps the sending mark 8dp before the bubble, on its first line.
-            val lineHeight = with(LocalDensity.current) { UserMessageLineHeight.toDp() }
+            val lineHeight =
+                LocalDensity.current.messageLineHeight(MaterialTheme.typography.userMessageBody)
             SendingIndicator(
                 Modifier.align(Alignment.TopStart)
                     .offset(
@@ -431,7 +431,6 @@ private fun replyBlockSpacing(betweenCards: Boolean) =
     if (betweenCards) MarkdownCardSpacing else MarkdownBlockSpacing
 
 internal val UserBubbleInset = 14.dp
-private val UserMessageLineHeight = 24.sp
 private val DeliveryIndicatorSize = 16.dp
 // iOS draws Okou's avatar alone on the line above the reply, 8dp over its text; the avatar names
 // the speaker, so no name label sits beside it.
@@ -755,8 +754,7 @@ private fun MessageBody(
         when {
             earlierReply -> typography.bodyMedium.copy(color = colors.onSurfaceVariant)
             compact -> typography.bodyMedium
-            userProse ->
-                typography.bodyLarge.copy(fontSize = 16.sp, lineHeight = UserMessageLineHeight)
+            userProse -> typography.userMessageBody
             else -> typography.bodyLarge
         }
     val multiQuoteSizing =
