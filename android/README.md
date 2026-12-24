@@ -1081,7 +1081,28 @@ from the repository root with GNU tar and zstd for offline transfer tests.
 Build Cache artifacts across `module-tests`, `lint`, `app-jvm-tests`, `instrumentation`,
 `release-smoke`, `play-bundle`, and `capture` in the development R2 bucket at
 `android-gradle-dependencies/gradle-cache-v1/<gradle-key>` under the
-14-day lifecycle prefix.
+14-day lifecycle prefix, fronted by a fail-open per-job-family `ZIP_STORED` L1
+hot-entry seed at `android-gradle-dependencies/gradle-cache-seed-v1/<job-family>.zip`.
+
+`start-gradle-proxy` returns immediately while the daemon downloads the job's
+L1 seed archive (`build`, `lint`, `build-test`, `instrumentation`,
+`release-smoke`, or `play-bundle`; `capture` reads `instrumentation.zip`
+read-only) in the background during Git history fetch and SDK setup. After
+validating `ZIP_STORED` Local File Header offsets and full-archive CRC32, `GET`
+requests serve matching Gradle keys lock-free via `os.pread` with per-read
+CRC32 verification ahead of R2 L2 lookups and even if the R2 circuit breaker is
+open; misses, in-progress downloads, corrupt/oversized seeds, and seed R2
+errors fall through transparently to per-entry R2 L2 without tripping the L2
+circuit breaker. On successful `push` to `refs/heads/main` in `android.yml`
+(`JOB_STATUS=success`, shard `0` for sharded jobs), `stop-gradle-proxy`
+republishes `<job-family>.zip` only when the seed is missing/corrupt/oversized,
+at least 7 days old (or missing `Last-Modified`), or covers less than 80% of
+the run's eligible (`<= 2 MiB`) observed keys, packing observed entries
+smallest-first up to `128 MiB` and dropping unaccessed keys. PRs,
+`merge_group`, non-zero shards, failed/cancelled runs, and `android-capture.yml`
+are strictly read-only for seed archives. `stop-gradle-proxy` reports
+`seed_hits`, `seed_state`, and `seed_refresh` alongside R2 L2 `hits`, `misses`,
+and `puts`.
 
 `android/scripts/r2-ci-cache.py` runs under the same runner trust boundary as
 `setup-r2-sccache` (trusted same-repo non-Dependabot PRs, `merge_group`, and

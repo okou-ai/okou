@@ -10,7 +10,8 @@ Gradle or test subprocesses.
 import argparse
 from collections.abc import Callable, Iterator
 import contextlib
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
+from email.utils import parsedate_to_datetime
 import hashlib
 import hmac
 import http.client
@@ -24,6 +25,7 @@ import re
 import secrets
 import signal
 import ssl
+import struct
 import subprocess
 import sys
 import tempfile
@@ -31,6 +33,8 @@ import threading
 import time
 from typing import BinaryIO
 from urllib.parse import quote, urljoin, urlsplit
+import zipfile
+import zlib
 
 BUCKET_PATTERN = re.compile(r"[a-z0-9][a-z0-9-]{1,61}[a-z0-9]")
 ACCOUNT_PATTERN = re.compile(r"[a-f0-9]{32}")
@@ -39,7 +43,27 @@ GRADLE_KEY_PATTERN = re.compile(r"[a-f0-9]{32,64}")
 MAVEN_SEGMENT_PATTERN = re.compile(r"[A-Za-z0-9._+-]{1,255}")
 
 GRADLE_PREFIX = "android-gradle-dependencies/gradle-cache-v1"
+GRADLE_SEED_PREFIX = "android-gradle-dependencies/gradle-cache-seed-v1"
 MAVEN_PREFIX = "android-gradle-dependencies/maven-central-v1"
+GRADLE_SEED_WRITER_JOBS = frozenset(
+    {
+        "build-test",
+        "instrumentation",
+        "build",
+        "lint",
+        "release-smoke",
+        "play-bundle",
+    }
+)
+GRADLE_SEED_SHARDED_JOBS = frozenset(
+    {
+        "build-test",
+        "instrumentation",
+    }
+)
+GRADLE_SEED_READER_ALIASES = {
+    "capture": "instrumentation",
+}
 MAVEN_UPSTREAM_URLS = (
     "https://repo.maven.apache.org/maven2",
     "https://maven-central.storage-download.googleapis.com/maven2",
@@ -52,6 +76,17 @@ MAVEN_CHECKSUM_SUFFIXES = (
 )
 
 MAX_GRADLE_ENTRY_BYTES = 128 * 1024 * 1024
+MAX_SEED_ENTRY_BYTES = 2 * 1024 * 1024
+MAX_SEED_ARCHIVE_BYTES = 128 * 1024 * 1024
+SEED_REFRESH_MIN_COVERAGE = 0.80
+MAX_SEED_AGE = timedelta(days=7)
+SHUTDOWN_TIMEOUT_SECONDS = 3.0
+SHUTDOWN_PUBLISH_TIMEOUT_SECONDS = 60.0
+ZIP_LOCAL_HEADER_MAGIC = b"PK\x03\x04"
+ZIP_LOCAL_HEADER_BYTES = 30
+ZIP_CENTRAL_HEADER_BYTES = 46
+ZIP_EOCD_MARGIN_BYTES = 256
+ZIP_FIXED_DATE_TIME = (2026, 1, 1, 0, 0, 0)
 MAX_MAVEN_ENTRY_BYTES = 512 * 1024 * 1024
 MAX_DRAIN_BYTES = 512 * 1024 * 1024
 MAX_MAVEN_PATH_LEN = 1024
@@ -100,6 +135,131 @@ def is_dependency_seed_writer() -> bool:
 
 def is_gradle_remote_cache_push_enabled() -> bool:
     return os.getenv("SHARD_INDEX", "").strip() in ("", "0")
+
+
+def resolve_gradle_seed_family() -> str | None:
+    job = os.getenv("GITHUB_JOB", "").strip()
+    if job in GRADLE_SEED_WRITER_JOBS:
+        return job
+    return GRADLE_SEED_READER_ALIASES.get(job)
+
+
+def is_gradle_seed_writer() -> bool:
+    if (
+        os.getenv("GITHUB_EVENT_NAME") != "push"
+        or os.getenv("GITHUB_REF") != "refs/heads/main"
+    ):
+        return False
+    job = os.getenv("GITHUB_JOB", "").strip()
+    if job not in GRADLE_SEED_WRITER_JOBS:
+        return False
+    shard = os.getenv("SHARD_INDEX", "").strip()
+    if job in GRADLE_SEED_SHARDED_JOBS:
+        if shard != "0":
+            return False
+    elif shard not in ("", "0"):
+        return False
+    repo = os.getenv("GITHUB_REPOSITORY", "").strip()
+    workflow_ref = os.getenv("GITHUB_WORKFLOW_REF", "").strip()
+    return bool(repo) and workflow_ref.startswith(f"{repo}/.github/workflows/android.yml@")
+
+
+def _parse_http_datetime(value: str | None) -> datetime | None:
+    if not isinstance(value, str):
+        return None
+    text = value.strip()
+    if not text:
+        return None
+    try:
+        parsed = parsedate_to_datetime(text)
+    except (TypeError, ValueError):
+        try:
+            parsed = datetime.fromisoformat(text)
+        except ValueError:
+            return None
+    if parsed is None or parsed.tzinfo is None:
+        return None
+    return parsed.astimezone(timezone.utc)
+
+
+def _pread_exact(fd: int, size: int, offset: int) -> bytes:
+    if size == 0:
+        return b""
+    chunks: list[bytes] = []
+    remaining = size
+    pos = offset
+    while remaining > 0:
+        chunk = os.pread(fd, remaining, pos)
+        if not chunk:
+            raise OSError("unexpected EOF during pread")
+        chunks.append(chunk)
+        read_len = len(chunk)
+        remaining -= read_len
+        pos += read_len
+    return chunks[0] if len(chunks) == 1 else b"".join(chunks)
+
+
+def _index_seed_archive(
+    file_obj: BinaryIO,
+    archive_size: int,
+    *,
+    max_entry_bytes: int,
+    max_archive_bytes: int,
+    abort_event: threading.Event | None = None,
+) -> dict[str, tuple[int, int, int]]:
+    if archive_size <= 0 or archive_size > max_archive_bytes:
+        raise ValueError("seed archive size out of bounds")
+    file_obj.seek(0)
+    fd = file_obj.fileno()
+    entries: dict[str, tuple[int, int, int]] = {}
+    total_payload = 0
+    with zipfile.ZipFile(file_obj, mode="r") as zf:
+        for info in zf.infolist():
+            if abort_event is not None and abort_event.is_set():
+                raise InterruptedError("seed validation aborted")
+            if (
+                info.is_dir()
+                or info.compress_type != zipfile.ZIP_STORED
+                or (info.flag_bits & 0x1) != 0
+                or not GRADLE_KEY_PATTERN.fullmatch(info.filename)
+                or info.filename in entries
+                or info.file_size < 0
+                or info.compress_size != info.file_size
+                or info.file_size > max_entry_bytes
+                or info.header_offset < 0
+                or info.header_offset + ZIP_LOCAL_HEADER_BYTES > archive_size
+            ):
+                raise ValueError("invalid seed archive entry")
+            local_hdr = _pread_exact(fd, ZIP_LOCAL_HEADER_BYTES, info.header_offset)
+            if local_hdr[:4] != ZIP_LOCAL_HEADER_MAGIC:
+                raise ValueError("invalid ZIP local file header magic")
+            local_flags, local_method = struct.unpack("<HH", local_hdr[6:10])
+            if (local_flags & 0x1) != 0 or local_method != zipfile.ZIP_STORED:
+                raise ValueError("invalid ZIP local file header flags or method")
+            fname_len, extra_len = struct.unpack("<HH", local_hdr[26:30])
+            data_offset = info.header_offset + ZIP_LOCAL_HEADER_BYTES + fname_len + extra_len
+            if data_offset + info.file_size > archive_size:
+                raise ValueError("seed entry exceeds archive bounds")
+            total_payload += info.file_size
+            if total_payload > max_archive_bytes:
+                raise ValueError("seed archive payload exceeds maximum size")
+            crc = 0
+            pos = data_offset
+            remaining = info.file_size
+            while remaining > 0:
+                if abort_event is not None and abort_event.is_set():
+                    raise InterruptedError("seed validation aborted")
+                chunk = _pread_exact(fd, min(remaining, STREAM_CHUNK_BYTES), pos)
+                crc = zlib.crc32(chunk, crc)
+                pos += len(chunk)
+                remaining -= len(chunk)
+            expected_crc = info.CRC & 0xFFFFFFFF
+            if (crc & 0xFFFFFFFF) != expected_crc:
+                raise ValueError("seed entry CRC mismatch")
+            entries[info.filename] = (data_offset, info.file_size, expected_crc)
+    if not entries:
+        raise ValueError("empty seed archive")
+    return entries
 
 
 def validate_maven_relpath(raw_segments: list[str]) -> str | None:
@@ -845,6 +1005,419 @@ class UpstreamMavenClient:
         return last_status, None, 0, None, {}
 
 
+class _SeedArchive:
+    """Refcounted, lock-free os.pread reader over a validated ZIP_STORED seed file."""
+
+    def __init__(
+        self,
+        file_obj: BinaryIO,
+        entries: dict[str, tuple[int, int, int]],
+        last_modified: datetime | None,
+    ) -> None:
+        self._file_obj = file_obj
+        self._fd = file_obj.fileno()
+        self.entries = entries
+        self.last_modified = last_modified
+        self._lock = threading.Lock()
+        self._active_readers = 0
+        self._closing = False
+        self._closed = False
+
+    def read_entry(self, key: str) -> bytes | None:
+        meta = self.entries.get(key)
+        if meta is None:
+            return None
+        offset, size, expected_crc = meta
+        with self._lock:
+            if self._closing or self._closed:
+                return None
+            self._active_readers += 1
+        try:
+            data = _pread_exact(self._fd, size, offset)
+            if (zlib.crc32(data) & 0xFFFFFFFF) != expected_crc:
+                return None
+            return data
+        except OSError:
+            return None
+        finally:
+            with self._lock:
+                self._active_readers -= 1
+                if self._closing and self._active_readers == 0 and not self._closed:
+                    self._closed = True
+                    with contextlib.suppress(OSError):
+                        self._file_obj.close()
+
+    def close(self) -> None:
+        with self._lock:
+            self._closing = True
+            if self._active_readers == 0 and not self._closed:
+                self._closed = True
+                with contextlib.suppress(OSError):
+                    self._file_obj.close()
+
+
+class GradleSeedStore:
+    """Fail-open background-loaded ZIP_STORED L1 hot-entry seed with drift-gated main refresh."""
+
+    def __init__(
+        self,
+        client: R2Client,
+        *,
+        family: str | None,
+        writer: bool,
+        max_entry_bytes: int = MAX_SEED_ENTRY_BYTES,
+        max_archive_bytes: int = MAX_SEED_ARCHIVE_BYTES,
+        min_coverage: float = SEED_REFRESH_MIN_COVERAGE,
+        max_age: timedelta = MAX_SEED_AGE,
+        now_fn: Callable[[], datetime] | None = None,
+    ) -> None:
+        if writer and not family:
+            raise ValueError("Gradle seed writer requires a resolved job family")
+        self._client = client
+        self.family = family
+        self.seed_key = f"{GRADLE_SEED_PREFIX}/{family}.zip" if family else None
+        self.writer = writer
+        self.max_entry_bytes = max_entry_bytes
+        self.max_archive_bytes = max_archive_bytes
+        self.min_coverage = min_coverage
+        self.max_age = max_age
+        self._now_fn = now_fn or (lambda: datetime.now(timezone.utc))
+        self._lock = threading.Lock()
+        self._shutdown_event = threading.Event()
+        self._loader_thread: threading.Thread | None = None
+        self._archive: _SeedArchive | None = None
+        self._state = "disabled" if family is None else "loading"
+        if family is None:
+            self._refresh_status = "disabled"
+        elif not writer:
+            self._refresh_status = "skipped_not_writer"
+        else:
+            self._refresh_status = "pending"
+        self._observed_eligible_keys: set[str] = set()
+        self._staged_entries: dict[str, tuple[int, int, int]] = {}
+        self._staging_file: BinaryIO | None = None
+        self._staging_bytes = 0
+        self._staging_limit = max_archive_bytes * 2
+        self._refresh_entries = 0
+        self._refresh_bytes = 0
+        self._finalized = False
+        self._in_finalize = False
+        self._closed = False
+
+    def start(self) -> None:
+        if self.seed_key is None:
+            return
+        thread = threading.Thread(target=self._load_seed_background, daemon=True)
+        self._loader_thread = thread
+        thread.start()
+
+    def _set_load_state(self, state: str) -> None:
+        with self._lock:
+            if not self._closed and self._archive is None:
+                self._state = state
+
+    def _load_seed_background(self) -> None:
+        assert self.seed_key is not None
+        tmp_file: BinaryIO | None = None
+        try:
+            with self._client.open_object_stream(
+                self.seed_key, max_bytes=self.max_archive_bytes
+            ) as (status, declared, resp_headers, resp):
+                if self._shutdown_event.is_set():
+                    return
+                if status == 404:
+                    self._set_load_state("missing")
+                    return
+                if status != 200 or declared is None or resp is None:
+                    self._set_load_state("error")
+                    return
+                if declared == 0:
+                    resp.read()
+                    self._set_load_state("corrupt")
+                    return
+                tmp_file = tempfile.TemporaryFile()
+                total = 0
+                while total < declared:
+                    if self._shutdown_event.is_set():
+                        return
+                    chunk = resp.read(min(declared - total, STREAM_CHUNK_BYTES))
+                    if not chunk:
+                        self._set_load_state("error")
+                        return
+                    total += len(chunk)
+                    if total > self.max_archive_bytes:
+                        self._set_load_state("oversized")
+                        return
+                    tmp_file.write(chunk)
+                tmp_file.flush()
+                last_modified = _parse_http_datetime(resp_headers.get("last-modified"))
+            if self._shutdown_event.is_set():
+                return
+            try:
+                entries = _index_seed_archive(
+                    tmp_file,
+                    total,
+                    max_entry_bytes=self.max_entry_bytes,
+                    max_archive_bytes=self.max_archive_bytes,
+                    abort_event=self._shutdown_event,
+                )
+            except InterruptedError:
+                return
+            except (zipfile.BadZipFile, ValueError, struct.error, OSError):
+                self._set_load_state("corrupt")
+                return
+            archive = _SeedArchive(tmp_file, entries, last_modified)
+            with self._lock:
+                if self._closed or self._shutdown_event.is_set():
+                    archive.close()
+                    tmp_file = None
+                    return
+                self._archive = archive
+                self._state = "ready"
+                tmp_file = None
+        except ValueError:
+            self._set_load_state("oversized")
+        except (http.client.HTTPException, OSError):
+            self._set_load_state("error")
+        finally:
+            if tmp_file is not None:
+                with contextlib.suppress(OSError):
+                    tmp_file.close()
+
+    def read(self, key: str) -> bytes | None:
+        with self._lock:
+            archive = self._archive
+        if archive is None:
+            return None
+        data = archive.read_entry(key)
+        if data is None:
+            return None
+        if self.writer:
+            with self._lock:
+                if not self._finalized and not self._closed:
+                    self._observed_eligible_keys.add(key)
+        return data
+
+    def record_candidate(self, key: str, data: bytes) -> None:
+        if not self.writer:
+            return
+        size = len(data)
+        if size > self.max_entry_bytes:
+            return
+        crc = zlib.crc32(data) & 0xFFFFFFFF
+        with self._lock:
+            if self._finalized or self._closed:
+                return
+            self._observed_eligible_keys.add(key)
+            if key in self._staged_entries or (
+                self._archive is not None and key in self._archive.entries
+            ):
+                return
+            if self._staging_bytes + size > self._staging_limit:
+                return
+            try:
+                if self._staging_file is None:
+                    self._staging_file = tempfile.TemporaryFile()
+                offset = self._staging_bytes
+                self._staging_file.seek(offset)
+                self._staging_file.write(data)
+                self._staged_entries[key] = (offset, size, crc)
+                self._staging_bytes += size
+            except OSError:
+                return
+
+    def finalize(self, *, publish_seed: bool, circuit_open: bool) -> None:
+        with self._lock:
+            if self._finalized:
+                return
+            self._finalized = True
+            if self.family is None:
+                self._refresh_status = "disabled"
+                return
+            self._shutdown_event.set()
+            if not self.writer:
+                self._refresh_status = "skipped_not_writer"
+                return
+            if not publish_seed:
+                self._refresh_status = "skipped_job_failed"
+                return
+            if circuit_open:
+                self._refresh_status = "skipped_circuit_open"
+                return
+            self._in_finalize = True
+            state = self._state
+            archive = self._archive
+            observed = set(self._observed_eligible_keys)
+            staged = dict(self._staged_entries)
+            staging_file = self._staging_file
+
+        out_file: BinaryIO | None = None
+        try:
+            if state in ("loading", "error"):
+                with self._lock:
+                    self._refresh_status = "skipped_unavailable"
+                return
+            if not observed:
+                with self._lock:
+                    self._refresh_status = "skipped_empty"
+                return
+
+            if state in ("missing", "corrupt", "oversized"):
+                should_refresh = True
+            elif state == "ready" and archive is not None:
+                age_stale = (
+                    archive.last_modified is None
+                    or (self._now_fn() - archive.last_modified) >= self.max_age
+                )
+                covered = sum(1 for key in observed if key in archive.entries)
+                coverage = covered / len(observed)
+                should_refresh = age_stale or coverage < self.min_coverage
+            else:
+                should_refresh = False
+
+            if not should_refresh:
+                with self._lock:
+                    self._refresh_status = "skipped_fresh"
+                return
+
+            assert self.seed_key is not None
+            staging_fd: int | None = None
+            if staging_file is not None:
+                staging_file.flush()
+                staging_fd = staging_file.fileno()
+
+            candidates: list[tuple[int, str, str]] = []
+            for key in observed:
+                if archive is not None and key in archive.entries:
+                    _, size, _ = archive.entries[key]
+                    if size <= self.max_entry_bytes:
+                        candidates.append((size, key, "archive"))
+                elif key in staged:
+                    _, size, _ = staged[key]
+                    if size <= self.max_entry_bytes:
+                        candidates.append((size, key, "staging"))
+
+            if not candidates:
+                with self._lock:
+                    self._refresh_status = "skipped_empty"
+                return
+
+            candidates.sort(key=lambda item: (item[0], item[1]))
+            out_file = tempfile.TemporaryFile()
+            cd_bytes = 0
+            written = 0
+            with zipfile.ZipFile(
+                out_file, mode="w", compression=zipfile.ZIP_STORED, allowZip64=True
+            ) as zf:
+                for size, key, source in candidates:
+                    key_len = len(key.encode("utf-8"))
+                    projected = (
+                        out_file.tell()
+                        + ZIP_LOCAL_HEADER_BYTES
+                        + key_len
+                        + size
+                        + cd_bytes
+                        + ZIP_CENTRAL_HEADER_BYTES
+                        + key_len
+                        + ZIP_EOCD_MARGIN_BYTES
+                    )
+                    if projected > self.max_archive_bytes:
+                        continue
+                    data: bytes | None = None
+                    if source == "archive" and archive is not None:
+                        data = archive.read_entry(key)
+                    elif source == "staging" and staging_fd is not None:
+                        offset, staged_size, expected_crc = staged[key]
+                        try:
+                            raw = _pread_exact(staging_fd, staged_size, offset)
+                        except OSError:
+                            raw = None
+                        if raw is not None and (zlib.crc32(raw) & 0xFFFFFFFF) == expected_crc:
+                            data = raw
+                    if data is None or len(data) != size:
+                        continue
+                    zinfo = zipfile.ZipInfo(filename=key, date_time=ZIP_FIXED_DATE_TIME)
+                    zinfo.compress_type = zipfile.ZIP_STORED
+                    zf.writestr(zinfo, data, compress_type=zipfile.ZIP_STORED)
+                    cd_bytes += ZIP_CENTRAL_HEADER_BYTES + key_len
+                    written += 1
+
+            out_file.flush()
+            zip_size = out_file.seek(0, os.SEEK_END)
+            if written == 0:
+                with self._lock:
+                    self._refresh_status = "skipped_empty"
+                return
+            if zip_size > self.max_archive_bytes:
+                with self._lock:
+                    self._refresh_status = "failed"
+                return
+            out_file.seek(0)
+            payload_sha256 = hashlib.file_digest(out_file, "sha256").hexdigest()
+            out_file.seek(0)
+            put_status = self._client.put_file(
+                self.seed_key,
+                out_file,
+                zip_size,
+                payload_sha256,
+                if_none_match=False,
+            )
+            with self._lock:
+                if put_status in (200, 201, 204):
+                    self._refresh_status = "published"
+                    self._refresh_entries = written
+                    self._refresh_bytes = zip_size
+                else:
+                    self._refresh_status = "failed"
+        except (http.client.HTTPException, OSError, ValueError, zipfile.BadZipFile):
+            with self._lock:
+                self._refresh_status = "failed"
+        finally:
+            if out_file is not None:
+                with contextlib.suppress(OSError):
+                    out_file.close()
+            close_staging: BinaryIO | None = None
+            with self._lock:
+                self._in_finalize = False
+                if self._closed and self._staging_file is not None:
+                    close_staging = self._staging_file
+                    self._staging_file = None
+                    self._staged_entries.clear()
+            if close_staging is not None:
+                with contextlib.suppress(OSError):
+                    close_staging.close()
+
+    def snapshot_stats(self) -> dict[str, int | str]:
+        with self._lock:
+            return {
+                "seed_state": self._state,
+                "seed_entries": len(self._archive.entries) if self._archive is not None else 0,
+                "seed_refresh": self._refresh_status,
+                "seed_refresh_entries": self._refresh_entries,
+                "seed_refresh_bytes": self._refresh_bytes,
+            }
+
+    def close(self) -> None:
+        self._shutdown_event.set()
+        thread = self._loader_thread
+        if thread is not None and thread.is_alive():
+            thread.join(timeout=0.5)
+        with self._lock:
+            self._closed = True
+            archive = self._archive
+            self._archive = None
+            staging: BinaryIO | None = None
+            if not self._in_finalize:
+                staging = self._staging_file
+                self._staging_file = None
+                self._staged_entries.clear()
+        if archive is not None:
+            archive.close()
+        if staging is not None:
+            with contextlib.suppress(OSError):
+                staging.close()
+
+
 def client_from_env() -> R2Client:
     return R2Client(
         os.environ.get("R2_BUCKET_NAME", ""),
@@ -867,6 +1440,13 @@ class GradleCacheProxyServer(ThreadingHTTPServer):
         gradle_user_home: Path | None = None,
         maven_upstreams: tuple[str, ...] = MAVEN_UPSTREAM_URLS,
         maven_timeout: float = HTTP_TIMEOUT_SECONDS,
+        seed_family: str | None = None,
+        seed_writer: bool = False,
+        seed_max_entry_bytes: int = MAX_SEED_ENTRY_BYTES,
+        seed_max_archive_bytes: int = MAX_SEED_ARCHIVE_BYTES,
+        seed_min_coverage: float = SEED_REFRESH_MIN_COVERAGE,
+        seed_max_age: timedelta = MAX_SEED_AGE,
+        now_fn: Callable[[], datetime] | None = None,
     ) -> None:
         self.r2_client = client
         self.token = token
@@ -877,6 +1457,16 @@ class GradleCacheProxyServer(ThreadingHTTPServer):
             / "files-2.1"
         )
         self.maven_client = UpstreamMavenClient(maven_upstreams, timeout=maven_timeout)
+        self.seed_store = GradleSeedStore(
+            client,
+            family=seed_family,
+            writer=seed_writer,
+            max_entry_bytes=seed_max_entry_bytes,
+            max_archive_bytes=seed_max_archive_bytes,
+            min_coverage=seed_min_coverage,
+            max_age=seed_max_age,
+            now_fn=now_fn,
+        )
         self.stats_lock = threading.Lock()
         self._consecutive_errors = 0
         self._circuit_open = False
@@ -884,6 +1474,8 @@ class GradleCacheProxyServer(ThreadingHTTPServer):
         self._maven_inflight: dict[str, tuple[threading.Lock, int]] = {}
         self.stats = {
             "hits": 0,
+            "seed_hits": 0,
+            "seed_bytes_read": 0,
             "misses": 0,
             "puts": 0,
             "already_cached": 0,
@@ -902,6 +1494,7 @@ class GradleCacheProxyServer(ThreadingHTTPServer):
             "maven_bytes_written": 0,
         }
         super().__init__(server_address, GradleCacheRequestHandler)
+        self.seed_store.start()
 
     @contextlib.contextmanager
     def maven_key_lock(self, relpath: str) -> Iterator[bool]:
@@ -944,16 +1537,27 @@ class GradleCacheProxyServer(ThreadingHTTPServer):
             if immediate or self._consecutive_errors >= CIRCUIT_BREAKER_THRESHOLD:
                 self._circuit_open = True
 
-    def snapshot_stats(self) -> dict[str, int]:
+    def snapshot_stats(self) -> dict[str, int | str]:
         with self.stats_lock:
-            snap = dict(self.stats)
+            snap: dict[str, int | str] = dict(self.stats)
             snap["circuit_open"] = 1 if self._circuit_open else 0
-            return snap
+        snap.update(self.seed_store.snapshot_stats())
+        return snap
+
+    def read_gradle_seed(self, key: str) -> bytes | None:
+        return self.seed_store.read(key)
+
+    def record_gradle_seed_candidate(self, key: str, data: bytes) -> None:
+        self.seed_store.record_candidate(key, data)
+
+    def finalize_seed(self, *, publish_seed: bool) -> None:
+        self.seed_store.finalize(publish_seed=publish_seed, circuit_open=self.is_circuit_open())
 
     def server_close(self) -> None:
         try:
             super().server_close()
         finally:
+            self.seed_store.close()
             self.r2_client.close()
 
 
@@ -1423,6 +2027,13 @@ class GradleCacheRequestHandler(BaseHTTPRequestHandler):
         if not GRADLE_KEY_PATTERN.fullmatch(target):
             self._send(404)
             return
+        seed_data = self.server.read_gradle_seed(target)
+        if seed_data is not None:
+            self.server.bump("seed_hits")
+            self.server.bump("seed_bytes_read", len(seed_data))
+            self.server.bump("bytes_read", len(seed_data))
+            self._send(200, seed_data, content_type="application/vnd.gradle.build-cache-artifact.v2")
+            return
         if self.server.is_circuit_open():
             self.server.bump("short_circuited")
             self._send(404)
@@ -1438,6 +2049,7 @@ class GradleCacheRequestHandler(BaseHTTPRequestHandler):
             return
         if status == 200:
             self.server.record_upstream_success()
+            self.server.record_gradle_seed_candidate(target, data)
             self.server.bump("hits")
             self.server.bump("bytes_read", len(data))
             self._send(200, data, content_type="application/vnd.gradle.build-cache-artifact.v2")
@@ -1488,11 +2100,13 @@ class GradleCacheRequestHandler(BaseHTTPRequestHandler):
             return
         if status in (200, 201, 204):
             self.server.record_upstream_success()
+            self.server.record_gradle_seed_candidate(target, body)
             self.server.bump("puts")
             self.server.bump("bytes_written", len(body))
             self._send(200)
         elif status == 412:
             self.server.record_upstream_success()
+            self.server.record_gradle_seed_candidate(target, body)
             self.server.bump("already_cached")
             self._send(200)
         else:
@@ -1504,6 +2118,8 @@ class GradleCacheRequestHandler(BaseHTTPRequestHandler):
         if kind != "gradle" or target != "shutdown":
             self._send(404, close=True)
             return
+        publish_seed = urlsplit(self.path).query == "publish_seed=1"
+        self.server.finalize_seed(publish_seed=publish_seed)
         payload = json.dumps(self.server.snapshot_stats(), sort_keys=True).encode("utf-8")
         self._send(200, payload, content_type="application/json", close=True)
         threading.Thread(target=self.server.shutdown, daemon=True).start()
@@ -1548,7 +2164,13 @@ def _parse_control_info(info: object) -> tuple[int, int, str] | None:
 def run_gradle_proxy(control_file: Path) -> int:
     client = client_from_env()
     token = secrets.token_hex(16)
-    server = GradleCacheProxyServer(("127.0.0.1", 0), client, token)
+    server = GradleCacheProxyServer(
+        ("127.0.0.1", 0),
+        client,
+        token,
+        seed_family=resolve_gradle_seed_family(),
+        seed_writer=is_gradle_seed_writer(),
+    )
     wake_r, wake_w = os.pipe()
     os.set_blocking(wake_w, False)
     shutdown_watcher: threading.Thread | None = None
@@ -1703,11 +2325,16 @@ def stop_gradle_proxy(control_file: Path) -> int:
         control_file.unlink(missing_ok=True)
         return 0
     port, pid, token = parsed
-    stats: dict[str, int] | None = None
-    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=3.0)
+    publish_seed = os.getenv("JOB_STATUS", "").strip() == "success"
+    shutdown_path = f"/{token}/shutdown?publish_seed=1" if publish_seed else f"/{token}/shutdown"
+    shutdown_timeout = (
+        SHUTDOWN_PUBLISH_TIMEOUT_SECONDS if publish_seed else SHUTDOWN_TIMEOUT_SECONDS
+    )
+    stats: dict[str, int | str] | None = None
+    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=shutdown_timeout)
     try:
         with contextlib.suppress(http.client.HTTPException, OSError, json.JSONDecodeError, UnicodeDecodeError):
-            conn.request("POST", f"/{token}/shutdown", headers={"Content-Length": "0"})
+            conn.request("POST", shutdown_path, headers={"Content-Length": "0"})
             resp = conn.getresponse()
             raw = resp.read(65536)
             if resp.status == 200:
@@ -1729,7 +2356,10 @@ def stop_gradle_proxy(control_file: Path) -> int:
             f"short_circuited={stats.get('short_circuited', 0)} "
             f"circuit_open={stats.get('circuit_open', 0)} "
             f"errors={stats.get('errors', 0)} bytes_read={stats.get('bytes_read', 0)} "
-            f"bytes_written={stats.get('bytes_written', 0)}"
+            f"bytes_written={stats.get('bytes_written', 0)} "
+            f"seed_hits={stats.get('seed_hits', 0)} "
+            f"seed_state={stats.get('seed_state', 'disabled')} "
+            f"seed_refresh={stats.get('seed_refresh', 'disabled')}"
         )
         print(
             "Android R2 Maven Central mirror: "

@@ -208,6 +208,8 @@ jobs:
       - &report-r2-gradle-cache
         name: Report R2 Gradle build cache statistics
         if: always() && steps.r2-gradle-cache.outputs.started == 'true'
+        env:
+          JOB_STATUS: ${{ job.status }}
         run: python3 -I android/scripts/r2-ci-cache.py stop-gradle-proxy
 
   module-tests:

@@ -582,12 +582,23 @@ for name in validation_jobs:
     assert proxy['run'] == 'python3 -I android/scripts/r2-ci-cache.py start-gradle-proxy'
     assert report['if'] == "always() && steps.r2-gradle-cache.outputs.started == 'true'"
     assert report['run'] == 'python3 -I android/scripts/r2-ci-cache.py stop-gradle-proxy'
-    assert 'env' not in report and 'secrets.' not in str(report)
+    assert report.get('env') == {'JOB_STATUS': '${{ job.status }}'}, (name, report.get('env'))
+    assert 'secrets.' not in str(report)
 
 # Only shard 0 of parallel test jobs and single-instance validation jobs push to the remote
-# Gradle build cache; r2-ci-cache.py derives OKOU_GRADLE_REMOTE_CACHE_PUSH from SHARD_INDEX.
+# Gradle build cache; r2-ci-cache.py derives OKOU_GRADLE_REMOTE_CACHE_PUSH from SHARD_INDEX
+# and matches the exact validation/sharded job families for L1 seed reading and main-only refresh.
 assert 'SHARD_INDEX' not in android_workflow.get('env', {})
 sharded_validation_jobs = {'app-jvm-tests', 'instrumentation'}
+import importlib.util as _r2_importlib_util
+_r2_spec = _r2_importlib_util.spec_from_file_location('r2_ci_cache_contract', root / 'android/scripts/r2-ci-cache.py')
+assert _r2_spec and _r2_spec.loader
+_r2_mod = _r2_importlib_util.module_from_spec(_r2_spec)
+_r2_spec.loader.exec_module(_r2_mod)
+assert _r2_mod.GRADLE_SEED_WRITER_JOBS == frozenset(validation_jobs), _r2_mod.GRADLE_SEED_WRITER_JOBS
+assert _r2_mod.GRADLE_SEED_SHARDED_JOBS == frozenset(sharded_validation_jobs), _r2_mod.GRADLE_SEED_SHARDED_JOBS
+assert 'capture' not in _r2_mod.GRADLE_SEED_WRITER_JOBS
+assert _r2_mod.GRADLE_SEED_READER_ALIASES == {'capture': 'instrumentation'}
 for name in validation_jobs:
     job_spec = android[name]
     job_env = job_spec.get('env', {})
