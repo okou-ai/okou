@@ -33,6 +33,63 @@ final class ComputerControlCenterTests: XCTestCase {
     XCTAssertFalse(DesktopQuality.ultraHD.accepts(width: 3841, height: 2160))
   }
 
+  private func desktopInput(_ peer: DesktopPeer) -> ComputerDesktopInput {
+    ComputerDesktopInput(
+      format: DesktopFormat(width: 1920, height: 1080, codec: 2, pixelScroll: true),
+      watching: false, write: peer.channel.write, disconnected: { XCTFail("Unexpected close") })
+  }
+
+  func testWindowActionsReleasePriorModifiersAndSendCompleteMacShortcuts() async {
+    let peer = DesktopPeer()
+    let desktop = desktopInput(peer)
+    defer { desktop.close() }
+    XCTAssertTrue(desktop.present(control: true))
+    desktop.lock(.command)
+    desktop.key("Tab")
+    await desktop.flush()
+    desktop.tap(.shift)
+    desktop.windowAction(.allWindows)
+    desktop.windowAction(.showDesktop)
+    desktop.key("Escape")
+    await desktop.flush()
+
+    func edge(_ symbol: UInt16, down: Bool) -> Data {
+      Data([2, down ? 1 : 0, 0, 0, UInt8(symbol >> 8), UInt8(symbol & 255)])
+    }
+    func stroke(_ key: UInt16) -> Data {
+      edge(key, down: true) + edge(key, down: false)
+    }
+    func chord(_ modifier: UInt16, _ key: UInt16) -> Data {
+      edge(modifier, down: true) + stroke(key) + edge(modifier, down: false)
+    }
+
+    let sent = await peer.received
+    let commandTab = chord(0xffeb, 0xff09)
+    let controlUp = chord(0xffe3, 0xff52)
+    let fnF11 = chord(0xfe11, 0xffc8)
+    XCTAssertEqual(sent, commandTab + controlUp + fnF11 + stroke(0xff1b))
+  }
+
+  func testWindowActionsRequireVideoAndUninterruptedControlOutsideDrags() async {
+    let peer = DesktopPeer()
+    let desktop = desktopInput(peer)
+    defer { desktop.close() }
+    desktop.windowAction(.allWindows)
+    XCTAssertTrue(desktop.present(control: true))
+    desktop.beginDrag(at: .zero)
+    desktop.windowAction(.showDesktop)
+    desktop.endDrag()
+    await desktop.flush()
+
+    desktop.windowAction(.allWindows)
+    desktop.control(false)
+    desktop.windowAction(.showDesktop)
+    desktop.control(true)
+    await desktop.flush()
+    let sent = await peer.received
+    XCTAssertEqual(sent, Data([3, 0, 0, 0, 0, 0, 3, 1, 0, 0, 0, 0, 3, 0, 0, 0, 0, 0]))
+  }
+
   func testMapCentersAndClampsTheVisibleRegionWithoutChangingScale() {
     let bounds = CGRect(x: 0, y: 0, width: 400, height: 200)
     let picture = DesktopGeometry(fitted: bounds, scale: 2, anchor: .zero)
