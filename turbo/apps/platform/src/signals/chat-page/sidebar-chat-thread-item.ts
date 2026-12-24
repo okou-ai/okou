@@ -179,7 +179,7 @@ function createSidebarChatThreadItemSignals(
   });
   const panelThreadId$ = computed((get): string | null => {
     const mainThreadId = get(pathParams$)?.threadId;
-    const panelThreadId = get(sideChatId$);
+    const panelThreadId = get(panelCollapsed$) ? null : get(sideChatId$);
     return panelThreadId && panelThreadId !== mainThreadId
       ? panelThreadId
       : null;

@@ -1,5 +1,6 @@
 import { reloadThreadGit$ } from "../projects/project-git.ts";
 import { authenticatedSessionKey$ } from "../auth.ts";
+import { panelCollapsed$ } from "./panel-location.ts";
 import {
   currentLeftThread$,
   currentRightThread$,
@@ -1736,7 +1737,12 @@ function createMarkThreadReadIfNeeded({
   return command(async ({ get, set }, sig: AbortSignal) => {
     const latestRunFinishCreatedAt = await get(unreadThroughAt$);
     sig.throwIfAborted();
-    if (!latestRunFinishCreatedAt) {
+    if (
+      !latestRunFinishCreatedAt ||
+      (get(panelCollapsed$) &&
+        get(currentRightThread$)?.threadId === threadId &&
+        get(currentLeftThread$)?.threadId !== threadId)
+    ) {
       return;
     }
     if (get(optimisticCreateUnsettled$)) {
@@ -1841,7 +1847,7 @@ function createEventChangeEffects({
   const eventChangeHandler: ChatEventChangeHandler = Object.freeze({
     command$: afterEventsChange$,
   });
-  return { resourceCatalog, eventChangeHandler };
+  return { resourceCatalog, eventChangeHandler, markThreadReadIfNeeded$ };
 }
 
 function createChatEventPresentationLifecycle({
@@ -2027,6 +2033,7 @@ function createChatThreadMessagePipeline({
     scroll,
     refreshArtifactPreviews$: resources.artifactCardSignals.refresh$,
     resourceCatalog: effects.resourceCatalog,
+    markThreadReadIfNeeded$: effects.markThreadReadIfNeeded$,
     imageNavigation: createThreadImageNavigationSignals(
       threadId,
       projections.allChatGroups$,
@@ -3168,6 +3175,7 @@ export function createChatPanelSignals(
     copyEvent$,
     ...publicChatThreadEventSignals(messages),
     subscribeChatThread$: runTracking.subscribeChatThread$,
+    markThreadReadIfNeeded$: messages.markThreadReadIfNeeded$,
     ...createThinkingIndicatorSignals(),
   };
 }

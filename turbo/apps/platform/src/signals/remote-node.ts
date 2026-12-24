@@ -1,3 +1,4 @@
+import { panelCollapsed$ } from "./chat-page/panel-location.ts";
 import { panelSearchParams$, replacePanelParams$ } from "./route.ts";
 import { command, computed, state } from "ccstate";
 import { projects$ } from "./projects/projects.ts";
@@ -36,7 +37,6 @@ function createNodePanel(connectionId: string) {
     params.set("pnl_type", tab);
     set(replacePanelParams$, params);
   });
-  const terminalOpen$ = state(false);
   const desktopOpen$ = state(false);
   const cwd$ = computed((get) => {
     const id = get(panelSearchParams$).get("pnl_projectId");
@@ -63,9 +63,6 @@ function createNodePanel(connectionId: string) {
   });
   const select$ = command(({ get, set }, next: NodeTab) => {
     const previous = get(tab$);
-    if (previous === "terminal" || next === "terminal") {
-      set(terminalOpen$, true);
-    }
     if (next === "desktop" || previous === "desktop") {
       set(desktopOpen$, true);
     }
@@ -86,7 +83,11 @@ function createNodePanel(connectionId: string) {
     cwd$,
     tab$,
     terminalOpen$: computed((get) => {
-      return get(terminalOpen$);
+      // A folded deep link must not start a shell. Keep an existing session alive.
+      return (
+        get(terminal.opened$) ||
+        (get(tab$) === "terminal" && !get(panelCollapsed$))
+      );
     }),
     desktopOpen$: computed((get) => {
       return get(desktopOpen$);

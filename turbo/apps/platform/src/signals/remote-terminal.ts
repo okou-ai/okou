@@ -43,6 +43,7 @@ interface TerminalNavigation {
 }
 export function createTerminalSignals(sidebar?: TerminalNavigation) {
   const { view$, client$, ...controls } = createTerminalState();
+  const opened$ = state(false);
   const resetView$ = resetSignal();
   const mountTerminal$ = onRef(
     command(
@@ -51,6 +52,7 @@ export function createTerminalSignals(sidebar?: TerminalNavigation) {
         if (!connectionId) {
           return;
         }
+        set(opened$, true);
         const embedded =
           element.dataset.embedded && sidebar ? sidebar : undefined;
         const params = get(embedded ? panelSearchParams$ : searchParams$);
@@ -156,6 +158,9 @@ export function createTerminalSignals(sidebar?: TerminalNavigation) {
   return {
     ...controls,
     resources: sidebar?.dashboard ?? createResourceMonitor(),
+    opened$: computed((get) => {
+      return get(opened$);
+    }),
     mountTerminal$,
   };
 }

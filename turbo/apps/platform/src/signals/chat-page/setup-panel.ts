@@ -199,6 +199,14 @@ export const syncPanel$ = command(({ get, set }, parent: AbortSignal) => {
         : get(threadMailLocation$),
   );
   if (previous?.key === key && previous.selection === selection) {
+    // Revealing a retained chat does not produce a new batch of events.
+    const thread = get(currentRightThread$);
+    if (thread && !get(panelCollapsed$)) {
+      detach(
+        set(thread.markThreadReadIfNeeded$, previous.signal),
+        Reason.Daemon,
+      );
+    }
     return;
   }
   const changed = previous?.key !== key;

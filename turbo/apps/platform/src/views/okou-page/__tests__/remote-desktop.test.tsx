@@ -1350,6 +1350,41 @@ test.each(["project", "chat"])(
   },
 );
 
+test("a folded terminal starts only on first reveal and keeps its shell across folds", async () => {
+  const connectionId = crypto.randomUUID();
+  mockDevice(connectionId);
+  context.mocks.browser.matchMedia((query) => {
+    return query.includes("min-width");
+  });
+  context.mocks.browser.secureContext();
+  context.mocks.browser.visibilityState("visible");
+  const requests: unknown[] = [];
+  arrangeDesktop({ ids: [], requests });
+  await setupPage({
+    context,
+    path: `/computers?scope=remote-control&pnl_type=terminal&pnl_connectionId=${connectionId}&pnl_collapsed=1`,
+    featureSwitches: { [FeatureSwitchKey.WorkspacePanelShortcut]: true },
+  });
+  const pane = await screen.findByTestId("chat-thread-sidebar-pane");
+  await within(pane).findByText("Build Mac");
+  expect(pane).not.toBeVisible();
+  expect(pane.querySelector("[data-embedded]")).toBeNull();
+  expect(requests).toStrictEqual([]);
+  const key = { key: "B", code: "KeyB", shiftKey: true, ctrlKey: true };
+  fireEvent.keyDown(document, key);
+  const selected = await findFastControl("tab", "Build");
+  expect(requests).toStrictEqual([{ type: "create" }]);
+  fireEvent.keyDown(document, key);
+  await waitFor(() => {
+    expect(pane).not.toBeVisible();
+  });
+  fireEvent.keyDown(document, key);
+  await waitFor(() => {
+    expect(selected).toBeVisible();
+  });
+  expect(requests).toStrictEqual([{ type: "create" }]);
+});
+
 test.each([true, false])(
   "the terminal tab opens a shell on demand and keeps the selected session across tabs (existing shells: %s)",
   async (existing) => {

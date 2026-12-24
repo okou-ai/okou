@@ -15,7 +15,18 @@ import {
 } from "./chat-list-test-helpers.ts";
 import { installContinuityWorkspace } from "./chat-continuity-test-helpers.ts";
 import { findFastControl } from "./chat-message-experience-test-helpers.ts";
-import { mockSidebarThreadStory } from "./sidebar-test-helpers.tsx";
+import {
+  chatThreadMarkReadContract,
+  chatThreadsContract,
+} from "@okouai/api-contracts/contracts/chat-threads";
+import {
+  mockChatEventRows,
+  normalizeMockChatEvents,
+} from "./chat-event-test-helpers.ts";
+import {
+  mockSidebarThreadStory,
+  threadLinkByTitle,
+} from "./sidebar-test-helpers.tsx";
 
 const context = testContext();
 const release = chatListThread(33, "Release plan");
@@ -85,6 +96,63 @@ function menuChoice(label: string) {
 function panelKey() {
   return { key: "B", code: "KeyB", shiftKey: true, ctrlKey: true };
 }
+
+test("a folded side chat stays unread until the reply is revealed", async () => {
+  context.mocks.browser.matchMedia((query) => {
+    return query.includes("min-width");
+  });
+  const { pageOptions } = installContinuityWorkspace(context, {
+    caseId: 872,
+    threads: [release, incident],
+    chatEventRows: mockChatEventRows(
+      normalizeMockChatEvents(
+        [
+          {
+            id: crypto.randomUUID(),
+            role: "assistant",
+            content: "Unseen side reply",
+            createdAt: timestamp,
+          },
+        ],
+        incident.id,
+      ),
+    ),
+  });
+  const receipts: string[] = [];
+  context.mocks.api(chatThreadsContract.indicators, ({ respond }) => {
+    return respond(200, {
+      threads: { [incident.id]: "unread" },
+      unreadAt: { [incident.id]: timestamp },
+    });
+  });
+  context.mocks.api(
+    chatThreadMarkReadContract.markRead,
+    ({ params, respond }) => {
+      receipts.push(params.id);
+      return respond(200, { lastReadAt: timestamp });
+    },
+  );
+  await setupPage({
+    context,
+    ...pageOptions,
+    path: `/chats/${release.id}?pnl_type=chat&pnl_threadId=${incident.id}&pnl_collapsed=1`,
+    featureSwitches: { [FeatureSwitchKey.WorkspacePanelShortcut]: true },
+  });
+  const reply = await screen.findByText("Unseen side reply");
+  expect(reply).not.toBeVisible();
+  expect(receipts).toStrictEqual([]);
+  expect(threadLinkByTitle("Incident notes")).toHaveAccessibleName(
+    "Incident notes Unread",
+  );
+  fireEvent.keyDown(document, panelKey());
+  await waitFor(() => {
+    expect(reply).toBeVisible();
+    expect(receipts).toStrictEqual([incident.id]);
+    expect(threadLinkByTitle("Incident notes")).toHaveAccessibleName(
+      "Incident notes",
+    );
+  });
+});
 
 test("Cmd+Shift+B keeps the same side chat and history entry while folding and unfolding", async () => {
   context.mocks.browser.userAgent("Mozilla/5.0 (Macintosh; Intel Mac OS X)");
