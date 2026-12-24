@@ -160,9 +160,9 @@ no transcript notice.
     unsupported or malformed parts as `bodySmall` `OnSurfaceVariant`
     placeholders.
   - **iOS:** Renders inline references inside user messages and quote notes on a
-    quiet `muted` pill fill rather than `PrimaryContainer`, keeping `chat_thread`
-    and `project` references directly tappable to navigate while displaying
-    other saved snapshots inline.
+    quiet `muted` pill fill rather than `PrimaryContainer`, keeping chat and
+    Project references directly tappable to navigate while displaying other
+    saved snapshots inline.
 - **[Templates](composer.md#templates) (Android):** Currently implemented on
   Android. Keep the submitted title visible in the message or quote note through
   delivery, retry, and reopening even after a catalog entry disappears. Keep
@@ -197,8 +197,9 @@ no transcript notice.
     the row grow with text and shorten the pattern first; show `Can’t play audio`
     in place on failure and let the same action retry.
   - **iOS:** Renders each sent clip as a standalone `245 × 48pt` full voice
-    pill above or within the turn backed by `AVPlayer`, advancing sequentially
-    through clips in the same message and pausing when leaving or recording.
+    pill above or within the turn backed by the native system media player,
+    advancing sequentially through clips in the same message and pausing when
+    leaving or recording.
 - **Structured quote groups (feedback):** Group consecutive quoted items sharing
   a source inside the user bubble beneath a muted source heading, rendering each
   quote with a `2`-unit RTL-aware leading border, `12` start padding, and

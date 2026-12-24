@@ -147,8 +147,8 @@ video stage.
     the current playback and track state, including when the player pauses or
     finishes loading. Release a departing player on schedule.
 - **iOS:**
-  - Uses native `AVPlayer` controls (supporting system fullscreen, Picture in
-    Picture, AirPlay, scrubbing, and native playback-speed selection).
+  - Uses the native system media player (supporting system fullscreen, Picture
+    in Picture, AirPlay, scrubbing, and native playback-speed selection).
   - Video previews autoplay on entry while audio previews start paused. Starting
     playback claims the shared playback audio session so Silent Mode does not
     mute output; if another call or recording blocks the audio session, playback
@@ -261,8 +261,9 @@ external links off to the system browser.
   - Verify static `<= 16 MP` native scroll zoom vs. `> 16 MP`, animated, and SVG
     sandboxed zero-JS local web view, VoiceOver `Zoom in` / `Zoom out`, and
     full-screen `"Unable to open result"` / `"Retry"` replacement on error.
-  - Verify `AVPlayer` autoplay for video vs. paused start for audio, native
-    fullscreen/PiP/AirPlay/speed controls, and the audio-session conflict banner
+  - Verify native system media player autoplay for video vs. paused start for
+    audio, native fullscreen/PiP/AirPlay/speed controls, and the audio-session
+    conflict banner
     (`"Audio is unavailable right now. End any call or recording in another app, then try again."`).
   - Verify native Quick Look for PDF and `.pptx` files, and ephemeral
     `WKWebView` for both hosted presentations and hosted websites (floating

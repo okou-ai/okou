@@ -60,7 +60,7 @@ own top-level paragraph to a full-width
 
 As an explicit manual-retry exception to
 [Automatic retries](../shared/state-and-feedback.md#automatic-retries), when
-Gmail times out while reading a single draft (`GMAIL_DRAFT_READ_TIMEOUT`):
+Gmail times out while reading a single draft:
 
 - Show `Couldn’t load draft` (`OnSurface`) and `Gmail took too long to respond.`
   (`OnSurfaceVariant`) with a compact filled primary `Try again` button (amber
@@ -243,10 +243,10 @@ that stops being ready.
     sheet with a segmented control (`All`, `Draft`, `Sent` without counts), a
     `Select all ready` toggle, and an `Expand all` / `Collapse all` button.
     Loads rows via infinite scroll in increments of 20 rather than numbered
-    pages. Each row uses a selection toggle plus an inline
-    `DisclosureGroup("Email details")` that lazily loads full draft content on
-    expansion and renders per-row `Discard` (or `Move to Trash`) and `Send`
-    actions inside the expanded section.
+    pages. Each row uses a selection toggle plus an expandable `Email details`
+    disclosure that lazily loads full draft content on expansion and renders
+    per-row `Discard` (or `Move to Trash`) and `Send` actions inside the
+    expanded section.
   - **Pinned Send-only footer:** Offers a single filled primary Send button
     (`Send all (N)` when all ready drafts are selected, or `Send selected (N)`)
     above a footnote outcome summary (`N sent · M queued · K failed · P check
@@ -377,12 +377,12 @@ that stops being ready.
   - Check short and long reviewed Gmail drafts (`.large` `"Draft"` / `"Email"`
     sheet, inline `"Send this email?"` confirmation, large text stacking, known
     empty, named, and missing attachment details) and plain non-reviewed single
-    drafts (`confirmationDialog`, non-clickable attachment counts, static web
-    reconnect note). Verify canceling leaves the draft unsent and sending
+    drafts (system confirmation dialog, non-clickable attachment counts, static
+    web reconnect note). Verify canceling leaves the draft unsent and sending
     requires a fresh confirmation.
   - Verify batch segmented control (`All` / `Draft` / `Sent`),
     `Select all ready`, `Expand all` / `Collapse all`, infinite scroll (+20),
-    inline `DisclosureGroup("Email details")` lazy loading and per-row
+    expandable `Email details` disclosure lazy loading and per-row
     `Discard`/`Send`, pinned Send-only footer (`Send all (N)` /
     `Send selected (N)`), neutral outline denial + `chevron-down` `More actions`
     Google approval footer, compact destructive bounce row (`Bounced for …`),

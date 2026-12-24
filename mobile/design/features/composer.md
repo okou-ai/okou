@@ -267,7 +267,7 @@ Restore references in place in the message and in each quote note using the
 same [icon and type](../shared/foundations.md#inline-references) as in the sent
 message (including separate file and folder labels, artifacts and templates by
 saved title, workspace files and folders as `@path`, skills as `/name`, and
-saved `chromeProfiles` preserved and joined by `" · "`). Use the
+saved Chrome profiles preserved and joined by `" · "`). Use the
 [inline mention](#at-sign-mention-suggestions) highlight, selection, and
 deletion behavior.
 
@@ -548,7 +548,7 @@ current/selected Project, and connected-folder Files and Directories. Selecting
 a result inserts an atomic
 [inline reference](../shared/foundations.md#inline-references) (preserving
 bound identity, wrapping cleanly, crossing in one arrow press, deleting as one
-unit on Backspace, preserving saved `chromeProfiles` joined by `" · "` across
+unit on Backspace, preserving saved Chrome profiles joined by `" · "` across
 devices) without uploading, sending, or granting access. Typing or pasting the
 same text stays unbound; reference-only messages are sendable.
 
@@ -585,7 +585,7 @@ same text stays unbound; reference-only messages are sendable.
     composer (no `Mention an item` header or full-screen fallback), offering
     Projects, Chats, Computers (excluding Android phones and unconnected
     devices), Project Artifacts, and connected-folder Files and Directories as
-    atomic inline references. Preserves saved `chromeProfiles` joined by `" · "`
+    atomic inline references. Preserves saved Chrome profiles joined by `" · "`
     when viewing or editing synced drafts without exposing an interactive
     Chrome profile picker.
 
@@ -741,7 +741,7 @@ submitted draft, attachments, destination, and any follow-up edits.
   (`Discard recording`, `28`-tall waveform, `Send recording`, `Transcribe
   recording`), `/` workflows + skills, `@` mentions (Projects, Chats, Computers
   excluding phones/unconnected devices, Project Artifacts, connected-folder
-  Files/Directories, preserved `chromeProfiles`), `240`-wide attachment chips,
+  Files/Directories, preserved Chrome profiles), `240`-wide attachment chips,
   and per-chat model selection on both Android and iOS.
 - On Android:
   - Search connected and disconnected Projects; check keyboard suggestions on

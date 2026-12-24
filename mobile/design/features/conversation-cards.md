@@ -335,8 +335,8 @@ progress tracking, foreground/policy refresh, and explicit continuation.
     cards) opening the approval sheet with status banners (`Checking
     permissions…`, `Saving permissions…`, `Permissions allowed · Continue
     chat`, `Permissions allowed · Chat continued`, `Permission request
-    unavailable`, `Check permission status`) and `SFSafariViewController` for
-    browser OAuth flows.
+    unavailable`, `Check permission status`) and browser OAuth / in-app Safari
+    view for connector authorization flows.
 
 ## Personal banking access
 
@@ -405,7 +405,7 @@ cancelled, stale/page-changed, uncertain, expired, and unavailable states.
   follow-up.
 - **iOS:** Opens the approval sheet titled with the request (`Browser input`
   fallback) running a live page preflight check on open (`Checking browser
-  page…`, warning if the page changed), supporting text, password (`SecureField`),
+  page…`, warning if the page changed), supporting text, secure password fields,
   OTP, username/email, number, checkbox toggle, single/multi select, radio,
   range, and color text inputs with `Cancel` and `Fill & return` plus `Open on
   Web`. File-upload fields are not filled natively on iOS: the sheet displays

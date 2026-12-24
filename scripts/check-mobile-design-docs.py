@@ -170,7 +170,7 @@ def violations(repo_root: Path) -> list[str]:
     anchor_cache: dict[Path, set[str]] = {}
     errors: list[str] = []
 
-    if retired_android_root.exists():
+    if retired_android_root.exists() or retired_android_root.is_symlink():
         errors.append(
             f"{RETIRED_ANDROID_DESIGN_REL}:1: retired directory "
             f"`{RETIRED_ANDROID_DESIGN_REL}/` must not exist; add chapters under "

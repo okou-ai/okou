@@ -13,9 +13,9 @@ membership on open. Personal sessions leave Agent access unchanged.
 Open one full-window viewer over the page it was started from (including on wide
 tablets). Verify the current workspace when required and authorize only the
 selected operation via a single-use stream grant. Show `Connecting…` until the
-host responds. Keep the screen private in system previews (`FLAG_SECURE` on
-Android; privacy-sensitive rendering plus closing active and Picture in Picture
-sessions when the device locks on iOS).
+host responds. Keep the screen private in system previews (secure window
+privacy on Android; privacy-sensitive rendering plus closing active and Picture
+in Picture sessions when the device locks on iOS).
 
 - **Top bar:** Back / Close control, computer name over session status
   (`Connecting…`, `In control`, `View only`, or `Disconnected`), and session

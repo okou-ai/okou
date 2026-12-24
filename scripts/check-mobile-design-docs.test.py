@@ -227,6 +227,18 @@ class DesignDocsAuditTest(unittest.TestCase):
         self.assertEqual(1, len(errors), errors)
         self.assertIn("retired directory `android/design/` must not exist", errors[0])
 
+        dangling_root = self.make_repo(
+            {
+                "mobile/design/README.md": "# Mobile design\n\n- [Principles](principles.md)\n",
+                "mobile/design/principles.md": "# Principles\n",
+            }
+        )
+        (dangling_root / "android").mkdir(parents=True, exist_ok=True)
+        (dangling_root / "android/design").symlink_to("nonexistent-target")
+        dangling_errors = audit.violations(dangling_root)
+        self.assertEqual(1, len(dangling_errors), dangling_errors)
+        self.assertIn("retired directory `android/design/` must not exist", dangling_errors[0])
+
         links_root = self.make_repo(
             {
                 "mobile/design/README.md": "# Mobile design\n",
