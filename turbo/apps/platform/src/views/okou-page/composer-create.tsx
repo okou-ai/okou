@@ -153,7 +153,8 @@ export function ComposerTaskControls({
   readonly children?: ReactNode;
 }) {
   return (
-    <div className="@container/task flex min-w-0 flex-1 items-center gap-0.5 composer-wide:contents">
+    // Reserve space for a tag with compact controls before the footer wraps.
+    <div className="@container/task flex min-w-28 flex-1 items-center gap-0.5 text-muted-foreground composer-wide:contents">
       <div
         className="hidden h-5 w-px shrink-0 bg-divider/60 composer-wide:block"
         aria-hidden

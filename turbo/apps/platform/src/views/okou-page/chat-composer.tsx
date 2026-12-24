@@ -3578,25 +3578,33 @@ function ComposerIdleControls({
   const imageOptions =
     imageMode && !!switches?.[FeatureSwitchKey.ComposerImageCategories];
   return (
-    <>
-      <div className="contents text-muted-foreground composer-wide:flex composer-wide:min-w-0 composer-wide:items-center composer-wide:gap-1.5">
+    <div className="contents composer-wide:flex composer-wide:min-w-0 composer-wide:flex-1 composer-wide:items-center composer-wide:gap-1.5">
+      <div
+        className={cn(
+          "text-muted-foreground",
+          task
+            ? "flex min-w-0 items-center composer-wide:contents"
+            : "contents",
+        )}
+      >
         <ComposerAddMenuSlot signals={signals} />
         <ComposerTemplatePreviewSlot signals={signals} />
         <ComposerComputerDialog signals={signals} />
-        {/* Only a selected project needs its own line on a narrow composer. */}
-        <div
-          className={
-            task && active
-              ? "order-first flex min-w-0 basis-full items-center gap-1 composer-wide:contents"
-              : "contents"
-          }
-        >
-          <ComposerProjectRow
-            project={active}
-            signals={signals}
-            compact={task !== null}
-          />
-        </div>
+        <ComposerProjectRow
+          project={active}
+          signals={signals}
+          compact={task !== null}
+        />
+      </div>
+      {/* Wrap Add and Project together before the model picker can crowd the
+          task controls. Keep the tag and Send in one flex item on phones. */}
+      <div
+        className={
+          task
+            ? "flex flex-auto items-center composer-wide:contents"
+            : "contents"
+        }
+      >
         {task && (
           <ComposerTaskControls
             task={task}
@@ -3606,18 +3614,18 @@ function ComposerIdleControls({
             <ComposerTools signals={signals} />
           </ComposerTaskControls>
         )}
+        <div
+          className={cn(
+            "ml-auto flex shrink-0 items-center gap-1 composer-wide:gap-2",
+            task && "@max-[22rem]/composer:gap-0",
+          )}
+        >
+          <ComposerModelPickerSlot signals={signals} iconOnly={imageMode} />
+          <MicButton signals={signals} />
+          <ComposerSendControl signals={signals} actions={actions} />
+        </div>
       </div>
-      <div
-        className={cn(
-          "ml-auto flex shrink-0 items-center gap-1 composer-wide:gap-2",
-          task && "@max-[22rem]/composer:gap-0",
-        )}
-      >
-        <ComposerModelPickerSlot signals={signals} iconOnly={imageMode} />
-        <MicButton signals={signals} />
-        <ComposerSendControl signals={signals} actions={actions} />
-      </div>
-    </>
+    </div>
   );
 }
 
