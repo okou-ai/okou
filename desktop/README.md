@@ -76,9 +76,12 @@ fit or ⌘1 for actual pixels. Drag to pan in view-only mode, or use **Pan**
 while controlling. Click the connection indicator for resolution, capture limit,
 route, latency and frame rate.
 
-Open **Clipboard** even while viewing. On supported desktops, take control in
-the panel to preview and send a new text or image copy, or copy a new remote
-item to this Mac. The clipboard stream closes when control ends.
+Open **Clipboard** even while viewing. On supported desktops, take control to
+preview and send a new local copy. To receive text or an image, copy it while
+the remote desktop has input focus. Opening **Clipboard** pauses reception but
+keeps the last complete item for **Copy to this Mac**. Switching apps, resuming
+input or ending control clears the preview. Nothing replaces the local
+clipboard until you click **Copy to this Mac**.
 
 For protected PR previews, the development app accepts the test environment's
 `OKOU_PREVIEW_API_BYPASS` at launch. It is used only for API requests to the
