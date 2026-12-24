@@ -2,61 +2,27 @@
 
 package ai.okou.android.chat
 
-import ai.okou.android.ActivityFileFixture
-import ai.okou.android.CHAT_IN_PROJECT
-import ai.okou.android.CHAT_PERSONAL
-import ai.okou.android.CHAT_PROJECT
-import ai.okou.android.MentionArtifactId
+import ai.okou.android.*
 import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.generated.AcceptedInput
-import ai.okou.android.api.generated.CanonicalOptional
-import ai.okou.android.api.generated.CreateThreadRequest
+import ai.okou.android.api.generated.*
 import ai.okou.android.api.generated.CreateThreadRequestReasoningEffort as ReasoningEffort
-import ai.okou.android.api.generated.CreateThreadRequestServiceTier
-import ai.okou.android.api.generated.SendRequestVariant1RunOptionsCodexServiceTier
-import ai.okou.android.api.generated.SendRequestVariant1RunOptionsReasoningEffort
 import ai.okou.android.api.httpError
-import ai.okou.android.drainScopeJobs
-import ai.okou.android.runStep
-import ai.okou.android.setOkouContent
-import ai.okou.android.settleAfter
-import ai.okou.android.testModel
-import ai.okou.android.waitMainIdle
-import ai.okou.android.withTestMain
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.test.assertIsFocused
-import androidx.compose.ui.test.assertTextContains
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.*
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewModelScope
 import androidx.test.core.app.ApplicationProvider
 import java.io.IOException
 import java.util.concurrent.atomic.AtomicBoolean
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableSharedFlow
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.emptyFlow
-import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.test.StandardTestDispatcher
-import kotlinx.coroutines.test.TestScope
-import kotlinx.coroutines.test.advanceUntilIdle
-import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.test.*
 import kotlinx.serialization.json.Json
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.annotation.Config
 
@@ -106,6 +72,19 @@ internal class ComposerBoundaryIsolationTest : ChatComposerModelTestFixture() {
 
         override suspend fun hasNewerMessage(selection: RecoverySelection): Boolean = newerMessage
     }
+
+    private fun confirmedTranscript(
+        eventId: String,
+        pending: Boolean = false,
+        checkpoint: Boolean = false,
+    ) =
+        ComposerHistoryEvidence(
+            threadId = CHAT_PERSONAL,
+            persistedIds = setOf(eventId),
+            pendingInputIds = if (pending) setOf(eventId) else emptySet(),
+            hasConfirmedTranscript = true,
+            hasConfirmedCheckpoint = checkpoint,
+        )
 
     private fun withIsolatedComposer(
         authorized: () -> Boolean = { true },
@@ -249,29 +228,13 @@ internal class ComposerBoundaryIsolationTest : ChatComposerModelTestFixture() {
 
             // Confirmed in history, but still pending claim by a run -> settles send while keeping
             // preview receipt until claimed.
-            runStep {
-                history.value =
-                    ComposerHistoryEvidence(
-                        threadId = CHAT_PERSONAL,
-                        persistedIds = setOf(eventId),
-                        pendingInputIds = setOf(eventId),
-                        hasConfirmedTranscript = true,
-                    )
-            }
+            runStep { history.value = confirmedTranscript(eventId, pending = true) }
             assertNull(model.uiState.value.entry(existing).pending)
             assertEquals(eventId, model.uiState.value.entry(existing).receipt?.eventId)
             assertTrue(eventId in model.uiState.value.receiptMessages)
 
             // Once the run claims the confirmed input, the local receipt preview clears.
-            runStep {
-                history.value =
-                    ComposerHistoryEvidence(
-                        threadId = CHAT_PERSONAL,
-                        persistedIds = setOf(eventId),
-                        pendingInputIds = emptySet(),
-                        hasConfirmedTranscript = true,
-                    )
-            }
+            runStep { history.value = confirmedTranscript(eventId) }
             assertFalse(eventId in model.uiState.value.receiptMessages)
 
             // Active thread ID from ComposerHistory triggers remote draft refresh on draftChanged.
@@ -308,29 +271,11 @@ internal class ComposerBoundaryIsolationTest : ChatComposerModelTestFixture() {
             val eventId = checkNotNull(submitted.send?.clientEventId)
 
             // Transcript evidence without checkpoint confirmation must keep recovery intact.
-            runStep {
-                history.value =
-                    ComposerHistoryEvidence(
-                        threadId = CHAT_PERSONAL,
-                        persistedIds = setOf(eventId),
-                        pendingInputIds = emptySet(),
-                        hasConfirmedTranscript = true,
-                        hasConfirmedCheckpoint = false,
-                    )
-            }
+            runStep { history.value = confirmedTranscript(eventId, checkpoint = false) }
             assertNotNull(model.uiState.value.entry(existing).recovery)
 
             // Confirmed checkpoint containing the recovery event clears recovery.
-            runStep {
-                history.value =
-                    ComposerHistoryEvidence(
-                        threadId = CHAT_PERSONAL,
-                        persistedIds = setOf(eventId),
-                        pendingInputIds = emptySet(),
-                        hasConfirmedTranscript = true,
-                        hasConfirmedCheckpoint = true,
-                    )
-            }
+            runStep { history.value = confirmedTranscript(eventId, checkpoint = true) }
             assertNull(model.uiState.value.entry(existing).recovery)
         }
     }
@@ -522,16 +467,7 @@ internal class ComposerBoundaryIsolationTest : ChatComposerModelTestFixture() {
             // Retire workspace before history confirmation, recovery validation, or send finishes.
             authorized.set(false)
             assertNull(model.currentSkillWorkspace(existing))
-            runStep {
-                history.value =
-                    ComposerHistoryEvidence(
-                        threadId = CHAT_PERSONAL,
-                        persistedIds = setOf(pendingId),
-                        pendingInputIds = emptySet(),
-                        hasConfirmedTranscript = true,
-                        hasConfirmedCheckpoint = true,
-                    )
-            }
+            runStep { history.value = confirmedTranscript(pendingId, checkpoint = true) }
             assertNotNull(model.uiState.value.entry(existing).pending)
 
             sendGate.complete(Unit)
@@ -663,7 +599,7 @@ internal class ComposerMentionBoundaryUiTest : ActivityFileFixture() {
             desc("Beta spec, Artifact").assertDoesNotExist()
 
             // Switch the send destination to a different project; artifact candidates follow.
-            compose.runOnIdle {
+            onIdle {
                 model.selectDestination(target, DraftSendDestination(projectId = secondProjectId))
             }
             waitDesc("Beta spec, Artifact")
@@ -737,12 +673,11 @@ internal class ComposerMentionBoundaryUiTest : ActivityFileFixture() {
             waitExists(hasText("Some references are unavailable"))
             val readsBeforeRetirement = artifactReads
             authorized.set(false)
-            compose.runOnIdle {
+            updateAndSettle {
                 val sent =
                     invalidations.tryEmit(ComposerMentionInvalidation(refreshAllArtifacts = true))
                 assertTrue(sent)
             }
-            compose.waitForIdle()
             assertEquals(readsBeforeRetirement, artifactReads)
         }
     }

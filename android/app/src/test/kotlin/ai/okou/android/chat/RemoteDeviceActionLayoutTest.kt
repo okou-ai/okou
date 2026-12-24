@@ -1,26 +1,16 @@
 package ai.okou.android.chat
 
-import ai.okou.android.ComposeRuleFixture
-import ai.okou.android.OkouColorPalette
-import ai.okou.android.TestChatComposerService
-import ai.okou.android.TestMotionDurationScale
+import ai.okou.android.*
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.AcceptedInput
 import ai.okou.android.api.generated.SendRequestVariant1
 import ai.okou.android.api.httpError
-import ai.okou.android.assertDisplayed
-import ai.okou.android.assertMissing
-import ai.okou.android.bounds
 import ai.okou.android.chat.RemoteDeviceAccessTarget as AccessTarget
 import ai.okou.android.chat.RemoteDevicePolicyAction as PolicyAction
 import ai.okou.android.chat.RemoteDevicePolicyService as PolicyService
-import ai.okou.android.completeOnExit
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.remotedevices.R as RemoteDevicesR
 import ai.okou.android.remotedevices.RemoteDeviceDuration
-import ai.okou.android.resolvePalette
-import ai.okou.android.setOkouContent
-import ai.okou.android.withKeyboardInput
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.*
 import androidx.compose.ui.test.*
@@ -30,11 +20,9 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import java.net.ConnectException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableSharedFlow
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.emptyFlow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -145,11 +133,11 @@ internal class RemoteDeviceActionLayoutTest : ComposeRuleFixture {
             compose.onApprovalText(initial).assertIsDisplayed()
             if (failed) compose.onApprovalText("Continue").assertIsDisplayed()
             else compose.onApprovalText("Continue").assertDoesNotExist()
-            compose.runOnIdle {
+            onIdle {
                 case.history.value = historyWithInput(threadId, deviceId, FollowupDelivery.Revoked)
             }
             compose.onApprovalText(initial).assertIsDisplayed()
-            compose.runOnIdle {
+            onIdle {
                 case.history.value = historyWithInput(threadId, actionId)
             }
             compose.onApprovalText("Follow-up sent").assertIsDisplayed()
@@ -235,8 +223,7 @@ internal class RemoteDeviceActionLayoutTest : ComposeRuleFixture {
             resolvePalette(OkouColorPalette.DEFAULT, dark = false).error,
         )
         compose.emitUnitChange(changes) { devices = emptyList() }
-        text("Action unavailable").assertIsDisplayed()
-        allow.assertDoesNotExist()
+        assertDisplayedWithout(text("Action unavailable"), allow)
     }
 
     @Test
@@ -265,8 +252,7 @@ internal class RemoteDeviceActionLayoutTest : ComposeRuleFixture {
             failDirectory = false
             devices = emptyList()
         }
-        text("Action unavailable").assertIsDisplayed()
-        failure.assertDoesNotExist()
+        assertDisplayedWithout(text("Action unavailable"), failure)
     }
 
     @Test

@@ -1,27 +1,18 @@
 package ai.okou.android.chat
 
-import ai.okou.android.CHAT_PERSONAL
-import ai.okou.android.OkouTheme
+import ai.okou.android.*
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.SendRequestVariant1UserMessage
 import ai.okou.android.api.httpError
-import ai.okou.android.assertDisplayed
-import ai.okou.android.assertMissing
 import ai.okou.android.auth.FeatureSwitchSnapshot
-import ai.okou.android.bounds
-import ai.okou.android.focus
 import ai.okou.android.politeLiveRegion
-import ai.okou.android.press
-import ai.okou.android.withKeyboardInput
 import android.provider.Settings
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Text
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.*
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -530,7 +521,7 @@ internal class ElicitationActionCardTest : ConversationActionCardTestFixture() {
         )
     }
 
-    private fun singleWritePrompt(): String = compose.runOnIdle {
+    private fun singleWritePrompt(): String = onIdle {
         api.writes.single().prompt.orEmpty()
     }
 }

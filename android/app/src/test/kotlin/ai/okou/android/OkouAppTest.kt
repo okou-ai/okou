@@ -2,46 +2,19 @@ package ai.okou.android
 
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.WorkspaceTokenProvider
-import ai.okou.android.api.generated.ChatEvents
-import ai.okou.android.api.generated.HistorySnapshot
-import ai.okou.android.api.generated.Indicators
-import ai.okou.android.api.generated.IndicatorsThreadsValue
-import ai.okou.android.api.generated.ReadState
-import ai.okou.android.api.generated.SessionOutputDelta
-import ai.okou.android.api.generated.ThreadDetail
+import ai.okou.android.api.generated.*
 import ai.okou.android.api.httpError
-import ai.okou.android.auth.SessionStage
-import ai.okou.android.auth.WorkspaceIdentity
-import ai.okou.android.auth.WorkspaceSession
-import ai.okou.android.auth.workspaceChats
-import ai.okou.android.chat.ChatComposerModel
-import ai.okou.android.chat.ChatListModel
-import ai.okou.android.chat.ChatReadPhase
-import ai.okou.android.chat.ConversationHistoryModel
-import ai.okou.android.chat.HistoryCursor
-import ai.okou.android.chat.HistoryEvent
-import ai.okou.android.chat.HistoryPage
-import ai.okou.android.chat.RunControlsModel
-import ai.okou.android.chat.RunOutputSignal
-import ai.okou.android.chat.WorkspaceNamePresentation
-import ai.okou.android.chat.openChatCache
+import ai.okou.android.auth.*
+import ai.okou.android.chat.*
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.foundations.OkouMotion
 import ai.okou.android.feature.settings.R as SettingsR
-import ai.okou.android.preferences.MemberPreferences
-import ai.okou.android.preferences.MemberPreferencesModel
-import ai.okou.android.preferences.MemberPreferencesSettings
-import ai.okou.android.preferences.MemberPreferencesUpdate
-import ai.okou.android.preferences.memberPreferenceSaveError
-import ai.okou.android.preferences.toUiThemeMode
+import ai.okou.android.preferences.*
 import ai.okou.android.settings.DefaultModelSetting
 import ai.okou.android.settings.DefaultModelSettings
 import ai.okou.android.settings.settingsRefreshError
 import ai.okou.android.state.SettingsDestination
-import ai.okou.android.updates.UpdateInfo
-import ai.okou.android.updates.UpdateTransfer
-import ai.okou.android.updates.UpdateUiState
-import ai.okou.android.updates.updateRelease
+import ai.okou.android.updates.*
 import android.content.res.Configuration
 import android.os.Looper
 import androidx.annotation.StringRes
@@ -56,20 +29,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.InputModeManager
 import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalInputModeManager
-import androidx.compose.ui.platform.LocalWindowInfo
-import androidx.compose.ui.platform.WindowInfo
+import androidx.compose.ui.platform.*
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.Density
-import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.IntSize
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.*
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
@@ -515,10 +481,8 @@ internal class OkouAppTest : ActivityComposeFixture() {
         compose.openChatListSettings()
         text("Appearance").performScrollTo().assertIsDisplayed()
         val title = unmergedText("Appearance")
-        val value = unmergedText("System")
         assertTrue(
-            value.assertIsDisplayed().getUnclippedBoundsInRoot().top >=
-                title.getUnclippedBoundsInRoot().bottom,
+            unmergedText("System").displayedBounds().top >= title.bounds().bottom,
         )
     }
 
@@ -619,8 +583,7 @@ internal class OkouAppTest : ActivityComposeFixture() {
                 .onAllNodesWithTag("workspace_menu_leading_icon", useUnmergedTree = true)[5]
                 .assertWidthIsEqualTo(24.dp)
                 .assertHeightIsEqualTo(24.dp)
-        val projectText = unmergedText("New project")
-        val labelStart = projectText.getUnclippedBoundsInRoot().left
+        val labelStart = unmergedText("New project").getUnclippedBoundsInRoot().left
         for (label in listOf("Mark all as read", "Chats", "Unread", "Archived", "Muted")) {
             assertEquals(labelStart, unmergedText(label).getUnclippedBoundsInRoot().left)
         }
@@ -642,8 +605,7 @@ internal class OkouAppTest : ActivityComposeFixture() {
         compose
             .onNode(isSelectable() and hasText("Light"))
             .performSemanticsAction(SemanticsActions.OnClick)
-        text("Light").assertIsDisplayed()
-        notice.assertDoesNotExist()
+        assertDisplayedWithout(text("Light"), notice)
     }
 
     @Test
@@ -655,8 +617,7 @@ internal class OkouAppTest : ActivityComposeFixture() {
         val timezoneFailure = text(str(SettingsR.string.settings_timezone_save_failed))
         appearanceFailure.assertIsDisplayed()
         compose.runOnIdle { preferences.selectTimezone("Asia/Kathmandu") }
-        appearanceFailure.assertIsDisplayed()
-        timezoneFailure.assertDoesNotExist()
+        assertDisplayedWithout(appearanceFailure, timezoneFailure)
         advance(5_000)
         appearanceFailure.assertDoesNotExist()
         timezoneFailure.assertIsDisplayed()
@@ -944,8 +905,7 @@ internal class OkouAppTest : ActivityComposeFixture() {
                 chatService = SingleChatTestService(),
                 inputModeManager = testInputModeManager({ mode }),
             )
-            waitExists(hasText("Personal chat"), 5_000)
-            text("Personal chat").performClick()
+            awaitLabel("Personal chat", 5_000).performClick()
             waitDesc("Chat actions", 5_000)
             val actions = desc("Chat actions")
             actions.focus(assertSuccess = false).assertIsFocused().press(Key.Enter)

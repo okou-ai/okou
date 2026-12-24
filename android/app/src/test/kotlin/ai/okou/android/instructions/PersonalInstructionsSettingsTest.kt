@@ -1,36 +1,14 @@
 package ai.okou.android.instructions
 
-import ai.okou.android.InstructionsApiFixture
-import ai.okou.android.MainActivity
-import ai.okou.android.MainActivityFixture
-import ai.okou.android.OkouTypography
-import ai.okou.android.TestOkouApplication
-import ai.okou.android.TestRealtimeService
-import ai.okou.android.assertMissing
+import ai.okou.android.*
 import ai.okou.android.auth.SessionModel
-import ai.okou.android.bounds
 import ai.okou.android.chat.ChatChanges
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.components.statusandfeedback.OkouEmptyStateDefaults
 import ai.okou.android.feature.settings.R as SettingsR
-import ai.okou.android.openChatListSettings
-import ai.okou.android.pressSystemBack
-import ai.okou.android.recreate
-import ai.okou.android.releaseLatches
-import ai.okou.android.runAllCleanups
-import ai.okou.android.runWithCleanups
-import ai.okou.android.selectionRange
-import ai.okou.android.sessionModel
-import ai.okou.android.str
-import ai.okou.android.textLayoutResult
-import ai.okou.android.withLargeText
-import ai.okou.android.withQualifiers
 import android.content.Intent
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.runtime.AbstractApplier
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.Composition
-import androidx.compose.runtime.Recomposer
+import androidx.compose.runtime.*
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*

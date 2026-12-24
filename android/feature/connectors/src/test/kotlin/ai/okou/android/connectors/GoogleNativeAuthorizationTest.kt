@@ -1,20 +1,6 @@
 package ai.okou.android.connectors
 
-import ai.okou.android.CONNECTOR_AUTHORIZATION_URL
-import ai.okou.android.CONNECTOR_CALENDAR
-import ai.okou.android.CONNECTOR_CALENDAR_SECONDARY
-import ai.okou.android.CONNECTOR_FALLBACK_OAUTH_ATTEMPT
-import ai.okou.android.CONNECTOR_GMAIL_ACCOUNT
-import ai.okou.android.CONNECTOR_GOOGLE_NATIVE_CODE
-import ai.okou.android.CONNECTOR_GOOGLE_NATIVE_SERVER_CLIENT_ID
-import ai.okou.android.CONNECTOR_GOOGLE_NATIVE_STATE
-import ai.okou.android.CONNECTOR_OAUTH_ATTEMPT
-import ai.okou.android.CONNECTOR_STRAVA_ACCOUNT
-import ai.okou.android.CONNECTOR_STRAVA_MOBILE_URL
-import ai.okou.android.ConnectorApiFixture
-import ai.okou.android.OkouTheme
-import ai.okou.android.withFixtureScope
-import ai.okou.android.withTouchMode
+import ai.okou.android.*
 import android.app.Activity
 import android.app.PendingIntent
 import android.content.ActivityNotFoundException
@@ -55,11 +41,7 @@ import java.util.concurrent.atomic.AtomicReference
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.TestTimeSource
 import kotlin.time.TimeSource
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
-import kotlinx.coroutines.job
+import kotlinx.coroutines.*
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.junit.Assert.*
@@ -124,8 +106,7 @@ internal class NativeAuthorizationModelTest : ConnectorModelTestFixture() {
             val step = model.startGoogleNative()
 
             model.cancelGoogleNativeAuthorization(step.attemptId)
-            val idle = model.await { it.action == null }
-            assertTrue(idle.canChangeAccounts)
+            assertTrue(model.await { it.action == null }.canChangeAccounts)
             assertEquals(0, fixture.googleNativeCallbackRequests.size)
             assertEquals(0, fixture.oauthCompletionRequests.get())
 

@@ -1,71 +1,23 @@
 package ai.okou.android
 
 import ai.okou.android.artifacts.InlineArtifactImages
-import ai.okou.android.chat.ConfirmedProject
-import ai.okou.android.chat.ConversationInlineImage
-import ai.okou.android.chat.ConversationMessage
-import ai.okou.android.chat.ConversationMessageRow
-import ai.okou.android.chat.ConversationTextAction
-import ai.okou.android.chat.CreateProjectDialog
-import ai.okou.android.chat.DraftSendDestination
-import ai.okou.android.chat.EditorPanel
-import ai.okou.android.chat.FirstInputDestinationSheet
-import ai.okou.android.chat.HistoryBlock
-import ai.okou.android.chat.HistoryBlockKind
-import ai.okou.android.chat.HistoryMarkdown
-import ai.okou.android.chat.HistoryMessage
-import ai.okou.android.chat.HistoryRole
-import ai.okou.android.chat.ProjectCreationEditor
-import ai.okou.android.chat.WorkspaceSearchType
-import ai.okou.android.chat.projectMovePage
-import ai.okou.android.chat.testArtifactActions
-import ai.okou.android.connectors.ConnectorAccountTarget
-import ai.okou.android.connectors.ConnectorAction
-import ai.okou.android.connectors.ConnectorAuthGrantKind
-import ai.okou.android.connectors.ConnectorAuthMethod
-import ai.okou.android.connectors.ConnectorAuthorizationSheet
-import ai.okou.android.connectors.ConnectorEntry
-import ai.okou.android.connectors.ConnectorModel
-import ai.okou.android.connectors.ConnectorRead
-import ai.okou.android.connectors.ConnectorRenameEditor
-import ai.okou.android.connectors.ConnectorRenameSheet
-import ai.okou.android.connectors.ConnectorServiceDetail
-import ai.okou.android.connectors.ConnectorSkeleton
-import ai.okou.android.connectors.ConnectorTarget
+import ai.okou.android.chat.*
+import ai.okou.android.connectors.*
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.components.listsandrows.OkouCheckRow
 import ai.okou.android.designsystem.foundations.OkouLightColors
 import ai.okou.android.feature.workflows.R as WorkflowsR
-import ai.okou.android.settings.ModelAccountFramework
-import ai.okou.android.settings.ModelAccountProvider
-import ai.okou.android.settings.ModelAccountSubscription
-import ai.okou.android.settings.ModelAccountType
-import ai.okou.android.settings.ModelAccounts
-import ai.okou.android.settings.SettingsPlaceholder
-import ai.okou.android.settings.SettingsRead
-import ai.okou.android.settings.WorkspaceSettingsState
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Surface
+import ai.okou.android.settings.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.*
 import androidx.compose.material3.Text
-import androidx.compose.material3.lightColorScheme
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.PixelMap
-import androidx.compose.ui.graphics.asAndroidBitmap
-import androidx.compose.ui.graphics.compositeOver
-import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
@@ -87,9 +39,7 @@ import kotlin.math.abs
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
@@ -243,8 +193,7 @@ internal class FormAndChoiceControlsTest : ActivityComposeFixture() {
                     waitAny(hasText("工作日历"))
                     text("工作日历").performClick()
                     val rename = hasText("Rename") and isEnabled()
-                    waitAny(rename)
-                    node(rename).performClick()
+                    awaitAnyMatch(rename).performClick()
                     val input = tag("connector-input")
                     val save = text("Save")
                     save.assertIsNotEnabled()
@@ -950,8 +899,6 @@ internal class FormAndChoiceControlsTest : ActivityComposeFixture() {
             needsReconnect = needsReconnect,
             lastRefreshErrorCode = null,
         )
-
-    private fun SemanticsNodeInteraction.pixels() = captureToImage().toPixelMap()
 
     private fun SemanticsNodeInteraction.bitmap() = captureToImage().asAndroidBitmap()
 

@@ -9,9 +9,7 @@ import ai.okou.android.setOkouContent
 import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.*
 import androidx.compose.ui.platform.LocalInputModeManager
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.*
 import androidx.lifecycle.ViewModelStore
 import java.io.File
 import kotlinx.coroutines.CompletableDeferred

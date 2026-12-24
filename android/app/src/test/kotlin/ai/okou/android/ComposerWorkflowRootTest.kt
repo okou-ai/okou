@@ -1,16 +1,12 @@
 package ai.okou.android
 
-import ai.okou.android.chat.ComposerInlineMention
-import ai.okou.android.chat.ComposerMentionTarget
-import ai.okou.android.chat.ComposerTarget
-import ai.okou.android.chat.plainDraftDocument
+import ai.okou.android.chat.*
 import android.view.KeyEvent
 import android.view.View
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.test.*
@@ -303,8 +299,7 @@ internal class ComposerWorkflowRootTest : ChatComposerRootTestFixture() {
             }
         }
         releaseLatches(requestGate.release) {
-            desc("Chat actions").performClick()
-            text("Manage chat").performClick()
+            clickThrough(desc("Chat actions"), text("Manage chat"))
             node(hasText("Mark as read") or hasText("Mark as unread")).performClick()
             compose.waitUntil(8_000) { requestGate.started.count == 0L }
             input.performClick().assertIsFocused()
@@ -335,8 +330,7 @@ internal class ComposerWorkflowRootTest : ChatComposerRootTestFixture() {
         input.performClick().performTextInput("Read @research later")
         input.performTextInputSelection(TextRange(10))
         waitExists(mentionResearch, 8_000)
-        node(mentionPopup).assertIsDisplayed()
-        node(mentionPersonal).assertDoesNotExist()
+        assertDisplayedWithout(node(mentionPopup), node(mentionPersonal))
         node(mentionResearch).performClick()
         input.assertRawDraft("Read @Research later")
         node(mentionPopup).assertDoesNotExist()
@@ -418,8 +412,7 @@ internal class ComposerWorkflowRootTest : ChatComposerRootTestFixture() {
         input.assertIsFocused().assertTextContains(draft)
         assertEquals(caret, input.selectionRange())
         input.performTextReplacement("@rese")
-        val option = inDialog(mentionResearch)
-        awaitMatch(option, 8_000).performClick()
+        awaitMatch(inDialog(mentionResearch), 8_000).performClick()
         node(mentionSearch).assertDoesNotExist()
         input.assertRawDraft("@Research ")
     }
@@ -599,11 +592,10 @@ internal class ComposerWorkflowRootTest : ChatComposerRootTestFixture() {
         assertEquals(colors.onPrimaryContainer, span.item.color)
         assertEquals(FontWeight.Medium, span.item.fontWeight)
         val fill = colors.primaryContainer
-        assertTrue(input.captureToImage().toPixelMap().containsColor(fill, tolerance = .01f))
+        assertTrue(input.pixels().containsColor(fill, tolerance = .01f))
         input.performTextInputSelection(TextRange(0, "@Research ".length))
-        val selection = colors.primary.copy(alpha = if (dark) .20f else .30f)
-        val selected = selection.compositeOver(fill)
-        assertTrue(input.captureToImage().toPixelMap().containsColor(selected, tolerance = .01f))
+        val selected = colors.primary.copy(alpha = if (dark) .20f else .30f).compositeOver(fill)
+        assertTrue(input.pixels().containsColor(selected, tolerance = .01f))
         val ink = span.item.color.luminance()
         val background = selected.luminance()
         val contrast = (maxOf(ink, background) + .05f) / (minOf(ink, background) + .05f)

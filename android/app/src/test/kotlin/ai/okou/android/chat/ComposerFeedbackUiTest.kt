@@ -1,28 +1,10 @@
 package ai.okou.android.chat
 
-import ai.okou.android.ActivityFileFixture
-import ai.okou.android.CHAT_EVENT
-import ai.okou.android.CHAT_PERSONAL
-import ai.okou.android.HISTORY_RUN
-import ai.okou.android.LocalDestinationInteractive
-import ai.okou.android.OkouColorPalette
+import ai.okou.android.*
 import ai.okou.android.R
-import ai.okou.android.assertDisplayed
 import ai.okou.android.auth.WorkspaceFeatureSwitches
-import ai.okou.android.bounds
-import ai.okou.android.clipboardManager
-import ai.okou.android.containsColor
-import ai.okou.android.copyTable
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.foundations.LocalOkouColors
-import ai.okou.android.displayedBounds
-import ai.okou.android.focus
-import ai.okou.android.hasTableCopy
-import ai.okou.android.resolvePalette
-import ai.okou.android.setOkouContent
-import ai.okou.android.testInputModeManager
-import ai.okou.android.textLayoutResult
-import ai.okou.android.waitMainIdle
 import android.content.ClipData
 import android.content.ComponentName
 import android.content.Intent
@@ -33,10 +15,7 @@ import android.os.Looper
 import android.widget.Magnifier
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.contextmenu.data.ProcessTextKey
-import androidx.compose.foundation.text.contextmenu.data.TextContextMenuItem
-import androidx.compose.foundation.text.contextmenu.data.TextContextMenuKeys
-import androidx.compose.foundation.text.contextmenu.data.TextContextMenuSession
+import androidx.compose.foundation.text.contextmenu.data.*
 import androidx.compose.foundation.text.contextmenu.provider.LocalTextContextMenuToolbarProvider
 import androidx.compose.foundation.text.contextmenu.provider.TextContextMenuDataProvider
 import androidx.compose.foundation.text.contextmenu.provider.TextContextMenuProvider
@@ -49,26 +28,16 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.PixelMap
-import androidx.compose.ui.graphics.compositeOver
-import androidx.compose.ui.graphics.toArgb
-import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.InputModeManager
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalInputModeManager
-import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.*
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.text.TextRange
-import androidx.compose.ui.unit.Density
-import androidx.compose.ui.unit.DpSize
-import androidx.compose.ui.unit.LayoutDirection
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import androidx.compose.ui.unit.*
 import kotlinx.coroutines.*
 import org.junit.Assert.*
 import org.junit.Test
@@ -211,7 +180,7 @@ internal abstract class TextSelectionFixture : ActivityFileFixture() {
             .setPrimaryClip(ClipData.newPlainText("test", "__clipboard_sentinel__"))
     }
 
-    private fun clipboardText(): String? = compose.runOnIdle {
+    private fun clipboardText(): String? = onIdle {
         compose.activity.clipboardManager().primaryClip?.getItemAt(0)?.text?.toString()
     }
 
@@ -487,7 +456,7 @@ internal class ComposerFeedbackUiTest : TextSelectionFixture() {
                 model.uiState.value.draft(target)?.feedbackBlocks?.single()?.noteText ==
                     "Tighten phrasing"
             }
-            compose.runOnIdle {
+            onIdle {
                 assertTrue(model.addFeedback(target, ComposerFeedbackSelection("Second excerpt")))
             }
             waitMainIdle(5_000) { model.uiState.value.draft(target)?.feedbackBlocks?.size == 2 }
@@ -539,7 +508,7 @@ internal class ComposerFeedbackUiTest : TextSelectionFixture() {
             }
         val paragraph = text("Check Chat Weekly 周报 before launch at https://okou.ai.")
         val linkColor = resolvePalette(OkouColorPalette.DEFAULT, dark = false).tertiary
-        assertTrue(paragraph.captureToImage().toPixelMap().containsColor(linkColor, .06f))
+        assertTrue(paragraph.pixels().containsColor(linkColor, .06f))
         val layout = paragraph.textLayoutResult()
         val point = layout.getBoundingBox(layout.layoutInput.text.text.indexOf("Weekly")).center
         paragraph.performTouchInput { longClick(point) }
@@ -548,7 +517,7 @@ internal class ComposerFeedbackUiTest : TextSelectionFixture() {
         val items = readMenuItems(provider)
         assertNativeOnlyMenu(items)
         val (_, expanded) = selectAll(provider, items, TextContextMenuKeys.SelectAllKey)
-        assertFalse(paragraph.captureToImage().toPixelMap().containsColor(linkColor, .06f))
+        assertFalse(paragraph.pixels().containsColor(linkColor, .06f))
         resetClipboard()
         invokeMenuItem(provider, expanded.item(TextContextMenuKeys.CopyKey))
         assertEquals("Check Weekly 周报 before launch at https://okou.ai.", awaitClipboardUpdate())
@@ -1073,13 +1042,13 @@ internal class ComposerFeedbackUiTest : TextSelectionFixture() {
         val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
         withComposerField(initial, editAvailable = editAvailable, inputMode = keyboard) { _, _ ->
             val removeButton = tag("composer_quote_remove_q-1")
-            val unfocusedPixels = removeButton.captureToImage().toPixelMap()
+            val unfocusedPixels = removeButton.pixels()
             assertTrue(
                 "Enabled quote-remove icon should tint with onSurfaceVariant",
                 unfocusedPixels.containsColor(colors.onSurfaceVariant, tolerance = 0.04f),
             )
             removeButton.focus(assertSuccess = false).assertIsFocused()
-            val focusedPixels = removeButton.captureToImage().toPixelMap()
+            val focusedPixels = removeButton.pixels()
             assertTrue(
                 "Focused quote-remove button should draw an onSurface keyboard focus outline",
                 hasAddedColorPixels(unfocusedPixels, focusedPixels, colors.onSurface.toArgb()),
@@ -1087,7 +1056,7 @@ internal class ComposerFeedbackUiTest : TextSelectionFixture() {
 
             updateAndSettle { editAvailable.value = false }
             removeButton.assertIsNotEnabled()
-            val disabledPixels = removeButton.captureToImage().toPixelMap()
+            val disabledPixels = removeButton.pixels()
             assertFalse(
                 "Disabled quote-remove icon must not retain full-opacity onSurfaceVariant",
                 disabledPixels.containsColor(colors.onSurfaceVariant, tolerance = 0.04f),

@@ -2,7 +2,6 @@ package ai.okou.android
 
 import ai.okou.android.designsystem.foundations.okouColors
 import androidx.compose.ui.graphics.toArgb
-import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import java.util.concurrent.CopyOnWriteArrayList
@@ -68,7 +67,7 @@ internal class ResponseFeedbackRootTest : ArtifactCatalogRootTestFixture() {
                 waitExists(good and saving and politeLiveRegion)
                 val toggle = node(good and before).assertIsNotEnabled()
                 // Sample inside the checked circle, above the progress indicator.
-                val pixels = toggle.captureToImage().toPixelMap()
+                val pixels = toggle.pixels()
                 val fill = pixels[pixels.width / 2, pixels.height / 8].toArgb()
                 if (removing) assertEquals(selected.toArgb(), fill)
                 else assertNotEquals(selected.toArgb(), fill)
@@ -94,8 +93,8 @@ internal class ResponseFeedbackRootTest : ArtifactCatalogRootTestFixture() {
         waitExists(good and isOn() and isEnabled())
         val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
         fun assertRatingColors() {
-            val up = node(good and isOn()).captureToImage().toPixelMap()
-            val down = node(bad and isOff()).captureToImage().toPixelMap()
+            val up = node(good and isOn()).pixels()
+            val down = node(bad and isOff()).pixels()
             assertTrue(up.containsColor(colors.secondaryContainer))
             assertTrue(up.containsColor(colors.onSecondaryContainer))
             assertTrue(down.containsColor(okouColors(dark = false).placeholder))
@@ -115,7 +114,7 @@ internal class ResponseFeedbackRootTest : ArtifactCatalogRootTestFixture() {
             assertRatingColors()
         }
         awaitText("Couldn’t load feedback.")
-        val up = node(good and isOn()).assertIsNotEnabled().captureToImage().toPixelMap()
+        val up = node(good and isOn()).assertIsNotEnabled().pixels()
         assertTrue(up.containsColor(colors.secondaryContainer))
         assertFalse(up.containsColor(colors.onSecondaryContainer))
     }
@@ -133,7 +132,7 @@ internal class ResponseFeedbackRootTest : ArtifactCatalogRootTestFixture() {
             open(rejectFirst = true)
             waitMainIdle { readGate.started.count == 0L }
             text(USAGE_REPLY).assertIsDisplayed()
-            val up = node(good).assertIsNotEnabled().captureToImage().toPixelMap()
+            val up = node(good).assertIsNotEnabled().pixels()
             assertTrue(
                 up.containsColor(okouColors(dark = false).placeholder),
             )

@@ -1,11 +1,9 @@
 package ai.okou.android.chat
 
-import ai.okou.android.OkouTheme
+import ai.okou.android.*
 import ai.okou.android.R
-import ai.okou.android.TestOkouApplication
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.runWithManualClock
-import ai.okou.android.setSystemThemedContent
 import android.graphics.Insets
 import android.view.WindowInsets
 import androidx.activity.ComponentActivity
@@ -23,9 +21,7 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertSame
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -164,8 +160,7 @@ class ComposerSurfaceBehaviorTest {
                 )
                 .assertIsDisplayed()
             val chip = compose.onNodeWithTag("composer_destination").getUnclippedBoundsInRoot()
-            val card = card.getUnclippedBoundsInRoot()
-            assertEquals(6f, (card.top - chip.bottom).value, 1f)
+            assertEquals(6f, (card.getUnclippedBoundsInRoot().top - chip.bottom).value, 1f)
         }
     }
 

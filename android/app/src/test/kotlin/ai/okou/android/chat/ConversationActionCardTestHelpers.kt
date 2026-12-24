@@ -1,19 +1,13 @@
 package ai.okou.android.chat
 
-import ai.okou.android.OkouTheme
-import ai.okou.android.RecordingChatComposerService
-import ai.okou.android.TestChatComposerService
+import ai.okou.android.*
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.artifacts.InlineArtifactImages
-import ai.okou.android.drainScopeJobs
 import ai.okou.android.remotedevices.RemoteDeviceDuration
 import ai.okou.android.remotedevices.RemoteDeviceHostLiveState
-import ai.okou.android.runStep
 import ai.okou.android.settings.ModelAccountFramework
 import ai.okou.android.settings.ModelAccountSubscription
 import ai.okou.android.settings.ModelAccountType
-import ai.okou.android.textLayoutResult
-import ai.okou.android.withTestMain
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -42,16 +36,10 @@ import androidx.test.ext.junit.rules.ActivityScenarioRule
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableSharedFlow
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.emptyFlow
-import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.test.StandardTestDispatcher
-import kotlinx.coroutines.test.TestScope
-import kotlinx.coroutines.test.runCurrent
-import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.*
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 

@@ -166,7 +166,7 @@ final class ShareChatFixture: Sendable {
     case ("GET", let path) where path.hasPrefix("/api/chat-threads/"):
       let id = try XCTUnwrap(path.split(separator: "/").last).description
       return state.value.withLock { $0.creations.contains(id) }
-        ? ChatHTTPResponse(body: #"{"lastReadAt":null}"#)
+        ? ChatHTTPResponse.noReadMarker
         : ChatHTTPResponse(
           status: 404, body: #"{"error":{"code":"NOT_FOUND","message":"Chat not found"}}"#)
     default: throw URLError(.unsupportedURL)

@@ -1,24 +1,19 @@
 package ai.okou.android.chat
 
+import ai.okou.android.pixels
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.requiredSize
-import androidx.compose.runtime.MutableLongState
-import androidx.compose.runtime.SideEffect
-import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PixelMap
-import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.unit.dp
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -156,8 +151,7 @@ class ConversationThinkingMarkTest {
         return capturePixels("mark")
     }
 
-    private fun capturePixels(tag: String): PixelMap =
-        compose.onNodeWithTag(tag).captureToImage().toPixelMap()
+    private fun capturePixels(tag: String): PixelMap = compose.onNodeWithTag(tag).pixels()
 
     private fun assertMaskedCutoutAndCorners(pixels: PixelMap) {
         val lastX = pixels.width - 1

@@ -485,8 +485,7 @@ class ArtifactActionsTest {
             model.setActive(true, showCatalog = false)
             val editor = model.linkEditor(checkNotNull(model.openSite(link).linkSource))
             editor.refresh()
-            val access = editor.state.first { it.usable != null }
-            assertFalse(access.canEdit)
+            assertFalse(editor.state.first { it.usable != null }.canEdit)
             model.select(null)
             val preview = model.observePreview(link)
             assertTrue(preview.value?.content is ArtifactContent.WebsiteCover)

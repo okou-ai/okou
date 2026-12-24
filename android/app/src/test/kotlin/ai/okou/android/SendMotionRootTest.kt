@@ -35,9 +35,7 @@ internal class SendMotionRootTest : ChatComposerRootTestFixture() {
         val above = tag("message_${rowIds.last()}")
         val composer = tag("chat_input_card")
         // The composer folds at the same time, so the travel is measured against its top edge.
-        fun room() =
-            composer.getUnclippedBoundsInRoot().top.value -
-                above.getUnclippedBoundsInRoot().bottom.value
+        fun room() = composer.bounds().top.value - above.getUnclippedBoundsInRoot().bottom.value
         above.assertIsDisplayed()
         val before = room()
         val rooms = mutableListOf<Float>()
@@ -128,8 +126,7 @@ internal class SendMotionRootTest : ChatComposerRootTestFixture() {
             }
         }
         app.contextGate.countDown()
-        waitExists(hasText("Personal chat"))
-        text("Personal chat").performClick()
+        awaitLabel("Personal chat").performClick()
         captureOwners()
         awaitConversation { editor?.uiState?.value?.journal != null }
         waitExists(hasTestTag("message_${rowIds.last()}"))

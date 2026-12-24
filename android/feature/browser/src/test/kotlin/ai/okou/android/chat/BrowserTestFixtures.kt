@@ -19,16 +19,10 @@ import androidx.test.ext.junit.rules.ActivityScenarioRule
 import java.io.Closeable
 import java.util.Locale
 import java.util.concurrent.CopyOnWriteArrayList
+import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.update
 import kotlinx.serialization.json.*
-import okhttp3.mockwebserver.Dispatcher
-import okhttp3.mockwebserver.MockResponse
-import okhttp3.mockwebserver.MockWebServer
-import okhttp3.mockwebserver.RecordedRequest
+import okhttp3.mockwebserver.*
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 
@@ -41,10 +35,7 @@ internal val browserInputRequest =
         "Continue browser task",
     )
 
-internal fun httpStatusResponse(code: Int, retryAfter: String? = null): MockResponse =
-    MockResponse().setResponseCode(code).apply {
-        if (retryAfter != null) setHeader("Retry-After", retryAfter)
-    }
+internal fun httpStatusResponse(code: Int): MockResponse = MockResponse().setResponseCode(code)
 
 internal fun browserSessionWire(
     threadId: String = BROWSER_TEST_THREAD,

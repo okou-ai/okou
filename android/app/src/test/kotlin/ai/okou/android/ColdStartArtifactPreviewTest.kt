@@ -1,18 +1,7 @@
 package ai.okou.android
 
-import ai.okou.android.artifacts.ArtifactCatalogModel
-import ai.okou.android.artifacts.ArtifactContent
-import ai.okou.android.artifacts.ArtifactDetailPane
-import ai.okou.android.artifacts.ArtifactFilter
-import ai.okou.android.artifacts.ArtifactPreviewMode
-import ai.okou.android.artifacts.ArtifactQuery
-import ai.okou.android.artifacts.rememberArtifactPreviewActions
-import ai.okou.android.artifacts.rememberArtifactSaveLauncher
-import ai.okou.android.chat.ConversationFind
-import ai.okou.android.chat.ConversationFindVisit
-import ai.okou.android.chat.HistoryEvent
-import ai.okou.android.chat.WorkspaceSearchType
-import ai.okou.android.chat.projectEvents
+import ai.okou.android.artifacts.*
+import ai.okou.android.chat.*
 import ai.okou.android.connectors.DirectConnectorDetailScreen
 import ai.okou.android.state.rememberArtifactPageState
 import android.os.Looper
@@ -71,8 +60,7 @@ internal class ColdStartArtifactPreviewTest : ActivityComposeFixture() {
         assertTrue(backTouch.width >= minimumAction && backTouch.height >= minimumAction)
         val originalScope = scope.getUnclippedBoundsInRoot()
         compose.mainClock.advanceTimeBy(ContentReadFeedbackDelayMillis + 48)
-        tag("artifact_preview_loading").assertIsDisplayed()
-        tag("artifact_catalog").assertDoesNotExist()
+        assertDisplayedWithout(tag("artifact_preview_loading"), tag("artifact_catalog"))
         compose.runWithManualClock {
             compose.runOnIdle { Snapshot.withMutableSnapshot { selected = "replacement-artifact" } }
             advanceFrame()
@@ -81,8 +69,7 @@ internal class ColdStartArtifactPreviewTest : ActivityComposeFixture() {
             tag("artifact_preview_loading").assertIsDisplayed()
         }
         compose.runOnIdle { recovering = true }
-        text("Retry workspace").assertIsDisplayed()
-        tag("artifact_preview_loading").assertDoesNotExist()
+        assertDisplayedWithout(text("Retry workspace"), tag("artifact_preview_loading"))
         scope.assertTextEquals("Search results")
         assertEquals(originalScope, scope.getUnclippedBoundsInRoot())
         close.performClick()
@@ -231,8 +218,7 @@ internal class ColdStartArtifactPreviewTest : ActivityComposeFixture() {
         advance(ContentReadFeedbackDelayMillis + 48)
         loading.assertIsDisplayed()
         compose.runOnIdle(fail)
-        assertDisplayed("Workspace recovery")
-        loading.assertDoesNotExist()
+        assertDisplayedWithout(text("Workspace recovery"), loading)
     }
 
     @Test

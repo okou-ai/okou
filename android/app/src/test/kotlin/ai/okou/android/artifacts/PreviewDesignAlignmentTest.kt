@@ -1,30 +1,12 @@
 package ai.okou.android.artifacts
 
-import ai.okou.android.ActivityFileFixture
-import ai.okou.android.ArtifactApiFixture
-import ai.okou.android.CHAT_PERSONAL
-import ai.okou.android.ChatListApiFixture
-import ai.okou.android.FakeMediaPlayerRegistry
-import ai.okou.android.LocalDestinationInteractive
+import ai.okou.android.*
 import ai.okou.android.R
-import ai.okou.android.TestOkouApplication
-import ai.okou.android.assertDisplayed
-import ai.okou.android.assertMissing
-import ai.okou.android.chat.ChatAttachmentFilePreview
-import ai.okou.android.chat.ChatAttachmentReference
-import ai.okou.android.chat.ConversationCodeSource
-import ai.okou.android.chat.ConversationInlineImage
-import ai.okou.android.chat.FullCodePage
-import ai.okou.android.chat.testArtifactActions
+import ai.okou.android.chat.*
 import ai.okou.android.core.markdown.R as MarkdownR
 import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
-import ai.okou.android.jsonResponse
 import ai.okou.android.politeLiveRegion
-import ai.okou.android.setOkouContent
-import ai.okou.android.stateDesc
-import ai.okou.android.testConfirmedChat
-import ai.okou.android.withKeyboardInput
 import android.os.Looper
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -161,7 +143,7 @@ internal class PreviewDesignAlignmentTest : ActivityFileFixture() {
         val playLabel = string(MediaR.string.artifact_play)
         val previewFailedLabel = string(MediaR.string.artifact_preview_unavailable)
         desc(playLabel).performClick()
-        compose.waitUntil(5_000) { onIdle { players.current != null } }
+        waitIdle(5_000) { players.current != null }
         onIdle { checkNotNull(players.current).emitGenericError() }
         waitOne(hasText(previewFailedLabel))
         onIdle(replace)

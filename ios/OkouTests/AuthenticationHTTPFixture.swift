@@ -46,9 +46,9 @@ final class AuthenticationHTTPFixture: Sendable {
       return ChatHTTPResponse(
         body: "{\"chatThreads\":[],\"latestEventId\":null,\"latestSeqId\":null}")
     case ("GET", "/api/chat-threads/events"):
-      return ChatHTTPResponse(body: "{\"events\":[],\"hasMore\":false}")
+      return try ChatHTTPResponse.emptyThreadChanges(request)
     case ("GET", "/api/indicators"):
-      return ChatHTTPResponse(body: "{\"threads\":{},\"unreadAt\":{}}")
+      return try ChatHTTPResponse.emptyIndicators(request)
     case ("GET", "/api/v2/models"):
       return userModelsResponse()
     case ("GET", "/api/realtime/token"):

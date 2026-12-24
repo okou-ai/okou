@@ -1,20 +1,6 @@
 package ai.okou.android.api
 
-import ai.okou.android.api.generated.AcceptedInput
-import ai.okou.android.api.generated.AndroidUpgradeRequired
-import ai.okou.android.api.generated.AndroidUpgradeRequiredError
-import ai.okou.android.api.generated.AndroidUpgradeRequiredErrorCode
-import ai.okou.android.api.generated.ApiError
-import ai.okou.android.api.generated.ApiErrorError
-import ai.okou.android.api.generated.CanonicalInteger1
-import ai.okou.android.api.generated.CanonicalOptional
-import ai.okou.android.api.generated.CreateThreadRequest
-import ai.okou.android.api.generated.CreatedThread
-import ai.okou.android.api.generated.SendRequest
-import ai.okou.android.api.generated.SendRequestVariant1
-import ai.okou.android.api.generated.SendRequestVariant2
-import ai.okou.android.api.generated.SendRequestVariant3
-import ai.okou.android.api.generated.SendRequestVariant4
+import ai.okou.android.api.generated.*
 import ai.okou.android.enqueueBody
 import ai.okou.android.requireRequest
 import ai.okou.android.withMockApiTransport

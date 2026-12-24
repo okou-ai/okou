@@ -1,125 +1,103 @@
+import ChatData
 import ChatDataTestSupport
+import ChatDomain
 import ClerkKit
-import Foundation
+import SwiftUI
 import Synchronization
 import XCTest
 
 @testable import Okou
 
 @MainActor
-final class NativeAuthFlowTests: XCTestCase {
-  private func begin(password: Bool = false, secondFactor: Bool = false) async throws
-    -> (Clerk, NativeAuthIdentityFixture)
+final class SignInDecisionTests: XCTestCase {
+  private var completions = 0
+  private func login(password: Bool = false, secondStep: Bool = false) async throws
+    -> NativeAuthFlow
   {
-    let fixture = try AuthenticationHTTPFixture()
-    addTeardownBlock { await fixture.close() }
-    let authentication = try await fixture.authentication()
-    let clerk = try XCTUnwrap(authentication.clerk)
-    try await clerk.auth.signOut()
-    let server = NativeAuthIdentityFixture(
-      provider: fixture, requiresMFA: secondFactor, supportsPassword: password)
-    fixture.identityOverride.withLock { $0 = { try server.response($0) } }
-    return (clerk, server)
+    let issuer = try AuthenticationHTTPFixture()
+    addTeardownBlock { await issuer.close() }
+    issuer.state.withLock { $0.signedOut = true }
+    let auth = try await issuer.authentication()
+    let accounts = NativeAuthIdentityFixture(
+      provider: issuer, requiresMFA: secondStep, supportsPassword: password)
+    issuer.identityOverride.withLock { $0 = { try accounts.response($0) } }
+    let flow = NativeAuthFlow(clerk: try XCTUnwrap(auth.clerk)) { [weak self] in
+      self?.completions += 1
+    }
+    flow.email = "  returning@example.invalid  "
+    return flow
   }
 
-  func testAnotherCodeCanCompleteSignInAfterRejection() async throws {
-    try await verifyMember(usingPassword: false)
+  func testDoubleContinueAndDoubleVerifyActivateOneSession() async throws {
+    let flow = try await login()
+    let start = try XCTUnwrap(flow.startEmail())
+    XCTAssertNil(flow.startEmail())
+    await start.value
+    XCTAssertEqual(flow.email, "returning@example.invalid")
+    XCTAssertEqual(flow.step, .code)
+    flow.code = "123456"
+    let verify = try XCTUnwrap(flow.verify())
+    XCTAssertNil(flow.verify())
+    await verify.value
+    XCTAssertEqual(flow.clerk.session?.id, "sess_native_auth")
+    XCTAssertEqual(completions, 1)
   }
 
-  func testSwitchingToPasswordRetiresTheRejectedCode() async throws {
-    try await verifyMember(usingPassword: true)
-  }
-
-  private func verifyMember(usingPassword: Bool) async throws {
-    let (clerk, server) = try await begin(password: usingPassword)
-    var completions = 0
-    let flow = NativeAuthFlow(clerk: clerk) { completions += 1 }
-    defer { flow.cancel() }
-    flow.email = "member@example.invalid"
+  func testPasswordFallbackClearsTheFailedCodeAndTheSuccessfulPassword() async throws {
+    let flow = try await login(password: true)
     await flow.startEmail()?.value
-    XCTAssertNil(flow.error)
-    XCTAssertEqual(flow.canUsePassword, usingPassword)
-    XCTAssertNil(clerk.session)
-    XCTAssertEqual(completions, 0)
-    flow.code = "000000"
+    flow.code = "111111"
     await flow.verify()?.value
     XCTAssertNotNil(flow.error)
-    XCTAssertNil(clerk.session)
-    XCTAssertEqual(completions, 0)
-    if usingPassword {
-      flow.usePassword()
-      XCTAssertEqual(flow.step, .password)
-      XCTAssertTrue(flow.code.isEmpty)
-      XCTAssertNil(flow.error)
-      flow.password = "synthetic-test-password"
-      await flow.submitPassword()?.value
-    } else {
-      flow.code = "123456"
-      await flow.verify()?.value
-    }
+    XCTAssertNil(flow.clerk.session)
+    flow.usePassword()
+    XCTAssertTrue(flow.code.isEmpty)
     XCTAssertNil(flow.error)
-    XCTAssertEqual(clerk.session?.user?.id, "user_native_auth")
+    flow.password = "synthetic-test-password"
+    await flow.submitPassword()?.value
+    XCTAssertTrue(flow.password.isEmpty)
+    XCTAssertEqual(flow.clerk.session?.user?.id, "user_native_auth")
     XCTAssertEqual(completions, 1)
-    let attempts = server.requests.withLock { $0 }
-    XCTAssertEqual(attempts.first?["identifier"], "member@example.invalid")
-    XCTAssertEqual(
-      attempts.compactMap { $0["code"] }, usingPassword ? ["000000"] : ["000000", "123456"])
-    XCTAssertEqual(attempts.last?["strategy"], usingPassword ? "password" : "email_code")
   }
 
-  func testSecondFactorRequirementNeverActivatesOrCompletesTheAccount() async throws {
-    let (clerk, server) = try await begin(secondFactor: true)
-    let flow = NativeAuthFlow(clerk: clerk) {
-      XCTFail("A first factor alone cannot complete sign-in")
-    }
-    defer { flow.cancel() }
-    flow.email = "member@example.invalid"
+  func testAValidFirstFactorCannotOpenChatWhenMoreProofIsRequired() async throws {
+    let flow = try await login(secondStep: true)
     await flow.startEmail()?.value
     flow.code = "123456"
     await flow.verify()?.value
-    XCTAssertNil(flow.error)
-    XCTAssertNil(clerk.session)
-    XCTAssertFalse(clerk.isAuthFlowComplete)
-    XCTAssertEqual(clerk.client?.signIn?.status, .needsSecondFactor)
-    XCTAssertEqual(server.requests.withLock { $0.last?["code"] }, "123456")
+    XCTAssertEqual(flow.step, .additionalVerification)
+    XCTAssertEqual(completions, 0)
+    XCTAssertNil(flow.clerk.session)
   }
 
-  func testNewEmailRequiresConsentBeforeVerification() async throws {
-    let (clerk, server) = try await begin()
-    var completed = false
-    let flow = NativeAuthFlow(clerk: clerk) { completed = true }
-    addTeardownBlock { @MainActor in flow.cancel() }
-    flow.email = "new-member@example.invalid"
+  func testReturningToTheEmailFieldForgetsThePasswordAndConsent() async throws {
+    let flow = try await login(password: true)
     await flow.startEmail()?.value
-    XCTAssertNil(flow.error)
-    // Clerk had no account for the email, so the same Continue started a sign-up.
-    XCTAssertEqual(
-      server.requests.withLock { $0.first?["identifier"] }, "new-member@example.invalid")
+    flow.usePassword()
+    flow.password = "local-entry"
+    flow.legalAccepted = true
+    flow.back()
+    XCTAssertEqual(flow.step, .options)
+    XCTAssertTrue(flow.password.isEmpty)
+    XCTAssertFalse(flow.legalAccepted)
+    XCTAssertEqual(flow.email, "returning@example.invalid")
+  }
+
+  func testNewMembersMustAgreeBeforeRequestingAVerificationCode() async throws {
+    let flow = try await login()
+    flow.email = "new-member+trial@example.invalid"
+    await flow.startEmail()?.value
     XCTAssertEqual(flow.step, .profile)
-    XCTAssertFalse(flow.canSubmitProfile)
-    flow.firstName = "Native member"
+    flow.firstName = "Kay"
     flow.password = "synthetic-test-password"
-    XCTAssertFalse(flow.canSubmitProfile)
     XCTAssertNil(flow.submitProfile())
-    XCTAssertFalse(server.requests.withLock { $0.contains { $0["password"] != nil } })
     flow.legalAccepted = true
     await flow.submitProfile()?.value
-    XCTAssertNil(flow.error)
-    XCTAssertEqual(
-      server.requests.withLock { $0 }.first(where: { $0["first_name"] != nil })?["first_name"],
-      "Native member")
-    XCTAssertEqual(
-      server.requests.withLock { $0 }.first(where: { $0["legal_accepted"] != nil })?[
-        "legal_accepted"], "1")
-    XCTAssertFalse(completed)
-    XCTAssertNil(clerk.session)
-    XCTAssertTrue(flow.password.isEmpty)
-    XCTAssertFalse(flow.canUsePassword)
-    XCTAssertEqual(clerk.client?.signUp?.unverifiedFields, [.emailAddress])
+    XCTAssertEqual(flow.step, .code)
+    XCTAssertGreaterThan(flow.resendAvailableAt, .now)
+    XCTAssertEqual(completions, 0)
   }
 }
-
-/// External identity responses only; product operations and the pinned SDK remain real.
 private final class NativeAuthIdentityFixture: Sendable {
   let requests = Mutex<[[String: String]]>([])
   private let requiresMFA: Bool

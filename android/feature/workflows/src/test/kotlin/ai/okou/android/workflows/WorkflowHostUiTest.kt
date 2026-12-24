@@ -1,25 +1,7 @@
 package ai.okou.android.workflows
 
-import ai.okou.android.FeedbackReceipt
-import ai.okou.android.OkouTheme
-import ai.okou.android.PaneFeedback
-import ai.okou.android.PaneFeedbackError
-import ai.okou.android.PaneFeedbackFailure
-import ai.okou.android.PaneReadAnnouncements
-import ai.okou.android.api.generated.workflows.WorkflowAccess
-import ai.okou.android.api.generated.workflows.WorkflowAccessOrganizationRole
-import ai.okou.android.api.generated.workflows.WorkflowAccessVisibility
-import ai.okou.android.api.generated.workflows.WorkflowAutomation
-import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant3
-import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant3EventConfig
-import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant3EventConfigEvent
-import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant3EventConfigProvider
-import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant3EventType
-import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant3Kind
-import ai.okou.android.api.generated.workflows.WorkflowDetail
-import ai.okou.android.api.generated.workflows.WorkflowDetailFileContentsItem
-import ai.okou.android.api.generated.workflows.WorkflowDetailFilesItem
-import ai.okou.android.api.generated.workflows.WorkflowDetailVisibility
+import ai.okou.android.*
+import ai.okou.android.api.generated.workflows.*
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.state.WorkflowTab
 import android.content.ClipboardManager

@@ -423,8 +423,7 @@ class MailDraftBounceModelTest {
 
     @Test
     fun batchBounceArrivingDuringFirstReadsRefreshesOnlyTheStaleDetail() = mailTest {
-        val sent = fixture.seedSentFirst()
-        val bounced = sent.bounced()
+        val bounced = fixture.seedSentFirst().bounced()
         val release = fixture.holdRead()
         fixture[secondMailId] = bounced
         activate(firstMailId, secondMailId)

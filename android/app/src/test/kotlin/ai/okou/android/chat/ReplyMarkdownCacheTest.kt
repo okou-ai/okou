@@ -1,28 +1,12 @@
 package ai.okou.android.chat
 
-import ai.okou.android.CHAT_IN_PROJECT
-import ai.okou.android.CHAT_PERSONAL
-import ai.okou.android.ContentComposeFixture
-import ai.okou.android.OkouNavDisplay
-import ai.okou.android.TestChatService
+import ai.okou.android.*
 import ai.okou.android.auth.WorkspaceIdentity
-import ai.okou.android.runWithCleanups
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.SideEffect
-import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.*
 import androidx.test.core.app.ApplicationProvider
 import java.util.Locale
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
-import kotlinx.coroutines.runBlocking
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNotSame
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertSame
+import kotlinx.coroutines.*
+import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -48,14 +32,7 @@ internal class ReplyMarkdownCacheTest : ContentComposeFixture() {
         earlier: List<HistoryMessage> = emptyList(),
         requireUrlTerminator: Boolean = false,
         actionContext: ConversationActionContext? = ConversationActionContext(CHAT_PERSONAL),
-        readOnlyImageLabel: String? = null,
-        timeFormat: MarkdownTimeFormat? = null,
         readOnlyOptions: OptionsText? = null,
-        artifactCards: Boolean = true,
-        inlineImages: Boolean = false,
-        interactiveLinks: Boolean = true,
-        showCode: Boolean = false,
-        readOnlyHtmlPreview: Boolean = false,
     ) =
         ReplyMarkdownCache.Key(
             messageId = messageId,
@@ -63,14 +40,14 @@ internal class ReplyMarkdownCacheTest : ContentComposeFixture() {
             earlier = earlier,
             requireUrlTerminator = requireUrlTerminator,
             actionContext = actionContext,
-            readOnlyImageLabel = readOnlyImageLabel,
-            timeFormat = timeFormat,
+            readOnlyImageLabel = null,
+            timeFormat = null,
             readOnlyOptions = readOnlyOptions,
-            artifactCards = artifactCards,
-            inlineImages = inlineImages,
-            interactiveLinks = interactiveLinks,
-            showCode = showCode,
-            readOnlyHtmlPreview = readOnlyHtmlPreview,
+            artifactCards = true,
+            inlineImages = false,
+            interactiveLinks = true,
+            showCode = false,
+            readOnlyHtmlPreview = false,
         )
 
     private fun parsed(key: ReplyMarkdownCache.Key): ReplyMarkdown =
@@ -93,57 +70,70 @@ internal class ReplyMarkdownCacheTest : ContentComposeFixture() {
             readOnlyHtmlPreview = key.readOnlyHtmlPreview,
         )
 
-    @Test
-    fun settledScrollBackReusesCachedReplyMarkdownAndEarlierArtifacts() {
-        val cache = ReplyMarkdownCache()
-        val mounted = mutableStateOf(true)
-        val firstArtifact = "/artifacts/aaaaaaaaaa.pdf"
-        val secondArtifact = "/artifacts/bbbbbbbbbb.pdf"
-        val earlier =
-            mutableStateOf(listOf(testReply("Saved $firstArtifact", id = "work-1", runId = "r1")))
+    private val replyMounted = mutableStateOf(true)
+    private var currentLayout: ReplyMarkdown? = null
+    private var isCurrent = false
+
+    private fun mountReply(
+        cache: ReplyMarkdownCache,
+        id: String,
+        text: () -> String,
+        earlier: () -> List<HistoryMessage>,
+        streaming: () -> Boolean = { false },
+    ) {
         val context = ConversationActionContext(CHAT_PERSONAL)
         val actions = artifactActions(CHAT_PERSONAL)
-        var observedLayout: ReplyMarkdown? = null
-        var observedCurrent = false
 
         compose.setContent {
             CompositionLocalProvider(LocalReplyMarkdownCache provides cache) {
-                if (mounted.value) {
+                if (replyMounted.value) {
                     val (layout, current) =
                         rememberReplyMarkdown(
-                            messageId = "reply-1",
-                            blocks = blocks("Done."),
-                            earlier = earlier.value,
+                            messageId = id,
+                            blocks = blocks(text()),
+                            earlier = earlier(),
                             artifacts = actions,
                             interactiveLinks = true,
                             showCode = false,
-                            requireUrlTerminator = false,
+                            requireUrlTerminator = streaming(),
                             actionContext = context,
                             beforeParsedLayout = null,
                         )
                     SideEffect {
-                        observedLayout = layout
-                        observedCurrent = current
+                        currentLayout = layout
+                        isCurrent = current
                     }
                 }
             }
         }
+    }
+
+    private fun remountReply() = compose.runOnIdle {
+        currentLayout = null
+        isCurrent = false
+        replyMounted.value = true
+    }
+
+    @Test
+    fun settledScrollBackReusesCachedReplyMarkdownAndEarlierArtifacts() {
+        val cache = ReplyMarkdownCache()
+        val firstArtifact = "/artifacts/aaaaaaaaaa.pdf"
+        val secondArtifact = "/artifacts/bbbbbbbbbb.pdf"
+        val earlier =
+            mutableStateOf(listOf(testReply("Saved $firstArtifact", id = "work-1", runId = "r1")))
+        mountReply(cache, "reply-1", { "Done." }, { earlier.value })
 
         val firstLayout = compose.runOnIdle {
-            val layout = checkNotNull(observedLayout)
-            assertEquals(true, observedCurrent)
+            val layout = checkNotNull(currentLayout)
+            assertEquals(true, isCurrent)
             assertEquals(listOf(firstArtifact), layout.footer.cards.map { it.link })
-            mounted.value = false
+            replyMounted.value = false
             layout
         }
+        remountReply()
         compose.runOnIdle {
-            observedLayout = null
-            observedCurrent = false
-            mounted.value = true
-        }
-        compose.runOnIdle {
-            assertSame(firstLayout, observedLayout)
-            assertEquals(true, observedCurrent)
+            assertSame(firstLayout, currentLayout)
+            assertEquals(true, isCurrent)
             earlier.value =
                 listOf(
                     testReply(
@@ -155,25 +145,21 @@ internal class ReplyMarkdownCacheTest : ContentComposeFixture() {
         }
         compose.waitUntil(5_000) {
             compose.runOnIdle {
-                observedCurrent &&
-                    observedLayout?.footer?.cards?.map { it.link } ==
+                isCurrent &&
+                    currentLayout?.footer?.cards?.map { it.link } ==
                         listOf(firstArtifact, secondArtifact)
             }
         }
         val updatedLayout = compose.runOnIdle {
-            val layout = checkNotNull(observedLayout)
+            val layout = checkNotNull(currentLayout)
             assertNotSame(firstLayout, layout)
-            mounted.value = false
+            replyMounted.value = false
             layout
         }
+        remountReply()
         compose.runOnIdle {
-            observedLayout = null
-            observedCurrent = false
-            mounted.value = true
-        }
-        compose.runOnIdle {
-            assertSame(updatedLayout, observedLayout)
-            assertEquals(true, observedCurrent)
+            assertSame(updatedLayout, currentLayout)
+            assertEquals(true, isCurrent)
         }
     }
 
@@ -184,46 +170,17 @@ internal class ReplyMarkdownCacheTest : ContentComposeFixture() {
         val settledLayout = parsed(settledKey)
         cache.put(settledKey, settledLayout)
 
-        val mounted = mutableStateOf(true)
         val streaming = mutableStateOf(true)
         val text = mutableStateOf("Partial")
         val earlier = mutableStateOf(emptyList<HistoryMessage>())
-        val context = ConversationActionContext(CHAT_PERSONAL)
-        val actions = artifactActions(CHAT_PERSONAL)
-        var observedLayout: ReplyMarkdown? = null
-        var observedCurrent = false
-
-        compose.setContent {
-            CompositionLocalProvider(LocalReplyMarkdownCache provides cache) {
-                if (mounted.value) {
-                    val (layout, current) =
-                        rememberReplyMarkdown(
-                            messageId = "live",
-                            blocks = blocks(text.value),
-                            earlier = earlier.value,
-                            artifacts = actions,
-                            interactiveLinks = true,
-                            showCode = false,
-                            requireUrlTerminator = streaming.value,
-                            actionContext = context,
-                            beforeParsedLayout = null,
-                        )
-                    SideEffect {
-                        observedLayout = layout
-                        observedCurrent = current
-                    }
-                }
-            }
-        }
+        mountReply(cache, "live", { text.value }, { earlier.value }, { streaming.value })
 
         compose.runOnIdle {
             assertSame(settledLayout, cache.get(settledKey))
             text.value = "Partial update"
         }
-        compose.waitUntil(5_000) {
-            compose.runOnIdle {
-                observedCurrent && observedLayout?.blocks?.single()?.text == "Partial update"
-            }
+        waitIdle(5_000) {
+            isCurrent && currentLayout?.blocks?.single()?.text == "Partial update"
         }
         compose.runOnIdle {
             assertSame(settledLayout, cache.get(settledKey))
@@ -242,11 +199,8 @@ internal class ReplyMarkdownCacheTest : ContentComposeFixture() {
             earlier.value =
                 listOf(testReply("/artifacts/aaaaaaaaaa.pdf", id = "work", streaming = true))
         }
-        compose.waitUntil(5_000) {
-            compose.runOnIdle {
-                observedCurrent &&
-                    observedLayout?.blocks?.single()?.text == "Settled with streaming earlier"
-            }
+        waitIdle(5_000) {
+            isCurrent && currentLayout?.blocks?.single()?.text == "Settled with streaming earlier"
         }
         compose.runOnIdle {
             assertSame(settledLayout, cache.get(settledKey))
@@ -254,26 +208,20 @@ internal class ReplyMarkdownCacheTest : ContentComposeFixture() {
                 listOf(testReply("/artifacts/aaaaaaaaaa.pdf", id = "work", streaming = false))
             text.value = "Final answer"
         }
-        compose.waitUntil(5_000) {
-            compose.runOnIdle {
-                observedCurrent && observedLayout?.blocks?.single()?.text == "Final answer"
-            }
+        waitIdle(5_000) {
+            isCurrent && currentLayout?.blocks?.single()?.text == "Final answer"
         }
         val finalLayout = compose.runOnIdle {
-            val layout = checkNotNull(observedLayout)
+            val layout = checkNotNull(currentLayout)
             // With maxEntries = 1, caching the now-settled reply evicts the previous settled entry.
             assertNull(cache.get(settledKey))
-            mounted.value = false
+            replyMounted.value = false
             layout
         }
+        remountReply()
         compose.runOnIdle {
-            observedLayout = null
-            observedCurrent = false
-            mounted.value = true
-        }
-        compose.runOnIdle {
-            assertSame(finalLayout, observedLayout)
-            assertEquals(true, observedCurrent)
+            assertSame(finalLayout, currentLayout)
+            assertEquals(true, isCurrent)
         }
     }
 
@@ -501,9 +449,7 @@ internal class ReplyMarkdownCacheTest : ContentComposeFixture() {
                 model.forgetDeletedHistory(CHAT_PERSONAL)
                 active
             }
-            compose.waitUntil(5_000) {
-                compose.runOnIdle { CHAT_PERSONAL in model.unavailableThreads.value }
-            }
+            waitIdle(5_000) { CHAT_PERSONAL in model.unavailableThreads.value }
             compose.waitForIdle()
             compose.runOnIdle {
                 assertNull(cache.get(personalKey))

@@ -1,32 +1,7 @@
 package ai.okou.android.connectors
 
-import ai.okou.android.ActivityComposeFixture
-import ai.okou.android.CONNECTOR_AUTHORIZATION_URL
-import ai.okou.android.CONNECTOR_CALENDAR
-import ai.okou.android.CONNECTOR_CALENDAR_PRIMARY
-import ai.okou.android.CONNECTOR_CALENDAR_SECONDARY
-import ai.okou.android.CONNECTOR_EXAMPLE_DEVICE_CODE
-import ai.okou.android.CONNECTOR_EXAMPLE_EXTERNAL_CODE
-import ai.okou.android.ConnectorApiFixture
-import ai.okou.android.SettingsSheet
-import ai.okou.android.assertDisplayed
-import ai.okou.android.assertMissing
-import ai.okou.android.bounds
+import ai.okou.android.*
 import ai.okou.android.designsystem.foundations.OkouControl
-import ai.okou.android.displayedBounds
-import ai.okou.android.focus
-import ai.okou.android.inTag
-import ai.okou.android.politeLiveRegion
-import ai.okou.android.press
-import ai.okou.android.releaseLatches
-import ai.okou.android.runWithManualClock
-import ai.okou.android.setOkouContent
-import ai.okou.android.stateDesc
-import ai.okou.android.textLayoutResult
-import ai.okou.android.waitMainIdle
-import ai.okou.android.withCheckedActivities
-import ai.okou.android.withTestFontScale
-import ai.okou.android.withTouchMode
 import android.content.Intent
 import android.os.Looper
 import androidx.browser.customtabs.CustomTabsIntent
@@ -41,18 +16,13 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.text.TextRange
-import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.DpRect
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.width
+import androidx.compose.ui.unit.*
 import androidx.lifecycle.Lifecycle
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TestTimeSource
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
@@ -290,9 +260,7 @@ internal class ConnectorSheetLayoutTest : ActivityComposeFixture() {
             assertTrue(touchBounds.height >= with(compose.density) { 48.dp.toPx() })
             val action = addAccount.getUnclippedBoundsInRoot()
             val accountRow =
-                compose
-                    .onNodeWithTag("connector-account-$CONNECTOR_CALENDAR_PRIMARY")
-                    .getUnclippedBoundsInRoot()
+                compose.onNodeWithTag("connector-account-$CONNECTOR_CALENDAR_PRIMARY").bounds()
             val permissions = text("Permissions")
             val permissionsBounds = permissions.getUnclippedBoundsInRoot()
             // The hero card's actions share one row inside its 20dp padding, at equal widths 8dp
@@ -522,8 +490,7 @@ internal class ConnectorSheetLayoutTest : ActivityComposeFixture() {
             withAccountsGate(fixture) {
                 clock += 30.seconds
                 restoration.emulateSavedInstanceStateRestore()
-                tag("connector-detail").assertIsDisplayed()
-                assertMissing(tag(sheetTag))
+                assertDisplayedWithout(tag("connector-detail"), tag(sheetTag))
                 fixture.failAccountReads = false
             }
             compose.waitText("Verified account")
@@ -698,8 +665,7 @@ internal class ConnectorSheetLayoutTest : ActivityComposeFixture() {
             input.performTextReplacement(updatedDraft)
             input.assertTextContains(updatedDraft)
             text("Cancel").performClick()
-            node(rename).assertIsDisplayed()
-            assertMissing(node(refreshFeedback))
+            assertDisplayedWithout(node(rename), node(refreshFeedback))
         }
 
     @Test
@@ -713,11 +679,9 @@ internal class ConnectorSheetLayoutTest : ActivityComposeFixture() {
             compose.runOnIdle { model.resume() }
             awaitAnyMatch(refreshFeedback).assertIsDisplayed()
             node(disconnect).performClick()
-            assertDisplayed("Disconnect account?")
-            assertMissing(node(refreshFeedback))
+            assertDisplayedWithout(text("Disconnect account?"), node(refreshFeedback))
             text("Cancel").performClick()
-            node(disconnect).assertIsDisplayed()
-            assertMissing(node(refreshFeedback))
+            assertDisplayedWithout(node(disconnect), node(refreshFeedback))
         }
 
     @Test
@@ -788,8 +752,7 @@ internal class ConnectorSheetLayoutTest : ActivityComposeFixture() {
 
     private fun selectConnectedOnlyFilter(): SemanticsNodeInteraction {
         val filter = node(hasContentDescription("Filter connectors"))
-        filter.performClick()
-        text("Connected only").performClick()
+        clickThrough(filter, text("Connected only"))
         filter.performClick()
         return filter
     }

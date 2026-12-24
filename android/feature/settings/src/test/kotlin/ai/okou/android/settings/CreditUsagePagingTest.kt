@@ -4,15 +4,8 @@ import ai.okou.android.OkouTheme
 import ai.okou.android.SettingsPage
 import ai.okou.android.api.httpError
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.getUnclippedBoundsInRoot
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
+import androidx.compose.ui.test.*
+import kotlinx.coroutines.*
 import org.junit.Assert.assertEquals
 import org.junit.Test
 

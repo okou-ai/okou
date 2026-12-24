@@ -8,13 +8,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Rect
@@ -24,24 +18,14 @@ import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.test.SemanticsNodeInteraction
-import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.performFirstLinkClick
-import androidx.compose.ui.test.performSemanticsAction
-import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.TextLayoutResult
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.*
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.util.concurrent.atomic.AtomicInteger
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertSame
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -183,9 +167,7 @@ class ConversationInlineCodeChipsTest {
         assertFalse("Plain text must not draw chip fill", plainPixels.hasColor(codeFill))
 
         val codeNode = compose.onNodeWithTag("code")
-        val rects = computeChipRects(codeNode.textLayoutResult(), density, bodyStyle)
-        assertEquals(1, rects.size)
-        val chip = rects.single()
+        val chip = computeChipRects(codeNode.textLayoutResult(), density, bodyStyle).single()
         val codePixels = codeNode.captureToImage().toPixelMap()
         assertTrue("Expected chip fill inside $chip", codePixels.hasColorInRect(codeFill, chip))
         val prefixRight = chip.left.toInt().coerceAtLeast(0)
@@ -369,11 +351,9 @@ class ConversationInlineCodeChipsTest {
 
         val node = compose.onNodeWithTag("rich_code")
         val rects = computeChipRects(node.textLayoutResult(), density, bodyStyle)
-        assertEquals(1, rects.size)
         assertTrue(node.captureToImage().toPixelMap().hasColorInRect(codeFill, rects.single()))
 
         node.performFirstLinkClick()
-        assertEquals(1, opened.size)
         val openedUrl = (opened.single() as ConversationLink.Web).url.toString()
         assertEquals("https://example.org/", openedUrl)
     }

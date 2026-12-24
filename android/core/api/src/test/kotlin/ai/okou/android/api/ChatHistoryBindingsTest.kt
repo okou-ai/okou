@@ -1,22 +1,8 @@
 package ai.okou.android.api
 
-import ai.okou.android.api.generated.CanonicalZero
-import ai.okou.android.api.generated.HistoryRows
-import ai.okou.android.api.generated.HistoryRowsCursorVariant1
-import ai.okou.android.api.generated.HistoryRowsCursorVariant2
-import ai.okou.android.api.generated.HistoryRowsQuery
-import ai.okou.android.api.generated.HistoryRowsQueryVariant1
-import ai.okou.android.api.generated.HistoryRowsQueryVariant2
-import ai.okou.android.api.generated.HistorySnapshot
-import ai.okou.android.api.generated.HistorySnapshotVariant1
-import ai.okou.android.api.generated.HistorySnapshotVariant2
-import ai.okou.android.api.generated.historyRows
-import ai.okou.android.api.generated.toQueryParameters
-import ai.okou.android.api.historyfixtures.CanonicalOptionalJson
+import ai.okou.android.api.generated.*
+import ai.okou.android.api.historyfixtures.*
 import ai.okou.android.api.historyfixtures.RawHistoryRow
-import ai.okou.android.api.historyfixtures.RawHistoryRowVariant1
-import ai.okou.android.api.historyfixtures.RawHistoryRowVariant2
-import ai.okou.android.api.historyfixtures.RawHistoryRowVariant3
 import ai.okou.android.enqueueBody
 import ai.okou.android.requireRequest
 import kotlinx.serialization.json.*

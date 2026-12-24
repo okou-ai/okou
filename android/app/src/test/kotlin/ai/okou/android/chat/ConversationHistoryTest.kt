@@ -1,47 +1,23 @@
 package ai.okou.android.chat
 
-import ai.okou.android.AppFilesFixture
-import ai.okou.android.CHAT_DATE
-import ai.okou.android.CHAT_IN_PROJECT
-import ai.okou.android.CHAT_PERSONAL
-import ai.okou.android.ChatListApiFixture
-import ai.okou.android.HISTORY_LAST_EVENT
-import ai.okou.android.HISTORY_RUN
-import ai.okou.android.SuspendGate
-import ai.okou.android.TestChatService
-import ai.okou.android.advanceAndRun
+import ai.okou.android.*
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.expectFailure
-import ai.okou.android.api.generated.ChatArchive
-import ai.okou.android.api.generated.HistorySnapshot
-import ai.okou.android.api.generated.ReadState
-import ai.okou.android.api.generated.ThreadDetail
+import ai.okou.android.api.generated.*
 import ai.okou.android.api.httpError
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.auth.scopeHash
 import ai.okou.android.auth.workspaceStorageKey
-import ai.okou.android.historyEventWire
 import ai.okou.android.httpStatusResponse
-import ai.okou.android.jsonResponse
-import ai.okou.android.replyEventWire
-import ai.okou.android.requireRequest
-import ai.okou.android.runChatApiTest
-import ai.okou.android.runStep
-import ai.okou.android.testHistoryEvent
 import androidx.test.core.app.ApplicationProvider
 import java.io.File
 import java.io.IOException
 import java.net.ConnectException
 import java.util.UUID
 import kotlin.time.Duration.Companion.seconds
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.*
-import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.SocketPolicy
@@ -219,9 +195,8 @@ internal abstract class ConversationHistoryTestFixture : AppFilesFixture() {
         return beginCurrentVisit(threadId)
     }
 
-    protected suspend fun ConversationHistoryModel.openReadyVisit(
-        threadId: String = CHAT_PERSONAL,
-    ): ConversationReadSession = openVisit(threadId).also { awaitPhase(HistoryPhase.Ready) }
+    protected suspend fun ConversationHistoryModel.openReadyVisit() =
+        openVisit().also { awaitPhase(HistoryPhase.Ready) }
 
     protected suspend fun ConversationHistoryModel.openReady(
         threadId: String = CHAT_PERSONAL,

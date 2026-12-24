@@ -7,9 +7,7 @@ import ai.okou.android.api.generated.ComposerDraft
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.ui.text.TextRange
 import kotlinx.serialization.json.*
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 
 internal class ComposerMentionDocumentTest {

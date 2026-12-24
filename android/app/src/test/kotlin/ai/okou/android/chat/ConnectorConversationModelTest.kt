@@ -7,11 +7,7 @@ import ai.okou.android.api.generated.AcceptedInput
 import ai.okou.android.api.generated.SendRequestVariant1
 import ai.okou.android.api.httpError
 import ai.okou.android.chat.ConnectorCardPhase as Phase
-import ai.okou.android.connectors.ConnectorAccountPolicyChoice
-import ai.okou.android.connectors.ConnectorModel
-import ai.okou.android.connectors.ConnectorPermissionInvalidation
-import ai.okou.android.connectors.ConnectorService
-import ai.okou.android.connectors.PermissionDuration
+import ai.okou.android.connectors.*
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewModelScope
 import java.util.concurrent.CountDownLatch
@@ -21,18 +17,10 @@ import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
 import kotlin.time.TimeSource
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.Job
+import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
-import kotlinx.coroutines.job
 import kotlinx.coroutines.test.*
-import kotlinx.coroutines.withContext
-import okhttp3.mockwebserver.Dispatcher
-import okhttp3.mockwebserver.MockResponse
-import okhttp3.mockwebserver.MockWebServer
-import okhttp3.mockwebserver.RecordedRequest
+import okhttp3.mockwebserver.*
 import org.junit.Assert.*
 import org.junit.Test
 

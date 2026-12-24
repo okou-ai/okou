@@ -1,12 +1,7 @@
 package ai.okou.android.chat
 
-import ai.okou.android.ComposeRuleFixture
-import ai.okou.android.OkouColorPalette
-import ai.okou.android.OkouTheme
-import ai.okou.android.TestMotionDurationScale
+import ai.okou.android.*
 import ai.okou.android.designsystem.foundations.okouColors
-import ai.okou.android.displayedBounds
-import ai.okou.android.resolvePalette
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -15,14 +10,11 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
-import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -84,7 +76,7 @@ internal class ChatListViewportTest : ComposeRuleFixture {
                 abs(green - expected.green) <= tolerance &&
                 abs(blue - expected.blue) <= tolerance
         }
-        val buttonPixels = action.captureToImage().toPixelMap()
+        val buttonPixels = action.pixels()
         assertTrue(
             "Disabled container keeps the floating surface",
             buttonPixels[buttonPixels.width / 2, buttonPixels.height / 6].matches(container),
@@ -102,7 +94,7 @@ internal class ChatListViewportTest : ComposeRuleFixture {
         val viewport = tag("viewport")
         val buttonBounds = action.getUnclippedBoundsInRoot()
         val viewportBounds = viewport.getUnclippedBoundsInRoot()
-        val pixels = viewport.captureToImage().toPixelMap()
+        val pixels = viewport.pixels()
         with(compose.density) {
             val center = ((buttonBounds.left + buttonBounds.right) / 2 - viewportBounds.left)
             val bottom = buttonBounds.bottom - viewportBounds.top
@@ -145,10 +137,7 @@ internal class ChatListViewportTest : ComposeRuleFixture {
         val rowBounds = row.displayedBounds()
         val feedbackBottom =
             if (floatingAction)
-                compose
-                    .onNode(hasText("New Message") and hasClickAction())
-                    .getUnclippedBoundsInRoot()
-                    .top - 8.dp
+                compose.onNode(hasText("New Message") and hasClickAction()).bounds().top - 8.dp
             else tag("viewport").getUnclippedBoundsInRoot().bottom - 8.dp
         for (height in listOf(48.dp, 100.dp, 0.dp)) {
             compose.runOnIdle { feedbackHeight.value = height }

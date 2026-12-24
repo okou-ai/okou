@@ -1,20 +1,6 @@
 package ai.okou.android.connectors
 
-import ai.okou.android.CONNECTOR_AUTHORIZATION_URL
-import ai.okou.android.CONNECTOR_CALENDAR
-import ai.okou.android.CONNECTOR_CALENDAR_PRIMARY
-import ai.okou.android.CONNECTOR_CALENDAR_SECONDARY
-import ai.okou.android.CONNECTOR_DEVICE_ACCOUNT
-import ai.okou.android.CONNECTOR_DEVICE_EXAMPLE
-import ai.okou.android.CONNECTOR_EXAMPLE_DEVICE_CODE
-import ai.okou.android.CONNECTOR_GMAIL_ACCOUNT
-import ai.okou.android.CONNECTOR_MANUAL_EXAMPLE
-import ai.okou.android.CONNECTOR_OAUTH_ATTEMPT
-import ai.okou.android.CONNECTOR_SLACK_ACCOUNT
-import ai.okou.android.ConnectorApiFixture
-import ai.okou.android.FixtureConnectorIcon
-import ai.okou.android.LatchGate
-import ai.okou.android.releaseLatches
+import ai.okou.android.*
 import ai.okou.android.state.ConnectorDirectoryScope
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
@@ -31,20 +17,12 @@ import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TestTimeSource
 import kotlin.time.TimeSource
-import kotlinx.coroutines.CoroutineDispatcher
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.job
-import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
-import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeout
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -146,7 +124,6 @@ internal abstract class ConnectorModelTestFixture {
         includeStravaExample: Boolean = false,
         clock: TimeSource = TimeSource.Monotonic,
         permissionInvalidations: Flow<ConnectorPermissionInvalidation> = emptyFlow(),
-        onPermissionsSaved: () -> Unit = {},
         awaitOverviewFirst: Boolean = false,
         exercise: suspend (ConnectorApiFixture, ConnectorModel) -> Unit,
     ) =
@@ -156,7 +133,6 @@ internal abstract class ConnectorModelTestFixture {
             includeStravaExample = includeStravaExample,
             clock = clock,
             permissionInvalidations = permissionInvalidations,
-            onPermissionsSaved = onPermissionsSaved,
         ) { fixture, model ->
             model.setOpen(true)
             if (awaitOverviewFirst) model.await { it.connected.data != null }

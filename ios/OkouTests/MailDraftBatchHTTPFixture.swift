@@ -136,12 +136,8 @@ final class MailDraftBatchHTTPFixture: Sendable {
               || path == Self.path($0) + "/read-reviewed"
           }), var draft = value.drafts[id]
         else { throw URLError(.unsupportedURL) }
-        if matchesChatRequest(request, method: "GET", path: Self.path(id)) {
-          value.requests.append(request)
-          return draft.readStatus == 200
-            ? Self.response(id: id, draft: draft)
-            : try Self.failure(
-              draft.readStatus, code: draft.readStatus == 409 ? "GMAIL_DRAFT_READ_TIMEOUT" : nil)
+        if let response = try Self.readOrDiscard(request, id: id, draft: draft, state: &value) {
+          return response
         }
         let trash = matchesChatRequest(
           request, method: "POST", path: Self.path(id) + "/trash-reviewed")
@@ -192,6 +188,31 @@ final class MailDraftBatchHTTPFixture: Sendable {
       await beforeResponse(request, response)
       return response
     }
+  }
+
+  private static func readOrDiscard(
+    _ request: URLRequest, id: String, draft: Draft, state: inout State
+  ) throws -> ChatHTTPResponse? {
+    if matchesChatRequest(request, method: "GET", path: Self.path(id)) {
+      state.requests.append(request)
+      return draft.readStatus == 200
+        ? Self.response(id: id, draft: draft)
+        : try Self.failure(
+          draft.readStatus, code: draft.readStatus == 409 ? "GMAIL_DRAFT_READ_TIMEOUT" : nil)
+    }
+    if draft.provider == "outlook",
+      matchesChatRequest(request, method: "DELETE", path: Self.path(id))
+    {
+      guard draft.status == "draft", chatRequestBody(request).isEmpty else {
+        throw URLError(.unsupportedURL)
+      }
+      state.requests.append(request)
+      var draft = draft
+      draft.status = "deleted"
+      state.drafts[id] = draft
+      return ChatHTTPResponse(status: 204, body: "")
+    }
+    return nil
   }
 
   var postedIDs: [String] {

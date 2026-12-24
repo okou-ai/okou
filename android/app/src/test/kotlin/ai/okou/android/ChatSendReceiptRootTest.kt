@@ -2,10 +2,7 @@ package ai.okou.android
 
 import ai.okou.android.auth.OpeningWorkspace
 import ai.okou.android.auth.SessionModel
-import ai.okou.android.chat.ComposerTarget
-import ai.okou.android.chat.DraftInput
-import ai.okou.android.chat.HistoryPhase
-import ai.okou.android.chat.TextDisposition
+import ai.okou.android.chat.*
 import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
 import android.app.Activity
@@ -169,8 +166,7 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
         awaitConversation { editor?.uiState?.value?.entry(ComposerTarget())?.text == prompt }
         val notice = text(str(R.string.composer_first_send_rejected))
         notice.assertDoesNotExist()
-        back.performClick()
-        text("New Message").performClick()
+        clickThrough(back, text("New Message"))
         input.assertTextContains(prompt)
         notice.assertDoesNotExist()
     }
@@ -485,8 +481,7 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
             val continueAction =
                 hasText(draftApp.getString(UiR.string.conversation_action_continue)) and
                     hasClickAction()
-            waitExists(continueAction)
-            node(continueAction).performClick()
+            awaitMatch(continueAction).performClick()
             awaitConversation { remote.inputs.isNotEmpty() }
             val submitted = remote.inputs.single()
             val id = submitted.getValue("clientEventId").jsonPrimitive.content
@@ -571,7 +566,7 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
             val rendered = unmergedText(url).textLayoutResult().layoutInput.text
             assertTrue(rendered.getLinkAnnotations(0, rendered.length).isEmpty())
             val copy = desc("Copy reply")
-            val clipboard = compose.runOnIdle {
+            val clipboard = onIdle {
                 compose.activity.getSystemService(ClipboardManager::class.java)
             }
             fun verifyCopy(
@@ -580,10 +575,8 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
                 feedbackRes: Int,
             ) {
                 copyNow()
-                compose.waitUntil(5_000) {
-                    compose.runOnIdle {
-                        clipboard.primaryClip?.getItemAt(0)?.text?.toString() == expectedClip
-                    }
+                waitIdle(5_000) {
+                    clipboard.primaryClip?.getItemAt(0)?.text?.toString() == expectedClip
                 }
                 waitExists(feedbackMatcher(str(feedbackRes)), 5_000)
             }
@@ -942,14 +935,13 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
         val source = FileProvider.getUriForFile(rootApp, authority, file)
         val destination = Uri.parse("content://save-fixture/$fileName")
         val written = ByteArrayOutputStream()
-        val resolver = shadowOf(rootApp.contentResolver)
-        resolver.registerOutputStream(destination, written)
+        shadowOf(rootApp.contentResolver).registerOutputStream(destination, written)
         try {
             node(hasText("New Message") and hasClickAction()).performClick()
             captureOwners()
             awaitConversation { editor?.uiState?.value?.journal != null }
             val target = ComposerTarget()
-            compose.runOnIdle {
+            onIdle {
                 checkNotNull(editor).addAttachments(DraftInput(target.key), listOf(source))
             }
             awaitConversation { uploadGate.started.count == 0L }

@@ -1,18 +1,6 @@
 package ai.okou.android.chat
 
-import ai.okou.android.ActivityComposeFixture
-import ai.okou.android.CHAT_IN_PROJECT
-import ai.okou.android.CopyFeedbackNotice
-import ai.okou.android.OkouMonoFontFamily
-import ai.okou.android.OkouTheme
-import ai.okou.android.TestOkouApplication
-import ai.okou.android.assertDisplayed
-import ai.okou.android.copyTable
-import ai.okou.android.hasTableCopy
-import ai.okou.android.prepareTestApplicationPermissions
-import ai.okou.android.setOkouContent
-import ai.okou.android.textLayoutResult
-import ai.okou.android.withKeyboardInput
+import ai.okou.android.*
 import android.content.ClipboardManager
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
@@ -24,7 +12,6 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
@@ -39,10 +26,7 @@ import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.BaselineShift
 import androidx.compose.ui.text.style.TextDecoration
-import androidx.compose.ui.unit.Density
-import androidx.compose.ui.unit.LayoutDirection
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import androidx.compose.ui.unit.*
 import androidx.test.core.app.ApplicationProvider
 import java.util.Locale
 import org.junit.Assert.*
@@ -102,7 +86,7 @@ internal class ConversationMarkdownRichInlineLayoutTest : ActivityComposeFixture
             }
         }
         assertDisplayed("At 18:30")
-        compose.runOnIdle {
+        onIdle {
             format = MarkdownTimeFormat(Locale.US, "America/Los_Angeles", "h:mm a")
         }
         awaitLabel("At 10:30 AM", 5_000).performFirstLinkClick()
@@ -208,15 +192,13 @@ internal class ConversationMarkdownRichInlineLayoutTest : ActivityComposeFixture
             "Open $web<br>Next line.\n\n" +
                 "www.foo. Then www.example.org<b>now</b>.\n\n" +
                 """<time datetime="bad">$fallback."""
-        val promotedWeb = hasText("Open $web\nNext line.")
-        awaitMatch(promotedWeb, 5_000).performFirstLinkClick()
+        awaitMatch(hasText("Open $web\nNext line."), 5_000).performFirstLinkClick()
         val domains = text("www.foo. Then www.example.orgnow.")
         assertEquals("www.example.org", domains.singleLinkLabel())
         domains.performFirstLinkClick()
         partialText(fallback).assertNoLinks()
         source += "</time>"
-        val promotedFallback = hasText("$fallback.")
-        awaitMatch(promotedFallback, 5_000).performFirstLinkClick()
+        awaitMatch(hasText("$fallback."), 5_000).performFirstLinkClick()
         assertEquals(
             listOf("$web/", "https://www.example.org/", "$fallback/"),
             opened.map { it.webUrl() },
@@ -378,7 +360,7 @@ internal class ConversationMarkdownRichInlineLayoutTest : ActivityComposeFixture
         assertEquals(16f, icon.height, 0f)
         assertEquals(0, layout.getLineForOffset(link.start + 1))
         assertEquals(1, layout.getLineForOffset(link.end - 1))
-        val pixels = linkNode.captureToImage().toPixelMap()
+        val pixels = linkNode.pixels()
         fun hasColor(color: Color, xs: IntRange, ys: IntRange) = ys.any { y ->
             xs.any { x -> pixels[x, y] == color }
         }

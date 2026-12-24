@@ -2,18 +2,12 @@ package ai.okou.android
 
 import ai.okou.android.api.generated.Indicators
 import ai.okou.android.api.generated.IndicatorsThreadsValue
-import ai.okou.android.chat.ChatListFilter
-import ai.okou.android.chat.ChatListUiState
-import ai.okou.android.chat.ChatRowAction
-import ai.okou.android.chat.ConfirmedChat
+import ai.okou.android.chat.*
 import ai.okou.android.designsystem.foundations.okouColors
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.PixelMap
-import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.graphics.toArgb
-import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.graphics.*
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.text.font.FontWeight
@@ -72,7 +66,7 @@ internal class ChatListReadSwipeTest : ChatListInteractionFixture() {
             assertEquals(listOf(MENU_CHAT_A to ChatRowAction.MarkRead), requests)
             assertEquals(original, neighbor.bounds().top)
             outgoing.assertDoesNotExist()
-            val pendingExitPixels = chatList().captureToImage().toPixelMap()
+            val pendingExitPixels = chatList().pixels()
             val sampleX = (outgoingBounds.left - listBounds.left + 48.dp).toPxInt()
             val sampleY = (outgoingBounds.top - listBounds.top + 5.dp).toPxInt()
             assertEquals(armed, pendingExitPixels[sampleX, sampleY].toArgb())
@@ -80,7 +74,7 @@ internal class ChatListReadSwipeTest : ChatListInteractionFixture() {
             updateAndSettle { uiState.setUnread(MENU_CHAT_A, false) }
             advanceFrame()
             assertEquals(original, neighbor.bounds().top)
-            val readExitPixels = chatList().captureToImage().toPixelMap()
+            val readExitPixels = chatList().pixels()
             assertEquals(armed, readExitPixels[sampleX, sampleY].toArgb())
             val titleLeft = (releaseLeft - listBounds.left + 14.dp).toPxInt()
             val titleRight = (outgoingBounds.right - listBounds.left - 16.dp).toPxInt()
@@ -136,7 +130,7 @@ internal class ChatListReadSwipeTest : ChatListInteractionFixture() {
             compose.waitForIdle()
             advanceFrame()
             outgoing.assertDoesNotExist()
-            val pixels = chatList().captureToImage().toPixelMap()
+            val pixels = chatList().pixels()
             val sampleX = (outgoingBounds.right - listBounds.left - 48.dp).toPxInt()
             val sampleY = (outgoingBounds.top - listBounds.top + 5.dp).toPxInt()
             assertEquals(armed, pixels[sampleX, sampleY].toArgb())
@@ -154,20 +148,7 @@ internal class ChatListReadSwipeTest : ChatListInteractionFixture() {
     @Test
     fun unreadMarkReadOnLastProjectChildClosesProjectHeaderWithoutEmptyAction() {
         val destinations = mutableListOf<String?>()
-        val uiState =
-            mutableStateOf(
-                unreadList(
-                    chat(MENU_CHAT_A, "Unread child", projectId = MENU_PROJECT),
-                    chat(MENU_CHAT_B, "Next"),
-                    includeProject = true,
-                ),
-            )
-        setChatListContent(
-            uiState,
-            expandProjects = setOf(MENU_PROJECT),
-            newChat = { destinations += it },
-            performRowAction = markReadOnSwipe(uiState),
-        )
+        showUnreadProject { destinations += it }
         val header = text("Research")
         val target = header.bounds().top
         val list = chatList()
@@ -177,7 +158,7 @@ internal class ChatListReadSwipeTest : ChatListInteractionFixture() {
                 val start = Offset(20.dp.toPx(), (headerTop + 4.dp).toPx())
                 swipe(start, start + Offset(FULL_DRAG_DP.dp.toPx(), 0f), durationMillis = 48)
             }
-            compose.runOnIdle {
+            onIdle {
                 assertTrue("Departing header opened $destinations", destinations.isEmpty())
             }
             header.assertDoesNotExist()
@@ -188,19 +169,7 @@ internal class ChatListReadSwipeTest : ChatListInteractionFixture() {
 
     @Test
     fun unreadMarkReadRollbackReversesRowAndProjectHeaderSmoothly() {
-        val uiState =
-            mutableStateOf(
-                unreadList(
-                    chat(MENU_CHAT_A, "Unread child", projectId = MENU_PROJECT),
-                    chat(MENU_CHAT_B, "Next"),
-                    includeProject = true,
-                ),
-            )
-        setChatListContent(
-            uiState,
-            expandProjects = setOf(MENU_PROJECT),
-            performRowAction = markReadOnSwipe(uiState),
-        )
+        val uiState = showUnreadProject()
         val originalNextTop = boundsOf(MENU_CHAT_B).top
         val positions =
             swipeRightAndTrackNextRow(interruptAt = 6) {
@@ -509,6 +478,24 @@ internal class ChatListReadSwipeTest : ChatListInteractionFixture() {
             if (unread) current.unreadAt + (id to MENU_TEST_DATE) else current.unreadAt - id
         value =
             value.copy(indicators = current.copy(threads = nextThreads, unreadAt = nextUnreadAt))
+    }
+
+    private fun showUnreadProject(newChat: (String?) -> Unit = {}): MutableState<ChatListUiState> {
+        val uiState =
+            mutableStateOf(
+                unreadList(
+                    chat(MENU_CHAT_A, "Unread child", projectId = MENU_PROJECT),
+                    chat(MENU_CHAT_B, "Next"),
+                    includeProject = true,
+                ),
+            )
+        setChatListContent(
+            uiState,
+            expandProjects = setOf(MENU_PROJECT),
+            newChat = newChat,
+            performRowAction = markReadOnSwipe(uiState),
+        )
+        return uiState
     }
 
     private fun showUnreadList(

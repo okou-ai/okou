@@ -14,9 +14,7 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.asAndroidBitmap
@@ -44,14 +42,9 @@ import org.robolectric.annotation.GraphicsMode
 internal abstract class ArtifactPreviewFixture {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
-    protected fun text(
-        label: String,
-        substring: Boolean = false,
-        useUnmergedTree: Boolean = false,
-    ) = compose.onNodeWithText(label, substring = substring, useUnmergedTree = useUnmergedTree)
+    protected fun text(label: String, substring: Boolean = false) = compose.text(label, substring)
 
-    protected fun tag(name: String, useUnmergedTree: Boolean = false) =
-        compose.onNodeWithTag(name, useUnmergedTree = useUnmergedTree)
+    protected fun tag(name: String) = compose.tag(name)
 
     protected fun setThemedContent(
         dark: Boolean = false,
@@ -904,7 +897,6 @@ internal fun StructuredPreview(
     structured: ArtifactStructuredText?,
     modifier: Modifier = Modifier,
     active: Boolean = true,
-    onFeedback: ((CopyFeedbackNotice) -> Unit)? = null,
     find: PreviewFindController? = null,
 ) {
     val item = ArtifactItem(id, title, ArtifactKind.File, null)
@@ -918,7 +910,7 @@ internal fun StructuredPreview(
         source = ViewerMediaSource.Artifact(preview, model = null),
         position = rememberScrollState(),
         wide = false,
-        chrome = ViewerPageChrome(onFeedback = onFeedback),
+        chrome = ViewerPageChrome(onFeedback = null),
         modifier = modifier,
         active = active,
         find = find,

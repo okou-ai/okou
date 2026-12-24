@@ -1,0 +1,251 @@
+import ChatData
+import ChatDataTestSupport
+import ChatDomain
+import SwiftUI
+import Synchronization
+import XCTest
+
+@testable import Okou
+
+@MainActor
+final class InboxInteractionTests: XCTestCase {
+  private let id = ThreadActionsFixture.thread
+
+  func testAnArchivedChatCanBeDiscoveredByItsUnreadDeliveryWhileMutedChatsStayQuiet() async throws {
+    let fixture = SearchUnreadFixture()
+    let app = fixture.workspace()
+    defer { app.close() }
+    await app.list.refresh()
+    let inbox = try app.graph.get(app.sidebar.presentation)
+    XCTAssertTrue(inbox.hasHiddenArchivedChats)
+    XCTAssertFalse(inbox.chats.threadIDs.contains(SearchUnreadFixture.id(5)))
+    app.sidebar.select(.unread)
+    let unread = try app.graph.get(app.sidebar.presentation)
+    XCTAssertEqual(
+      Set(unread.chats.threadIDs), [SearchUnreadFixture.id(2), SearchUnreadFixture.id(5)])
+    app.sidebar.select(.muted)
+    let muted = try app.graph.get(app.sidebar.presentation)
+    XCTAssertEqual(muted.chats.threadIDs, [SearchUnreadFixture.id(3)])
+  }
+
+  func testMarkingEverythingReadDoesNotStopAnActiveChat() async throws {
+    let fixture = SearchUnreadFixture()
+    let app = fixture.workspace()
+    defer { app.close() }
+    await app.list.refresh()
+    await app.list.markAllRead()
+    XCTAssertEqual(fixture.state.value.withLock { $0.unread }, [3])
+    XCTAssertEqual(
+      app.list.threads.first { $0.id == SearchUnreadFixture.id(1) }?.indicator, .active)
+    XCTAssertFalse(try app.graph.get(app.sidebar.hasUnreadThreads))
+  }
+
+  func testAManualUnreadReceiptUpdatesTheActualRowAndFilterTogether() async throws {
+    let fixture = SearchUnreadFixture()
+    let app = fixture.workspace()
+    defer { app.close() }
+    await app.list.refresh()
+    let thread = try XCTUnwrap(app.list.threads.first { $0.id == SearchUnreadFixture.id(4) })
+    let ok = await app.list.setRead(thread, read: false)
+    XCTAssertTrue(ok)
+    app.sidebar.select(.unread)
+    XCTAssertTrue(try app.graph.get(app.sidebar.presentation).chats.threadIDs.contains(thread.id))
+    XCTAssertEqual(fixture.state.value.withLock { $0.writes }, ["unread"])
+  }
+
+  func testARejectedReadLeavesTheConversationInTheUnreadList() async throws {
+    let fixture = SearchUnreadFixture()
+    fixture.state.value.withLock { $0.failWrites = true }
+    let app = fixture.workspace()
+    defer { app.close() }
+    await app.list.refresh()
+    let item = try XCTUnwrap(app.list.threads.first { $0.id == SearchUnreadFixture.id(2) })
+    let changed = await app.list.setRead(item, read: true)
+    XCTAssertFalse(changed)
+    XCTAssertNotNil(app.list.error)
+    app.sidebar.select(.unread)
+    XCTAssertTrue(try app.graph.get(app.sidebar.presentation).chats.threadIDs.contains(item.id))
+  }
+
+  func testSearchDeliversAPersistedMessageAndNavigatesToItsConversation() async throws {
+    let fixture = SearchUnreadFixture()
+    let app = fixture.workspace()
+    defer { app.close() }
+    await app.list.refresh()
+    app.search.present()
+    app.search.updateQuery("  Needle ")
+    let results = try await app.graph.get(app.search.messagesValue).value
+    let hit = try XCTUnwrap(results.first)
+    XCTAssertTrue(hit.matchedMessage.content.contains("needle"))
+    let opened = await app.openSearchResult(hit.chatThreadId)
+    XCTAssertTrue(opened)
+    XCTAssertEqual(app.selectedThreadID, hit.chatThreadId)
+    XCTAssertFalse(app.search.isPresented)
+  }
+
+  func testDismissingSearchInvalidatesItsPendingNavigation() async throws {
+    let service = SearchUnreadFixture()
+    let app = service.workspace()
+    defer { app.close() }
+    await app.list.refresh()
+    app.search.present()
+    app.search.updateQuery("chat 34")
+    let match = try XCTUnwrap(app.search.titleResults(in: app.list.threads).first)
+    app.search.dismiss()
+    let selected = await app.openSearchResult(match.id)
+    XCTAssertFalse(selected)
+    XCTAssertNil(app.selectedThreadID)
+    XCTAssertEqual(match.id, SearchUnreadFixture.id(34))
+  }
+
+  func testRemovedSearchResultKeepsTheCurrentQueryAndAnActionableError() async throws {
+    let service = SearchUnreadFixture()
+    let app = service.workspace()
+    defer { app.close() }
+    app.search.present()
+    app.search.updateQuery("missing")
+    let selected = await app.openSearchResult(storeThreadID)
+    XCTAssertFalse(selected)
+    XCTAssertTrue(app.search.isPresented)
+    XCTAssertEqual(app.search.query, "missing")
+    XCTAssertNotNil(app.search.openingError)
+  }
+
+  func testEditTitleRecoversTheExactTextAfterAnUnconfirmedSave() async throws {
+    let service = ThreadActionsFixture()
+    let app = await service.open()
+    defer { app.close() }
+    service.reject("rename")
+    app.list.beginRename(id)
+    let initial = try XCTUnwrap(app.list.renameRequest?.id)
+    app.list.renameTitle = "Plan 🧭"
+    await app.list.saveRename()
+    XCTAssertNotEqual(app.list.renameRequest?.id, initial)
+    XCTAssertNotNil(app.list.renameRequest?.error)
+    XCTAssertEqual(app.list.renameTitle, "Plan 🧭")
+    await app.list.saveRename()
+    XCTAssertNil(app.list.renameRequest)
+    XCTAssertEqual(app.list.threads.first { $0.id == id }?.title, "Plan 🧭")
+    XCTAssertEqual(service.writes.compactMap(\.title), ["Plan 🧭", "Plan 🧭"])
+  }
+
+  func testAClosedRenameEditorCannotSubmitItsPreviousTitle() async throws {
+    let fixture = ThreadActionsFixture()
+    let app = await fixture.open()
+    defer { app.close() }
+    app.list.beginRename(id)
+    app.list.renameTitle = "not saved"
+    app.list.cancelRename()
+    await app.list.saveRename()
+    XCTAssertTrue(fixture.writes.isEmpty)
+    XCTAssertEqual(app.list.threads.first { $0.id == id }?.title, "Planning a useful week")
+  }
+
+  func testArchiveFromAnOpenChatCanBeUndoneWithoutLosingItsDraft() async throws {
+    let service = ThreadActionsFixture()
+    let app = await service.open()
+    defer { app.close() }
+    app.selectChat(id)
+    let original = try XCTUnwrap(app.selectedConversation)
+    original.draft = "come back"
+    let done = await app.setArchived(id, archived: true, leaveDetail: true)
+    XCTAssertTrue(done)
+    XCTAssertTrue(app.sidebarInteraction.isOpen)
+    XCTAssertEqual(app.selectedThreadID, id)
+    XCTAssertEqual(app.list.threads.first { $0.id == id }?.isArchived, true)
+    let undo = try XCTUnwrap(app.threadFeedback)
+    await app.navigationActions.performThreadFeedback(undo.id)
+    XCTAssertEqual(
+      service.writes.filter { $0.action.contains("archive") }.map(\.action),
+      ["archive", "unarchive"])
+    XCTAssertEqual(app.selectedThreadID, id)
+    XCTAssertTrue(app.sidebarInteraction.showsChat)
+    XCTAssertEqual(app.list.threads.first { $0.id == id }?.isArchived, false)
+    XCTAssertEqual(app.selectedConversation?.draft, "come back")
+  }
+
+  func testRetryingAnUnconfirmedArchiveKeepsItsEventIdentity() async throws {
+    let service = ThreadActionsFixture()
+    let app = await service.open()
+    defer { app.close() }
+    service.reject("archive")
+    let archived = await app.setArchived(id, archived: true)
+    XCTAssertFalse(archived)
+    let retry = try XCTUnwrap(app.threadFeedback)
+    await app.navigationActions.performThreadFeedback(retry.id)
+    try service.assertRetried("archive")
+    XCTAssertEqual(app.list.threads.first { $0.id == id }?.isArchived, true)
+  }
+
+  func testUndoingAnUnmutePreservesUnreadReplies() async throws {
+    let service = ThreadActionsFixture(muted: true)
+    let app = await service.open()
+    defer { app.close() }
+    await app.setMuted(id, muted: false)
+    XCTAssertEqual(service.writes.map(\.action), ["mark-read", "unmute"])
+    XCTAssertTrue(service.state.value.withLock { !$0.unread && !$0.muted })
+    // A reply arriving after unmute must not be acknowledged by Undo.
+    service.state.value.withLock { $0.unread = true }
+    let undo = try XCTUnwrap(app.threadFeedback)
+    await app.navigationActions.performThreadFeedback(undo.id)
+    XCTAssertEqual(service.writes.map(\.action), ["mark-read", "unmute", "mute"])
+    XCTAssertTrue(service.state.value.withLock { $0.unread && $0.muted })
+  }
+
+  func testADeletedConversationCannotBeResurrectedByAnOldUndoButton() async throws {
+    let service = ThreadActionsFixture()
+    let app = await service.open()
+    defer { app.close() }
+    await app.setArchived(id, archived: true)
+    let stale = try XCTUnwrap(app.threadFeedback)
+    let deleted = await app.deleteThread(id)
+    XCTAssertTrue(deleted)
+    await app.navigationActions.performThreadFeedback(stale.id)
+    XCTAssertFalse(app.list.threads.contains { $0.id == id })
+    XCTAssertFalse(service.writes.contains { $0.action == "unarchive" })
+  }
+
+  func testDeleteRetryIssuesOneLogicalRemovalAndRetiresTheConversation() async throws {
+    let service = ThreadActionsFixture()
+    let app = await service.open()
+    defer { app.close() }
+    service.reject("delete")
+    let ok = await app.deleteThread(id)
+    XCTAssertFalse(ok)
+    let feedback = try XCTUnwrap(app.threadFeedback)
+    await app.navigationActions.performThreadFeedback(feedback.id)
+    try service.assertRetried("delete")
+    XCTAssertNil(app.conversation(for: id))
+  }
+
+  func testUnconfirmedMoveStaysInTheChosenFolderAndRetriesTheSameMove() async throws {
+    let service = ThreadActionsFixture()
+    let app = await service.open()
+    defer { app.close() }
+    let before = try XCTUnwrap(app.list.threads.first { $0.id == id })
+    let project =
+      before.projectId == ThreadActionsFixture.project
+      ? ThreadActionsFixture.otherProject : ThreadActionsFixture.project
+    service.reject("project")
+    let moved = await app.moveToProject(id, projectID: project)
+    XCTAssertFalse(moved)
+    XCTAssertNotEqual(before.projectId, project)
+    XCTAssertEqual(app.list.threads.first { $0.id == id }?.projectId, project)
+    let problem = try XCTUnwrap(app.threadFeedback)
+    XCTAssertEqual(problem.threadID, id)
+    await app.navigationActions.performThreadFeedback(problem.id)
+    try service.assertRetried("project")
+    XCTAssertEqual(app.list.threads.first { $0.id == id }?.projectId, project)
+  }
+
+  func testOnlyFirstPartyChatLinksCanRevealASpecificRun() throws {
+    let root = try XCTUnwrap(URL(string: "https://app.example.invalid"))
+    let path = "/chats/\(id)#run-\(storeRunID)"
+    let valid = try XCTUnwrap(URL(string: path, relativeTo: root))
+    let outside = try XCTUnwrap(URL(string: "https://other.invalid" + path))
+    XCTAssertEqual(
+      ChatLinkDestination(url: valid, webURL: root),
+      ChatLinkDestination(threadID: id, runID: storeRunID))
+    XCTAssertNil(ChatLinkDestination(url: outside, webURL: root))
+  }
+}

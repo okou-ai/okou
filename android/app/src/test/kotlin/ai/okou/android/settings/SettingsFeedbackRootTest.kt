@@ -471,8 +471,7 @@ internal class SettingsFeedbackRootTest : SettingsFeedbackRootFixture() {
             assertEquals(readsBefore, app.settings.featureSwitchReads.get())
             clickBack()
             val openAction = text("Open Subscriptions").assertIsDisplayed().assertIsNotFocused()
-            assertDisplayed("Draft to preserve")
-            assertMissing("Default model")
+            assertDisplayedWithout("Draft to preserve", "Default model")
             openAction.focus().assertIsFocused().press(Key.Enter)
             await("google-personal@example.com")
             compose.pressSystemBack()
@@ -586,8 +585,7 @@ internal class DeveloperOptionsRootTest : SettingsFeedbackRootFixture() {
         }
         val cutoff =
             hasText("Cutoff time:", substring = true) and hasText(":05:37", substring = true)
-        waitExists(cutoff)
-        node(cutoff).performScrollTo().assertIsDisplayed()
+        awaitMatch(cutoff).performScrollTo().assertIsDisplayed()
         text("5min").assertIsEnabled()
     }
 
