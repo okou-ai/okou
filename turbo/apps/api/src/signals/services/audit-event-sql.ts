@@ -7,6 +7,7 @@ import type {
   AuditEvent,
   AuditType,
 } from "@okouai/api-contracts/contracts/audit-events";
+import type { NODE_AUDIT_ACTIONS } from "@okouai/api-contracts/validators/audit-events";
 import { currentAuditContext } from "../../lib/audit-context";
 import {
   nullableDriverValueDecoder,
@@ -190,7 +191,7 @@ export function connectorAccountAuditSql(
 }
 
 export function remoteConnectionAuditSql(
-  action: AuditAction,
+  action: (typeof NODE_AUDIT_ACTIONS)[number],
   when?: SQLWrapper,
 ) {
   const event = auditEventSql({
