@@ -639,8 +639,12 @@ function FilePreview({ raw }: { raw: boolean }) {
             })}
           />
         </div>
+      ) : result.data.patch ? (
+        <PatchPreview signals={result.data.patch} />
       ) : result.data.diff ? (
-        <PatchPreview patch={result.data.diff} panel />
+        <pre className="m-0! p-3 whitespace-pre-wrap! wrap-anywhere!">
+          {result.data.diff}
+        </pre>
       ) : result.data.tree ? (
         <MarkdownEventBody
           tree={result.data.tree}

@@ -1,4 +1,4 @@
-import { command, computed, type Command, type Computed } from "ccstate";
+import { command, type Command } from "ccstate";
 import type { Element, Root } from "hast";
 import { renderMermaidDiagramFile } from "../lib/mermaid-renderer.ts";
 
@@ -20,8 +20,8 @@ export interface MermaidDiagramImage {
 export interface MermaidDiagramSignals {
   readonly code: string;
   readonly showSource: boolean;
-  /** Resolves `null` when the source is not a supported Mermaid diagram. */
-  readonly diagram$: Computed<Promise<MermaidDiagramImage | null>>;
+  /** `null` when the source is not a supported Mermaid diagram. */
+  readonly image: MermaidDiagramImage | null;
   /**
    * Where this surface presents an expanded diagram. Required, because a
    * surface that renders Markdown outside the app shell has no viewer of its
@@ -38,39 +38,14 @@ export type MermaidDiagramPreviewCommand = Command<
 
 // Declared here rather than in the parse pipeline: the pipeline emits only
 // `data.mermaid` ({code}), and this field is written by the signals layer
-// afterwards, by `embedMermaidSignals`.
+// once the diagram SVG has been prepared.
 declare module "hast" {
   interface Data {
     mermaidSignals?: MermaidDiagramSignals;
   }
 }
 
-/**
- * Resolve every mermaid marker in a freshly parsed tree to its diagram
- * signals and embed them on the node. Rendering then receives the signals
- * object from the tree, the same way cards do.
- */
-export function embedMermaidSignals(
-  tree: Root,
-  resolve: (code: string) => MermaidDiagramSignals,
-): void {
-  const visitNode = (node: Root | Element): void => {
-    for (const child of node.children) {
-      if (child.type !== "element") {
-        continue;
-      }
-      const mermaid = child.data?.mermaid;
-      if (mermaid !== undefined) {
-        child.data = { ...child.data, mermaidSignals: resolve(mermaid.code) };
-        continue;
-      }
-      visitNode(child);
-    }
-  };
-  visitNode(tree);
-}
-
-/** Constructed by the layout computed, before any mounted image needs a URL. */
+/** Constructed before any mounted image needs a URL. */
 function createDiagramImage(file: File): MermaidDiagramImage {
   const imageRef$ = onRef(
     command((_, element: HTMLImageElement, signal: AbortSignal) => {
@@ -82,41 +57,90 @@ function createDiagramImage(file: File): MermaidDiagramImage {
 }
 
 export interface MermaidDiagramRegistry {
-  /** Get-or-create by source without starting layout or allocating a URL. */
-  readonly register: (code: string) => MermaidDiagramSignals;
+  /** Prepare once per source and cache the rendered image for this surface. */
+  readonly prepare: (code: string) => Promise<MermaidDiagramSignals>;
 }
 
 /**
- * A registry scoped to one surface. Source signals and their memoized files
- * live with this graph; there is no application-wide source cache. Each
- * mounted image owns a separate URL and releases it on ref cleanup. The
- * surface states where an expanded diagram opens, since that differs between
- * the app shell and a public page.
+ * A registry scoped to one surface. Rendered diagrams live with this graph;
+ * there is no application-wide source cache. Each mounted image owns a
+ * separate URL and releases it on ref cleanup. The surface states where an
+ * expanded diagram opens, since that differs between the app shell and a
+ * public page.
  */
 export function createMermaidDiagramRegistry(
   openPreview$: MermaidDiagramPreviewCommand,
   { showSource = false } = {},
 ): MermaidDiagramRegistry {
-  const signalsByCode = new Map<string, MermaidDiagramSignals>();
+  const imageByCode = new Map<string, Promise<MermaidDiagramImage | null>>();
 
-  const register = (code: string): MermaidDiagramSignals => {
-    const existing = signalsByCode.get(code);
+  const loadImage = (code: string): Promise<MermaidDiagramImage | null> => {
+    const existing = imageByCode.get(code);
     if (existing !== undefined) {
       return existing;
     }
-    const diagram$ = computed(async (): Promise<MermaidDiagramImage | null> => {
-      const file = await renderMermaidDiagramFile(code);
-      return file === null ? null : createDiagramImage(file);
-    });
-    const signals: MermaidDiagramSignals = {
+    const pending = (async (): Promise<MermaidDiagramImage | null> => {
+      const [result] = await Promise.allSettled([
+        renderMermaidDiagramFile(code),
+      ]);
+      if (result.status === "rejected" || result.value === null) {
+        // A broken diagram falls back to a code block without breaking chat sync.
+        return null;
+      }
+      return createDiagramImage(result.value);
+    })();
+    imageByCode.set(code, pending);
+    return pending;
+  };
+
+  const prepare = async (code: string): Promise<MermaidDiagramSignals> => {
+    const image = await loadImage(code);
+    return {
       code,
-      diagram$,
+      image,
       openPreview$,
       showSource,
     };
-    signalsByCode.set(code, signals);
-    return signals;
   };
 
-  return { register };
+  return { prepare };
+}
+
+/**
+ * Prepares every mermaid marker in a parsed tree ahead of render and embeds
+ * its resolved signals on the node. Trees without mermaid fences return
+ * immediately.
+ */
+export async function embedMermaidSignals(
+  tree: Root,
+  resolve: (code: string, index: number) => Promise<MermaidDiagramSignals>,
+): Promise<void> {
+  const targets: { node: Element; code: string; index: number }[] = [];
+  const visitNode = (node: Root | Element): void => {
+    for (const child of node.children) {
+      if (child.type !== "element") {
+        continue;
+      }
+      const mermaid = child.data?.mermaid;
+      if (mermaid !== undefined) {
+        targets.push({
+          node: child,
+          code: mermaid.code,
+          index: targets.length,
+        });
+        continue;
+      }
+      visitNode(child);
+    }
+  };
+  visitNode(tree);
+  if (targets.length === 0) {
+    return;
+  }
+  await Promise.all(
+    targets.map(async ({ node, code, index }) => {
+      const signals = await resolve(code, index);
+      node.data = { ...node.data, mermaidSignals: signals };
+    }),
+  );
 }

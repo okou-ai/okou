@@ -4,6 +4,7 @@ import { gitPanelReader$, type GitStatus, type Reader } from "./project-git.ts";
 
 import { command, computed, state } from "ccstate";
 import { createCodeBlockTree } from "../../lib/markdown/pipeline.ts";
+import { preparePatchPreview } from "../patch-preview.ts";
 import { object, string } from "zod";
 import { resetSignal } from "../utils.ts";
 
@@ -93,7 +94,8 @@ export const gitDetail$ = computed(async (get) => {
   }
   const { text } = textSchema.parse(result);
   if (!choice.raw) {
-    return { diff: text };
+    const patch = await preparePatchPreview(text, { panel: true });
+    return { diff: text, patch };
   }
   const language = /\.([a-z0-9_+-]+)$/iu.exec(choice.file)?.[1];
   return { tree: text ? createCodeBlockTree(text, language) : null };

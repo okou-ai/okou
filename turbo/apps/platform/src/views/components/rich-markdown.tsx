@@ -986,9 +986,9 @@ function MarkdownDivRenderer(props: MarkdownDivProps) {
 }
 
 function MarkdownPreRenderer(props: MarkdownPreProps) {
-  const patch = props.node?.data?.patch;
-  if (patch) {
-    return <PatchPreview patch={patch} />;
+  const patchSignals = props.node?.data?.patchSignals;
+  if (patchSignals) {
+    return <PatchPreview signals={patchSignals} />;
   }
   return <MarkdownCodeBlock {...omitMarkdownNodeProp(props)} />;
 }

@@ -98,6 +98,11 @@ import {
   embedMermaidSignals,
   type MermaidDiagramRegistry,
 } from "../mermaid-diagram.ts";
+import {
+  createPatchPreviewRegistry,
+  embedPatchPreviews,
+  type PatchPreviewRegistry,
+} from "../patch-preview.ts";
 import { diagramPreview } from "./diagram-attachment.ts";
 import { openDiagramLightbox$ } from "../okou-page/attachment-chips.ts";
 import {
@@ -905,6 +910,7 @@ interface EventTreeRegistries {
     typeof createBrowserSessionSignals
   >;
   readonly mermaidDiagrams: MermaidDiagramRegistry;
+  readonly patchPreviews: PatchPreviewRegistry;
   readonly imageLoads: ImageLoadRegistry;
 }
 
@@ -1044,8 +1050,6 @@ interface EventTree extends EventBodyIdentity {
   readonly tree: Root | undefined;
   readonly previews?: readonly MarkdownHtmlPreviewSignals[];
   readonly previousTree?: Root;
-  /** Diagram sources this event shows, prepared when it becomes visible. */
-  readonly diagramCodes?: readonly string[];
 }
 
 interface RichEventTreePlan {
@@ -1070,7 +1074,6 @@ function sameEventBody(entry: EventTree | undefined, body: EventBodyIdentity) {
 function createEventTreeParser(registries: EventTreeRegistries) {
   const {
     chatActionContext,
-    mermaidDiagrams,
     artifactCardSignals,
     mailDraftCardSignals,
     mailDraftBatch,
@@ -1132,21 +1135,6 @@ function createEventTreeParser(registries: EventTreeRegistries) {
               : undefined;
           })
         : undefined;
-      const diagramCodes: string[] = [];
-      embedMermaidSignals(tree, (code) => {
-        diagramCodes.push(code);
-        const diagram = mermaidDiagrams.register(code);
-        return plan.body.streaming
-          ? diagram
-          : {
-              ...diagram,
-              openPreview$: diagramPreview(
-                chatActionContext.threadId,
-                plan.eventId,
-                diagramCodes.length - 1,
-              ),
-            };
-      });
       set(
         embedMarkdownArtifacts$,
         tree,
@@ -1167,7 +1155,7 @@ function createEventTreeParser(registries: EventTreeRegistries) {
       if (plan.body.mediaGalleryEnabled) {
         set(embedGalleries$, tree, plan.eventId);
       }
-      return { tree, diagramCodes, previews };
+      return { tree, previews };
     },
   );
 }
@@ -1300,28 +1288,8 @@ function planEventTreeUpdates(
   return { next, richPlans };
 }
 
-// Chat prewarms the same layout computeds that visible diagrams read, so
-// pagination and scroll restoration can wait for layout. It allocates no URLs.
-const prewarmMermaidDiagrams$ = command(
-  async (
-    { get },
-    registry: MermaidDiagramRegistry,
-    codes: readonly string[],
-    signal: AbortSignal,
-  ): Promise<void> => {
-    signal.throwIfAborted();
-    for (const code of new Set(codes)) {
-      // The view owns each diagram's error fallback. A failed layout must
-      // not stop prewarming other diagrams or fail chat synchronization.
-      // eslint-disable-next-line ccstate/no-settle -- Legacy 20261029: existing settle only; do not add new usages.
-      await settle(get(registry.register(code).diagram$));
-      signal.throwIfAborted();
-    }
-  },
-);
-
 function createEventTreeSignals(registries: EventTreeRegistries) {
-  const { chatActionContext } = registries;
+  const { chatActionContext, mermaidDiagrams, patchPreviews } = registries;
 
   const internalEventTrees$ = state<ReadonlyMap<string, EventTree>>(new Map());
   const eventTrees$ = computed((get): ReadonlyMap<string, Root> => {
@@ -1344,7 +1312,11 @@ function createEventTreeSignals(registries: EventTreeRegistries) {
       await Promise.resolve();
       signal.throwIfAborted();
       const pending = get(internalEventTrees$);
-      let parsed: Map<string, EventTree> | undefined;
+      const prepared: {
+        readonly plan: RichEventTreePlan;
+        readonly tree: Root;
+        readonly previews: readonly MarkdownHtmlPreviewSignals[] | undefined;
+      }[] = [];
       for (const plan of richPlans) {
         const pendingEntry = pending.get(plan.eventId);
         if (
@@ -1355,13 +1327,50 @@ function createEventTreeSignals(registries: EventTreeRegistries) {
           continue;
         }
         const parsedBody = set(parseEventTree$, plan, pendingEntry.previews);
-        parsed ??= new Map(pending);
+        prepared.push({ plan, ...parsedBody });
+      }
+      if (prepared.length === 0) {
+        return;
+      }
+      await Promise.all(
+        prepared.map(async ({ plan, tree }) => {
+          await Promise.all([
+            embedMermaidSignals(tree, async (code, index) => {
+              const diagram = await mermaidDiagrams.prepare(code);
+              return plan.body.streaming
+                ? diagram
+                : {
+                    ...diagram,
+                    openPreview$: diagramPreview(
+                      chatActionContext.threadId,
+                      plan.eventId,
+                      index,
+                    ),
+                  };
+            }),
+            embedPatchPreviews(tree, patchPreviews.prepare),
+          ]);
+        }),
+      );
+      signal.throwIfAborted();
+      const latest = get(internalEventTrees$);
+      let parsed: Map<string, EventTree> | undefined;
+      for (const { plan, tree, previews } of prepared) {
+        const currentEntry = latest.get(plan.eventId);
+        if (
+          !currentEntry ||
+          !sameEventBody(currentEntry, plan.body) ||
+          currentEntry.tree !== undefined
+        ) {
+          continue;
+        }
+        parsed ??= new Map(latest);
         parsed.set(plan.eventId, {
           ...plan.body,
-          ...parsedBody,
+          tree,
+          previews,
         });
       }
-      signal.throwIfAborted();
       if (parsed) {
         set(internalEventTrees$, parsed);
       }
@@ -1413,19 +1422,9 @@ function createEventTreeSignals(registries: EventTreeRegistries) {
     },
   );
 
-  const diagramCodesForEvents$ = command(
-    ({ get }, events: readonly ChatEvent[]): readonly string[] => {
-      const trees = get(internalEventTrees$);
-      return events.flatMap((event) => {
-        return trees.get(event.id)?.diagramCodes ?? [];
-      });
-    },
-  );
-
   return {
     eventTrees$,
     ensureEventTrees$,
-    diagramCodesForEvents$,
   };
 }
 
@@ -1596,38 +1595,38 @@ function createPagedEventResources({
     createBrowserAuthorizationCardSignalsRegistry(chatActionContext);
   const planUpgradeCardSignals = createPlanUpgradeCardSignalsRegistry();
   const mermaidDiagrams = createMermaidDiagramRegistry(openDiagramLightbox$);
+  const patchPreviews = createPatchPreviewRegistry();
   const imageLoads = createImageLoadRegistry();
 
-  const { eventTrees$, ensureEventTrees$, diagramCodesForEvents$ } =
-    createEventTreeSignals({
-      chatActionContext,
-      gmailTriggers: createGmailTriggerRegistry(receipts$),
-      gmailAttachments: createGmailAttachmentRegistry(
-        receipts$,
-        threadConnectors,
-      ),
-      subscriptionResetCardSignals,
-      artifactCardSignals,
+  const { eventTrees$, ensureEventTrees$ } = createEventTreeSignals({
+    chatActionContext,
+    gmailTriggers: createGmailTriggerRegistry(receipts$),
+    gmailAttachments: createGmailAttachmentRegistry(
+      receipts$,
       threadConnectors,
-      connectorCardSignals,
-      connectorAccountActionCardSignals,
-      remoteDeviceApprovalSignals:
-        createRemoteDeviceApprovalRegistry(receipts$),
-      permissionCardSignals,
-      permissionBatchCardSignals,
-      bankingCardSignals,
-      walletCardSignals,
-      browserUserActionCardSignals,
-      elicitationActionCardSignals,
-      optionsActionCardSignals,
-      browserAuthorizationCardSignals,
-      planUpgradeCardSignals,
-      mailDraftCardSignals,
-      mailDraftBatch,
-      browserSessionSignals,
-      mermaidDiagrams,
-      imageLoads,
-    });
+    ),
+    subscriptionResetCardSignals,
+    artifactCardSignals,
+    threadConnectors,
+    connectorCardSignals,
+    connectorAccountActionCardSignals,
+    remoteDeviceApprovalSignals: createRemoteDeviceApprovalRegistry(receipts$),
+    permissionCardSignals,
+    permissionBatchCardSignals,
+    bankingCardSignals,
+    walletCardSignals,
+    browserUserActionCardSignals,
+    elicitationActionCardSignals,
+    optionsActionCardSignals,
+    browserAuthorizationCardSignals,
+    planUpgradeCardSignals,
+    mailDraftCardSignals,
+    mailDraftBatch,
+    browserSessionSignals,
+    mermaidDiagrams,
+    patchPreviews,
+    imageLoads,
+  });
 
   const { internalUserMessageDocuments$, ensureUserMessageDocuments$ } =
     createUserMessageRenderDocumentSignals(artifactCardSignals, eventTrees$);
@@ -1643,8 +1642,6 @@ function createPagedEventResources({
     eventRenderResources$,
     ensureUserMessageDocuments$,
     ensureEventTrees$,
-    diagramCodesForEvents$,
-    mermaidDiagrams,
     publicSignals: {
       cardArtifactDetails: artifactDetails,
       subscribeBrowserSessions$: browserSessionSignals.subscribe$,
@@ -1977,8 +1974,6 @@ function createChatThreadMessagePipeline({
     eventRenderResources$: resources.eventRenderResources$,
     ensureUserMessageDocuments$: resources.ensureUserMessageDocuments$,
     ensureEventTrees$: resources.ensureEventTrees$,
-    diagramCodesForEvents$: resources.diagramCodesForEvents$,
-    mermaidDiagrams: resources.mermaidDiagrams,
     syncVisibleRunUsage$: usage.syncVisibleRuns$,
     initialEventsReady$,
   });
@@ -2289,11 +2284,6 @@ interface ChatRenderWindowOptions {
     Promise<void>,
     [readonly ChatEvent[], AbortSignal]
   >;
-  readonly diagramCodesForEvents$: Command<
-    readonly string[],
-    [readonly ChatEvent[]]
-  >;
-  readonly mermaidDiagrams: MermaidDiagramRegistry;
   readonly syncVisibleRunUsage$: ReturnType<
     typeof createChatRunUsageSignals
   >["syncVisibleRuns$"];
@@ -2364,8 +2354,6 @@ function createEnsureVisibleEventTrees({
   visibleChatGroups$,
   ensureUserMessageDocuments$,
   ensureEventTrees$,
-  diagramCodesForEvents$,
-  mermaidDiagrams,
   syncVisibleRunUsage$,
   publishRows$,
   initialEventsReady$,
@@ -2374,8 +2362,6 @@ function createEnsureVisibleEventTrees({
   readonly visibleChatGroups$: Computed<ChatEventGroup[]>;
   readonly ensureUserMessageDocuments$: ChatRenderWindowOptions["ensureUserMessageDocuments$"];
   readonly ensureEventTrees$: ChatRenderWindowOptions["ensureEventTrees$"];
-  readonly diagramCodesForEvents$: ChatRenderWindowOptions["diagramCodesForEvents$"];
-  readonly mermaidDiagrams: MermaidDiagramRegistry;
   readonly syncVisibleRunUsage$: ChatRenderWindowOptions["syncVisibleRunUsage$"];
   readonly publishRows$: Command<Promise<void>, [AbortSignal]>;
   readonly initialEventsReady$: State<boolean>;
@@ -2400,21 +2386,11 @@ function createEnsureVisibleEventTrees({
       await set(ensureEventTrees$, visibleEvents, signal);
       signal.throwIfAborted();
       set(ensureUserMessageDocuments$, visibleEvents);
-      // Rows reflect the window once its bodies are parsed; diagram layout
-      // below does not change them.
       const aligned = set(publishRows$, signal);
       if (revealPreparedEvents) {
         set(initialEventsReady$, true);
       }
-      await Promise.all([
-        aligned,
-        set(
-          prewarmMermaidDiagrams$,
-          mermaidDiagrams,
-          set(diagramCodesForEvents$, visibleEvents),
-          signal,
-        ),
-      ]);
+      await aligned;
     },
   );
 }
@@ -2427,8 +2403,6 @@ function createChatRenderWindow({
   eventRenderResources$,
   ensureUserMessageDocuments$,
   ensureEventTrees$,
-  diagramCodesForEvents$,
-  mermaidDiagrams,
   syncVisibleRunUsage$,
   initialEventsReady$,
 }: ChatRenderWindowOptions) {
@@ -2501,8 +2475,6 @@ function createChatRenderWindow({
     visibleChatGroups$,
     ensureUserMessageDocuments$,
     ensureEventTrees$,
-    diagramCodesForEvents$,
-    mermaidDiagrams,
     syncVisibleRunUsage$,
     publishRows$: transcriptPages.publishRows$,
     initialEventsReady$,

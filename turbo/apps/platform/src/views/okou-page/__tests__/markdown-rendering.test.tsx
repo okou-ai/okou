@@ -238,6 +238,9 @@ test("a Markdown patch shows each file and copies the original diff", async () =
     );
     expect(files[1].shadowRoot?.querySelector("pre")).toHaveTextContent("new");
   });
+  expect(
+    document.querySelector("[data-patch-preview] > pre"),
+  ).not.toBeInTheDocument();
   expect(screen.getByRole("code")).toHaveTextContent("-before +after");
   const buttons = screen.getAllByLabelText("Copy to clipboard");
   click(buttons[0]);
@@ -250,7 +253,8 @@ test("an incomplete patch keeps its original text available", async () => {
   const patch =
     "--- a/notes.txt\n+++ b/notes.txt\n@@ -1,8 +1,8 @@\n-before\n+after";
   await read(["~~~diff", patch, "~~~"].join("\n"));
-  const source = await screen.findByText(/@@ -1,8/, { selector: "pre" });
+  const source = await screen.findByRole("code");
+  expect(source).toHaveTextContent("@@ -1,8 +1,8 @@");
   expect(source).toHaveTextContent("-before +after");
   expect(source).toBeVisible();
 });
