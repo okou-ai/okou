@@ -9,8 +9,6 @@
   /// artifact preview.
   struct ChatCardsGallery: View {
     @State private var preview = Result { try ChatCardsPreview() }
-    @State private var largeText = false
-    @Environment(\.dynamicTypeSize) private var textSize
 
     var body: some View {
       Group {
@@ -21,9 +19,7 @@
               VStack(alignment: .leading, spacing: OkouSpace.lg) {
                 Text(verbatim: "Local preview · Isolated fixture")
                   .font(.okou(.caption)).foregroundStyle(OkouColor.mutedForeground)
-                if preview.gmailDrafts {
-                  Toggle("Large text", isOn: $largeText)
-                } else {
+                if !preview.gmailDrafts {
                   StoreProvider(preview.workspace.graph) {
                     ChatCardSearchPreview(workspace: preview.workspace)
                   }
@@ -35,7 +31,6 @@
                   connectorActions: preview.connectors, permissionActions: preview.permissions,
                   approvals: preview.approvals, artifacts: preview.artifacts, loadsActions: true
                 )
-                .dynamicTypeSize(largeText ? .accessibility3 : textSize)
                 ForEach(Array(preview.tailMessages.enumerated()), id: \.offset) { index, copy in
                   Text(verbatim: copy)
                     .font(.okou(.body))

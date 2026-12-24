@@ -96,6 +96,7 @@ struct GmailDraftActions: View {
   let draft: ChatMailDraft
   let isWorking: Bool
   let disabled: Bool
+  @Environment(\.dynamicTypeSize) private var dynamicTypeSize
   @State private var confirmation = GmailDraftConfirmation()
 
   private var target: MailSendTarget {
@@ -111,11 +112,10 @@ struct GmailDraftActions: View {
     VStack(spacing: OkouSpace.sm) {
       if let pending = confirmation.pending {
         confirmationActions(pending)
+      } else if dynamicTypeSize.isAccessibilitySize {
+        actions
       } else {
-        ViewThatFits(in: .horizontal) {
-          HStack(spacing: OkouSpace.sm) { actions }
-          VStack(spacing: OkouSpace.sm) { actions }
-        }
+        HStack(spacing: OkouSpace.sm) { actions }
       }
     }
     .onChange(of: draft) { confirmation.cancel() }
@@ -140,8 +140,13 @@ struct GmailDraftActions: View {
   }
 
   @ViewBuilder private var actions: some View {
-    Button(String(localized: "Move to Trash", table: "MailBatch"), role: .destructive) {
+    Button(role: .destructive) {
       Task { await card.discard(reviewed: target) }
+    } label: {
+      Text("Move to Trash", tableName: "MailBatch")
+        .lineLimit(nil)
+        .fixedSize(horizontal: false, vertical: true)
+        .multilineTextAlignment(.center)
     }
     .buttonStyle(OkouButtonStyle(isPrimary: false, isCompact: true, isCapsule: true))
     .disabled(isWorking || disabled)

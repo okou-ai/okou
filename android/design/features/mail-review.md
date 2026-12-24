@@ -80,7 +80,8 @@ attachment area for an empty list. Show `Attachment list unavailable.` when
 the list is unknown and `File details unavailable` for an unnamed file with
 no type.
 
-The first `Send` replaces the dock actions with `Send this email?`, `Send`
+At accessibility text sizes, stack the review actions to keep both labels
+readable. The first `Send` replaces them with `Send this email?`, `Send`
 and `Cancel`. Keep the message scrollable. Cancel returns to the same draft.
 Closing the sheet or changing the reviewed draft drops the confirmation.
 
