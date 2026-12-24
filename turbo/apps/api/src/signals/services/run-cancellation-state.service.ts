@@ -1,8 +1,17 @@
-import type { RunnerCancellationResponse } from "@okouai/api-contracts/contracts/runners";
+import {
+  RUNNER_JOB_TERMINAL_GRACE_MS,
+  type RunnerCancellationResponse,
+} from "@okouai/api-contracts/contracts/runners";
 import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
+import {
+  chatEvents,
+  chatEventTerminalPredicate,
+} from "@okouai/db/schema/chat-event";
+import { lastThreadRunMeta } from "@okouai/db/schema/last-thread-run-meta";
 import { computed } from "ccstate";
-import { eq } from "drizzle-orm";
+import { and, eq, gt, lte } from "drizzle-orm";
 
+import { now } from "../../lib/time";
 import type { SandboxAuth } from "../../types/auth";
 import { db$ } from "../external/db";
 
@@ -16,8 +25,9 @@ export function createRunCancellationState(
   },
 ) {
   return computed(async (get): Promise<RunnerCancellationResponse> => {
+    const db = get(db$);
     // Do not filter by owner or claim: a mismatch is not physical absence.
-    const [run] = await get(db$)
+    const [run] = await db
       .select({
         userId: activeAgentRuns.userId,
         orgId: activeAgentRuns.orgId,
@@ -31,7 +41,47 @@ export function createRunCancellationState(
 
     const identity = { protocolVersion: 1 as const, runId: auth.runId };
     if (!run) {
-      return { ...identity, state: "gone" };
+      const gone = { ...identity, state: "gone" as const };
+      if (!auth.threadId) {
+        return gone;
+      }
+
+      // Completion releases the slot before the Guest receives the response.
+      // A "gone" poll would hard-stop the Guest during that handoff.
+      const at = now();
+      const [terminal] = await db
+        .select({ eventType: chatEvents.eventType })
+        .from(chatEvents)
+        .innerJoin(
+          lastThreadRunMeta,
+          and(
+            eq(lastThreadRunMeta.chatThreadId, chatEvents.chatThreadId),
+            eq(lastThreadRunMeta.lastRunId, chatEvents.runId),
+          ),
+        )
+        .where(
+          and(
+            eq(chatEvents.runId, auth.runId),
+            eq(chatEvents.chatThreadId, auth.threadId),
+            chatEventTerminalPredicate(chatEvents.eventType),
+            eq(lastThreadRunMeta.userId, auth.userId),
+            eq(lastThreadRunMeta.orgId, auth.orgId),
+            eq(lastThreadRunMeta.runnerGroup, expected.runnerGroup),
+            eq(lastThreadRunMeta.runnerId, expected.runnerId),
+            eq(
+              lastThreadRunMeta.runnerHeartbeatGeneration,
+              expected.heartbeatGeneration,
+            ),
+            gt(
+              lastThreadRunMeta.completedAt,
+              new Date(at - RUNNER_JOB_TERMINAL_GRACE_MS),
+            ),
+            lte(lastThreadRunMeta.completedAt, new Date(at)),
+          ),
+        );
+      return terminal?.eventType === "run.completed"
+        ? { ...identity, state: "present", mode: null }
+        : gone;
     }
     const claimMatches =
       (run.runnerId === null && run.heartbeatGeneration === null) ||

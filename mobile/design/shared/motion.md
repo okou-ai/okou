@@ -3,9 +3,9 @@
 ## Timing, curves, and reduced motion
 
 Both mobile clients share one product motion vocabulary (see
-[Mobile Design System](../../../docs/ios/mobile-design-system.md#typography-layout-and-motion)
+[Android Design System](../../../docs/android/android-design-system.md#typography-layout-and-motion)
 and
-[Android Design System](../../../docs/android/android-design-system.md#typography-layout-and-motion)).
+[Mobile Design System](../../../docs/ios/mobile-design-system.md#typography-layout-and-motion)).
 System navigation, sheets, the keyboard, and system choosers keep each
 platform's native transitions unless explicitly specified below. Update
 background refreshes, progress numbers, and same-size states in place without
@@ -48,7 +48,7 @@ parallel animations with the same duration still drift apart.
   place. When user-driven content changes height (supporting text, banners,
   Snackbars, panel substeps), anchor the outer sheet, dialog, or bar edge while
   keeping animated content top-aligned inside its changing bounds.
-- **Reduced motion (iOS Reduce Motion / Android zero animation scale):** Apply
+- **Reduced motion (Android zero animation scale / iOS Reduce Motion):** Apply
   all final states, positions, and heights immediately while preserving scroll
   anchors, focus, gesture tracking, and static status indicators. Indeterminate
   circular progress renders as a static three-quarter `Primary` arc; the
@@ -59,9 +59,6 @@ parallel animations with the same duration still drift apart.
 
 ### Platform differences (Timing and chrome)
 
-- **iOS:** Navigation pushes/pops, interactive edge-swipe back, and sheet
-  detents are system-owned. Send-transition composer motion synchronizes with
-  the system keyboard animation curve when the keyboard is changing.
 - **Android:** Adds platform-specific motion tokens for Android navigation and
   overlays:
   - `page`: `360ms`, `(0.35, 0, 0.1, 1)` for full-width page slide-over.
@@ -70,11 +67,12 @@ parallel animations with the same duration still drift apart.
     accelerating exit `(0.3, 0, 1, 1)` for previews, in-place header search,
     title crossfade, and sheet levels.
   - `holdReveal`: `400ms` for the hold-to-talk panel opening from its button.
+- **iOS:** Navigation pushes/pops, interactive edge-swipe back, and sheet
+  detents are system-owned. Send-transition composer motion synchronizes with
+  the system keyboard animation curve when the keyboard is changing.
 
 ## Page transitions and predictive Back
 
-- **iOS:** Page pushes, pops, and interactive edge-swipe back use native
-  UIKit/SwiftUI navigation transitions and native gesture arbitration.
 - **Android:** Primary page pushes/pops and secondary drill-downs use a
   symmetric **`360ms` full-width opaque horizontal slide-over with `25%`
   underlay parallax**:
@@ -109,6 +107,8 @@ parallel animations with the same duration still drift apart.
     pop. The slide starts once the entering page has drawn two frames and then
     advances by at most `24ms` per drawn frame, so a heavy page arrives a
     little later instead of skipping its motion.
+- **iOS:** Page pushes, pops, and interactive edge-swipe back use native
+  UIKit/SwiftUI navigation transitions and native gesture arbitration.
 
 See [Back and restoration](../../../android/design/shared/layout-and-navigation.md#back-stack-and-live-predictive-previews)
 for Android live-underlay side-effect deferral and guarded Back routes.
@@ -116,7 +116,7 @@ for Android live-underlay side-effect deferral and guarded Back routes.
 ## Sending a message
 
 The text the reader typed becomes the message. One `send` progress (`200ms`,
-`(0.2, 0.4, 0.4, 1)`) drives all of it on both iOS and Android:
+`(0.2, 0.4, 0.4, 1)`) drives all of it on both Android and iOS:
 
 - The text leaves the composer from where it was drawn and travels to its
   bubble. Its frame, wrap width, and size move together, and the bubble's fill
@@ -179,8 +179,6 @@ follows the growth directly without its own animation.
 
 ## Adaptive panel transitions
 
-- **iOS:** Nested sheet destinations push inside a native navigation stack
-  while preserving the sheet's detent until dragged or scrolled to full height.
 - **Android:**
   - **Nested panel levels** (such as Chat options sub-panels and batch mail
     draft drill-down): Use a `200ms` horizontal shared-axis transition (`20dp`
@@ -201,3 +199,5 @@ follows the growth directly without its own animation.
     prematurely clipping departing content on frame 1 when no pinned footer is
     active). Full-screen compact panels keep window bounds; zero animation
     scale settles immediately.
+- **iOS:** Nested sheet destinations push inside a native navigation stack
+  while preserving the sheet's detent until dragged or scrolled to full height.

@@ -1793,6 +1793,8 @@
         "createDraft": "Buat draf email",
         "createFilter": "Buat filter",
         "createLabel": "Buat label",
+        "forwardAllowed": "Penerusan diizinkan",
+        "forwardEmail": "Teruskan email",
         "name": "Gmail",
         "policyReason": "Organisasi Anda memerlukan persetujuan sebelum Okou dapat membaca email ini.",
         "readConversation": "Baca percakapan email",
@@ -1954,10 +1956,13 @@
       "unavailable": "File tidak dapat diambil. Periksa akun Gmail, pengirim, nama file, dan ukurannya (total 25 MB)."
     },
     "gmailTrigger": {
-      "authorize": "Hubungkan dan buat",
-      "create": "Buat pemicu",
-      "created": "Pemicu Gmail dibuat",
+      "authorize": "Hubungkan dan pantau",
+      "create": "Pantau kotak masuk ini",
+      "created": "Pemantauan disiapkan",
       "followup": "Pemicu Gmail sudah dibuat. Pastikan sudah aktif, lalu lanjutkan.",
+      "inbox": "Kotak masuk",
+      "inboxAddress": "alamat kotak masuk ini",
+      "runOnMatch": "Jalankan “{{workflow}}” untuk email yang cocok",
       "wrongMailbox": "Pilih akun Gmail yang tertera dan coba lagi."
     },
     "holidayTemplates": {
@@ -2207,6 +2212,7 @@
         "resultStopped": "{{succeeded}} selesai · {{remaining}} belum terkirim",
         "resultStoppedAwaiting": "{{succeeded}} selesai · {{failed}} gagal · {{awaitingConfirmation}} Menunggu konfirmasi pengiriman · {{remaining}} belum terkirim",
         "resultStoppedFailed": "{{succeeded}} selesai · {{failed}} gagal · {{remaining}} belum terkirim",
+        "resultWithSkipped": "{{summary}} · {{skipped}} dilewati",
         "search": "Cari berdasarkan subjek atau pengirim",
         "selectAll": "Pilih semua",
         "selected": "{{quantity}} dipilih",
@@ -2231,6 +2237,7 @@
       "reconnectProvider": "Sambungkan ulang {{provider}}",
       "reconnectToAccess": "Sambungkan ulang {{provider}} untuk mengakses email: {{subject}}",
       "refreshStatus": "Perbarui status",
+      "reviewUnavailable": "Tinjauan ini tidak tersedia di ruang kerja ini.",
       "sendingDescription": "Pengiriman belum dapat dikonfirmasi. Periksa Outlook sebelum mencoba lagi.",
       "sentToast": "Email terkirim",
       "status": {
@@ -2241,6 +2248,7 @@
         "sending": "Mengirim",
         "sent": "Terkirim"
       },
+      "switchFailed": "Tidak dapat beralih ruang kerja. Coba lagi.",
       "toRecipients": "Ke: {{recipients}}",
       "unavailable": "Email ini tidak lagi tersedia."
     },

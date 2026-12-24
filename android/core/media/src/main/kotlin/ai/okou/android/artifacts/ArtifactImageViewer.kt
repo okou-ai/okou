@@ -358,6 +358,7 @@ fun ImageViewerPage(
                 file = data,
                 knownSize = source.originalSize,
                 svgPreview = source.svgPreview,
+                previewOnly = source.previewOnly,
             )
         }
     }
@@ -396,7 +397,6 @@ fun ImageViewerPage(
         skeletonRatio = ratio,
         skeletonAnimationScale = if (adjacent) 0f else animationScale,
         loadingLabel = loading,
-        previewOnly = source.previewOnly,
         saveResult = chrome.saveResult,
         shareSnackbar = chrome.shareSnackbar,
         sharing = chrome.sharing,
@@ -865,7 +865,6 @@ private fun ImageViewport(
     skeletonRatio: Float,
     skeletonAnimationScale: Float,
     loadingLabel: Boolean,
-    previewOnly: Boolean,
     saveResult: ArtifactSaveResult?,
     shareSnackbar: SnackbarHostState?,
     sharing: Boolean,
@@ -907,10 +906,7 @@ private fun ImageViewport(
             resolveViewerActionFeedback(
                 sharing = sharing,
                 saveResult = saveResult,
-                fallbackMessage =
-                    if (hasImage) {
-                        problem ?: R.string.artifact_preview_only.takeIf { previewOnly }
-                    } else null,
+                fallbackMessage = if (hasImage) problem else null,
                 opening = opening,
             )
         ViewerActionFeedbackOverlay(

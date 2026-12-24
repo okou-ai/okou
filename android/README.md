@@ -1069,7 +1069,10 @@ an ancestor of `main` or the head of a non-Dependabot repository branch
 device).
 `start-gradle-proxy` runs a localhost-only (`127.0.0.1`) HTTP/1.1 SigV4 proxy
 in a dedicated step that holds the R2 credentials and exports
-`OKOU_GRADLE_REMOTE_CACHE_URL`, `OKOU_GRADLE_REMOTE_CACHE_PUSH=true`, and
+`OKOU_GRADLE_REMOTE_CACHE_URL`, `OKOU_GRADLE_REMOTE_CACHE_PUSH` (`true` for
+single-instance jobs and shard `0` when `SHARD_INDEX` is unset, empty, or `0`;
+`false` for non-zero parallel test shards so they read shared cache entries
+without racing on duplicate `PutObject` writes), and
 (except on `main` `instrumentation` shard 0, which publishes `dependencies-v2`
 with canonical `mavenCentral()` metadata) `OKOU_MAVEN_CENTRAL_MIRROR_URL` to
 subsequent steps so Gradle and test subprocesses never receive R2 credentials.

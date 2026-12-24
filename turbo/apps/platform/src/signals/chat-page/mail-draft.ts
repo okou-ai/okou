@@ -21,6 +21,7 @@ import { object, string, unknown } from "zod";
 import { i18n } from "../../i18n/index.ts";
 import { accept } from "../../lib/accept.ts";
 import { ApiError } from "../../lib/api-error.ts";
+import { mailReviewRecovery$ } from "../external/feature-switch.ts";
 import { apiClient$, type ApiClientFactory } from "../api-client.ts";
 import {
   createCardSignalsRegistry,
@@ -192,14 +193,25 @@ interface MailRead {
   readonly id: string;
 }
 
-async function readMailDraft({ client, id }: MailRead, signal: AbortSignal) {
+interface MailReviewRead extends MailRead {
+  readonly recoverAccess?: boolean;
+}
+
+function reviewStatuses(recoverAccess = false): (200 | 403 | 404)[] {
+  return recoverAccess ? [200, 403, 404] : [200, 404];
+}
+
+async function readMailDraft(
+  { client, id, recoverAccess }: MailReviewRead,
+  signal: AbortSignal,
+) {
   signal.throwIfAborted();
   const response = await accept(
     client(mailContract).getDraft({
       params: { mailDraftId: id },
       fetchOptions: { signal },
     }),
-    [200, 404],
+    reviewStatuses(recoverAccess),
     signal,
     {
       expectedErrors: { 409: [GMAIL_DRAFT_READ_TIMEOUT_CODE] },
@@ -211,13 +223,13 @@ async function readMailDraft({ client, id }: MailRead, signal: AbortSignal) {
 
 const openDraftReader$ = createDemandReader(readMailDraft);
 const openBatchReader$ = createDemandReader(
-  async ({ client, id }: MailRead, signal) => {
+  async ({ client, id, recoverAccess }: MailReviewRead, signal) => {
     const response = await accept(
       client(mailContract).getBatch({
         params: { batchId: id },
         fetchOptions: { signal },
       }),
-      [200, 404],
+      reviewStatuses(recoverAccess),
       signal,
     );
     return response.status === 200 ? response.body : null;
@@ -239,12 +251,13 @@ const openListReader$ = createDemandReader(
 
 const openMailReads$ = command(({ set }, signal: AbortSignal) => {
   return {
+    recoverAccess: false,
     draft: set(openDraftReader$, signal),
     batch: set(openBatchReader$, signal),
     list: set(openListReader$, signal),
   };
 });
-type MailReads = ReturnType<typeof openMailReads$.write>;
+export type MailReads = ReturnType<typeof openMailReads$.write>;
 
 // Chat previews can outlive a route. A panel binds its own shorter lifetime
 // without losing provider outcomes when the member navigates back.
@@ -288,6 +301,12 @@ const openAttachmentReader$ = createDemandReader(
     );
   },
 );
+
+// Only standalone review links handle a denial like a missing resource.
+// Never surface the API error body or change how a chat or a write fails.
+export const standaloneMailReads$ = computed((get) => {
+  return { ...get(sharedReads$), recoverAccess: get(mailReviewRecovery$) };
+});
 
 export type MailDraftCardSignalsRegistry = CardSignalsRegistry<
   MailDraftDescriptor,
@@ -782,7 +801,7 @@ export function createMailDraftSignals(
   descriptor: MailDraftDescriptor,
   threadId?: string,
   limitReads: LimitFunction = pLimit(MAX_CONCURRENT_DRAFT_READS),
-  reads$: MailDraftCardSignalsRegistry["reads$"] = sharedReads$,
+  reads$: MailDraftCardSignalsRegistry["reads$"] = standaloneMailReads$,
   writes = createMailWriteState(),
 ): MailDraftSignals {
   const draftReloadVersion$ = state(0);
@@ -800,7 +819,11 @@ export function createMailDraftSignals(
     const client = get(apiClient$);
     const reads = get(reads$);
     return await limitReads(() => {
-      return reads.draft.request({ client, id: descriptor.mailDraftId });
+      return reads.draft.request({
+        client,
+        id: descriptor.mailDraftId,
+        recoverAccess: reads.recoverAccess,
+      });
     });
   });
 

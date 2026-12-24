@@ -91,6 +91,52 @@ final class TurnContractTests: XCTestCase {
     XCTAssertEqual(finished.runUsageAnchors, ["run": "answer", "second": "reply"])
   }
 
+  func testQuickShareExcludesTheStoppedPromptEvenWhenThePickerGroupsItWithTheNextOne() throws {
+    let stopped = ChatEvent(
+      id: "private", runId: "first", createdAt: Date(timeIntervalSince1970: 1),
+      eventType: .inputPrompt,
+      payload: .init(
+        userMessage: .init(parts: [
+          .init(type: "text", text: "Review the attachment"),
+          .init(
+            type: "file", fileId: "file", contentType: "text/plain", filenameSnapshot: "draft.txt")
+        ])))
+    let history = try ChatEventProjection.history(rows: [
+      stopped, row("stop", .controlInterrupt, run: "first", at: 2),
+      row("cancelled", .runCancelled, run: "first", at: 3),
+      row("ask", .inputPrompt, at: 4), row("details", .inputPrompt, at: 5),
+      row("answer", .outputMessage, at: 6), row("done", .runCompleted, at: 7)
+    ])
+    XCTAssertEqual(
+      ChatShareGroup.answerEventIDs("answer", in: history), ["ask", "details", "answer"])
+    XCTAssertEqual(
+      ChatShareGroup.groups(in: history).map(\.eventIDs),
+      [["private", "ask", "details"], ["answer"]])
+  }
+
+  func testQuickShareFollowsTheOriginalTurnAcrossInterleavedRepliesAndHandoffs() throws {
+    let history = try ChatEventProjection.history(rows: [
+      row("first", .inputPrompt), row("second", .inputPrompt, run: "other", at: 2),
+      row("reply", .outputMessage, at: 3), row("done", .runCompleted, at: 4),
+      row("other reply", .outputMessage, run: "other", at: 5),
+      row("finished", .runCompleted, run: "other", at: 6),
+      row("handoff", .outputMessage, run: "third", at: 7)
+    ])
+    XCTAssertEqual(ChatShareGroup.answerEventIDs("reply", in: history), ["first", "reply"])
+    XCTAssertEqual(ChatShareGroup.answerEventIDs("handoff", in: history), ["second", "handoff"])
+  }
+
+  func testQuickShareIncludesOnlyFollowUpsSubmittedBeforeTheFinalReply() throws {
+    let history = try ChatEventProjection.history(rows: [
+      row("ask", .inputPrompt), row("pending", .inputPrompt, run: nil, at: 2),
+      row("answer", .outputMessage, at: 3),
+      row("delivered", .inputPrompt, at: 4, replacing: "pending"),
+      row("later", .inputPrompt, at: 5), row("done", .runCompleted, at: 6)
+    ])
+    XCTAssertEqual(
+      ChatShareGroup.answerEventIDs("answer", in: history), ["ask", "delivered", "answer"])
+  }
+
   func testFailureRecoveryFollowsTheCurrentTurnEvenIfOlderRowsArriveLast() throws {
     let partial = [row("ask", .inputPrompt), row("saved", .outputMessage, at: 2)]
     let timeout = row("timeout", .runFailed, at: 3, reason: "execution_timeout")

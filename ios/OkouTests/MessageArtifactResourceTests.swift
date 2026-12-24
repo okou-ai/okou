@@ -12,20 +12,19 @@ import XCTest
 @MainActor
 final class MessageArtifactResourceTests: XCTestCase {
   func testGallerySplitsConsecutiveRatiosWithoutChangingImageOrder() {
-    let items = (1...9).map { index in
+    var items = (1...9).map { index in
       MessageArtifactBody.Media(
         resource: ChatArtifact(source: .file(String(index)), filename: "\(index).png"),
-        label: String(index))
+        label: String(index), ratio: 1)
     }
-    var ratios = Dictionary(uniqueKeysWithValues: items.map { ($0.id, CGFloat(1)) })
-    XCTAssertEqual(MessageArtifactBody.mediaRows(items, ratios: ratios).count, 1)
-    ratios[items[0].id] = 2.5
-    let rows = MessageArtifactBody.mediaRows(items, ratios: ratios)
+    XCTAssertEqual(MessageArtifactBody.mediaRows(items).count, 1)
+    items[0].ratio = 2.5
+    let rows = MessageArtifactBody.mediaRows(items)
     XCTAssertEqual(rows.map { $0.items.count }, [1, 8])
     XCTAssertEqual(rows.flatMap { $0.items.map(\.id) }, items.map(\.id))
-    ratios[items[2].id] = 1.1
-    ratios[items[3].id] = 1.16
-    let mixed = MessageArtifactBody.mediaRows(items, ratios: ratios)
+    items[2].ratio = 1.1
+    items[3].ratio = 1.16
+    let mixed = MessageArtifactBody.mediaRows(items)
     XCTAssertEqual(mixed.map { $0.items.count }, [1, 2, 1, 5])
     XCTAssertEqual(mixed[1].ratio, 1.1)
   }
@@ -49,7 +48,7 @@ final class MessageArtifactResourceTests: XCTestCase {
       inlineMedia: true, markdown: { _ in },
       card: { card in
         if let gallery = card.gallery {
-          rows.append(contentsOf: MessageArtifactBody.mediaRows(gallery, ratios: [:]))
+          rows.append(contentsOf: MessageArtifactBody.mediaRows(gallery))
         }
       })
     return rows
@@ -63,7 +62,23 @@ final class MessageArtifactResourceTests: XCTestCase {
       ![Letter](</artifacts/image00003.png> "900x1200") · ![Long](</artifacts/image00004.png> "1080x15040")
       """)
     XCTAssertEqual(rows.map { $0.items.count }, [2, 1, 1])
-    XCTAssertEqual(rows.compactMap(\.ratio), [16.0 / 9, 0.75, 9.0 / 16])
+    XCTAssertEqual(rows.map(\.ratio), [16.0 / 9, 0.75, 9.0 / 16])
+  }
+
+  func testUnsizedPreviewsKeepTheirOwnFrameEvenBesideAMatchingWideImage() async throws {
+    let rows = try await galleryRows(
+      """
+      ![Single](/artifacts/image00001.png)
+
+      Compare these options.
+
+      [Wide](/artifacts/image00002.png) · [Square](/artifacts/image00003.png)
+      ![Sized](</artifacts/image00004.png> "1600x900")
+      ![Last](/artifacts/image00005.png)
+      """)
+    XCTAssertEqual(
+      rows.map { $0.items.map(\.label) }, [["Single"], ["Wide", "Square"], ["Sized"], ["Last"]])
+    XCTAssertEqual(rows.map(\.ratio), Array(repeating: 16.0 / 9, count: 4))
   }
 
   func testOnlySizedImagesDetermineTheTenPercentGalleryBoundary() async throws {
@@ -78,7 +93,7 @@ final class MessageArtifactResourceTests: XCTestCase {
       """)
     XCTAssertEqual(
       rows.map { $0.items.map(\.label) }, [["First", "Second"], ["Third"], ["Plain", "Link"]])
-    XCTAssertEqual(rows.compactMap(\.ratio), [480.0 / 700, 480.0 / 771])
+    XCTAssertEqual(rows.map(\.ratio), [480.0 / 700, 480.0 / 771, 16.0 / 9])
   }
 
   func testInlineGalleryPreservesProseAndSeparatesMediaOnlyAtTextBoundaries() async throws {

@@ -41,6 +41,7 @@
     <string name="artifact_preview_collapse">Collapse preview</string>
     <string name="artifact_preview_expand">Expand preview</string>
     <string name="artifact_preview_loading">Loading preview…</string>
+    <string name="artifact_details_access">Access</string>
     <string name="artifact_preview_only">Preview only</string>
     <string name="artifact_preview_source_unavailable">Source unavailable</string>
     <string name="artifact_preview_unavailable">Couldn’t load preview</string>

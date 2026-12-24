@@ -200,7 +200,12 @@ function ProviderPermissionCard({
             compact
           />
         ) : (
-          <GrantActions signals={signals} form={form} choices={choices} />
+          <GrantActions
+            signals={signals}
+            form={form}
+            choices={choices}
+            forward={provider.forward}
+          />
         )}
       </div>
     ) : null;
@@ -256,7 +261,7 @@ function ProviderPermissionCard({
         (form ? (
           <ProviderReview form={form} signals={signals} provider={provider} />
         ) : answered ? (
-          <GrantReceipt signals={signals} />
+          <GrantReceipt signals={signals} forward={provider.forward} />
         ) : (
           <ElicitationFormLoading
             signals={signals}
@@ -320,7 +325,13 @@ function ProviderReview({
   const decision = useGet(form.savedDecision$);
   const answered = useGet(form.answeredInTranscript$);
   if (answered || receipt === "submitted") {
-    return <GrantReceipt signals={signals} decision={decision} />;
+    return (
+      <GrantReceipt
+        signals={signals}
+        decision={decision}
+        forward={provider.forward}
+      />
+    );
   }
   if (receipt === "unavailable") {
     return (
@@ -617,7 +628,9 @@ function GrantDetails({
 function GrantReceipt({
   signals,
   decision,
+  forward,
 }: {
+  readonly forward?: boolean;
   readonly signals: ElicitationActionSignals;
   readonly decision?: "approved" | "refused" | null;
 }) {
@@ -640,15 +653,24 @@ function GrantReceipt({
   const allowed = result === "approved";
   return (
     <div className="flex min-w-0 flex-col @[640px]:items-end">
-      <PermissionResult allowed={allowed}>
-        {t(($) => {
-          return !allowed
-            ? $.chat.permissions.denied
-            : signals.grant
-              ? $.chat.permissions.updated
-              : $.authorization.permissionBatch.allowed;
-        })}
-      </PermissionResult>
+      {/* The callback authorizes a resume. Only Gmail can confirm the forward. */}
+      {forward && allowed ? (
+        <span role="status" className="text-sm font-medium">
+          {t(($) => {
+            return $.chat.elicitation.gmail.forwardAllowed;
+          })}
+        </span>
+      ) : (
+        <PermissionResult allowed={allowed}>
+          {t(($) => {
+            return !allowed
+              ? $.chat.permissions.denied
+              : signals.grant
+                ? $.chat.permissions.updated
+                : $.authorization.permissionBatch.allowed;
+          })}
+        </PermissionResult>
+      )}
       {failure && <span className="text-xs text-destructive">{failure}</span>}
     </div>
   );
@@ -757,7 +779,9 @@ function GrantActions({
   form,
   signals,
   choices,
+  forward,
 }: {
+  readonly forward?: boolean;
   readonly signals: ElicitationActionSignals;
   readonly form: ElicitationFormSignals;
   readonly choices?: WorkspaceApproval;
@@ -776,7 +800,9 @@ function GrantActions({
     alertKind,
   } = useElicitationResponse(form, receipt);
   if (isAnswered) {
-    return <GrantReceipt signals={signals} decision={saved} />;
+    return (
+      <GrantReceipt signals={signals} decision={saved} forward={forward} />
+    );
   }
   if (unavailable) {
     return (

@@ -497,14 +497,13 @@ extension ChatDetailView {
           artifacts: message.role == .assistant ? conversation.artifacts : nil,
           artifactGroup: conversation.artifactGroup(for: message.id),
           loadsActions: presentation.loadsAttachments,
-          loadsDiagrams: presentation.loadsAttachments
+          loadsDiagrams: presentation.loadsAttachments,
+          leadingProseInset: message.role == .assistant
+            ? ConversationCollectionRow.assistantLeadingInset : 0
         )
         .equatable()
         .foregroundStyle(
           presentation.isWorkHistory ? OkouColor.mutedForeground : OkouColor.foreground
-        )
-        .padding(
-          .leading, message.role == .assistant ? ConversationCollectionRow.assistantLeadingInset : 0
         )
       }
       if message.role == .assistant, !presentation.isWorkHistory,
@@ -517,7 +516,6 @@ extension ChatDetailView {
           loadsContent: presentation.loadsAttachments
         )
         .equatable()
-        .padding(.leading, ConversationCollectionRow.assistantLeadingInset)
       }
       if !message.attachments.isEmpty {
         MessageAttachmentsView(

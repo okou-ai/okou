@@ -1798,6 +1798,8 @@
         "createDraft": "E-Mail-Entwürfe erstellen",
         "createFilter": "Filter erstellen",
         "createLabel": "Label erstellen",
+        "forwardAllowed": "Weiterleitung erlaubt",
+        "forwardEmail": "E-Mail weiterleiten",
         "name": "Gmail",
         "policyReason": "Deine Organisation verlangt eine Genehmigung, bevor Okou diese E-Mails lesen kann.",
         "readConversation": "Eine E-Mail-Unterhaltung lesen",
@@ -1959,10 +1961,13 @@
       "unavailable": "Abruf fehlgeschlagen. Prüfe Gmail-Konto, Absender, Dateinamen und Größe (insgesamt max. 25 MB)."
     },
     "gmailTrigger": {
-      "authorize": "Verbinden und erstellen",
-      "create": "Auslöser erstellen",
-      "created": "Gmail-Auslöser erstellt",
+      "authorize": "Verbinden und überwachen",
+      "create": "Posteingang überwachen",
+      "created": "Überwachung eingerichtet",
       "followup": "Der Gmail-Auslöser wurde erstellt. Prüfe, ob er aktiv ist, und fahre fort.",
+      "inbox": "Posteingang",
+      "inboxAddress": "diese Postfachadresse",
+      "runOnMatch": "Bei passenden E-Mails „{{workflow}}“ ausführen",
       "wrongMailbox": "Wähle das angezeigte Gmail-Konto und versuche es erneut."
     },
     "holidayTemplates": {
@@ -2223,6 +2228,7 @@
         "resultStopped": "{{succeeded}} abgeschlossen · {{remaining}} nicht gesendet",
         "resultStoppedAwaiting": "{{succeeded}} abgeschlossen · {{failed}} fehlgeschlagen · {{awaitingConfirmation}} Sendebestätigung ausstehend · {{remaining}} nicht gesendet",
         "resultStoppedFailed": "{{succeeded}} abgeschlossen · {{failed}} fehlgeschlagen · {{remaining}} nicht gesendet",
+        "resultWithSkipped": "{{summary}} · {{skipped}} übersprungen",
         "search": "Nach Betreff oder Absender suchen",
         "selectAll": "Alle auswählen",
         "selected": "{{quantity}} ausgewählt",
@@ -2247,6 +2253,7 @@
       "reconnectProvider": "{{provider}} erneut verbinden",
       "reconnectToAccess": "{{provider}} erneut verbinden, um auf E-Mail zuzugreifen: {{subject}}",
       "refreshStatus": "Status aktualisieren",
+      "reviewUnavailable": "Diese Überprüfung ist in diesem Arbeitsbereich nicht verfügbar.",
       "sendingDescription": "Der Versand konnte nicht bestätigt werden. Prüfen Sie Outlook, bevor Sie es erneut versuchen.",
       "sentToast": "E-Mail gesendet",
       "status": {
@@ -2257,6 +2264,7 @@
         "sending": "Wird gesendet",
         "sent": "Gesendet"
       },
+      "switchFailed": "Der Arbeitsbereich konnte nicht gewechselt werden. Versuche es erneut.",
       "toRecipients": "An: {{recipients}}",
       "unavailable": "Diese E-Mail ist nicht mehr verfügbar."
     },

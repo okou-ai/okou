@@ -69,7 +69,7 @@ navigation; saving locks exit.
     authorization parameters configured on the web).
 - **Validation, save & concurrency:** Edited required or over-limit fields show
   inline supporting errors on blur (matching [Editing and
-  saving](../shared/state-and-feedback.md#editing-and-saving)). Bordered status
+  saving](../../../mobile/design/shared/state-and-feedback.md#editing-and-saving)). Bordered status
   notices span the full available width. Injection rows, the open `OAuth
   options` group and the Basic Auth helper are field groups: Material 3 `Card`
   with `CardFill`, `16dp` corners, `12dp` padding and `12dp` between fields. The

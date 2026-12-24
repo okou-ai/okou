@@ -92,7 +92,7 @@ in `OnSurfaceVariant` (`8dp` gap, merged accessibility heading).
   - _ChatGPT:_ Selectable monospace `titleLarge` verification code polled at the
     supplied interval; if a new sign-in replaces or expires the session, stop
     polling, remove the old code, and offer `Try again` (per [interactive
-    session restart rules](../shared/state-and-feedback.md#automatic-retries)).
+    session restart rules](../../../mobile/design/shared/state-and-feedback.md#automatic-retries)).
     While the session starts, show the shared loading row: a small
     `OnSurfaceVariant` spinner beside a `bodyMedium` line.
   - _Claude & Google AI:_ Labeled sensitive field for the authorization code or
@@ -147,7 +147,7 @@ Settings Overview, hide the row, and focus `Subscriptions`).
   single-select `FilterChip` strip (`Today` default, `Yesterday`, `Last 24
 hours`, `Last 7 days`, `Billing period`, resetting to `Today` on leaving
   Settings). Backed by the
-  [ten-minute memory cache](../shared/state-and-feedback.md#catalog-memory-cache)
+  [ten-minute memory cache](../../../mobile/design/shared/state-and-feedback.md#catalog-memory-cache)
   keyed by range and time zone (`Couldn’t refresh model usage. Showing the last
 loaded usage.` on refresh failure; clear refresh failure Snackbars on pause
   and show again only if a subsequent refresh fails).

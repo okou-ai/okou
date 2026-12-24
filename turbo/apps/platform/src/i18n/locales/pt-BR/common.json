@@ -1812,6 +1812,8 @@
         "createDraft": "Criar rascunhos de e-mail",
         "createFilter": "Criar um filtro",
         "createLabel": "Criar um marcador",
+        "forwardAllowed": "Encaminhamento autorizado",
+        "forwardEmail": "Encaminhar e-mail",
         "name": "Gmail",
         "policyReason": "Sua organização exige aprovação antes que o Okou possa ler estes e-mails.",
         "readConversation": "Ler uma conversa por e-mail",
@@ -1976,10 +1978,13 @@
       "unavailable": "Não foi possível baixar os arquivos. Confira a conta do Gmail, o remetente, os nomes e o tamanho (25 MB no total)."
     },
     "gmailTrigger": {
-      "authorize": "Conectar e criar",
-      "create": "Criar gatilho",
-      "created": "Gatilho do Gmail criado",
+      "authorize": "Conectar e monitorar",
+      "create": "Monitorar esta caixa",
+      "created": "Monitoramento configurado",
       "followup": "O gatilho do Gmail foi criado. Confira se está ativo e continue.",
+      "inbox": "Caixa de entrada",
+      "inboxAddress": "o endereço desta caixa",
+      "runOnMatch": "Executar “{{workflow}}” para e-mails correspondentes",
       "wrongMailbox": "Escolha a conta do Gmail indicada e tente novamente."
     },
     "holidayTemplates": {
@@ -2251,6 +2256,7 @@
         "resultStopped": "{{succeeded}} concluídos · {{remaining}} não enviados",
         "resultStoppedAwaiting": "{{succeeded}} concluídos · {{failed}} com falha · {{awaitingConfirmation}} Aguardando confirmação de envio · {{remaining}} não enviados",
         "resultStoppedFailed": "{{succeeded}} concluídos · {{failed}} com falha · {{remaining}} não enviados",
+        "resultWithSkipped": "{{summary}} · {{skipped}} ignorados",
         "search": "Buscar por assunto ou remetente",
         "selectAll": "Selecionar tudo",
         "selected": "{{quantity}} selecionados",
@@ -2275,6 +2281,7 @@
       "reconnectProvider": "Reconectar {{provider}}",
       "reconnectToAccess": "Reconecte o {{provider}} para acessar o e-mail: {{subject}}",
       "refreshStatus": "Atualizar status",
+      "reviewUnavailable": "Esta revisão não está disponível neste espaço de trabalho.",
       "sendingDescription": "Não foi possível confirmar o envio. Confira o Outlook antes de tentar novamente.",
       "sentToast": "E-mail enviado",
       "status": {
@@ -2285,6 +2292,7 @@
         "sending": "Enviando",
         "sent": "Enviado"
       },
+      "switchFailed": "Não foi possível trocar de espaço de trabalho. Tente novamente.",
       "toRecipients": "Para: {{recipients}}",
       "unavailable": "Este e-mail não está mais disponível."
     },

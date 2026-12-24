@@ -35,6 +35,7 @@ import { useGet, useLastLoadable, useLoadable, useSet } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import type { CSSProperties, ReactNode } from "react";
 import { useTranslation } from "react-i18next";
+import { everyRecipientBounced } from "../../signals/chat-page/gmail-bounce-access.ts";
 import {
   deleteStandaloneMailDraft$,
   gmailReviewId,
@@ -61,6 +62,7 @@ export function mailSendClass(google: boolean) {
 type DeleteMailDraftCommand = typeof deleteStandaloneMailDraft$;
 
 interface MailDraftPanelProps {
+  readonly unavailableMessage?: ReactNode;
   readonly signals: MailDraftSignals;
   readonly onClose?: () => void;
   readonly deleteDraft$?: DeleteMailDraftCommand;
@@ -346,20 +348,6 @@ function MailBounceLines({
   );
 }
 
-function everyRecipientBounced(
-  draft: MailDraft,
-  bounces: readonly MailBounce[],
-): boolean {
-  const bounced = new Set(
-    bounces.map((bounce) => {
-      return bounce.recipient.toLowerCase();
-    }),
-  );
-  return [...draft.to, ...draft.cc, ...draft.bcc].every((recipient) => {
-    return bounced.has(recipient.toLowerCase());
-  });
-}
-
 /** One line for an email every recipient of which bounced. */
 function MailBounceSummary({
   bounces,
@@ -422,7 +410,7 @@ export function MailBounceNotice({
       </div>
     );
   }
-  const everyone = everyRecipientBounced(draft, bounces);
+  const everyone = everyRecipientBounced(draft);
   const lead = everyone ? [] : bounces.slice(0, BOUNCE_LINES_SHOWN - 1);
   const folded = bounces.slice(lead.length);
   return (
@@ -1188,17 +1176,22 @@ function MailDraftMessage({
 
 type GmailDraft = Extract<MailDraft, { provider: "gmail" }>;
 
-function namedGmailAttachments(draft: GmailDraft) {
-  const metadata = draft.gmailAttachmentMetadata ?? [];
+function namedGmailAttachments(
+  draft: GmailDraft,
+): ReviewedAttachmentFile[] | null {
+  if (!draft.gmailAttachmentMetadata) {
+    return null;
+  }
+  const files: ReviewedAttachmentFile[] = [];
   const names = new Set<string>();
-  const files = metadata.flatMap(({ filename, partId }) => {
-    if (!filename || names.has(filename)) {
-      return [];
+  for (const { filename, partId } of draft.gmailAttachmentMetadata) {
+    if (!filename?.trim() || names.has(filename)) {
+      return null;
     }
     names.add(filename);
-    return [{ filename, partId }];
-  });
-  return files.length > 0 && files.length === metadata.length ? files : null;
+    files.push({ filename, partId });
+  }
+  return files;
 }
 
 function ReviewedGmailAttachments({
@@ -1210,6 +1203,10 @@ function ReviewedGmailAttachments({
 }) {
   const { t } = useTranslation();
   const google = useGoogleRemediation();
+  const files = google ? namedGmailAttachments(draft) : null;
+  if (files?.length === 0) {
+    return null;
+  }
   const messageId =
     draft.status === "sent"
       ? draft.sentGmailMessageId
@@ -1220,7 +1217,7 @@ function ReviewedGmailAttachments({
     return (
       <GmailPreviewAttachments
         key={signals.mailDraftId + "/" + messageId}
-        draft={draft}
+        initialFiles={files}
         messageId={messageId}
         signals={signals.gmailAttachments}
       />
@@ -1228,9 +1225,9 @@ function ReviewedGmailAttachments({
   }
   return (
     <div className="space-y-1 break-words border-t border-border/60 pt-3 text-sm text-muted-foreground">
-      {draft.gmailAttachmentMetadata?.map((part) => {
+      {draft.gmailAttachmentMetadata?.map((part, index) => {
         return (
-          <p key={part.id ?? part.partId ?? part.filename}>
+          <p key={part.id ?? part.partId ?? index}>
             {part.filename ??
               part.mimeType ??
               t(($) => {
@@ -1323,11 +1320,11 @@ function useGmailAttachmentOperation(
 }
 
 function GmailPreviewAttachments({
-  draft,
+  initialFiles,
   messageId,
   signals,
 }: {
-  readonly draft: GmailDraft;
+  readonly initialFiles: readonly ReviewedAttachmentFile[] | null;
   readonly messageId: string;
   readonly signals: MailDraftSignals["gmailAttachments"];
 }) {
@@ -1340,7 +1337,16 @@ function GmailPreviewAttachments({
   const { busy, prompt, selected, failed } =
     useGmailAttachmentOperation(signals);
   const listing = selected !== undefined && !selected.file;
-  const files = listed ?? namedGmailAttachments(draft);
+  if (listed?.length === 0) {
+    return (
+      <div ref={mount} role="status" className="text-sm text-muted-foreground">
+        {t(($) => {
+          return $.chat.mail.noAttachments;
+        })}
+      </div>
+    );
+  }
+  const files = listed ?? initialFiles;
   return (
     <div
       ref={mount}
@@ -1382,13 +1388,6 @@ function GmailPreviewAttachments({
             </Button>
           );
         })}
-        {listed?.length === 0 && (
-          <span className="text-muted-foreground" role="status">
-            {t(($) => {
-              return $.chat.mail.noAttachments;
-            })}
-          </span>
-        )}
         {!listed && (!files || failed || listing) && !prompt && (
           <Button
             type="button"
@@ -1739,6 +1738,7 @@ function MailDraftDetail({
 
 export function MailDraftPanel({
   signals,
+  unavailableMessage,
   onClose,
   deleteDraft$,
   showCloseButton = true,
@@ -1762,6 +1762,8 @@ export function MailDraftPanel({
           draftLoadable.state === "hasError" &&
           isGmailDraftTimeout(draftLoadable.error) ? (
             <MailDraftTimeout signals={signals} />
+          ) : draftLoadable.state === "hasData" && unavailableMessage ? (
+            unavailableMessage
           ) : (
             t(($) => {
               return $.chat.mail.unavailable;

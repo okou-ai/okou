@@ -1793,6 +1793,8 @@
         "createDraft": "メールの下書きを作成",
         "createFilter": "フィルタを作成",
         "createLabel": "ラベルを作成",
+        "forwardAllowed": "転送を許可しました",
+        "forwardEmail": "メールを転送",
         "name": "Gmail",
         "policyReason": "組織の方針により、Okou がこれらのメールを読むには承認が必要です。",
         "readConversation": "メールの会話を読む",
@@ -1954,10 +1956,13 @@
       "unavailable": "取得できませんでした。Gmail アカウント、送信者、ファイル名、サイズ（合計 25 MB 以内）をご確認ください。"
     },
     "gmailTrigger": {
-      "authorize": "接続して作成",
-      "create": "トリガーを作成",
-      "created": "Gmail トリガーを作成しました",
+      "authorize": "接続して監視",
+      "create": "この受信トレイを監視",
+      "created": "受信トレイの監視を設定しました",
       "followup": "Gmail トリガーが有効になっていることを確認して続けてください。",
+      "inbox": "受信トレイ",
+      "inboxAddress": "この受信トレイのアドレス",
+      "runOnMatch": "メールが条件に一致したら「{{workflow}}」を実行",
       "wrongMailbox": "表示されている Gmail アカウントを選んで、もう一度お試しください。"
     },
     "holidayTemplates": {
@@ -2207,6 +2212,7 @@
         "resultStopped": "{{succeeded}} 件完了 · {{remaining}} 件未送信",
         "resultStoppedAwaiting": "{{succeeded}} 件完了 · {{failed}} 件失敗 · {{awaitingConfirmation}} 送信確認待ち · {{remaining}} 件未送信",
         "resultStoppedFailed": "{{succeeded}} 件完了 · {{failed}} 件失敗 · {{remaining}} 件未送信",
+        "resultWithSkipped": "{{summary}} · {{skipped}} 件スキップ",
         "search": "件名または送信者で検索",
         "selectAll": "すべて選択",
         "selected": "{{quantity}} 件選択中",
@@ -2231,6 +2237,7 @@
       "reconnectProvider": "{{provider}} を再接続します",
       "reconnectToAccess": "{{provider}} を再接続してメールにアクセスします: {{subject}}",
       "refreshStatus": "状態を更新",
+      "reviewUnavailable": "このワークスペースではメールを確認できません。",
       "sendingDescription": "送信を確認できませんでした。再試行する前に Outlook をご確認ください。",
       "sentToast": "メールを送信しました",
       "status": {
@@ -2241,6 +2248,7 @@
         "sending": "送信中",
         "sent": "送信済み"
       },
+      "switchFailed": "ワークスペースを切り替えられませんでした。もう一度お試しください。",
       "toRecipients": "宛先: {{recipients}}",
       "unavailable": "このメールはもう利用できません。"
     },

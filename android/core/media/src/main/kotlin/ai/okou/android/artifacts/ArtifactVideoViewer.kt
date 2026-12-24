@@ -278,7 +278,6 @@ fun VideoViewerPage(
                     fallbackMessage =
                         if (failureLabel == null && hasPlayableSource) {
                             source.problem?.videoProblemLabel()
-                                ?: R.string.artifact_preview_only.takeIf { source.previewOnly }
                         } else null,
                     opening = chrome.opening,
                 )

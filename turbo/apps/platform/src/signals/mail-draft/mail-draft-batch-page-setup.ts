@@ -20,7 +20,8 @@ export const setupMailDraftBatchPage$ = command(
       updatePage$,
       createElement(MailDraftBatchPage, {
         key: stored ? signals?.href : undefined,
-        signals: stored ? signals : null,
+        signals,
+        available: stored !== null,
       }),
       "standalone",
     );

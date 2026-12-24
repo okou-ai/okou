@@ -13,6 +13,7 @@
     <string name="chat_mark_all_read">Alles als gelesen markieren</string>
     <string name="chat_mark_all_read_failed">Chats konnten nicht als gelesen markiert werden.</string>
     <string name="chat_filter">Filter</string>
+    <string name="chat_return">Zurück zum Chat</string>
     <string name="chat_unread">Ungelesen</string>
     <string name="chat_has_draft">Entwurf vorhanden</string>
     <string name="chat_archived">Archiviert</string>

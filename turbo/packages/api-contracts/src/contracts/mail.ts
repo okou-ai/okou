@@ -85,6 +85,7 @@ const gmailMailDraftSchema = mailDraftBaseSchema.extend({
   gmailThreadId: string(),
   gmailMessageId: string(),
   sentGmailMessageId: string().optional(),
+  // For this message only: omitted means unknown, [] means no attachments.
   // MCP metadata is descriptive only. Revalidate any selection against
   // the Gmail REST message before returning bytes or reporting a size.
   gmailAttachmentMetadata: array(

@@ -1,4 +1,5 @@
-import Foundation
+import AppKit
+import ImageIO
 import Observation
 
 /// Input and decode acknowledgements must stay in order on the same OKS2 stream.
@@ -20,6 +21,7 @@ public final class ComputerInput {
   public private(set) var controlling = false {
     didSet {
       guard oldValue != controlling else { return }
+      if !controlling { trackCursor(nil) }
       if controlling { clipboard?.start() } else { clipboard?.close() }
     }
   }
@@ -28,6 +30,7 @@ public final class ComputerInput {
   public internal(set) var escapeProgress: ClosedRange<Date>?
   @ObservationIgnored var keyboard = Keyboard()
   @ObservationIgnored private var wantsControl: Bool
+  @ObservationIgnored private var showCursor: ((NSCursor?) -> Void)?
   @ObservationIgnored private var closed = false
   @ObservationIgnored private var pending: [Packet] = []
   @ObservationIgnored private var sending: Task<Void, Never>?
@@ -103,7 +106,8 @@ public final class ComputerInput {
       return .paused
     }
     format = DesktopFormat(
-      width: next.width, height: next.height, codec: format.codec, pixelScroll: format.pixelScroll)
+      width: next.width, height: next.height, codec: format.codec, pixelScroll: format.pixelScroll,
+      localCursor: format.localCursor)
     enqueue(.command(Data([6]) + networkBytes(UInt32(next.epoch))))
     return .start
   }
@@ -124,6 +128,37 @@ public final class ComputerInput {
   }
 
   func acknowledge() { enqueue(.command(Data([0]))) }
+
+  /// While the canvas handles pointer events the host can omit the cursor from video.
+  public func trackCursor(_ show: ((NSCursor?) -> Void)?) {
+    guard format.localCursor else { return }
+    let enabled = controlling && show != nil
+    guard enabled != (showCursor != nil) else { return }
+    if !enabled { showCursor?(nil) }
+    showCursor = enabled ? show : nil
+    enqueue(.command(Data([1, enabled ? 1 : 0])))
+  }
+
+  func receiveCursor(_ shape: Data) {
+    guard let showCursor else { return }
+    // Both helpers send at most 128 logical pixels per side. Check before decoding.
+    guard shape.count > 2,
+      let source = CGImageSourceCreateWithData(shape.dropFirst(2) as CFData, nil),
+      CGImageSourceGetType(source) as String? == "public.png",
+      let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [String: Any],
+      let width = properties[kCGImagePropertyPixelWidth as String] as? Int,
+      let height = properties[kCGImagePropertyPixelHeight as String] as? Int,
+      (1...128).contains(width), (1...128).contains(height),
+      Int(shape[0]) < width, Int(shape[1]) < height,
+      let image = CGImageSourceCreateImageAtIndex(source, 0, nil)
+    else {
+      showCursor(.arrow)
+      return
+    }
+    let size = NSSize(width: width, height: height)
+    let hotSpot = NSPoint(x: Int(shape[0]), y: Int(shape[1]))
+    showCursor(NSCursor(image: NSImage(cgImage: image, size: size), hotSpot: hotSpot))
+  }
 
   public func key(_ symbol: UInt32, down: Bool) {
     guard controlling else { return }

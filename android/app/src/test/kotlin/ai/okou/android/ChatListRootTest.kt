@@ -3254,12 +3254,12 @@ internal class ChatSearchRootTest : ChatListRootTestFixture() {
         val fixture = chatApp.fixture
         val query = "approval"
         val cellText = "Launch approval"
-        // Columns share the page while they fit; a long note takes the table past it.
-        val notes = "Checked on every supported device before the release. ".repeat(8).trim()
+        // Column floors exceed the page width so the rightmost cell starts outside the viewport.
+        val wideToken = "release_verification_".repeat(5)
         val body =
             "| Phase | Build | Tests | Assets | Docs | Region | Owner |\n" +
                 "| --- | --- | --- | --- | --- | --- | --- |\n" +
-                "| $notes | Ready | Passed | Ready | Sent | EU | $cellText |"
+                "| $wideToken | $wideToken | $wideToken | Ready | Sent | EU | $cellText |"
         val start = body.indexOf(query)
         fixture.historyReply = body
         fixture.searchMessages = { request ->

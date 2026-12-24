@@ -125,33 +125,31 @@ function CreateWorkspaceItem() {
   return <LimitedCreateWorkspaceItem limit={limit} />;
 }
 
-function OtherMembershipsList() {
-  const clerkLoadable = useLastLoadable(clerk$);
-  const clerk = clerkLoadable.state === "hasData" ? clerkLoadable.data : null;
-  const memberships = clerk?.user?.organizationMemberships ?? [];
-  const currentOrgId = clerk?.organization?.id;
-
-  const otherMemberships = memberships.filter((m) => {
-    return m.organization && m.organization.id !== currentOrgId;
+export function useOtherMemberships() {
+  const clerk = useLastResolved(clerk$);
+  return (clerk?.user?.organizationMemberships ?? []).filter((membership) => {
+    return (
+      membership.organization &&
+      membership.organization.id !== clerk?.organization?.id
+    );
   });
+}
 
-  if (otherMemberships.length === 0) {
-    return null;
-  }
-
-  const handleSwitchOrg = (orgId: string) => {
-    detach(clerk?.setActive({ organization: orgId }), Reason.DomCallback);
-  };
-
+export function WorkspaceMenuItems({
+  memberships,
+  onSwitch,
+}: {
+  readonly memberships: ReturnType<typeof useOtherMemberships>;
+  readonly onSwitch: (orgId: string) => void;
+}) {
   return (
     <>
-      <DropdownMenuSeparator />
-      {otherMemberships.map((membership) => {
+      {memberships.map((membership) => {
         return (
           <DropdownMenuItem
             key={membership.organization.id}
             onClick={() => {
-              handleSwitchOrg(membership.organization.id);
+              onSwitch(membership.organization.id);
             }}
             className="min-w-0 gap-3 px-3"
           >
@@ -194,17 +192,11 @@ function OrgDropdownBody() {
     t(($) => {
       return $.appShell.sidebar.workspaceSwitcher.organizationFallback;
     });
-  const memberships = clerk?.user?.organizationMemberships ?? [];
-  const currentOrgId = clerk?.organization?.id;
+  const memberships = useOtherMemberships();
 
   const hasPendingInvitations =
     pendingInvitations !== undefined && pendingInvitations.length > 0;
-  const hasOtherMemberships = memberships.some((membership) => {
-    return (
-      membership.organization && membership.organization.id !== currentOrgId
-    );
-  });
-  const hasOrgOptions = hasOtherMemberships || hasPendingInvitations;
+  const hasOrgOptions = memberships.length > 0 || hasPendingInvitations;
 
   return (
     <>
@@ -232,7 +224,20 @@ function OrgDropdownBody() {
           data-testid="org-switcher-options-scroll"
           className="min-h-0 max-h-72 flex-1 overflow-x-hidden overflow-y-auto [scrollbar-gutter:stable]"
         >
-          <OtherMembershipsList />
+          {memberships.length > 0 && (
+            <>
+              <DropdownMenuSeparator />
+              <WorkspaceMenuItems
+                memberships={memberships}
+                onSwitch={(organization) => {
+                  detach(
+                    clerk?.setActive({ organization }),
+                    Reason.DomCallback,
+                  );
+                }}
+              />
+            </>
+          )}
 
           {/* Pending invitations */}
           {hasPendingInvitations && (

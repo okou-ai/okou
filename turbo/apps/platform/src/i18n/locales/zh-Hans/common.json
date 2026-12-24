@@ -1793,6 +1793,8 @@
         "createDraft": "创建邮件草稿",
         "createFilter": "创建过滤器",
         "createLabel": "创建标签",
+        "forwardAllowed": "已授权转发",
+        "forwardEmail": "转发邮件",
         "name": "Gmail",
         "policyReason": "根据组织的要求，Okou 读取这些邮件前需要你允许。",
         "readConversation": "阅读邮件对话",
@@ -1954,10 +1956,13 @@
       "unavailable": "无法获取附件。请核对 Gmail 账号、发件人和文件名，附件总大小不能超过 25 MB。"
     },
     "gmailTrigger": {
-      "authorize": "授权并创建",
-      "create": "创建触发器",
-      "created": "已创建 Gmail 触发器",
+      "authorize": "连接并监控",
+      "create": "监控此收件箱",
+      "created": "已设置收件箱监控",
       "followup": "Gmail 触发器已创建，请检查是否已启用并继续。",
+      "inbox": "收件箱",
+      "inboxAddress": "此收件箱地址",
+      "runOnMatch": "邮件匹配时运行「{{workflow}}」",
       "wrongMailbox": "请用卡片上的 Gmail 邮箱授权后重试。"
     },
     "holidayTemplates": {
@@ -2207,6 +2212,7 @@
         "resultStopped": "{{succeeded}} 封已完成 · 剩余 {{remaining}} 封未发送",
         "resultStoppedAwaiting": "{{succeeded}} 封已完成 · {{failed}} 封失败 · {{awaitingConfirmation}} 等待发送确认 · 剩余 {{remaining}} 封未发送",
         "resultStoppedFailed": "{{succeeded}} 封已完成 · {{failed}} 封失败 · 剩余 {{remaining}} 封未发送",
+        "resultWithSkipped": "{{summary}} · 已跳过 {{skipped}} 封",
         "search": "搜索主题或发件人",
         "selectAll": "全选",
         "selected": "已选 {{quantity}} 封",
@@ -2231,6 +2237,7 @@
       "reconnectProvider": "重新连接 {{provider}}",
       "reconnectToAccess": "重新连接 {{provider}} 以访问邮件：{{subject}}",
       "refreshStatus": "刷新状态",
+      "reviewUnavailable": "当前工作区无法打开这条审核链接。",
       "sendingDescription": "无法确认是否已发送，请先在 Outlook 中核实。",
       "sentToast": "邮件已发送",
       "status": {
@@ -2241,6 +2248,7 @@
         "sending": "发送中",
         "sent": "已发送"
       },
+      "switchFailed": "无法切换工作区，请重试。",
       "toRecipients": "收件人：{{recipients}}",
       "unavailable": "这封邮件已不可用。"
     },

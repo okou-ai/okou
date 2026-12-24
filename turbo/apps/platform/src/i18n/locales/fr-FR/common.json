@@ -1812,6 +1812,8 @@
         "createDraft": "Créer des brouillons d’e-mails",
         "createFilter": "Créer un filtre",
         "createLabel": "Créer un libellé",
+        "forwardAllowed": "Transfert autorisé",
+        "forwardEmail": "Transférer l’e-mail",
         "name": "Gmail",
         "policyReason": "Votre organisation exige une autorisation avant qu’Okou puisse lire ces e-mails.",
         "readConversation": "Lire une conversation par e-mail",
@@ -1976,10 +1978,13 @@
       "unavailable": "Téléchargement impossible. Vérifiez le compte Gmail, l’expéditeur, les noms et la taille des fichiers (25 Mo au total)."
     },
     "gmailTrigger": {
-      "authorize": "Connecter et créer",
-      "create": "Créer le déclencheur",
-      "created": "Déclencheur Gmail créé",
+      "authorize": "Connecter et surveiller",
+      "create": "Surveiller cette boîte",
+      "created": "Surveillance configurée",
       "followup": "Le déclencheur Gmail a été créé. Vérifie qu’il est actif et continue.",
+      "inbox": "Boîte de réception",
+      "inboxAddress": "l’adresse de cette boîte",
+      "runOnMatch": "Exécuter « {{workflow}} » pour les e-mails correspondants",
       "wrongMailbox": "Sélectionnez le compte Gmail indiqué et réessayez."
     },
     "holidayTemplates": {
@@ -2251,6 +2256,7 @@
         "resultStopped": "{{succeeded}} terminés · {{remaining}} non envoyés",
         "resultStoppedAwaiting": "{{succeeded}} terminés · {{failed}} en échec · {{awaitingConfirmation}} En attente de confirmation d’envoi · {{remaining}} non envoyés",
         "resultStoppedFailed": "{{succeeded}} terminés · {{failed}} en échec · {{remaining}} non envoyés",
+        "resultWithSkipped": "{{summary}} · {{skipped}} ignorés",
         "search": "Rechercher par objet ou expéditeur",
         "selectAll": "Tout sélectionner",
         "selected": "{{quantity}} sélectionnés",
@@ -2275,6 +2281,7 @@
       "reconnectProvider": "Reconnecter {{provider}}",
       "reconnectToAccess": "Reconnecter {{provider}} pour accéder à l'e-mail : {{subject}}",
       "refreshStatus": "Actualiser le statut",
+      "reviewUnavailable": "Cette vérification n’est pas disponible dans cet espace de travail.",
       "sendingDescription": "L’envoi n’a pas pu être confirmé. Vérifiez Outlook avant de réessayer.",
       "sentToast": "E-mail envoyé",
       "status": {
@@ -2285,6 +2292,7 @@
         "sending": "Envoi en cours",
         "sent": "Envoyé"
       },
+      "switchFailed": "Impossible de changer d’espace de travail. Réessayez.",
       "toRecipients": "À : {{recipients}}",
       "unavailable": "Cet e-mail n'est plus disponible."
     },

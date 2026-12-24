@@ -14,6 +14,8 @@ import {
 import { db$ } from "../external/db";
 import { currentCatalogSchema } from "./connector-catalog-columns";
 import { customConnectorVisibleTo } from "./custom-connector-access";
+import { createUserFeatureSwitchContext } from "./feature-switches.service";
+import { workspaceMcpOnly } from "./google-workspace-access";
 import { memberConnectorAccountAllowedSql } from "./member-connector-account-access";
 import type { ConnectorMember } from "./member-connector-selection";
 
@@ -95,6 +97,7 @@ export function connectedSkillSlugs(owner$: Computed<ConnectorMember>) {
 // Discover MCP and published skills in one read, including MCP servers with
 // no skill. Chat access gates MCP guidance, not member-scoped skill downloads.
 export function connectorWhisperCandidates(owner$: Computed<ConnectorMember>) {
+  const features$ = createUserFeatureSwitchContext(owner$);
   return computed(async (get) => {
     const db = get(db$);
     const owner = get(owner$);
@@ -152,12 +155,18 @@ export function connectorWhisperCandidates(owner$: Computed<ConnectorMember>) {
       .with(accounts)
       .select()
       .from(candidates.as("candidates"));
+    const hideGmailSkill =
+      rows.some((row) => {
+        return row.slug === "gmail" && row.hasSkill;
+      }) && workspaceMcpOnly(await get(features$));
     return {
       hasMcp: rows.some((row) => {
         return row.isMcp;
       }),
       skills: rows.flatMap(({ slug, label, description, hasSkill }) => {
-        return hasSkill ? [{ slug, label, description }] : [];
+        return hasSkill && !(hideGmailSkill && slug === "gmail")
+          ? [{ slug, label, description }]
+          : [];
       }),
     };
   });

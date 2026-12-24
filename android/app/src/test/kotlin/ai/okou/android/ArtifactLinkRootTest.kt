@@ -39,11 +39,13 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadow.api.Shadow
 
 internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
     @Test
     @Config(sdk = [32, 35])
+    @GraphicsMode(GraphicsMode.Mode.NATIVE) // The count's height comes from real text metrics.
     fun previewOnlyImageCopiesTheOwnerLinkWhileAnotherArtifactsPolicyIsPending() {
         prepareTestApplicationPermissions(app)
         val fixture = installFixture(imageDownloadAllowed = false)
@@ -71,10 +73,11 @@ internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
             desc("Back to artifacts").performClick()
             clickAfter(fixture.image.title)
             waitDesc("Image actions")
-            awaitText("Preview only")
+            text("Preview only").assertDoesNotExist()
+            desc("Share image").assertDoesNotExist()
             desc("Image actions").performClick()
             awaitText("Copy link")
-            assertMissing("Save image", "Share link")
+            assertMissing("Open with", "Save image", "Share link")
             text("Copy link").performClick()
             val clipboard = testClipboard()
             compose.waitUntil(5_000) { clipboard.primaryClip != null }
@@ -82,15 +85,20 @@ internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
             val confirmation = "Link copied. Only you and invited people can open it."
             if (Build.VERSION.SDK_INT == 32) {
                 waitExists(hasText(confirmation), 5_000)
-                val notice = text("Preview only").bounds()
                 val feedback = tag("artifact_action_feedback").bounds()
+                val count = tag("artifact_preview_count").bounds()
+                text("Preview only").assertDoesNotExist()
                 assertTrue(
-                    "Image status must remain above the Snackbar",
-                    notice.bottom < feedback.top,
+                    "Snackbar $feedback must stay above count $count",
+                    feedback.bottom < count.top,
                 )
             } else text(confirmation).assertDoesNotExist()
         }
         assertEquals(listOf(fixture.checklist.id, fixture.image.id), reads)
+        desc("Image actions").performClick()
+        text("Image details").performClick()
+        awaitText("Access")
+        awaitText("Preview only")
         assertNull(shadowOf(compose.activity).nextStartedActivity)
     }
 

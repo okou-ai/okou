@@ -11,6 +11,7 @@ import ai.okou.android.OkouActionTreatment
 import ai.okou.android.PaneFeedbackRetry
 import ai.okou.android.R
 import ai.okou.android.ScopedEntryLifecycleOwner
+import ai.okou.android.ScrollUnderBar
 import ai.okou.android.WorkspaceFeedbackHost
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.components.actions.OkouFloatingIconButton
@@ -27,6 +28,7 @@ import ai.okou.android.restoreFocusIfKeyboard
 import ai.okou.android.settings.DefaultModelOptions
 import ai.okou.android.state.ConversationSharePosition
 import ai.okou.android.state.rememberConversationSharePosition
+import ai.okou.android.underFloatingBars
 import androidx.annotation.StringRes
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.background
@@ -100,6 +102,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -221,6 +224,9 @@ internal fun ConversationRoute(
     htmlPreviewEnabled: Boolean = false,
     chatFormsEnabled: Boolean = false,
     overlayDismissEpoch: Int = 0,
+    /** The height of the title in the floating bar over the transcript, and a composer below it. */
+    titleHeight: Dp? = null,
+    underComposer: Boolean = false,
     interaction: ConversationInteraction =
         rememberConversationInteraction(threadId, overlayDismissEpoch, model.responseFeedback),
     recovery: @Composable (HistoryMessage) -> Unit = { ConversationFailureCard(it) },
@@ -869,7 +875,7 @@ internal fun ConversationRoute(
                     LaunchedEffect(position, findRowKey) {
                         // A folded reply may still be laying out when the reader scrolls away.
                         snapshotFlow {
-                            position.layoutInfo.visibleItemsInfo.none { it.key == findRowKey }
+                            !position.shows(findRowKey)
                         }
                             .first { it }
                         revealTarget.finishPositioning()
@@ -963,7 +969,9 @@ internal fun ConversationRoute(
                             val latest = laidOut.firstOrNull { it.key == latestConfirmed }
                             when {
                                 latest == null && latestConfirmed != null -> false
-                                atEnd -> laidOut.any { it.key == TimelineEnd }
+                                atEnd ->
+                                    position.firstVisibleItemIndex == 0 &&
+                                        laidOut.any { it.key == TimelineEnd }
                                 latest != null && latest.key == completionAnchor ->
                                     // Suggestions can fill a short viewport below the newest reply.
                                     position.firstVisibleItemIndex < latest.index ||
@@ -1099,12 +1107,7 @@ internal fun ConversationRoute(
                         if (index < 0 && (!keyboardMode || timelineFocus.requestFocus())) {
                             if (artifactActions?.restoreKey != null) artifactActions.restored()
                             else linkRestored()
-                        } else if (
-                            index >= 0 &&
-                                position.layoutInfo.visibleItemsInfo.none {
-                                    it.key == visibleTimeline[index].key
-                                }
-                        ) {
+                        } else if (index >= 0 && !position.shows(visibleTimeline[index].key)) {
                             position.scrollToItem(index + 1)
                         }
                     }
@@ -1145,11 +1148,7 @@ internal fun ConversationRoute(
                             val keyboardMode = inputMode.inputMode == InputMode.Keyboard
                             if (!keyboardMode || timelineFocus.requestFocus())
                                 codeReading.restored(returningCode)
-                        } else if (
-                            position.layoutInfo.visibleItemsInfo.none {
-                                it.key == timeline[index].key
-                            }
-                        ) {
+                        } else if (!position.shows(timeline[index].key)) {
                             position.scrollToItem(index + 1)
                         }
                     }
@@ -1264,6 +1263,9 @@ internal fun ConversationRoute(
                             ConversationHtmlViewport(position) { startChatWebView(context) }
                         }
                     } else null
+                val tableWidthCache = remember(model, threadId) { MarkdownTableWidthCache() }
+                DisposableEffect(tableWidthCache) { onDispose { tableWidthCache.clear() } }
+                val tableTextMeasurer = rememberTextMeasurer()
                 Column(modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
                     BoxWithConstraints(
                         Modifier.weight(1f).fillMaxWidth(),
@@ -1276,6 +1278,8 @@ internal fun ConversationRoute(
                             LocalConversationBrowserUnavailable provides browserUnavailable,
                             LocalConversationOverlayEpoch provides overlayDismissEpoch,
                             LocalHtmlViewport provides htmlViewport,
+                            LocalMarkdownTableWidthCache provides tableWidthCache,
+                            LocalMarkdownTextMeasurer provides tableTextMeasurer,
                         ) {
                             val dayLabels =
                                 rememberConversationDayLabels(
@@ -1284,14 +1288,11 @@ internal fun ConversationRoute(
                                     visibleTimeline,
                                     rememberLocalActivityDates(),
                                 )
+                            val pageGround = MaterialTheme.colorScheme.background
                             LazyColumn(
                                 contentWidth
                                     .fillMaxSize()
                                     .testTag("conversation")
-                                    .then(
-                                        if (htmlViewport == null) Modifier
-                                        else Modifier.layoutBounds(htmlViewport.bounds),
-                                    )
                                     .focusRequester(timelineFocus)
                                     .focusable()
                                     .then(
@@ -1303,6 +1304,17 @@ internal fun ConversationRoute(
                                         if (awaitingFindPosition)
                                             Modifier.onGloballyPositioned { findViewport = it }
                                         else Modifier,
+                                    )
+                                    .underFloatingBars(
+                                        { pageGround },
+                                        title = titleHeight,
+                                        below =
+                                            if (underComposer) ({ position.scrolledFromEnd() })
+                                            else null,
+                                    )
+                                    .then(
+                                        if (htmlViewport == null) Modifier
+                                        else Modifier.layoutBounds(htmlViewport.bounds),
                                     ),
                                 state = position,
                                 reverseLayout = true,
@@ -1310,7 +1322,10 @@ internal fun ConversationRoute(
                                     PaddingValues(
                                         start = ConversationPageInset,
                                         end = ConversationPageInset,
-                                        top = ConversationPageInset,
+                                        top =
+                                            ConversationPageInset +
+                                                if (titleHeight == null) 0.dp else ScrollUnderBar,
+                                        bottom = if (underComposer) ScrollUnderBar else 0.dp,
                                     ),
                                 verticalArrangement = Arrangement.spacedBy(0.dp, Alignment.Top),
                             ) {
@@ -1654,7 +1669,7 @@ internal fun ConversationRoute(
                                 }
                             }
                         }
-                        if (positioned && !atEnd && position.canScrollBackward) {
+                        if (!underComposer && positioned && !atEnd && position.canScrollBackward) {
                             val background = MaterialTheme.colorScheme.background
                             Box(
                                 contentWidth
@@ -1966,8 +1981,18 @@ internal class ConversationBookkeeping(var timeline: List<ConversationTimelineRo
     }
 }
 
+private fun LazyListState.shows(key: Any): Boolean =
+    layoutInfo.visibleItemsInfo.any { it.key == key && it.index >= firstVisibleItemIndex }
+
+/** The newest message at the reading edge. Those after it may still pass behind the composer. */
 private fun LazyListState.firstVisibleMessage(): LazyListItemInfo? =
-    layoutInfo.visibleItemsInfo.firstOrNull { it.key !in TimelineFixedKeys }
+    layoutInfo.visibleItemsInfo.firstOrNull {
+        it.index >= firstVisibleItemIndex && it.key !in TimelineFixedKeys
+    }
+
+/** How much of the transcript lies below the reading edge, as far as its first row tells. */
+private fun LazyListState.scrolledFromEnd(): Int =
+    if (firstVisibleItemIndex > 0) Int.MAX_VALUE else firstVisibleItemScrollOffset
 
 private fun LazyListState.firstVisibleRowIsStatus(): Boolean {
     val index = firstVisibleItemIndex

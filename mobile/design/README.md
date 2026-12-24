@@ -1,37 +1,37 @@
 # Okou mobile design
 
-Use this specification when designing, implementing, and reviewing Okou iOS and
-Android product UI and user-facing behavior. The specification is organized into
-four areas:
+Use this specification when designing, implementing, and reviewing Okou Android
+and iOS product UI and user-facing behavior. The specification is organized
+into four areas:
 
 1. **[Design principles](principles.md)** — Shared brand visual identity and
-   five core mobile design principles governing trade-offs across iOS and
-   Android.
+   five core mobile design principles governing trade-offs across Android and
+   iOS.
 2. **Shared design specifications (`shared/`)** — Cross-surface foundations,
    layout, components, motion, and state/feedback rules defined once and reused
    everywhere.
 3. **Feature specifications (`features/`)** — Surface-specific user flows,
    states, shipped English copy, feature-specific icons, and deliberate
    exceptions linked back to `shared/`, with brief platform callouts only where
-   iOS and Android intentionally differ.
-4. **Platform-only specifications (`platform/ios/`, `platform/android/`)** —
-   Capabilities that exist natively on only one platform (such as iOS Liquid
-   Glass and scroll-edge blur, or Android App Shortcuts, Quick Settings Tiles,
-   home-screen widgets, and self-update panels).
+   Android and iOS intentionally differ.
+4. **Platform-only specifications (`platform/android/`, `platform/ios/`)** —
+   Capabilities that exist natively on only one platform (such as Android App
+   Shortcuts, Quick Settings Tiles, home-screen widgets, and self-update panels,
+   or iOS Liquid Glass and scroll-edge blur).
 
 For engineering architecture, design-system code mapping, token/icon sync
 pipelines, local storage, state ownership, security boundaries, and testing
 conventions, see:
 
-- **iOS:** [iOS engineering guides](../../docs/docs.md#ios) and the
-  [Mobile Design System](../../docs/ios/mobile-design-system.md).
 - **Android:** [Android engineering guides](../../docs/docs.md#android) and the
   [Android Design System](../../docs/android/android-design-system.md).
+- **iOS:** [iOS engineering guides](../../docs/docs.md#ios) and the
+  [Mobile Design System](../../docs/ios/mobile-design-system.md).
 
 ## Specification index
 
 Chapters marked **Pending unification** currently live in `android/design/`
-and remain authoritative for Android until unified across iOS and Android in
+and remain authoritative for Android until unified across Android and iOS in
 `mobile/design/`. Each chapter exists in one tree only.
 
 ### 1. Design principles
@@ -48,7 +48,7 @@ and remain authoritative for Android until unified across iOS and Android in
 | [Layout and navigation](../../android/design/shared/layout-and-navigation.md) | Pending unification | Panes, insets, app bars, full-screen entry screens, external/in-app links, Back, stability |
 | [Components](../../android/design/shared/components.md)                       | Pending unification | Platform component selections and Okou overrides for lists, search, forms, and panels      |
 | [Motion](shared/motion.md)                                                    | Unified             | Timing curves, page slide-over, predictive Back, in-place transitions, and reduced motion  |
-| [State and feedback](../../android/design/shared/state-and-feedback.md)       | Pending unification | Data patterns, caches, retries, loading/empty/error states, saving, feedback, and copy     |
+| [State and feedback](shared/state-and-feedback.md)                            | Unified             | Data patterns, caches, retries, loading/empty/error states, saving, feedback, and copy     |
 
 ### 3. Feature specifications
 
@@ -84,22 +84,22 @@ and remain authoritative for Android until unified across iOS and Android in
 
 Keep this directory strictly focused on **user-observable mobile product design
 and interaction contracts** that guide designers, engineers, and reviewers
-across iOS and Android.
+across Android and iOS.
 
 | Belongs in `mobile/design/`                                                    | Belongs elsewhere                                                                                         | Authoritative home                                                                                                                           |
 | ------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| Durable brand and mobile UX principles                                         | Engineering architecture, state-graph ownership, module layering, and concurrency rules                   | [`docs/ios/`](../../docs/docs.md#ios) and [`docs/android/`](../../docs/docs.md#android)                                                      |
-| Visual foundations, platform component choices, and deliberate Okou overrides  | Token/Lucide generation scripts, SwiftUI/Compose package layout, code mapping, and Debug Catalogs         | [`docs/ios/mobile-design-system.md`](../../docs/ios/mobile-design-system.md) and [`docs/android/android-design-system.md`](../../docs/android/android-design-system.md) |
-| Visual foundations, platform component choices, and deliberate Okou overrides  | Verbatim recitations of unmodified Apple HIG or Material 3 default dimensions, alphas, or internal tokens | Platform UI libraries and source                                                                                                             |
+| Durable brand and mobile UX principles                                         | Engineering architecture, state-graph ownership, module layering, and concurrency rules                   | [`docs/android/`](../../docs/docs.md#android) and [`docs/ios/`](../../docs/docs.md#ios)                                                      |
+| Visual foundations, platform component choices, and deliberate Okou overrides  | Token/Lucide generation scripts, Compose/SwiftUI package layout, code mapping, and Debug Catalogs         | [`docs/android/android-design-system.md`](../../docs/android/android-design-system.md) and [`docs/ios/mobile-design-system.md`](../../docs/ios/mobile-design-system.md) |
+| Visual foundations, platform component choices, and deliberate Okou overrides  | Verbatim recitations of unmodified Material 3 or Apple HIG default dimensions, alphas, or internal tokens | Platform UI libraries and source                                                                                                             |
 | User-facing flows, layout rules, copy, states, recovery, and accessibility     | HTTP endpoints, URL schemes, internal feature-switch keys, raw API JSON field names, and host regexes     | API contracts, server schemas, and source code                                                                                               |
-| Semantic component roles and product-level motion/timing intent                | App-private Swift/UIKit or Kotlin/Compose class, view, style, composable, modifier, drawable, or SDK names | Self-explanatory source and the iOS / Android design-system guides                                                                           |
+| Semantic component roles and product-level motion/timing intent                | App-private Kotlin/Compose or Swift/UIKit class, view, style, composable, modifier, drawable, or SDK names | Self-explanatory source and the Android / iOS design-system guides                                                                           |
 | Disposable-cache user effects (e.g., offline reuse, revocation clearing)       | Low-level storage paths, byte/LRU caps, parser internals, and third-party media/PDF/WebView APIs          | [`docs/android/android-local-storage.md`](../../docs/android/android-local-storage.md), [`docs/ios/ios-development.md`](../../docs/ios/ios-development.md), and source |
-| High-level behavioral verification criteria for key flows                      | PR-level regression test scripts, synthetic screenshot recipes, and trigonometric/frame-race math         | Automated tests, [`docs/ios/ios-testing.md`](../../docs/ios/ios-testing.md), and [`docs/android/android-testing.md`](../../docs/android/android-testing.md) |
+| High-level behavioral verification criteria for key flows                      | PR-level regression test scripts, synthetic screenshot recipes, and trigonometric/frame-race math         | Automated tests, [`docs/android/android-testing.md`](../../docs/android/android-testing.md), and [`docs/ios/ios-testing.md`](../../docs/ios/ios-testing.md) |
 | Current shipped product design (or active design in the same PR)               | Unimplemented future research, phased rollout roadmaps, historical baseline versions, and task changelogs | Git history or the owning GitHub issue/PR                                                                                                    |
 
 ## Maintaining the specification
 
-Both iOS and Android implementations follow this specification. Before adding
+Both Android and iOS implementations follow this specification. Before adding
 mobile product UI or changing its specified behavior or presentation, update
 the relevant chapter and its verification criteria, then implement and verify
 against the spec. Design and implementation may share one PR.
@@ -107,7 +107,7 @@ against the spec. Design and implementation may share one PR.
 ### Authoring rules
 
 - **Write in English** and use the exact shipped English copy for user-facing
-  labels, buttons, empty states, and error messages across iOS and Android.
+  labels, buttons, empty states, and error messages across Android and iOS.
 - **Place every rule in one layer only:**
   - Put cross-app brand identity and UX trade-offs in [principles.md](principles.md).
   - Put reusable geometry, typography, color exceptions, motion, retries,
@@ -116,25 +116,25 @@ against the spec. Design and implementation may share one PR.
     [Foundations](shared/foundations.md).
   - Put surface-specific flows, state transitions, copy, feature-specific
     icons, and feature-scoped exceptions in `features/`, linking to `shared/`
-    instead of repeating shared spacing, touch targets, Dynamic Type / 200%
-    text scaling, reduced motion, or retry rules. Do not duplicate exhaustive
+    instead of repeating shared spacing, touch targets, 200% font scaling /
+    Dynamic Type, reduced motion, or retry rules. Do not duplicate exhaustive
     feature lists inside `shared/`.
-  - Keep iOS-only or Android-only capabilities in `platform/ios/` or
-    `platform/android/` (or in brief `### iOS` / `### Android` callouts inside
-    a shared feature chapter when the divergence is small).
+  - Keep Android-only or iOS-only capabilities in `platform/android/` or
+    `platform/ios/` (or in brief `### Android` / `### iOS` callouts inside a
+    shared feature chapter when the divergence is small).
   - Never keep two copies of the same chapter across `mobile/design/` and
     `android/design/`.
 - **Describe behavior, not plumbing:**
   - Name standard platform components where they define the design (such as
-    system sheets, menus, and Liquid Glass materials on iOS, or Material 3
-    `TopAppBar`, `ListItem`, `FilterChip`, `OutlinedTextField`,
-    `ModalBottomSheet` on Android), semantic theme roles (`SurfaceContainerLow`,
-    `Primary`, `OnSurfaceVariant`, `Error`), and Lucide glyph names (such as
+    Material 3 `TopAppBar`, `ListItem`, `FilterChip`, `OutlinedTextField`,
+    `ModalBottomSheet` on Android, or system sheets, menus, and Liquid Glass
+    materials on iOS), semantic theme roles (`SurfaceContainerLow`, `Primary`,
+    `OnSurfaceVariant`, `Error`), and Lucide glyph names (such as
     `list-filter`, `ellipsis-vertical`).
   - Use plain semantic names for app composites (such as _shared adaptive
     panel_, _shared confirmation dialog_, _shared action menu_, _shared
-    composer_) instead of iOS or Android app-private class, view, style, or
-    function names. Treat iOS and Android as peer clients sharing one product
+    composer_) instead of Android or iOS app-private class, view, style, or
+    function names. Treat Android and iOS as peer clients sharing one product
     contract rather than framing either as a subordinate copy.
   - Describe server capabilities and workspace gates in user terms ("when model
     usage is enabled for the workspace", "when the account has no visible name
@@ -144,7 +144,7 @@ against the spec. Design and implementation may share one PR.
   affected state, role or measurement, and scope.
 - **Keep verification concise:** End feature chapters with a short
   `## Verification` list covering the key user-observable states and edge cases
-  (narrow/short windows, large Dynamic Type / 200% font, light/dark, RTL,
+  (narrow/short windows, 200% font / large Dynamic Type, light/dark, RTL,
   reduced motion, failure recovery) without embedding test instructions inside
   normative prose or appending per-PR regression checklists.
 - **Keep files focused and current:** Split a chapter when it accumulates

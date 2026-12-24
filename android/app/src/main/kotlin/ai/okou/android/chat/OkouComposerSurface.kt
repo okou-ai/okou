@@ -17,8 +17,7 @@ import androidx.compose.runtime.State
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
@@ -31,6 +30,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.lerp
 import androidx.compose.ui.util.lerp
+import kotlin.math.roundToInt
 
 /**
  * Android port of the iOS `OkouComposerSurface` geometry, shared by the chat composer and the
@@ -67,9 +67,17 @@ internal object OkouComposerSurfaceDefaults {
     val openTextInset: Dp
         get() = openToolbarInset + (OkouControl.minimumTarget - OkouIconSize.toolbar) / 2
 
+    private const val ShapeSteps = 16
+
+    private val CachedShapes: Array<RoundedCornerShape> =
+        Array(ShapeSteps + 1) { step ->
+            RoundedCornerShape(lerp(CompactRadius, OpenRadius, step.toFloat() / ShapeSteps))
+        }
+
     fun radius(expansion: Float): Dp = lerp(CompactRadius, OpenRadius, expansion.coerceIn(0f, 1f))
 
-    fun shape(expansion: Float) = RoundedCornerShape(radius(expansion))
+    fun shape(expansion: Float): RoundedCornerShape =
+        CachedShapes[(expansion.coerceIn(0f, 1f) * ShapeSteps).roundToInt()]
 
     @Composable
     fun expansion(expanded: Boolean, spec: AnimationSpec<Float>? = null): State<Float> =
@@ -91,11 +99,7 @@ internal fun Modifier.okouComposerSurface(
     shape = OkouComposerSurfaceDefaults.shape(expansion())
     clip = true
 }
-    .drawWithContent {
-        val radius = OkouComposerSurfaceDefaults.radius(expansion()).toPx()
-        drawRoundRect(fill, cornerRadius = CornerRadius(radius))
-        drawContent()
-    }
+    .drawBehind { drawRect(fill) }
 
 /**
  * The gap under the surface, from [compact] to [open] with the surface itself. The content is
@@ -117,7 +121,9 @@ internal fun Modifier.composerBottomGap(
                 maxHeight = maxHeight,
             ),
         )
-    val gap = lerp(compact, open, expansion().coerceIn(0f, 1f)).roundToPx()
+    val gap =
+        if (compact == open) compact.roundToPx()
+        else lerp(compact, open, expansion().coerceIn(0f, 1f)).roundToPx()
     layout(placeable.width, placeable.height + gap) { placeable.placeRelative(0, 0) }
 }
 
@@ -213,19 +219,28 @@ internal fun OkouComposerSurfaceLayout(
                                 .coerceAtLeast(0),
                     ),
                 )
-        val start = lerp(leading.width + OkouSpace.sm.roundToPx(), textInset, fraction)
-        val end = lerp(trailing.width + OkouSpace.xs.roundToPx(), textInset, fraction)
+        val compactStart = leading.width + OkouSpace.sm.roundToPx()
+        val compactEnd = trailing.width + OkouSpace.xs.roundToPx()
+        val start = lerp(compactStart, textInset, fraction)
         val openTopPx = openTop.roundToPx()
         val openBottomPx = openBottom.roundToPx()
-        val top = lerp(0, openTopPx, fraction)
-        val bottom = lerp(0, openBottomPx, fraction)
-        val contentWidth = (width - start - end).coerceAtLeast(0)
+        // Measure the editor at its target width (matching iOS OkouComposerSurface) so open/fold
+        // animations do not relayout BasicTextField on every frame.
+        val contentWidth =
+            (if (open) width - textInset * 2 else width - compactStart - compactEnd).coerceAtLeast(
+                0,
+            )
         val contentMaxHeight =
             if (constraints.hasBoundedHeight) {
-                (constraints.maxHeight - top - bottom).coerceAtLeast(0)
+                val verticalChrome = if (open) openTopPx + openBottomPx else 0
+                (constraints.maxHeight - verticalChrome).coerceAtLeast(0)
             } else Constraints.Infinity
+        val compactContentHeightPx = compactContentHeight.roundToPx()
+        val openContentHeightPx = openContentHeight.roundToPx()
+        // Keep compactContentHeight while animating so composerTextAlignment stays vertically
+        // continuous; switch to openContentHeight once settled open for the full two-line target.
         val contentMinHeight =
-            lerp(compactContentHeight.roundToPx(), openContentHeight.roundToPx(), fraction)
+            (if (open && fraction >= 1f) openContentHeightPx else compactContentHeightPx)
                 .coerceAtMost(contentMaxHeight)
         val content =
             required(SurfaceSlot.Content)
@@ -243,7 +258,9 @@ internal fun OkouComposerSurfaceLayout(
         val openHeight =
             maxOf(
                 OkouComposerSurfaceDefaults.OpenMinHeight.roundToPx(),
-                openTopPx + content.height + openBottomPx,
+                openTopPx +
+                    maxOf(content.height, openContentHeightPx.coerceAtMost(contentMaxHeight)) +
+                    openBottomPx,
             )
         val height =
             lerp(compactHeight, openHeight, fraction)
@@ -259,36 +276,54 @@ internal fun OkouComposerSurfaceLayout(
                 it.measure(Constraints(barWidth, barWidth, 0, constraints.maxHeight))
             }
         layout(width, height) {
-            val covered = if (bar == null) 0f else bottomBarProgress().coerceIn(0f, 1f)
-            val shown = 1f - covered
             val contentY =
                 lerp(
                     ((compactHeight - content.height) / 2).coerceAtLeast(0),
                     openTopPx,
                     fraction,
                 )
-            content.placeRelativeWithLayer(start, contentY) {
-                alpha = if (hidesContent) shown else 1f
-            }
-            // Fully covered controls are not placed, so neither touch nor TalkBack finds them.
-            if (shown > 0f) {
-                val trailingX = width - inset - trailing.width
-                leading.placeRelativeWithLayer(inset, height - inset - leading.height) {
-                    alpha = shown
-                }
-                trailing.placeRelativeWithLayer(trailingX, height - inset - trailing.height) {
-                    alpha = shown
-                }
-                if (openOnly != null && fraction > 0f)
-                    openOnly.placeRelativeWithLayer(
-                        trailingX - OkouSpace.xs.roundToPx() - openOnly.width,
-                        height - inset - openOnly.height,
-                    ) {
-                        alpha = fraction * shown
+            val trailingX = width - inset - trailing.width
+            if (bar == null) {
+                content.placeRelative(start, contentY)
+                leading.placeRelative(inset, height - inset - leading.height)
+                trailing.placeRelative(trailingX, height - inset - trailing.height)
+                if (openOnly != null && fraction > 0f) {
+                    val openOnlyX = trailingX - OkouSpace.xs.roundToPx() - openOnly.width
+                    val openOnlyY = height - inset - openOnly.height
+                    if (fraction < 1f) {
+                        openOnly.placeRelativeWithLayer(openOnlyX, openOnlyY) { alpha = fraction }
+                    } else {
+                        openOnly.placeRelative(openOnlyX, openOnlyY)
                     }
-            }
-            bar?.placeRelativeWithLayer(inset, height - inset - bar.height, zIndex = 1f) {
-                alpha = covered
+                }
+            } else {
+                val covered = bottomBarProgress().coerceIn(0f, 1f)
+                val shown = 1f - covered
+                if (hidesContent) {
+                    content.placeRelativeWithLayer(start, contentY) { alpha = shown }
+                } else {
+                    content.placeRelative(start, contentY)
+                }
+                // Fully covered controls are not placed, so neither touch nor TalkBack finds them.
+                if (shown > 0f) {
+                    leading.placeRelativeWithLayer(inset, height - inset - leading.height) {
+                        alpha = shown
+                    }
+                    trailing.placeRelativeWithLayer(trailingX, height - inset - trailing.height) {
+                        alpha = shown
+                    }
+                    if (openOnly != null && fraction > 0f) {
+                        openOnly.placeRelativeWithLayer(
+                            trailingX - OkouSpace.xs.roundToPx() - openOnly.width,
+                            height - inset - openOnly.height,
+                        ) {
+                            alpha = fraction * shown
+                        }
+                    }
+                }
+                bar.placeRelativeWithLayer(inset, height - inset - bar.height, zIndex = 1f) {
+                    alpha = covered
+                }
             }
         }
     }

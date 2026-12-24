@@ -1793,6 +1793,8 @@
         "createDraft": "이메일 초안 작성",
         "createFilter": "필터 만들기",
         "createLabel": "라벨 만들기",
+        "forwardAllowed": "전달 허용됨",
+        "forwardEmail": "이메일 전달",
         "name": "Gmail",
         "policyReason": "조직 정책에 따라 Okou가 이 이메일을 읽으려면 승인이 필요합니다.",
         "readConversation": "이메일 대화 읽기",
@@ -1954,10 +1956,13 @@
       "unavailable": "파일을 가져오지 못했습니다. Gmail 계정, 보낸 사람, 파일 이름과 크기(총 25MB 이하)를 확인하세요."
     },
     "gmailTrigger": {
-      "authorize": "연결 후 만들기",
-      "create": "트리거 만들기",
-      "created": "Gmail 트리거를 만들었습니다",
+      "authorize": "연결 및 모니터링",
+      "create": "이 받은편지함 모니터링",
+      "created": "받은편지함 모니터링 설정 완료",
       "followup": "Gmail 트리거가 활성화되어 있는지 확인하고 계속하세요.",
+      "inbox": "받은편지함",
+      "inboxAddress": "이 받은편지함 주소",
+      "runOnMatch": "일치하는 메일이 있으면 “{{workflow}}” 실행",
       "wrongMailbox": "표시된 Gmail 계정을 선택하고 다시 시도하세요."
     },
     "holidayTemplates": {
@@ -2207,6 +2212,7 @@
         "resultStopped": "{{succeeded}}개 완료 · {{remaining}}개 미전송",
         "resultStoppedAwaiting": "{{succeeded}}개 완료 · {{failed}}개 실패 · {{awaitingConfirmation}} 전송 확인 대기 중 · {{remaining}}개 미전송",
         "resultStoppedFailed": "{{succeeded}}개 완료 · {{failed}}개 실패 · {{remaining}}개 미전송",
+        "resultWithSkipped": "{{summary}} · {{skipped}}개 건너뜀",
         "search": "제목 또는 보낸 사람 검색",
         "selectAll": "모두 선택",
         "selected": "{{quantity}}개 선택됨",
@@ -2231,6 +2237,7 @@
       "reconnectProvider": "{{provider}} 다시 연결",
       "reconnectToAccess": "이메일 접근을 위해 {{provider}} 다시 연결: {{subject}}",
       "refreshStatus": "상태 새로 고침",
+      "reviewUnavailable": "이 워크스페이스에서는 이메일을 검토할 수 없습니다.",
       "sendingDescription": "전송 여부를 확인하지 못했습니다. 다시 시도하기 전에 Outlook을 확인하세요.",
       "sentToast": "이메일이 전송되었습니다",
       "status": {
@@ -2241,6 +2248,7 @@
         "sending": "보내는 중",
         "sent": "전송됨"
       },
+      "switchFailed": "워크스페이스를 전환하지 못했습니다. 다시 시도해 주세요.",
       "toRecipients": "받는 사람: {{recipients}}",
       "unavailable": "이 이메일은 더 이상 사용할 수 없습니다."
     },

@@ -129,7 +129,7 @@ Offers.` on failure) and refresh [For You](for-you.md) on confirmation.
 Opens in the [shared adaptive
 panel](../shared/components.md#menus-panels-and-confirmation-dialogs) backed by
 the [ten-minute memory
-cache](../shared/state-and-feedback.md#catalog-memory-cache). While the
+cache](../../../mobile/design/shared/state-and-feedback.md#catalog-memory-cache). While the
 instructions load, the editor's frame is a shared skeleton block at the field's
 `8dp` corner. Uses a multiline `OutlinedTextField`
 (`>= max(112dp, 2 lines + padding)`) with live visual styling for Markdown
@@ -142,7 +142,7 @@ up after reconnecting. Keep local edits and the current selection intact.
 Discarding an edit reveals the latest confirmed text.
 
 Follow [shared edit and discard
-rules](../shared/state-and-feedback.md#editing-and-saving): `Save` enables only
+rules](../../../mobile/design/shared/state-and-feedback.md#editing-and-saving): `Save` enables only
 on real difference (including clearing), shows `Saving…` retaining focus,
 restores editor focus/selection/scroll/keyboard on `Keep editing`, closes on
 success, and keeps edits with `Couldn’t save. Your changes are kept.` in the
@@ -169,7 +169,7 @@ State workspace scope and credit usage under the title, then group in order:
 - **Data tools:** one switch per category with released tools, with its
   localized name and description (English fallback) in the row because every
   category differs. Uses the
-  [ten-minute catalog memory cache](../shared/state-and-feedback.md#catalog-memory-cache),
+  [ten-minute catalog memory cache](../../../mobile/design/shared/state-and-feedback.md#catalog-memory-cache),
   shows first-read feedback only inside Data tools when expired, and clears on
   access denial. Category icons: Web extraction `file-text`, Company and
   contacts `contact`, Website traffic `chart-no-axes-combined`, Keywords and

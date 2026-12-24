@@ -47,7 +47,9 @@ private struct OkouMarkdownQuoteStyle: StructuredText.BlockQuoteStyle {
     // Web: 3 px gray-300 rule, 10 px gap, muted-foreground text.
     HStack(spacing: OkouSpace.ten) {
       Rectangle().fill(OkouColor.gray300).frame(width: OkouSpace.three)
-      configuration.label.foregroundStyle(OkouColor.mutedForeground)
+      configuration.label
+        .foregroundStyle(OkouColor.mutedForeground)
+        .environment(\.assistantProseLeadingInset, 0)
     }
   }
 }
@@ -210,12 +212,23 @@ extension AttributedString {
   }
 }
 
+extension EnvironmentValues {
+  /// Leading inset applied to assistant reply prose outside `StructuredText`, so top-level
+  /// fenced code blocks can outdent flush to the transcript's symmetric page margin.
+  @Entry var assistantProseLeadingInset: CGFloat = 0
+}
+
 /// A fenced code block as the web draws it (`.wmde-markdown pre`): a quiet neutral fill with a
 /// hairline edge and an 8 pt corner, 85 % Geist Mono at the web's 1.45 line height, 12 pt of
 /// padding. A slim header holds only the language and a copy glyph that turns into a check.
 struct OkouCodeBlockStyle: StructuredText.CodeBlockStyle {
+  @Environment(\.assistantProseLeadingInset) private var assistantProseLeadingInset
+
   func makeBody(configuration: Configuration) -> some View {
     let shape = RoundedRectangle(cornerRadius: OkouRadius.small, style: .continuous)
+    let leadingOutset =
+      configuration.indentationLevel == 0 && assistantProseLeadingInset > 0
+      ? assistantProseLeadingInset : 0
     VStack(alignment: .leading, spacing: 0) {
       HStack(spacing: OkouSpace.sm) {
         if let language = configuration.languageHint, !language.isEmpty {
@@ -244,6 +257,7 @@ struct OkouCodeBlockStyle: StructuredText.CodeBlockStyle {
     }
     .background(OkouColor.stateHover, in: shape)
     .overlay { shape.strokeBorder(OkouColor.border, lineWidth: OkouSpace.hairline) }
+    .padding(.leading, leadingOutset > 0 ? -leadingOutset : 0)
     .textual.blockSpacing(.init(top: 0, bottom: 16))
   }
 }

@@ -38,7 +38,7 @@ export type TerminalRunSettlementResult =
 
 interface TerminalRunSettlementEnvelope {
   readonly runId: string;
-  readonly status: "completed" | "failed";
+  readonly status: "completed" | "failed" | "cancelled";
   readonly failureReason?: RunFailureReasonToken | null;
 }
 
@@ -254,12 +254,13 @@ export const settleWorkflowAutomationRun$ = command(
       return { success: true, skipped: true };
     }
     const { automationId, scheduleEventId } = match;
+    const settlement = input.status === "completed" ? "completed" : "failed";
     const settled = await set(
       settleMorningBriefScheduleForRun$,
       {
         automationId,
         runId: input.runId,
-        settlement: input.status === "completed" ? "completed" : "failed",
+        settlement,
       },
       signal,
     );
@@ -275,18 +276,27 @@ export const settleWorkflowAutomationRun$ = command(
     if (!automation) {
       return { success: true, skipped: true };
     }
+    const manual = match.eventType === "manual";
+    const cancelled =
+      input.status === "cancelled" && automation.officialBlueprintKey === null;
+    // A stopped manual Run owns no scheduled occurrence to advance.
+    if (cancelled && manual) {
+      return { success: true, skipped: true };
+    }
     const creditFailure = await set(
       isCreditFailure$,
       { callback: input, orgId: automation.orgId },
       signal,
     );
+    const skipped =
+      creditFailure || (cancelled && match.eventType === "schedule");
     const advanced = await set(
       advanceRecurringWorkflowSchedule$,
       {
         automation,
         scheduleEventId,
-        manual: match.eventType === "manual",
-        outcome: creditFailure ? "skipped" : input.status,
+        manual,
+        outcome: skipped ? "skipped" : settlement,
       },
       signal,
     );

@@ -570,11 +570,29 @@ for name in validation_jobs:
     assert report['run'] == 'python3 -I android/scripts/r2-ci-cache.py stop-gradle-proxy'
     assert 'env' not in report and 'secrets.' not in str(report)
 
+# Only shard 0 of parallel test jobs and single-instance validation jobs push to the remote
+# Gradle build cache; r2-ci-cache.py derives OKOU_GRADLE_REMOTE_CACHE_PUSH from SHARD_INDEX.
+assert 'SHARD_INDEX' not in android_workflow.get('env', {})
+sharded_validation_jobs = {'build-test', 'instrumentation'}
+for name in validation_jobs:
+    job_spec = android[name]
+    job_env = job_spec.get('env', {})
+    if name in sharded_validation_jobs:
+        assert job_env.get('SHARD_INDEX') == '${{ matrix.shard }}', name
+        shards = job_spec['strategy']['matrix']['shard']
+        assert isinstance(shards, list) and all(type(shard) is int and shard >= 0 for shard in shards), (name, shards)
+        assert 0 in shards and any(shard > 0 for shard in shards), (name, shards)
+    else:
+        assert 'SHARD_INDEX' not in job_env, name
+        assert 'strategy' not in job_spec, name
+
 # Android Capture shares the same R2 Gradle build cache and OKOU_ANDROID_CI_BUILD_CACHE guard,
 # gating both live R2 proxy and GMD AVD authorization on target-trust provenance verification
 # and fetching r2-ci-cache.py from the trusted driver revision.
 assert capture_job['needs'] == 'android-node'
 assert capture_job['env']['OKOU_ANDROID_CI_BUILD_CACHE'] == 'true'
+assert 'SHARD_INDEX' not in capture_workflow.get('env', {})
+assert 'SHARD_INDEX' not in capture_job.get('env', {})
 capture_verify, = (s for s in capture_steps if s.get('name') == 'Verify checked-out source')
 capture_history, = (s for s in capture_steps if '--unshallow' in s.get('run', ''))
 capture_reader, = (s for s in capture_steps if s.get('id') == 'gradle-r2')

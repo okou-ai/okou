@@ -1793,6 +1793,8 @@
         "createDraft": "建立郵件草稿",
         "createFilter": "建立篩選器",
         "createLabel": "建立標籤",
+        "forwardAllowed": "已授權轉寄",
+        "forwardEmail": "轉寄郵件",
         "name": "Gmail",
         "policyReason": "根據組織的要求，Okou 讀取這些郵件前需要你允許。",
         "readConversation": "閱讀郵件對話",
@@ -1954,10 +1956,13 @@
       "unavailable": "無法取得附件。請核對 Gmail 帳戶、寄件者與檔名，附件總大小不得超過 25 MB。"
     },
     "gmailTrigger": {
-      "authorize": "授權並建立",
-      "create": "建立觸發條件",
-      "created": "已建立 Gmail 觸發條件",
+      "authorize": "連接並監控",
+      "create": "監控此收件匣",
+      "created": "已設定收件匣監控",
       "followup": "已建立 Gmail 觸發條件，請確認已啟用並繼續。",
+      "inbox": "收件匣",
+      "inboxAddress": "此收件匣地址",
+      "runOnMatch": "郵件符合條件時執行「{{workflow}}」",
       "wrongMailbox": "請使用卡片上的 Gmail 信箱授權後重試。"
     },
     "holidayTemplates": {
@@ -2207,6 +2212,7 @@
         "resultStopped": "{{succeeded}} 封已完成 · 剩餘 {{remaining}} 封未傳送",
         "resultStoppedAwaiting": "{{succeeded}} 封已完成 · {{failed}} 封失敗 · {{awaitingConfirmation}} 等待傳送確認 · 剩餘 {{remaining}} 封未傳送",
         "resultStoppedFailed": "{{succeeded}} 封已完成 · {{failed}} 封失敗 · 剩餘 {{remaining}} 封未傳送",
+        "resultWithSkipped": "{{summary}} · 已略過 {{skipped}} 封",
         "search": "搜尋主旨或寄件者",
         "selectAll": "全選",
         "selected": "已選 {{quantity}} 封",
@@ -2231,6 +2237,7 @@
       "reconnectProvider": "重新連線 {{provider}}",
       "reconnectToAccess": "重新連線 {{provider}} 以訪問郵件：{{subject}}",
       "refreshStatus": "重新整理狀態",
+      "reviewUnavailable": "目前的工作區無法開啟這個審核連結。",
       "sendingDescription": "無法確認是否已傳送，請先在 Outlook 中核實。",
       "sentToast": "郵件已傳送",
       "status": {
@@ -2241,6 +2248,7 @@
         "sending": "傳送中",
         "sent": "已傳送"
       },
+      "switchFailed": "無法切換工作區，請重試。",
       "toRecipients": "收件人：{{recipients}}",
       "unavailable": "這封郵件已不可用。"
     },
