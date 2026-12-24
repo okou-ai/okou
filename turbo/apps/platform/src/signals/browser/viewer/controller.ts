@@ -4059,6 +4059,40 @@ type TabClosingContext = ControllerContext<
   | "targetRevision$"
 >;
 
+function createReplacementCheck(
+  { model, assertAvailable$ }: ControllerContext<"model" | "assertAvailable$">,
+  links$: ControllerDependencies<"discovery$">,
+) {
+  // A failed background lookup hides the blank. A fresh close must recheck
+  // that page before deciding whether to create another one.
+  const unverifiedReplacement$ = state<string | null>(null);
+  const lookupFailed$ = command(({ get }, id: string) => {
+    const entry = get(model.inventoryState$).entries.get(id);
+    return entry?.membership?.member === null;
+  });
+  const checkReplacement$ = command(
+    async ({ get, set }, id: string, signal: AbortSignal) => {
+      if (set(lookupFailed$, id)) {
+        set(unverifiedReplacement$, id);
+        set(assertAvailable$, signal);
+        const discovery = get(get(links$).discovery$)!;
+        await set(discovery.refreshTarget$, id, signal);
+        set(assertAvailable$, signal);
+        if (set(lookupFailed$, id)) {
+          throw new CdpFault(
+            "scope",
+            "Window membership could not be verified for the new tab.",
+          );
+        }
+      }
+      if (get(unverifiedReplacement$) === id) {
+        set(unverifiedReplacement$, null);
+      }
+    },
+  );
+  return { unverifiedReplacement$, checkReplacement$ };
+}
+
 function createTabClosingGraph(
   context: TabClosingContext,
   links$: ControllerDependencies<
@@ -4077,6 +4111,10 @@ function createTabClosingGraph(
     directory$,
     tabOpening,
   } = context;
+  const { unverifiedReplacement$, checkReplacement$ } = createReplacementCheck(
+    context,
+    links$,
+  );
   const hasSurvivor$ = command(
     ({ get, set }, targets: readonly ViewerTarget[]) => {
       const closing = get(closingTargets$);
@@ -4136,8 +4174,15 @@ function createTabClosingGraph(
       const preserveWindow = !set(hasSurvivor$, snapshot.inventory.targets);
       await set(directory.assertMember$, targetId, signal);
       if (preserveWindow) {
-        await set(tabOpening.open$, signal);
-        await set(discovery.refresh$, signal);
+        const unverified = get(unverifiedReplacement$);
+        if (unverified) {
+          await set(checkReplacement$, unverified, signal);
+        }
+        if (!set(hasSurvivor$, get(model.snapshot$).inventory.targets)) {
+          const replacement = await set(tabOpening.open$, signal);
+          await set(discovery.refresh$, signal);
+          await set(checkReplacement$, replacement, signal);
+        }
         await set(directory.assertMember$, targetId, signal);
         // The prepared tab may have left this window during the refresh.
         if (!set(hasSurvivor$, get(model.snapshot$).inventory.targets)) {

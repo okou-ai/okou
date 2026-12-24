@@ -601,33 +601,77 @@ test("A paused close releases Ledger when the replacement disappears before CDP 
     expect.objectContaining({ url: "about:blank", windowId: primary.windowId }),
   ]);
 });
-test("A last-tab close keeps Ledger when the prepared blank moves to another window during refresh", async () => {
+async function holdReplacementLookup() {
   const live = await online([primary, foreign]);
   initSentry();
   const preparation = live.cdp.holdNext("Page.navigate");
   click(screen.getByLabelText("Close Ledger"));
   await preparation.received;
-  const scan = live.cdp.holdNextMembership(foreign.targetId);
+  const refresh = live.cdp.holdNextNative("getWindow");
   await preparation.release();
-  await scan.received;
+  await refresh.received;
   const blank = live.cdp.targets.find((target) => {
     return target.url === "about:blank";
   });
   if (!blank) {
     throw new Error("Missing prepared blank");
   }
-  const moved = { ...blank, windowId: foreign.windowId };
-  await act(async () => {
-    live.cdp.move(blank.targetId, foreign.windowId);
-    await scan.release();
-  });
-  await waitFor(() => {
-    expect(screen.getByLabelText("Close Ledger")).toBeEnabled();
-  });
-  expect(live.cdp.targets).toStrictEqual([primary, foreign, moved]);
-  await expectStreamingAt(primary.url);
-  await write(live, "x");
+  const lookup = live.cdp.holdNextMembership(blank.targetId);
+  await refresh.release();
+  await lookup.received;
+  return { live, blank, lookup };
+}
+async function holdReplacementRecheck() {
+  const { live, blank, lookup } = await holdReplacementLookup();
+  const retry = live.cdp.holdNextMembership(blank.targetId);
+  await lookup.releaseFailure("Window lookup failed");
+  await retry.received;
+  return { live, blank, lookup: retry };
+}
+test.each([
+  ["refresh", holdReplacementLookup],
+  ["recheck", holdReplacementRecheck],
+] as const)(
+  "A last-tab close keeps Ledger when the prepared blank moves to another window during %s",
+  async (_phase, hold) => {
+    const { live, blank, lookup } = await hold();
+    const moved = { ...blank, windowId: foreign.windowId };
+    await act(async () => {
+      live.cdp.move(blank.targetId, foreign.windowId);
+      await lookup.release();
+    });
+    await waitFor(() => {
+      expect(screen.getByLabelText("Close Ledger")).toBeEnabled();
+    });
+    expect(live.cdp.targets).toStrictEqual([primary, foreign, moved]);
+    await expectStreamingAt(primary.url);
+    await write(live, "x");
+    expect(live.errors.reports).toStrictEqual([]);
+  },
+);
+test("A temporary replacement lookup failure keeps the prepared blank usable", async () => {
+  const { live, blank, lookup } = await holdReplacementLookup();
+  await lookup.releaseFailure("Window lookup failed");
+  await expectStreamingAt("");
+  expect(live.cdp.targets).toStrictEqual([foreign, blank]);
+  await write(live, "x", blank.targetId);
   expect(live.errors.reports).toStrictEqual([]);
+});
+test("A repeated replacement lookup failure leaves Ledger usable and a fresh close uses the same blank", async () => {
+  const { live, blank, lookup } = await holdReplacementRecheck();
+  await lookup.releaseFailure("Window lookup failed");
+  await screen.findByText(/The browser action could not be completed/);
+  await expectStreamingAt(primary.url);
+  expect(screen.getByLabelText("Close Ledger")).toBeEnabled();
+  expect(screen.queryByLabelText("Close New tab")).toBeNull();
+  expect(live.cdp.targets).toStrictEqual([primary, foreign, blank]);
+  expect(live.errors.reports).toMatchObject([{ type: "exception" }]);
+  await write(live, "x");
+
+  click(screen.getByLabelText("Close Ledger"));
+  await expectStreamingAt("");
+  expect(live.cdp.targets).toStrictEqual([foreign, blank]);
+  await write(live, "y", blank.targetId);
 });
 test("A failed last-tab replacement reports the failure and leaves Ledger usable", async () => {
   const live = await online([primary]);
