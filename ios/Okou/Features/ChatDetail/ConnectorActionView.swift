@@ -338,7 +338,9 @@ struct ConnectorAuthorizationSheet: View {
           .accessibilityHidden(true)
         credential(
           field.label, key: field.id, secret: field.inputType == "password",
-          prompt: field.required ? Text("Required", tableName: "ConnectorSetup") : Text("Optional"))
+          prompt: field.required ? Text("Required", tableName: "ConnectorSetup") : Text("Optional")
+        )
+        .accessibilityLabel(Text(verbatim: field.label))
       }
       .disabled(flow.busy || flow.waiting)
     }
