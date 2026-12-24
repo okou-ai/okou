@@ -393,9 +393,15 @@ extension MailDraftBatchTests {
     confirmation.begin(target)
     await confirmation.send(target, using: card)?.value
     XCTAssertTrue(fixture.postedIDs.isEmpty)
-    await card.send(reviewed: target)
-    XCTAssertEqual(try scope.graph.get(card.review).draft?.status, .sent)
-    XCTAssertEqual(fixture.postedIDs, [id])
+
+    let ordinary = scope.registry.mailDraft(Fixture.ids[1])
+    await ordinary.load()
+    let current = try XCTUnwrap(scope.graph.get(ordinary.review).draft)
+    await ordinary.send(
+      reviewed: MailSendTarget(
+        id: ordinary.id, summary: ChatMailReviewDraft(draft: current), draft: current))
+    XCTAssertEqual(try scope.graph.get(ordinary.review).draft?.status, .sent)
+    XCTAssertEqual(fixture.postedIDs, [ordinary.id])
     XCTAssertTrue(fixture.state.withLock { $0.reviewed.isEmpty })
   }
 

@@ -26,8 +26,9 @@ struct GmailDraftConfirmation {
   }
 
   @discardableResult
-  mutating func send(_ target: MailSendTarget, using card: MailDraftCardStore) -> Task<Void, Never>?
-  {
+  mutating func send(
+    _ target: MailSendTarget, using card: MailDraftCardStore
+  ) -> Task<Void, Never>? {
     guard pending == target else { return nil }
     pending = nil
     return Task {

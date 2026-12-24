@@ -93,9 +93,11 @@ private struct MailDraftCardContent: View {
   private var draft: ChatMailDraft? { phase.data.flatMap { $0 } }
   private var isLoading: Bool { phase.state == .loading }
 
-  private var reviewedGmail: Bool {
-    reviewsGmail && draft?.provider == "gmail" && draft?.gmailReview == .ready
-      && draft?.detailAvailable == true
+  private var usesGmailReviewLayout: Bool {
+    guard reviewsGmail, let draft, draft.provider == "gmail", draft.gmailReview == .ready,
+      draft.detailAvailable
+    else { return false }
+    return draft.status == .draft || draft.status == .sent
   }
 
   private var timedOut: Bool {
@@ -159,15 +161,16 @@ private struct MailDraftCardContent: View {
     }
     .sheet(isPresented: $showsDetails, onDismiss: dismissReview) {
       OkouApprovalSheet(
-        title: reviewedGmail && draft?.status == .draft
+        title: usesGmailReviewLayout && draft?.status == .draft
           ? String(localized: "Draft") : String(localized: "Email"),
-        detents: reviewedGmail ? [.large] : [.medium, .large]
+        detents: usesGmailReviewLayout ? [.large] : [.medium, .large]
       ) {
         detailSections
       } footer: {
         footerActions
       }
       .sensoryFeedback(.success, trigger: attempt.sentCount)
+      .onChange(of: reviewsGmail) { confirmsSend = nil }
       .confirmationDialog(
         "Send this email?",
         isPresented: Binding(get: { confirmsSend != nil }, set: { if !$0 { confirmsSend = nil } }),
@@ -238,7 +241,7 @@ private struct MailDraftCardContent: View {
             message: statusText(draft), icon: "circle-x", tone: .muted)
         }
       }
-      if reviewedGmail {
+      if usesGmailReviewLayout {
         GmailDraftMessage(draft: draft)
       } else {
         detailFields(draft)
@@ -337,7 +340,7 @@ private struct MailDraftCardContent: View {
       Button("Check draft status") { Task { await store.refresh() } }
         .buttonStyle(OkouButtonStyle(isPrimary: false, isCapsule: true))
         .disabled(attempt.isWorking || isLoading)
-    } else if let draft, reviewedGmail, draft.status == .draft && draft.detailAvailable {
+    } else if let draft, usesGmailReviewLayout, draft.status == .draft {
       GmailDraftActions(
         card: store, draft: draft, isWorking: attempt.isWorking,
         disabled: retrying || isLoading || attempt.requiresReadback)
