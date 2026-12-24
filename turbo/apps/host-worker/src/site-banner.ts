@@ -3,6 +3,7 @@ import { renderToReadableStream } from "react-dom/server.edge";
 import { escapeUTF8 } from "entities/escape";
 import type { infer as zInfer } from "zod";
 import type { hostedSitePresentationSchema } from "@okouai/api-contracts/contracts/hosted-site-access";
+import { artifactHomePath } from "@okouai/core/artifact-referral";
 import {
   hostedSiteBannerCsp,
   injectHostedSiteBanner,
@@ -69,16 +70,14 @@ export async function withSiteBanner(
   if (encoding && !["identity", "gzip", "deflate"].includes(encoding))
     return response;
   if (!authUrl) throw new Error("Site banner App origin is not configured");
-  const home = new URL("/", authUrl);
+  const home = new URL(artifactHomePath("hosted_logo"), authUrl);
   if (home.protocol !== "https:" || home.origin === new URL(request.url).origin)
     throw new Error("Invalid Site banner App origin");
-  const continueUrl = new URL(home);
+  const continueUrl = new URL(artifactHomePath("hosted_continue"), home);
   continueUrl.searchParams.set(
     "prompt",
     `Help me work with this artifact: ${presentation.siteUrl}`,
   );
-  continueUrl.searchParams.set("utm_source", "hosted_site");
-  continueUrl.searchParams.set("utm_medium", "artifact_banner");
   const nonce = btoa(
     String.fromCharCode(...crypto.getRandomValues(new Uint8Array(24))),
   );

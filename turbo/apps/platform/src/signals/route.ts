@@ -1,5 +1,6 @@
 import { command, computed, state, type Command } from "ccstate";
 import { match } from "path-to-regexp";
+import { tagArtifactSignIn } from "@okouai/core/artifact-referral";
 import { ROUTES, type RoutePath } from "./route-paths";
 import {
   authenticatedSessionKey$,
@@ -736,6 +737,9 @@ export const setupAuthPageWrapper = (
       const authUrl = new URL(
         resolveAppAuthUrl("/sign-in", { redirectUrl: location.href }),
       );
+      if (pathname() === ROUTES.hostedSiteAuthorize) {
+        tagArtifactSignIn(authUrl, "hosted_access");
+      }
       const redirectUrl = authUrl.searchParams.get("redirect_url");
       L.info("redirect unauthenticated user to app authentication", {
         currentUrl: redactProofUrl(location.href),

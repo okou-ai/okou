@@ -1,4 +1,5 @@
 import { setupAttachmentNavigation$ } from "./attachment-navigation.ts";
+import { captureArtifactReferral$ } from "../lib/artifact-referral.ts";
 import { setupEmailConnectPage$ } from "./okou-page/email-connect-page.ts";
 import {
   setFriendReferralOpen$,
@@ -760,6 +761,7 @@ export const bootstrap$ = command(
     set(captureDiscordApprovalFragment$, signal);
     set(initBootstrapPhaseTiming$);
     set(captureInvitationRedirect$);
+    set(captureArtifactReferral$, signal);
     set(markBootstrapLocaleInitStarted$);
     set(setRootSignal$, signal);
     // Claims `clerkUser$` in this synchronous pass. The daemons and route
