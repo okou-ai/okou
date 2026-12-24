@@ -102,6 +102,21 @@ const documents = {
         document.querySelector("output").textContent += committed + "|";
       };
     </script>`,
+  "/settings": `
+    <input type="search" autofocus>
+    <button><span>Billing</span></button>
+    <script>
+      const search = document.querySelector("input");
+      document.onpointerdown = e => {
+        document.title += e.isTrusted && document.hidden && document.activeElement === search
+          ? "press|" : "unexpected press|";
+      };
+      document.querySelector("button").onclick = e => {
+        document.title += e.isTrusted ? "billing" : "unexpected click";
+        search.focus();
+      };
+      document.onkeydown = () => document.title += "key";
+    </script>`,
   "/source": `
     <base target="_blank">
     <style>body{margin:0}a{display:block;height:40px}</style>
@@ -211,6 +226,67 @@ function connectHost(base) {
         button: "left",
         clickCount: 1,
       });
+  }
+  async function protectAfterActivation(editorId) {
+    const binding = crypto.randomUUID();
+    await request("bind", binding, { newTab: true });
+    const cdp = async (method, params = {}) =>
+      (await request("cdp", binding, { method, params })).result;
+    await cdp("Runtime.enable");
+    await cdp("Page.navigate", { url: base + "/settings" });
+    const [page] = await chrome.tabs.query({ url: base + "/settings" });
+    await chrome.tabs.update(page.id, { active: true });
+    await chrome.tabs.update(editorId, { active: true });
+    // A fresh document must not reset the binding's takeover protection.
+    await cdp("Page.navigate", { url: base + "/settings" });
+    await rejected(() => click(cdp, "button"), "CLICK_BLOCKED");
+    const [state] = await chrome.scripting.executeScript({
+      target: { tabId: page.id },
+      func: () => [document.title, document.activeElement.type],
+    });
+    if (state.result[0] || state.result[1] !== "search")
+      throw Error("Click disturbed a previously active tab");
+    await request("release", binding);
+    await chrome.tabs.remove(page.id);
+  }
+  async function settings(cdp, editorId) {
+    await cdp("Page.navigate", { url: base + "/settings" });
+    const [page] = await chrome.tabs.query({ url: base + "/settings" });
+    const target = { tabId: page.id };
+    const title = async () => (await chrome.tabs.get(page.id)).title;
+    await click(cdp, "button");
+    const result = await title();
+    if (result !== "press|billing")
+      throw Error("Unexpected background click: " + result);
+    if (!(await verifyEditor(editorId)))
+      throw Error("Background click interrupted the foreground editor");
+
+    // The page moved focus back to search. The click cannot authorize a key
+    // on either the old button or the newly focused field.
+    await rejected(async () => {
+      for (const type of ["keyDown", "keyUp"])
+        await cdp("Input.dispatchKeyEvent", { type, key: "Escape" });
+    }, "Action unavailable");
+    await chrome.debugger.sendCommand(target, "Input.insertText", {
+      text: "draft",
+    });
+    await rejected(() => click(cdp, "button"), "CLICK_BLOCKED");
+    const [draft] = await chrome.scripting.executeScript({
+      target,
+      func: () => document.activeElement.value,
+    });
+    if (draft.result !== "draft" || (await title()) !== "press|billing")
+      throw Error("A protected edit received input or lost focus");
+    // A cleared edit is still an edit, even though the field is empty again.
+    await chrome.scripting.executeScript({
+      target,
+      func: () => {
+        document.activeElement.value = "";
+      },
+    });
+    await rejected(() => click(cdp, "button"), "CLICK_BLOCKED");
+    if ((await title()) !== "press|billing")
+      throw Error("Clearing an edit allowed another press");
   }
   async function billing(cdp) {
     await cdp("Page.navigate", { url: base + "/billing" });
@@ -398,6 +474,7 @@ function connectHost(base) {
     const { cdp } = await backgroundPage();
     await billing(cdp);
     await numbers(cdp);
+    await protectAfterActivation(editor.id);
     await search(cdp);
     await chrome.scripting.executeScript({
       target: { tabId: editor.id },
@@ -533,6 +610,7 @@ function connectHost(base) {
       )
         throw Error("Focus changed or source received a click at " + i);
     }
+    await settings(cdp, editor.id);
     await action("task.finish");
     await chrome.storage.local.set({
       before: { editor: editor.id, profileId: hello.profileId },

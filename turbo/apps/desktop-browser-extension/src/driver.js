@@ -109,16 +109,11 @@ function hitTest(x, y) {
     !hit || !(this === hit || this.contains(hit) || hit.control === this);
   const disabled =
     !this.isConnected || this.matches(":disabled,[aria-disabled=true]");
-  const active = this.ownerDocument.activeElement;
-  // Focusing the agent's own target would turn the next fill into an
-  // apparent conflict, and can also move a user's insertion point.
-  const preserveFocus =
-    this.matches("input,textarea,select") ||
-    active?.matches("input,textarea,select,iframe") ||
-    active?.isContentEditable;
   return {
-    preserveFocus,
-    needsFrame: this.ownerDocument.hidden && !preserveFocus,
+    // Rendering the frame can itself run autofocus. Decide whether to leave
+    // the active field in the same document turn as the final target check.
+    needsFrame:
+      this.ownerDocument.hidden && !this.matches("input,textarea,select"),
     blocker: blocked ? "another element" : null,
     reason: disabled ? "disabled" : null,
   };
@@ -263,7 +258,7 @@ export function controller(
     clearSnapshot();
     resetTargets();
   }
-  async function execute(method, p = {}) {
+  async function execute(method, p = {}, backgroundOnly = () => false) {
     const version = documentVersion;
     function check() {
       if (!current() || version !== documentVersion)
@@ -694,12 +689,14 @@ export function controller(
           return {};
         }
         if (p.type !== "mouseReleased" || pressed !== candidate) break;
+        const wasBackgroundOnly = backgroundOnly();
+        const takenOver = () => wasBackgroundOnly && !backgroundOnly();
         const target = candidate;
         candidate = pressed = undefined;
         if (target.needsFrame) await renderInputFrame(send);
         const hit = (await call(target.objectId, hitTest, target.coords)).result
           .value;
-        if (hit.blocker || hit.reason) break;
+        if (hit.blocker || hit.reason) throw new ActionError("CLICK_BLOCKED");
         show?.({ kind: "click", x: p.x, y: p.y });
         const clickId = crypto.randomUUID();
         const outcome = (
@@ -708,7 +705,7 @@ export function controller(
             {
               x: p.x,
               y: p.y,
-              preserveFocus: hit.preserveFocus,
+              backgroundOnly: wasBackgroundOnly,
               isolated: isolated(target.objectId),
               clickId,
             },
@@ -718,9 +715,14 @@ export function controller(
           await openBackground(outcome.backgroundUrl, check);
           return {};
         }
+        if (outcome?.skipped || (outcome?.native && takenOver()))
+          throw new ActionError("CLICK_BLOCKED");
         if (!outcome?.dispatched && !outcome?.native) break;
-        keyboardTarget = objects.get(target.objectId).backendNodeId;
-        if (outcome.dispatched) return {};
+        const nodeId = objects.get(target.objectId).backendNodeId;
+        if (outcome.dispatched) {
+          keyboardTarget = nodeId;
+          return {};
+        }
         const coords = { x: p.x, y: p.y, button: "left", clickCount: 1 };
         // The source document can be gone by the time mouseReleased resolves.
         // Only the trusted click on this target can acknowledge the press.
@@ -729,9 +731,13 @@ export function controller(
         let timer;
         try {
           await send(method, { ...coords, type: "mousePressed", buttons: 1 });
+          if (takenOver()) throw new Error("Tab activated during press");
           await send(method, { ...coords, type: "mouseReleased", buttons: 0 });
           timer = setTimeout(() => resolve(false), 1000);
-          if ((await promise) && current()) return {};
+          if ((await promise) && current()) {
+            if (version === documentVersion) keyboardTarget = nodeId;
+            return {};
+          }
         } catch {
           // Dispatch itself may fail after the page handled the press.
           throw new ActionError("CLICK_UNCONFIRMED");

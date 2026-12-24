@@ -116,6 +116,8 @@ function driverError(reason?: string) {
       return "Enter delivery unconfirmed. Inspect the page and do not replay Enter or submit again.";
     case "CLICK_UNCONFIRMED":
       return "Click delivery unconfirmed. Inspect the page and do not replay the click.";
+    case "CLICK_BLOCKED":
+      return "Click blocked before dispatch. Check the target and any focused field or user edits before continuing.";
     case "NAVIGATION_PENDING":
       return "Navigation in progress. Wait for a fresh snapshot before interacting. Do not replay the click.";
     case "NUMBER_REQUIRES_FILL":

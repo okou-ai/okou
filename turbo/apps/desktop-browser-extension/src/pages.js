@@ -140,8 +140,14 @@ export function documentAction(op, a) {
     return { dispatched: false, skipped: "user-edit" };
   }
   if (op === "driver.key") {
+    // Form controls use virtual focus. A native click can move focus again
+    // in a page handler, so it only binds keys while its target owns focus.
+    const hasFocus = () =>
+      this.matches("input,textarea,select") ||
+      this.ownerDocument.activeElement === this;
     if (
       !this.isConnected ||
+      !hasFocus() ||
       this.matches(
         ":disabled,[aria-disabled=true],input[type=file],input[type=password],input[autocomplete~=one-time-code],input[autocomplete~=current-password],input[autocomplete~=new-password]",
       ) ||
@@ -165,6 +171,7 @@ export function documentAction(op, a) {
     }
     if ((a.key === "Enter" || a.key === " ") && navigation(this)) return null;
     const dispatch = (type) =>
+      hasFocus() &&
       this.dispatchEvent(
         new KeyboardEvent(type, {
           key: a.key,
@@ -192,14 +199,31 @@ export function documentAction(op, a) {
     if (route) return route;
     // A tab-scoped native press provides trusted pointer events even in a
     // background renderer. Check delivery without ever replaying a click.
-    if (!a.preserveFocus) {
+    if (!this.matches("input,textarea,select")) {
       if (!activity) return null;
+      const { activeElement: active, hidden } = this.ownerDocument;
+      const leavesField =
+        active?.matches("input,textarea,select,iframe") ||
+        active?.isContentEditable ||
+        !!active?.shadowRoot?.activeElement;
+      // An untouched search box can autofocus even in a never-visible tab.
+      // Keep drafts, sensitive controls and nested editors protected.
+      if (leavesField) {
+        const untouched =
+          a.backgroundOnly &&
+          hidden &&
+          active.matches("input,textarea") &&
+          ["text", "search", "textarea"].includes(active.type) &&
+          active.value === "" &&
+          !activity.editing(active) &&
+          !activity.written.has(active);
+        if (!untouched) return skipEdit();
+      }
       activity.clicks.set(this, { id: a.clickId, x: a.x, y: a.y });
       return { native: true };
     }
-    // Do not blur a user's active draft or report success for a button
-    // that might only react to native pointer events.
-    if (!this.matches("input,textarea,select")) return skipEdit();
+    // Keep the agent's form controls virtual so the next fill does not
+    // mistake our own click for a user's insertion point.
     let delivered = false;
     const receive = () => {
       delivered = true;

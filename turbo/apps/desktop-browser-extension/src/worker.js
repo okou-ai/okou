@@ -448,6 +448,7 @@ async function bind({ binding: id, tab: reference, group, run, title }) {
       const windows = await chrome.windows.getAll({ windowTypes: ["normal"] });
       const window = windows.find((w) => !w.incognito);
       if (!window || !current()) throw new Error("Open Chrome first");
+      b.backgroundOnly = true;
       tab = await chrome.tabs.create({
         windowId: window.id,
         active: false,
@@ -469,6 +470,7 @@ async function bind({ binding: id, tab: reference, group, run, title }) {
     }
     b.attached = true;
     const actual = await chrome.tabs.get(tab.id);
+    if (actual.active) b.backgroundOnly = false;
     if (
       reference
         ? !allowed(actual) || handle(actual) !== reference
@@ -566,7 +568,14 @@ async function request(m) {
       if (tab.pendingUrl) return { error: "NAVIGATION_PENDING" };
       if (m.method === "Okou.readSnapshotChunk")
         return b.driver.readSnapshotChunk(m.params);
-      return { result: await b.driver.execute(m.method, m.params) };
+      if (tab.active) b.backgroundOnly = false;
+      return {
+        result: await b.driver.execute(
+          m.method,
+          m.params,
+          () => b.backgroundOnly,
+        ),
+      };
     }
   }
   throw new Error("Unknown command");
@@ -654,6 +663,12 @@ async function connect() {
 chrome.debugger.onDetach.addListener(
   ({ tabId }) => void release(owned.get(tabId), false),
 );
+// An activation during creation may precede the tab ID. Once bound, only
+// activation of this tab matters, even if the user switches right back.
+chrome.tabs.onActivated.addListener(({ tabId }) => {
+  for (const b of bindings.values())
+    if (b.tabId == null || b.tabId === tabId) b.backgroundOnly = false;
+});
 chrome.tabs.onRemoved.addListener((tabId) => {
   handles.delete(tabId);
   void release(owned.get(tabId), false);
