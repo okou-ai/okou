@@ -187,7 +187,6 @@
   {"method":"POST","route":"/api/uploads/prepare/private","body":{"filename":"a","contentType":"a","size":0}},
   {"method":"GET","route":"/api/user-model-preference"},
   {"method":"PUT","route":"/api/user-model-preference","body":{"selectedModel":"a","serviceTier":"priority"}},
-  {"method":"GET","route":"/api/user-preferences"},
   {"method":"GET","route":"/api/v2/models"},
   {"method":"GET","route":"/api/vnc/authorizations/:id","target":"/api/vnc/authorizations/53000000-0000-4000-8000-000000000019"},
   {"method":"POST","route":"/api/vnc/authorizations/:id/approve","target":"/api/vnc/authorizations/53000000-0000-4000-8000-000000000019/approve","body":{}},

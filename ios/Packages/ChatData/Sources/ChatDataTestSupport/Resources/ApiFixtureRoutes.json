@@ -1352,14 +1352,6 @@
 },
 {
   "operations": [
-    {"method":"GET","path":"/api/user-preferences"}
-  ],
-  "rules": [
-
-  ]
-},
-{
-  "operations": [
     {"method":"GET","path":"/api/v2/models"}
   ],
   "rules": [

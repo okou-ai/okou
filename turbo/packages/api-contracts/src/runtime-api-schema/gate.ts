@@ -156,7 +156,7 @@ export function evaluateRuntimeApiGate(
         ...finding,
         outcome: "proven" as const,
         resolution:
-          "No prior App Store release. The pinned build 325 audit and deployed TestFlight minimum exclude this legacy remote device route.",
+          "No prior App Store release. The pinned build 325 audit and deployed TestFlight minimum exclude this route from iOS usage.",
       };
     }
     return classifyFinding(
