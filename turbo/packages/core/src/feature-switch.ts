@@ -67,6 +67,7 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     description:
       "Download the previous CLI session from a backup when the Runner cannot reuse it locally.",
     enabled: false,
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
   [FeatureSwitchKey.WorkspacePanelShortcut]: {
     maintainer: "ethan@okou.ai",

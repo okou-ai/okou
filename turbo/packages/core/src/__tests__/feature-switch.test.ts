@@ -34,6 +34,7 @@ describe("isFeatureEnabled", () => {
     FeatureSwitchKey.UsageSubscriptionTokens,
     FeatureSwitchKey.UnarchiveIntegrationReplies,
     FeatureSwitchKey.ForYouReflection,
+    FeatureSwitchKey.SessionRestore,
     FeatureSwitchKey.KeepPanelOnNavigation,
     FeatureSwitchKey.SmoothMailDraftExpansion,
     FeatureSwitchKey.RealtimeDrafts,
@@ -56,17 +57,6 @@ describe("isFeatureEnabled", () => {
       expect(isFeatureEnabled(key, context)).toBe(enabled);
       expect(getAllFeatureStates(context)[key]).toBe(enabled);
     }
-  });
-
-  it("keeps SessionRestore opt-in even for staff", () => {
-    const key = FeatureSwitchKey.SessionRestore;
-    const orgId = "org_3ANttyrbWYJk6JKRSTRLEsbsDLe";
-    expect(getFeatureSwitchMetadata()[key].rolloutStage).toBe("alpha");
-    expect(isFeatureEnabled(key, {})).toBe(false);
-    expect(isFeatureEnabled(key, { orgId })).toBe(false);
-    expect(isFeatureEnabled(key, { orgId, overrides: { [key]: true } })).toBe(
-      true,
-    );
   });
 
   it.each([
@@ -306,6 +296,7 @@ describe("getFeatureSwitchMetadata", () => {
       "beta",
     );
     expect(metadata[FeatureSwitchKey.RealtimeDrafts].rolloutStage).toBe("beta");
+    expect(metadata[FeatureSwitchKey.SessionRestore].rolloutStage).toBe("beta");
     expect(metadata[FeatureSwitchKey.MarkdownHtmlPreview].rolloutStage).toBe(
       "released",
     );
