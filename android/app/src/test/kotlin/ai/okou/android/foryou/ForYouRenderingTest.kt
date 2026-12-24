@@ -1,22 +1,27 @@
 package ai.okou.android.foryou
 
 import ai.okou.android.OkouTheme
+import ai.okou.android.ScopedEntryLifecycleOwner
 import ai.okou.android.chat.plainDraftDocument
 import ai.okou.android.pixels
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PixelMap
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.layout.*
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
 import kotlin.math.abs
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
@@ -338,6 +343,61 @@ class ForYouRenderingTest {
         val scene = ForYouScene(direction = null)
         compose.setContent {
             OkouTheme(dark = false) { Box(Modifier.requiredSize(0.dp).forYouGround(scene)) }
+        }
+        compose.waitForIdle()
+    }
+
+    @Test
+    fun optionProgressStopsInfiniteTransitionBelowStartedAndAnimatesAtStarted() {
+        var lifecycle by mutableStateOf(Lifecycle.State.CREATED)
+        compose.setContent {
+            OkouTheme(dark = false) {
+                ScopedEntryLifecycleOwner(maxState = lifecycle) {
+                    ForYouOptionButton(
+                        label = "Send reply",
+                        description = "",
+                        sends = true,
+                        pending = true,
+                        enabled = false,
+                        clickLabel = "Send reply",
+                        onClick = {},
+                        modifier = Modifier.width(240.dp),
+                    )
+                }
+            }
+        }
+
+        // Settling idle under autoAdvance proves CREATED does not run rememberInfiniteTransition.
+        compose.waitForIdle()
+
+        compose.mainClock.autoAdvance = false
+        try {
+            compose.runOnIdle {
+                Snapshot.withMutableSnapshot { lifecycle = Lifecycle.State.STARTED }
+            }
+            compose.mainClock.advanceTimeBy(160L)
+            compose.waitForIdle()
+            val early =
+                compose
+                    .onNodeWithTag("for_you_option_progress", useUnmergedTree = true)
+                    .captureToImage()
+                    .asAndroidBitmap()
+            compose.mainClock.advanceTimeBy(400L)
+            compose.waitForIdle()
+            val later =
+                compose
+                    .onNodeWithTag("for_you_option_progress", useUnmergedTree = true)
+                    .captureToImage()
+                    .asAndroidBitmap()
+            assertFalse("Expected option progress to animate while STARTED", early.sameAs(later))
+
+            compose.runOnIdle {
+                Snapshot.withMutableSnapshot { lifecycle = Lifecycle.State.CREATED }
+            }
+            compose.mainClock.advanceTimeByFrame()
+            compose.waitForIdle()
+        } finally {
+            compose.mainClock.autoAdvance = true
         }
         compose.waitForIdle()
     }

@@ -5,8 +5,6 @@ import ai.okou.android.R
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.httpStatusResponse
 import ai.okou.android.runWithManualClock
-import android.os.Looper
-import android.os.SystemClock
 import androidx.annotation.StringRes
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
@@ -21,7 +19,6 @@ import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ApplicationProvider
 import java.io.File
 import java.util.concurrent.CopyOnWriteArrayList
-import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CompletableDeferred
@@ -29,7 +26,6 @@ import okhttp3.HttpUrl
 import okhttp3.mockwebserver.MockResponse
 import org.junit.Assert.*
 import org.junit.Test
-import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
@@ -371,60 +367,43 @@ internal class VoicePlaybackTest : ActivityComposeFixture() {
     }
 
     @Test
-    fun pollingAdvancesElapsedOnStepIntervalAndSeeksReflectImmediately() {
+    fun media3ProgressAdvancesOnTicksWithoutPerFramePollingAndRecoversAfterBuffering() {
         players.defaultDurationMs = 10_000L
         withMessage(listOf(first), localSeconds = 10) {
             play().performClick()
             awaitPlaying(first)
             clip("0:00").assertIsDisplayed()
 
-            val looper = shadowOf(Looper.getMainLooper())
             val player = checkNotNull(players.current)
-            // First verify 50 ms handler polling advances elapsed time without a player event.
+            // Media3's tick interval advances elapsed time on the virtual clock without a player
+            // event.
             compose.runOnIdle { player.advancePosition(1_100L) }
-            looper.idleFor(50, TimeUnit.MILLISECONDS)
+            compose.mainClock.advanceTimeBy(1_000L)
             clip("0:01").assertIsDisplayed()
 
-            // Align to a fresh 50 ms handler tick without advancing Compose frames, then verify a
-            // single animation frame neither polls player.currentPosition nor advances the UI.
+            // An explicit seek fires Player.Listener.onEvents and reflects immediately, resetting
+            // both Media3 tick schedules so a single animation frame does not poll the player.
+            compose.runOnIdle { player.seekTo(2_100L) }
+            clip("0:02").assertIsDisplayed()
             compose.runWithManualClock {
-                val readsBeforeAlign = player.positionReadCount
-                var steps = 0
-                while (player.positionReadCount == readsBeforeAlign && steps++ < 12) {
-                    looper.idleFor(5, TimeUnit.MILLISECONDS)
-                }
-                assertTrue(
-                    "Expected 50 ms handler poll to read position",
-                    player.positionReadCount > readsBeforeAlign,
-                )
-
-                val readsAtTick = player.positionReadCount
-                val uptimeAtTick = SystemClock.uptimeMillis()
-                compose.runOnUiThread { player.advancePosition(2_100L) }
+                val readsAtSeek = player.positionReadCount
+                compose.runOnUiThread { player.advancePosition(3_100L) }
                 advanceFrame()
-                assertEquals(
-                    "Frame polled (uptime=${SystemClock.uptimeMillis()}, tick=$uptimeAtTick)",
-                    readsAtTick,
-                    player.positionReadCount,
-                )
-                clip("0:01").assertIsDisplayed()
+                assertEquals(readsAtSeek, player.positionReadCount)
+                clip("0:02").assertIsDisplayed()
             }
 
-            looper.idleFor(50, TimeUnit.MILLISECONDS)
-            clip("0:02").assertIsDisplayed()
+            compose.mainClock.advanceTimeBy(1_000L)
+            clip("0:03").assertIsDisplayed()
 
-            // An explicit seek fires Player.Listener.onEvents and reflects immediately.
-            compose.runOnIdle { player.seekTo(4_200L) }
-            clip("0:04").assertIsDisplayed()
-
-            // A brief buffering dip that recovers before recomposition must not stop polling.
+            // A buffering dip that recovers must keep Media3 progress updates running.
+            compose.runOnIdle { player.emitBuffering() }
+            compose.mainClock.advanceTimeBy(100L)
             compose.runOnIdle {
-                player.emitBuffering()
-                looper.idleFor(50, TimeUnit.MILLISECONDS)
                 player.emitReady(10_000L)
                 player.advancePosition(6_300L)
             }
-            looper.idleFor(50, TimeUnit.MILLISECONDS)
+            compose.mainClock.advanceTimeBy(1_000L)
             clip("0:06").assertIsDisplayed()
         }
     }

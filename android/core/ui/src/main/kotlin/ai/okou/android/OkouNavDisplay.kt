@@ -103,32 +103,16 @@ private const val SlideOverEdgeShadowMaxAlpha = 0.14f
 internal const val PageSettleFrames = 2
 
 /**
- * The most of a slide one frame may play, so a slow frame delays the page instead of skipping it.
+ * Plays the transition to [target]. Composing a page can stall the main thread during its first
+ * frames, so this places the page at its start, lets it compose and draw off screen for
+ * [PageSettleFrames], and then hands off to Compose's standard wall-clock [animateTo].
  */
-private const val MaxSlideStepNanos = 24_000_000L
-
-/**
- * Plays the whole transition to [target]. Composing a page can block the main thread for longer
- * than its slide lasts, and Compose's animation clock keeps running meanwhile, so `animateTo` would
- * show a cut. This one puts the page at its start, lets it be composed and drawn there, and then
- * moves it at most [MaxSlideStepNanos] a frame.
- */
-private suspend fun <S> SeekableTransitionState<S>.slideTo(target: S, durationNanos: () -> Long) {
+private suspend fun <S> SeekableTransitionState<S>.slideTo(target: S) {
     val scale = currentCoroutineContext()[MotionDurationScale]?.scaleFactor ?: 1f
     if (scale == 0f) return snapTo(target)
     seekTo(0f, target)
     repeat(PageSettleFrames) { withFrameNanos {} }
-    val total = durationNanos() * scale
-    var played = 0L
-    var last = withFrameNanos { it }
-    while (played < total) {
-        withFrameNanos { now ->
-            played += (now - last).coerceIn(0L, MaxSlideStepNanos)
-            last = now
-        }
-        seekTo((played / total).coerceAtMost(1f))
-    }
-    snapTo(target)
+    animateTo(target)
 }
 
 /** One page over another, whole: every settled push and pop moves on this. */
@@ -1078,7 +1062,7 @@ fun <T : Any> OkouNavDisplay(
             } else if (transitionState.currentState != currentScene) {
                 if (layerState.animateCurrentTransition) {
                     if (transitionState.currentState == transitionState.targetState) {
-                        transitionState.slideTo(currentScene) { sceneTransition.totalDurationNanos }
+                        transitionState.slideTo(currentScene)
                     } else {
                         transitionState.animateTo(currentScene)
                     }

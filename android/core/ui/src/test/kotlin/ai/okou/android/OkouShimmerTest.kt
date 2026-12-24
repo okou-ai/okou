@@ -357,6 +357,55 @@ internal class OkouShimmerTest {
         }
     }
 
+    @Test
+    fun nestedCreatedDestinationReleasesSharedShimmerClockWhileHostStaysResumed() {
+        val platformScale = mutableFloatStateOf(1f)
+        var destinationLifecycle by mutableStateOf(Lifecycle.State.CREATED)
+        var capturedClock: OkouShimmerClock? = null
+
+        compose.setContent {
+            OkouTheme(dark = false) {
+                capturedClock = LocalOkouShimmerClock.current
+                CompositionLocalProvider(LocalPlatformAnimationScale provides platformScale) {
+                    LiveTransitionLayer(
+                        active = false,
+                        maxLifecycle = destinationLifecycle,
+                        modifier = Modifier,
+                    ) {
+                        Column {
+                            OkouSkeletonBlock(Modifier.size(120.dp, 24.dp))
+                            Box(
+                                Modifier.size(120.dp, 24.dp)
+                                    .background(OkouLightColors.fillHover)
+                                    .okouShimmer(OkouLightColors.tokens.background),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Settling idle under autoAdvance proves a CREATED destination does not hold the clock.
+        compose.waitForIdle()
+        val clock = requireNotNull(capturedClock)
+        assertEquals(0, clock.subscriberCount)
+        assertFalse(clock.active.value)
+
+        compose.withManualClock {
+            stepSnapshot { destinationLifecycle = Lifecycle.State.STARTED }
+            assertEquals(2, clock.subscriberCount)
+            assertTrue(clock.active.value)
+
+            compose.mainClock.advanceTimeBy(OkouMotion.shimmerMillis / 4L)
+            assertNotEquals(0f, clock.phaseState.floatValue)
+
+            stepSnapshot { destinationLifecycle = Lifecycle.State.CREATED }
+            assertEquals(0, clock.subscriberCount)
+            assertFalse(clock.active.value)
+        }
+        compose.waitForIdle()
+    }
+
     private fun stepSnapshot(update: () -> Unit) {
         compose.runOnIdle { Snapshot.withMutableSnapshot(update) }
         compose.drawFrame()

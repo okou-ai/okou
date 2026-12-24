@@ -1,13 +1,16 @@
 package ai.okou.android
 
 import ai.okou.android.designsystem.components.statusandfeedback.OkouLiveWaveform
+import ai.okou.android.designsystem.components.statusandfeedback.OkouLoadingMark
 import ai.okou.android.designsystem.foundations.OkouLightColors
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PixelMap
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
@@ -16,7 +19,9 @@ import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
 import kotlin.math.abs
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.robolectric.annotation.Config
@@ -194,6 +199,84 @@ class OkouLiveWaveformAndFilterRowTest : CoreUiActivityFixture() {
                     onSelect = {},
                 )
             }
+        }
+        compose.waitForIdle()
+    }
+
+    @Test
+    fun liveWaveformStopsFrameLoopBelowStartedAndResumesAtStarted() {
+        var lifecycle by mutableStateOf(Lifecycle.State.CREATED)
+        var lastSampleNanos by mutableLongStateOf(0L)
+        compose.setContent {
+            OkouTheme(dark = false) {
+                ScopedEntryLifecycleOwner(maxState = lifecycle) {
+                    Box(Modifier.background(WAVEFORM_HOST_COLOR).testTag("waveform-host")) {
+                        OkouLiveWaveform(
+                            levels = List(24) { if (it % 2 == 0) 1f else 0.15f },
+                            lastSampleNanos = lastSampleNanos,
+                            intervalMillis = 60L,
+                            modifier = Modifier.size(120.dp, 24.dp),
+                            isLive = true,
+                        )
+                    }
+                }
+            }
+        }
+
+        // Settling idle under autoAdvance proves CREATED does not run the frame loop.
+        compose.waitForIdle()
+
+        compose.withManualClock {
+            compose.runOnIdle {
+                Snapshot.withMutableSnapshot {
+                    lastSampleNanos = compose.mainClock.currentTime * 1_000_000L
+                    lifecycle = Lifecycle.State.STARTED
+                }
+            }
+            compose.drawFrames(2)
+            val early = compose.onNodeWithTag("waveform-host").captureToImage().asAndroidBitmap()
+            compose.mainClock.advanceTimeBy(32L)
+            compose.waitForIdle()
+            val later = compose.onNodeWithTag("waveform-host").captureToImage().asAndroidBitmap()
+            assertFalse("Expected live waveform to animate while STARTED", early.sameAs(later))
+
+            compose.runOnIdle {
+                Snapshot.withMutableSnapshot { lifecycle = Lifecycle.State.CREATED }
+            }
+            compose.drawFrame()
+        }
+        compose.waitForIdle()
+    }
+
+    @Test
+    fun loadingMarkStopsInfiniteTransitionBelowStartedAndAnimatesAtStarted() {
+        var lifecycle by mutableStateOf(Lifecycle.State.CREATED)
+        compose.setContent {
+            OkouTheme(dark = false) {
+                ScopedEntryLifecycleOwner(maxState = lifecycle) {
+                    OkouLoadingMark(Modifier.testTag("loading-mark"))
+                }
+            }
+        }
+
+        // Settling idle under autoAdvance proves CREATED does not run rememberInfiniteTransition.
+        compose.waitForIdle()
+
+        compose.withManualClock {
+            compose.runOnIdle {
+                Snapshot.withMutableSnapshot { lifecycle = Lifecycle.State.STARTED }
+            }
+            compose.drawFrames(2)
+            val early = compose.onNodeWithTag("loading-mark").captureToImage().asAndroidBitmap()
+            compose.mainClock.advanceTimeBy(600L)
+            compose.waitForIdle()
+            val later = compose.onNodeWithTag("loading-mark").captureToImage().asAndroidBitmap()
+            assertFalse("Expected loading mark to animate while STARTED", early.sameAs(later))
+
+            compose.runOnIdle {
+                Snapshot.withMutableSnapshot { lifecycle = Lifecycle.State.CREATED }
+            }
+            compose.drawFrame()
         }
         compose.waitForIdle()
     }
