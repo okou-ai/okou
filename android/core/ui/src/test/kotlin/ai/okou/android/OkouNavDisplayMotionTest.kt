@@ -1,5 +1,6 @@
 package ai.okou.android
 
+import ai.okou.android.designsystem.foundations.OkouMotion
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -456,6 +457,40 @@ internal class OkouNavDisplayMotionTest : OkouNavDisplayFixture() {
             compose.waitForIdle()
             assertEquals(initial.left.value, pageLeft(1), 0.5f)
             assertEquals(Color.Blue, capturePixels().sample())
+        }
+    }
+
+    @Test
+    fun standardPushSettlesOffScreenAndAdvancesOnWallClockAcrossSlowFrames() {
+        render()
+        val initialLeft = pageLeft(0)
+        withManualClock {
+            navigateAndAwait(0, 1)
+            assertTrue(
+                "Expected entering page to wait off screen during settle frames",
+                pageLeft(1) > initialLeft + 220f,
+            )
+            // Finish settle frames and start SeekableTransitionState.animateTo before stalling.
+            compose.drawFrames(PageSettleFrames + 2)
+            assertTrue(
+                "Expected entering page to remain in motion before the slow frame",
+                pageLeft(1) > initialLeft + 100f,
+            )
+            // A single slow frame past 24 ms must complete on wall-clock time.
+            val pageMillis = OkouMotion.pageMillis.toLong()
+            compose.mainClock.advanceTimeBy(pageMillis, ignoreFrameDuration = true)
+            compose.drawFrame()
+            assertEquals(initialLeft, pageLeft(1), 0.5f)
+            pageNode(0, unmerged = true).assertDoesNotExist()
+
+            // Half-scale pop finishes within half the nominal duration plus settle frames.
+            applyOnIdle { scale.floatValue = 0.5f }
+            navigateAndAwait(0)
+            val halfSlideMillis = OkouMotion.pageMillis / 2L + PageSettleFrames * 16L + 48L
+            compose.mainClock.advanceTimeBy(halfSlideMillis)
+            assertEquals(initialLeft, pageLeft(0), 0.5f)
+            pageNode(1, unmerged = true).assertDoesNotExist()
+            applyOnIdle { scale.floatValue = 1f }
         }
     }
 

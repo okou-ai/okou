@@ -2,7 +2,7 @@ package ai.okou.android.designsystem.components.statusandfeedback
 
 import ai.okou.android.designsystem.foundations.OkouMotion
 import ai.okou.android.designsystem.foundations.OkouSpace
-import ai.okou.android.rememberReducedMotion
+import ai.okou.android.rememberAnimationActive
 import androidx.compose.animation.core.withInfiniteAnimationFrameMillis
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -147,7 +147,7 @@ internal fun OkouShimmerClockDriver(clock: OkouShimmerClock) {
  */
 @Composable
 fun Modifier.okouShimmer(ground: Color = MaterialTheme.colorScheme.background): Modifier {
-    if (rememberReducedMotion()) return this
+    if (!rememberAnimationActive()) return this
     return this.then(
         OkouShimmerElement(
             ground = ground,
@@ -161,7 +161,8 @@ fun Modifier.okouShimmer(ground: Color = MaterialTheme.colorScheme.background): 
 
 /**
  * Draws a rounded skeleton surface and its shared shimmer in one pass without a clipping graphics
- * layer. Under reduced motion, draws only the static rounded [fill] with no frame loop.
+ * layer. Under reduced motion or below [Lifecycle.State.STARTED], draws only the static rounded
+ * [fill] with no frame loop.
  */
 @Composable
 internal fun Modifier.okouSkeletonSurface(
@@ -169,14 +170,14 @@ internal fun Modifier.okouSkeletonSurface(
     cornerRadius: Dp,
     ground: Color = MaterialTheme.colorScheme.background,
 ): Modifier {
-    val reduced = rememberReducedMotion()
+    val animate = rememberAnimationActive()
     return this.then(
         OkouShimmerElement(
             ground = ground,
             fillColor = fill,
             cornerRadius = cornerRadius,
-            animate = !reduced,
-            clock = if (reduced) null else LocalOkouShimmerClock.current,
+            animate = animate,
+            clock = if (animate) LocalOkouShimmerClock.current else null,
         ),
     )
 }

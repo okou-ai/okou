@@ -121,6 +121,11 @@ class CheckComposeEffectsTest(unittest.TestCase):
         )
         self.start_effect("LocalActivityDates.kt", "Dates", module="core/ui")
         self.main_source(
+            "OkouMotion.kt",
+            "fun Active(l: Lifecycle) { l.currentState.isAtLeast(Lifecycle.State.STARTED) }\n",
+            module="core/ui",
+        )
+        self.main_source(
             "designsystem/components/statusandfeedback/OkouShimmer.kt",
             "suspend fun ShimmerClock(l: Lifecycle) { l.repeatOnLifecycle(Lifecycle.State.STARTED) {} }\n",
             module="core/ui",
@@ -692,8 +697,12 @@ class CheckComposeEffectsTest(unittest.TestCase):
             "designsystem/components/statusandfeedback/OkouShimmer.kt",
             "suspend fun UnlistedShimmer() { withInfiniteAnimationFrameMillis { it } }\n",
         )
+        self.main_source(
+            "chat/VoicePlayback.kt",
+            "suspend fun Voice() { withInfiniteAnimationFrameMillis { it } }\n",
+        )
         findings = MODULE.violations(self.root)
-        self.assertEqual(16, len(findings), findings)
+        self.assertEqual(17, len(findings), findings)
         for item in findings:
             self.assertIn("INFINITE_ANIMATION_ALLOWED", item)
             self.assertIn("rememberReducedMotion()", item)
@@ -715,6 +724,7 @@ class CheckComposeEffectsTest(unittest.TestCase):
             "AliasedLoops.kt:8:",
             "AliasedLoops.kt:9:",
             "OkouShimmer.kt:1:",
+            "VoicePlayback.kt:1:",
         ):
             self.assertTrue(any(expected in item for item in findings), (expected, findings))
         self.assertFalse(any("AliasedLoops.kt:10:" in item for item in findings), findings)
@@ -741,10 +751,6 @@ class CheckComposeEffectsTest(unittest.TestCase):
             "designsystem/components/statusandfeedback/OkouLiveWaveform.kt",
             "suspend fun LiveWave() { withInfiniteAnimationFrameNanos { it } }\n",
             module="core/ui",
-        )
-        self.main_source(
-            "chat/VoicePlayback.kt",
-            "suspend fun Voice() { withInfiniteAnimationFrameMillis { it } }\n",
         )
         self.write_source(
             "app/src/debug/kotlin/ai/okou/android/designsystem/catalog/CatalogStatusAndFeedback.kt",

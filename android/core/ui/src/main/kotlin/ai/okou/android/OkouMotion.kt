@@ -25,6 +25,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.IntSize
+import androidx.lifecycle.Lifecycle
 
 val LocalPlatformAnimationScale = compositionLocalOf<FloatState?> { null }
 
@@ -59,6 +60,11 @@ fun rememberSystemAnimationScale(): Float =
 fun rememberReducedMotion(): Boolean =
     rememberSystemAnimationScale() == 0f ||
         rememberCoroutineScope().coroutineContext[MotionDurationScale]?.scaleFactor == 0f
+
+/** True while decorative or status animations should run: motion is enabled and visible. */
+@Composable
+fun rememberAnimationActive(): Boolean =
+    !rememberReducedMotion() && rememberEffectiveLifecycleState().isAtLeast(Lifecycle.State.STARTED)
 
 /** Unfold layout size changes with the one disclosure spring, honoring reduced motion. */
 @Composable
