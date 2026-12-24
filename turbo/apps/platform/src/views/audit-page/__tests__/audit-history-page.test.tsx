@@ -733,46 +733,71 @@ test("replaces old rows with the activity skeleton while switching tabs", async 
   expect(skeleton).not.toBeInTheDocument();
 });
 
-test("filters audit logs by a linked phone before its events are loaded", async () => {
-  const id = crypto.randomUUID();
-  const displayName = "Work Pixel";
-  context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
-    return respond(200, {
-      devices: [
-        {
-          id,
-          displayName,
-          accessAllowed: false,
-          accessExpiresAt: null,
-          services: [],
-          connections: [
-            {
-              id,
-              displayName,
-              kind: "android",
-              lastSeenAt: null,
-            },
-          ],
-        },
-      ],
+test.each([
+  ["desktop", /^Work Pixel.*Terminal · Desktop.*Denied/u],
+  ["android", /^Work Pixel.*Terminal · Android phone.*Denied/u],
+] as const)(
+  "filters by a linked phone and opens its details from a recorded %s event",
+  async (connectionKind, rowLabel) => {
+    const id = crypto.randomUUID();
+    const displayName = "Work Pixel";
+    context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
+      return respond(200, {
+        devices: [
+          {
+            id,
+            displayName,
+            accessAllowed: false,
+            accessExpiresAt: null,
+            services: [],
+            connections: [
+              {
+                id,
+                displayName,
+                kind: "android",
+                lastSeenAt: null,
+              },
+            ],
+          },
+        ],
+      });
     });
-  });
-  const filters: (string | undefined)[] = [];
-  context.mocks.api(auditEventsContract.list, ({ query, respond }) => {
-    filters.push(query.deviceId);
-    return respond(200, { events: [], nextCursor: null });
-  });
+    const event: AuditEvent = {
+      ...SAMPLE_EVENTS[4],
+      action: "connection.accessed",
+      outcome: "denied",
+      deviceId: id,
+      deviceName: displayName,
+      connectionId: id,
+      connectionKind,
+      details: { operation: "terminal", status: 404 },
+    };
+    context.mocks.api(auditEventsContract.list, ({ query, respond }) => {
+      return respond(200, {
+        events: query.deviceId === id ? [event] : [],
+        nextCursor: null,
+      });
+    });
 
-  await openAccessHistory();
-  const user = userEvent.setup();
-  await user.click(
-    await screen.findByRole("combobox", { name: "Connector or device" }),
-  );
-  await user.click(await screen.findByRole("option", { name: displayName }));
-  await waitFor(() => {
-    expect(filters.at(-1)).toBe(id);
-  });
-});
+    const dialog = await openAccessHistory();
+    const user = userEvent.setup();
+    await user.click(
+      await screen.findByRole("combobox", { name: "Connector or device" }),
+    );
+    await user.click(await screen.findByRole("option", { name: displayName }));
+    const row = await findControl("button", rowLabel, dialog);
+    click(row);
+    await user.click(
+      await findControl("link", "Manage device", eventItem(row)),
+    );
+    const phone = await screen.findByRole("dialog", { name: displayName });
+    expect(phone).toHaveTextContent("Work Pixel · Android phone");
+    click(getControl("button", "Close", phone));
+    await waitFor(() => {
+      expect(location.search).toBe("?scope=remote-control");
+    });
+  },
+);
 
 test("offers the events of each resource type and filters by the chosen one", async () => {
   mockDevices();
