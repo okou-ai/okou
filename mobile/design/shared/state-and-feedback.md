@@ -156,16 +156,19 @@ an actionless feedback bar on definitive failure.
 
 ### Full-screen media skeletons
 
-The [image](../features/media-viewers.md#image-viewer),
+Currently implemented on Android. The [image](../features/media-viewers.md#image-viewer),
 [video](../features/media-viewers.md#video-and-audio-playback),
 [PDF](../features/media-viewers.md#pdf-viewer), and
 [presentation](../features/media-viewers.md#presentation-viewer)
 viewers shimmer with the rest of the app: the active page's placeholder carries
-the shared shimmer below, with no visible text. On Android with animations off,
-it also centers `Loading image…`, `Loading video…`, `Loading PDF…`, or
+the shared shimmer below, with no visible text. With animations off, it also
+centers `Loading image…`, `Loading video…`, `Loading PDF…`, or
 `Loading preview…` (`bodyMedium` `OnSurface`, `8dp` padding, expanding up to
 `260dp` width if needed). Announce the active label politely once at `250ms` on
-entry or pager settle. Adjacent pager placeholders stay static and silent.
+entry or pager settle. Adjacent pager placeholders stay static and silent. On
+iOS, media viewers instead show a quiet inline spinner with `Loading result…`
+(images, PDFs, and files) or `Loading page…` (hosted web previews), or a
+centered spinner over the video and adjacent image-pager stages.
 
 ### Refresh priority
 

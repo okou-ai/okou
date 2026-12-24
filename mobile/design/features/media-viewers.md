@@ -8,10 +8,12 @@ Both Android and iOS fetch signed media without app credentials or shared
 cookies, reuse an application-owned
 [disposable media cache](../shared/state-and-feedback.md#data-patterns)
 (ignoring rotating URL signatures while honoring canonical file versions and
-access revocation), keep restricted `Preview only` status off the media canvas,
-and use
-[full-screen media skeletons](../shared/state-and-feedback.md#full-screen-media-skeletons)
-where loading placeholders apply.
+access revocation), and keep restricted `Preview only` status off the media
+canvas. While waiting for media to load, Android uses
+[full-screen media skeletons](../shared/state-and-feedback.md#full-screen-media-skeletons),
+whereas iOS shows a quiet loading indicator (`Loading result…` for images and
+PDFs, `Loading page…` over hosted web previews, or a centered spinner on the
+video and image-pager stages).
 
 ## Image viewer
 

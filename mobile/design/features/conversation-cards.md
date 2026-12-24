@@ -111,10 +111,11 @@ and reuse the same cards and image stacks inside the shared
   form an image stack.
 - **Collapsed-work Deliverables rail & sheet:** When collapsed earlier replies
   in a turn contain artifacts absent from the final answer: `0` renders nothing,
-  `1` renders the standard inline result card, `2+` plain images render one
-  image stack, and `2+` mixed/non-image items render a `Deliverables (N)` +
-  `View all` header over a horizontal rail of `220`-wide compact result cards
-  opening the `Deliverables` list sheet.
+  `1` renders the standard inline result card, and `2+` show a
+  `Deliverables (N)` + `View all` header (opening the `Deliverables` list sheet)
+  above either one shared image stack (when all remaining items are plain
+  images) or a horizontal rail of `220`-wide compact result cards (when mixed or
+  non-image).
 
 ### Workflow recaps
 
