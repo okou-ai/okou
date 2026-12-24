@@ -376,7 +376,8 @@ class NativeUpdateTest {
             val filterBounds = button(filterAction).visibleBounds
             val returnBounds = button(returnAction).visibleBounds
             val settingsBounds = button(settingsAction).visibleBounds
-            val newMessageBounds = button(app.pkgText(ChatListR.string.chat_new_message)).visibleBounds
+            val newMessageBounds =
+                button(app.pkgText(ChatListR.string.chat_new_message)).visibleBounds
             assertGap(24, button(avatar).visibleBounds.left)
             assertGap(0, returnBounds.left - filterBounds.right)
             assertGap(24, device.displayWidth - returnBounds.right)

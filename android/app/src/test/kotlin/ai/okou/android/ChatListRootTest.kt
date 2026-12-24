@@ -4727,7 +4727,8 @@ internal class ChatListProjectsRootTest : ChatListRootTestFixture() {
             projectRow.focusAndPress(Key.Menu)
             text("Delete project").performClick()
             text("Delete project?").assertIsDisplayed()
-            node(dialogText(str(ChatListR.string.chat_project_delete_description))).assertIsDisplayed()
+            node(dialogText(str(ChatListR.string.chat_project_delete_description)))
+                .assertIsDisplayed()
             assertEquals(0, deleteIds.size)
             text("Cancel").performClick()
             assertMissing("Delete project?")
@@ -5017,7 +5018,12 @@ internal class ChatListProjectsRootTest : ChatListRootTestFixture() {
         projects.release.countDown()
         waitExists(failure, 5_000)
         assertDisplayed(node(failure), text(ChatListR.string.chat_new_message))
-        assertMissing(node(loading), inboxEmpty, sitting, text(ChatListR.string.chat_metadata_unavailable))
+        assertMissing(
+            node(loading),
+            inboxEmpty,
+            sitting,
+            text(ChatListR.string.chat_metadata_unavailable),
+        )
         fixture.projects = { projectsSnapshotJson() }
         refreshWorkspaceChats()
         waitText(str(ChatListR.string.chat_empty), timeoutMillis = 5_000)

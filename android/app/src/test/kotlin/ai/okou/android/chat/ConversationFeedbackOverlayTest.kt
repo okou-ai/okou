@@ -395,10 +395,7 @@ internal class ConversationFeedbackOverlayTest : ConversationRouteTestFixture() 
         assertEquals(prompt, text("Input 1").bounds())
         releaseSave.countDown()
         waitIdle("model write rolled back") {
-            model.list.uiState.value
-                .conversationModelEdits(CHAT_PERSONAL)
-                ?.failures
-                ?.isNotEmpty() == true
+            model.list.uiState.value.conversationModelEdits(CHAT_PERSONAL)?.hasFailures == true
         }
         partialText("Gemini 4 Carbon").assertDoesNotExist()
         assertEquals(prompt, text("Input 1").bounds())

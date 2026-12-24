@@ -114,7 +114,9 @@ internal class AdaptivePanelAndIconBaselineTest : ActivityComposeFixture() {
                     enabled = true,
                     onClick = {},
                     modifier = Modifier.testTag("choice-action"),
-                    leading = { Icon(painterResource(UiR.drawable.okou_ic_create_new_folder), null) },
+                    leading = {
+                        Icon(painterResource(UiR.drawable.okou_ic_create_new_folder), null)
+                    },
                     selectable = false,
                 )
                 OkouCheckRow(

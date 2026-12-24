@@ -10,9 +10,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.MotionDurationScale
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.ComposeContentTestRule
 import androidx.compose.ui.test.junit4.ComposeTestRule
@@ -172,5 +174,7 @@ internal inline fun ComposeTestRule.runWithManualClock(block: () -> Unit) {
 }
 
 internal fun SemanticsNodeInteraction.bounds(): DpRect = getUnclippedBoundsInRoot()
+
+internal fun SemanticsNodeInteraction.pixels() = captureToImage().toPixelMap()
 
 internal fun SemanticsNodeInteraction.displayedBounds(): DpRect = assertIsDisplayed().bounds()

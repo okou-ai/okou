@@ -28,9 +28,6 @@ import ai.okou.android.api.generated.ReorderProjectRequest
 import ai.okou.android.api.generated.SetThreadModelRequest
 import ai.okou.android.api.generated.ThreadDetail
 import ai.okou.android.auth.WorkspaceIdentity
-import ai.okou.android.chat.ChatListFilter as Filter
-import ai.okou.android.chat.ChatReadPhase as Phase
-import ai.okou.android.chat.ChatRowAction as Action
 import ai.okou.android.chatEventWire
 import androidx.lifecycle.ViewModelStore
 import java.io.IOException
@@ -254,9 +251,9 @@ val ChatListModel.singleProject
 fun ChatListModel.isUnread(threadId: String = CHAT_PERSONAL) = state.isUnread(threadId)
 
 fun ChatListModel.assertPhases(
-    list: Phase? = null,
-    indicators: Phase? = null,
-    projects: Phase? = null,
+    list: ChatReadPhase? = null,
+    indicators: ChatReadPhase? = null,
+    projects: ChatReadPhase? = null,
 ) {
     if (list != null) assertEquals(list, state.listPhase)
     if (indicators != null) assertEquals(indicators, state.indicatorsPhase)
@@ -278,17 +275,17 @@ fun ChatListUiState.indicatorOf(threadId: String = CHAT_PERSONAL) =
 fun ChatListUiState.group(projectId: String? = null) =
     chatListGroups(this).single { it.projectId == projectId }
 
-fun ChatListUiState.groupThreadIds(filter: Filter = this.filter) =
+fun ChatListUiState.groupThreadIds(filter: ChatListFilter = this.filter) =
     chatListGroups(this, filter).flatMap { it.threads }.map { it.id }
 
-fun ChatListUiState.singleGroupIds(filter: Filter? = null) =
+fun ChatListUiState.singleGroupIds(filter: ChatListFilter? = null) =
     (if (filter == null) chatListGroups(this) else chatListGroups(this, filter))
         .single()
         .threads
         .map { it.id }
 
 fun ChatListUiState.archivedProjectIds() =
-    chatListGroups(this, Filter.Archived).mapNotNull { it.project?.id }
+    chatListGroups(this, ChatListFilter.Archived).mapNotNull { it.project?.id }
 
 fun ChatListUiState.assertRowIdle(checkUndo: Boolean = false, checkFailed: Boolean = true) {
     assertTrue(pendingRowActions.isEmpty())
@@ -675,7 +672,7 @@ interface ChatListTestSteps {
 
     fun TestScope.runRowAction(
         model: ChatListModel,
-        action: Action,
+        action: ChatRowAction,
         threadId: String = CHAT_PERSONAL,
         settle: Boolean = false,
     ) {

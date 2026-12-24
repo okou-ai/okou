@@ -80,6 +80,9 @@ internal constructor(
         hasArchiveMetadata = source == ChatListSource.Network,
     )
 
+    val hasCreation: Boolean
+        get() = creation != null
+
     val hasConfirmedCreation: Boolean
         get() = creation?.phase == ProjectCreatePhase.Confirmed
 

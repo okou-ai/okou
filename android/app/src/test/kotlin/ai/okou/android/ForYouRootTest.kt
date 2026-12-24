@@ -245,7 +245,12 @@ internal class ForYouChromeAndNavigationRootTest : ForYouRootFixture() {
         assertEquals(0.dp, inboxProject.top - forYou.bottom)
         val showAll = text(label(ChatListR.string.chat_show_all))
         showAll.assertDoesNotExist()
-        for (filter in listOf(ChatListR.string.chat_unread, ChatListR.string.chat_archived, ChatListR.string.chat_muted)) {
+        for (filter in
+            listOf(
+                ChatListR.string.chat_unread,
+                ChatListR.string.chat_archived,
+                ChatListR.string.chat_muted,
+            )) {
             selectFilter(filter)
             assertEquals(forYou, awaitForYouEntry())
             showAll.assertIsDisplayed()
@@ -272,7 +277,10 @@ internal class ForYouChromeAndNavigationRootTest : ForYouRootFixture() {
         selectFilter(ChatListR.string.chat_unread)
         assertEquals(forYou, awaitForYouEntry())
         assertEquals(inboxProject.top, awaitProjectBounds().top)
-        assertEquals(1, unmergedText(label(ChatListR.string.chat_show_all)).textLayoutResult().lineCount)
+        assertEquals(
+            1,
+            unmergedText(label(ChatListR.string.chat_show_all)).textLayoutResult().lineCount,
+        )
     }
 
     @Test

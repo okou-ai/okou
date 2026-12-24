@@ -12,6 +12,9 @@ internal constructor(
 ) {
     val hasPendingModelSwitch: Boolean
         get() = pending.any { it.isModelSwitch }
+
+    val hasFailures: Boolean
+        get() = failures.isNotEmpty()
 }
 
 internal data class ConversationModelEdit(

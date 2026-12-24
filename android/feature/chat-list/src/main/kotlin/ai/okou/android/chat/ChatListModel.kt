@@ -245,7 +245,7 @@ internal constructor(
     fun hasPendingModelSwitch(threadId: String): Boolean =
         conversationModelEdits[threadId]?.hasPendingModelSwitch == true
 
-    /** Hide unconfirmed provisional project children and their placeholder projects from the list. */
+    /** Hide unconfirmed provisional project children and their placeholder projects from lists. */
     fun withoutHiddenProjectEntries(
         hiddenProjectIds: Set<String>,
         hiddenThreadIds: Set<String>,
@@ -254,7 +254,8 @@ internal constructor(
         else
             copy(
                 threads = threads.filterNot { it.id in hiddenThreadIds },
-                projectList = projectList.copy(rows = projects.filterNot { it.id in hiddenProjectIds }),
+                projectList =
+                    projectList.copy(rows = projects.filterNot { it.id in hiddenProjectIds }),
             )
 
     /** Confirmed project workspace eligible for skills for an existing chat or new-chat target. */
@@ -517,6 +518,7 @@ class ChatListModel(
         threadId: String,
         boundary: HistoryReadBoundary?,
     ): Boolean = readMutations.acknowledgeDisplayedRead(threadId, boundary)
+
     private val sync = ChatListSync(service, dispatcher)
     private var confirmed: CachedChats? = null
     private var persistedCacheEpoch: Long? = null

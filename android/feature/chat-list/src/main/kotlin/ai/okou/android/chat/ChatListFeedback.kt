@@ -89,7 +89,7 @@ fun ProjectRenameDialogHost(
     )
 }
 
-/** Presents project deletion confirmation while the chat list is visible and dismisses otherwise. */
+/** Presents project deletion confirmation while the chat list is visible, dismissing otherwise. */
 @Composable
 fun ProjectDeleteDialogHost(
     list: ChatListUiState,
@@ -180,10 +180,9 @@ fun chatConversationRowFailureError(
     openRenameId: String?,
     snackbar: SnackbarHostState,
 ): PaneFeedbackError? {
-    val failure =
-        list.paneRowFailures(openRenameId).firstOrNull {
-            visibleConversationId != null && it.feedbackConversationId == visibleConversationId
-        }
+    val failure = list.paneRowFailures(openRenameId).firstOrNull {
+        visibleConversationId != null && it.feedbackConversationId == visibleConversationId
+    }
     return chatRowFailureError(chats, failure, snackbar)
 }
 
@@ -193,10 +192,9 @@ fun chatConversationModelFailureError(
     visibleConversationId: String?,
     snackbar: SnackbarHostState,
 ): PaneFeedbackError? {
-    val modelError =
-        visibleConversationId?.let { id ->
-            list.conversationModelEdits[id]?.failures?.firstOrNull()?.let { id to it }
-        }
+    val modelError = visibleConversationId?.let { id ->
+        list.conversationModelEdits[id]?.failures?.firstOrNull()?.let { id to it }
+    }
     return modelError?.let { (id, receipt) ->
         PaneFeedbackError(receipt.order) {
             PaneFeedbackFailure(snackbar, receipt, stringResource(receipt.value)) {
@@ -260,12 +258,11 @@ fun ChatListPaneFeedback(
 ) {
     val deleteFeedback = if (showChatList) list.projectList.deleteFeedback else emptyList()
     val paneFailures = list.paneRowFailures(openRenameId)
-    val rowError =
-        paneFailures.firstOrNull {
-            it.feedbackConversationId == null &&
-                it.feedbackWorkflowId == null &&
-                it.isVisibleInPane(showChatList, visibleConversationId, visibleWorkflowId)
-        }
+    val rowError = paneFailures.firstOrNull {
+        it.feedbackConversationId == null &&
+            it.feedbackWorkflowId == null &&
+            it.isVisibleInPane(showChatList, visibleConversationId, visibleWorkflowId)
+    }
     val projectError = deleteFeedback.firstOrNull()
     val batchError = list.markAllReadFailures.firstOrNull()?.takeIf { showChatList }
     val refreshError =

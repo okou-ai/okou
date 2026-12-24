@@ -10,8 +10,10 @@ import ai.okou.android.api.generated.Indicators
 import ai.okou.android.api.generated.IndicatorsThreadsValue
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.bounds
+import ai.okou.android.pixels
 import ai.okou.android.setOkouContent
 import ai.okou.android.testConfirmedChat
+import ai.okou.android.testModel
 import ai.okou.android.withTouchMode
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -20,7 +22,6 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
@@ -34,7 +35,6 @@ import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
-import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
@@ -45,8 +45,9 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.pressKey
-import kotlinx.coroutines.Dispatchers
+import androidx.lifecycle.ViewModelStore
 import kotlin.math.abs
+import kotlinx.coroutines.Dispatchers
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -204,12 +205,9 @@ internal class ChatListMenuUiTest : ComposeRuleFixture {
         }
         assertDisplayed("Pin chat", "Mark as read", "Manage chat")
         // Same-group reorder finishing adds Pin into an already-open menu without closing it.
+        val lock = ChatPinOrderLock(projectId = null, blocksUnpin = true)
         compose.runOnIdle {
-            uiState.value =
-                uiState.value.copy(
-                    activePinOrderLocks =
-                        mapOf(MENU_CHAT_A to ChatPinOrderLock(projectId = null, blocksUnpin = true)),
-                )
+            uiState.value = uiState.value.copy(activePinOrderLocks = mapOf(MENU_CHAT_A to lock))
         }
         assertMissing("Pin chat")
         assertDisplayed("Manage chat")
@@ -388,58 +386,62 @@ internal class ChatListMenuUiTest : ComposeRuleFixture {
         val cache = InMemoryChatListCache()
         val identity =
             WorkspaceIdentity("https://api.okou.ai/", "user-a", "session-a", "org-a", "member")
-        val chats =
-            listOnlyModel(
-                service = FakeChatListService(),
-                cache = cache,
-                identity = identity,
-                dispatcher = Dispatchers.Unconfined,
-                readDetail = { null },
-            )
-        val editor =
-            mutableStateOf<ProjectRename?>(
-                ProjectRename(
-                    WorkspaceRenameTarget.Project(project.id),
-                    project.name,
-                    restoreFocus = false,
-                ),
-            )
-        var closed = 0
-        compose.setOkouContent {
-            editor.value?.let { active ->
-                ProjectRenameDialogHost(
-                    chats = chats,
-                    list = state.value,
-                    editor = active,
-                    dismiss = {
-                        closed++
-                        editor.value = null
-                    },
+        val store = ViewModelStore()
+        try {
+            val chats = store.testModel {
+                listOnlyModel(
+                    service = FakeChatListService(),
+                    cache = cache,
+                    identity = identity,
+                    dispatcher = Dispatchers.Unconfined,
+                    readDetail = { null },
                 )
             }
-        }
-        assertDisplayed("Rename project")
-        compose.runOnIdle {
-            state.value =
-                state.value.copy(
-                    projectList =
-                        ProjectListUiState(
-                            phase = ChatReadPhase.Ready,
-                            source = ChatListSource.Network,
-                        ),
+            val editor =
+                mutableStateOf<ProjectRename?>(
+                    ProjectRename(
+                        WorkspaceRenameTarget.Project(project.id),
+                        project.name,
+                        restoreFocus = false,
+                    ),
                 )
+            var closed = 0
+            compose.setOkouContent {
+                editor.value?.let { active ->
+                    ProjectRenameDialogHost(
+                        chats = chats,
+                        list = state.value,
+                        editor = active,
+                        dismiss = {
+                            closed++
+                            editor.value = null
+                        },
+                    )
+                }
+            }
+            assertDisplayed("Rename project")
+            compose.runOnIdle {
+                state.value =
+                    state.value.copy(
+                        projectList =
+                            ProjectListUiState(
+                                phase = ChatReadPhase.Ready,
+                                source = ChatListSource.Network,
+                            ),
+                    )
+            }
+            compose.waitForIdle()
+            assertEquals(1, closed)
+            assertMissing("Rename project")
+        } finally {
+            store.clear()
         }
-        compose.waitForIdle()
-        assertEquals(1, closed)
-        assertMissing("Rename project")
     }
 
     private fun dialogText(label: String) = node(hasText(label) and hasAnyAncestor(isDialog()))
 
     private fun SemanticsNodeInteraction.press(key: Key): SemanticsNodeInteraction =
-        performKeyInput {
-            pressKey(key)
-        }
+        performKeyInput { pressKey(key) }
 
     private fun SemanticsNodeInteraction.assertRadioButton(selected: Boolean) =
         assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.RadioButton)).let {
@@ -450,8 +452,8 @@ internal class ChatListMenuUiTest : ComposeRuleFixture {
         selected: SemanticsNodeInteraction,
         other: SemanticsNodeInteraction,
     ) {
-        val chosen = selected.captureToImage().toPixelMap()
-        val plain = other.captureToImage().toPixelMap()
+        val chosen = selected.pixels()
+        val plain = other.pixels()
         val expected = plain[8, plain.height / 2]
         val actual = chosen[8, chosen.height / 2]
         assertTrue(

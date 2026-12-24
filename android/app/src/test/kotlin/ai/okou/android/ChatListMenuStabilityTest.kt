@@ -180,7 +180,9 @@ internal class ChatListSwipeMotionTest : ChatListInteractionFixture() {
             pinRow.assertDoesNotExist()
             state.update {
                 if (provisional)
-                    withUpdates(acceptedNewChats = listOf(ProvisionalChat(incoming.id, MENU_PROJECT)))
+                    withUpdates(
+                        acceptedNewChats = listOf(ProvisionalChat(incoming.id, MENU_PROJECT)),
+                    )
                 else withUpdates(threads = threads + incoming)
             }
         }
@@ -687,7 +689,9 @@ internal class ChatListClippedSwipeTest : ChatListInteractionFixture() {
         val list = listWithPins(extraRows = 2, childProject = null)
         val withEmpty =
             showListEnd(
-                list.withUpdates(projectList = list.projectList.withUpdates(rows = list.projects + empty)),
+                list.withUpdates(
+                    projectList = list.projectList.withUpdates(rows = list.projects + empty),
+                ),
             )
         assertTrue(text("Empty").displayedBounds().top < listTop())
         assertRollbackAtEnd(distanceFromEnd = 12.dp, state = withEmpty) { prependNewPin(it) }

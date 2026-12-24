@@ -3,6 +3,7 @@
 package ai.okou.android.chat
 
 import ai.okou.android.CHAT_DATE
+import ai.okou.android.CHAT_EVENT
 import ai.okou.android.CHAT_IN_PROJECT
 import ai.okou.android.CHAT_PERSONAL
 import ai.okou.android.CHAT_PROJECT
@@ -412,8 +413,7 @@ internal class ChatListPresentationTest : ChatListTestFixture() {
                 )
                 .skillWorkspaceProject(CHAT_IN_PROJECT, null),
         )
-        val archivedState =
-            state.copy(projectList = ProjectListUiState(rows = listOf(archived)))
+        val archivedState = state.copy(projectList = ProjectListUiState(rows = listOf(archived)))
         assertEquals(archived, archivedState.skillWorkspaceProject(CHAT_IN_PROJECT, null))
         assertNull(archivedState.skillWorkspaceProject(null, CHAT_PROJECT))
     }
@@ -437,17 +437,35 @@ internal class ChatListPresentationTest : ChatListTestFixture() {
         val creating =
             networkReady.copy(
                 rows = emptyList(),
-                creation = ProjectCreation("new-project", "Draft", ProjectCreatePhase.Creating),
+                creation =
+                    ProjectCreation(
+                        id = "new-project",
+                        name = "Draft",
+                        phase = ProjectCreatePhase.Creating,
+                        fromThreadId = null,
+                    ),
             )
         assertFalse(creating.isDeletedForDraft("new-project"))
         val unconfirmed =
             creating.copy(
-                creation = ProjectCreation("new-project", "Draft", ProjectCreatePhase.Unconfirmed),
+                creation =
+                    ProjectCreation(
+                        id = "new-project",
+                        name = "Draft",
+                        phase = ProjectCreatePhase.Unconfirmed,
+                        fromThreadId = null,
+                    ),
             )
         assertFalse(unconfirmed.isDeletedForDraft("new-project"))
         val rejected =
             creating.copy(
-                creation = ProjectCreation("new-project", "Draft", ProjectCreatePhase.Rejected),
+                creation =
+                    ProjectCreation(
+                        id = "new-project",
+                        name = "Draft",
+                        phase = ProjectCreatePhase.Rejected,
+                        fromThreadId = null,
+                    ),
             )
         assertTrue(rejected.isDeletedForDraft("new-project"))
         assertFalse(ProjectListUiState(source = ChatListSource.Cache).isDeletedForDraft("missing"))
@@ -464,7 +482,8 @@ internal class ChatListPresentationTest : ChatListTestFixture() {
                 projectList = ProjectListUiState(rows = listOf(project)),
             )
         assertEquals(state, state.withoutHiddenProjectEntries(emptySet(), emptySet()))
-        val filtered = state.withoutHiddenProjectEntries(setOf(CHAT_PROJECT), setOf(CHAT_IN_PROJECT))
+        val filtered =
+            state.withoutHiddenProjectEntries(setOf(CHAT_PROJECT), setOf(CHAT_IN_PROJECT))
         assertEquals(listOf(visible), filtered.threads)
         assertTrue(filtered.projects.isEmpty())
     }
@@ -500,21 +519,30 @@ internal class ChatListPresentationTest : ChatListTestFixture() {
         val newerUnread = "2026-11-14T00:00:00.000Z"
         var unreadAt = CHAT_DATE
         refreshedModelTest(
+            settle = true,
             setup = {
                 statusRead = { Indicators(emptyMap(), mapOf(CHAT_PERSONAL to unreadAt)) }
-                readWrite = { _, _ ->
-                    writeGate.await()
-                    ReadState(CHAT_DATE)
+                readWrite = { _, through ->
+                    if (through == null) {
+                        writeGate.await()
+                        ReadState(CHAT_DATE)
+                    } else ReadState(newerUnread)
                 }
             },
         ) { _, model ->
             assertTrue(model.isUnread(CHAT_PERSONAL))
-            model.projectAutomaticRead(CHAT_PERSONAL, CHAT_DATE)
+            val clearProjection =
+                checkNotNull(
+                    model.projectAutomaticRead(
+                        CHAT_PERSONAL,
+                        HistoryReadBoundary(CHAT_EVENT, 1L, CHAT_DATE),
+                    ),
+                )
             assertFalse(model.isUnread(CHAT_PERSONAL))
-            model.projectAutomaticRead(CHAT_PERSONAL, null)
+            clearProjection()
             assertTrue(model.isUnread(CHAT_PERSONAL))
 
-            assertTrue(model.performRowAction(CHAT_PERSONAL, ChatRowAction.MarkRead))
+            runRowAction(model, ChatRowAction.MarkRead)
             assertTrue(model.precedingReadWrite(CHAT_PERSONAL) != null)
             release(writeGate, settle = true)
             assertNull(model.precedingReadWrite(CHAT_PERSONAL))
@@ -522,7 +550,19 @@ internal class ChatListPresentationTest : ChatListTestFixture() {
             unreadAt = newerUnread
             refreshIndicators(model, settle = true)
             assertTrue(model.isUnread(CHAT_PERSONAL))
-            model.acknowledgeDisplayedRead(CHAT_PERSONAL, newerUnread)
+            assertFalse(
+                model.acknowledgeDisplayedRead(
+                    CHAT_PERSONAL,
+                    HistoryReadBoundary(CHAT_EVENT, 1L, CHAT_DATE),
+                ),
+            )
+            assertTrue(model.isUnread(CHAT_PERSONAL))
+            assertTrue(
+                model.acknowledgeDisplayedRead(
+                    CHAT_PERSONAL,
+                    HistoryReadBoundary(AltEventId, 2L, newerUnread),
+                ),
+            )
             assertFalse(model.isUnread(CHAT_PERSONAL))
         }
     }
