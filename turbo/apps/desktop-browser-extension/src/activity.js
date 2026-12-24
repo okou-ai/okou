@@ -394,6 +394,49 @@ export function installActivity(key) {
     if (allowWritten && written.has(field)) return false;
     return field.matches(":user-valid,:user-invalid");
   }
+  // Virtual focus belongs to this document, independent of snapshot handles.
+  // Keep only a weak reference. A fill already sent change, while a stream
+  // of appends needs one change when the agent leaves the control.
+  let pendingEdit;
+  function recordEdit(field, needsChange) {
+    pendingEdit = { ref: new WeakRef(field), type: field.type, needsChange };
+  }
+  function finishEdit(next) {
+    if (!pendingEdit) return;
+    const { ref, type, needsChange } = pendingEdit;
+    const field = ref.deref();
+    if (field && (field === next || next.closest("label")?.control === field))
+      return;
+    pendingEdit = undefined;
+    const value = field?.value;
+    function checkField() {
+      if (
+        !field?.isConnected ||
+        field.ownerDocument !== document ||
+        field.type !== type ||
+        field.value !== value ||
+        field.matches(":disabled,[readonly]") ||
+        editing(field, true)
+      )
+        throw new Error("Field changed before leaving");
+    }
+    checkField();
+    if (needsChange) {
+      field.dispatchEvent(new Event("change", { bubbles: true }));
+      checkField();
+    }
+    for (const name of ["blur", "focusout"]) {
+      field.dispatchEvent(
+        new FocusEvent(name, {
+          bubbles: name === "focusout",
+          composed: true,
+          relatedTarget: next,
+        }),
+      );
+      checkField();
+    }
+    return true;
+  }
   function remember(event) {
     const { isTrusted, target, type } = event;
     if (!isTrusted || !(target instanceof Element)) return;
@@ -426,6 +469,8 @@ export function installActivity(key) {
     stop,
     show,
     editing,
+    recordEdit,
+    finishEdit,
     written,
     clicks,
     capture,
