@@ -7,8 +7,7 @@ import { navigateTo$ } from "../route.ts";
 import { ROUTES } from "../route-paths.ts";
 import { onDomEventFn } from "../utils.ts";
 import { setChatThreadArchived$ } from "./chat-event.ts";
-import { pendingChatThreadActions$ } from "./chat-thread-submission.ts";
-import { chatThreadMetaMap$ } from "./chat-thread-event-sourcing.ts";
+import { chatThreadActionTarget$ } from "./chat-thread-submission.ts";
 
 // One line says what happened and when the chat comes back. The API brings an
 // archived chat back on a new reply unless it is muted.
@@ -46,11 +45,8 @@ export const setChatThreadArchivedWithFeedback$ = command(
     signal: AbortSignal,
   ) => {
     signal.throwIfAborted();
-    const meta = get(chatThreadMetaMap$).get(threadId);
-    if (
-      meta?.archived === archived ||
-      get(pendingChatThreadActions$).has(threadId)
-    ) {
+    const meta = set(chatThreadActionTarget$, threadId);
+    if (!meta || meta.archived === archived) {
       return;
     }
     const leaving = archived && leaveThread === true;
@@ -62,7 +58,7 @@ export const setChatThreadArchivedWithFeedback$ = command(
       leaving ? set(navigateTo$, ROUTES.home, undefined, signal) : undefined,
     ]);
     signal.throwIfAborted();
-    const message = archiveToastMessage(archived, meta?.muted === true);
+    const message = archiveToastMessage(archived, meta.muted);
     toast.success(message, {
       ...TEXT_TOAST_ACTION,
       action: {
@@ -70,7 +66,7 @@ export const setChatThreadArchivedWithFeedback$ = command(
           return $.chat.toasts.undo;
         }),
         onClick: onDomEventFn(async () => {
-          if (get(pendingChatThreadActions$).has(threadId)) {
+          if (!set(chatThreadActionTarget$, threadId)) {
             return;
           }
           await set(
@@ -78,7 +74,7 @@ export const setChatThreadArchivedWithFeedback$ = command(
             { threadId, archived: !archived },
             get(rootSignal$),
           );
-          if (leaving) {
+          if (leaving && set(chatThreadActionTarget$, threadId)) {
             set(navigateToChat$, threadId);
           }
         }),

@@ -8,7 +8,9 @@ import userEvent from "@testing-library/user-event";
 import { test, expect } from "vitest";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import {
+  chatThreadArchiveContract,
   chatThreadByIdContract,
+  chatThreadMuteContract,
   chatThreadsContract,
   type ChatThreadEvent,
 } from "@okouai/api-contracts/contracts/chat-threads";
@@ -396,6 +398,29 @@ test("A failed list refresh after a missing chat response reports failure and al
   expect(location.pathname).toBe(route(release.id));
   await confirm(await deletion("Release plan"));
   await titles("Incident notes");
+});
+
+test.each([
+  { label: "Mute", undo: chatThreadMuteContract.unmute },
+  { label: "Archive", undo: chatThreadArchiveContract.unarchive },
+])("Undo for $label cannot change a deleted chat", async ({ label, undo }) => {
+  const writes: string[] = [];
+  await workspace([release, quiet], route(release.id), () => {
+    context.mocks.api(undo, ({ params, respond }) => {
+      writes.push(params.id);
+      return respond(204);
+    });
+  });
+  await filter("All");
+  await action("Quiet task", label);
+  const undoButton = await findFastControl("button", "Undo");
+  await confirm(await deletion("Quiet task"));
+  await titles("Release plan");
+  click(undoButton);
+  await filter("Unarchived");
+  await titles("Release plan");
+  expect(writes).toStrictEqual([]);
+  expect(location.pathname).toBe(route(release.id));
 });
 
 test("sidebar-chat-history-012 Undoing a mute restores the unread marker after explaining notification behavior", async () => {

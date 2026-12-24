@@ -5,6 +5,7 @@ import { rootSignal$ } from "../root-signal.ts";
 import { detach, Reason } from "../utils.ts";
 import {
   catchUpChatThreadEventSource$,
+  chatThreadMetaMap$,
   optimisticChatThreadCreateIds$,
 } from "./chat-thread-event-sourcing.ts";
 
@@ -45,6 +46,13 @@ export const pendingChatThreadActions$ = computed(
     return inFlight.size ? new Set([...creating, ...inFlight]) : creating;
   },
 );
+
+// An Undo toast or a recovery request can outlive the chat itself.
+export const chatThreadActionTarget$ = command(({ get }, threadId: string) => {
+  return get(pendingChatThreadActions$).has(threadId)
+    ? undefined
+    : get(chatThreadMetaMap$).get(threadId);
+});
 
 export function chatThreadActionsPending(threadId: string | undefined) {
   return computed((get) => {

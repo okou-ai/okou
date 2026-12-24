@@ -32,6 +32,11 @@ import {
   promptEvent,
 } from "./chat-run-test-fixtures.ts";
 import { findNamedMenuItem } from "./chat-attachment-test-helpers.ts";
+import {
+  chatListEvent,
+  chatListThread,
+  installChatListStream,
+} from "./chat-list-test-helpers.ts";
 
 const context = testContext();
 
@@ -411,6 +416,50 @@ test("chat-thread-header-actions-006 undoing archive returns to the original mob
     "aria-disabled",
     "true",
   );
+});
+
+test("Undoing a mobile archive stays on the list if the chat disappears before the response", async () => {
+  const requested = context.mocks.deferred<void>();
+  const finish = context.mocks.deferred<void>();
+  const next = chatListThread(12, nextTitle, { id: mailbox(false) });
+  const current = chatListThread(11, firstTitle, { id: RUN_THREAD_ID });
+  const stream = installChatListStream(context, {
+    caseId: 864,
+    snapshot: [current, next],
+  });
+  context.mocks.api(chatThreadArchiveContract.archive, ({ respond }) => {
+    return respond(204);
+  });
+  context.mocks.api(
+    chatThreadArchiveContract.unarchive,
+    async ({ respond }) => {
+      requested.resolve();
+      await finish.promise;
+      return respond(204);
+    },
+  );
+  await enter();
+  click(await action("Archive"));
+  click(await findButton("Undo"));
+  const removed = chatListEvent(864, 2, "deleted", current.id);
+  try {
+    await requested.promise;
+    await screen.findByText(firstTitle);
+    stream.setEvents([removed]);
+    context.mocks.ably.trigger("threadListChanged");
+    await waitFor(() => {
+      expect(screen.queryByText(firstTitle)).toBeNull();
+    });
+  } finally {
+    finish.resolve();
+  }
+  stream.setEvents([
+    removed,
+    chatListEvent(864, 3, "renamed", next.id, { title: "Latest worksheet" }),
+  ]);
+  context.mocks.ably.trigger("threadListChanged");
+  await screen.findByText("Latest worksheet");
+  expect(location.pathname).toBe("/");
 });
 
 test("chat-thread-header-actions-007 unmuting from the desktop header clears the mobile mute", async () => {

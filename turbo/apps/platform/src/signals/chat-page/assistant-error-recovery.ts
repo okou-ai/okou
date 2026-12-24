@@ -27,7 +27,7 @@ import { textToMessageDocument } from "../okou-page/user-message-document-codec.
 import type { ChatEventSignals } from "./chat-event-signals.ts";
 import type { ChatEventGroup } from "./chat-event.ts";
 import { threadMeta } from "./chat-thread-event-sourcing.ts";
-import { pendingChatThreadActions$ } from "./chat-thread-submission.ts";
+import { chatThreadActionTarget$ } from "./chat-thread-submission.ts";
 import { runOptionsFromModelProviderSelection } from "./model-selection-request.ts";
 
 type AssistantErrorRecoveryKind =
@@ -604,18 +604,11 @@ export function createAssistantErrorRecoverySignals(deps: {
       return (await get(candidate$))?.id ?? null;
     },
   );
-  // Check before spending a reset and again before sending. A sidebar
-  // deletion can start while the reset request is in flight.
-  const recoveryTarget$ = computed((get) => {
-    return get(pendingChatThreadActions$).has(deps.threadId)
-      ? null
-      : get(threadMeta$);
-  });
   const sendContinueMessage$ = command(
     async ({ get, set }, signal: AbortSignal): Promise<boolean> => {
       const features = await get(featureSwitches$);
       signal.throwIfAborted();
-      const meta = get(recoveryTarget$);
+      const meta = set(chatThreadActionTarget$, deps.threadId);
       if (!meta) {
         return false;
       }
@@ -674,7 +667,11 @@ export function createAssistantErrorRecoverySignals(deps: {
     async ({ get, set }, signal: AbortSignal): Promise<boolean> => {
       const recovery = await get(assistantErrorRecovery$);
       signal.throwIfAborted();
-      if (!recovery?.actions.resetAndTryAgain || !get(recoveryTarget$)) {
+      // A deletion can start during the reset. Check again before sending.
+      if (
+        !recovery?.actions.resetAndTryAgain ||
+        !set(chatThreadActionTarget$, deps.threadId)
+      ) {
         return false;
       }
       const result = await set(
