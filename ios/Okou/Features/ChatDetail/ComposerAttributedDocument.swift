@@ -137,6 +137,7 @@ enum ComposerAttributedDocument {
       switch part["type"]?.string {
       case "chat_thread": return "[\(escaped)](/chats/\(part["threadId"]?.string ?? ""))"
       case "remote_device", "project": return "@" + name
+      case "workspace_skill": return "/" + (part["name"]?.string ?? "")
       case "workspace_file": return "@" + (part["path"]?.string ?? "")
       case "text": return part["text"]?.string ?? ""
       default: return name
@@ -174,6 +175,7 @@ final class ComposerReferenceAttachment: NSTextAttachment {
 
   var referenceFont = ComposerAttributedDocument.font
   var title: String {
+    if part["type"]?.string == "workspace_skill" { return "/" + (part["name"]?.string ?? "") }
     if part["type"]?.string == "workspace_file" { return part["path"]?.string ?? "" }
     let name = part["nameSnapshot"]?.string ?? part["titleSnapshot"]?.string ?? ""
     guard case .array(let profiles) = part["chromeProfiles"] else { return name }
@@ -185,6 +187,7 @@ final class ComposerReferenceAttachment: NSTextAttachment {
     case "remote_device": "monitor"
     case "project": "folder"
     case "workspace_file": part["entryKind"]?.string == "directory" ? "folder" : "file"
+    case "workspace_skill": "terminal"
     case "artifact": "package"
     default: "file"
     }
@@ -202,7 +205,7 @@ final class ComposerReferenceAttachment: NSTextAttachment {
         return String(localized: "Computer: \(title)", table: "Computers")
       }
       if part["type"]?.string == "project" { return String(localized: "Project: \(title)") }
-      if part["type"]?.string == "artifact" || part["type"]?.string == "workspace_file" {
+      if ["artifact", "workspace_file", "workspace_skill"].contains(part["type"]?.string ?? "") {
         return title
       }
       let kind = part["type"]?.string == "chat_thread" ? "Chat" : "Template"

@@ -15,14 +15,25 @@ struct ComposerMentionSource: Equatable {
   var projectID: String?
   var threadID: String?
 
-  func request(for query: String) -> Request? {
+  private var activeProject: ChatProject? {
     let activeID: String?
     if let threadID {
       activeID = threads.first { $0.id == threadID && !$0.isHidden }?.projectId
     } else {
       activeID = projectID
     }
-    guard let project = projects.first(where: { $0.id == activeID }) else { return nil }
+    return projects.first { $0.id == activeID }
+  }
+
+  var skillProjectID: String? {
+    guard let project = activeProject, project.connectionId != nil, project.path != nil,
+      threadID != nil || !project.isArchived
+    else { return nil }
+    return project.id
+  }
+
+  func request(for query: String) -> Request? {
+    guard let project = activeProject else { return nil }
     let anchor = threadID ?? threads.first { $0.projectId == project.id && !$0.isHidden }?.id
     return .init(project: project, threadID: anchor, query: query)
   }

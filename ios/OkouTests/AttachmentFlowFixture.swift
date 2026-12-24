@@ -33,6 +33,7 @@ final class AttachmentFlowFixture: Sendable {
     sending: @escaping @Sendable () async -> Void = {},
     draftRead: @escaping @Sendable () async -> Void = {},
     workflows: ChatHTTPFixture.Handler? = nil,
+    projectSkills: ChatHTTPFixture.Handler? = nil,
     voiceInput: ChatHTTPFixture.Handler? = nil,
     attachment: ChatAttachment? = nil,
     fileChecks: [String: HTTPResponseGate] = [:],
@@ -65,6 +66,11 @@ final class AttachmentFlowFixture: Sendable {
         return try await voiceInput(request)
       case "/api/chat-threads/snapshot", "/api/chat-threads/events", "/api/indicators":
         return try await Self.navigationResponse(request, path: path, threadList: threadList)
+      case let path where path.hasPrefix("/api/projects/") && path.hasSuffix("/skills"):
+        guard request.httpMethod == "GET", request.url?.query == nil, let projectSkills else {
+          throw URLError(.unsupportedURL)
+        }
+        return try await projectSkills(request)
       case "/api/workflows/for-composer" where request.httpMethod == "GET":
         guard request.url?.query == nil, let workflows else { throw URLError(.unsupportedURL) }
         return try await workflows(request)
