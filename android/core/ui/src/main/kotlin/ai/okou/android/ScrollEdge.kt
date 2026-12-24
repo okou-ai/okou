@@ -23,8 +23,12 @@ private val ScrollEdgeDepth = OkouSpace.lg
  */
 val ScrollUnderBar = OkouSpace.xxxl
 
-/** A smooth step from the ground to nothing: a straight ramp reads as a band with two edges. */
-private val SoftFade = listOf(0f to 1f, 0.25f to 0.84f, 0.5f to 0.5f, 0.75f to 0.16f, 1f to 0f)
+/**
+ * Half of a smooth step from the ground to nothing; drawn twice it eases at both ends, where a
+ * straight ramp reads as a band with two edges. A single gradient of the whole curve needs more
+ * than three stops, and those take down the emulator's software renderer that CI tests on.
+ */
+private val SoftFade = listOf(0f to 1f, 0.7f to 0.07f, 1f to 0f)
 
 /**
  * iOS 26's soft scroll edge, for a page under a bar that shares its [ground] and has no divider:
@@ -101,7 +105,7 @@ fun Modifier.underFloatingBars(
         }
 }
 
-/** One gradient, so that its [solid] start meets the fade without a seam. */
+/** One rectangle, so that its [solid] start meets the fade without a seam. */
 private fun DrawScope.drawSoftFade(
     ground: Color,
     from: Float,
@@ -110,15 +114,15 @@ private fun DrawScope.drawSoftFade(
     shown: Float = 1f,
 ) {
     if (shown == 0f) return
-    val start = solid / abs(to - from)
-    val stops = SoftFade.map { (at, alpha) ->
-        start + at * (1f - start) to ground.copy(alpha = ground.alpha * alpha * shown)
+    val stops = SoftFade.map { (at, alpha) -> at to ground.copy(alpha = alpha * shown) }
+    val fade = Brush.verticalGradient(*stops.toTypedArray(), startY = from + solid, endY = to)
+    repeat(2) {
+        drawRect(
+            fade,
+            topLeft = Offset(0f, minOf(from, to)),
+            size = Size(size.width, abs(to - from)),
+        )
     }
-    drawRect(
-        Brush.verticalGradient(*stops.toTypedArray(), startY = from, endY = to),
-        topLeft = Offset(0f, minOf(from, to)),
-        size = Size(size.width, abs(to - from)),
-    )
 }
 
 /** The same edge for a lazy list, whose offset is known only within its first item. */
