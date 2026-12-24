@@ -510,14 +510,16 @@ internal fun ChatListScreen(
     val newlyExpanded =
         if (expansionChanged) expandedProjectIds - precedingIds.orEmpty() else emptySet()
     // Give Compose stable lazy item positions without animating the initial disk restore.
-    // As on iOS, the first list shown stands still; later changes animate. A swipe moves its own
+    // As on iOS, the first list shown stands still; later changes animate. Flipping a plain ref
+    // avoids a frame-2 full-list recomposition while immediatePlacement + fadeOutSpec arm the
+    // item animator on frame 1 so the first subsequent change animates. A swipe moves its own
     // slot frame by frame, so the rows around it follow in the same frame: a snap placement would
-    // land a frame late, so lists without projects place rows directly.
-    var rowsShown by remember(listState) { mutableStateOf(false) }
-    if (!rowsShown && hasConfirmedChatList) {
-        LaunchedEffect(Unit) {
+    // land a frame late, so lists without projects place rows directly during swipes.
+    val rowsShown = remember(listState) { RowsShownState() }
+    if (!rowsShown.shown && hasConfirmedChatList) {
+        LaunchedEffect(listState) {
             withFrameNanos {}
-            rowsShown = true
+            rowsShown.shown = true
         }
     }
     // The frame a swipe ends hands its slot to the row or line that takes its place; that
@@ -525,12 +527,15 @@ internal fun ChatListScreen(
     val swipeLastFrame = remember { BooleanArray(1) }
     val swipeJustEnded = swipeLastFrame[0] && swipes.isEmpty()
     SideEffect { swipeLastFrame[0] = swipes.isNotEmpty() }
-    val rowMotion = rowsShown && !reducedMotion && swipes.isEmpty() && !swipeJustEnded
+    val steadyMotion = !reducedMotion && swipes.isEmpty() && !swipeJustEnded
+    val rowMotion = rowsShown.shown && steadyMotion
     val rowFadeSpec = rowFade.takeIf { rowMotion }
+    val rowFadeOutSpec = rowFade.takeIf { hasConfirmedChatList && steadyMotion }
     val placement =
         when {
             expansionChanged -> projectPlacement
             rowMotion -> rowPlacement
+            !rowsShown.shown && hasConfirmedChatList && steadyMotion -> immediatePlacement
             knownProjects.isEmpty() -> null
             else -> immediatePlacement
         }
@@ -859,7 +864,8 @@ internal fun ChatListScreen(
                                     projectsDividerMotion,
                                     label = "projectsDivider",
                                 )
-                            val divider = Modifier.animateItem(rowFadeSpec, placement, rowFadeSpec)
+                            val divider =
+                                Modifier.animateItem(rowFadeSpec, placement, rowFadeOutSpec)
                             ProjectsDivider(
                                 if (!projectsDividerLeaves && height.value == 1f) divider
                                 else
@@ -894,7 +900,8 @@ internal fun ChatListScreen(
                         val archived = project.archived == true
                         val canStartChat = newChatEnabled && !archived
                         item(key = key) {
-                            val header = Modifier.animateItem(rowFadeSpec, placement, rowFadeSpec)
+                            val header =
+                                Modifier.animateItem(rowFadeSpec, placement, rowFadeOutSpec)
                             val activity = collapsedActivity[project.id]
                             if (closingChildren != null) {
                                 // The header leaving with its last chats, drawn as the row it
@@ -1020,6 +1027,7 @@ internal fun ChatListScreen(
                                         section === moveFocusSection && section.collapsed
                                     },
                                 onMoveFocusFinished = onMoveFocusFinished,
+                                reducedMotion = reducedMotion,
                             )
                         }
                     }
@@ -1040,7 +1048,7 @@ internal fun ChatListScreen(
                                         when {
                                             swiping -> null
                                             project != null && expansionChanged -> projectDisclosure
-                                            else -> rowFadeSpec
+                                            else -> rowFadeOutSpec
                                         },
                                 )
                             return if (group.projectId == null) item else item.projectChildIndent()
@@ -1169,6 +1177,7 @@ internal fun ChatListScreen(
                                     performAction = { action ->
                                         performRowAction(id, action).let {}
                                     },
+                                    reducedMotion = reducedMotion,
                                 ) {
                                     if (provisional != null) openProvisional(provisional)
                                     else open(checkNotNull(thread))
@@ -1183,7 +1192,7 @@ internal fun ChatListScreen(
                 item(key = ShowAllChatsKey) {
                     SidebarFilterRow(
                         R.string.chat_show_all,
-                        Modifier.animateItem(rowFadeSpec, placement, rowFadeSpec),
+                        Modifier.animateItem(rowFadeSpec, placement, rowFadeOutSpec),
                     ) {
                         showFilter(ChatListFilter.Inbox)
                     }
@@ -1593,6 +1602,10 @@ private suspend fun LazyListState.revealMovedProject(key: String, index: Int, pr
 
 private class ChatListProjectIds(var ids: Set<String>?)
 
+private class RowsShownState {
+    var shown = false
+}
+
 @Composable
 internal fun rememberChatListGroups(
     threads: List<ConfirmedChat>,
@@ -1820,6 +1833,7 @@ private fun ProjectRow(
     onRenameFocusFinished: (WorkspaceRenameTarget) -> Unit,
     focusAfterMove: ProjectMoveFocus?,
     onMoveFocusFinished: (ProjectMoveFocus) -> Unit,
+    reducedMotion: Boolean,
 ) {
     val collapsed = activity != null
     val locale = LocalConfiguration.current.locales[0]
@@ -1854,9 +1868,11 @@ private fun ProjectRow(
                 restoreMenuFocus = rowFocused
                 menuOpen = true
             })
-    LaunchedEffect(canOpenMenu) { if (!canOpenMenu) menuOpen = false }
-    LaunchedWhenInteractive(menuOpen, deleteDialogOpen, restoreMenuFocus) {
-        if (!menuOpen && !deleteDialogOpen && restoreMenuFocus) {
+    if (menuOpen && !canOpenMenu) {
+        LaunchedEffect(Unit) { menuOpen = false }
+    }
+    if (!menuOpen && !deleteDialogOpen && restoreMenuFocus) {
+        LaunchedWhenInteractive(Unit) {
             restoreMenuFocus = false
             rowFocus.requestFocus()
         }
@@ -1870,6 +1886,7 @@ private fun ProjectRow(
         label = { UiR.string.composer_new },
         icon = { R.drawable.ic_edit_square },
         modifier = modifier,
+        reducedMotion = reducedMotion,
     ) { swipeModifier ->
         WithButtonFocusOutline(itemColors.contentColor, inset = ChatListRowFocusInset) {
             ListItem(
@@ -2127,6 +2144,7 @@ private fun ChatRow(
     renameFocus: WorkspaceRenameTarget?,
     onRenameFocusFinished: (WorkspaceRenameTarget) -> Unit,
     performAction: (ChatRowAction) -> Unit,
+    reducedMotion: Boolean,
     open: () -> Unit,
 ) {
     var menuOpen by remember(threadId) { mutableStateOf(false) }
@@ -2138,9 +2156,11 @@ private fun ChatRow(
     var rowFocused by remember { mutableStateOf(false) }
     var restoreMenuFocus by remember { mutableStateOf(false) }
     val canOpenMenu = actions.isNotEmpty() && pendingAction == null
-    LaunchedEffect(canOpenMenu) { if (!canOpenMenu) menuOpen = false }
-    LaunchedWhenInteractive(menuOpen, restoreMenuFocus) {
-        if (!menuOpen && restoreMenuFocus) {
+    if (menuOpen && !canOpenMenu) {
+        LaunchedEffect(Unit) { menuOpen = false }
+    }
+    if (!menuOpen && restoreMenuFocus) {
+        LaunchedWhenInteractive(Unit) {
             restoreMenuFocus = false
             if (enabled) rowFocus.requestFocus()
         }
@@ -2192,6 +2212,7 @@ private fun ChatRow(
             ChatRowAction.Delete.takeIf {
                 archiveAction != null && openMenu != null && it in actions
             },
+        reducedMotion = reducedMotion,
     ) { swipeModifier ->
         WithButtonFocusOutline(foreground, inset = ChatListRowFocusInset) {
             ListItem(

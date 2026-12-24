@@ -129,6 +129,14 @@ class CheckComposeEffectsTest(unittest.TestCase):
             "suspend fun ShimmerClock(l: Lifecycle) { l.repeatOnLifecycle(Lifecycle.State.STARTED) {} }\n",
             module="core/ui",
         )
+        self.main_source(
+            "designsystem/components/statusandfeedback/OkouRunningSpinner.kt",
+            "suspend fun Clock(l: Lifecycle) {\n"
+            "    val active = l.currentState.isAtLeast(Lifecycle.State.STARTED)\n"
+            "    l.repeatOnLifecycle(Lifecycle.State.STARTED) {}\n"
+            "}\n",
+            module="core/ui",
+        )
         self.assert_findings(0)
 
     def test_rejects_retired_interactive_lifecycle_start_effect(self) -> None:

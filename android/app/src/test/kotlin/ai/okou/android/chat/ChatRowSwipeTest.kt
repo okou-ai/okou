@@ -19,6 +19,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
@@ -46,6 +47,8 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.width
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.robolectric.annotation.Config
@@ -498,6 +501,157 @@ internal class ChatRowSwipeTest : ContentComposeFixture() {
         // With no row open, the same tap opens the row under it.
         second.performTouchInput { click() }
         assertEquals(1, opened)
+    }
+
+    @Test
+    fun draggingAndCommittedExitAvoidPerFrameRowRecomposition() {
+        val transition = mutableStateOf<ChatSwipeTransition?>(null)
+        var contentCompositions = 0
+        compose.setContent {
+            val active = transition.value
+            LaunchedEffect(active) { active?.settle(exit = true) {} }
+            Box(Modifier.width(300.dp).testTag("swipe")) {
+                ChatRowSwipe(
+                    ChatRowAction.MarkRead,
+                    ChatRowAction.Archive,
+                    {},
+                    activeSwipe = active,
+                    deleteAction = ChatRowAction.Delete,
+                ) { modifier ->
+                    SideEffect { contentCompositions++ }
+                    Box(modifier.fillMaxWidth().height(56.dp).testTag("swipe_foreground"))
+                }
+            }
+        }
+        val row = tag("swipe")
+        val foreground = tag("swipe_foreground")
+        val restingLeft = foreground.getUnclippedBoundsInRoot().left
+
+        row.performTouchInput {
+            down(center)
+            moveTo(center + Offset(-40.dp.toPx(), 0f))
+        }
+        compose.waitForIdle()
+        val afterDisplaced = contentCompositions
+        for (distance in listOf(70, 100, 130, 150)) {
+            row.performTouchInput { moveTo(center + Offset(-distance.dp.toPx(), 0f)) }
+            compose.waitForIdle()
+            assertEquals(restingLeft - distance.dp, foreground.getUnclippedBoundsInRoot().left)
+        }
+        assertEquals(
+            "Intermediate drag frames should not recompose row content",
+            afterDisplaced,
+            contentCompositions,
+        )
+        row.performTouchInput { cancel() }
+        compose.waitForIdle()
+
+        val thread = testConfirmedChat(id = "chat-exit", sortAt = "2026-12-06T00:00:00.000Z")
+        compose.runWithManualClock {
+            updateAndSettle {
+                transition.value =
+                    ChatSwipeTransition(
+                        thread = thread,
+                        action = ChatRowAction.MarkRead,
+                        leavesFilter = true,
+                        initialOffset = 75f,
+                        size = IntSize(300, 56),
+                        wasLastProjectChild = false,
+                    )
+            }
+            nextFrameAndSettle()
+            val compositionsAtStart = contentCompositions
+            advance(32)
+            val firstLeft = foreground.getUnclippedBoundsInRoot().left
+            advance(64)
+            val midLeft = foreground.getUnclippedBoundsInRoot().left
+            assertTrue(midLeft > firstLeft)
+            assertEquals(
+                "Committed exit frames should not recompose row content",
+                compositionsAtStart,
+                contentCompositions,
+            )
+        }
+    }
+
+    @Test
+    fun disposingAnOpenRowReleasesItsSwipeRowGroupSlot() {
+        val group = SwipeRowGroup()
+        val showRow = mutableStateOf(true)
+        compose.setOkouContent {
+            CompositionLocalProvider(LocalSwipeRowGroup provides group) {
+                Box(Modifier.width(300.dp)) {
+                    if (showRow.value) {
+                        ChatRowSwipe(ChatRowAction.MarkRead, ChatRowAction.Archive, {}) { modifier
+                            ->
+                            Box(modifier.fillMaxWidth().height(56.dp).testTag("swipe_foreground"))
+                        }
+                    }
+                }
+            }
+        }
+        tag("swipe_foreground").performTouchInput { slowDrag(-60f) }
+        compose.runOnIdle {
+            assertNotNull(group.open)
+            assertNotNull(group.openRow)
+            showRow.value = false
+        }
+        compose.runOnIdle {
+            assertNull(group.open)
+            assertNull(group.openRow)
+        }
+    }
+
+    @Test
+    fun subPixelFlingRetainsSwipeRowGroupOwnershipAndDirectOpenReassignmentClearsPreviousSlot() {
+        val group = SwipeRowGroup()
+        compose.setOkouContent {
+            CompositionLocalProvider(LocalSwipeRowGroup provides group) {
+                Box(Modifier.width(300.dp).testTag("swipe")) {
+                    ChatRowSwipe(ChatRowAction.MarkRead, ChatRowAction.Archive, {}) { modifier ->
+                        Box(modifier.fillMaxWidth().height(56.dp).testTag("swipe_foreground"))
+                    }
+                }
+            }
+        }
+        val row = tag("swipe")
+        val foreground = tag("swipe_foreground")
+        val restingLeft = foreground.getUnclippedBoundsInRoot().left
+
+        compose.runWithManualClock {
+            row.performTouchInput {
+                down(center)
+                moveTo(center + Offset(-60.dp.toPx(), 0f))
+                moveBy(Offset.Zero, delayMillis = 120)
+                moveTo(center + Offset(-40.dp.toPx(), 0f), delayMillis = 10)
+                moveTo(center + Offset(-20.dp.toPx(), 0f), delayMillis = 10)
+                moveTo(center + Offset(0.2f, 0f), delayMillis = 10)
+                up()
+            }
+            nextFrameAndSettle()
+            assertNotNull(
+                "Sub-pixel fling into open settle must keep SwipeRowGroup ownership",
+                group.open,
+            )
+            advanceAndSettle(300)
+            assertTrue(foreground.getUnclippedBoundsInRoot().left > restingLeft)
+            assertNotNull(group.open)
+        }
+
+        // Direct non-null reassignment clears the old row's callback and coordinates so clearing
+        // again does not re-invoke the previous owner.
+        compose.runOnIdle {
+            var closes = 0
+            val firstToken = Any()
+            val secondToken = Any()
+            group.claim(firstToken, group.openRow) { closes++ }
+            assertNotNull(group.openRow)
+            group.open = secondToken
+            assertEquals(1, closes)
+            assertNull(group.openRow)
+            group.open = null
+            assertEquals(1, closes)
+        }
     }
 
     private fun TouchInjectionScope.slowDrag(dp: Float) {
