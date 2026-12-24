@@ -44,6 +44,7 @@ interface InternalChatRunUsageSignals extends ChatRunUsageSignals {
   readonly estimateRefresh$: State<{ count: number; at: number }>;
 }
 
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.estimateRefresh$
 function createRunUsageSignals(
   threadId: string,
   runId: string,
@@ -131,6 +132,7 @@ export function createChatRunUsageSignals(
           }),
       );
       const previous = get(internalVisibleRuns$);
+      // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.estimateRefresh$
       const next = [...runIds].map((runId) => {
         return (
           previous.find((run) => {

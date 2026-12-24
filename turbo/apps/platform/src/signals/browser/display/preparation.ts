@@ -141,6 +141,7 @@ interface PreparationHost {
   readonly ownsTarget$: Computed<boolean>;
 }
 
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.calibration$
 function createPreparationState(context: PreparationHost) {
   const { current, ownsTarget$, target } = context;
   const calibration$ = state<Calibration>({ kind: "unbound" });

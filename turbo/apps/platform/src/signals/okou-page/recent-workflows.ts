@@ -44,6 +44,7 @@ function normalizeWorkflowIds(ids: readonly string[]): string[] {
 
 // Only the current session/root retains readiness and its ordered writes. Token
 // refreshes do not replace this graph; switching identity does.
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return<Promise>.readiness$
 const recentWorkflowOwner$ = computed(async (get) => {
   const sessionKey = get(authenticatedSessionKey$);
   get(rootVersion$);

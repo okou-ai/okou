@@ -43,6 +43,7 @@ const attachmentId$ = computed((get) => {
   return get(panelSearchParams$).get("pnl_attachmentId");
 });
 // This graph never owns a transcript, a composer or a message card.
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.failed$
 export const toolPanel$ = computed((get) => {
   get(authenticatedSessionKey$);
   get(toolKind$);
@@ -52,6 +53,7 @@ export const toolPanel$ = computed((get) => {
   }
   return createToolPanel(threadId);
 });
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.failed$
 function createToolPanel(threadId: string) {
   const catalog = createThreadGallery(threadId);
   const panel = createThreadPanelSignals(
@@ -152,6 +154,7 @@ export const setupToolPanel$ = command(
     }
   },
 );
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.failed$
 export const unavailableAttachment$ = computed((get) => {
   const owner = get(toolPanel$);
   return owner && get(owner.failed$) ? owner : null;

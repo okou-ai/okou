@@ -516,6 +516,7 @@ function firstRunIdForGroup(group: ChatEventGroup): string | undefined {
 // While a run is active or a prompt is being sent, a conversation that ends
 // with the user turn gets an empty assistant turn whose status row shows the
 // thinking indicator. Queued automation groups trail the active groups.
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return[].question.grant.duration$
 function withPendingAssistantGroup(
   groups: ChatEventGroup[],
   activeCount: number,
@@ -546,13 +547,16 @@ interface ChatEventRenderResources {
   readonly userMessageDocuments: ReadonlyMap<string, UserMessageRenderDocument>;
 }
 
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return[].question.grant.duration$
 function renderChatGroups(
   groups: readonly ChatEventGroup[],
   resources: ChatEventRenderResources,
 ): ChatEventGroup[] {
+  // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.question.grant.duration$
   return groups.map((group) => {
     return {
       ...group,
+      // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.userMessageRenderDocument.voicePlayer.elapsed$
       events: group.events.map((event) => {
         const document = resources.userMessageDocuments.get(event.id);
         return {
@@ -568,17 +572,20 @@ function renderChatGroups(
   });
 }
 
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.allSemanticChatGroups$.result[].question.grant.duration$
 function createRenderedChatGroups(
   semanticGroups$: ChatEventSignals["semanticGroups$"],
   runActive$: Computed<boolean>,
   eventRenderResources$: Computed<ChatEventRenderResources>,
 ) {
+  // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return[].question.grant.duration$
   const allSemanticChatGroups$ = computed((get): ChatEventGroup[] => {
     // Storage has already reconciled optimistic and persisted rows by ID.
     // Keep the same turns as the status and follow-up projections.
     const { activeGroups, allGroups } = get(semanticGroups$);
     // Resolve each run before windowing can separate a reply from its prompt.
     const modelsByRun = new Map<string, string>();
+    // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.events[].userMessageRenderDocument.voicePlayer.elapsed$
     const groups = allGroups.map(({ role, events }) => {
       return {
         beginEventId: events[0]!.event.id,
@@ -595,6 +602,7 @@ function createRenderedChatGroups(
 
   // Full-transcript consumers keep access to resources already prepared by
   // the window without creating resources for the rest of the transcript.
+  // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return[].question.grant.duration$
   const allChatGroups$ = computed((get): ChatEventGroup[] => {
     return renderChatGroups(
       get(allSemanticChatGroups$),
@@ -618,6 +626,7 @@ function chatEventUserMessage(
 }
 
 const registerUserMessageRenderDocument$ = command(
+  // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.voicePlayer.elapsed$
   (
     { set },
     document: UserMessageDocument,
@@ -732,6 +741,7 @@ const registerUserMessageRenderDocument$ = command(
   },
 );
 
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return[].userMessageRenderDocument.voicePlayer.elapsed$
 function enrichedChatEventsFromSemantic(
   entries: readonly SemanticChatEventState[],
   modelsByRun: Map<string, string>,
@@ -909,10 +919,12 @@ interface EventTreeRegistries {
   readonly imageLoads: ImageLoadRegistry;
 }
 
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.result.signals.busy$
 function createCardRefRegistrar(
   cards: EventTreeRegistries,
 ): Command<MarkdownCardRef, [CardDescriptorBlock]> {
   return command(
+    // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.signals.busy$
     (
       { set },
       { type: kind, descriptor }: CardDescriptorBlock,
@@ -1430,6 +1442,7 @@ function createEventTreeSignals(registries: EventTreeRegistries) {
   };
 }
 
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.internalUserMessageDocuments$
 function createUserMessageRenderDocumentSignals(
   artifactCardSignals: ArtifactCardSignalsRegistry,
   eventTrees$: Computed<ReadonlyMap<string, Root>>,
@@ -1538,6 +1551,7 @@ function createOptionsSelectionReceipts(
 const summaryOnly$ = computed(() => {
   return false;
 });
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.eventRenderResources$.result.userMessageDocuments<ReadonlyMap>.voicePlayer.elapsed$
 function createPagedEventResources({
   chatActionContext,
   chatEvents,
@@ -1632,6 +1646,7 @@ function createPagedEventResources({
 
   const { internalUserMessageDocuments$, ensureUserMessageDocuments$ } =
     createUserMessageRenderDocumentSignals(artifactCardSignals, eventTrees$);
+  // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.userMessageDocuments<ReadonlyMap>.voicePlayer.elapsed$
   const eventRenderResources$ = computed((get): ChatEventRenderResources => {
     return {
       trees: get(eventTrees$),
@@ -1660,6 +1675,7 @@ interface ThinkingIndicatorSources {
   readonly thinkingSummaries$: Computed<Promise<ThinkingSummaries | null>>;
 }
 
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.allSemanticChatGroups$.result[].question.grant.duration$
 function createPagedEventProjections({
   chatEvents,
   thinkingSources,
@@ -1780,6 +1796,7 @@ function createMarkThreadReadIfNeeded({
   });
 }
 
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.resourceCatalog.copyId$
 function createEventChangeEffects({
   threadId,
   chatEvents,
@@ -1941,6 +1958,7 @@ interface ChatThreadMessagePipelineOptions {
   prefillComposer$: Command<void, [string]>;
 }
 
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.resourceCatalog.copyId$
 function createChatThreadMessagePipeline({
   chatActionContext,
   chatEvents,
@@ -2025,6 +2043,7 @@ function createChatThreadMessagePipeline({
   const assistantErrorRecovery = createAssistantErrorRecoverySignals({
     threadId,
     chatEvents,
+    // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return<Promise>[].question.grant.duration$
     visibleRenderedChatGroups$: computed((get) => {
       return Promise.resolve(get(projections.allSemanticChatGroups$));
     }),
@@ -2095,6 +2114,7 @@ function createThreadDraftOwner(threadId: string): ThreadDraftOwner {
 // Keep the working set of recent drafts. Live panes, unfinished transfers
 // and edits still waiting for persistence are never evicted.
 const MAX_RECENT_DRAFTS = 24;
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return
 const draftCache$ = computed((get) => {
   get(authenticatedSessionKey$);
   return state(new Map<string, ThreadDraftOwner>());
@@ -2402,6 +2422,7 @@ function createEnsureVisibleEventTrees({
         Reason.Daemon,
         "Refresh project Git status",
       );
+      // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return[].userMessageRenderDocument.voicePlayer.elapsed$
       const visibleEvents = groups.flatMap((group) => {
         return group.events;
       });
@@ -2427,6 +2448,7 @@ function createEnsureVisibleEventTrees({
   );
 }
 
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.groupForEvent$.result.question.grant.duration$
 function createChatRenderWindow({
   threadId,
   syncRun$,
@@ -2464,6 +2486,7 @@ function createChatRenderWindow({
     const target = scrollTargetStartIndex(groups, get(threadScrollPosition$));
     return target === null ? start : Math.min(start, target);
   });
+  // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return[].question.grant.duration$
   const visibleChatGroups$ = computed((get): ChatEventGroup[] => {
     const groups = get(allSemanticChatGroups$);
     const range = get(transcriptWindow.range$);
@@ -2473,6 +2496,7 @@ function createChatRenderWindow({
     const start = get(windowStart$);
     return start === 0 ? groups : groups.slice(start);
   });
+  // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return[].question.grant.duration$
   const renderedVisibleChatGroups$ = computed((get) => {
     return renderChatGroups(
       // Semantic grouping separates the queue before the window is sliced.
@@ -2855,6 +2879,7 @@ function createThinkingIndicatorSignals() {
 // Factory: createChatPanelSignals
 // ---------------------------------------------------------------------------
 
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.visibleRows$.result[].model$.result.group.question.grant.duration$
 function publicChatThreadEventSignals(events: MessageListSignals) {
   return {
     agentActivity: events.agentActivity,
@@ -2897,6 +2922,7 @@ interface ChatThreadComposerContext {
   readonly onOptimisticSend?: (submission: ComposerSubmission) => void;
 }
 
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.create.imageSize$
 function createChatThreadComposerSignals(
   options: CreateChatThreadComposerSignalsOptions,
 ): ComposerSignals {
@@ -2954,6 +2980,7 @@ export const resumeThreadDraftHandoff$ = command(
   },
 );
 
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.create.imageSize$
 function createThreadComposerSignalsWithContext(
   threadId: string,
   chatEvents: ChatEventSignals,
@@ -3012,6 +3039,7 @@ function createThreadComposerSignalsWithContext(
 /**
  * Forks a passage into a new Chat with the default executor.
  */
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.prepare$.result.composer.create.imageSize$
 const createChatForwardComposerSignals: ChatForwardComposerFactory = (
   target: ChatForwardTarget,
   forward: ChatForwardContext,
@@ -3024,6 +3052,7 @@ const createChatForwardComposerSignals: ChatForwardComposerFactory = (
     projectId,
   );
   const prepare$ = command(
+    // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.composer.create.imageSize$
     ({ set }, signal: AbortSignal): ChatForwardComposerState => {
       signal.throwIfAborted();
       set(composer.setup$, signal);
@@ -3041,6 +3070,7 @@ const createChatForwardComposerSignals: ChatForwardComposerFactory = (
  * catches up the thread's events so the member can join running work there,
  * and it leaves that thread's saved draft untouched.
  */
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.composer.create.imageSize$
 export function createInPlaceThreadComposerSignals(
   threadId: string,
   onOptimisticSend: (submission: ComposerSubmission) => void,
@@ -3087,6 +3117,7 @@ function publicChatThreadScrollSignals(scroll: ChatThreadScrollSignals) {
   };
 }
 
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.responseFeedback.draft$
 export function createChatPanelSignals(
   threadId: string,
   draft: DraftSignals,

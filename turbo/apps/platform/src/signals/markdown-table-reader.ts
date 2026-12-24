@@ -3,6 +3,7 @@ import type { Element } from "hast";
 import { pageVersion$ } from "./page-signal.ts";
 
 // Page-scoped like the table connection: navigation closes an expanded table.
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return
 const pageExpandedTable$ = computed((get) => {
   get(pageVersion$);
   return state<Element | null>(null);

@@ -127,6 +127,7 @@ export interface NativeInput extends NativeInputHost {
   readonly dismissClipboard$: Command<void, []>;
 }
 
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.proxyType$
 function createNativeState(
   input$: Computed<NativeInputPort | null>,
   releaseFocus$: Command<void, []>,

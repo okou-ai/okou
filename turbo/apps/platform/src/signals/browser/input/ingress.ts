@@ -201,6 +201,7 @@ function createPendingCoalescing(pending$: State<Pending | null>) {
 }
 
 /** One animation-frame buffer preserves captured capability and sample ordering. */
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.pending$
 function createContinuousIngress(
   canvas$: Computed<HTMLCanvasElement | null>,
   current$: Command<InputBinding | null, []>,

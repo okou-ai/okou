@@ -26,6 +26,7 @@ const OKOU_PAID_TOOL_IDS: ReadonlySet<string> = new Set(
   AVAILABLE_PAID_TOOL_IDS,
 );
 
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.imageModel.upgrade.open$
 export function createPaidToolsSignals(
   createClient: ApiClientFactory,
   assertCurrent: () => void,
@@ -101,6 +102,7 @@ export function createPaidToolsSignals(
  * user model preference rather than the sparse disabled-tools table, so it is
  * read and written through that resource and its realtime refreshes.
  */
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.upgrade.open$
 function createImageModelSignals(
   createClient: ApiClientFactory,
   assertCurrent: () => void,
@@ -159,6 +161,7 @@ const paidToolsActive$ = computed((get) => {
 });
 
 /** One current identity and settings visit; same-identity refreshes retain it. */
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return<Promise>.imageModel.upgrade.open$
 export const paidToolsSettings$ = computed(async (get) => {
   const visit = get(settingsVisit$);
   const open = get(settingsDialogOpen$);

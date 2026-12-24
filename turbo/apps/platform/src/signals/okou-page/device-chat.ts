@@ -12,6 +12,7 @@ const session$ = state<{
   page: number;
   composer: ReturnType<typeof createComputerChatComposer>;
 } | null>(null);
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.create.imageSize$
 export const deviceChat$ = computed((get) => {
   const session = get(session$);
   return session?.page === get(pageVersion$) ? session.composer : null;

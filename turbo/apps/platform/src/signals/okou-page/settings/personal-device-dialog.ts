@@ -11,6 +11,7 @@ export type PersonalDeviceAuthArgs =
   | { readonly mode: "connect"; readonly showPlanUsageNotice?: boolean }
   | { readonly mode: "reconnect"; readonly modelProviderId: string };
 
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.dialog$
 export function createPersonalDeviceDialog<
   Result,
   Pending extends { readonly status: "pending"; readonly sessionToken: string },

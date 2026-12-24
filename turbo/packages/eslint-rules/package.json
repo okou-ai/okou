@@ -38,6 +38,7 @@
     "@typescript-eslint/rule-tester": "^8.76.0",
     "@typescript-eslint/utils": "^8.76.0",
     "@typescript/native": "npm:typescript@7.0.2",
+    "ccstate": "^6.1.0",
     "eslint": "^9.34.0",
     "libpg-query": "17.7.4",
     "oxlint": "^1.75.0",

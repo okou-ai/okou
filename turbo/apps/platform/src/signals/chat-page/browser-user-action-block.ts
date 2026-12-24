@@ -1152,6 +1152,7 @@ export function createBrowserUserActionCardSignalsRegistry(): BrowserUserActionC
     (threadId: string) => {
       return threadId;
     },
+    // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.revision$
     (threadId: string) => {
       const revision$ = state(0);
       return {

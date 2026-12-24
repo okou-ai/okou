@@ -67,6 +67,7 @@ interface Attempt {
   >;
 }
 
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.files$
 export function createGmailPreviewAttachments(mailDraftId: string) {
   const params = { mailDraftId };
   const resetLoad$ = resetSignal();

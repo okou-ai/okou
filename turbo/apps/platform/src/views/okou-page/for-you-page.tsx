@@ -435,6 +435,7 @@ function ForYouHeader({
   );
 }
 
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.deck.suggestions[].unavailable$
 function useForYouDeck() {
   const session = useGet(suggestionSession$);
   const page = useGet(session.page$);

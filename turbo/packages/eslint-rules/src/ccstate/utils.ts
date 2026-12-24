@@ -22,6 +22,8 @@ const SIGNALS_HELPER_GUIDES: Readonly<Record<string, string>> = {
 };
 
 const CUSTOM_RULE_GUIDES: Readonly<Record<string, string>> = {
+  "no-state-return":
+    "https://github.com/okou-ai/okou/blob/main/docs/app/platform-ccstate.md#writable-state-in-function-results",
   "no-multi-command-in-handler":
     "https://github.com/okou-ai/okou/blob/main/docs/react.md#user-or-domain-event-use-a-semantic-command",
 };

@@ -129,6 +129,7 @@ function modeRequestCurrent(
   );
 }
 
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.policy$
 function createSyncState() {
   const policy$ = state(createDisplayPolicy());
   const selection$ = state<Selection | null>(null);

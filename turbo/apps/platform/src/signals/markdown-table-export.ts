@@ -164,6 +164,7 @@ const saveTableFile$ = command(
   },
 );
 
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return
 const pageTableConnection$ = computed((get) => {
   get(pageVersion$);
   return state<TableGoogleConnection | null>(null);

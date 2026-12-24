@@ -143,6 +143,7 @@ export function ElicitationActionCard({
   );
 }
 
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.form.workspaceApproval.selection$
 function useMemberForm(signals: ElicitationActionSignals) {
   const request = useLoadable(signals.form$);
   const form = request.state === "hasData" ? request.data : undefined;
@@ -1391,6 +1392,7 @@ function preventComposingEnter(event: KeyboardEvent<HTMLFormElement>) {
   }
 }
 
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.selection$
 function useWorkspaceChoices(form: ElicitationFormSignals | null | undefined) {
   const remediation = useGoogleRemediation();
   // The tool context comes from the authenticated confirmation, never from chat text.

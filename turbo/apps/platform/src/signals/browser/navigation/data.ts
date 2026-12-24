@@ -34,6 +34,7 @@ function createAttachment(
   };
 }
 
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.document$
 function createNavigationState(
   sessionId: string,
   admitted$: Computed<boolean>,

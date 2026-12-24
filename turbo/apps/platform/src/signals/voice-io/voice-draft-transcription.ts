@@ -45,6 +45,7 @@ function isFinalSegment(
   return entry !== undefined && (entry.segment?.final ?? true);
 }
 
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.session$
 function createTranscriptionState() {
   const resetSession$ = resetSignal();
   const session$ = state<VoiceDraftTranscriptionSession | null>(null);

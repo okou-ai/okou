@@ -10,6 +10,7 @@ import { apiClient$ } from "../api-client.ts";
 import { authenticatedSessionKey$ } from "../auth.ts";
 import { createDeferredPromise, onRef } from "../utils.ts";
 
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.version$
 const sourceState$ = computed((get) => {
   get(authenticatedSessionKey$);
   return { version$: state(0), summaryVersion$: state(0) };
@@ -42,6 +43,7 @@ export const forYouSummary$ = computed(async (get) => {
 
 // Capture one summary request per visit or delivery. Reading a card can
 // change the sidebar badge without changing this snapshot.
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return
 export const forYouPageSummary$ = computed((get) => {
   get(pageVersion$);
   get(authenticatedSessionKey$);
@@ -110,6 +112,7 @@ export const updateForYouSource$ = command(
 );
 
 // The page can replace its feed entry while the same logical card stays active.
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return
 export const activeSuggestionImpression$ = computed((get) => {
   get(pageVersion$);
   return state<SuggestionImpression | null>(null);

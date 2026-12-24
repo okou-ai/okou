@@ -178,6 +178,7 @@ export const CONNECTOR_CATALOG_SEARCH_DEBOUNCE_MS = 200;
 export function createDebouncedConnectorKeyword() {
   // A canceled search belongs to its page. Replacing a keystroke must not
   // briefly expose the previous URL keyword as an immediate lookup.
+  // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return
   const pagePending$ = computed((get) => {
     get(pageVersion$);
     return state<{

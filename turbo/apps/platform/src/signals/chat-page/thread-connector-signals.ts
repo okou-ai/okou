@@ -12,6 +12,7 @@ import {
 } from "../external/connectors.ts";
 import { setAblyLoop$, setAblyPayloadLoop$ } from "../realtime.ts";
 
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.reload$
 function createTargetSignals(
   target: ConnectorAccountTarget,
   accessReload$: State<number>,
@@ -96,9 +97,11 @@ function createTargetSignals(
 
 // Only card registration creates entries. Notifications never create readers
 // for connectors that this thread has not used.
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.target().reload$
 export function createThreadConnectorSignals() {
   const targets = new Map<string, ReturnType<typeof createTargetSignals>>();
   const accessReload$ = state(0);
+  // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.reload$
   function target(value: ConnectorAccountTarget) {
     const key = connectorAccountTargetKey(value).toLowerCase();
     let signals = targets.get(key);
