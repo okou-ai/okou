@@ -21,6 +21,7 @@ import ai.okou.android.resolvePalette
 import ai.okou.android.runWithManualClock
 import ai.okou.android.state.ChatSearchState
 import ai.okou.android.state.SearchResultAnchor
+import ai.okou.android.stateDesc
 import ai.okou.android.testConfirmedChat
 import ai.okou.android.textLayoutResult
 import ai.okou.android.withKeyboardInput
@@ -87,12 +88,13 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
+private val inResults = inTag("chat_search_results")
+
 internal fun ComposeRuleFixture.assertSearchCount(
     domain: String,
     count: Int?,
     hasMore: Boolean = false,
 ) {
-    val inResults = hasAnyAncestor(hasTestTag("chat_search_results"))
     val heading = hasText(domain) and inResults
     if (count == null) {
         node(heading and SemanticsMatcher.keyIsDefined(SemanticsProperties.StateDescription))
@@ -100,10 +102,7 @@ internal fun ComposeRuleFixture.assertSearchCount(
         return
     }
     val announcement = if (hasMore) "At least $count results" else "Results: $count"
-    val resolved =
-        heading and SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, announcement)
-    waitExists(resolved)
-    node(resolved).assertIsDisplayed()
+    awaitMatch(heading and stateDesc(announcement)).assertIsDisplayed()
     val label = if (hasMore) "$count+" else count.toString()
     node(hasText(label) and inResults, useUnmergedTree = true).assertIsDisplayed()
     node(hasText(label) and inResults).assertDoesNotExist()
@@ -118,8 +117,6 @@ internal abstract class WorkspaceSearchScreenTestFixture : ComposeRuleFixture {
         createAndroidComposeRule<ComponentActivity>(
             ComposeUiTestConfig(TestMotionDurationScale(animationScale)),
         )
-
-    protected val inResults = inTag("chat_search_results")
 
     protected fun typeTab(type: String) = tag("search_type_$type")
 

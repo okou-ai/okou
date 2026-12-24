@@ -30,9 +30,9 @@ internal class WorkspaceSearchCompositionTest : ActivityComposeFixture() {
         val field = tag("chat_search_query")
         field.performTouchInput { click() }.assertIsFocused()
         compose.waitUntil(5_000) { ime.connection != null }
-        compose.runOnIdle { assertTrue(checkNotNull(ime.connection).commitText(keyword, 1)) }
+        ime.runConnection { commitText(keyword, 1) }
         checkPreview()
-        compose.runOnIdle { assertTrue(checkNotNull(ime.connection).setComposingText("bu", 1)) }
+        ime.runConnection { setComposingText("bu", 1) }
         field.assertTextContains(keyword + "bu").assertIsFocused()
         checkPreview()
     }
@@ -139,7 +139,7 @@ internal class WorkspaceSearchCompositionTest : ActivityComposeFixture() {
         text(shared.displayName).assertDoesNotExist()
         text(added.displayName).assertDoesNotExist()
         tag("chat_search_query").assertTextContains("acbu").assertIsFocused()
-        compose.runOnIdle { assertTrue(checkNotNull(ime.connection).commitText("", 1)) }
+        ime.runConnection { commitText("", 1) }
         waitExists(hasText(added.displayName))
         if (type == WorkspaceSearchType.All) assertSearchCount("Computers", 2)
         text(added.displayName).assertIsDisplayed()
@@ -228,7 +228,7 @@ internal class WorkspaceSearchCompositionTest : ActivityComposeFixture() {
             text("Google Drive").assertDoesNotExist()
             assertSearchCount("Connectors", null)
 
-            compose.runOnIdle { assertTrue(checkNotNull(ime.connection).commitText("", 1)) }
+            ime.runConnection { commitText("", 1) }
             assertSearchCount("Connectors", total)
             text("Google Drive").assertIsDisplayed()
         }
