@@ -1798,6 +1798,8 @@
         "createDraft": "ईमेल ड्राफ़्ट बनाएँ",
         "createFilter": "फ़िल्टर बनाएं",
         "createLabel": "लेबल बनाएं",
+        "forwardAllowed": "फ़ॉरवर्ड करने की अनुमति दी गई",
+        "forwardEmail": "ईमेल फ़ॉरवर्ड करें",
         "name": "Gmail",
         "policyReason": "आपके संगठन की नीति के अनुसार, Okou को ये ईमेल पढ़ने के लिए आपकी मंज़ूरी चाहिए।",
         "readConversation": "ईमेल की बातचीत पढ़ें",

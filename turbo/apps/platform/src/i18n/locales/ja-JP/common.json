@@ -1793,6 +1793,8 @@
         "createDraft": "メールの下書きを作成",
         "createFilter": "フィルタを作成",
         "createLabel": "ラベルを作成",
+        "forwardAllowed": "転送を許可しました",
+        "forwardEmail": "メールを転送",
         "name": "Gmail",
         "policyReason": "組織の方針により、Okou がこれらのメールを読むには承認が必要です。",
         "readConversation": "メールの会話を読む",

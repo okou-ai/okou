@@ -1812,6 +1812,8 @@
         "createDraft": "Criar rascunhos de e-mail",
         "createFilter": "Criar um filtro",
         "createLabel": "Criar um marcador",
+        "forwardAllowed": "Encaminhamento autorizado",
+        "forwardEmail": "Encaminhar e-mail",
         "name": "Gmail",
         "policyReason": "Sua organização exige aprovação antes que o Okou possa ler estes e-mails.",
         "readConversation": "Ler uma conversa por e-mail",

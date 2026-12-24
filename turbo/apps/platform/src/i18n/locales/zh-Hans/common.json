@@ -1793,6 +1793,8 @@
         "createDraft": "创建邮件草稿",
         "createFilter": "创建过滤器",
         "createLabel": "创建标签",
+        "forwardAllowed": "已授权转发",
+        "forwardEmail": "转发邮件",
         "name": "Gmail",
         "policyReason": "根据组织的要求，Okou 读取这些邮件前需要你允许。",
         "readConversation": "阅读邮件对话",

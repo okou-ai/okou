@@ -1798,6 +1798,8 @@
         "createDraft": "Create email drafts",
         "createFilter": "Create a filter",
         "createLabel": "Create a label",
+        "forwardAllowed": "Forwarding authorized",
+        "forwardEmail": "Forward email",
         "name": "Gmail",
         "policyReason": "Your organization requires approval before Okou can read these emails.",
         "readConversation": "Read an email conversation",

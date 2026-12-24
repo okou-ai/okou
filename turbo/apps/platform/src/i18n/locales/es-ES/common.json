@@ -1812,6 +1812,8 @@
         "createDraft": "Crear borradores de correo",
         "createFilter": "Crear un filtro",
         "createLabel": "Crear una etiqueta",
+        "forwardAllowed": "Reenvío autorizado",
+        "forwardEmail": "Reenviar correo",
         "name": "Gmail",
         "policyReason": "Tu organización requiere aprobación para que Okou pueda leer estos correos.",
         "readConversation": "Leer una conversación de correo",
