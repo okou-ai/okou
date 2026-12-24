@@ -161,7 +161,7 @@ memory metrics distinct from Java heap measurements.
 ## Native Presentation
 
 Before adding or changing product UI, update the relevant section of the
-[Android design specification](../../android/design/README.md#maintaining-the-specification).
+[Mobile design specification](../../mobile/design/README.md#maintaining-the-specification).
 Verify behavior and presentation against its acceptance scenarios.
 
 The [Android Design System](android-design-system.md) maps shared mobile visual tokens

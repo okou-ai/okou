@@ -12,15 +12,30 @@ git diff --no-renames --name-only -z "$base" "$head" -- > "$changed_files"
 has_changes=false
 ios_only=true
 crates_only=true
+mobile_design_docs_only=true
 codeql_needed=false
 workflow_script_tests_needed=false
 desktop_needed=false
 while IFS= read -r -d '' path; do
   has_changes=true
   case "$path" in
-    ios/* | docs/ios/*.[mM][dD]) crates_only=false ;;
-    crates/*) ios_only=false ;;
-    *) ios_only=false; crates_only=false ;;
+    ios/* | docs/ios/*.[mM][dD])
+      crates_only=false
+      mobile_design_docs_only=false
+      ;;
+    crates/*)
+      ios_only=false
+      mobile_design_docs_only=false
+      ;;
+    mobile/design/*.[mM][dD])
+      ios_only=false
+      crates_only=false
+      ;;
+    *)
+      ios_only=false
+      crates_only=false
+      mobile_design_docs_only=false
+      ;;
   esac
   # Desktop restores and publishes its caches with the iOS cache helper.
   if [[ "$path" == ios/scripts/build-cache.py ]]; then
@@ -29,7 +44,7 @@ while IFS= read -r -d '' path; do
   # App sources, string catalogs and docs do not feed the workflow fixtures.
   # Keep the suite for scripts, tools, configuration and unknown inputs.
   case "$path" in
-    ios/*.[mM][dD] | docs/ios/*.[mM][dD]) ;;
+    ios/*.[mM][dD] | docs/ios/*.[mM][dD] | mobile/design/*.[mM][dD]) ;;
     ios/scripts/* | ios/Tools/* | */Package.swift) workflow_script_tests_needed=true ;;
     ios/*.swift | ios/*.xcstrings) ;;
     *) workflow_script_tests_needed=true ;;
@@ -52,14 +67,15 @@ done < "$changed_files"
 if [ "$has_changes" = false ]; then
   ios_only=false
   crates_only=false
+  mobile_design_docs_only=false
   codeql_needed=true
   workflow_script_tests_needed=true
 fi
-if [ "$ios_only" = false ]; then
+if [ "$ios_only" = false ] && [ "$mobile_design_docs_only" = false ]; then
   desktop_needed=true
 fi
 ts_checks_needed=true
-if [ "$ios_only" = true ] || [ "$crates_only" = true ]; then
+if [ "$ios_only" = true ] || [ "$crates_only" = true ] || [ "$mobile_design_docs_only" = true ]; then
   ts_checks_needed=false
 fi
 printf 'ios-only=%s\nturbo-ts-checks-needed=%s\ncodeql-needed=%s\n' \

@@ -83,6 +83,7 @@ class ChangeSelectionTest(unittest.TestCase):
                 ".node-version",
                 "docs/android/android-development.md",
                 "docs/docs.md",
+                "mobile/design/principles.md",
                 ".github/scripts/artifacts/sign-okou-android-apk.sh",
                 ".github/scripts/checks/android_launcher.py",
                 "turbo/packages/api-contracts/src/validators/fixtures/android-versions.json",
