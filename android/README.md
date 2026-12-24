@@ -347,7 +347,7 @@ after upgrading can start at the default position.
 
 Use JDK 21, Python 3.9+, curl and unzip on Linux/macOS. The build targets JVM 17.
 Versions are pinned in `gradle/libs.versions.toml` and
-`gradle/wrapper/gradle-wrapper.properties`: Gradle 9.9.3, Kotlin/Compose compiler
+`gradle/wrapper/gradle-wrapper.properties`: Gradle 9.9.4, Kotlin/Compose compiler
 2.5.0, AGP 9.5.3 with built-in Kotlin, Compose BOM 2026.12.00 and Clerk 1.5.3.
 Compile SDK is 37.2 and build tools are 37.0.0. The app targets API 37 and supports API 28
 (Android 9). Java 21 runs the build; app bytecode targets JVM 17.
@@ -367,7 +367,7 @@ bash android/scripts/setup-sdk.sh
 bash android/scripts/setup-sdk.sh --accept-licenses
 ```
 
-The script downloads checksum-verified command-line tools `13114758` and installs
+The script downloads checksum-verified command-line tools `17093898` and installs
 `platforms;android-37.2`, `build-tools;37.0.0`, and platform-tools. It installs no
 emulator, system image, NDK, IDE, Java, or global shell-profile changes. Set
 `ANDROID_HOME` for an existing/custom SDK; otherwise setup/check default to
@@ -387,7 +387,7 @@ targets and locked dependencies. Kotlin compilation and JVM tests do not need
 the native build.
 
 ```bash
-"$ANDROID_HOME/cmdline-tools/13114758/bin/sdkmanager" --sdk_root="$ANDROID_HOME" "ndk;$(tr -d '[:space:]' < android/ndk-version.txt)"
+"$ANDROID_HOME/cmdline-tools/17093898/bin/sdkmanager" --sdk_root="$ANDROID_HOME" "ndk;$(tr -d '[:space:]' < android/ndk-version.txt)"
 ```
 
 The computer viewer and the restricted Node host use one
@@ -867,7 +867,7 @@ To run the smoke locally on Linux x64, set up the SDK, install the emulator
 packages and run the helper from `android/`:
 
 ```bash
-"$ANDROID_HOME/cmdline-tools/13114758/bin/sdkmanager" --sdk_root="$ANDROID_HOME" \
+"$ANDROID_HOME/cmdline-tools/17093898/bin/sdkmanager" --sdk_root="$ANDROID_HOME" \
   emulator 'system-images;android-35;google_apis;x86_64'
 bash scripts/test-release.sh
 ```
@@ -944,11 +944,16 @@ configuration. Only `arm64-v8a` libraries go into the Release APK.
 The four workflows cache each compressed library in the private R2 development
 bucket at `android-gradle-dependencies/node-jni-v1/<abi>-<inputs>.so.zst` under
 the 14-day lifecycle rule, keyed by ABI and build inputs (including
-Cargo configuration files). The key includes the full parsed Cargo lockfile except for
-the versions of unreferenced local packages such as `runner`. It always retains the
-`okou-node-android` version. A dependency with a version or source qualifier protects
-every package of that name. This normalization runs in memory only. Native builds
-use the original lockfile with `--locked`. Writable callers publish with `If-None-Match: *`
+Cargo configuration files). The key traverses `crates/Cargo.lock` from
+`okou-node-android` along non-dev workspace dependencies (normal, build and
+target-scoped dependencies declared in workspace manifests, plus transitive
+external lockfile dependencies), so version or dependency changes in unrelated
+workspace crates (such as `runner-*`, `guest-*` or `api-contracts`) and
+dev-only crates (`cli-test-support`, `raw-http-test-support`, etc.) preserve
+the key while retaining versions and lock entries for `okou-node-android`,
+`okou-node`, `ably-subscriber` and all reachable non-dev dependencies. This
+normalization runs in memory only. Native builds use the original manifests and
+lockfile with `--locked`. Writable callers publish with `If-None-Match: *`
 for first-writer-wins immutability so PRs, merge groups, main pushes, captures
 and releases share built libraries across refs. A missing or expired object,
 failed download or invalid archive triggers a clean build with the pinned NDK.
@@ -1018,6 +1023,26 @@ files (such as `android/.gradle/`) cannot trigger redundant refreshes. It
 validates the archive with the same checks as readers before uploading it with
 `inputs` object metadata via an atomic R2 `PutObject`.
 
+To avoid repeated per-file unit-test and Robolectric SDK downloads without
+bloating `dependencies-v2` for device or release jobs, `gradle-cache.py` also
+manages two supplemental overlays under the same 14-day lifecycle prefix,
+published solely by `build` on a successful main push (`publish-test`):
+
+- `android-gradle-dependencies/unit-test-v1/<os>-<arch>/<wrapper-hash>.tar.zst`:
+  `caches/modules-2/files-2.1` delta for JVM unit-test, `:checks`, Spotless, and
+  lint dependencies, restored in parallel on `build-test`, `build`, `lint`, and
+  `play-bundle` via non-overwriting merge. On a main refresh `build` skips
+  unpacking the stale overlay so obsolete versions do not accumulate, and only
+  publishes when `dependencies-v2` was restored and recorded its baseline file
+  manifest.
+- `android-gradle-dependencies/robolectric-v1/<os>-<arch>/<robolectric-version>.tar.zst`:
+  preinstrumented Robolectric Android SDK JARs unpacked into `~/.m2/repository`
+  (keyed by the `robolectric` version in `android/gradle/libs.versions.toml`),
+  restored in parallel on `build-test` and `build`. Republished on main when
+  missing, aging (>= 7d), or when `build` resolves an additional SDK JAR. Any
+  unseeded SDK or version bump falls back transparently through
+  `robolectric.dependency.repo.url`.
+
 Readers download the wrapper-scoped seed from R2 and validate every
 tar entry and zstd frame before unpacking into `~/.gradle`. When a seed's
 `inputs` metadata differs from the current `GRADLE_INPUTS`, restore still
@@ -1069,7 +1094,10 @@ an ancestor of `main` or the head of a non-Dependabot repository branch
 device).
 `start-gradle-proxy` runs a localhost-only (`127.0.0.1`) HTTP/1.1 SigV4 proxy
 in a dedicated step that holds the R2 credentials and exports
-`OKOU_GRADLE_REMOTE_CACHE_URL`, `OKOU_GRADLE_REMOTE_CACHE_PUSH=true`, and
+`OKOU_GRADLE_REMOTE_CACHE_URL`, `OKOU_GRADLE_REMOTE_CACHE_PUSH` (`true` for
+single-instance jobs and shard `0` when `SHARD_INDEX` is unset, empty, or `0`;
+`false` for non-zero parallel test shards so they read shared cache entries
+without racing on duplicate `PutObject` writes), and
 (except on `main` `instrumentation` shard 0, which publishes `dependencies-v2`
 with canonical `mavenCentral()` metadata) `OKOU_MAVEN_CENTRAL_MIRROR_URL` to
 subsequent steps so Gradle and test subprocesses never receive R2 credentials.
@@ -1086,11 +1114,13 @@ For `/maven-central/` requests (`GET` and `HEAD` only; client `PUT`s are
 rejected with `405`), `r2-ci-cache.py` resolves in three tiers:
 
 1. Local `$GRADLE_USER_HOME/caches/modules-2/files-2.1/` (serving restored
-   `dependencies-v2` artifacts and computed checksums locally with zero R2 or
-   upstream traffic).
-2. Immutable per-artifact R2 objects under
+   `dependencies-v2` and `unit-test-v1` artifacts and computed checksums locally
+   with zero R2 or upstream traffic, including KMP `-android.aar` artifacts
+   whose Gradle Module Metadata `.module` `url` maps to a shorter local `name`).
+2. For `GET`, immutable per-artifact R2 objects under
    `android-gradle-dependencies/maven-central-v1/<path>` (14-day lifecycle,
-   streamed up to 512 MiB, written with `If-None-Match: *`).
+   streamed up to 512 MiB, written with `If-None-Match: *`). `HEAD` local
+   misses bypass R2 directly to upstream since `HEAD` never populates R2.
 3. Upstream `https://repo.maven.apache.org/maven2/`, following safe HTTPS
    redirects and falling back to
    `https://maven-central.storage-download.googleapis.com/maven2/` on HTTP 429,
@@ -1102,13 +1132,13 @@ rejected with `405`), `r2-ci-cache.py` resolves in three tiers:
 
 With `OKOU_ANDROID_CI_BUILD_CACHE`, Gradle caches Kotlin and Java compilation,
 KSP, per-module `lintAnalyze*` tasks, R8 minification (`minify*WithR8`), and
-cacheable artifact transforms. Only `release-smoke` and `play-bundle` set
-`OKOU_ANDROID_CI_VERSION_CODE=1` and replace `version.txt` with `0.0.1` in
+cacheable artifact transforms. Only `lint`, `release-smoke`, and `play-bundle`
+set `OKOU_ANDROID_CI_VERSION_CODE=1` and replace `version.txt` with `0.0.1` in
 their temporary checkouts after validating the source version. This keeps
-commit counts and release bumps from invalidating R8 cache entries when
-the other inputs are unchanged. Identify the CI APK and mapping by the
-revision in the artifact name. Other Android checks, local builds, Release
-Please and manual APK builds use the original `version.txt`.
+commit counts and release bumps from invalidating `:app:lintAnalyzeDebug*` and
+R8 cache entries when the other inputs are unchanged. Identify the CI APK and
+mapping by the revision in the artifact name. Other Android checks, local
+builds, Release Please and manual APK builds use the original `version.txt`.
 
 `lintReport*`, tests, capture scenarios, formatting checks, and packaging still
 run on each runner. Signing and local builds do not set
@@ -1153,8 +1183,16 @@ enabled. Running `:app:bundlePlay` also runs `:app:checkPlayBundleSplits`
 against the finished bundle's `BundleConfig.pb`.
 
 Android CI runs `play-bundle` in parallel with `release-smoke` after the native
-libraries are ready on build configuration changes, update-related changes
-and manual runs.
+libraries are ready on build configuration changes, update and financial
+action changes, and manual runs. This job also runs `:app:testPlayUnitTest`.
+The Play tests use `app/src/testPlay` independently of the APK application fixture.
+
+Debug and release add `app/src/apk` for Kotlin sources and resources. They
+include native plan and wallet cards and depend on `:feature:banking`. Play
+keeps these agent URLs as ordinary links and leaves the banking modules out
+of its runtime graph. Both channels use the same URL safety checks, balance
+and usage views. The Play build omits system purchase advice and the cloud
+limit management action.
 
 Play uses `:feature:play-updates` with Google's in-app update API for flexible
 downloads and immediate required updates. The store listing remains available
@@ -1173,8 +1211,9 @@ Release Please manages the independent `android` component through
 from its source (`git rev-list --count HEAD`), generated by
 `scripts/version-code.sh`. Tasks that generate the application manifest or package
 the APK require complete Git history (`git fetch --unshallow` for a shallow clone)
-unless CI explicitly sets `OKOU_ANDROID_CI_VERSION_CODE` for R8 validation jobs
-(`release-smoke` and `play-bundle`; never set in publishing or local builds).
+unless CI explicitly sets `OKOU_ANDROID_CI_VERSION_CODE` for Debug lint and R8
+validation jobs (`lint`, `release-smoke`, and `play-bundle`; never set in
+publishing or local builds).
 The APK also includes the build commit SHA as an asset for Developer options.
 Generated `BuildConfig` contains variant configuration independent of the Git
 revision and release version. The application reads the installed version name

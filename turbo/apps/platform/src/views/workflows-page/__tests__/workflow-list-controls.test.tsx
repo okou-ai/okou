@@ -1,4 +1,4 @@
-import { screen, waitFor } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test } from "vitest";
 import {
@@ -103,9 +103,13 @@ function menuChoice(role: "menuitem" | "menuitemradio", label: string) {
 }
 
 function titles() {
-  return queryAllByRoleFast("link", screen.getByRole("main")).map((link) => {
-    return link.getAttribute("aria-label");
-  });
+  return within(screen.getByRole("main"))
+    .queryAllByRole("article")
+    .flatMap((row) => {
+      return queryAllByRoleFast("link", row).map((link) => {
+        return link.getAttribute("aria-label");
+      });
+    });
 }
 
 async function expectTitles(expected: string[]) {

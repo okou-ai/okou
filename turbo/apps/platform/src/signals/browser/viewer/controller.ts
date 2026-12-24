@@ -4892,6 +4892,7 @@ function createDisposalInputDrain(
     | "retirements$"
   >,
 ) {
+  const resetDrain$ = resetSignal();
   const joinRetirements$ = command(({ get, set }, mode: "drain" | "settle") => {
     return Promise.allSettled(
       [...get(context.retirements$).values()]
@@ -4921,10 +4922,16 @@ function createDisposalInputDrain(
       if (!get(context.retirements$).size) {
         return;
       }
+      const deadlineSignal = set(resetDrain$, signal);
+      using _deadline = {
+        [Symbol.dispose]() {
+          set(resetDrain$);
+        },
+      };
       // Give original stateful input and cleanup a chance to settle before closing transport.
       await Promise.race([
         set(joinRetirements$, "drain"),
-        delay(1000, { signal }),
+        delay(1000, { signal: deadlineSignal }),
       ]);
       signal.throwIfAborted();
     },

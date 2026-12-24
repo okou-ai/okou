@@ -2,7 +2,7 @@
 
 Conversation snapshots and artifacts share one adaptive link-visibility and
 confirmed-link experience hosted in the
-[shared adaptive panel](../shared/components.md#menus-panels-and-confirmation-dialogs).
+[shared adaptive panel](../../../mobile/design/shared/components.md#menus-panels-and-confirmation-dialogs).
 
 ## Shared visibility scope and confirmed link
 
@@ -43,7 +43,7 @@ Keep the chat in the same pane at its current reading anchor, crossfading the
 app bar (`Close`, `N selected`, `Select all` / `Deselect all` `TextButton`) and
 the composer's place (a note that only selected messages are included, the
 audience menu, and a filled `Share` button, disabled at zero) over
-[150ms](../shared/motion.md#in-place-transitions). Preserve the composer draft
+[150ms](../../../mobile/design/shared/motion.md#in-place-transitions). Preserve the composer draft
 and reading anchor on exit.
 
 - Start with nothing selected. Eligible items are persisted delivered prompts,
@@ -92,12 +92,12 @@ future messages.
   so each viewer's own setting controls the shared page.
 - **Creation & transitions:** `Create link` reconciles uncertain outcomes using
   the original share ID, selection, and audience under [shared write
-  rules](../shared/state-and-feedback.md#write-results-and-reconciliation) . On
+  rules](../../../mobile/design/shared/state-and-feedback.md#write-results-and-reconciliation) . On
   confirmation the panel shows `Link created`: the address, then grouped rows
   for `Who can view` with the confirmed scope, `Copy link`, and `Share link`
   (when others can view). A new link is copied once as it opens. `Who can view`
   opens `Manage access` (a child panel level with [compact horizontal
-  transition](../shared/motion.md#adaptive-panel-transitions)). Completed links
+  transition](../../../mobile/design/shared/motion.md#adaptive-panel-transitions)). Completed links
   also appear in Conversation Resources. Closing the panel returns to the chat.
 
 ## Artifact sharing, export, and access
@@ -106,7 +106,7 @@ future messages.
 | ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Copy link & Share link   | Use the confirmed server address for the resource and version; for private access explain that only the owner and invited people can open it.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | Manage access            | Available only with management permission; shows object, confirmed scope, and supported role/audience options; updates effective scope and address on confirmation.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
-| Open with                | Verify original/export access (excluding `Preview only`, revoked access, and unsafe/encrypted archives). For Android app packages (`.apk`, `.xapk`, `.apkm`, `.apks`), show a [shared confirmation dialog](../shared/components.md#menus-panels-and-confirmation-dialogs) naming the file (`Open app package?` / `Cancel` / `Open anyway`) before staging or handing off to an external app; cancelling aborts without leaving staged temp files. Non-package files open directly. Hand off a temporary read-only content grant with the resolved concrete media type (`Preparing to open…`), cancel/delete temp files on leave or error, and report `No app available to open this file.`, `Couldn’t open this file.`, or `Couldn’t prepare this file to open.` in the viewer or sheet Snackbar. |
+| Open with                | Verify original/export access (excluding `Preview only`, revoked access, and unsafe/encrypted archives). For Android app packages (`.apk`, `.xapk`, `.apkm`, `.apks`), show a [shared confirmation dialog](../../../mobile/design/shared/components.md#menus-panels-and-confirmation-dialogs) naming the file (`Open app package?` / `Cancel` / `Open anyway`) before staging or handing off to an external app; cancelling aborts without leaving staged temp files. Non-package files open directly. Hand off a temporary read-only content grant with the resolved concrete media type (`Preparing to open…`), cancel/delete temp files on leave or error, and report `No app available to open this file.`, `Couldn’t open this file.`, or `Couldn’t prepare this file to open.` in the viewer or sheet Snackbar. |
 | Share image & Share file | Verify original/export access; hand off readable local draft original or authorized remote original via temporary read-only content grant to Android's share chooser.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | Save image & Save file   | Confirm export access and save via Android's system file picker (`Saving file…`); show `File saved` once when still on that preview if no system confirmation is shown.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 

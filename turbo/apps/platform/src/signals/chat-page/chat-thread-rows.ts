@@ -79,7 +79,6 @@ export const idleRunFinished$ = computed((): Promise<boolean> => {
   return Promise.resolve(false);
 });
 
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return[].model.group.question.grant.duration$
 function buildChatThreadRowDrafts(
   activeGroups: readonly ChatEventGroup[],
   pageByEvent: ReadonlyMap<string, number> | undefined,
@@ -99,7 +98,6 @@ function buildChatThreadRowDrafts(
   let latestAssistant: ChatEventGroup | undefined;
   let previousBubble = false;
   const stackOnPrevious: boolean[] = [];
-  // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return[].userMessageRenderDocument.voicePlayer.elapsed$
   const timelineEvents = groups.flatMap((group) => {
     stackOnPrevious.push(previousBubble);
     if (group.role === "user") {
@@ -130,7 +128,6 @@ function buildChatThreadRowDrafts(
     dateDividerFormats,
   );
   const keys = chatEventGroupKeys(groups, runWorkFolding);
-  // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.model.group.question.grant.duration$
   return groups.map((group, index) => {
     return {
       key: keys[index]!,
@@ -202,7 +199,6 @@ function reconcileMap<T>(
   return previous;
 }
 
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return<ReadonlyMap>.userMessageRenderDocument.voicePlayer.elapsed$
 function rowEventsById(
   models: readonly ChatThreadRowModel[],
 ): ReadonlyMap<string, EnrichedChatEvent> {
@@ -218,7 +214,6 @@ function rowEventsById(
   return events;
 }
 
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.userMessageRenderDocument.voicePlayer.elapsed$
 function reuseEvent(
   previousEvents: ReadonlyMap<string, EnrichedChatEvent>,
   event: EnrichedChatEvent,
@@ -229,13 +224,11 @@ function reuseEvent(
     : event;
 }
 
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.question.grant.duration$
 function reconcileGroup(
   previous: ChatEventGroup | undefined,
   next: ChatEventGroup,
   previousEvents: ReadonlyMap<string, EnrichedChatEvent>,
 ): ChatEventGroup {
-  // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.userMessageRenderDocument.voicePlayer.elapsed$
   const events = next.events.map((event) => {
     return reuseEvent(previousEvents, event);
   });
@@ -248,7 +241,6 @@ function reconcileGroup(
     : candidate;
 }
 
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.hiddenEvents[].userMessageRenderDocument.voicePlayer.elapsed$
 function reconcileRunWorkSection(
   previous: RunWorkSection | null | undefined,
   next: RunWorkSection | null,
@@ -257,7 +249,6 @@ function reconcileRunWorkSection(
   if (next === null) {
     return null;
   }
-  // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.userMessageRenderDocument.voicePlayer.elapsed$
   const hiddenEvents = next.hiddenEvents.map((event) => {
     return reuseEvent(previousEvents, event);
   });
@@ -284,7 +275,6 @@ function reconcileRunWorkSection(
   return previous && sameFields(previous, candidate) ? previous : candidate;
 }
 
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.group.question.grant.duration$
 function reconcileRowModel(
   previous: ChatThreadRowModel | undefined,
   next: ChatThreadRowModel,
@@ -310,7 +300,6 @@ function createChatThreadRow(
   scrollTargetEventId$: Computed<string | null>,
 ): ChatThreadRow {
   const internalModel$ = state(model);
-  // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.group.question.grant.duration$
   const model$ = computed((get) => {
     return get(internalModel$);
   });
@@ -347,7 +336,6 @@ function createChatThreadRow(
  * The render window syncs after every write that changes it or its prepared
  * resources. Retained rows keep their identity when the window slides.
  */
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.visibleRows$.result[].model$.result.group.question.grant.duration$
 export function createChatThreadRows({
   syncRun$,
   includesTail$,
@@ -363,7 +351,6 @@ export function createChatThreadRows({
   readonly renderedGroups$: Computed<readonly ChatEventGroup[]>;
   readonly threadScrollPosition$: Computed<ThreadScrollPosition | null>;
 }) {
-  // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return[].model.group.question.grant.duration$
   const rowDrafts$ = computed((get): ChatThreadRowDraft[] => {
     return buildChatThreadRowDrafts(
       get(renderedGroups$),
@@ -384,7 +371,6 @@ export function createChatThreadRows({
     new Map(),
   );
   const internalVisibleRows$ = state<readonly ChatThreadRow[]>([]);
-  // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return[].model$.result.group.question.grant.duration$
   const visibleRows$ = computed((get): readonly ChatThreadRowSignals[] => {
     return get(internalVisibleRows$);
   });
@@ -392,7 +378,6 @@ export function createChatThreadRows({
   const syncVisibleRows$ = command(({ get, set }): void => {
     const drafts = get(rowDrafts$);
     const previousRows = get(internalVisibleRows$);
-    // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.group.question.grant.duration$
     const previousModels = previousRows.map((row) => {
       return get(row.internalModel$);
     });

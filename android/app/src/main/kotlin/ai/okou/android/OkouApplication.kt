@@ -386,6 +386,7 @@ open class OkouApplication :
             }
             chatCache.removeLegacyReadingAnchors()
         }
+        applicationScope.launch { prewarmBrandTypefaces(this@OkouApplication) }
         startCrashReporting()
         authentication.initialize()
         startPushRegistration()

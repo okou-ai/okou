@@ -6,14 +6,14 @@ browsing across `All`, `Chats`, `Messages`, `Workflows`, `Artifacts`,
 [bottom bar](inbox.md#bottom-bar) in place over the `720dp`-capped Inbox
 header, expanding as a Material search bar: Back
 takes the header's leading `48dp` slot, the
-[search field](../shared/components.md#search-bars-and-filters) grows across
+[search field](../../../mobile/design/shared/components.md#search-bars-and-filters) grows across
 the header, and Clear sits inside the input when text is present.
 
 ## Home-to-Search transition
 
 The Inbox header and Workspace Search share one header row at the top of the
 list pane. Search grows in place over `250ms` using
-[shared motion curves](../shared/motion.md):
+[shared motion curves](../../../mobile/design/shared/motion.md):
 
 | Region                 | Motion at `1×`                                                                                                                                                                                                                   |
 | ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -39,7 +39,7 @@ the active category, secondary filter, and input focus.
   immediately below the search pill. Never add, remove, or resize
   a chip while typing; result counts belong to the section headings.
 - On `Artifacts`, `Workflows`, `Connectors`, and `Computers`, include the shared trailing
-  `list-filter` [secondary-filter button](../shared/components.md#search-bars-and-filters)
+  `list-filter` [secondary-filter button](../../../mobile/design/shared/components.md#search-bars-and-filters)
   opening that category's anchored filter menu. The strip and the button both
   end on the page's `16dp` edge.
 - Selecting `Messages` with a blank query focuses the field and opens the IME
@@ -47,10 +47,10 @@ the active category, secondary filter, and input focus.
   other category, opening a filter menu, or scrolling results clears input focus
   and dismisses the IME.
 - Switching categories runs the
-  [150ms in-place category fade](../shared/motion.md#in-place-transitions) on
+  [150ms in-place category fade](../../../mobile/design/shared/motion.md#in-place-transitions) on
   the results viewport while keeping input and chips steady.
 - Results use the plain uncarded search list
-  ([search results](../shared/components.md#list-rows-and-segmented-lists)):
+  ([search results](../../../mobile/design/shared/components.md#list-rows-and-segmented-lists)):
   rows on the page with a hairline between them, no cards.
 
 ## Blank search
@@ -129,7 +129,7 @@ match arrives while composing, defer it without showing a false empty state.
   when it has no rows yet), or `Searching…` at the end of the list while other
   domains load. It has the geometry of a result row, so nothing moves sideways
   when the first result replaces it.
-- **Empty:** One [centered empty state](../shared/components.md) with the
+- **Empty:** One [centered empty state](../../../mobile/design/shared/components.md) with the
   `search` glyph: `No results` over `Recent messages may take time to appear in
   search.` (`All`, `Messages`) or `Try another search.` (`Chats`). `Chats` and
   `Messages` add a tonal `Search all types` (preserving the query and selecting

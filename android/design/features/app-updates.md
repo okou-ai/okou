@@ -10,14 +10,14 @@
   stacked on narrow screens and at large font scales. Allow two lines for a
   status next to the version. Indicate a new version
   with a dot. Opening the row never leaves Okou.
-- Both channels use the [shared adaptive panel](../shared/components.md#menus-panels-and-confirmation-dialogs)
+- Both channels use the [shared adaptive panel](../../../mobile/design/shared/components.md#menus-panels-and-confirmation-dialogs)
   with an `App updates` heading, installed version, result and pinned actions.
   In one grouped card show Installed, plus Available and Size when known.
   Keep space for the status below the card. Use the shared form actions,
   reserving the longest label so the buttons stay put. Support keyboard
   reading in short windows. Restore focus to the row after dismissal and retain it
   when progress replaces a focused action or vice versa, following the
-  [current input mode](../shared/components.md#press-hover-focus-and-selection).
+  [current input mode](../../../mobile/design/shared/components.md#press-hover-focus-and-selection).
 - Offer only confirmed information. For the website APK include target
   version and package size when available. Google Play determines availability
   for the current account and device. Do not infer a version name or size
@@ -27,7 +27,7 @@
 
 Use the primary treatment for download and install, and the outline
 treatment for checks. Replace the action in place while it works. Use tabular progress
-and the [registered progress treatment](../shared/foundations.md#color-exceptions).
+and the [registered progress treatment](../../../mobile/design/shared/foundations.md#color-exceptions).
 Show transferred size, total and a fraction only with a known positive total.
 Keep an indeterminate
 state while waiting. Never start another download from a progress indicator.
@@ -39,7 +39,7 @@ state while waiting. Never start another download from a progress indicator.
 - Show progress both in Settings and in the open panel. Closing the panel
   keeps the transfer running. On failure replace progress with a recovery
   action. For a definitive result after dismissal, use the originating
-  pane's [Snackbar](../shared/state-and-feedback.md#snackbar-and-undo).
+  pane's [Snackbar](../../../mobile/design/shared/state-and-feedback.md#floating-feedback-and-undo).
   Offer installation directly for a verified download. Keep the result
   accessible in Settings after the message disappears. If installation
   fails, show the failure on the row even if the package remains available.
@@ -49,7 +49,7 @@ state while waiting. Never start another download from a progress indicator.
   update. Canceling platform confirmation is a normal return. Do not
   reopen it automatically or report cancellation as a failure.
 - A required update replaces the workspace with the
-  [full-screen entry screen](../shared/layout-and-navigation.md#full-screen-entry-screens).
+  [full-screen entry screen](../../../mobile/design/shared/layout-and-navigation.md#full-screen-entry-screens).
   Keep the installed version, reason and retry action available. Returning
   from a store or canceling does not lift the block.
 
@@ -93,7 +93,7 @@ Keep the required decision for the installed version across restarts.
   failure, keep that action when returning to the same offer or reopening
   the panel, including when the result arrives before the first version
   check after activity recreation. Open the listing only on user action, following
-  [external link failures](../shared/layout-and-navigation.md#external-links).
+  [external link failures](../../../mobile/design/shared/layout-and-navigation.md#external-links).
   Keep the update indicator when Play confirms an offer but requires the
   store. An unavailable store alone does not establish that an update exists.
   If Play cannot recheck an update when the user chooses to install it from

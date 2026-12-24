@@ -1,7 +1,6 @@
 //! HTTP routing for tunnel `svc:*` streams.
 
 use std::io;
-use std::path::PathBuf;
 use std::sync::Arc;
 
 use hyper::header::{self, HeaderValue};
@@ -99,11 +98,11 @@ async fn route(
         (
             &Method::GET,
             "/v1/fs/git/summary" | "/v1/fs/git/status" | "/v1/fs/git/diff" | "/v1/fs/git/file",
-        ) => super::git::read(&req).await,
+        ) => super::git::read(&ctx, &req).await,
         #[cfg(not(target_os = "android"))]
         (&Method::GET, "/v1/fs/search") => fs_search(&ctx, &req).await,
-        (&Method::GET, "/v1/fs/read") => fs_read(&req).await,
-        (&Method::PUT, "/v1/fs/write") => fs_write(req, labels).await,
+        (&Method::GET, "/v1/fs/read") => fs_read(&ctx, &req).await,
+        (&Method::PUT, "/v1/fs/write") => fs_write(&ctx, req, labels).await,
         (&Method::POST, "/v1/exec") => exec::handle(req, upgrade, &ctx, peer, labels).await,
         _ => http::error_response(
             StatusCode::METHOD_NOT_ALLOWED,
@@ -178,12 +177,13 @@ async fn fs_list(ctx: &NodeContext, req: &Request) -> Response {
 
 #[cfg(not(target_os = "android"))]
 async fn fs_search(ctx: &NodeContext, req: &Request) -> Response {
-    let Some(root) = http::query_param(req.uri(), "workspace").and_then(|raw| absolute_path(&raw))
+    let Some(root) = http::query_param(req.uri(), "workspace")
+        .and_then(|raw| ctx.directories.resolve_path(&raw))
     else {
         return http::error_response(
             StatusCode::BAD_REQUEST,
             "bad_request",
-            "workspace must be an absolute path",
+            "workspace must be an absolute or ~ path",
         );
     };
     if !tokio::fs::metadata(&root)
@@ -205,12 +205,6 @@ async fn fs_search(ctx: &NodeContext, req: &Request) -> Response {
         StatusCode::OK,
         &serde_json::to_value(result).unwrap_or(serde_json::Value::Null),
     )
-}
-
-/// Accepts an absolute request path. An authorized device grants access to its
-/// whole file system, so there is no root to enforce.
-fn absolute_path(raw: &str) -> Option<PathBuf> {
-    (raw.starts_with('/') && !raw.contains('\0')).then(|| PathBuf::from(raw))
 }
 
 fn parse_range_u64(raw: &str) -> Option<u64> {
@@ -239,13 +233,14 @@ fn parse_range(header: &str, size: u64) -> Option<(u64, u64)> {
     (start <= end && end < size).then_some((start, end))
 }
 
-async fn fs_read(req: &Request) -> Response {
-    let Some(path) = http::query_param(req.uri(), "path").and_then(|raw| absolute_path(&raw))
+async fn fs_read(ctx: &NodeContext, req: &Request) -> Response {
+    let Some(path) =
+        http::query_param(req.uri(), "path").and_then(|raw| ctx.directories.resolve_path(&raw))
     else {
         return http::error_response(
             StatusCode::BAD_REQUEST,
             "bad_request",
-            "path must be an absolute path",
+            "path must be an absolute or ~ path",
         );
     };
     let mut open = tokio::fs::OpenOptions::new();
@@ -321,13 +316,14 @@ fn io_error_response(err: &io::Error) -> Response {
     }
 }
 
-async fn fs_write(req: Request, labels: ActivityLabels) -> Response {
-    let Some(path) = http::query_param(req.uri(), "path").and_then(|raw| absolute_path(&raw))
+async fn fs_write(ctx: &NodeContext, req: Request, labels: ActivityLabels) -> Response {
+    let Some(path) =
+        http::query_param(req.uri(), "path").and_then(|raw| ctx.directories.resolve_path(&raw))
     else {
         return http::error_response(
             StatusCode::BAD_REQUEST,
             "bad_request",
-            "path must be an absolute path",
+            "path must be an absolute or ~ path",
         );
     };
     let (Some(parent), Some(name)) = (path.parent(), path.file_name()) else {

@@ -45,8 +45,7 @@
     "peak": "最大 {{rate}}",
     "plan": {
       "inProgress": "進行中",
-      "pending": "未着手",
-      "title": "実行計画"
+      "pending": "未着手"
     },
     "rate": "{{rate}} t/s",
     "secondsAgo": "30 秒前",
@@ -62,7 +61,6 @@
       "running": "実行中",
       "search": "検索中",
       "thinking": "思考中",
-      "title": "サブエージェント",
       "tool": "ツールを使用中",
       "writing": "執筆中"
     },
@@ -587,6 +585,7 @@
       "desktop": "デスクトップ",
       "ios": "iOS",
       "ssh": "SSH",
+      "standalone": "スタンドアロンノード",
       "vnc": "VNC"
     },
     "current": {
@@ -600,7 +599,6 @@
       "today": "今日、{{date}}",
       "yesterday": "昨日、{{date}}"
     },
-    "deletedMarker": "削除済み",
     "description": "このワークスペースでの本人確認、コネクタの権限、アカウント、デバイスへのアクセスの記録です。",
     "detail": {
       "access": "アクセス",
@@ -659,7 +657,7 @@
       "allEvents": "すべてのイベント",
       "allResources": "すべてのリソース",
       "clearRunFilter": "実行フィルターをクリア",
-      "deletedResourceOption": "{{name}}（削除済み）",
+      "deletedResourceOption": "削除済み · {{name}}",
       "eventLabel": "イベント",
       "resourceLabel": "コネクターまたはデバイス",
       "runChip": "実行 {{id}}",
@@ -1795,6 +1793,8 @@
         "createDraft": "メールの下書きを作成",
         "createFilter": "フィルタを作成",
         "createLabel": "ラベルを作成",
+        "forwardAllowed": "転送を許可しました",
+        "forwardEmail": "メールを転送",
         "name": "Gmail",
         "policyReason": "組織の方針により、Okou がこれらのメールを読むには承認が必要です。",
         "readConversation": "メールの会話を読む",
@@ -1956,10 +1956,13 @@
       "unavailable": "取得できませんでした。Gmail アカウント、送信者、ファイル名、サイズ（合計 25 MB 以内）をご確認ください。"
     },
     "gmailTrigger": {
-      "authorize": "接続して作成",
-      "create": "トリガーを作成",
-      "created": "Gmail トリガーを作成しました",
+      "authorize": "接続して監視",
+      "create": "この受信トレイを監視",
+      "created": "受信トレイの監視を設定しました",
       "followup": "Gmail トリガーが有効になっていることを確認して続けてください。",
+      "inbox": "受信トレイ",
+      "inboxAddress": "この受信トレイのアドレス",
+      "runOnMatch": "メールが条件に一致したら「{{workflow}}」を実行",
       "wrongMailbox": "表示されている Gmail アカウントを選んで、もう一度お試しください。"
     },
     "holidayTemplates": {
@@ -1975,6 +1978,7 @@
       },
       "cardPrompt": "このクリスマスデザインをアレンジしてください。作成する前に、変更したい点を聞いてください。{{url}}",
       "cards": "カードを作る",
+      "christmas": "クリスマス",
       "fill": "例を入力",
       "fireworks": {
         "description": "写真と願いを込めた花火を夜空に打ち上げよう。",
@@ -1982,6 +1986,27 @@
         "title": "願いの花火"
       },
       "hint": "どのようなサイトにしたいですか？",
+      "holidayTitle": "ホリデー工房",
+      "newYear": "新年",
+      "newYearCardPrompt": "この新年のデザインをアレンジしてください。作成する前に、変更したい点を聞いてください。{{url}}",
+      "newYearSites": {
+        "fortune": {
+          "description": "黄金ガチャで2027年の運勢を引く",
+          "sample": "チームの忘年会向けに、内輪ネタ入りの2027年ゴールド運勢カードが出るカプセルマシンにして。",
+          "title": "ゴールデン・フォーチュン 2027"
+        },
+        "maison": {
+          "description": "ガラスを拭いてパリの花火を見る",
+          "sample": "このパリのクリスタルショップを自分のスタジオ向け新年ギフト館に変えて。",
+          "title": "メゾン・ヴェール 2027"
+        },
+        "pinball": {
+          "description": "2-0-2-7を狙う真夜中ピンボール",
+          "sample": "友達の名前をバンパーに載せて、ハイスコアチケットを保存できる新年ピンボールにして。",
+          "title": "ミッドナイト・ピンボール 2027"
+        }
+      },
+      "newYearTitle": "新年工房",
       "open": "サイトを開く",
       "reference": "「{{title}}」（{{url}}）を参考にサイトを作ってください。",
       "request": "ご要望",
@@ -2209,6 +2234,7 @@
         "resultStopped": "{{succeeded}} 件完了 · {{remaining}} 件未送信",
         "resultStoppedAwaiting": "{{succeeded}} 件完了 · {{failed}} 件失敗 · {{awaitingConfirmation}} 送信確認待ち · {{remaining}} 件未送信",
         "resultStoppedFailed": "{{succeeded}} 件完了 · {{failed}} 件失敗 · {{remaining}} 件未送信",
+        "resultWithSkipped": "{{summary}} · {{skipped}} 件スキップ",
         "search": "件名または送信者で検索",
         "selectAll": "すべて選択",
         "selected": "{{quantity}} 件選択中",
@@ -2233,6 +2259,7 @@
       "reconnectProvider": "{{provider}} を再接続します",
       "reconnectToAccess": "{{provider}} を再接続してメールにアクセスします: {{subject}}",
       "refreshStatus": "状態を更新",
+      "reviewUnavailable": "このワークスペースではメールを確認できません。",
       "sendingDescription": "送信を確認できませんでした。再試行する前に Outlook をご確認ください。",
       "sentToast": "メールを送信しました",
       "status": {
@@ -2243,6 +2270,7 @@
         "sending": "送信中",
         "sent": "送信済み"
       },
+      "switchFailed": "ワークスペースを切り替えられませんでした。もう一度お試しください。",
       "toRecipients": "宛先: {{recipients}}",
       "unavailable": "このメールはもう利用できません。"
     },
@@ -5251,7 +5279,6 @@
     "deleteTitle": "プロジェクトを削除しますか？",
     "deletingThreads": "削除中…",
     "description": "関連するチャットをまとめます。",
-    "empty": "まだチャットはありません",
     "expand": "展開",
     "fromChat": "このチャットからプロジェクトを作成",
     "hidePath": "パスを隠す",
@@ -6892,9 +6919,6 @@
       "workflow": "ワークフロー",
       "workflows": "ワークフロー"
     },
-    "createDialog": {
-      "createWorkflow": "ワークフローの作成"
-    },
     "detail": {
       "access": {
         "editorHelp": "メンバーは内容とファイルを編集できます",
@@ -7023,7 +7047,6 @@
     "workspace": {
       "copyDescription": "このワークスペースに自分専用の非公開ワークフローを作成します。コピーされるのは自分のオートメーションのみです。",
       "copyExists": "同じ名前の非公開ワークフローが既にあります。開いて作業を続けてください。",
-      "createDescription": "このワークスペースで自分の Okou とワークフローを作成します。",
       "descriptionHelp": "このワークフローを使うタイミングを Okou に伝えてください。",
       "makePrivateCopy": "非公開コピーを作成",
       "openPrivateCopy": "非公開コピーを開く",

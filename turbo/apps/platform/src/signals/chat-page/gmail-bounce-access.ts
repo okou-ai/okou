@@ -7,8 +7,8 @@ import type { MailDraft } from "@okouai/api-contracts/contracts/mail";
 import { toast } from "@okouai/ui/components/ui/sonner";
 import { i18n } from "../../i18n/index.ts";
 import { accept } from "../../lib/accept.ts";
-import { apiClient$ } from "../api-client.ts";
-import { onRef } from "../utils.ts";
+import { apiClient$, type ApiClientFactory } from "../api-client.ts";
+import { createDemandReader, onRef } from "../utils.ts";
 import { featureSwitches$ } from "../external/feature-switch.ts";
 import { connectorCatalogItemBySlug } from "../external/connectors.ts";
 import {
@@ -16,18 +16,36 @@ import {
   getOnlyAvailableBuiltinConnectorStatusBrowserAuthMethodDetail,
 } from "../okou-page/settings/connectors.ts";
 
+export function everyRecipientBounced(draft: MailDraft): boolean {
+  if (!draft.bounces?.length) {
+    return false;
+  }
+  const bounced = new Set(
+    draft.bounces.map((bounce) => {
+      return bounce.recipient.toLowerCase();
+    }),
+  );
+  return [...draft.to, ...draft.cc, ...draft.bcc].every((recipient) => {
+    return bounced.has(recipient.toLowerCase());
+  });
+}
+
 // Avoid probing historical chat cards. The API enforces the actual schedule.
 const CHECK_WINDOW_MS = 24 * 60 * 60 * 1000;
 function pendingSentMessage(draft: MailDraft | null) {
   if (
     draft?.provider !== "gmail" ||
     draft.status !== "sent" ||
-    draft.bounces?.length ||
     draft.accessStatus === "reconnect"
   ) {
     return null;
   }
   if (!draft.sentAt || Date.parse(draft.sentAt) + CHECK_WINDOW_MS <= now()) {
+    return null;
+  }
+  // A preview awaiting read approval has no recipient list. Let the API
+  // decide from the pending check without requesting access to the message.
+  if (draft.detailAvailable && everyRecipientBounced(draft)) {
     return null;
   }
   return draft.sentGmailMessageId;
@@ -38,13 +56,18 @@ const gmail$ = connectorCatalogItemBySlug("gmail");
 // Several visible occurrences of a draft can share a single lookup. If its
 // owner leaves, only another mounted occurrence may start a replacement.
 function createBounceReader(mailDraftId: string, limitReads: LimitFunction) {
-  const createReader$ = command(({ get }, signal: AbortSignal) => {
-    const client = get(apiClient$)(mailContract);
-    return (sentMessageId: string) => {
-      return limitReads(() => {
+  const createReader$ = createDemandReader(
+    async (
+      {
+        client,
+        sentMessageId,
+      }: { client: ApiClientFactory; sentMessageId: string },
+      signal,
+    ) => {
+      return await limitReads(() => {
         signal.throwIfAborted();
         return accept(
-          client.gmailBounceAccess({
+          client(mailContract).gmailBounceAccess({
             params: { mailDraftId },
             body: { sentMessageId },
             fetchOptions: { signal, cache: "no-store" },
@@ -54,8 +77,8 @@ function createBounceReader(mailDraftId: string, limitReads: LimitFunction) {
           { showErrorToast: false },
         );
       });
-    };
-  });
+    },
+  );
   type Reader = ReturnType<typeof createReader$.write>;
   const readers$ = state<readonly Reader[]>([]);
   const reader$ = computed((get) => {
@@ -107,7 +130,10 @@ export function createGmailBounceAccess(
     ) {
       return null;
     }
-    const response = await read(sentMessageId);
+    const response = await read.request({
+      client: get(apiClient$),
+      sentMessageId,
+    });
     if (response.status !== 200 || response.body.kind !== "connect") {
       return null;
     }

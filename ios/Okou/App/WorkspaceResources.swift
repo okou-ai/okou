@@ -199,6 +199,9 @@ final class RemoteDeviceResources {
 
   let viewer = ComputerViewer()
   private(set) lazy var computers = makeComputers()
+  private let accesses = CCState.State([UUID: Int]())
+  private var accessAtReadStart = 0
+  let recentAccess: Computed<[UUID: Int]>
   let computerLimit: Computed<Task<Int, Error>>
   private let allowance: WorkspaceRead<Int>
   private var checks = LifecycleTasks()
@@ -221,6 +224,8 @@ final class RemoteDeviceResources {
     #if DEBUG || STAGING
       let client = ComputerPicturePreview.workspaceClient ?? client
     #endif
+    let accesses = accesses
+    recentAccess = Computed { try $0(accesses) }
     let service = ChatRemoteDevices(client: client)
     self.service = service
     let read = WorkspaceRead(
@@ -243,11 +248,12 @@ final class RemoteDeviceResources {
       guard let self, !closed else { throw CancellationError() }
       let devices = try get(directory)
       let signal = options.signal
-      let task = Task { @MainActor [checks, service] in
+      let task = Task { @MainActor [checks, service, accessAtReadStart] in
         let value = try await devices.value
         try Task.checkCancellation()
         try signal.checkCancellation()
-        return ComputerDirectoryRead(devices: value, service: service, tasks: checks)
+        return ComputerDirectoryRead(
+          devices: value, service: service, tasks: checks, accessAtReadStart: accessAtReadStart)
       }
       signal.onCancel { task.cancel() }
       lifecycleTasks.track(task)
@@ -263,6 +269,7 @@ final class RemoteDeviceResources {
     guard !closed else { throw CancellationError() }
     lifecycleTasks.track(checks.close())
     checks = LifecycleTasks()
+    accessAtReadStart = try graph.get(accesses).values.max() ?? 0
     try graph.set(read.reload)
     try graph.set(allowance.reload)
   }
@@ -286,7 +293,7 @@ final class RemoteDeviceResources {
 
   /// The row can be retained during a refresh. Resolve both identities and
   /// the requested capability against the current directory before using it.
-  func readyComputer(id: UUID, connectionID: UUID, mode: ChatComputer.Mode) async throws
+  func readyComputer(id: UUID, connectionID: UUID, mode: ChatComputer.Mode?) async throws
     -> ChatComputer
   {
     guard !closed else { throw CancellationError() }
@@ -295,16 +302,26 @@ final class RemoteDeviceResources {
     try Task.checkCancellation()
     guard !closed, try graph.get(computers) == source,
       let entry = list.entry(id), entry.computer.connection?.id == connectionID,
-      entry.computer.supports(mode)
+      mode.map(entry.computer.supports) ?? entry.computer.supportsResources
     else { throw CancellationError() }
     let check = try graph.get(entry.value)
     entry.prioritize()
     let result = try await check.value
     try Task.checkCancellation()
     guard !closed, try graph.get(computers) == source, try graph.get(entry.value) == check,
-      result.session(mode)?.connectionID == connectionID
+      result.reachable, result.connection?.id == connectionID,
+      mode.map(result.supports) ?? result.supportsResources
     else { throw CancellationError() }
     return result
+  }
+
+  func resourceOffer(id: UUID, connectionID: UUID) async throws -> ComputerOffer {
+    let computer = try await readyComputer(id: id, connectionID: connectionID, mode: nil)
+    try Task.checkCancellation()
+    let data = try await service.openResources(computer)
+    try Task.checkCancellation()
+    guard !closed else { throw CancellationError() }
+    return try ComputerOffer.parse(data, host: connectionID)
   }
 
   enum Authorization: Sendable {
@@ -319,7 +336,18 @@ final class RemoteDeviceResources {
     switch request {
     case .connect: return try await service.open(session)
     case .stream(let sessionID):
-      return try await service.authorizeStream(session, sessionID: sessionID)
+      let grant = try await service.authorizeStream(session, sessionID: sessionID)
+      try Task.checkCancellation()
+      guard !closed else { throw CancellationError() }
+      // Reorder the existing rows without invalidating their live host checks.
+      try graph.set(
+        accesses,
+        update: { current in
+          var next = current
+          next[session.deviceID] = (current.values.max() ?? 0) + 1
+          return next
+        })
+      return grant
     }
   }
 

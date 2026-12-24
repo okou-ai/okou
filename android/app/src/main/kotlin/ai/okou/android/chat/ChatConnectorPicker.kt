@@ -13,6 +13,7 @@ import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.components.content.OkouActionTile
 import ai.okou.android.designsystem.components.listsandrows.OkouActionRow
 import ai.okou.android.designsystem.components.listsandrows.OkouListDefaults
+import ai.okou.android.designsystem.components.listsandrows.OkouRowIcon
 import ai.okou.android.designsystem.components.listsandrows.OkouValueRow
 import ai.okou.android.designsystem.components.navigationandsearch.OkouSheetDefaults
 import ai.okou.android.designsystem.foundations.OkouIconSize
@@ -27,13 +28,12 @@ import ai.okou.android.showFeedbackFailure
 import ai.okou.android.state.ComposerOptionsPage
 import ai.okou.android.state.ComposerOptionsPresentation
 import ai.okou.android.state.rememberSettingsChoiceFocus
+import androidx.annotation.DrawableRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -57,7 +57,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -78,12 +77,9 @@ internal fun ChatConnectorOptionsButton(
     target: ComposerTarget,
     options: MutableState<ComposerOptionsPresentation>,
     editorBlockId: String?,
-    editorFocused: Boolean,
     editorFocus: FocusRequester,
     visualization: VisualizationSelection?,
     visualizationEnabled: Boolean,
-    openVisualizationDirectly: Boolean,
-    onDirectVisualizationOpened: () -> Unit,
     templateEnabled: Boolean,
     selectTemplate: (ComposerMentionTarget.Template) -> Boolean,
     defaultModel: DefaultModelSettings? = null,
@@ -104,15 +100,11 @@ internal fun ChatConnectorOptionsButton(
     onChatOptionsDismissed: () -> Unit = {},
     onOpen: () -> Unit,
     onRestoreEditor: () -> Unit,
-    openModelDirectly: Boolean = false,
-    onDirectModelOpened: () -> Unit = {},
 ) {
     var presentation by options
     val modelFocus = remember { FocusRequester() }
     val modelBackFocus = remember { FocusRequester() }
-    val focus = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
-    val imeVisible = WindowInsets.isImeVisible
     var restoreTrigger by remember { mutableStateOf(false) }
     var restoreEntry by remember { mutableStateOf<ComposerOptionsPage?>(null) }
     val interactive = LocalDestinationInteractive.current
@@ -177,36 +169,9 @@ internal fun ChatConnectorOptionsButton(
     val canPickAttachments = pickAttachment != null && hasDraft
     val templates = composer.templates?.takeIf { target.suggestionId == null }
     val canBrowseTemplates = templates != null && templateEnabled
-    fun openOptions(initial: ComposerOptionsPage) {
-        onOpen()
-        presentation =
-            ComposerOptionsPresentation(
-                initial,
-                editorFocused,
-                imeVisible,
-                direct = initial != ComposerOptionsPage.Options,
-                blockId = editorBlockId,
-            )
-        // The modal has its own window. Keep keyboard focus on the direct opener underneath.
-        if (initial == ComposerOptionsPage.Options || editorFocused) focus.clearFocus()
-        keyboard?.hide()
-    }
-    LaunchedWhenInteractive(openModelDirectly) {
-        if (openModelDirectly) {
-            if (editAvailable && modelPicker != null) openOptions(ComposerOptionsPage.Model)
-            onDirectModelOpened()
-        }
-    }
-    LaunchedWhenInteractive(openVisualizationDirectly) {
-        if (openVisualizationDirectly) {
-            if (editAvailable && visualizationEnabled)
-                openOptions(ComposerOptionsPage.Visualization)
-            onDirectVisualizationOpened()
-        }
-    }
     val summary = visualization?.summary()
     IconButton(
-        onClick = { openOptions(ComposerOptionsPage.Options) },
+        onClick = onOpen,
         enabled =
             editAvailable &&
                 (canPickAttachments ||
@@ -418,6 +383,7 @@ internal fun ChatConnectorOptionsButton(
                             { ->
                                 ComposerPageRow(
                                     stringResource(R.string.composer_templates),
+                                    UiR.drawable.okou_ic_grid_view,
                                     null,
                                     Modifier,
                                     enabled = canBrowseTemplates,
@@ -435,6 +401,7 @@ internal fun ChatConnectorOptionsButton(
                             { ->
                                 ComposerPageRow(
                                     stringResource(R.string.visualization_title),
+                                    UiR.drawable.okou_ic_bar_chart,
                                     summary.orEmpty(),
                                     Modifier,
                                     enabled = visualizationEnabled,
@@ -457,6 +424,7 @@ internal fun ChatConnectorOptionsButton(
                                 // composer's own control.
                                 ComposerPageRow(
                                     stringResource(R.string.chat_options_model),
+                                    UiR.drawable.okou_ic_cpu,
                                     if (catalogUnavailable)
                                         stringResource(UiR.string.chat_list_first_load_failed)
                                     else
@@ -701,6 +669,7 @@ private fun ComposerAddDivider(visible: Boolean) {
 @Composable
 private fun ComposerPageRow(
     title: String,
+    @DrawableRes icon: Int,
     value: String?,
     modifier: Modifier,
     enabled: Boolean,
@@ -720,6 +689,7 @@ private fun ComposerPageRow(
         title = title,
         value = value,
         modifier = modifier.onGloballyPositioned { positioned = true }.focusRequester(focus),
+        leading = { OkouRowIcon(icon) },
         onClick = onOpen,
         enabled = enabled,
     )

@@ -1,6 +1,9 @@
 package ai.okou.android
 
 import ai.okou.android.core.ui.R
+import ai.okou.android.designsystem.components.statusandfeedback.LocalOkouShimmerClock
+import ai.okou.android.designsystem.components.statusandfeedback.OkouShimmerClock
+import ai.okou.android.designsystem.components.statusandfeedback.OkouShimmerClockDriver
 import ai.okou.android.designsystem.foundations.LocalOkouColors
 import ai.okou.android.designsystem.foundations.OkouShapes
 import ai.okou.android.designsystem.foundations.okouCallout
@@ -33,6 +36,7 @@ import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.core.content.res.ResourcesCompat
+import java.util.concurrent.ConcurrentHashMap
 
 val LocalOkouDarkMode = staticCompositionLocalOf { false }
 
@@ -74,18 +78,33 @@ class GeistVariableFont(@FontRes val resId: Int, override val weight: FontWeight
         "GeistVariableFont(resId=$resId, weight=$weight, style=$style)"
 }
 
-private object GeistTypefaceLoader : AndroidFont.TypefaceLoader {
+private val BrandPrewarmWeights = listOf(FontWeight.Normal, FontWeight.Medium, FontWeight.SemiBold)
+
+internal object GeistTypefaceLoader : AndroidFont.TypefaceLoader {
+    private val cache = ConcurrentHashMap<Pair<Int, Int>, Typeface>()
+
     override fun loadBlocking(context: Context, font: AndroidFont): Typeface {
         require(font is GeistVariableFont) { "Unsupported font: $font" }
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            loadVariableGeistApi29(context, font.resId, font.weight.weight)
-        } else {
-            loadWeightedGeistApi28(context, font.resId, font.weight.weight)
-        }
+        return load(context, font.resId, font.weight.weight)
     }
 
     override suspend fun awaitLoad(context: Context, font: AndroidFont): Typeface =
         loadBlocking(context, font)
+
+    fun load(context: Context, @FontRes resId: Int, weight: Int): Typeface =
+        cache.computeIfAbsent(resId to weight) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                loadVariableGeistApi29(context, resId, weight)
+            } else {
+                loadWeightedGeistApi28(context, resId, weight)
+            }
+        }
+
+    fun cached(@FontRes resId: Int, weight: FontWeight): Typeface? = cache[resId to weight.weight]
+
+    fun clearCache() {
+        cache.clear()
+    }
 
     @RequiresApi(Build.VERSION_CODES.Q)
     private fun loadVariableGeistApi29(
@@ -130,6 +149,17 @@ val OkouMonoFontFamily: FontFamily =
     FontFamily(
         GeistRegisteredWeights.map { weight -> GeistVariableFont(R.font.geist_mono, weight) },
     )
+
+/**
+ * Pre-builds the most common Geist and Geist Mono weights into [GeistTypefaceLoader]'s
+ * process-level cache so the first conversation frame does not block on typeface creation.
+ */
+fun prewarmBrandTypefaces(context: Context) {
+    for (weight in BrandPrewarmWeights) {
+        GeistTypefaceLoader.load(context, R.font.geist, weight.weight)
+        GeistTypefaceLoader.load(context, R.font.geist_mono, weight.weight)
+    }
+}
 
 /**
  * The iOS text styles Material has no slot for. Every other iOS role is a
@@ -184,6 +214,7 @@ fun OkouTheme(
     content: @Composable () -> Unit,
 ) {
     val colors = remember(dark, palette) { resolvePalette(palette, dark) }
+    val shimmerClock = remember { OkouShimmerClock() }
     MaterialTheme(
         colorScheme = colors,
         motionScheme = MotionScheme.standard(),
@@ -194,7 +225,9 @@ fun OkouTheme(
                 LocalOkouDarkMode provides dark,
                 LocalOkouColors provides okouColors(dark),
                 LocalPlatformAnimationScale provides rememberPlatformAnimationScale(),
+                LocalOkouShimmerClock provides shimmerClock,
             ) {
+                OkouShimmerClockDriver(shimmerClock)
                 WithButtonFocusOutline(colors.onSurface, content = content)
             }
         },

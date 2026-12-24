@@ -77,7 +77,7 @@ its aspect ratio. Support pinch-to-zoom, panning the enlarged display, and
   `Ctrl` step to `FillPressed` with a `1dp` `Outline` border).
 - **Fullscreen:** The display and `Exit fullscreen` icons float in one flat
   capsule (the shared [floating
-  surface](../shared/components.md#floating-controls), no shadow).
+  surface](../../../mobile/design/shared/components.md#floating-controls), no shadow).
 - **Window, keyboard & control mode:** Expose the display to accessibility
   services as `Remote desktop`. Prioritize the display in short windows and
   keep zoomed bounds valid across window or keyboard resizes. Offer keyboard
@@ -90,7 +90,7 @@ its aspect ratio. Support pinch-to-zoom, panning the enlarged display, and
 
 The `⋮` menu holds these tools, for desktop-only computers too, opening each
 tool in a private [shared adaptive
-panel](../shared/components.md#menus-panels-and-confirmation-dialogs) above the
+panel](../../../mobile/design/shared/components.md#menus-panels-and-confirmation-dialogs) above the
 viewer (Back returns to the same desktop):
 
 - **Displays:** Let owners and sharing recipients switch between authorized
@@ -160,7 +160,7 @@ last host-confirmed shell on reconnect.
 Disconnect the active session on pause (even if resumed before the next frame)
 and clear live output on interruption. Offer explicit `Reconnect` on
 interruption with fresh access checks (per
-[interactive session reconnect rules](../shared/state-and-feedback.md#automatic-retries))
+[interactive session reconnect rules](../../../mobile/design/shared/state-and-feedback.md#automatic-retries))
 and never replay input. Explain denial, offline, or unsupported hosts in the
 viewer; show the same access-denied message for a missing or no-longer-shared
 connection without disclosing whether the computer exists. Retire the viewer on

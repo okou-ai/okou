@@ -50,6 +50,11 @@ enum ChatCompletionProjection {
     let interrupted = Set(rows.filter { $0.eventType == .controlInterrupt }.compactMap(\.runId))
     var turns: [[ChatEvent]] = []
     var runTurns: [String: Int] = [:]
+    // Only a completed turn with trailing prompts needs the original submission order.
+    lazy var origins = rows.enumerated().reduce(into: [String: Int]()) { result, entry in
+      let (index, row) = entry
+      result[row.id] = row.revokesEventId.flatMap { result[$0] } ?? index
+    }
     for row in rows {
       guard !revoked.contains(row.id), row.eventType != .controlRevoke,
         row.eventType != .inputBudget, row.eventType != .usageRecorded,
@@ -65,6 +70,11 @@ enum ChatCompletionProjection {
         semantic = row
       }
       if let run = semantic.runId, let index = runTurns[run] {
+        if semantic.eventType == .runCompleted, !revoked.isEmpty,
+          turns[index].last?.eventType == .inputPrompt
+        {
+          placeFinalReplyAfterSteers(&turns[index], origins: origins)
+        }
         turns[index].append(semantic)
       } else {
         if let run = semantic.runId { runTurns[run] = turns.count }
@@ -72,6 +82,19 @@ enum ChatCompletionProjection {
       }
     }
     return turns.flatMap { $0 }
+  }
+
+  /// Delivery may confirm an earlier prompt after the reply. Only completion makes that reply final.
+  private static func placeFinalReplyAfterSteers(
+    _ turn: inout [ChatEvent], origins: [String: Int]
+  ) {
+    guard var index = turn.lastIndex(where: { $0.eventType != .inputPrompt }),
+      turn[index].eventType == .outputMessage, let reply = origins[turn[index].id]
+    else { return }
+    while index + 1 < turn.count, let prompt = origins[turn[index + 1].id], prompt < reply {
+      turn.swapAt(index, index + 1)
+      index += 1
+    }
   }
 
   static func completion(ordered: [ChatEvent], active: Bool) throws -> ChatRunCompletion? {

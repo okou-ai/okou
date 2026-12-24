@@ -41,10 +41,10 @@ if [[ ${1:-} == --install-emulator ]]; then
     local start=$SECONDS attempt status
     for attempt in 1 2; do
       mkdir -p "$device_sdk/cmdline-tools"
-      cp -R "$ANDROID_HOME/cmdline-tools/13114758" "$device_sdk/cmdline-tools/"
+      cp -R "$ANDROID_HOME/cmdline-tools/17093898" "$device_sdk/cmdline-tools/"
       cp -R "$ANDROID_HOME"/{licenses,platform-tools} "$device_sdk/"
       if ANDROID_HOME="$device_sdk" ANDROID_SDK_ROOT="$device_sdk" \
-        "$device_sdk/cmdline-tools/13114758/bin/sdkmanager" --sdk_root="$device_sdk" \
+        "$device_sdk/cmdline-tools/17093898/bin/sdkmanager" --sdk_root="$device_sdk" \
           emulator 'system-images;android-35;google_apis;x86_64' 2>&1 | tee "$work/sdkmanager.log"; then
         break
       else

@@ -136,7 +136,7 @@ sorting, and filtering contract:
 - Open complete unified diffs (`.diff` and `.patch`) in the code card, keeping
   source order, preamble, file headers, hunk ranges, and original signs in one
   selectable document. Group files visually at headers and apply the registered
-  [diff line treatments](../shared/foundations.md#color-exceptions) across the
+  [diff line treatments](../../../mobile/design/shared/foundations.md#color-exceptions) across the
   full width of changed lines (including wrapped continuations; Find highlights
   take precedence). Over the code block's `fillHover` ground, file headers step
   up to `fillPressed` and hunk headers to `fillSelected`; the selected header
@@ -152,7 +152,7 @@ sorting, and filtering contract:
   selected header even if visible, and showing the complete final hunk when it
   fits.
 - **Jump to change** uses the [shared adaptive single-choice
-  panel](../shared/components.md#switches-and-single-choices), grouping hunks
+  panel](../../../mobile/design/shared/components.md#switches-and-single-choices), grouping hunks
   under human-readable file paths with per-file added/removed counts (keeping
   original source spelling in the document, Find, and copied text; giving
   metadata-only changes such as renames one destination at the file header;

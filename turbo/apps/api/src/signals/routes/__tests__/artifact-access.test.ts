@@ -661,7 +661,7 @@ describe("Unified artifact access API", () => {
       [404],
     );
     registerClerkDirectory([owner, recipient, unrelated]);
-    await accept(
+    const invitedResolved = await accept(
       referencesClient.resolve({
         headers: signIn(recipient),
         params: { reference },
@@ -669,6 +669,7 @@ describe("Unified artifact access API", () => {
       }),
       [200],
     );
+    expect(invitedResolved.body.sizeBytes).toBe(SAMPLE_FILE.byteLength);
     const claimed = await accept(
       accessClient.listShares({ headers: signIn(owner), params }),
       [200],
@@ -1099,7 +1100,7 @@ describe("Unified artifact access API", () => {
       [200],
     );
     expect(orgCatalog.body.artifacts[0]?.visibility).toBe("organization");
-    await accept(
+    const orgResolved = await accept(
       referencesClient.resolve({
         headers: signIn(peer),
         params: { reference },
@@ -1107,6 +1108,7 @@ describe("Unified artifact access API", () => {
       }),
       [200],
     );
+    expect(orgResolved.body.sizeBytes).toBe(SAMPLE_FILE.byteLength);
     await accept(referencesClient.publicUrl({ params: { reference } }), [404]);
 
     await accept(

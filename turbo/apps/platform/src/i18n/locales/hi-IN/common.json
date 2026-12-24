@@ -45,8 +45,7 @@
     "peak": "अधिकतम {{rate}}",
     "plan": {
       "inProgress": "जारी है",
-      "pending": "लंबित",
-      "title": "योजना"
+      "pending": "लंबित"
     },
     "rate": "{{rate}} t/s",
     "secondsAgo": "30 से. पहले",
@@ -62,7 +61,6 @@
       "running": "चल रहा है",
       "search": "खोज जारी है",
       "thinking": "सोच रहा है",
-      "title": "उप-एजेंट",
       "tool": "टूल का उपयोग",
       "writing": "लिख रहा है"
     },
@@ -587,6 +585,7 @@
       "desktop": "डेस्कटॉप",
       "ios": "iOS",
       "ssh": "SSH",
+      "standalone": "स्वतंत्र नोड",
       "vnc": "VNC"
     },
     "current": {
@@ -600,7 +599,6 @@
       "today": "आज, {{date}}",
       "yesterday": "कल, {{date}}"
     },
-    "deletedMarker": "हटाया गया",
     "description": "इस वर्कस्पेस में आपकी पहचान की जाँच, कनेक्टर की अनुमतियाँ, खाते और डिवाइस ऐक्सेस।",
     "detail": {
       "access": "पहुँच",
@@ -659,7 +657,7 @@
       "allEvents": "सभी ईवेंट",
       "allResources": "सभी संसाधन",
       "clearRunFilter": "रन फ़िल्टर हटाएँ",
-      "deletedResourceOption": "{{name}} (हटाया गया)",
+      "deletedResourceOption": "हटाया गया · {{name}}",
       "eventLabel": "इवेंट",
       "resourceLabel": "कनेक्टर या डिवाइस",
       "runChip": "रन {{id}}",
@@ -1800,6 +1798,8 @@
         "createDraft": "ईमेल ड्राफ़्ट बनाएँ",
         "createFilter": "फ़िल्टर बनाएं",
         "createLabel": "लेबल बनाएं",
+        "forwardAllowed": "फ़ॉरवर्ड करने की अनुमति दी गई",
+        "forwardEmail": "ईमेल फ़ॉरवर्ड करें",
         "name": "Gmail",
         "policyReason": "आपके संगठन की नीति के अनुसार, Okou को ये ईमेल पढ़ने के लिए आपकी मंज़ूरी चाहिए।",
         "readConversation": "ईमेल की बातचीत पढ़ें",
@@ -1961,10 +1961,13 @@
       "unavailable": "फ़ाइलें नहीं मिल सकीं। Gmail खाता, भेजने वाला, फ़ाइलों के नाम और आकार (कुल 25 MB तक) जाँचें।"
     },
     "gmailTrigger": {
-      "authorize": "कनेक्ट करके बनाएँ",
-      "create": "ट्रिगर बनाएँ",
-      "created": "Gmail ट्रिगर बन गया",
+      "authorize": "कनेक्ट करके नज़र रखें",
+      "create": "इस इनबॉक्स पर नज़र रखें",
+      "created": "इनबॉक्स की निगरानी सेट हो गई",
       "followup": "Gmail ट्रिगर बन गया है। जाँचें कि यह चालू है और आगे बढ़ें।",
+      "inbox": "इनबॉक्स",
+      "inboxAddress": "इस इनबॉक्स का पता",
+      "runOnMatch": "मेल का मिलान होने पर “{{workflow}}” चलाएँ",
       "wrongMailbox": "यहाँ दिखाया गया Gmail खाता चुनें और फिर से कोशिश करें।"
     },
     "holidayTemplates": {
@@ -1980,6 +1983,7 @@
       },
       "cardPrompt": "इस क्रिसमस डिज़ाइन को मेरी पसंद के मुताबिक बनाएँ। शुरू करने से पहले पूछें कि मुझे क्या बदलना है। {{url}}",
       "cards": "कार्ड बनाएँ",
+      "christmas": "क्रिसमस",
       "fill": "उदाहरण भरें",
       "fireworks": {
         "description": "आतिशबाज़ी में तस्वीरें और इच्छाएँ दिखाएँ।",
@@ -1987,6 +1991,27 @@
         "title": "इच्छाओं की आतिशबाज़ी"
       },
       "hint": "आप क्या बदलना चाहेंगे?",
+      "holidayTitle": "त्योहार स्टूडियो",
+      "newYear": "नया साल",
+      "newYearCardPrompt": "इस नए साल के डिज़ाइन को मेरी पसंद के मुताबिक बनाएँ। शुरू करने से पहले पूछें कि मुझे क्या बदलना है। {{url}}",
+      "newYearSites": {
+        "fortune": {
+          "description": "2027 का गोल्डन फॉर्च्यून कैप्सूल पाएं",
+          "sample": "हमारी टीम पार्टी के लिए इस फॉर्च्यून मशीन को अंदरूनी चुटकुलों और कस्टम 2027 गोल्ड कार्ड से सजाएँ।",
+          "title": "Golden Fortune 2027"
+        },
+        "maison": {
+          "description": "शीशा पोंछें और पेरिस आतिशबाजी देखें",
+          "sample": "इस पेरिसियन क्रिस्टल स्टोरफ्रंट को मेरे स्टूडियो के न्यू ईयर गिफ्ट शॉप में बदल दें।",
+          "title": "Maison Verre 2027"
+        },
+        "pinball": {
+          "description": "2-0-2-7 हिट करें, मिडनाइट मल्टीबॉल",
+          "sample": "मेरे दोस्तों के लिए बंपर्स पर हमारे नाम और हाई-स्कोर टिकट वाला न्यू ईयर पिनबॉल गेम बनाएँ।",
+          "title": "Midnight Pinball 2027"
+        }
+      },
+      "newYearTitle": "नया साल स्टूडियो",
       "open": "वेबसाइट खोलें",
       "reference": "{{title}} ({{url}}) के आधार पर वेबसाइट बनाएँ।",
       "request": "आपका अनुरोध",
@@ -2225,6 +2250,7 @@
         "resultStopped": "{{succeeded}} पूरे · {{remaining}} नहीं भेजे गए",
         "resultStoppedAwaiting": "{{succeeded}} पूरे · {{failed}} विफल · {{awaitingConfirmation}} भेजने की पुष्टि की प्रतीक्षा · {{remaining}} नहीं भेजे गए",
         "resultStoppedFailed": "{{succeeded}} पूरे · {{failed}} विफल · {{remaining}} नहीं भेजे गए",
+        "resultWithSkipped": "{{summary}} · {{skipped}} छोड़े गए",
         "search": "विषय या भेजने वाले से खोजें",
         "selectAll": "सभी चुनें",
         "selected": "{{quantity}} चुने गए",
@@ -2249,6 +2275,7 @@
       "reconnectProvider": "{{provider}} को पुनः कनेक्ट करें",
       "reconnectToAccess": "ईमेल तक पहुँचने के लिए {{provider}} को पुनः कनेक्ट करें: {{subject}}",
       "refreshStatus": "स्थिति रीफ़्रेश करें",
+      "reviewUnavailable": "इस वर्कस्पेस में यह समीक्षा उपलब्ध नहीं है।",
       "sendingDescription": "भेजने की पुष्टि नहीं हो सकी। दोबारा कोशिश करने से पहले Outlook देखें।",
       "sentToast": "ईमेल भेजा गया",
       "status": {
@@ -2259,6 +2286,7 @@
         "sending": "भेजा जा रहा है",
         "sent": "भेजा"
       },
+      "switchFailed": "वर्कस्पेस नहीं बदला जा सका। फिर से कोशिश करें।",
       "toRecipients": "प्रति: {{recipients}}",
       "unavailable": "यह ईमेल अब उपलब्ध नहीं है."
     },
@@ -5278,7 +5306,6 @@
     "deleteTitle": "प्रोजेक्ट मिटाएँ?",
     "deletingThreads": "मिटाया जा रहा है…",
     "description": "संबंधित चैट को एक साथ रखें।",
-    "empty": "अभी कोई चैट नहीं है",
     "expand": "विस्तृत करें",
     "fromChat": "इस चैट से प्रोजेक्ट बनाएँ",
     "hidePath": "पाथ छिपाएँ",
@@ -6922,9 +6949,6 @@
       "workflow": "वर्कफ़्लो",
       "workflows": "वर्कफ़्लो"
     },
-    "createDialog": {
-      "createWorkflow": "वर्कफ़्लो बनाएँ"
-    },
     "detail": {
       "access": {
         "editorHelp": "सदस्य सामग्री और फ़ाइलें बदल सकते हैं",
@@ -7053,7 +7077,6 @@
     "workspace": {
       "copyDescription": "इस वर्कस्पेस में अपना निजी वर्कफ़्लो बनाएँ। केवल आपके ऑटोमेशन कॉपी किए जाते हैं।",
       "copyExists": "इस नाम का आपका निजी वर्कफ़्लो पहले से मौजूद है। काम जारी रखने के लिए उसे खोलें।",
-      "createDescription": "इस वर्कस्पेस में अपने निजी Okou के साथ वर्कफ़्लो बनाएँ।",
       "descriptionHelp": "Okou को बताएँ कि इस वर्कफ़्लो का उपयोग कब करना है।",
       "makePrivateCopy": "निजी कॉपी बनाएँ",
       "openPrivateCopy": "निजी कॉपी खोलें",

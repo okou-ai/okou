@@ -102,7 +102,8 @@ mechanics under [Platform-native boundaries and SDK constraints](#platform-nativ
 ## Foundations
 
 Executable tokens live in `designsystem/foundations/`. Normative product rules and
-registered visual overrides live in [Foundations](../../android/design/shared/foundations.md).
+registered visual overrides live in [Foundations](../../mobile/design/shared/foundations.md)
+and [Motion](../../mobile/design/shared/motion.md).
 
 ### Color
 
@@ -160,7 +161,7 @@ rows):
 | Spacing      | `OkouSpace`: `hairline` 0.5, `one` 1, `two` 2, `three` 3, `xs` 4, `six` 6, `sm` 8, `ten` 10, `md` 12, `lg` 16, `xl` 20, `xxl` 24, `xxxl` 32, `section` 40, `hero` 48                                                                                                     |
 | Radius       | `OkouRadius`: `inline` 4, `thumbnail` 6, `small` 8, `control` 14, `chat` 16, `card` 20, `groupedCard` 26, `sheet` 28. `OkouShapes` maps extraSmall 14, small 8, medium 16, large 20, extraLarge 28; capsules use `CircleShape`                                           |
 | Controls     | `OkouControl`: `minimumTarget` 48, one-line composer 48, `largeHeight` 52, `listRow` 48, grouped row 56, status column 22, row leading slot 28, `chipHeight` 36, segment 48, logo tile 44/64 (32 add control), unread dot 8, media tile 200 × 180, result width 400 (16:9) |
-| Layout       | `pageInset` 16 (`pageInsetWide` 24 at `>= 600dp`), readable width 440; pane and cap rules in [Layout and navigation](../../android/design/shared/layout-and-navigation.md)                                                                                                |
+| Layout       | `pageInset` 16 (`pageInsetWide` 24 at `>= 600dp`), readable width 440; pane and cap rules in [Layout and navigation](../../mobile/design/shared/layout-and-navigation.md)                                                                                                |
 | Motion       | `OkouMotion`: `press` 150 ms, `transition` 250 ms, `disclosure()` no-bounce spring, `dock()` spring (0.38 s / 0.86), `composer()` 220 ms, `send()` 200 ms, `page()` 360 ms, `chromeMillis` 200 ms, `pressedScale` 95 %, `runningSpinMillis` 1000 ms, shimmer 1.6 s; reduced motion via `rememberReducedMotion()` |
 | Elevation    | Controls, cards, chips, fields, composer, and floating controls draw zero elevation. Only floating layers (menus, sheets, dialogs) use Material elevation. `OkouElevation` holds reference constants; nothing draws control shadows                                      |
 | Haptics      | `rememberOkouHaptics()` (`OkouHaptics.kt`) for committed actions (send, stop, selection, success, error, record start); long press and swipe thresholds stay Android's                                                                                                   |
@@ -185,7 +186,7 @@ letter spacing (`OkouType.kt`):
 
 Display, `headlineLarge` (`32/40sp`), and `headlineSmall` (`24/32sp`) keep Material sizes
 at SemiBold weight. For normative typography rules and exceptions, see
-[Foundations — Typography](../../android/design/shared/foundations.md#typography).
+[Foundations — Typography](../../mobile/design/shared/foundations.md#typography).
 
 ### Iconography
 
@@ -232,13 +233,16 @@ Android renders opaque, borderless, flat tonal surfaces instead of blur or glass
   (`PaletteColorsTest`), while icons/labels keep 4.5:1. Outlines appear only where
   meaningful (photo frames, dividers, tables, focused/error fields, checkboxes, off
   switches, latched terminal keys, keyboard focus rings).
-- **Bars and scroll edges:** Bars are opaque and flat; under the conversation header,
-  transcript content fades into `background` over 16 dp with no blur.
+- **Bars and scroll edges:** No edge is blurred. Under floating controls (the Inbox
+  header, the conversation header and composer) a list runs on for 32 dp and dissolves
+  into the ground (`underFloatingBars`), gone where the bar's title ends. Settings and a
+  sheet's body end at their bar and fade over 16 dp there (`topScrollEdge`); a sheet's
+  foot fades the same way (`bottomScrollEdge`).
 
 ## Components
 
 Behavioral contracts for shared components live in
-[Components](../../android/design/shared/components.md). Each composable's KDoc records
+[Components](../../mobile/design/shared/components.md). Each composable's KDoc records
 exact parameters and states; the index below maps each design-system building block to
 its Android implementation, Material/Okou base, and cross-platform iOS counterpart.
 
@@ -258,7 +262,7 @@ cross-platform lookup for engineers maintaining mobile parity.
 | `designsystem.foundations.OkouMotion`                                                                      | `Okou` on Material standard motion scheme         | `OkouMotion`                                        | Timing, curves, and springs                           |
 | `OkouInsetGroup` / `OkouSurfaceCard` / `ChatCardSurface`                                                   | `Material 3 · Card`                               | `OkouSurfaceStyle`                                  | Flat borderless card surfaces                         |
 | `Icon(painterResource(…))` with generated Lucide drawables (`OkouIconSize`)                                | `Material 3 · Icon` + Lucide assets               | `OkouIcon`, `OkouToolbarIcon`, `Label(okouSymbol:)` | Product interface icons                               |
-| `OkouFloatingSurface`, `OkouFloatingIconButton`, `OkouFloatingCapsule`                                     | `Material 3 · FilledIconButton`, `Surface`        | `OkouGlassControl`, `OkouGlassPrompt`               | Opaque tonal floating controls (no blur/glass/border) |
+| `OkouFloatingSurface`, `OkouFloatingIconButton`, `OkouFloatingCapsule`, `OkouFloatingGroup`                | `Material 3 · FilledIconButton`, `Surface`        | `OkouGlassControl`, `OkouGlassPrompt`               | Opaque tonal floating controls (no blur/glass/border) |
 | Composer suggestion panel (`ComposerWorkflowPanel.kt`, `app`)                                              | `Okou`                                            | `OkouFloatingPanelStyle`                            | Flat `floatingControl` panel, 20 dp corners           |
 | `groupedBackground` + `groupedRow`, `OkouInsetGroup`, `OkouSheetDefaults.containerColor`                   | `Okou`; `Material 3 · ModalBottomSheet`           | `okouGroupedBackground()`, `okouSheetBackground()`  | Grouped page/sheet grounds and opaque sheets          |
 | `OkouWordmark`                                                                                             | `Okou`                                            | `OkouWordmark`                                      | 96 dp entry wordmark                                  |
@@ -320,6 +324,10 @@ cross-platform lookup for engineers maintaining mobile parity.
 | `OkouSearchSectionTitle`, `OkouSearchResultRow`, `OkouSearchResultSupporting`, `OkouSearchResultMetadata` | `Material 3 · ListItem`              | `ChatSearchView` results | Plain uncarded result rows with inset hairlines                             |
 
 #### Status and feedback
+
+For normative cross-platform caching, retry, reconciliation, loading, feedback,
+and error-copy contracts, see
+[State and feedback](../../mobile/design/shared/state-and-feedback.md).
 
 | Android (`designsystem/components/statusandfeedback/`)                                    | Source                                                      | iOS counterpart                          | Engineering role                                                    |
 | ----------------------------------------------------------------------------------------- | ----------------------------------------------------------- | ---------------------------------------- | ------------------------------------------------------------------- |
@@ -470,7 +478,7 @@ adb shell am start -n ai.okou.android.debug/ai.okou.android.MainActivity --ez ok
    with Web and iOS).
 5. Update the normative specification chapter and its `## Verification` list in
    [the mobile design specification](../../mobile/design/README.md) (and register any visual override in
-   [Foundations](../../android/design/shared/foundations.md)) in the same PR.
+   [Foundations](../../mobile/design/shared/foundations.md)) in the same PR.
 6. Verify light/dark, 200 % font scale, RTL, reduced motion, and TalkBack per
    [Android testing](android-testing.md).
 

@@ -435,7 +435,6 @@ function createThreadTool(threadId: string) {
   return { tool$, previewSession$ };
 }
 
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.artifactCatalog.queryIdentity$.result.query<Promise>.library.activation$
 export function createThreadPanelSignals(
   threadId: string,
   artifactCatalog: ArtifactCatalogViewSignals,

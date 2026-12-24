@@ -45,8 +45,7 @@
     "peak": "峰值 {{rate}}",
     "plan": {
       "inProgress": "进行中",
-      "pending": "待执行",
-      "title": "执行计划"
+      "pending": "待执行"
     },
     "rate": "{{rate}} t/s",
     "secondsAgo": "30 秒前",
@@ -62,7 +61,6 @@
       "running": "运行中",
       "search": "搜索中",
       "thinking": "思考中",
-      "title": "子 Agent",
       "tool": "调用工具",
       "writing": "撰写中"
     },
@@ -587,6 +585,7 @@
       "desktop": "桌面",
       "ios": "iOS",
       "ssh": "SSH",
+      "standalone": "独立节点",
       "vnc": "VNC"
     },
     "current": {
@@ -600,7 +599,6 @@
       "today": "今天，{{date}}",
       "yesterday": "昨天，{{date}}"
     },
-    "deletedMarker": "已删除",
     "description": "你在此工作区的身份验证、连接器权限、账号和设备访问记录。",
     "detail": {
       "access": "访问状态",
@@ -659,7 +657,7 @@
       "allEvents": "全部事件",
       "allResources": "全部资源",
       "clearRunFilter": "清除 Run 筛选",
-      "deletedResourceOption": "{{name}}（已删除）",
+      "deletedResourceOption": "已删除 · {{name}}",
       "eventLabel": "事件",
       "resourceLabel": "连接器或设备",
       "runChip": "Run {{id}}",
@@ -1795,6 +1793,8 @@
         "createDraft": "创建邮件草稿",
         "createFilter": "创建过滤器",
         "createLabel": "创建标签",
+        "forwardAllowed": "已授权转发",
+        "forwardEmail": "转发邮件",
         "name": "Gmail",
         "policyReason": "根据组织的要求，Okou 读取这些邮件前需要你允许。",
         "readConversation": "阅读邮件对话",
@@ -1956,10 +1956,13 @@
       "unavailable": "无法获取附件。请核对 Gmail 账号、发件人和文件名，附件总大小不能超过 25 MB。"
     },
     "gmailTrigger": {
-      "authorize": "授权并创建",
-      "create": "创建触发器",
-      "created": "已创建 Gmail 触发器",
+      "authorize": "连接并监控",
+      "create": "监控此收件箱",
+      "created": "已设置收件箱监控",
       "followup": "Gmail 触发器已创建，请检查是否已启用并继续。",
+      "inbox": "收件箱",
+      "inboxAddress": "此收件箱地址",
+      "runOnMatch": "邮件匹配时运行「{{workflow}}」",
       "wrongMailbox": "请用卡片上的 Gmail 邮箱授权后重试。"
     },
     "holidayTemplates": {
@@ -1975,6 +1978,7 @@
       },
       "cardPrompt": "请帮我定制这款圣诞设计，先问我想改哪些地方，再开始制作。{{url}}",
       "cards": "制作贺卡",
+      "christmas": "圣诞",
       "fill": "填入示例",
       "fireworks": {
         "description": "轻点夜空，让照片和心愿随烟花绽放。",
@@ -1982,6 +1986,27 @@
         "title": "许愿烟花"
       },
       "hint": "想把这个网站改成什么样？",
+      "holidayTitle": "节日创作工厂",
+      "newYear": "新年",
+      "newYearCardPrompt": "请帮我定制这款新年设计，先问我想改哪些地方，再开始制作。{{url}}",
+      "newYearSites": {
+        "fortune": {
+          "description": "转出你的 2027 金色好运胶囊",
+          "sample": "把这台扭蛋机改成我们团队的新年派对版，放进团队热梗和专属 2027 金箔签卡。",
+          "title": "金色幸运扭蛋 2027"
+        },
+        "maison": {
+          "description": "擦亮巴黎水晶窗，看午夜烟火",
+          "sample": "把这座巴黎水晶橱窗改成我们工作室的新年礼物馆，放上定制展品和火漆贺卡。",
+          "title": "Maison Verre 2027"
+        },
+        "pinball": {
+          "description": "击亮 2-0-2-7 触发午夜多球",
+          "sample": "给朋友们做一台新年弹球机，把大家的名字写在弹珠台撞柱上，结束时生成高分票根。",
+          "title": "午夜弹球 2027"
+        }
+      },
+      "newYearTitle": "新年创作工厂",
       "open": "打开此网站",
       "reference": "参考《{{title}}》制作网站（{{url}}）。",
       "request": "你的需求",
@@ -2209,6 +2234,7 @@
         "resultStopped": "{{succeeded}} 封已完成 · 剩余 {{remaining}} 封未发送",
         "resultStoppedAwaiting": "{{succeeded}} 封已完成 · {{failed}} 封失败 · {{awaitingConfirmation}} 等待发送确认 · 剩余 {{remaining}} 封未发送",
         "resultStoppedFailed": "{{succeeded}} 封已完成 · {{failed}} 封失败 · 剩余 {{remaining}} 封未发送",
+        "resultWithSkipped": "{{summary}} · 已跳过 {{skipped}} 封",
         "search": "搜索主题或发件人",
         "selectAll": "全选",
         "selected": "已选 {{quantity}} 封",
@@ -2233,6 +2259,7 @@
       "reconnectProvider": "重新连接 {{provider}}",
       "reconnectToAccess": "重新连接 {{provider}} 以访问邮件：{{subject}}",
       "refreshStatus": "刷新状态",
+      "reviewUnavailable": "当前工作区无法打开这条审核链接。",
       "sendingDescription": "无法确认是否已发送，请先在 Outlook 中核实。",
       "sentToast": "邮件已发送",
       "status": {
@@ -2243,6 +2270,7 @@
         "sending": "发送中",
         "sent": "已发送"
       },
+      "switchFailed": "无法切换工作区，请重试。",
       "toRecipients": "收件人：{{recipients}}",
       "unavailable": "这封邮件已不可用。"
     },
@@ -5251,7 +5279,6 @@
     "deleteTitle": "删除项目？",
     "deletingThreads": "正在删除…",
     "description": "将相关聊天归入同一项目。",
-    "empty": "暂无聊天",
     "expand": "展开",
     "fromChat": "从当前聊天创建项目",
     "hidePath": "隐藏路径",
@@ -6892,9 +6919,6 @@
       "workflow": "工作流",
       "workflows": "工作流"
     },
-    "createDialog": {
-      "createWorkflow": "创建工作流"
-    },
     "detail": {
       "access": {
         "editorHelp": "成员可以修改内容和文件",
@@ -7023,7 +7047,6 @@
     "workspace": {
       "copyDescription": "在此工作区创建你自己的私有工作流。只会复制你自己的自动化。",
       "copyExists": "你已有同名私有工作流，可打开它继续编辑。",
-      "createDescription": "在此工作区与个人 Okou 一起创建工作流。",
       "descriptionHelp": "告诉 Okou 何时使用这个工作流。",
       "makePrivateCopy": "创建私有副本",
       "openPrivateCopy": "打开私有副本",

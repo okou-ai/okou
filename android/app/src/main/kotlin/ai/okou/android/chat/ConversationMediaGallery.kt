@@ -57,12 +57,25 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 
+private val previewSize = Regex("""([1-9]\d{0,6})x([1-9]\d{0,6})""")
+
+private fun imageRatio(title: String?): Double? {
+    val size = title?.let { previewSize.matchEntire(it) } ?: return null
+    val (width, height) = size.destructured
+    return width.toDouble() / height.toDouble()
+}
+
+internal const val MinimumGalleryRatio = 9.0 / 20
+
+private val MarkdownMediaItem.frameRatio: Double?
+    get() = imageRatio?.coerceIn(MinimumGalleryRatio, 8.0)
+
 private fun MarkdownInsert.mediaItem(prefix: String, path: String): MarkdownMediaItem? {
     val focus = viewerFocusKey(prefix, path)
     return when (this) {
         is MarkdownInsert.Image ->
             if (source != null && outerLink == null)
-                MarkdownMediaItem(checkNotNull(source), description, focus)
+                MarkdownMediaItem(checkNotNull(source), description, focus, imageRatio(title))
             else null
         is MarkdownInsert.Card -> {
             val kind = parseMessageArtifact(link)?.kind
@@ -133,14 +146,40 @@ internal fun List<MarkdownBlock>.replyMediaSpans(
     return result
 }
 
+// Use only dimensions in the reply. A late bitmap must never split a mounted
+// pager or displace the reader. Unsized replies keep their original pager.
+private fun mediaRows(items: List<MarkdownMediaItem>): List<List<MarkdownMediaItem>> {
+    // Allow for rounding both aspect ratios at the inclusive 10% boundary.
+    val maximumHeightRatio = 1.1 + 2 * Math.ulp(1.0)
+    val rows = mutableListOf<MutableList<MarkdownMediaItem>>()
+    var narrowest = 0.0
+    var widest = 0.0
+    for (item in items) {
+        val ratio = item.frameRatio ?: 0.0
+        narrowest = minOf(narrowest, ratio)
+        widest = maxOf(widest, ratio)
+        if (rows.isEmpty() || widest > narrowest * maximumHeightRatio) {
+            rows.add(mutableListOf())
+            narrowest = ratio
+            widest = ratio
+        }
+        rows.last().add(item)
+    }
+    return rows
+}
+
 @Composable
 internal fun ConversationMediaGallery(
     items: List<MarkdownMediaItem>,
     artifacts: ChatArtifactActions,
     links: ConversationLinkActions?,
 ) {
-    key(artifacts.threadId, items.first().focusKey) {
-        GalleryPager(items, artifacts, links)
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        for (row in remember(items) { mediaRows(items) }) {
+            key(artifacts.threadId, row.first().focusKey) {
+                GalleryPager(row, artifacts, links)
+            }
+        }
     }
 }
 
@@ -158,10 +197,17 @@ private fun GalleryPager(
     }
     val current = pager.settledPage.coerceIn(items.indices)
     val interactive = LocalDestinationInteractive.current
-    Column(Modifier.widthIn(max = 480.dp)) {
+    val ratio = items.maxOf { it.frameRatio ?: 1.0 }.toFloat()
+    val width =
+        when {
+            ratio >= 2f -> Modifier
+            ratio < 1.01f && items.first().frameRatio != null -> Modifier.widthIn(max = 400.dp)
+            else -> Modifier.widthIn(max = 480.dp)
+        }
+    Column(width) {
         HorizontalPager(
             state = pager,
-            modifier = Modifier.aspectRatio(1f),
+            modifier = Modifier.aspectRatio(ratio),
             userScrollEnabled = interactive && items.size > 1,
             key = { items[it].focusKey },
         ) { index ->
@@ -177,6 +223,7 @@ private fun GalleryPager(
                     links,
                     null,
                     gallery = true,
+                    imageRatio = entry.imageRatio?.toFloat(),
                     placeholder = small?.bitmap,
                 )
             } else {
@@ -293,7 +340,7 @@ private fun galleryThumbnailState(
 ): InlineImageState? {
     val request =
         remember(artifacts.threadId, entry.source) {
-            InlineImageRequest(artifacts.threadId, entry.source, 128, height = 128)
+            InlineImageRequest(artifacts.threadId, entry.source, 128, height = 2048)
         }
     return checkNotNull(artifacts.images).visibleImageState(request, fetch)
 }

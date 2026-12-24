@@ -33,15 +33,14 @@ const HIDDEN_KNOB_GLYPH_CLASS = "scale-50 opacity-0";
 
 function ClipMetadata({ track }: { track: VoicePlayer["tracks"][number] }) {
   const url = useLoadable(track.resourceUrl$);
-  const setDuration = useSet(track.duration$);
+  const recordDuration = useSet(track.recordDuration$);
   return (
     <audio
       hidden
       preload="metadata"
       src={url.state === "hasData" ? url.data : undefined}
       onDurationChange={(event) => {
-        const duration = event.currentTarget.duration;
-        setDuration(Number.isFinite(duration) ? duration : null);
+        recordDuration(event.currentTarget.duration);
       }}
     />
   );
@@ -107,7 +106,8 @@ export function VoiceMessagePlayer({
   const mount = useSet(player.mount$);
   const [operation, control] = useLoadableSet(player.control$);
   const updateTime = useSet(player.updateTime$);
-  const setPlayback = useSet(player.playback$);
+  const mediaPaused = useSet(player.mediaPaused$);
+  const mediaFailed = useSet(player.mediaFailed$);
   const failed = playback === "error" || operation.state === "hasError";
   const time = playback === "ready" ? total : elapsed;
   const playing = playback === "playing";
@@ -181,11 +181,11 @@ export function VoiceMessagePlayer({
             playing &&
             !failed
           ) {
-            setPlayback("paused");
+            mediaPaused();
           }
         }}
         onError={() => {
-          return setPlayback("error");
+          return mediaFailed();
         }}
         onEnded={() => {
           return detach(control("next", signal), Reason.DomCallback);

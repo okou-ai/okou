@@ -6,13 +6,15 @@ import SwiftUI
 
 @MainActor
 final class RemoteDeviceApprovalStore {
-  enum Outcome: Equatable { case requested, cancelled, allowed, continued }
+  enum Outcome: Equatable, Sendable {
+    case requested, cancelled, allowed, continued, loading, retry
+  }
 
   struct Presentation: Equatable {
     var outcome: Outcome = .requested
     var duration: ChatRemoteDevices.Policy = .oneHour
     var working = false
-    var failed = false
+    var failure: Outcome?
   }
 
   let action: ChatRemoteDeviceApprovalAction
@@ -26,11 +28,15 @@ final class RemoteDeviceApprovalStore {
   private let didInteract: @MainActor (RemoteDeviceApprovalStore) -> Void
   private let state = CCState.State(Presentation())
   private var task: Task<Void, Never>?
-  private var active = false
+  private let localOutcome: Computed<Outcome>
+  private let available = CCState.State(false)
+  private var readTask: Task<Outcome, Error>?
+  private(set) lazy var outcome = makeOutcome()
 
   init(
     action: ChatRemoteDeviceApprovalAction, resources: RemoteDeviceResources,
     graph: CCState.Store, thread: ChatThread, commands: ChatCommands,
+    persistedEventIDs: Computed<Set<String>>?,
     didContinue: @escaping @MainActor () async -> Void,
     didFail: @escaping @MainActor (Error) -> Void,
     didInteract: @escaping @MainActor (RemoteDeviceApprovalStore) -> Void
@@ -45,13 +51,54 @@ final class RemoteDeviceApprovalStore {
     self.didInteract = didInteract
     let state = state
     presentation = Computed { get in try get(state) }
+    localOutcome = Computed { get in
+      if action.batch == nil, action.callbackPrompt != nil, let persistedEventIDs,
+        try get(persistedEventIDs).contains(action.id.uuidString.lowercased())
+      {
+        return .continued
+      }
+      return try get(state).outcome
+    }
   }
 
-  func activate() { active = true }
+  private func makeOutcome() -> Computed<Task<Outcome, Error>> {
+    Computed { [weak self] get, options in
+      guard let self, try get(available) else { throw CancellationError() }
+      let local = try get(localOutcome)
+      let directory = try get(resources.directory)
+      let service = commands.remoteDevices
+      let signal = options.signal
+      let task = Task<Outcome, Error> { @MainActor [action] in
+        guard local == .requested, action.batch == nil else { return local }
+        let devices = try await directory.value
+        try Task.checkCancellation()
+        try signal.checkCancellation()
+        guard let device = devices.first(where: { $0.id == action.deviceID }),
+          device.hasAccess(for: action, at: .now)
+        else { return .requested }
+        guard action.callbackPrompt != nil else { return .allowed }
+        let submitted = try await service.hasSubmittedContinuation(action)
+        try Task.checkCancellation()
+        try signal.checkCancellation()
+        if submitted { return .continued }
+        return device.hasAccess(for: action, at: .now) ? .allowed : .requested
+      }
+      readTask = task
+      signal.onCancel { task.cancel() }
+      return task
+    }
+  }
+
+  private var active: Bool { (try? graph.get(available)) == true }
+
+  func activate() {
+    do { try graph.set(available, true) } catch { didFail(error) }
+  }
 
   func deactivate() {
-    active = false
+    readTask?.cancel()
     task?.cancel()
+    do { try graph.set(available, false) } catch { didFail(error) }
   }
 
   func cancel() {
@@ -65,43 +112,69 @@ final class RemoteDeviceApprovalStore {
     update { $0.duration = duration }
   }
 
-  func confirm() async {
+  func retry() {
     guard active, task == nil else { return }
+    resources.refresh()
+  }
+
+  func confirm(_ step: Outcome) async {
+    guard active, task == nil, step == .requested || step == .allowed else { return }
     didInteract(self)
     let task = Task { @MainActor [weak self] in
       guard let self else { return }
-      await performConfirmation()
+      await performConfirmation(step)
     }
     self.task = task
     await task.value
     self.task = nil
   }
 
-  private func performConfirmation() async {
+  // A directory notification or a late chat receipt can replace the read while it is pending.
+  private func currentOutcome() async throws -> Outcome {
+    while active {
+      let read = try graph.get(outcome)
+      let result = await read.result
+      try Task.checkCancellation()
+      if try graph.get(outcome) == read { return try result.get() }
+    }
+    throw CancellationError()
+  }
+
+  private func performConfirmation(_ step: Outcome) async {
     update {
       $0.working = true
-      $0.failed = false
+      $0.failure = nil
     }
     defer { update { $0.working = false } }
+    var attempted: Outcome?
     do {
-      let current = try graph.get(presentation)
-      let outcome = current.outcome
-      if outcome == .requested {
-        try await resources.approve(action, duration: current.duration)
-        update { $0.outcome = .allowed }
-      } else if outcome != .allowed {
-        return
+      // The user's tap authorizes only the displayed step. Never turn Continue into a grant.
+      if action.batch == nil { resources.refresh() }
+      guard try await currentOutcome() == step else { return }
+      if step == .requested {
+        let duration = try graph.get(presentation).duration
+        attempted = .requested
+        try await resources.approve(action, duration: duration)
+        try Task.checkCancellation()
+        attempted = nil
+        if action.batch != nil { update { $0.outcome = .allowed } }
       }
-      try Task.checkCancellation()
       if let prompt = action.callbackPrompt {
+        guard try await currentOutcome() == .allowed else { return }
+        attempted = .allowed
+        let id = action.id.uuidString.lowercased()
         _ = try await commands.send(
-          thread: thread, text: prompt, clientEventID: action.id.uuidString.lowercased())
+          thread: thread, text: prompt, clientEventID: id, chatThreadSortEventID: id)
+        try Task.checkCancellation()
         update { $0.outcome = .continued }
       }
       await didContinue()
     } catch {
       if !Task.isCancelled {
-        update { $0.failed = true }
+        if let attempted {
+          update { $0.failure = attempted }
+          if action.batch == nil { resources.refresh() }
+        }
         didFail(error)
       }
     }
@@ -142,6 +215,7 @@ private struct RemoteDeviceApprovalCardContent: View {
   @Environment(\.aiDataSharingGate) private var requireAIDataSharing
   let store: RemoteDeviceApprovalStore
   @LoadableValue private var directory: Loadable<[ChatRemoteDevice]>
+  @LoadableValue private var outcome: Loadable<RemoteDeviceApprovalStore.Outcome>
   @ResolvedValue private var presentation: RemoteDeviceApprovalStore.Presentation?
   @State private var showsDetails = false
 
@@ -149,10 +223,21 @@ private struct RemoteDeviceApprovalCardContent: View {
     self.store = store
     _directory = LoadableValue(task: store.resources.directory, keepLast: true)
     _presentation = ResolvedValue(store.presentation)
+    _outcome = LoadableValue(task: store.outcome)
+  }
+
+  private var displayed: RemoteDeviceApprovalStore.Presentation {
+    var value = presentation ?? .init()
+    switch outcome {
+    case .hasData(let result): value.outcome = result
+    case .loading: value.outcome = .loading
+    case .hasError: value.outcome = .retry
+    }
+    return value
   }
 
   var body: some View {
-    let value = presentation ?? .init()
+    let value = displayed
     Button {
       showsDetails = true
     } label: {
@@ -165,7 +250,7 @@ private struct RemoteDeviceApprovalCardContent: View {
       OkouApprovalSheet(
         title: String(localized: "Remote device access"), detents: [.large]
       ) {
-        if value.failed {
+        if value.failure == value.outcome {
           Section {
             OkouApprovalStatusRow(
               message: value.outcome == .allowed
@@ -240,12 +325,14 @@ private struct RemoteDeviceApprovalCardContent: View {
 
   private func status(_ value: RemoteDeviceApprovalStore.Presentation) -> String {
     switch value.outcome {
+    case .loading: return String(localized: "Loading request…")
+    case .retry: return String(localized: "Check request status")
     case .cancelled: return String(localized: "Cancelled")
     case .continued: return String(localized: "Chat continued")
     case .allowed: return String(localized: "Device access granted")
     case .requested:
       if value.working { return String(localized: "Updating access…") }
-      if value.failed { return String(localized: "Check request status") }
+      if value.failure == value.outcome { return String(localized: "Check request status") }
       if store.action.batchGranted(in: devices) {
         return String(localized: "Device access granted")
       }
@@ -257,6 +344,10 @@ private struct RemoteDeviceApprovalCardContent: View {
 
   @ViewBuilder private func actions(_ value: RemoteDeviceApprovalStore.Presentation) -> some View {
     switch value.outcome {
+    case .loading: OkouLoadingRow("Loading request…")
+    case .retry:
+      Button("Retry") { store.retry() }
+        .buttonStyle(OkouButtonStyle(isPrimary: true, isCapsule: true))
     case .requested:
       if store.action.batchGranted(in: devices) {
         Button("Done") { showsDetails = false }
@@ -273,7 +364,7 @@ private struct RemoteDeviceApprovalCardContent: View {
         .buttonStyle(OkouButtonStyle(isPrimary: false, isCapsule: true))
     case .allowed, .continued:
       if value.outcome == .allowed && store.action.callbackPrompt != nil {
-        Button("Continue task") { requireAIDataSharing { Task { await store.confirm() } } }
+        Button("Continue task") { requireAIDataSharing { Task { await store.confirm(.allowed) } } }
           .buttonStyle(OkouButtonStyle(isPrimary: true, isCapsule: true))
           .disabled(value.working)
       } else {
@@ -347,7 +438,7 @@ private struct RemoteDeviceApprovalCardContent: View {
       .buttonStyle(OkouButtonStyle(isPrimary: false, isCompact: true, isCapsule: true))
       .disabled(working)
       Button {
-        requireAIDataSharing { Task { await store.confirm() } }
+        requireAIDataSharing { Task { await store.confirm(.requested) } }
       } label: {
         ChatSettingsActionLabel(title: "Allow", isBusy: working)
       }

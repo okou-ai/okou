@@ -41,6 +41,36 @@ final class DocumentContractTests: XCTestCase {
     XCTAssertFalse(protected.isSupported)
   }
 
+  func testSkillOnlyMessagesAndQuotedSkillsKeepTheirIdentityAndReadableCommand() throws {
+    let id = "30000000-0000-4000-8000-000000000001"
+    for scope in ["workspace", "personal"] {
+      let skill =
+        #"{"type":"workspace_skill","workspaceId":"\#(id)","scope":"\#(scope)","name":"review","path":"skills/review/SKILL.md"}"#
+      let text = #"{"type":"text","text":" check this"}"#
+      let note = #"{"type":"feedback","quote":"Plan","note":[\#(skill),\#(text)]}"#
+      for parts in [skill, "\(skill),\(text)", note] {
+        let draft = try JSONDecoder().decode(ChatDraftDocument.self, from: data(parts))
+        XCTAssertTrue(draft.isSupported)
+        XCTAssertTrue(draft.hasTextContent)
+        let saved = try JSONEncoder().encode(draft.trimmingWhitespace())
+        XCTAssertEqual(
+          try JSONDecoder().decode(MessageJSON.self, from: saved),
+          try JSONDecoder().decode(MessageJSON.self, from: data(parts)))
+        let message = try JSONDecoder().decode(ChatUserMessage.self, from: saved)
+        try message.validate()
+        let part = try XCTUnwrap(message.parts.first?.note?.first ?? message.parts.first)
+        XCTAssertEqual(part.workspaceId, id)
+        XCTAssertEqual(part.scope, scope)
+        XCTAssertEqual(part.path, "skills/review/SKILL.md")
+        XCTAssertEqual(part.displayText, "/review")
+      }
+      XCTAssertEqual(try transcript(skill).messages.map(\.text), ["/review"])
+      XCTAssertEqual(try transcript("\(skill),\(text)").messages.first?.text, "/review check this")
+      XCTAssertTrue(
+        try XCTUnwrap(transcript(note).messages.first).text.contains("/review check this"))
+    }
+  }
+
   func testDraftStoragePreservesNumbersBeyondDoublePrecision() throws {
     let bytes = data(#"{"type":"future","id":9007199254740993}"#)
     let draft = try JSONDecoder().decode(ChatDraftDocument.self, from: bytes)
@@ -241,6 +271,10 @@ final class DocumentContractTests: XCTestCase {
   func testInvalidKnownReferencesFailInBothMessagesAndNestedNotes() throws {
     let catalog = "40000000-0000-4000-8000-000000000072"
     for invalid in [
+      #"{"type":"workspace_skill","workspaceId":"\#(catalog)","name":" ","scope":"personal","path":"x"}"#,
+      #"{"type":"workspace_skill","workspaceId":"\#(catalog)","name":"abc","scope":"other","path":"x"}"#,
+      #"{"type":"workspace_skill","workspaceId":"\#(catalog)","name":"abc","scope":"workspace"}"#,
+      #"{"type":"workspace_skill","workspaceId":"bad","name":"abc","scope":"workspace","path":"x"}"#,
       #"{"type":"artifact","artifactId":"bad","titleSnapshot":"Plan"}"#,
       #"{"type":"artifact","artifactId":"40000000-0000-0000-0000-000000000072","titleSnapshot":"Plan"}"#,
       #"{"type":"artifact","artifactId":"\#(catalog)","titleSnapshot":""}"#,

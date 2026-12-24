@@ -98,7 +98,12 @@ internal class RecoveryUiHarness(
     val target: ComposerTarget,
     val failure: HistoryMessage,
     val open: () -> Unit,
-)
+) {
+    val composerLink =
+        ConversationComposerLink().apply {
+            bindEditor({ composer.takeUnless { cards.hasOpenPanel } }, null)
+        }
+}
 
 internal fun AndroidComposeTestRule<ActivityScenarioRule<ComponentActivity>, ComponentActivity>
     .withRecoveryUiHarness(

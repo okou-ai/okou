@@ -78,10 +78,11 @@ extension DesktopModifier {
   }
 }
 
-private struct ComputerKeys: View {
+struct ComputerKeys: View {
   let keys: any ComputerKeyActions
   let close: () -> Void
   let showPanel: (Bool) -> Void
+  var openKeyboard: (() -> Void)?
 
   var body: some View {
     GeometryReader { proxy in
@@ -97,14 +98,19 @@ private struct ComputerKeys: View {
               ForEach(DesktopModifier.allCases, id: \.self) { modifier in
                 modifierKey(modifier, width: width)
               }
-              Button(action: keys.toggleArrows) {
-                symbol("arrow.up.and.down.and.arrow.left.and.right")
-                  .keycap(width, selected: keys.arrows)
+              if let openKeyboard {
+                Button(action: openKeyboard) { symbol("keyboard").keycap(width) }
+                  .accessibilityLabel(computerText("Keyboard"))
+              } else {
+                Button(action: keys.toggleArrows) {
+                  symbol("arrow.up.and.down.and.arrow.left.and.right")
+                    .keycap(width, selected: keys.arrows)
+                }
+                .accessibilityLabel(
+                  keys.arrows ? computerText("Letter keys") : computerText("Arrow keys")
+                )
+                .accessibilityAddTraits(keys.arrows ? .isSelected : [])
               }
-              .accessibilityLabel(
-                keys.arrows ? computerText("Letter keys") : computerText("Arrow keys")
-              )
-              .accessibilityAddTraits(keys.arrows ? .isSelected : [])
             } else {
               key("arrow.left", "←", "ArrowLeft", width)
               key("arrow.up", "↑", "ArrowUp", width)
@@ -115,9 +121,10 @@ private struct ComputerKeys: View {
         }
         .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
         Button(action: close) {
-          symbol("keyboard.chevron.compact.down").keycap(width)
+          symbol(openKeyboard == nil ? "keyboard.chevron.compact.down" : "xmark").keycap(width)
         }
-        .accessibilityLabel(computerText("Hide keyboard"))
+        .accessibilityLabel(
+          openKeyboard == nil ? computerText("Hide keyboard") : computerText("Close shortcuts"))
       }
       .padding(.horizontal, OkouSpace.xs)
       .background(OkouColor.accent, in: Capsule())

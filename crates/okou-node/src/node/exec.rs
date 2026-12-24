@@ -19,6 +19,7 @@ use crate::activity_log::{
     now_iso8601, parse_rsync_activity_meta,
 };
 use crate::config::home_dir;
+use crate::directories::DirectoryBrowser;
 use crate::node::context::NodeContext;
 use crate::node::exec_codec::{self, Decoder, ErrorPayload, ExitPayload};
 use crate::node::exec_job;
@@ -71,11 +72,15 @@ impl ExecRequest {
         Some(command)
     }
 
-    /// The working directory: the requested one, else the home directory.
-    pub(crate) fn cwd(&self) -> std::path::PathBuf {
+    /// The working directory: the requested one (expanding `~`), else the home directory.
+    pub(crate) fn cwd(&self, directories: &DirectoryBrowser) -> std::path::PathBuf {
         self.cwd
-            .clone()
-            .map(std::path::PathBuf::from)
+            .as_deref()
+            .map(|raw| {
+                directories
+                    .resolve_path(raw)
+                    .unwrap_or_else(|| std::path::PathBuf::from(raw))
+            })
             .or_else(|| home_dir().ok())
             .unwrap_or_else(|| "/".into())
     }
@@ -234,7 +239,8 @@ pub(super) async fn handle(
                 );
             };
             let shell = ctx.shell_env().await;
-            let job = match exec_job::prepare(exec_request, script, labels, shell) {
+            let job = match exec_job::prepare(exec_request, script, labels, shell, &ctx.directories)
+            {
                 Ok(job) => job,
                 Err(message) => {
                     return http::error_response(
@@ -248,7 +254,7 @@ pub(super) async fn handle(
             http::upgrade_response(UPGRADE_PROTOCOL, &[])
         }
         (Some(argv), None) => {
-            let cwd = exec_request.cwd();
+            let cwd = exec_request.cwd(&ctx.directories);
             let Some(command) = ExecRequest::argv_command(&argv, &cwd, exec_request.env.as_ref())
             else {
                 return http::error_response(

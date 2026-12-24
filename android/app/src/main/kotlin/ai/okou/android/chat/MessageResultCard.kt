@@ -40,6 +40,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onVisibilityChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInputModeManager
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
@@ -84,9 +85,32 @@ private fun CardResult(
 ) {
     val coverShape = written.kind.cover
     var visible by remember { mutableStateOf(false) }
+    val density = LocalDensity.current
+    val windowWidthPx = if (coverShape != null) LocalWindowInfo.current.containerSize.width else 0
+    val coverWidth =
+        if (coverShape == null) 0
+        else
+            remember(windowWidthPx, density) {
+                with(density) {
+                    val maxCardPx = OkouControl.resultWidth.roundToPx()
+                    val availablePx =
+                        if (windowWidthPx > 0)
+                            windowWidthPx - (OkouControl.pageInset * 2).roundToPx()
+                        else maxCardPx
+                    MessageCoverRequest.coverWidthBucket(minOf(availablePx, maxCardPx))
+                }
+            }
+    val coverHeight =
+        if (coverShape == OkouCoverShape.Slide) (coverWidth * 9 / 16).coerceAtLeast(1) else null
     val request =
-        remember(actions.threadId, artifact.link) {
-            MessageCoverRequest(actions.threadId, artifact.link, hasPicture = coverShape != null)
+        remember(actions.threadId, artifact.link, coverShape, coverWidth, coverHeight) {
+            MessageCoverRequest(
+                actions.threadId,
+                artifact.link,
+                hasPicture = coverShape != null,
+                maxWidth = coverWidth,
+                maxHeight = coverHeight,
+            )
         }
     val covers = actions.images?.covers
     val reading = rememberDestinationResumed() && visible

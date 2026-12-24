@@ -198,6 +198,8 @@ test(
       executablePath: process.env.CHROME_BIN,
       channel: "chromium",
       args: [
+        // Match the native surface to the Retina screenshot's device scale.
+        "--force-device-scale-factor=2",
         "--disable-extensions-except=" + extension,
         "--load-extension=" + extension,
       ],
@@ -235,10 +237,14 @@ test(
     );
     assert.equal(bound.background, true);
     server = new WebSocketServer({ host: "127.0.0.1", port: 0 });
+    let resolutions = 0;
     server.on("connection", (socket) => {
-      connectChromeDriver(socket, bound.origin, (message) =>
-        request("cdp", message),
-      );
+      // The real bridge accepts only one client. A reconnect would hide a lost binding.
+      server.close();
+      connectChromeDriver(socket, bound, (message) => {
+        if (message.method === "DOM.resolveNode") resolutions++;
+        return request("cdp", message);
+      });
     });
     await once(server, "listening");
     const endpoint =
@@ -315,6 +321,43 @@ test(
     assert.equal(await page.title(), "Checkout");
     assert.equal(await page.locator("output").textContent(), "");
     await t.test(
+      "refuse form Enter on an existing tab before page handlers can submit",
+      async () => {
+        await page.route("https://shop.test/compose", (route) =>
+          route.fulfill({
+            contentType: "text/html",
+            body: `<title>Draft</title>
+              <label>Title<input form="post"></label>
+              <form id="post">
+                <input type="image" alt="Preview" width="80" height="24">
+                <button>Publish</button>
+              </form>
+              <label>Find<input></label>
+              <script>
+                document.onkeydown = e => { if (e.key === "Enter") document.title += " key"; };
+                document.onsubmit = e => {
+                  e.preventDefault();
+                  document.title += " " + (e.submitter?.alt || "published");
+                };
+              </script>`,
+          }),
+        );
+        await page.goto("https://shop.test/compose");
+        snapshot = await cli("snapshot", "-i");
+        await cli("fill", ref("Title"), "Report");
+        await assert.rejects(
+          cli("press", "Enter"),
+          /Enter was not sent to this form/,
+        );
+        assert.equal(await page.title(), "Draft");
+        await cli("click", ref("Preview"));
+        assert.equal(await page.title(), "Draft Preview");
+        await cli("fill", ref("Find"), "keyword");
+        await cli("press", "Enter");
+        assert.equal(await page.title(), "Draft Preview key");
+      },
+    );
+    await t.test(
       "read ordinary controls but keep secrets and user edits private",
       async () => {
         await page.route("https://shop.test/fields", (route) =>
@@ -345,6 +388,104 @@ test(
       },
     );
 
+    await t.test(
+      "submit completed edits once across reads, field switches and clicks",
+      async () => {
+        await page.route("https://shop.test/address", (route) =>
+          route.fulfill({
+            contentType: "text/html",
+            body: `<title>Shipping</title><form>
+              <label>Address<input name="address" value="Room 1"></label>
+              <label>Note<textarea name="note"></textarea></label>
+              <button>Save</button>
+            </form>
+            <output></output>
+            <script>
+              const { address, note } = document.forms[0].elements;
+              const changes = [];
+              const draft = {};
+              document.onchange = e => {
+                changes.push(e.target.value);
+                document.title = "Draft " + e.target.value;
+              };
+              address.onblur = () => draft.address = address.value;
+              document.addEventListener("focusout", e => draft[e.target.name + "Done"] = e.target.value);
+              note.onblur = () => draft.note = note.value;
+              document.onsubmit = e => {
+                e.preventDefault();
+                document.querySelector("output").textContent = JSON.stringify({draft, changes});
+              };
+            </script>`,
+          }),
+        );
+        await page.goto("https://shop.test/address");
+        snapshot = await cli("snapshot", "-i");
+        await cli("type", ref("Address"), "2");
+        snapshot = await cli("snapshot", "-i");
+        await cli("type", ref("Address"), "5");
+        assert.equal(await cli("get", "value", ref("Address")), "Room 125");
+        snapshot = await cli("snapshot", "-i");
+        assert.equal(await page.title(), "Shipping");
+        await cli("fill", ref("Note"), "Upstairs");
+        snapshot = await cli("snapshot", "-i");
+        await cli("click", ref("Save"));
+        assert.deepEqual(
+          JSON.parse(await page.locator("output").textContent()),
+          {
+            draft: {
+              address: "Room 125",
+              addressDone: "Room 125",
+              note: "Upstairs",
+              noteDone: "Upstairs",
+            },
+            changes: ["Room 125", "Upstairs"],
+          },
+        );
+        assert.deepEqual(
+          await draft.evaluate(() => [
+            document.hidden,
+            document.activeElement.value,
+            document.activeElement.selectionStart,
+          ]),
+          [false, "Unsent", 2],
+        );
+      },
+    );
+    await t.test(
+      "do not submit after a user edit or a blur that replaces the button",
+      async () => {
+        await page.route("https://shop.test/review", (route) =>
+          route.fulfill({
+            contentType: "text/html",
+            body: `<title>Review</title>
+              <label>City<input></label>
+              <button onclick="document.title='Submitted'">Save</button>
+              <script>
+                const city = document.querySelector("input");
+                city.onchange = () => document.title = city.value;
+                city.onblur = () => {
+                  const save = document.querySelector("button");
+                  save.replaceWith(save.cloneNode(true));
+                };
+              </script>`,
+          }),
+        );
+        await page.goto("https://shop.test/review");
+        snapshot = await cli("snapshot", "-i");
+        await cli("type", ref("City"), "Paris");
+        await assert.rejects(cli("click", ref("Save")));
+        assert.equal(await page.title(), "Paris");
+
+        snapshot = await cli("snapshot", "-i");
+        await cli("type", ref("City"), "!");
+        await page.bringToFront();
+        await page.getByLabel("City").fill("User draft");
+        await draft.bringToFront();
+        await assert.rejects(cli("click", ref("Save")));
+        assert.equal(await page.getByLabel("City").inputValue(), "User draft");
+        assert.equal(await page.title(), "Paris");
+      },
+    );
     await t.test(
       "hit the intended control after scrolling both axes",
       async () => {
@@ -412,6 +553,108 @@ test(
           await draft.evaluate(() => document.activeElement.value),
           "Unsent",
         );
+      },
+    );
+    await t.test(
+      "keep the binding through repeated control and link snapshots",
+      async () => {
+        const links = Array.from(
+          { length: 120 },
+          (_, i) => `<a href="/private/${i}">Item ${i}</a>`,
+        );
+        await page.route("https://shop.test/repeat", (route) =>
+          route.fulfill({
+            contentType: "text/html",
+            body:
+              "<title>Repeated</title>" +
+              `<button onclick="document.title+='!'">Edit</button>`.repeat(
+                120,
+              ) +
+              links.join(""),
+          }),
+        );
+        await page.goto("https://shop.test/repeat");
+        const current = (await request("tabs")).tabs.find(
+          (item) => item.origin === bound.origin,
+        );
+        assert.ok(current);
+        const before = resolutions;
+        snapshot = await cli("snapshot", "-i");
+        assert.equal((snapshot.match(/button "Edit"/g) ?? []).length, 120);
+        assert.equal(await cli("get", "title"), "Repeated");
+        snapshot = await cli("snapshot", "-i", "-u");
+        assert.equal((snapshot.match(/link "Item /g) ?? []).length, 120);
+        assert.doesNotMatch(snapshot, /\/private\//);
+        assert.equal(resolutions, before);
+        const status = await request("action", {
+          binding: randomUUID(),
+          op: "task.status",
+          args: {},
+        });
+        assert.deepEqual(status.result.held, [current.id]);
+        assert.equal(await cli("get", "text", ref("Edit")), "Edit");
+        await cli("click", ref("Edit"));
+        assert.equal(await page.title(), "Repeated!");
+      },
+    );
+    await t.test(
+      "the activity glow is smooth on a wide Retina display",
+      async () => {
+        // Start on a blank page with a still glow and no interaction markers.
+        await page.emulateMedia({ reducedMotion: "reduce" });
+        await page.bringToFront();
+        // Resize the actual window too. Emulation alone can tile the old
+        // 1280-pixel surface across a 3840-pixel screenshot.
+        const viewport = { width: 1920, height: 960 };
+        await page.setViewportSize(viewport);
+        const session = await browser.newCDPSession(page);
+        await session.send("Emulation.setDeviceMetricsOverride", {
+          ...viewport,
+          deviceScaleFactor: 2,
+          mobile: false,
+        });
+        await page.route("https://shop.test/glow", (route) =>
+          route.fulfill({
+            contentType: "text/html",
+            body: "<!doctype html><title>Glow</title>",
+          }),
+        );
+        await page.goto("https://shop.test/glow");
+        await page.locator("html > [inert]").waitFor();
+        // Capture the user's view. The driver's own screenshot hides the glow.
+        const { data } = await session.send("Page.captureScreenshot", {
+          clip: { x: 0, y: 0, width: viewport.width, height: 40, scale: 1 },
+        });
+        const glow = await page.evaluate(async (png) => {
+          const img = new Image();
+          img.src = "data:image/png;base64," + png;
+          await img.decode();
+          const ctx = new OffscreenCanvas(img.width, 80).getContext("2d");
+          ctx.drawImage(img, 0, 0);
+          const { data } = ctx.getImageData(0, 0, img.width, 80);
+          const red = (x, y) => data[4 * (y * img.width + x)];
+          // Across the diagonal the two neighbors lie tangent to the curve.
+          // A stair step or a double-painted join creates a local spike.
+          let corner = 0;
+          for (let i = 1; i < 64; i++) {
+            const mean = (red(i - 1, i + 1) + red(i + 1, i - 1)) / 2;
+            corner = Math.max(corner, Math.abs(red(i, i) - mean));
+          }
+          let edge = 0;
+          for (let x = 150; x < img.width - 150; x++)
+            edge = Math.max(edge, Math.abs(red(x, 6) - red(x - 1, 6)));
+          return {
+            width: img.width,
+            contrast: red(60, 60) - red(0, 0),
+            corner,
+            edge,
+          };
+        }, data);
+        assert.equal(glow.width, viewport.width * 2);
+        const { contrast, corner, edge } = glow;
+        assert.ok(contrast > 100, "the blue rim fades into the page");
+        assert.ok(corner <= 2.5, `corner spike: ${corner}`);
+        assert.ok(edge <= 3, `edge color jump: ${edge}`);
       },
     );
     await cli("close");

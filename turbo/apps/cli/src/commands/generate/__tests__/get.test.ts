@@ -151,7 +151,12 @@ describe("okou generate get", () => {
       generationId,
       type: "image",
       status: "completed",
-      result: { id: "image-file-id", url: "/artifacts/imagehash1.png" },
+      result: {
+        id: "image-file-id",
+        url: "/artifacts/imagehash1.png",
+        filename: "image.png",
+        imageSize: "1536x1024",
+      },
     };
     server.use(
       http.get(statusUrl, () => {
@@ -190,6 +195,8 @@ describe("okou generate get", () => {
     expect(readFileSync(out, "utf8")).toBe("image bytes");
     expect(JSON.parse(log.mock.calls.flat().join("\n"))).toMatchObject({
       ...job,
+      previewMarkdownBlock:
+        '![image.png](</artifacts/imagehash1.png> "1536x1024")',
       download: { path: out, size: 11 },
     });
   });

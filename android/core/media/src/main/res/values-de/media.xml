@@ -40,6 +40,7 @@
     <string name="artifact_preview_collapse">Vorschau verkleinern</string>
     <string name="artifact_preview_expand">Vorschau erweitern</string>
     <string name="artifact_preview_loading">Vorschau wird geladen…</string>
+    <string name="artifact_details_access">Zugriff</string>
     <string name="artifact_preview_only">Nur Vorschau</string>
     <string name="artifact_preview_source_unavailable">Quelle nicht verfügbar</string>
     <string name="artifact_preview_unavailable">Vorschau kann vorübergehend nicht geladen werden</string>

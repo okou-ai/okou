@@ -22,7 +22,6 @@ import {
 } from "../auth.ts";
 import { updateDocumentTitle$ } from "../document-title.ts";
 import { onboardingStatus$ } from "../okou-page/onboarding.ts";
-import { requestWithDeadline } from "../utils.ts";
 import { detachedNavigateTo$, searchParams$ } from "../route.ts";
 import { ROUTES } from "../route-paths.ts";
 
@@ -60,9 +59,13 @@ const checkPasskey$ = command(async ({ get }, signal: AbortSignal) => {
   if (
     clerk.session?.status !== "active" ||
     clerk.isSatellite ||
-    clerk.user?.passkeys.length !== 0 ||
-    !(await isWebAuthnPlatformAuthenticatorSupported())
+    clerk.user?.passkeys.length !== 0
   ) {
+    return false;
+  }
+  const supported = await isWebAuthnPlatformAuthenticatorSupported();
+  signal.throwIfAborted();
+  if (!supported) {
     return false;
   }
 
@@ -126,15 +129,7 @@ function createPasskeyStep() {
   const stage$ = state<"capabilities" | "offer" | "added">("capabilities");
   const eligibility$ = state<Promise<boolean>>(Promise.resolve(false));
   const startCheck$ = command(({ set }, signal: AbortSignal) => {
-    // Include the non-cancellable WebAuthn probe in the optional check budget.
-    const check = requestWithDeadline(
-      (requestSignal) => {
-        return set(checkPasskey$, requestSignal);
-      },
-      1500,
-      signal,
-    );
-    set(eligibility$, check);
+    set(eligibility$, set(checkPasskey$, signal));
   });
   return {
     startCheck$,

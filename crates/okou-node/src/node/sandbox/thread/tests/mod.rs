@@ -241,6 +241,15 @@ async fn tcp_grants_follow_live_ports_and_each_stream_stays_with_its_publisher()
     stream.read_exact(&mut frame).await.unwrap();
     assert_eq!(&frame, b"context");
 
+    for request in [b"V".as_slice(), b"TV"] {
+        let mut stats = d.open_target(&open("svc:agent:context")).await.unwrap();
+        let (mut publisher, _) = context.accept().await.unwrap();
+        stats.write_all(request).await.unwrap();
+        let mut received = vec![0; request.len()];
+        publisher.read_exact(&mut received).await.unwrap();
+        assert_eq!(received, request);
+    }
+
     assert_eq!(a.welcome().services, ["svc:network"]);
     assert!(a.open_target(&open("svc:network")).await.is_err());
     for address in [

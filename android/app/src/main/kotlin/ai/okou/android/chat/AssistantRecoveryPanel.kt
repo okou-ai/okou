@@ -3,7 +3,6 @@ package ai.okou.android.chat
 import ai.okou.android.LaunchedWhileInteractive
 import ai.okou.android.OkouActionButton
 import ai.okou.android.OkouActionTreatment
-import ai.okou.android.OkouConfirmationDialog
 import ai.okou.android.R
 import ai.okou.android.SettingsDetailRow
 import ai.okou.android.core.ui.R as UiR
@@ -43,13 +42,12 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.text.NumberFormat
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.map
 
 @Composable
-fun AssistantRecoveryPanel(
+internal fun AssistantRecoveryPanel(
     model: AssistantRecoveryModel,
-    composer: ChatComposerModel,
+    inputState: State<ComposerState>,
+    composer: ConversationComposerLink,
     target: ComposerTarget,
     failure: HistoryMessage,
     restoreOpenModelAccountsFocus: (() -> Unit)? = null,
@@ -57,7 +55,6 @@ fun AssistantRecoveryPanel(
     onOpenClaude: (() -> Unit)? = null,
     onOpenCredits: (() -> Unit)? = null,
     onNewChat: (() -> Unit)? = null,
-    onChangeModel: (() -> Unit)? = null,
     listState: State<ChatListUiState>? = null,
 ) {
     val savingModel by
@@ -82,24 +79,12 @@ fun AssistantRecoveryPanel(
         else classifyRunFailure(failure.failureReason)
     val read by model.uiState.collectAsStateWithLifecycle()
     val resetNewerNotice by
-        remember(composer, target.key, target.threadId, failure.id) {
-                composer.uiState
-                    .map { state ->
-                        val matched = state.recoveryResetNewerMessage[target.key]
-                        matched != null &&
-                            matched.threadId == target.threadId &&
-                            matched.failureId == failure.id
-                    }
-                    .distinctUntilChanged()
+        remember(inputState, target, failure.id) {
+            derivedStateOf(structuralEqualityPolicy()) {
+                val matched = inputState.value.recoveryResetNewerMessage[target.key]
+                matched?.threadId == target.threadId && matched?.failureId == failure.id
             }
-            .collectAsStateWithLifecycle(
-                remember(composer, target.key, target.threadId, failure.id) {
-                    val matched = composer.uiState.value.recoveryResetNewerMessage[target.key]
-                    matched != null &&
-                        matched.threadId == target.threadId &&
-                        matched.failureId == failure.id
-                },
-            )
+        }
     if (read.selection?.threadId != target.threadId || read.selection?.failureId != failure.id) {
         if (resetNewerNotice) {
             ConversationFailureCard(failure) {
@@ -195,7 +180,7 @@ fun AssistantRecoveryPanel(
         ConversationFailureCard(failure)
         return
     }
-    val input by composer.uiState.collectAsStateWithLifecycle()
+    val input = inputState.value
     val entry = input.entry(target)
     val busy = input.journal == null || target.key in input.busy
     val attempt = entry.recovery?.takeIf { it.selection == read.selection }
@@ -224,17 +209,7 @@ fun AssistantRecoveryPanel(
     val recoveryProgress = read.selection?.let(input.recovering::get)
     val account = read.data?.resetAccount
     val cards = LocalConversationActionCards.current
-    val canHostResetOverlay = cards != null && cards.recovery != null && cards.composer != null
     val resetOverlayKey = RecoveryResetKey(target, failure.id, account?.id.orEmpty())
-    var localConfirmReset by
-        remember(read.selection, account?.id, unknownReset, confirmedReset) {
-            mutableStateOf(false)
-        }
-    val canShowResetDialog =
-        account != null &&
-            !unknownReset &&
-            !confirmedReset &&
-            resolvedData?.classification?.canContinue == true
     val resetButtonVisible =
         resolvedData != null &&
             resolvedData.classification.canContinue &&
@@ -246,7 +221,7 @@ fun AssistantRecoveryPanel(
             !unresolvedOther &&
             (!unknownReset || attempt.reset.accountId == read.data?.account?.id)
     val resetFocus =
-        if (canHostResetOverlay) {
+        if (cards != null && cards.recovery != null && cards.composer != null) {
             rememberCardOverlayFocus(
                 cards,
                 resetOverlayKey,
@@ -254,26 +229,9 @@ fun AssistantRecoveryPanel(
                 enabled = resetEnabled && resetButtonVisible,
             )
         } else null
-    if (canShowResetDialog && !canHostResetOverlay && localConfirmReset) {
-        OkouConfirmationDialog(
-            title = stringResource(R.string.recovery_reset_title),
-            confirm = stringResource(R.string.recovery_reset),
-            onDismiss = { localConfirmReset = false },
-            onConfirm = {
-                localConfirmReset = false
-                composer.confirmRecoveryReset(target, failure.id, account.id)
-            },
-            confirmEnabled = !busy && !savingModel && entry.pending == null,
-        ) {
-            Text(
-                stringResource(
-                    R.string.recovery_reset_confirmation,
-                    account.visibleLabel() ?: stringResource(R.string.recovery_account),
-                ),
-            )
-        }
+    fun changeModel() {
+        if (isCurrentFailure()) composer.openModel()
     }
-    val changeModel = onChangeModel?.let { open -> { if (isCurrentFailure()) open() } }
     ConversationFailureCard(failure) {
         if (read.data == null && resetWithNewerMessage) {
             RecoveryNote(stringResource(R.string.recovery_reset_newer_message), announced = true)
@@ -281,16 +239,11 @@ fun AssistantRecoveryPanel(
             RecoveryFirstReadState(read)
         }
         val data = read.data
-        if (
-            data == null &&
-                showActions &&
-                initialClassification.canChangeModel &&
-                changeModel != null
-        ) {
+        if (data == null && showActions && initialClassification.canChangeModel) {
             ConversationActionButtons {
                 OkouActionButton(
                     label = stringResource(R.string.recovery_change_model),
-                    onClick = changeModel,
+                    onClick = ::changeModel,
                     enabled = recoveryEnabled,
                     treatment = OkouActionTreatment.Outline,
                 )
@@ -339,10 +292,10 @@ fun AssistantRecoveryPanel(
             if (showInlineActions)
                 ConversationActionButtons {
                     val workingLabel = stringResource(R.string.recovery_working)
-                    if (data.classification.canChangeModel && changeModel != null) {
+                    if (data.classification.canChangeModel) {
                         OkouActionButton(
                             label = stringResource(R.string.recovery_change_model),
-                            onClick = changeModel,
+                            onClick = ::changeModel,
                             enabled = recoveryEnabled,
                             treatment = OkouActionTreatment.Outline,
                         )
@@ -368,7 +321,7 @@ fun AssistantRecoveryPanel(
                             pending = preparing,
                         )
                     }
-                    if (data.resetAccount != null && !confirmedReset || unknownReset) {
+                    if (resetFocus != null && resetButtonVisible) {
                         val isCheckRetry =
                             unknownReset && recoveryProgress != RecoveryOperationPhase.Resetting
                         val resetIdleLabel =
@@ -391,7 +344,7 @@ fun AssistantRecoveryPanel(
                                         failure.id,
                                         attempt.reset.idempotencyKey,
                                     )
-                                else if (resetFocus != null && account != null)
+                                else if (account != null && composer.canOpenPanel())
                                     resetFocus.open(
                                         ConversationCardOverlay.RecoveryReset(
                                             key = resetOverlayKey,
@@ -402,11 +355,8 @@ fun AssistantRecoveryPanel(
                                             accountLabel = account.visibleLabel(),
                                         ),
                                     )
-                                else localConfirmReset = true
                             },
-                            modifier =
-                                resetFocus?.let { Modifier.focusRequester(it.requester) }
-                                    ?: Modifier,
+                            modifier = Modifier.focusRequester(resetFocus.requester),
                             enabled = resetEnabled,
                             treatment = OkouActionTreatment.Outline,
                             layoutLabels = listOf(resetIdleLabel, resetPendingLabel),

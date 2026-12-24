@@ -12,6 +12,7 @@ struct ComputersView: View {
   @LoadableValue private var directory: Loadable<ComputerDirectoryRead>
   @LoadableStatus<ComputerDirectoryRead> private var refresh: LoadableState
   @ResolvedValue private var limit: Int?
+  @ResolvedValue private var recent: [UUID: Int]?
   @Environment(\.scenePhase) private var scenePhase
   @State private var detail: UUID?
   @State private var guide = false
@@ -23,6 +24,7 @@ struct ComputersView: View {
     _directory = LoadableValue(task: resources.computers, keepLast: true)
     _refresh = LoadableStatus(task: resources.computers)
     _limit = ResolvedValue(task: resources.computerLimit, keepLast: true)
+    _recent = ResolvedValue(resources.recentAccess)
   }
 
   var body: some View {
@@ -34,18 +36,20 @@ struct ComputersView: View {
           ComputerLoadError(resources: resources)
         case .hasData(let list):
           let snapshot = list.directory
+          let order = recent ?? [:]
           if snapshot.computers.isEmpty {
             empty(full: snapshot.full(limit: limit))
           } else {
             group(
-              computerText("My computers"), entries: list.mine,
+              computerText("My computers"), entries: list.ordered(list.mine, recent: order),
               count: limit.map { "\(snapshot.used) / \($0)" })
             if snapshot.mine.isEmpty {
               Button(computerText("Connect a computer")) { guide = true }
                 .buttonStyle(OkouButtonStyle(isPrimary: false))
             }
             if !snapshot.shared.isEmpty {
-              group(computerText("Shared with me"), entries: list.shared)
+              let shared = list.ordered(list.shared, recent: order)
+              group(computerText("Shared with me"), entries: shared)
                 .padding(.top, OkouSpace.sm)
             }
           }
@@ -255,6 +259,7 @@ extension ChatComputer {
 struct ComputerSelection: Identifiable {
   let computer: ChatComputer
   let mode: ChatComputer.Mode
+  var watching = false
   var id: UUID { computer.id }
 
   @MainActor func matches(_ stream: ComputerStream) -> Bool {

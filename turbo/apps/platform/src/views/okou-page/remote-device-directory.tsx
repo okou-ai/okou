@@ -98,7 +98,10 @@ import {
 } from "../../signals/locale-formatters.ts";
 import { now } from "../../lib/time.ts";
 import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
-import { isComputerDevice } from "../../signals/remote-device-directory.ts";
+import {
+  computerCatalog$,
+  isComputerDevice,
+} from "../../signals/remote-device-directory.ts";
 import {
   composerRemoteDeviceClock$,
   mountComposerRemoteDeviceExpiry$,
@@ -1684,8 +1687,8 @@ export function ComputerGroups({
 export function RemoteDeviceDirectory() {
   const { t } = useTranslation();
   const monitor = useSet(mountRemoteHostStatus$);
-  const load = useLoadable(remoteDeviceInventory$);
-  const devices = useLastResolved(remoteDeviceInventory$);
+  const load = useLoadable(computerCatalog$);
+  const devices = useLastResolved(computerCatalog$);
   const search = useGet(connectorsSearch$);
   const term = search.trim().toLocaleLowerCase();
   const visible = devices?.filter((d) => {
@@ -1819,20 +1822,20 @@ export function SelectedRemoteDevice({
   });
   if (device && load.state !== "hasError") {
     const computer = isComputerDevice(device);
-    if (connection) {
-      return (
-        <PairedConnectionDetails
-          device={device}
-          selected={connection}
-          onClose={computer ? back : closeDevice}
-        />
-      );
-    }
-    if (computer) {
+    if (computer && !connection) {
       return (
         <RemoteDeviceDetails key={device.id} device={device} time={now()} />
       );
     }
+    // A phone has one paired connection and no computer settings. Device
+    // links from audit history open that connection's read-only details.
+    return (
+      <PairedConnectionDetails
+        device={device}
+        selected={connection ?? device.connections[0]}
+        onClose={computer ? back : closeDevice}
+      />
+    );
   }
   return (
     <RemoteEditorFrame

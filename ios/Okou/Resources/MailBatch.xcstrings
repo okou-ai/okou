@@ -38,6 +38,80 @@
         }
       }
     },
+    "Bcc: %@": {
+      "localizations": {
+        "de": {
+          "stringUnit": { "state": "translated", "value": "Bcc: %@" }
+        },
+        "es": {
+          "stringUnit": { "state": "translated", "value": "Cco: %@" }
+        },
+        "fr": {
+          "stringUnit": { "state": "translated", "value": "Cci : %@" }
+        },
+        "hi": {
+          "stringUnit": { "state": "translated", "value": "गुप्त प्रतिलिपि: %@" }
+        },
+        "id": {
+          "stringUnit": { "state": "translated", "value": "Bcc: %@" }
+        },
+        "it": {
+          "stringUnit": { "state": "translated", "value": "Ccn: %@" }
+        },
+        "ja": {
+          "stringUnit": { "state": "translated", "value": "Bcc：%@" }
+        },
+        "ko": {
+          "stringUnit": { "state": "translated", "value": "숨은참조: %@" }
+        },
+        "pt-BR": {
+          "stringUnit": { "state": "translated", "value": "Cco: %@" }
+        },
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "密送：%@" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "密件副本：%@" }
+        }
+      }
+    },
+    "Attachment list unavailable.": {
+      "localizations": {
+        "de": {
+          "stringUnit": { "state": "translated", "value": "Die Liste der Anhänge ist nicht verfügbar." }
+        },
+        "es": {
+          "stringUnit": { "state": "translated", "value": "La lista de archivos adjuntos no está disponible." }
+        },
+        "fr": {
+          "stringUnit": { "state": "translated", "value": "La liste des pièces jointes est indisponible." }
+        },
+        "hi": {
+          "stringUnit": { "state": "translated", "value": "अटैचमेंट की सूची उपलब्ध नहीं है।" }
+        },
+        "id": {
+          "stringUnit": { "state": "translated", "value": "Daftar lampiran tidak tersedia." }
+        },
+        "it": {
+          "stringUnit": { "state": "translated", "value": "Elenco degli allegati non disponibile." }
+        },
+        "ja": {
+          "stringUnit": { "state": "translated", "value": "添付ファイルの一覧を取得できません。" }
+        },
+        "ko": {
+          "stringUnit": { "state": "translated", "value": "첨부 파일 목록을 확인할 수 없습니다." }
+        },
+        "pt-BR": {
+          "stringUnit": { "state": "translated", "value": "A lista de anexos não está disponível." }
+        },
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "无法获取附件列表。" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "無法取得附件清單。" }
+        }
+      }
+    },
     "Open Gmail to check or download attachments.": {
       "localizations": {
         "de": {

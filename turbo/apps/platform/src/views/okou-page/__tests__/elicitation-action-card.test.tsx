@@ -6,6 +6,7 @@ import { ClerkRuntimeError } from "@clerk/shared/error";
 import { orgContract } from "@okouai/api-contracts/contracts/org-routes";
 import {
   mcpConnectorsContract,
+  type ToolAnswer,
   type ToolConfirmation,
 } from "@okouai/api-contracts/contracts/mcp-connectors";
 import { chatInputStatusContract } from "@okouai/api-contracts/contracts/chat-input-status";
@@ -32,6 +33,12 @@ import {
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import { verifySession } from "../../../test/mocks/clerk-react.ts";
 import { mockAuthorizationCallbackThread } from "./authorization-callback-test-helpers.ts";
+import {
+  continuityEventRow,
+  continuityThread,
+  installContinuityWorkspace,
+} from "./chat-continuity-test-helpers.ts";
+import { requiredElement } from "./chat-conversation-locator-test-helpers.ts";
 import {
   assistantEvent,
   completedEvent,
@@ -90,6 +97,7 @@ function googleApprovalPayload(): McpElicitationPayload {
 function workspaceApprovalPayload(
   persistent = false,
   source: "google-drive" | "google-gmail-mcp" = "google-drive",
+  defaultChoice?: string,
 ): ToolConfirmation["payload"] {
   const gmail = source === "google-gmail-mcp";
   return {
@@ -107,6 +115,7 @@ function workspaceApprovalPayload(
         approval_choice: {
           type: "string",
           title: gmail ? "Search your inbox?" : "Share file?",
+          default: defaultChoice,
           enum: persistent
             ? [
                 gmail ? "ALLOW_TOOL_ALWAYS" : "ALLOW_RESOURCE_ALWAYS",
@@ -161,6 +170,7 @@ async function openChatWithAssistantText(
   text: string,
   onSendRequest?: (body: CallbackReceipt) => void,
   chatForms = true,
+  remediation = false,
 ) {
   const runId = crypto.randomUUID();
   const events = [
@@ -176,7 +186,10 @@ async function openChatWithAssistantText(
     context,
     path: RUN_PATH,
     host: "app.okou.ai",
-    featureSwitches: { [FeatureSwitchKey.ChatForms]: chatForms },
+    featureSwitches: {
+      [FeatureSwitchKey.ChatForms]: chatForms,
+      [FeatureSwitchKey.GoogleOAuthRemediation]: remediation,
+    },
   });
   return lifecycle;
 }
@@ -286,9 +299,11 @@ test("cancel request omits the draft, bypasses validation and uses the original 
   });
   const card = await screen.findByTestId("elicitation-action-card");
   const view = within(card);
-  const cancel = await findEnabledButton("Cancel request", card);
   await fill(view.getByLabelText("Optional note"), "unfinished draft");
-  click(cancel);
+  click(await findEnabledButton("Submit", card));
+  await view.findByText("This field is required");
+  click(await findEnabledButton("Cancel request", card));
+  expect(view.queryByText("This field is required")).toBeNull();
   const receipt = await sent.promise;
   expect(receipt.clientEventId).toBe(requestId);
   expect(receipt.prompt).toContain(
@@ -906,6 +921,16 @@ function grantPayload(): ToolConfirmation["payload"] {
   };
 }
 
+function mockPendingGrant() {
+  context.mocks.api(mcpConnectorsContract.toolForm, ({ respond }) => {
+    return respond(200, {
+      token: crypto.randomUUID(),
+      source: "okou",
+      payload: grantPayload(),
+    });
+  });
+}
+
 function memberConfirmationUrl(
   requestId: string,
   threadId: string,
@@ -1126,6 +1151,72 @@ test("a tool grant appears before verification and a mismatched tool cannot be a
   await view.findByText("Action unavailable");
   expect(queryButton("Allow and continue", card)).toBeNull();
   expect(screen.getByTestId("elicitation-action-card")).toBe(card);
+});
+
+test("changing a tool grant duration updates only copies of that request until explicit approval", async () => {
+  const requestId = crypto.randomUUID();
+  const target = grantTarget();
+  const url = memberConfirmationUrl(requestId, RUN_THREAD_ID, target);
+  const other = memberConfirmationUrl(
+    crypto.randomUUID(),
+    RUN_THREAD_ID,
+    target,
+  );
+  const answers: ToolAnswer[] = [];
+  const messages: CallbackReceipt[] = [];
+  context.mocks.api(orgContract.reverification, ({ respond }) => {
+    return respond(200, { enabled: false, required: false });
+  });
+  mockPendingGrant();
+  context.mocks.api(
+    mcpConnectorsContract.answerToolForm,
+    ({ body, respond }) => {
+      answers.push(body);
+      return respond(200, {
+        message: "Resume filter creation",
+        refused: false,
+      });
+    },
+  );
+  await openChatWithAssistantText([url, other, url].join("\n\n"), (body) => {
+    messages.push(body);
+  });
+  const cards = await screen.findAllByTestId("elicitation-action-card");
+  expect(cards).toHaveLength(3);
+  const first = within(cards[0]!);
+  const sibling = within(cards[1]!);
+  const copy = within(cards[2]!);
+  await findEnabledButton("Allow and continue", cards[0]!);
+  await findEnabledButton("Allow and continue", cards[1]!);
+  click(first.getByLabelText("Permission duration"));
+  click(await screen.findByRole("option", { name: "24 hours" }));
+  expect(copy.getByLabelText("Permission duration")).toHaveTextContent(
+    "24 hours",
+  );
+  click(copy.getByLabelText("Permission duration"));
+  click(await screen.findByRole("option", { name: "7 days" }));
+  expect(first.getByLabelText("Permission duration")).toHaveTextContent(
+    "7 days",
+  );
+  expect(sibling.getByLabelText("Permission duration")).toHaveTextContent(
+    "1 hour",
+  );
+  expect(answers).toStrictEqual([]);
+  expect(messages).toStrictEqual([]);
+
+  click(await findEnabledButton("Allow and continue", cards[0]!));
+  await copy.findByText("Permissions updated");
+  expect(answers).toMatchObject([
+    {
+      threadId: RUN_THREAD_ID,
+      requestId,
+      grant: target,
+      answer: { action: "accept", content: { duration: "7d" } },
+    },
+  ]);
+  expect(messages).toMatchObject([
+    { clientEventId: requestId, prompt: "Resume filter creation" },
+  ]);
 });
 
 test("a Gmail draft request shows its scope, saves the selected duration and reports the active grant", async () => {
@@ -1402,6 +1493,68 @@ test("Gmail scopes are selected in place and Deny still refuses a selected persi
   ]);
 });
 
+test("retrying an unconfirmed grant keeps its duration without locking the other chat", async () => {
+  const requestId = crypto.randomUUID();
+  const main = continuityThread(918, 1, "Main chat");
+  const side = continuityThread(918, 2, "Side chat");
+  const threads = [main, side];
+  const { pageOptions } = installContinuityWorkspace(context, {
+    caseId: 918,
+    threads,
+    chatEventRows: threads.map(({ id }) => {
+      const content = memberConfirmationUrl(requestId, id, grantTarget());
+      return continuityEventRow(918, 1, id, "output.message", {
+        payload: { content },
+        runId: crypto.randomUUID(),
+      });
+    }),
+  });
+  const answers: ToolAnswer[] = [];
+  mockPendingGrant();
+  context.mocks.api(
+    mcpConnectorsContract.answerToolForm,
+    ({ body, respond }) => {
+      answers.push(body);
+      return respond(503, {
+        error: { code: "SERVICE_UNAVAILABLE", message: "Response unavailable" },
+      });
+    },
+  );
+  await setupPage({
+    context,
+    ...pageOptions,
+    host: "app.okou.ai",
+    path: `/chats/${main.id}?pnl_type=chat&pnl_threadId=${side.id}`,
+  });
+  function cardForThread(threadId: string) {
+    return waitFor(() => {
+      const pane = requiredElement(
+        `[data-chat-thread-container-id="${threadId}"]`,
+      );
+      return within(pane).getByTestId("elicitation-action-card");
+    });
+  }
+  const mainCard = await cardForThread(main.id);
+  const sideCard = await cardForThread(side.id);
+  click(within(mainCard).getByLabelText("Permission duration"));
+  click(await screen.findByRole("option", { name: "24 hours" }));
+  click(await findEnabledButton("Deny", mainCard));
+  await within(mainCard).findByRole("alert");
+  await findEnabledButton("Allow and continue", sideCard);
+  expect(
+    within(sideCard).getByLabelText("Permission duration"),
+  ).toHaveTextContent("1 hour");
+
+  click(await findEnabledButton("Retry", mainCard));
+  await findEnabledButton("Allow and continue", mainCard);
+  expect(
+    within(mainCard).getByLabelText("Permission duration"),
+  ).toHaveTextContent("24 hours");
+  expect(answers).toMatchObject([
+    { requestId, threadId: main.id, answer: { action: "decline" } },
+  ]);
+});
+
 test("retrying an unconfirmed tool decision refreshes its saved form without replaying the write", async () => {
   const requestId = crypto.randomUUID();
   const answers: unknown[] = [];
@@ -1621,6 +1774,69 @@ test.each([
   await findEnabledButton("Deny", card);
   expect(within(card).getByText(title)).toBeInTheDocument();
   expect(within(card).queryByLabelText("Permission scope")).toBeNull();
+});
+
+test("a new Gmail request starts at one-time access while another scope is pending", async () => {
+  const firstId = crypto.randomUUID();
+  const secondId = crypto.randomUUID();
+  const secondForm = context.mocks.deferred<void>();
+  const answers: ToolAnswer[] = [];
+  context.mocks.api(
+    mcpConnectorsContract.toolForm,
+    async ({ query, respond }) => {
+      if (query.requestId === secondId) {
+        await secondForm.promise;
+      }
+      return respond(200, {
+        token: crypto.randomUUID(),
+        source: "provider",
+        payload: workspaceApprovalPayload(
+          true,
+          "google-gmail-mcp",
+          "ALLOW_TOOL_ALWAYS",
+        ),
+      });
+    },
+  );
+  context.mocks.api(
+    mcpConnectorsContract.answerToolForm,
+    ({ body, respond }) => {
+      answers.push(body);
+      return respond(200, { message: "Resume search", refused: false });
+    },
+  );
+  await openChatWithAssistantText(
+    [
+      memberConfirmationUrl(firstId, RUN_THREAD_ID),
+      memberConfirmationUrl(secondId, RUN_THREAD_ID),
+    ].join("\n\n"),
+  );
+  const cards = await screen.findAllByTestId("elicitation-action-card");
+  expect(cards).toHaveLength(2);
+  const first = within(cards[0]!);
+  const second = within(cards[1]!);
+  const scope = await first.findByLabelText("Permission scope");
+  expect(scope).toHaveTextContent("Just once");
+  click(scope);
+  click(await screen.findByText("Always allow Okou to search email"));
+  expect(scope).toHaveTextContent("Always allow Okou to search email");
+
+  secondForm.resolve();
+  await expect(
+    second.findByLabelText("Permission scope"),
+  ).resolves.toHaveTextContent("Just once");
+  expect(answers).toStrictEqual([]);
+  click(await findEnabledButton("Allow and continue", cards[1]!));
+  await second.findByText("Permissions allowed");
+  expect(answers).toMatchObject([
+    {
+      requestId: secondId,
+      answer: { action: "accept", content: { approval_choice: "ALLOW_ONCE" } },
+    },
+  ]);
+  expect(first.getByLabelText("Permission scope")).toHaveTextContent(
+    "Always allow Okou to search email",
+  );
 });
 
 test("a Gmail confirmation retries a failed read and waits for confirmation after selecting a scope", async () => {
@@ -2929,6 +3145,149 @@ test.each([
   },
 );
 
+const longRecipient =
+  "international-accounts-payable-team@enterprise.example.com";
+const attachments = [
+  "Report To: 2026-12-24_international-reconciliation-with-supplementary-invoices.pdf",
+  "会計報告_第4四半期_追加の明細と決済記録_final-version.xlsx",
+] as const;
+const snippet =
+  'Merci 你好 مرحبا **To:** [review](https://example.org) <a href="https://example.org">open</a> **"plain text"**';
+const trashMessage = [
+  "**From:** Sender <sender@example.com>",
+  `**To:** ${longRecipient}`,
+  String.raw`**Subject:** \[Q4\] Budget \(改訂\) Message: update`,
+  `**Snippet:** ${snippet}`,
+].join("\n");
+const forwardMessage = `To: ${longRecipient} Subject: [Invoice\\] Change To: München Attachments: ${attachments.join(", ")}`;
+
+async function openGmailApproval(
+  tool: "trash_message" | "forward",
+  remediation: boolean,
+) {
+  const requestId = crypto.randomUUID();
+  const answers: unknown[] = [];
+  const payload = workspaceApprovalPayload(false, "google-gmail-mcp");
+  context.mocks.api(mcpConnectorsContract.toolForm, ({ respond }) => {
+    return respond(200, {
+      token: crypto.randomUUID(),
+      source: "provider",
+      payload: {
+        ...payload,
+        source: tool === "forward" ? "gmail" : "google-gmail-mcp",
+        toolContext: `google-gmail-mcp · ${tool} · primary · user@example.com`,
+        message: tool === "forward" ? forwardMessage : trashMessage,
+        requestedSchema: {
+          ...payload.requestedSchema,
+          properties: {
+            approval_choice: {
+              type: "string",
+              title: `Allow Okou to use ${tool}?`,
+              enum: ["ALLOW_ONCE", "DENY_ONCE"],
+              enumNames: ["Allow once", "Don't allow"],
+            },
+          },
+        },
+      },
+    });
+  });
+  context.mocks.api(
+    mcpConnectorsContract.answerToolForm,
+    ({ body, respond }) => {
+      answers.push(body.answer);
+      const refused =
+        body.answer.action === "accept" &&
+        body.answer.content?.approval_choice === "DENY_ONCE";
+      const message = toolCallbackMessage(
+        { slug: "google-gmail-mcp", toolName: tool },
+        requestId,
+        refused,
+      );
+      return respond(200, { message, refused });
+    },
+  );
+  await openChatWithAssistantText(
+    memberConfirmationUrl(requestId, RUN_THREAD_ID),
+    undefined,
+    true,
+    remediation,
+  );
+  const card = await screen.findByTestId("elicitation-action-card");
+  return { card, answers };
+}
+
+test("Gmail Trash separates provider labels and leaves the multilingual snippet inert", async () => {
+  const { card, answers } = await openGmailApproval("trash_message", true);
+  expect(card).toHaveTextContent(
+    "Move to Trash · [Q4] Budget (改訂) Message: update",
+  );
+  click(await findEnabledButton("View permission details", card));
+  const dialog = await screen.findByRole("dialog");
+  const view = within(dialog);
+  expect(view.getByText("From")).toBeInTheDocument();
+  expect(view.getByText("Sender <sender@example.com>")).toBeInTheDocument();
+  expect(view.getByText("To")).toBeInTheDocument();
+  expect(view.getByText(longRecipient)).toBeInTheDocument();
+  expect(view.getByText("Subject")).toBeInTheDocument();
+  expect(
+    view.getByText("[Q4] Budget (改訂) Message: update"),
+  ).toBeInTheDocument();
+  expect(view.getByText(snippet)).toBeInTheDocument();
+  expect(queryAllByRoleFast("link", dialog)).toHaveLength(0);
+  await userEvent.keyboard("{Escape}");
+  click(await findEnabledButton("Deny", card));
+  await within(card).findByText("Permission denied");
+  expect(answers).toStrictEqual([
+    { action: "accept", content: { approval_choice: "DENY_ONCE" } },
+  ]);
+});
+
+test("Gmail retains the provider's original preview with remediation off", async () => {
+  const { card } = await openGmailApproval("trash_message", false);
+  expect(card).toHaveTextContent("Move an email to Trash");
+  click(await findEnabledButton("View permission details", card));
+  await expect(screen.findByRole("dialog")).resolves.toHaveTextContent(
+    String.raw`**Subject:** \[Q4\] Budget`,
+  );
+});
+
+test("a forward keeps the existing permission receipt with remediation off", async () => {
+  const { card, answers } = await openGmailApproval("forward", false);
+  click(await findEnabledButton("Review permissions", card));
+  const dialog = await screen.findByRole("dialog");
+  click(await within(dialog).findByText("Allow once"));
+  expect(answers).toHaveLength(0);
+  click(await findEnabledButton("Submit", dialog));
+  await within(card).findByText("Permissions allowed");
+});
+
+test("a forward keeps both attachment names available before and after authorization", async () => {
+  const { card, answers } = await openGmailApproval("forward", true);
+  expect(card).toHaveTextContent(
+    "Forward email · [Invoice] Change To: München",
+  );
+  click(await findEnabledButton("View permission details", card));
+  const dialog = await screen.findByRole("dialog");
+  expect(within(dialog).getByText(longRecipient)).toBeInTheDocument();
+  expect(within(dialog).getByText("To")).toBeInTheDocument();
+  expect(
+    within(dialog).getByText("[Invoice] Change To: München"),
+  ).toBeInTheDocument();
+  expect(within(dialog).getByText("Attachments")).toBeInTheDocument();
+  expect(within(dialog).getByText(attachments.join(", "))).toBeInTheDocument();
+  await userEvent.keyboard("{Escape}");
+  expect(answers).toHaveLength(0);
+  click(await findEnabledButton("Allow once", card));
+  await within(card).findByText("Forwarding authorized");
+  expect(answers).toStrictEqual([
+    { action: "accept", content: { approval_choice: "ALLOW_ONCE" } },
+  ]);
+  click(await findEnabledButton("View permission details", card));
+  await expect(screen.findByRole("dialog")).resolves.toHaveTextContent(
+    attachments.join(", "),
+  );
+});
+
 test("submits Google's recipient-specific choice for a native Gmail forward", async () => {
   const requestId = crypto.randomUUID();
   const token = crypto.randomUUID();
@@ -3005,5 +3364,5 @@ test("submits Google's recipient-specific choice for a native Gmail forward", as
       },
     },
   ]);
-  await within(card).findByText("Permissions allowed");
+  await within(card).findByText("Forwarding authorized");
 });

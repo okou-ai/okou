@@ -120,8 +120,9 @@ internal const val ReferenceBreak = '\u200b'
 // Figure spaces (GL) stay with the type.
 // The direction mark anchors the icon on the LTR side of a mixed-direction boundary.
 private const val ReferenceStart = "\u2066\u200e"
-// A breakable thin space lets following prose wrap with its punctuation.
-private const val ReferenceEnd = "\u2009\u2069"
+private const val ReferenceEnd = "\u2069"
+// Separate following prose, but avoid wrapping a trailing thin space onto an empty line.
+private const val PaddedReferenceEnd = "\u2009$ReferenceEnd"
 private const val Decoration = "reference-decoration"
 
 internal class ReferenceMark(
@@ -138,15 +139,14 @@ internal class ReferenceMark(
         else "$ReferenceStart$dividerSlot$dividerSlot"
     val prefix = iconSlot + type.keepTogether() + dividerSlot
 
-    fun display(name: String): String {
+    fun display(name: String, end: String = PaddedReferenceEnd): String {
         // A multiword template can move to the next line as a unit. For a longer
         // title, keep only the initial component with the type and wrap naturally.
         val split = name.indexOfAny(charArrayOf(' ', '/'), startIndex = 1)
         val label =
-            if (split < 0 || fitsLine?.invoke(prefix + name + ReferenceEnd) == true)
-                name.keepTogether()
+            if (split < 0 || fitsLine?.invoke(prefix + name + end) == true) name.keepTogether()
             else name.substring(0, split).keepTogether() + name.substring(split)
-        return prefix + label + ReferenceEnd
+        return prefix + label + end
     }
 }
 
@@ -364,7 +364,11 @@ internal fun InlineUserText(
             val urlFocus = focus.copy(color = foreground)
             val prose = SpanStyle(color = foreground)
             val visual = buildAnnotatedString {
+                val lastContent = run.indexOfLast {
+                    it.inlineReference != null || it.text.isNotBlank()
+                }
                 for ((index, part) in run.withIndex()) {
+                    val referenceEnd = if (index < lastContent) PaddedReferenceEnd else ReferenceEnd
                     val kind = part.inlineReference?.kind
                     val decorationStart = length
                     if (kind != null && length > 0 && !run[index - 1].text.endsWith('\n'))
@@ -381,7 +385,7 @@ internal fun InlineUserText(
                         readable.append(mark.type)
                         readable.append(' ')
                         readable.append(name)
-                        val display = mark.display(name)
+                        val display = mark.display(name, referenceEnd)
                         append(display)
                         addStyle(colors.referenceStyle, start, length)
                         addStringAnnotation(
@@ -416,7 +420,7 @@ internal fun InlineUserText(
                                 addLink(
                                     annotation,
                                     start + ReferenceStart.length,
-                                    length - ReferenceEnd.length,
+                                    length - referenceEnd.length,
                                 )
                                 readable.addLink(annotation, spokenStart, readable.length)
                             }

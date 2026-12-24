@@ -120,7 +120,18 @@ function rowStatus(item: RemoteBatchItem) {
   });
 }
 
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.duration$
+export function createRemoteApprovalDuration() {
+  const duration$ = state<ComputerAccessDuration>("1h");
+  return {
+    duration$: computed((get) => {
+      return get(duration$);
+    }),
+    selectDuration$: command(({ set }, duration: ComputerAccessDuration) => {
+      set(duration$, duration);
+    }),
+  };
+}
+
 export function createRemoteBatchSignals(
   batch: RemoteBatch,
   receipts$?: CardInputReceipts,
@@ -132,7 +143,7 @@ export function createRemoteBatchSignals(
     receipts$,
   );
   const entries = batch.rows.map(rowStatus);
-  const duration$ = state<ComputerAccessDuration>("1h");
+  const { duration$, selectDuration$ } = createRemoteApprovalDuration();
   const preview$ = computed((get) => {
     const hours = computerAccessHours[get(duration$)];
     return hours === null ? null : now() + hours * 3_600_000;
@@ -223,9 +234,14 @@ export function createRemoteBatchSignals(
     receipt,
     status$,
     duration$,
+    selectDuration$,
     preview$,
-    saved$,
-    continued$,
+    saved$: computed((get) => {
+      return get(saved$);
+    }),
+    continued$: computed((get) => {
+      return get(continued$);
+    }),
     confirm$,
   };
 }

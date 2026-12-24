@@ -64,7 +64,6 @@ function createSuggestionImpression(item: Suggestion) {
   return { show$, readOnRef$: createForYouReadRef(item.id, show$) };
 }
 
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.unavailable$
 function createSuggestionEntry(
   item: Suggestion,
   processedItemIds$: State<readonly string[]>,
@@ -187,12 +186,21 @@ function createSuggestionEntry(
     ...createSuggestionImpression(item),
     hidden$,
     hide$,
-    unavailable$,
-    result$,
+    unavailable$: computed((get) => {
+      return get(unavailable$);
+    }),
+    result$: computed((get) => {
+      return get(result$);
+    }),
     enqueue$,
     retry$,
     optionDraft,
-    sending$,
+    sending$: computed((get) => {
+      return get(sending$);
+    }),
+    trackSend$: command(({ set }, sending: Promise<void>) => {
+      set(sending$, sending);
+    }),
   };
 }
 export type AgentSuggestionEntry = ReturnType<typeof createSuggestionEntry>;
@@ -224,15 +232,12 @@ export interface SuggestionDirectionSession {
 export type ForYouEntry =
   AgentSuggestionEntry | ReturnType<typeof createPlatformEventEntry>;
 
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.refreshed$
 function createFeedPage(
   apiClient: ApiClientFactory,
-  // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.unavailable$
   entryFor: (item: ActiveFeedItem) => ForYouEntry,
   target: string | null,
 ) {
   const client = apiClient(feedContract);
-  // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return<Promise>[].unavailable$
   async function read(signal?: AbortSignal) {
     const result = await accept(
       client.list({ query: { creditExpiry: "1" }, fetchOptions: { signal } }),
@@ -252,7 +257,6 @@ function createFeedPage(
     return cards.map(entryFor);
   }
   const readImmediately$ = state(Boolean(target));
-  // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return<Promise>[].unavailable$
   const list$ = computed(async (get) => {
     if (!get(readImmediately$) && !(await get(forYouPageSummary$))?.firstItem) {
       return undefined;
@@ -274,21 +278,99 @@ function createFeedPage(
     set(request$, load);
     return load;
   });
-  return { list$, refreshed$, request$, reload$, readImmediately$ };
+  return {
+    list$,
+    refreshed$: computed((get) => {
+      return get(refreshed$);
+    }),
+    request$: computed((get) => {
+      return get(request$);
+    }),
+    reload$,
+    skipSummaryWait$: command(({ set }) => {
+      set(readImmediately$, true);
+    }),
+  };
 }
 
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.initialPreview$
+function createSuggestionHistory(processedItemIds$: State<readonly string[]>) {
+  const settled$ = state<readonly SettledSuggestion[]>([]);
+  const restored$ = state<readonly AgentSuggestionEntry[]>([]);
+  const settle$ = command(
+    ({ get, set }, entry: AgentSuggestionEntry, outcome: SuggestionOutcome) => {
+      set(entry.hide$);
+      set(restored$, (entries) => {
+        return entries.filter((candidate) => {
+          return candidate !== entry;
+        });
+      });
+      set(settled$, [
+        ...get(settled$).filter((candidate) => {
+          return candidate.entry !== entry;
+        }),
+        { entry, outcome },
+      ]);
+    },
+  );
+  const linkThread$ = command(
+    ({ get, set }, entry: AgentSuggestionEntry, threadId: string) => {
+      const outcome: SuggestionOutcome = { type: "sent", threadId };
+      set(
+        settled$,
+        get(settled$).map((candidate) => {
+          return candidate.entry === entry ? { entry, outcome } : candidate;
+        }),
+      );
+    },
+  );
+  const closeSettled$ = command(({ get, set }, entry: AgentSuggestionEntry) => {
+    set(
+      settled$,
+      get(settled$).filter((candidate) => {
+        return candidate.entry !== entry;
+      }),
+    );
+  });
+  const restore$ = command(({ get, set }, entry: AgentSuggestionEntry) => {
+    if (
+      !get(settled$).some((candidate) => {
+        return candidate.entry === entry;
+      })
+    ) {
+      return;
+    }
+    set(processedItemIds$, (ids) => {
+      return ids.filter((id) => {
+        return id !== entry.item.id;
+      });
+    });
+    set(restored$, (entries) => {
+      return [...entries, entry];
+    });
+    set(closeSettled$, entry);
+  });
+  return {
+    settled$: computed((get) => {
+      return get(settled$);
+    }),
+    restored$: computed((get) => {
+      return get(restored$);
+    }),
+    settle$,
+    linkThread$,
+    closeSettled$,
+    restore$,
+  };
+}
+
 function createSuggestionSession() {
   const initialPreview$ = state<ForYouEntry | null | undefined>(undefined);
   const direction$ = state<SuggestionDirectionSession | null>(null);
   const processedItemIds$ = state<readonly string[]>([]);
-  const settled$ = state<readonly SettledSuggestion[]>([]);
-  const restored$ = state<readonly AgentSuggestionEntry[]>([]);
 
   // Like sidebar thread signals, the preview and the page share item signals.
   // Never replace a draft or a signed action with a newer server revision.
   const entries = new Map<string, ForYouEntry>();
-  // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.unavailable$
   function entryFor(item: ActiveFeedItem): ForYouEntry {
     const existing = entries.get(item.id);
     if (existing && existing.item.updatedAt === item.updatedAt) {
@@ -312,7 +394,6 @@ function createSuggestionSession() {
     return entry;
   }
 
-  // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.unavailable$
   function previewFor(
     firstItem: ActiveFeedItem | null | undefined,
     target: string | null,
@@ -325,18 +406,36 @@ function createSuggestionSession() {
 
   // Each delivery owns one lazy page query. Reading a card refreshes the
   // summary badge but must not restart a pending list or replace its result.
-  // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.refreshed$
   const page$ = computed((get) => {
     get(forYouFeedVersion$);
     const target = get(searchParams$).get("suggestion");
     return createFeedPage(get(apiClient$), entryFor, target);
   });
   return {
-    initialPreview$,
-    direction$,
-    processedItemIds$,
-    settled$,
-    restored$,
+    initialPreview$: computed((get) => {
+      return get(initialPreview$);
+    }),
+    capturePreview$: command(
+      (
+        { set },
+        firstItem: ActiveFeedItem | null | undefined,
+        target: string | null,
+      ) => {
+        set(initialPreview$, previewFor(firstItem, target));
+      },
+    ),
+    direction$: computed((get) => {
+      return get(direction$);
+    }),
+    setDirection$: command(
+      ({ set }, direction: SuggestionDirectionSession | null) => {
+        set(direction$, direction);
+      },
+    ),
+    processedItemIds$: computed((get) => {
+      return get(processedItemIds$);
+    }),
+    ...createSuggestionHistory(processedItemIds$),
     previewFor,
     page$,
   };
@@ -360,7 +459,6 @@ export const startSuggestionSession$ = command(
   },
 );
 
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.initialPreview$
 export const suggestionSession$ = computed((get) => {
   const visit = get(visit$);
   return visit?.owner === get(authenticatedSessionKey$) ? visit.session : null;
@@ -396,7 +494,7 @@ export const setSuggestionDirectionSession$ = command(
   ({ get, set }, direction: SuggestionDirectionSession | null) => {
     const session = get(suggestionSession$);
     if (session) {
-      set(session.direction$, direction);
+      set(session.setDirection$, direction);
     }
   },
 );
@@ -475,19 +573,7 @@ export const settleAgentSuggestion$ = command(
     if (get(activeSuggestionImpression$)?.suggestion_id === entry.item.id) {
       set(setActiveSuggestionImpression$, null);
     }
-    set(entry.hide$);
-    // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return[].unavailable$
-    set(session.restored$, (entries) => {
-      return entries.filter((candidate) => {
-        return candidate !== entry;
-      });
-    });
-    set(session.settled$, [
-      ...get(session.settled$).filter((candidate) => {
-        return candidate.entry !== entry;
-      }),
-      { entry, outcome },
-    ]);
+    set(session.settle$, entry, outcome);
   },
 );
 
@@ -495,17 +581,9 @@ export const settleAgentSuggestion$ = command(
 export const linkAgentSuggestionThread$ = command(
   ({ get, set }, entry: AgentSuggestionEntry, threadId: string) => {
     const session = get(suggestionSession$);
-    if (!session) {
-      return;
+    if (session) {
+      set(session.linkThread$, entry, threadId);
     }
-    const outcome: SuggestionOutcome = { type: "sent", threadId };
-    set(
-      session.settled$,
-      // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.entry.unavailable$
-      get(session.settled$).map((candidate) => {
-        return candidate.entry === entry ? { entry, outcome } : candidate;
-      }),
-    );
   },
 );
 
@@ -513,31 +591,9 @@ export const linkAgentSuggestionThread$ = command(
 export const restoreAgentSuggestion$ = command(
   ({ get, set }, entry: AgentSuggestionEntry) => {
     const session = get(suggestionSession$);
-    if (!session) {
-      return;
+    if (session) {
+      set(session.restore$, entry);
     }
-    if (
-      !get(session.settled$).some((candidate) => {
-        return candidate.entry === entry;
-      })
-    ) {
-      return;
-    }
-    set(session.processedItemIds$, (ids) => {
-      return ids.filter((id) => {
-        return id !== entry.item.id;
-      });
-    });
-    // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return[].unavailable$
-    set(session.restored$, (entries) => {
-      return [...entries, entry];
-    });
-    set(
-      session.settled$,
-      get(session.settled$).filter((candidate) => {
-        return candidate.entry !== entry;
-      }),
-    );
   },
 );
 
@@ -555,15 +611,9 @@ function settledFeedback(
 export const closeSettledSuggestion$ = command(
   ({ get, set }, entry: AgentSuggestionEntry) => {
     const session = get(suggestionSession$);
-    if (!session) {
-      return;
+    if (session) {
+      set(session.closeSettled$, entry);
     }
-    set(
-      session.settled$,
-      get(session.settled$).filter((candidate) => {
-        return candidate.entry !== entry;
-      }),
-    );
   },
 );
 const submitAgentSuggestionFeedback$ = command(

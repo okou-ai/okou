@@ -16,12 +16,15 @@ final class MessageArtifactResources {
   fileprivate let lifetime = CCState.State(true)
   private let service: ChatArtifacts
   private let webURL: URL
+  private let appLinkHost =
+    Bundle.main.object(forInfoDictionaryKey: "ConnectorCallbackHost") as? String
   private let didFail: @MainActor (Error) -> Void
   // Only idle retention is bounded. Mounted rows, active previews and unfinished reads own
   // their identities independently. The byte budget counts encoded thumbnail data, not RSS.
   private let cards = ArtifactReadCache<Key, MessageArtifactCardRead>(
     limit: 32, byteLimit: 16 * 1024 * 1024)
   private let details = ArtifactReadCache<ChatArtifact.Source, MessageArtifactDetailRead>(limit: 64)
+  private var galleryLookups: [ChatArtifact: Task<ChatArtifactResolution, Error>] = [:]
   private var closed = false
 
   init(
@@ -97,6 +100,30 @@ final class MessageArtifactResources {
       previewImageURL: value.previewImageURL)
   }
 
+  /// The visit owns the lookup. A frame and strip may stop waiting independently.
+  private func galleryLookup(_ artifact: ChatArtifact) -> Task<ChatArtifactResolution, Error> {
+    if let pending = galleryLookups[artifact] { return pending }
+    let lookup = Task { @MainActor [weak self, service] in
+      defer { self?.galleryLookups[artifact] = nil }
+      try Task.checkCancellation()
+      return try await service.resolve(artifact)
+    }
+    galleryLookups[artifact] = lookup
+    return lookup
+  }
+
+  private func thumbnail(_ artifact: ChatArtifact, size: ChatArtifacts.ThumbnailSize)
+    async throws -> (ChatArtifact, ChatAttachmentFile?)
+  {
+    guard size != .standard, artifact.kind == .image else {
+      return try await service.thumbnail(artifact, webURL: webURL, size: size)
+    }
+    if let file = service.uploadedFile(artifact) { return (artifact, file) }
+    let resolution = try await galleryLookup(artifact).value
+    return try await service.thumbnail(
+      resolution, webURL: webURL, size: size, appLinkHost: appLinkHost)
+  }
+
   fileprivate func loadCard(_ resource: ChatArtifact, size: ChatArtifacts.ThumbnailSize?)
     async throws
     -> MessageArtifactStore.Card
@@ -109,16 +136,11 @@ final class MessageArtifactResources {
         let resolved = try await service.resolve(artifact)
         return MessageArtifactStore.Card(artifact: resolved.artifact, thumbnail: nil)
       }
-      let (resolved, file) = try await service.thumbnail(artifact, webURL: webURL, size: size)
+      let (resolved, file) = try await thumbnail(artifact, size: size)
       var data: Data?
       if let file {
-        let pixels =
-          switch size {
-          case .standard: 800
-          case .galleryStrip: 128
-          case .galleryFrame: 2048
-          }
-        data = await AttachmentFileImporter.shared.thumbnail(file.url, maximumPixelSize: pixels)
+        data = await AttachmentFileImporter.shared.thumbnail(
+          file.url, maximumPixelSize: size.maximumPixelSize, maximumWidth: size.maximumWidth)
       }
       if data == nil, resolved.kind == .video, size != .galleryStrip {
         let playback = try await service.resolve(resolved)
@@ -161,6 +183,8 @@ final class MessageArtifactResources {
   func close() {
     guard !closed else { return }
     closed = true
+    for lookup in galleryLookups.values { lookup.cancel() }
+    galleryLookups.removeAll()
     details.close { $0.cancel() }
     cards.close { $0.cancel() }
     do { try store.set(lifetime, false) } catch { didFail(error) }

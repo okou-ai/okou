@@ -7,7 +7,18 @@ import UIKit
 @MainActor @Observable
 final class ComposerWorkflowSuggestions {
   private(set) var query: String?
-  private(set) var selectedIndex = -1
+  private var keyboardSelection: Int?
+  private(set) var projectID: String?
+
+  // A shared name needs an explicit tap or arrow selection, even for an exact match.
+  func selection(in values: [ComposerSlashCandidate]) -> Int {
+    if let keyboardSelection { return keyboardSelection }
+    guard let query, !query.isEmpty, let first = values.first else { return -1 }
+    if values.dropFirst().first?.name.lowercased() == first.name.lowercased() { return -1 }
+    return 0
+  }
+
+  var selectedIndex: Int { selection(in: matches) }
   @ObservationIgnored let resources: ComposerWorkflowResources
   private var source: ComposerWorkflowSource?
   @ObservationIgnored private weak var view: ComposerTextView?
@@ -22,18 +33,21 @@ final class ComposerWorkflowSuggestions {
     resources = ComposerWorkflowResources(graph: graph)
   }
 
-  var matches: [ComposerWorkflow] {
+  var matches: [ComposerSlashCandidate] {
     guard query != nil, source?.isClosed == false, isCurrent(),
       let result = displayedResult, resources.owns(result)
     else { return [] }
     return result.values
   }
 
-  func configure(source: ComposerWorkflowSource?) {
-    guard self.source !== source else { return }
+  func configure(source: ComposerWorkflowSource?, projectID: String?) {
+    guard self.source !== source || self.projectID != projectID else { return }
+    let activeView = view
     dismiss()
     self.source = source
+    self.projectID = projectID
     dismissed = nil
+    activeView?.updateWorkflows(false)
   }
 
   func update(
@@ -57,7 +71,7 @@ final class ComposerWorkflowSuggestions {
     guard key != dismissed else { return }
     let opening = self.query == nil
     if self.query != query || self.view !== view || self.range != range {
-      selectedIndex = query.isEmpty ? -1 : 0
+      keyboardSelection = nil
       resources.update(query: query)
     }
     self.view = view
@@ -70,7 +84,8 @@ final class ComposerWorkflowSuggestions {
 
   func reload() {
     guard query != nil, let source, !source.isClosed else { return }
-    resources.reload(source: source)
+    keyboardSelection = nil
+    resources.reload(source: source, projectID: projectID)
   }
 
   /// Keyboard activation reads the same native table snapshot that a tap can activate.
@@ -106,7 +121,7 @@ final class ComposerWorkflowSuggestions {
     view = nil
     range = nil
     query = nil
-    selectedIndex = -1
+    keyboardSelection = nil
   }
 
   @discardableResult func handleKey(_ key: String, in view: ComposerTextView) -> Bool {
@@ -120,9 +135,9 @@ final class ComposerWorkflowSuggestions {
     let values = matches
     guard !values.isEmpty else { return false }
     switch key {
-    case UIKeyCommand.inputDownArrow: selectedIndex = (selectedIndex + 1) % values.count
+    case UIKeyCommand.inputDownArrow: keyboardSelection = (selectedIndex + 1) % values.count
     case UIKeyCommand.inputUpArrow:
-      selectedIndex = selectedIndex <= 0 ? values.count - 1 : selectedIndex - 1
+      keyboardSelection = selectedIndex <= 0 ? values.count - 1 : selectedIndex - 1
     case "\r", "\t":
       guard values.indices.contains(selectedIndex) else { return false }
       insert(values[selectedIndex])
@@ -131,23 +146,27 @@ final class ComposerWorkflowSuggestions {
     return true
   }
 
-  func insert(_ workflow: ComposerWorkflow) {
+  func insert(_ candidate: ComposerSlashCandidate) {
     guard let view, isCurrent(), source?.isClosed == false, view.isEditable, view.isFirstResponder,
       view.markedTextRange == nil, !view.isSettlingComposition, let range,
+      view.mentionSource?.skillProjectID == projectID,
       ComposerWorkflowSearch.activeRange(in: view.text ?? "", selection: view.selectedRange)
         == range,
-      matches.contains(workflow),
-      let start = view.position(from: view.beginningOfDocument, offset: range.location),
-      let end = view.position(from: start, offset: range.length),
-      let replacement = view.textRange(from: start, to: end)
+      matches.contains(candidate)
     else { return }
-    let after = (view.text as NSString).substring(from: NSMaxRange(range))
-    let token = "/" + workflow.name + (after.hasPrefix(" ") ? "" : " ")
-    // UITextInput replacement preserves attributed runs outside the slash token
-    // and participates in UIKit's native undo and selection machinery.
-    view.replace(replacement, withText: token)
-    view.selectedRange = NSRange(location: range.location + token.utf16.count, length: 0)
-    view.delegate?.textViewDidChange?(view)
+    if let part = candidate.reference {
+      view.insertReference(part, replacing: range)
+    } else {
+      guard let start = view.position(from: view.beginningOfDocument, offset: range.location),
+        let end = view.position(from: start, offset: range.length),
+        let replacement = view.textRange(from: start, to: end)
+      else { return }
+      let after = (view.text as NSString).substring(from: NSMaxRange(range))
+      let token = "/" + candidate.name + (after.hasPrefix(" ") ? "" : " ")
+      view.replace(replacement, withText: token)
+      view.selectedRange = NSRange(location: range.location + token.utf16.count, length: 0)
+      view.delegate?.textViewDidChange?(view)
+    }
     dismiss()
     focusRequested()
     view.scrollRangeToVisible(view.selectedRange)

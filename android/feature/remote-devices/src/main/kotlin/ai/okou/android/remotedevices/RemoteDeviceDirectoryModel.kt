@@ -76,6 +76,7 @@ data class ComputerSetupState(
 
 data class RemoteDeviceDirectoryUiState(
     val devices: List<RemoteDeviceItem>? = null,
+    val recentAccess: Map<String, Int> = emptyMap(),
     val setup: ComputerSetupState? = null,
     val directoryConfirmedAt: TimeMark? = null,
     val directoryRefreshing: Boolean = false,
@@ -124,6 +125,11 @@ data class RemoteDeviceDirectoryUiState(
 
     val hasUsableDirectory: Boolean
         get() = devices != null
+
+    internal fun accessed(deviceId: String): RemoteDeviceDirectoryUiState {
+        val rank = (recentAccess.values.maxOrNull() ?: 0) + 1
+        return copy(recentAccess = recentAccess + (deviceId to rank))
+    }
 
     fun deviceById(id: String?): RemoteDeviceItem? =
         if (id == null) null else devices?.firstOrNull { it.id == id }
@@ -197,6 +203,7 @@ class RemoteDeviceDirectoryModel(
 
     private var open = false
     private var catalogOpen = false
+    private var accessAtReadStart = 0
     private var foreground = true
     private var selectedDeviceId: String? = null
 
@@ -306,7 +313,13 @@ class RemoteDeviceDirectoryModel(
     ) =
         withComputer(deviceId, { sessionHost(it, mode) }) { access, host, checkOwner ->
             onHost(host)
-            access.run(host, mode, checkOwner, session::run)
+            access.run(
+                host,
+                mode,
+                checkOwner,
+                onAuthorized = { mutableState.update { it.accessed(deviceId) } },
+                interact = session::run,
+            )
         }
 
     internal suspend fun observeResources(deviceId: String, sample: (ComputerUsage) -> Unit) =
@@ -857,6 +870,7 @@ class RemoteDeviceDirectoryModel(
     }
 
     private fun markDirectoryRefreshStarted() {
+        accessAtReadStart = mutableState.value.recentAccess.values.maxOrNull() ?: 0
         val startedAt = markContentReadStart(snapshotClock)
         mutableState.update {
             it.copy(
@@ -931,6 +945,11 @@ class RemoteDeviceDirectoryModel(
                 }
             current.copy(
                 devices = devices,
+                // Keep grants made while this read was in flight.
+                recentAccess =
+                    current.recentAccess.filter { (id, rank) ->
+                        rank > accessAtReadStart && id in byId
+                    },
                 setup =
                     current.setup?.let { visit ->
                         if (visit.initialHostIds == null) visit.copy(initialHostIds = ownedHostIds)

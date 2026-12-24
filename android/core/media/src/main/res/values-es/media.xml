@@ -40,6 +40,7 @@
     <string name="artifact_preview_collapse">Contraer vista previa</string>
     <string name="artifact_preview_expand">Expandir vista previa</string>
     <string name="artifact_preview_loading">Cargando vista previa…</string>
+    <string name="artifact_details_access">Acceso</string>
     <string name="artifact_preview_only">Solo vista previa</string>
     <string name="artifact_preview_source_unavailable">Fuente no disponible</string>
     <string name="artifact_preview_unavailable">La vista previa no se puede cargar por el momento</string>

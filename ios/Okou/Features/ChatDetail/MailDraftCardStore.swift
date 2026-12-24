@@ -38,9 +38,9 @@ final class MailDraftCardStore {
   private let didFail: @MainActor (Error) -> Void
   private let didBeginMutation: @MainActor (MailDraftCardStore) -> Void
   private var batchOperationActive = false
-  private let gmailReviewEnabled: Computed<Bool>?
+  let gmailReviewEnabled: Computed<Bool>
   private var reviewedSend: GmailReviewedSend?
-  var reviewsGmail: Bool { gmailReviewEnabled.map { snapshot(of: $0) } == true }
+  var reviewsGmail: Bool { snapshot(of: gmailReviewEnabled) }
   private var current: Task<ChatMailDraft?, Error>?
   private var pending: UUID?
   private var operation: Task<Void, Never>?
@@ -64,7 +64,7 @@ final class MailDraftCardStore {
     id: String, client: APIClient, readLimit: MailDraftReadLimit, graph: CCState.Store,
     didFail: @escaping @MainActor (Error) -> Void,
     didBeginMutation: @escaping @MainActor (MailDraftCardStore) -> Void,
-    gmailReviewEnabled: Computed<Bool>? = nil
+    gmailReviewEnabled: Computed<Bool>
   ) {
     self.id = id
     stateStore = graph

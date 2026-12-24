@@ -191,7 +191,6 @@
     <string name="artifact_details">세부정보</string>
     <string name="artifact_details_kind">종류</string>
     <string name="artifact_details_created">만든 날짜</string>
-    <string name="artifact_details_access">액세스</string>
     <string name="artifact_details_source">원본 대화</string>
     <string name="artifact_website_no_cover">이 웹사이트에 사용할 수 있는 미리보기가 없습니다</string>
 </resources>

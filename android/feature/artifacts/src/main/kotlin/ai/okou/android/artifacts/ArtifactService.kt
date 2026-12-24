@@ -544,6 +544,7 @@ class ArtifactService(
                                     resolved.filename,
                                     resolved.contentType,
                                     resolved.previewImageUrl,
+                                    sizeBytes = resolved.sizeBytes,
                                 )
                             val access = resolvedFileAccess(artifact.reference, file, resolved)
                             ArtifactInfo(
@@ -662,7 +663,7 @@ class ArtifactService(
                 else null,
             fileId = resolved.target.id,
             artifactId = resolved.artifactId?.takeIf { it.isNotBlank() },
-            sizeBytes = file.sizeBytes,
+            sizeBytes = resolved.sizeBytes ?: file.sizeBytes,
         )
     }
 
@@ -816,6 +817,8 @@ class ArtifactService(
     suspend fun thumbnail(
         value: String?,
         edge: Int = 120,
+        height: Int? = null,
+        widthOnlyResize: Boolean = false,
         item: ArtifactItem? = null,
         onOriginalVersion: (String?) -> Unit = {},
     ): ArtifactThumbnailRead? {
@@ -825,6 +828,7 @@ class ArtifactService(
         val version =
             (reference?.target?.id ?: item?.catalogImageIdentity)?.let { imageVersion(it, url) }
         onOriginalVersion(version)
+        val resizeHeight = if (widthOnlyResize) InlineImageRequest.PAGE_HEIGHT else height ?: edge
         // A catalog row can already point to a separate file. Use that file's granted bytes.
         val poster =
             reference
@@ -837,7 +841,10 @@ class ArtifactService(
         if (poster != null) {
             try {
                 resolveCover(poster, url, version)?.let {
-                    return ArtifactThumbnailRead(version, readImage(it, edge))
+                    return ArtifactThumbnailRead(
+                        version,
+                        readThumbnailImage(it, edge, height, resizeHeight),
+                    )
                 }
             } catch (error: Exception) {
                 if (error.forbiddenOrMissing) return ArtifactThumbnailRead(version)
@@ -861,12 +868,39 @@ class ArtifactService(
         ) {
             return ArtifactThumbnailRead(version)
         }
-        return ArtifactThumbnailRead(version, readImage(ImageDelivery(url, version), edge))
+        return ArtifactThumbnailRead(
+            version,
+            readThumbnailImage(
+                ImageDelivery(url, version, contentType = resolvedType ?: "image/*"),
+                edge,
+                height,
+                resizeHeight,
+            ),
+        )
+    }
+
+    private suspend fun readThumbnailImage(
+        delivery: ImageDelivery,
+        edge: Int,
+        height: Int?,
+        resizeHeight: Int,
+    ): ArtifactContent.Image? {
+        val resized = delivery.url.inlineThumbnail(edge, delivery.contentType, resizeHeight)
+        val version =
+            if (resized != null) {
+                delivery.version?.let { thumbnailVersionKey(it, edge, resizeHeight) }
+            } else delivery.version
+        return readImage(
+            delivery.copy(url = resized ?: delivery.url, version = version),
+            edge,
+            height,
+        )
     }
 
     private suspend fun readImage(
         delivery: ImageDelivery,
         edge: Int,
+        height: Int? = null,
     ): ArtifactContent.Image? {
         var key: MemoryCache.Key? = null
         return images
@@ -875,6 +909,7 @@ class ArtifactService(
                 delivery.version,
                 edge,
                 fallbackCacheKey = delivery.fallbackCacheKey,
+                height = height,
             ) {
                 key = it
             }
@@ -900,6 +935,7 @@ class ArtifactService(
         val url: HttpUrl,
         val version: String?,
         val fallbackCacheKey: String? = null,
+        val contentType: String = "image/*",
     )
 
     /** A dedicated cover can itself be a private artifact. Read the bytes granted for that file. */
@@ -915,7 +951,9 @@ class ArtifactService(
         val version =
             grant?.let { imageVersion(it.target.id, url) }
                 ?: owner?.let { thumbnailVersion(it, url) }
-        return ImageDelivery(url, version)
+        val contentType =
+            grant?.let { artifactFileTypeForFilename(it.contentType, it.filename) } ?: "image/*"
+        return ImageDelivery(url, version, contentType = contentType)
     }
 
     private fun thumbnailVersion(original: String, poster: HttpUrl) =
@@ -949,8 +987,13 @@ class ArtifactService(
                     if (resized != null) thumbnailVersionKey(it, width, height) else it
                 }
             val bitmap =
-                images.bitmap(resized ?: url, deliveryVersion, width, onCached = onCached)
-                    ?: throw ApiFailure.IncompatibleResponse()
+                images.bitmap(
+                    resized ?: url,
+                    deliveryVersion,
+                    width,
+                    height = height,
+                    onCached = onCached,
+                ) ?: throw ApiFailure.IncompatibleResponse()
             onAuthorized(
                 InlineImageGrant(
                     source,
@@ -1042,7 +1085,13 @@ class ArtifactService(
                                     thumbnailVersionKey(it, width, height)
                                 }
                             else cover.version
-                        images.bitmap(resized ?: cover.url, key, width, onCached = onCached)
+                        images.bitmap(
+                            resized ?: cover.url,
+                            key,
+                            width,
+                            height = height,
+                            onCached = onCached,
+                        )
                     } catch (error: SignedTransferHttpException) {
                         if (!error.forbiddenOrMissing) throw error
                         return@AuthorizedInlineImage null
@@ -1062,6 +1111,7 @@ class ArtifactService(
                         resized,
                         thumbnailVersionKey(version, width, height),
                         width,
+                        height = height,
                         fallbackCacheKey = uploadedImageKey,
                         onCached = onCached,
                     )
@@ -1070,6 +1120,7 @@ class ArtifactService(
                         original,
                         version,
                         width,
+                        height = height,
                         fallbackCacheKey = uploadedImageKey,
                         onCached = onCached,
                     )
@@ -1148,7 +1199,11 @@ class ArtifactService(
             if (maxHeight != null && contentType == "image/*")
                 artifactFileTypeForFilename("", pathSegments.last())
             else contentType
-        val height = maxHeight ?: (width * 9 / 10).coerceAtLeast(1)
+        // The delivery route caps explicit dimensions at 2048. Let the width
+        // determine the height of a long page and bound its decode locally.
+        val height =
+            if (maxHeight == InlineImageRequest.PAGE_HEIGHT) null
+            else maxHeight ?: (width * 9 / 10).coerceAtLeast(1)
         if (
             !isHttps ||
                 port != 443 ||
@@ -1158,17 +1213,20 @@ class ArtifactService(
         if (host in artifactDeliveryHosts && artifactDeliveryPath.matches(encodedPath)) {
             if (queryParameter("thumbnail") != null) return this
             val clampedWidth = width.coerceIn(1, 2048)
-            val clampedHeight = height.coerceIn(1, 2048)
             return newBuilder()
                 .setQueryParameter("thumbnail", "1")
                 .setQueryParameter("width", clampedWidth.toString())
-                .setQueryParameter("height", clampedHeight.toString())
+                .apply {
+                    if (height != null)
+                        setQueryParameter("height", height.coerceIn(1, 2048).toString())
+                }
                 .setQueryParameter("fit", "scale-down")
                 .setQueryParameter("quality", "85")
                 .build()
         }
+        val dimensions = if (height == null) "width=$width" else "width=$width,height=$height"
         val transform =
-            "/cdn-cgi/image/width=$width,height=$height,fit=scale-down,format=auto,quality=85,metadata=none"
+            "/cdn-cgi/image/$dimensions,fit=scale-down,format=auto,quality=85,metadata=none"
         if (
             host.endsWith(".r2.cloudflarestorage.com") && queryParameter("X-Amz-Signature") != null
         ) {

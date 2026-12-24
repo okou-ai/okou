@@ -8,6 +8,7 @@ import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.foundations.LocalOkouColors
 import ai.okou.android.designsystem.foundations.OkouRadius
 import ai.okou.android.designsystem.foundations.OkouSpace
+import android.util.LruCache
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -41,6 +42,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -50,15 +52,18 @@ import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.isSpecified
+import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.commonmark.ext.gfm.tables.TableBlock
@@ -70,16 +75,53 @@ val MarkdownBlockSpacing = 12.dp
 private val MarkdownHeadingTopSpacing = 24.dp
 private val MarkdownHeadingBottomSpacing = 16.dp
 private val MarkdownRuleSpacing = 24.dp
-// iOS `MessageTableLayout`: 13 x 6 dp inside a cell; a column never drops below its longest word,
-// up to 160 dp, and a table wider than the page shares up to one and a half pages.
+// 13 x 6 dp inside a cell; each column keeps a readable floor (80 dp) plus its longest
+// unbreakable non-CJK token (up to 160 dp) or media/card width, fitting inside the page whenever
+// the floors fit and scrolling horizontally only when the floors themselves exceed it.
 private val MarkdownTableHorizontalPadding = 13.dp
 private val MarkdownTableCellPadding =
     PaddingValues(horizontal = MarkdownTableHorizontalPadding, vertical = 6.dp)
+private val MarkdownTableColumnMinimum = 80.dp
 private val MarkdownTableWordMaximum = 160.dp
 private val MarkdownTableMediaWidth = 144.dp + MarkdownTableHorizontalPadding * 2
 private val MarkdownTableCardWidth = 240.dp
-private const val MarkdownTableOverflow = 1.5f
-private const val MarkdownTableWidthSamples = 3
+private const val MarkdownTableWidthCacheEntries = 128
+private const val MarkdownTableWideCharMinEm = 0.85f
+private const val MarkdownTableNarrowCharMinEm = 0.20f
+
+internal data class MarkdownTableWidthKey(
+    val rows: List<List<MarkdownCell>>,
+    val availablePx: Int,
+    val density: Float,
+    val fontScale: Float,
+    val layoutDirection: LayoutDirection,
+    val body: TextStyle,
+    val showCards: Boolean,
+    val hasInteractiveLinks: Boolean,
+)
+
+/**
+ * Bounded disposable LRU cache of computed Markdown table column widths, scoped to a conversation
+ * visit and cleared on dispose or thread change. Never saved to instance state.
+ */
+class MarkdownTableWidthCache(maxEntries: Int = MarkdownTableWidthCacheEntries) {
+    private val entries = LruCache<MarkdownTableWidthKey, List<Dp>>(maxEntries)
+
+    internal fun get(key: MarkdownTableWidthKey): List<Dp>? = entries.get(key)
+
+    internal fun put(key: MarkdownTableWidthKey, widths: List<Dp>) {
+        entries.put(key, widths)
+    }
+
+    internal fun size(): Int = entries.size()
+
+    fun clear() {
+        entries.evictAll()
+    }
+}
+
+val LocalMarkdownTableWidthCache = compositionLocalOf<MarkdownTableWidthCache?> { null }
+val LocalMarkdownTextMeasurer = compositionLocalOf<TextMeasurer?> { null }
 
 /** Only a document reader supplies this. Paths follow block, list item and cell indices. */
 val LocalMarkdownFind = compositionLocalOf<MarkdownFind?> { null }
@@ -123,7 +165,12 @@ data class MarkdownMediaSpan(
     val items: List<MarkdownMediaItem>,
 )
 
-data class MarkdownMediaItem(val source: String, val label: String, val focusKey: String)
+data class MarkdownMediaItem(
+    val source: String,
+    val label: String,
+    val focusKey: String,
+    val imageRatio: Double? = null,
+)
 
 class MarkdownEmbedSlots(
     val media: Map<String, List<MarkdownMediaSpan>> = emptyMap(),
@@ -641,87 +688,357 @@ private fun tableColumnWidths(
     showCards: Boolean,
     links: ConversationLinkActions?,
 ): List<Dp> {
-    val measurer = rememberTextMeasurer()
+    val cache = LocalMarkdownTableWidthCache.current
+    val measurer = LocalMarkdownTextMeasurer.current ?: rememberTextMeasurer()
     val body = MaterialTheme.typography.bodyLarge
     val density = LocalDensity.current
+    val layoutDirection = LocalLayoutDirection.current
+    val availablePx = with(density) { available.roundToPx() }
     // Changes to focus and open callbacks do not affect link styling.
     val mailOnly = links?.takeUnless { it.canOpenNonMail }?.isNativeMail
     return remember(
         rows,
+        cache,
         measurer,
         body,
         density,
+        layoutDirection,
         available,
+        availablePx,
         showCards,
         links?.canOpenNonMail,
         mailOnly,
     ) {
-        with(density) {
-            val maximum = available * MarkdownTableOverflow
-            val header = body.copy(fontWeight = FontWeight.SemiBold)
-            // Modifier.padding rounds each side separately; one more pixel keeps a width that is
-            // rounded to dp and back from wrapping its own text.
-            val padding = MarkdownTableHorizontalPadding.roundToPx() * 2 + 1
-            val constraints =
-                Constraints(maxWidth = (maximum.roundToPx() - padding).coerceAtLeast(1))
-            fun width(text: AnnotatedString, style: TextStyle): Dp {
-                if (text.isEmpty()) return 0.dp
-                val textWidth =
-                    measurer.conversationTextWidth(text, style, constraints, density, links)
-                return (textWidth + padding).toDp()
-            }
-            val natural = mutableListOf<Dp>()
-            val floors = mutableListOf<Dp>()
-            for (column in rows.first().indices) {
-                val cells = rows.mapNotNull { it.getOrNull(column)?.content }
-                // Bound the extra text layout to the header and the longest body cells.
-                val samples =
-                    cells
-                        .drop(1)
-                        .map { it.text }
-                        .sortedByDescending { it.length }
-                        .take(MarkdownTableWidthSamples)
-                val word =
-                    cells.flatMap { it.text.words() }.maxByOrNull { it.length }
-                        ?: AnnotatedString("")
-                val media =
-                    when {
-                        // Leave room for both labels between the thumbnail and chevron.
-                        showCards && cells.any { it.cards.isNotEmpty() } -> MarkdownTableCardWidth
-                        cells.any { it.images.isNotEmpty() } -> MarkdownTableMediaWidth
-                        else -> 0.dp
-                    }
-                val wanted =
-                    maxOf(
-                        cells.firstOrNull()?.let { width(it.text, header) } ?: 0.dp,
-                        samples.maxOfOrNull { width(it, body) } ?: 0.dp,
-                        media,
-                    )
-                val longestWord =
-                    minOf(
-                        width(word, header),
-                        MarkdownTableWordMaximum + MarkdownTableHorizontalPadding * 2,
-                    )
-                natural += wanted
-                floors += minOf(wanted, maxOf(longestWord, media))
-            }
-            sharedColumnWidths(natural, floors, available)
+        if (cache != null && mailOnly == null) {
+            val key =
+                MarkdownTableWidthKey(
+                    rows = rows,
+                    availablePx = availablePx,
+                    density = density.density,
+                    fontScale = density.fontScale,
+                    layoutDirection = layoutDirection,
+                    body = body,
+                    showCards = showCards,
+                    hasInteractiveLinks = links != null,
+                )
+            val cached = cache.get(key)
+            if (cached != null) return@remember cached
+            val computed =
+                computeTableColumnWidths(
+                    rows = rows,
+                    available = available,
+                    showCards = showCards,
+                    links = links,
+                    measurer = measurer,
+                    body = body,
+                    density = density,
+                    layoutDirection = layoutDirection,
+                )
+            cache.put(key, computed)
+            computed
+        } else {
+            computeTableColumnWidths(
+                rows = rows,
+                available = available,
+                showCards = showCards,
+                links = links,
+                measurer = measurer,
+                body = body,
+                density = density,
+                layoutDirection = layoutDirection,
+            )
         }
     }
 }
 
-/** The words of a cell with their links, whose icons need room beside the letters. */
-private fun AnnotatedString.words(): List<AnnotatedString> =
-    WordPattern.findAll(text).map { subSequence(it.range.first, it.range.last + 1) }.toList()
+internal fun computeTableColumnWidths(
+    rows: List<List<MarkdownCell>>,
+    available: Dp,
+    showCards: Boolean,
+    links: ConversationLinkActions?,
+    measurer: TextMeasurer,
+    body: TextStyle,
+    density: Density,
+    layoutDirection: LayoutDirection = LayoutDirection.Ltr,
+): List<Dp> =
+    with(density) {
+        val wordCap = MarkdownTableWordMaximum + MarkdownTableHorizontalPadding * 2
+        val maximum = maxOf(available, wordCap)
+        val header = body.copy(fontWeight = FontWeight.SemiBold)
+        // Modifier.padding rounds each side separately; one more pixel keeps a width that is
+        // rounded to dp and back from wrapping its own text.
+        val padding = MarkdownTableHorizontalPadding.roundToPx() * 2 + 1
+        val maxContentPx = (maximum.roundToPx() - padding).coerceAtLeast(1)
+        val cellConstraints = Constraints(maxWidth = maxContentPx)
+        val wordMaxContentPx = (wordCap.roundToPx() - padding).coerceAtLeast(1)
+        val wordConstraints = Constraints(maxWidth = wordMaxContentPx)
 
-private val WordPattern = Regex("[^ \n]+")
+        fun width(
+            text: AnnotatedString,
+            style: TextStyle,
+            constraints: Constraints,
+            cap: Dp,
+        ): Dp {
+            if (text.isEmpty()) return 0.dp
+            if (exceedsWidthLowerBound(text, style, constraints.maxWidth)) return cap
+            val textWidth =
+                measurer.conversationTextWidth(
+                    text,
+                    style,
+                    constraints,
+                    density,
+                    links,
+                    layoutDirection,
+                )
+            return if (textWidth >= constraints.maxWidth) cap else (textWidth + padding).toDp()
+        }
 
-/** iOS `MessageTableLayout.columnWidths`: natural widths while they fit, otherwise shared slack. */
+        val columnCount = rows.first().size
+        val natural = ArrayList<Dp>(columnCount)
+        val floors = ArrayList<Dp>(columnCount)
+        for (column in 0 until columnCount) {
+            var headerText: AnnotatedString? = null
+            var sample0: AnnotatedString? = null
+            var sample1: AnnotatedString? = null
+            var sample2: AnnotatedString? = null
+            var wordCell: AnnotatedString? = null
+            var wordStart = 0
+            var wordEnd = 0
+            var hasCard = false
+            var hasImage = false
+            for (rowIndex in rows.indices) {
+                val content = rows[rowIndex].getOrNull(column)?.content ?: continue
+                if (showCards && !hasCard && content.cards.isNotEmpty()) hasCard = true
+                if (!hasImage && content.images.isNotEmpty()) hasImage = true
+                val text = content.text
+                if (rowIndex == 0) {
+                    headerText = text
+                } else if (text.isNotEmpty()) {
+                    val len = text.length
+                    if (sample0 == null || len > sample0.length) {
+                        sample2 = sample1
+                        sample1 = sample0
+                        sample0 = text
+                    } else if (sample1 == null || len > sample1.length) {
+                        sample2 = sample1
+                        sample1 = text
+                    } else if (sample2 == null || len > sample2.length) {
+                        sample2 = text
+                    }
+                }
+                scanLongestUnbreakableToken(text.text) { start, end ->
+                    if (end - start > wordEnd - wordStart) {
+                        wordCell = text
+                        wordStart = start
+                        wordEnd = end
+                    }
+                }
+            }
+            val media =
+                when {
+                    // Leave room for both labels between the thumbnail and chevron.
+                    hasCard -> MarkdownTableCardWidth
+                    hasImage -> MarkdownTableMediaWidth
+                    else -> 0.dp
+                }
+            var wanted =
+                maxOf(
+                    headerText?.let { width(it, header, cellConstraints, maximum) } ?: 0.dp,
+                    media,
+                )
+            if (wanted < maximum && sample0 != null) {
+                wanted = maxOf(wanted, width(sample0, body, cellConstraints, maximum))
+            }
+            if (wanted < maximum && sample1 != null) {
+                wanted = maxOf(wanted, width(sample1, body, cellConstraints, maximum))
+            }
+            if (wanted < maximum && sample2 != null) {
+                wanted = maxOf(wanted, width(sample2, body, cellConstraints, maximum))
+            }
+            val baseFloor = maxOf(MarkdownTableColumnMinimum, media)
+            val longestWord =
+                if (wordCell == null || wanted <= baseFloor) {
+                    0.dp
+                } else if (
+                    exceedsWidthLowerBound(wordCell, header, wordMaxContentPx, wordStart, wordEnd)
+                ) {
+                    wordCap
+                } else {
+                    val slice =
+                        if (wordStart == 0 && wordEnd == wordCell.length) wordCell
+                        else wordCell.subSequence(wordStart, wordEnd)
+                    val measured =
+                        measurer.conversationTextWidth(
+                            slice,
+                            header,
+                            wordConstraints,
+                            density,
+                            links,
+                            layoutDirection,
+                        )
+                    if (measured >= wordMaxContentPx) wordCap else (measured + padding).toDp()
+                }
+            natural.add(wanted)
+            floors.add(minOf(wanted, maxOf(longestWord, baseFloor)))
+        }
+        sharedColumnWidths(natural, floors, available)
+    }
+
+internal data class TableTokenRange(val start: Int, val end: Int) {
+    val length: Int
+        get() = end - start
+}
+
+internal fun isTableBreakableCodePoint(codePoint: Int): Boolean {
+    if (Character.isWhitespace(codePoint) || Character.isIdeographic(codePoint)) return true
+    if (codePoint < 0x1100) return false
+    return when (Character.UnicodeScript.of(codePoint)) {
+        Character.UnicodeScript.HAN,
+        Character.UnicodeScript.HIRAGANA,
+        Character.UnicodeScript.KATAKANA,
+        Character.UnicodeScript.HANGUL,
+        Character.UnicodeScript.BOPOMOFO -> true
+        else -> isCjkPunctuation(codePoint)
+    }
+}
+
+private fun isCjkPunctuation(codePoint: Int): Boolean =
+    codePoint in 0x3000..0x303F ||
+        codePoint in 0x3099..0x309C ||
+        codePoint == 0x30A0 ||
+        codePoint == 0x30FB ||
+        codePoint == 0x30FC ||
+        codePoint in 0xFE30..0xFE4F ||
+        codePoint in 0xFF01..0xFF60 ||
+        codePoint in 0xFFE0..0xFFEE
+
+private inline fun scanLongestUnbreakableToken(
+    text: String,
+    onLongest: (start: Int, end: Int) -> Unit,
+) {
+    var bestStart = -1
+    var bestEnd = -1
+    var tokenStart = -1
+    var index = 0
+    val length = text.length
+    while (index < length) {
+        val codePoint = text.codePointAt(index)
+        val step = Character.charCount(codePoint)
+        if (isTableBreakableCodePoint(codePoint)) {
+            if (tokenStart >= 0) {
+                if (index - tokenStart > bestEnd - bestStart) {
+                    bestStart = tokenStart
+                    bestEnd = index
+                }
+                tokenStart = -1
+            }
+        } else if (tokenStart < 0) {
+            tokenStart = index
+        }
+        index += step
+    }
+    if (tokenStart >= 0 && length - tokenStart > bestEnd - bestStart) {
+        bestStart = tokenStart
+        bestEnd = length
+    }
+    if (bestStart >= 0) onLongest(bestStart, bestEnd)
+}
+
+/**
+ * Finds the longest unbreakable token (Latin word, identifier, number, or URL) in [text], treating
+ * whitespace, CJK/ideographic scripts, and CJK punctuation as breakable.
+ */
+internal fun longestUnbreakableToken(text: String): TableTokenRange? {
+    var result: TableTokenRange? = null
+    scanLongestUnbreakableToken(text) { start, end -> result = TableTokenRange(start, end) }
+    return result
+}
+
+private fun Density.minimumSpanFontScale(
+    text: AnnotatedString,
+    baseFontSizePx: Float,
+    start: Int,
+    end: Int,
+): Float {
+    var scale = 1f
+    for (span in text.spanStyles) {
+        if (span.end <= start || span.start >= end) continue
+        if (span.item.letterSpacing.isSpecified && span.item.letterSpacing.value < 0f) return 0f
+        val size = span.item.fontSize
+        if (!size.isSpecified) continue
+        val spanScale =
+            when {
+                size.isEm -> size.value
+                size.isSp -> size.toPx() / baseFontSizePx
+                else -> 1f
+            }
+        if (spanScale < scale) scale = spanScale
+    }
+    return scale
+}
+
+internal fun Density.exceedsWidthLowerBound(
+    text: AnnotatedString,
+    style: TextStyle,
+    maxContentPx: Int,
+    start: Int = 0,
+    end: Int = text.length,
+): Boolean {
+    if (end <= start || maxContentPx <= 0) return false
+    if (style.letterSpacing.isSpecified && style.letterSpacing.value < 0f) return false
+    val baseFontSizePx =
+        when {
+            style.fontSize.isSp -> style.fontSize.toPx()
+            !style.fontSize.isSpecified -> 16.sp.toPx()
+            else -> return false
+        }
+    if (baseFontSizePx <= 0f) return false
+    val spanScale =
+        if (text.spanStyles.isEmpty()) 1f
+        else minimumSpanFontScale(text, baseFontSizePx, start, end)
+    if (spanScale <= 0f) return false
+    val unitPx = baseFontSizePx * spanScale
+    val raw = text.text
+    var lineEm = 0f
+    var index = start
+    while (index < end) {
+        val codePoint = raw.codePointAt(index)
+        index += Character.charCount(codePoint)
+        if (codePoint == '\n'.code || codePoint == '\r'.code) {
+            lineEm = 0f
+            continue
+        }
+        val charEm =
+            when (Character.getType(codePoint).toByte()) {
+                Character.NON_SPACING_MARK,
+                Character.ENCLOSING_MARK,
+                Character.COMBINING_SPACING_MARK,
+                Character.FORMAT,
+                Character.CONTROL -> 0f
+                else ->
+                    if (Character.isIdeographic(codePoint)) {
+                        MarkdownTableWideCharMinEm
+                    } else {
+                        MarkdownTableNarrowCharMinEm
+                    }
+            }
+        lineEm += charEm
+        if (lineEm * unitPx >= maxContentPx) return true
+    }
+    return false
+}
+
+/**
+ * Natural column widths while they fit the viewport; otherwise distribute the viewport slack above
+ * each column's floor, and overflow horizontally to [floors] only when the floors themselves exceed
+ * [available] (matching Web `w-full max-w-full`).
+ */
 internal fun sharedColumnWidths(natural: List<Dp>, floors: List<Dp>, available: Dp): List<Dp> {
     val total = natural.fold(0.dp, Dp::plus)
     if (total <= available) return natural
     val floorTotal = floors.fold(0.dp, Dp::plus)
-    val target = minOf(total, maxOf(available * MarkdownTableOverflow, floorTotal))
+    if (floorTotal >= available) return floors
+    val target = minOf(total, available)
     val slackTotal = total - floorTotal
     if (slackTotal <= 0.dp || target <= floorTotal) return floors
     return natural.mapIndexed { column, width ->

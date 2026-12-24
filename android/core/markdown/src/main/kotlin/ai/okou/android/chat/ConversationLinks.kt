@@ -22,18 +22,14 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.takeOrElse
@@ -57,6 +53,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.isSpecified
 import androidx.compose.ui.unit.sp
@@ -143,9 +140,16 @@ data class ConversationLinkActions(
 private const val ChatLinkIcon = "chat-link-icon"
 // iOS sets content links in the `link` blue at the text weight, without an underline.
 private val LinkStyle = SpanStyle()
+private val NoOpTextLayout: (TextLayoutResult) -> Unit = {}
 
 private fun Density.chatLinkPlaceholder() =
     Placeholder(20.dp.toSp(), 16.dp.toSp(), PlaceholderVerticalAlign.TextCenter)
+
+internal fun AnnotatedString.hasWidthAffectingAnnotations(includeInteractive: Boolean): Boolean =
+    hasStringAnnotations(ConversationColorAnnotation, 0, length) ||
+        (includeInteractive &&
+            (hasStringAnnotations(ConversationLinkAnnotation, 0, length) ||
+                hasStringAnnotations(MarkdownFootnoteAnnotation, 0, length)))
 
 // TextMeasurer does not apply TextLinkStyles or insert the decorations drawn by Text.
 internal fun TextMeasurer.conversationTextWidth(
@@ -154,10 +158,27 @@ internal fun TextMeasurer.conversationTextWidth(
     constraints: Constraints,
     density: Density,
     actions: ConversationLinkActions?,
+    layoutDirection: LayoutDirection = LayoutDirection.Ltr,
 ): Int {
-    val annotations = text.getStringAnnotations(0, text.length)
-    if (annotations.isEmpty())
-        return measure(text, style, softWrap = false, constraints = constraints).size.width
+    if (!text.hasWidthAffectingAnnotations(actions != null))
+        return measure(
+                text,
+                style,
+                softWrap = false,
+                constraints = constraints,
+                layoutDirection = layoutDirection,
+                density = density,
+            )
+            .size
+            .width
+    val annotations = buildList {
+        addAll(text.getStringAnnotations(ConversationColorAnnotation, 0, text.length))
+        if (actions != null) {
+            addAll(text.getStringAnnotations(ConversationLinkAnnotation, 0, text.length))
+            addAll(text.getStringAnnotations(MarkdownFootnoteAnnotation, 0, text.length))
+        }
+    }
+    val ordered = if (annotations.size > 1) annotations.sortedBy { it.start } else annotations
     val placeholders = mutableListOf<AnnotatedString.Range<Placeholder>>()
     val sample = buildAnnotatedString {
         var start = 0
@@ -169,7 +190,7 @@ internal fun TextMeasurer.conversationTextWidth(
             placeholders.add(AnnotatedString.Range(placeholder, length, length + 1))
             append('\u2060')
         }
-        for (range in annotations.sortedBy { it.start }) {
+        for (range in ordered) {
             when (range.tag) {
                 ConversationColorAnnotation -> {
                     appendUntil(range.end)
@@ -201,6 +222,8 @@ internal fun TextMeasurer.conversationTextWidth(
             softWrap = false,
             placeholders = placeholders,
             constraints = constraints,
+            layoutDirection = layoutDirection,
+            density = density,
         )
         .size
         .width
@@ -378,22 +401,41 @@ private fun ConversationFormattedText(
                 }
             }
         }
-    val codeFill = LocalOkouColors.current.tokens.gray200
     if (links.isEmpty() && references.isEmpty() && colors.isEmpty() && math.isEmpty()) {
         val match = findPath?.let { LocalMarkdownFind.current?.decorate(it, styledText) }
         val shown = match?.text ?: styledText
-        var plainLayout by remember(shown) { mutableStateOf<TextLayoutResult?>(null) }
+        val inlineCodeRanges = rememberInlineCodeRanges(shown)
+        val plainLayout =
+            if (inlineCodeRanges.isNotEmpty()) {
+                remember(shown) { mutableStateOf<TextLayoutResult?>(null) }
+            } else {
+                null
+            }
+        val baseModifier = modifier.then(match?.modifier ?: Modifier)
+        val textModifier =
+            if (plainLayout != null) {
+                val codeFill = LocalOkouColors.current.tokens.gray200
+                baseModifier.inlineCodeChips(inlineCodeRanges, style, codeFill) {
+                    plainLayout.value
+                }
+            } else {
+                baseModifier
+            }
+        val onTextLayout: (TextLayoutResult) -> Unit =
+            if (plainLayout != null) {
+                {
+                    plainLayout.value = it
+                    match?.onTextLayout?.invoke(it)
+                }
+            } else {
+                match?.onTextLayout ?: NoOpTextLayout
+            }
         Text(
             shown,
-            modifier.then(match?.modifier ?: Modifier).inlineCodeChips(shown, style, codeFill) {
-                plainLayout
-            },
+            textModifier,
             style = style,
             textAlign = alignment,
-            onTextLayout = {
-                plainLayout = it
-                match?.onTextLayout?.invoke(it)
-            },
+            onTextLayout = onTextLayout,
         )
         return
     }
@@ -536,10 +578,33 @@ private fun ConversationFormattedText(
         }
     val match = findPath?.let { LocalMarkdownFind.current?.decorate(it, rendered) }
     val shown = match?.text ?: rendered
-    var layout by remember(rendered) { mutableStateOf<TextLayoutResult?>(null) }
+    val inlineCodeRanges = rememberInlineCodeRanges(shown)
+    val needsLayout =
+        inlineCodeRanges.isNotEmpty() ||
+            (focus != null && actions != null) ||
+            (references.isNotEmpty() && navigation != null)
+    val layout =
+        if (needsLayout) {
+            remember(shown) { mutableStateOf<TextLayoutResult?>(null) }
+        } else {
+            null
+        }
+    val baseModifier = modifier.then(match?.modifier ?: Modifier)
     val finalModifier =
-        modifier.then(match?.modifier ?: Modifier).inlineCodeChips(shown, style, codeFill) {
-            layout
+        if (inlineCodeRanges.isNotEmpty() && layout != null) {
+            val codeFill = LocalOkouColors.current.tokens.gray200
+            baseModifier.inlineCodeChips(inlineCodeRanges, style, codeFill) { layout.value }
+        } else {
+            baseModifier
+        }
+    val onTextLayout: (TextLayoutResult) -> Unit =
+        if (layout != null) {
+            {
+                layout.value = it
+                match?.onTextLayout?.invoke(it)
+            }
+        } else {
+            match?.onTextLayout ?: NoOpTextLayout
         }
     if (focus == null || actions == null) {
         Text(
@@ -548,10 +613,7 @@ private fun ConversationFormattedText(
             style = style,
             textAlign = alignment,
             inlineContent = inlineContent,
-            onTextLayout = {
-                layout = it
-                match?.onTextLayout?.invoke(it)
-            },
+            onTextLayout = onTextLayout,
         )
         return
     }
@@ -579,7 +641,7 @@ private fun ConversationFormattedText(
             val target = navigation.returnTo
             if (target != null) {
                 // Inline icons and swatches can shift the reference in the laid-out text.
-                val measured = layout
+                val measured = layout?.value
                 LaunchedWhenInteractive(target, measured) {
                     if (measured == null) return@LaunchedWhenInteractive
                     val all = rendered.getLinkAnnotations(0, rendered.length)
@@ -602,15 +664,12 @@ private fun ConversationFormattedText(
             style,
             onSurface,
         ) {
-            layout
+            layout?.value
         },
         style = style,
         textAlign = alignment,
         inlineContent = inlineContent,
-        onTextLayout = {
-            layout = it
-            match?.onTextLayout?.invoke(it)
-        },
+        onTextLayout = onTextLayout,
     )
 }
 
@@ -660,27 +719,29 @@ fun Modifier.conversationLinkFocus(
 
 private fun mathInlineId(range: AnnotatedString.Range<String>): String = "math/" + range.start
 
-/**
- * The web's inline code chip (`.wmde-markdown code`): `gray-200` behind each line of the span with
- * a 4dp corner. It reaches only the code's ascent and descent, never the line box, so wrapped lines
- * keep their spacing and neighbouring chips do not touch.
- */
-private fun Modifier.inlineCodeChips(
-    text: AnnotatedString,
-    style: TextStyle,
-    fill: Color,
-    layout: () -> TextLayoutResult?,
-): Modifier {
-    if (!text.hasStringAnnotations(ConversationInlineCodeAnnotation, 0, text.length)) return this
-    val ranges = text.getStringAnnotations(ConversationInlineCodeAnnotation, 0, text.length)
-    return drawBehind {
-        val measured = layout() ?: return@drawBehind
-        val length = measured.layoutInput.text.length
-        val body = if (style.fontSize.isSpecified) style.fontSize.toPx() else 16.sp.toPx()
-        val code = body * 0.85f
-        // The web pads 0.4em; the chip is drawn over the neighbouring space, so it stays tighter.
-        val padding = code * 0.3f
-        val corner = CornerRadius(OkouRadius.inline.toPx())
+@Composable
+private fun rememberInlineCodeRanges(text: AnnotatedString): List<AnnotatedString.Range<String>> =
+    remember(text) {
+        if (text.hasStringAnnotations(ConversationInlineCodeAnnotation, 0, text.length)) {
+            text.getStringAnnotations(ConversationInlineCodeAnnotation, 0, text.length)
+        } else {
+            emptyList()
+        }
+    }
+
+internal fun computeInlineCodeChipRects(
+    measured: TextLayoutResult,
+    ranges: List<AnnotatedString.Range<String>>,
+    fontSizePx: Float,
+): List<Rect> {
+    if (ranges.isEmpty()) return emptyList()
+    val length = measured.layoutInput.text.length
+    val code = fontSizePx * 0.85f
+    // The web pads 0.4em; the chip is drawn over the neighbouring space, so it stays tighter.
+    val padding = code * 0.3f
+    val topOffset = code * 0.95f
+    val height = code * 1.3f
+    return buildList {
         for (range in ranges) {
             val end = minOf(range.end, length)
             if (range.start >= end) continue
@@ -694,13 +755,34 @@ private fun Modifier.inlineCodeChips(
                 val tail = measured.getBoundingBox(to - 1)
                 val left = minOf(head.left, tail.left) - padding
                 val right = maxOf(head.right, tail.right) + padding
-                val baseline = measured.getLineBaseline(line)
-                drawRoundRect(
-                    fill,
-                    topLeft = Offset(left, baseline - code * 0.95f),
-                    size = Size(right - left, code * 1.3f),
-                    cornerRadius = corner,
-                )
+                val top = measured.getLineBaseline(line) - topOffset
+                add(Rect(left, top, right, top + height))
+            }
+        }
+    }
+}
+
+/**
+ * The web's inline code chip (`.wmde-markdown code`): `gray-200` behind each line of the span with
+ * a 4dp corner. It reaches only the code's ascent and descent, never the line box, so wrapped lines
+ * keep their spacing and neighbouring chips do not touch.
+ */
+internal fun Modifier.inlineCodeChips(
+    ranges: List<AnnotatedString.Range<String>>,
+    style: TextStyle,
+    fill: Color,
+    layout: () -> TextLayoutResult?,
+): Modifier {
+    if (ranges.isEmpty()) return this
+    return drawWithCache {
+        val measured = layout() ?: return@drawWithCache onDrawBehind {}
+        val body = if (style.fontSize.isSpecified) style.fontSize.toPx() else 16.sp.toPx()
+        val chips = computeInlineCodeChipRects(measured, ranges, body)
+        if (chips.isEmpty()) return@drawWithCache onDrawBehind {}
+        val corner = CornerRadius(OkouRadius.inline.toPx())
+        onDrawBehind {
+            for (chip in chips) {
+                drawRoundRect(fill, chip.topLeft, chip.size, corner)
             }
         }
     }

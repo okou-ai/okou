@@ -18,7 +18,7 @@ gray-200 chip with `4dp` corners. Render user and Okou content faithfully
   and table cells (including standalone leading `<br>`), and paired
   `<b>`/`<strong>`, `<i>`/`<em>`, `<s>`/`<del>`, `<sup>`/`<sub>` (`75%` text
   size per [typography
-  exceptions](../shared/foundations.md#registered-typography-exceptions)), and
+  exceptions](../../../mobile/design/shared/foundations.md#registered-typography-exceptions)), and
   `<kbd>` (medium monospace). Keep unknown, unsafe, escaped, or malformed markup
   and code spans literal.
 - **Timestamps:** Format valid paired `<time datetime="…">` tags in the app
@@ -72,7 +72,7 @@ subsequent mentions. Keep unmatched markers, escaped syntax and code literal.
   and the note independently accessible.
 - Show a raised `[1]` using the existing superscript style and native inline
   link treatment. Open just that note in the [shared adaptive
-  panel](../shared/components.md#menus-panels-and-confirmation-dialogs) with a
+  panel](../../../mobile/design/shared/components.md#menus-panels-and-confirmation-dialogs) with a
   `Footnote 1` title and selectable, scrollable `bodyMedium` content. Dismiss
   back to the same reading position. Show inline images and video posters as
   read-only media with the same access rules as the document. Show HTML examples
@@ -103,9 +103,14 @@ corners, hairline gray-400 border, no cell
 dividers, `bodyLarge` cells, `13 × 6dp` padding, SemiBold header row on the
 selected state layer, every second body row on the hover state layer, Find
 `SecondaryContainer` highlight above alternating fills). Give columns their
-natural width while the table fits the page. A wider table shares up to `1.5`
-page widths between its columns and never narrows one below its longest word
-(up to `160dp`), its inline image or its artifact card.
+natural width while the table fits the page. When the natural total exceeds the
+page width, keep each column at or above its floor—the widest of its readable
+minimum (`80dp`), its longest unbreakable Latin word, identifier, number, or URL
+(up to `160dp`), its inline image, or its artifact card, capped by the column’s
+natural width—while letting CJK/ideographic text wrap across lines. Fit the
+table within the page width by sharing remaining space proportionally whenever
+column floors fit the page, and scroll horizontally only when the column floors
+themselves exceed the page width.
 
 A table has no header bar. In interactive replies (including provisional
 first-send replies) and Markdown document previews TalkBack offers `Copy table`
@@ -128,13 +133,22 @@ Personal Instructions, and workflow editors.
   breaks and `·`, `•`, `|`, `、` can separate items. Prose and other actions end
   the group. Show each source once per group. Images wrapped in links keep
   their own tile and destination. Use individual tiles outside galleries.
-- **Gallery layout.** Give each group one square frame up to `480dp` wide,
-  starting with the first item. Fit the entire image or video poster in the
-  center, allowing space around it. Use a small preview when available while
-  the selected image loads. A single item has no thumbnail row or extra space.
-  When a second distinct item joins the group, add one `56dp` row `8dp` below
-  the frame. Later appends, loads, failures and page changes keep the frame,
-  row and surrounding text in place.
+- **Gallery grouping.** Compare consecutive previews at the same width. Start
+  a new group when the tallest preview would exceed the shortest by more than
+  10%. Images without dimensions and video posters share a separate square
+  frame up to `480dp` wide. Preserve the original viewer order across groups.
+- **Gallery layout.** Start on the first item and use the shortest preview's
+  height throughout each group. Limit portraits and squares to `400dp` wide
+  and landscapes to `480dp`. Panoramas at least twice as wide as tall can use
+  the available width, with a minimum frame height of one eighth of its width.
+  Align the picture to the start of the frame and round the picture corners
+  without a surrounding border. Fit phone screenshots up to `9:20` in full.
+  For taller pages, show the top of a `9:20` preview and open the full page
+  on tap. Apply these height limits before comparing previews.
+  Use a small preview while the selected image loads. A single item has no
+  thumbnail row or extra space. When a second distinct item joins the group,
+  add one `56dp` row `8dp` below the frame. Loading, failure and page changes
+  keep the frame, row and surrounding text in place.
 - **Gallery interaction.** For multiple items, swipe the main preview or tap
   a thumbnail. Keep the horizontal thumbnail row visible across the full frame
   width. Use a `2dp` Primary border to mark the selected item. Keep the entire
@@ -160,7 +174,7 @@ Personal Instructions, and workflow editors.
   and update cleanly when a new revision replaces the file. Cancel pending taps
   if another destination takes over before the viewer opens.
 - **Video playback tiles:** Render a centered circular Play badge
-  ([color exceptions](../shared/foundations.md#color-exceptions)) over video
+  ([color exceptions](../../../mobile/design/shared/foundations.md#color-exceptions)) over video
   posters (or a playable fallback tile with `videocam` / `Play` when no poster
   exists). Tapping opens the
   [video viewer](media-viewers.md#video-and-audio-playback) and starts
@@ -170,7 +184,7 @@ Personal Instructions, and workflow editors.
 | Status                      | Frame body and action                                                                                                                                                      |
 | --------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Waiting                     | Static icon, description, and `Loading image…` / `Loading video…`; offer original action only when authorized.                                                             |
-| Thumbnail or poster ready   | Fit full media aspect ratio (with Play badge for video or `GIF` badge for OS-supported animated images); clear loading semantics; actionable when authorized, else static. |
+| Thumbnail or poster ready   | Fit the media or show the long-page crop described above. Keep the Play or `GIF` badge where applicable. Clear loading semantics and enable authorized actions.            |
 | Missing or failed thumbnail | Images: keep frame, description, `No thumbnail`, and `View original` or `Open link`. Videos: playable fallback tile with description and `Play`.                           |
 | Restricted or invalid       | Keep public description with `Image unavailable` or `Video unavailable`; hide restricted paths and metadata.                                                               |
 
@@ -184,7 +198,7 @@ Personal Instructions, and workflow editors.
   top-end (`24dp` `FloatingControl` circle, `16dp` glyph). Multi-frame animated
   image thumbnails (GIF, Animated WebP, Animated HEIF, and any other
   OS-supported animated format) stay static inline and place the compact `GIF`
-  badge (per [color exceptions](../shared/foundations.md#color-exceptions))
+  badge (per [color exceptions](../../../mobile/design/shared/foundations.md#color-exceptions))
   `8dp` from bottom-start, fading in with the thumbnail and merging localized
   `Animated image` into the tile's TalkBack state description without
   duplicating the badge text (omitted on static single-frame images). Fade newly
@@ -286,7 +300,9 @@ contrast).
 - Verify headings, quotes, rules, tables, inline code chips, and code block
   headers in light and dark themes.
 - Verify mixed media stay grouped and nearby text stays in place as previews
-  arrive out of order, items stream in and pages change. Check both strip
+  arrive out of order for items without dimensions. For sized images, verify
+  that a 10% height difference stays together and a larger difference starts
+  a new group before loading. Check long-page crops, stable paging, both strip
   fades, rapid toggles, reduced motion, selection, viewer order and return
   focus. Verify that page positions are accessible without visible counters
   in the gallery and its viewer. Check individual tiles with galleries disabled.

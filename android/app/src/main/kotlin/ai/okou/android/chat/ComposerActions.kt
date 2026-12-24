@@ -210,10 +210,11 @@ internal fun ComposerMicButton(
     request: (holding: Boolean) -> Unit,
     enabled: Boolean,
     modifier: Modifier = Modifier,
-    composerSize: IntSize = IntSize.Zero,
+    composerSize: () -> IntSize = { IntSize.Zero },
 ) {
     var hold by remember { mutableStateOf<VoiceHold?>(null) }
-    VoiceOverlay(hold?.takeIf { it.capture === capture() }, composerSize)
+    val activeHold = hold?.takeIf { it.capture === capture() }
+    VoiceOverlay(activeHold, if (activeHold != null) composerSize() else IntSize.Zero)
     val label = stringResource(R.string.voice_record)
     IconButton(
         onClick = { request(false) },

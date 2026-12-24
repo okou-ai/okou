@@ -10,6 +10,7 @@ import { files } from "@okouai/db/schema/file";
 import { artifactShares } from "@okouai/db/schema/artifact-share";
 import { db$ } from "../external/db";
 import {
+  completedPrivateAttachmentSize,
   privateArtifactFromRow,
   privateArtifactRecord$,
   type PrivateArtifactRecord,
@@ -239,10 +240,12 @@ export const resolveInvitedArtifactFile$ = command(
     }
     const signed = await set(signArtifactFileUrls$, file, signal);
     const previewImageUrl = artifact.thumbnail?.url ?? null;
+    const sizeBytes = completedPrivateAttachmentSize(file);
     return {
       ...signed,
       filename: file.filename,
       contentType: file.contentType,
+      ...(sizeBytes !== null ? { sizeBytes } : {}),
       ...(previewImageUrl ? { previewImageUrl } : {}),
       target: { kind: "file" as const, id: file.id },
     };

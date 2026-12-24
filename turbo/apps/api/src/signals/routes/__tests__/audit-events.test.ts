@@ -348,6 +348,7 @@ describe("member audit history", () => {
         action: "device.access_changed",
         deviceId,
         deviceName: null,
+        connectionKind: "desktop",
         actorType: "user",
         actorUserId: owner.userId,
         details: {
@@ -482,7 +483,11 @@ describe("member audit history", () => {
     );
     expect(byDevice.body.events).toHaveLength(2);
     for (const event of byDevice.body.events) {
-      expect(event.deviceName).toBe("Live Studio Mac");
+      expect(event).toMatchObject({
+        connectionId: deviceId,
+        connectionKind: "desktop",
+        deviceName: "Live Studio Mac",
+      });
     }
 
     const asAgent = await accept(

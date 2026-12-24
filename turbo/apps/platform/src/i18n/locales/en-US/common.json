@@ -45,8 +45,7 @@
     "peak": "Peak {{rate}}",
     "plan": {
       "inProgress": "In progress",
-      "pending": "Pending",
-      "title": "Plan"
+      "pending": "Pending"
     },
     "rate": "{{rate}} t/s",
     "secondsAgo": "30s ago",
@@ -62,7 +61,6 @@
       "running": "Running",
       "search": "Searching",
       "thinking": "Thinking",
-      "title": "Subagents",
       "tool": "Using a tool",
       "writing": "Writing"
     },
@@ -587,6 +585,7 @@
       "desktop": "Desktop",
       "ios": "iOS",
       "ssh": "SSH",
+      "standalone": "Standalone node",
       "vnc": "VNC"
     },
     "current": {
@@ -600,7 +599,6 @@
       "today": "Today, {{date}}",
       "yesterday": "Yesterday, {{date}}"
     },
-    "deletedMarker": "Deleted",
     "description": "Your identity checks, connector permissions, accounts and device access in this workspace.",
     "detail": {
       "access": "Access",
@@ -659,7 +657,7 @@
       "allEvents": "All events",
       "allResources": "All resources",
       "clearRunFilter": "Clear run filter",
-      "deletedResourceOption": "{{name}} (Deleted)",
+      "deletedResourceOption": "Deleted · {{name}}",
       "eventLabel": "Event",
       "resourceLabel": "Connector or device",
       "runChip": "Run {{id}}",
@@ -1800,6 +1798,8 @@
         "createDraft": "Create email drafts",
         "createFilter": "Create a filter",
         "createLabel": "Create a label",
+        "forwardAllowed": "Forwarding authorized",
+        "forwardEmail": "Forward email",
         "name": "Gmail",
         "policyReason": "Your organization requires approval before Okou can read these emails.",
         "readConversation": "Read an email conversation",
@@ -1961,10 +1961,13 @@
       "unavailable": "Couldn’t retrieve these files. Check the Gmail account, sender, file names and size (25 MB total)."
     },
     "gmailTrigger": {
-      "authorize": "Connect and create",
-      "create": "Create trigger",
-      "created": "Gmail trigger created",
+      "authorize": "Connect and watch",
+      "create": "Watch this inbox",
+      "created": "Inbox watch set up",
       "followup": "The Gmail trigger is set up. Check that it’s enabled and continue.",
+      "inbox": "Inbox",
+      "inboxAddress": "this inbox address",
+      "runOnMatch": "Run “{{workflow}}” for matching mail",
       "wrongMailbox": "Choose the Gmail account shown here and try again."
     },
     "holidayTemplates": {
@@ -1980,6 +1983,7 @@
       },
       "cardPrompt": "Help me customize this Christmas design: {{url}}\nAsk what I would like to change before creating it.",
       "cards": "Make a card",
+      "christmas": "Christmas",
       "fill": "Use example",
       "fireworks": {
         "description": "Launch fireworks with photos and wishes.",
@@ -1987,6 +1991,27 @@
         "title": "Wish fireworks"
       },
       "hint": "What would you like to change?",
+      "holidayTitle": "Holiday Studio",
+      "newYear": "New Year",
+      "newYearCardPrompt": "Help me customize this New Year design: {{url}}\nAsk what I would like to change before creating it.",
+      "newYearSites": {
+        "fortune": {
+          "description": "Spin for your 2027 fortune capsule",
+          "sample": "Customize this fortune machine for our team party with inside jokes and a custom 2027 gold card.",
+          "title": "Golden Fortune 2027"
+        },
+        "maison": {
+          "description": "Wipe the glass for Paris fireworks",
+          "sample": "Turn this Parisian crystal storefront into a New Year gift shop for my studio with custom objects and a wax-sealed note.",
+          "title": "Maison Verre 2027"
+        },
+        "pinball": {
+          "description": "Hit 2-0-2-7 for midnight multiball",
+          "sample": "Make a New Year pinball game for my friends with our names on the bumpers and a high-score ticket.",
+          "title": "Midnight Pinball 2027"
+        }
+      },
+      "newYearTitle": "New Year Studio",
       "open": "Open website",
       "reference": "Create a website based on {{title}} ({{url}}).",
       "request": "Your request",
@@ -2225,6 +2250,7 @@
         "resultStopped": "{{succeeded}} completed · {{remaining}} not sent",
         "resultStoppedAwaiting": "{{succeeded}} completed · {{awaitingConfirmation}} awaiting confirmation · {{failed}} failed · {{remaining}} not sent",
         "resultStoppedFailed": "{{succeeded}} completed · {{failed}} failed · {{remaining}} not sent",
+        "resultWithSkipped": "{{summary}} · {{skipped}} skipped",
         "search": "Search by subject or sender",
         "selectAll": "Select all",
         "selected": "{{quantity}} selected",
@@ -2249,6 +2275,7 @@
       "reconnectProvider": "Reconnect {{provider}}",
       "reconnectToAccess": "Reconnect {{provider}} to access email: {{subject}}",
       "refreshStatus": "Refresh status",
+      "reviewUnavailable": "This review is unavailable in this workspace.",
       "sendingDescription": "Sending could not be confirmed. Check Outlook before trying again.",
       "sentToast": "Email sent",
       "status": {
@@ -2259,6 +2286,7 @@
         "sending": "Sending",
         "sent": "Sent"
       },
+      "switchFailed": "Couldn’t switch workspaces. Try again.",
       "toRecipients": "To: {{recipients}}",
       "unavailable": "This email is no longer available."
     },
@@ -5278,7 +5306,6 @@
     "deleteTitle": "Delete Project?",
     "deletingThreads": "Deleting…",
     "description": "Keep related chats together.",
-    "empty": "No chats here yet",
     "expand": "Expand",
     "fromChat": "Create a Project from this chat",
     "hidePath": "Hide path",
@@ -6922,9 +6949,6 @@
       "workflow": "Workflow",
       "workflows": "Workflows"
     },
-    "createDialog": {
-      "createWorkflow": "Create workflow"
-    },
     "detail": {
       "access": {
         "editorHelp": "Members can update content and files",
@@ -7053,7 +7077,6 @@
     "workspace": {
       "copyDescription": "Create your own private workflow in this workspace. Only your automations are copied.",
       "copyExists": "You already have a private workflow with this name. Open it to keep working.",
-      "createDescription": "Create a workflow with your personal Okou in this workspace.",
       "descriptionHelp": "Tell Okou when to use this workflow.",
       "makePrivateCopy": "Make private copy",
       "openPrivateCopy": "Open private copy",

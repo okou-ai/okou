@@ -71,6 +71,20 @@ public enum ChatArtifactReference {
     return nil
   }
 
+  /// An image can name its own app link as its cover. Use the already authorized
+  /// content URL in that case, even when the app link and Web deployment use different hosts.
+  static func isImageSelfReference(
+    _ url: URL, artifact: ChatArtifact, webURL: URL, appLinkHost: String?
+  ) -> Bool {
+    guard case .reference(let reference, _) = artifact.source, artifact.kind == .image,
+      url.user == nil, url.password == nil, url.query == nil,
+      url.path(percentEncoded: true) == "/artifacts/\(reference)"
+    else { return false }
+    if sameOrigin(url, webURL) { return true }
+    guard let appLinkHost else { return false }
+    return origin(url) == "https://\(appLinkHost):443"
+  }
+
   /// Only use the same policy-checked delivery routes as the Web client. Presigned
   /// storage URLs must retain their exact path encoding, query and signature.
   static func galleryImageURL(
@@ -94,8 +108,9 @@ public enum ChatArtifactReference {
     {
       return url
     }
-    let width = size == .galleryStrip ? 128 : 1080
-    let height = size == .galleryStrip ? 128 : 2048
+    // A long document needs a width-only rendition to keep its top crop legible.
+    var dimensions = ["width=\(size.maximumWidth ?? 1080)"]
+    if size.maximumPixelSize <= 2048 { dimensions.append("height=\(size.maximumPixelSize)") }
     let delivery = ["a.okou.io", "files.sites.vm7.io"].contains(host)
     if delivery,
       parts.percentEncodedPath.wholeMatch(
@@ -104,13 +119,13 @@ public enum ChatArtifactReference {
       guard parts.queryItems?.contains(where: { $0.name == "thumbnail" }) != true else {
         return url
       }
-      let options = "thumbnail=1&width=\(width)&height=\(height)&fit=scale-down&quality=85"
+      let options = "thumbnail=1&\(dimensions.joined(separator: "&"))&fit=scale-down&quality=85"
       parts.percentEncodedQuery = [parts.percentEncodedQuery, options].compactMap { $0 }
         .joined(separator: "&")
       return parts.url ?? url
     }
     let transform =
-      "/cdn-cgi/image/width=\(width),height=\(height),fit=scale-down,format=auto,quality=85,metadata=none"
+      "/cdn-cgi/image/\(dimensions.joined(separator: ",")),fit=scale-down,format=auto,quality=85,metadata=none"
     if host.hasSuffix(".r2.cloudflarestorage.com"),
       parts.queryItems?.contains(where: { $0.name == "X-Amz-Signature" }) == true
     {

@@ -195,6 +195,7 @@ public struct ChatHistory: Equatable, Sendable {
   public let latestCompletedUserEventID: String?
   public let terminatedRunIDs: Set<String>
   public let runUsageAnchors: [String: String]
+  let sharePromptIDsByAnswer: [String: [String]]
 
   public init(
     messages: [ChatMessage],
@@ -211,7 +212,8 @@ public struct ChatHistory: Equatable, Sendable {
     completion: ChatRunCompletion? = nil,
     latestCompletedUserEventID: String? = nil,
     terminatedRunIDs: Set<String> = [],
-    runUsageAnchors: [String: String] = [:]
+    runUsageAnchors: [String: String] = [:],
+    sharePromptIDsByAnswer: [String: [String]] = [:]
   ) {
     self.messages = messages
     self.workSections = workSections
@@ -222,6 +224,7 @@ public struct ChatHistory: Equatable, Sendable {
     self.latestCompletedUserEventID = latestCompletedUserEventID
     self.terminatedRunIDs = terminatedRunIDs
     self.runUsageAnchors = runUsageAnchors
+    self.sharePromptIDsByAnswer = sharePromptIDsByAnswer
     self.executionState = executionState
     self.activeRunIDs = activeRunIDs
     self.activityRunID = activityRunID

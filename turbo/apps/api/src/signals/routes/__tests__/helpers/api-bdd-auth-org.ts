@@ -46,7 +46,7 @@ import {
 import {
   userPreferencesContract,
   type UpdateUserPreferencesRequest,
-  type UserPreferencesResponse,
+  type UserPreferences,
 } from "@okouai/api-contracts/contracts/user-preferences";
 import { HttpResponse, http } from "msw";
 
@@ -785,9 +785,7 @@ export function createAuthOrgBddApi(context: TestContext) {
       );
     },
 
-    async readPreferences(
-      actor: ApiTestUser,
-    ): Promise<UserPreferencesResponse> {
+    async readPreferences(actor: ApiTestUser): Promise<UserPreferences> {
       const client = setupAppWithRoutes({ context, routes: authOrgRoutes })(
         userPreferencesContract,
       );
@@ -801,7 +799,7 @@ export function createAuthOrgBddApi(context: TestContext) {
     async updatePreferences(
       actor: ApiTestUser,
       body: UpdateUserPreferencesRequest,
-    ): Promise<UserPreferencesResponse> {
+    ): Promise<UserPreferences> {
       const client = setupAppWithRoutes({ context, routes: authOrgRoutes })(
         userPreferencesContract,
       );

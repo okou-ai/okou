@@ -186,3 +186,79 @@ test("chat-composer-keyboard-005 Android keyboard height and Control distinguish
     expect(sent).toStrictEqual([combined, "Send with the hardware shortcut"]);
   });
 });
+
+test("chat-composer-ime-003 tapping Send without moving focus blurs the composing editor and sends the committed IME text", async () => {
+  const sent = context.mocks.deferred<string>();
+  mockChatLifecycle(context, {
+    threadId: RUN_THREAD_ID,
+    onSendRequest(body) {
+      sent.resolve(body.prompt);
+    },
+  });
+  await setupPage({ context, path: RUN_PATH });
+  const editor = await findComposer();
+  const user = userEvent.setup({ delay: null });
+  await user.click(editor);
+  await user.paste("Hello ");
+  expect(editor).toHaveFocus();
+
+  let blurred = false;
+  editor.addEventListener(
+    "blur",
+    () => {
+      blurred = true;
+      // Mirror WebKit/Chromium committing marked IME text when blur ends composition.
+      fireEvent.input(editor, {
+        target: { textContent: "Hello world" },
+      });
+      const paragraph = editor.querySelector("p");
+      if (paragraph) {
+        paragraph.textContent = "Hello world";
+      }
+      fireEvent.compositionEnd(editor, { data: "world" });
+    },
+    { once: true },
+  );
+
+  fireEvent.compositionStart(editor);
+  const sendButton = await findFastControl("button", /^Send$/i);
+  // Programmatic click mirrors an iOS/WebKit tap that does not move focus off the editor.
+  sendButton.click();
+
+  await expect(sent.promise).resolves.toBe("Hello world");
+  expect(blurred).toBeTruthy();
+});
+
+test("chat-composer-ime-004 Send recovers instead of hanging when compositionend never arrives and allows a follow-up send", async () => {
+  const sent: string[] = [];
+  mockChatLifecycle(context, {
+    threadId: RUN_THREAD_ID,
+    onSendRequest(body) {
+      sent.push(body.prompt);
+    },
+  });
+  await setupPage({ context, path: RUN_PATH });
+  const editor = await findComposer();
+  const user = userEvent.setup({ delay: null });
+  await user.click(editor);
+  await user.paste("Send during stuck composition");
+
+  fireEvent.compositionStart(editor);
+  const sendButton = await findFastControl("button", /^Send$/i);
+  sendButton.click();
+
+  await waitFor(() => {
+    expect(sent).toStrictEqual(["Send during stuck composition"]);
+  });
+
+  await user.click(await findComposer());
+  await user.paste("Follow-up after recovery");
+  (await findFastControl("button", /^Send$/i)).click();
+
+  await waitFor(() => {
+    expect(sent).toStrictEqual([
+      "Send during stuck composition",
+      "Follow-up after recovery",
+    ]);
+  });
+});

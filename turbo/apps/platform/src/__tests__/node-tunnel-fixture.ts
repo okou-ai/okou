@@ -187,8 +187,19 @@ export function mockTunnelNode(context: TestContext, options: NodeOptions) {
             : openSchema.parse(header);
           if (target === agentTarget && options.diagnostics) {
             await stream.accept();
+            const reader = stream.body().readable.getReader();
+            const { value } = await reader.read();
+            reader.releaseLock();
+            const selector = new TextDecoder().decode(value);
             const send = (frame: LiveRunDiagnostics) => {
-              stream.send(encoder.encode(JSON.stringify(frame) + "\n"));
+              const snapshot = {
+                ...frame,
+                harness:
+                  selector === "V" || selector === "TV"
+                    ? frame.harness
+                    : undefined,
+              };
+              stream.send(encoder.encode(JSON.stringify(snapshot) + "\n"));
             };
             send(options.diagnostics);
             options.onDiagnosticsOpen?.(send, () => {

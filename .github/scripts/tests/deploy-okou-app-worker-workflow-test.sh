@@ -184,10 +184,12 @@ for name in ("cli-e2e-02-browser", "cli-e2e-02-playwright"):
     assert "deploy-app" in consumer["needs"]
     assert "needs.deploy-app.result == 'success'" in consumer["if"]
 
-# Canonical ready.json precedes static publication, so an existing artifact
-# must not suppress repair of an earlier partial static publication.
-if "if" in preview_publish_step or preview_publish_step.get("continue-on-error"):
-    raise RuntimeError("static publication must run on artifact reuse and fail closed")
+# ready.json is committed strictly after both archive and shared assets succeed,
+# so artifact reuse skips publication while fresh builds still fail closed.
+if preview_publish_step.get("if") != "steps.existing.outputs.exists != 'true'":
+    raise RuntimeError("publish step must be skipped when the artifact already exists")
+if preview_publish_step.get("continue-on-error"):
+    raise RuntimeError("publish step must fail closed")
 if preview_publish_step.get("env", {}).get("CANONICAL_ASSETS") != (
     "${{ steps.worker-preview.outputs.canonical-dist }}/assets"
 ):
@@ -203,37 +205,58 @@ if not (
         "canonical readiness and static publication must precede Worker deployment and ingress verification"
     )
 
-# Run the actual workflow command and publisher with only AWS controlled.
-# A provider failure must stop the step instead of deploying an incomplete build.
+repo_root = Path(sys.argv[1]).resolve().parents[2]
+test_artifact_prefix = "okou-app/" + ("a" * 40)
+
+# Run the actual workflow command and real asset publisher with only AWS
+# controlled. A provider failure must stop the step before committing ready.json.
 with tempfile.TemporaryDirectory() as directory:
     root = Path(directory)
     assets = root / "canonical assets"
     assets.mkdir()
     (assets / "app-AbCd1234.js").write_text("javascript\n")
+    (root / ".github/scripts/artifacts").mkdir(parents=True)
+    (root / ".github/scripts/release").mkdir(parents=True)
+    (root / ".github/scripts/artifacts/upload-okou-app-artifact.sh").write_text("exit 0\n")
+    (root / ".github/scripts/release/publish-okou-app-assets.sh").symlink_to(
+        repo_root / ".github/scripts/release/publish-okou-app-assets.sh"
+    )
     fake_bin = root / "bin"
     fake_bin.mkdir()
+    ready_log = root / "ready.log"
     aws = fake_bin / "aws"
-    aws.write_text("#!/bin/sh\necho 'storage publication failed' >&2\nexit 23\n")
+    aws.write_text(
+        "#!/usr/bin/env bash\n"
+        "set -euo pipefail\n"
+        'if [[ "$*" == *"ready.json"* ]]; then\n'
+        '  printf "%s\\n" "$*" >> "$MOCK_READY_LOG"\n'
+        "  exit 0\n"
+        "fi\n"
+        "echo 'storage publication failed' >&2\n"
+        "exit 23\n"
+    )
     aws.chmod(0o755)
     result = subprocess.run(
         ["bash", "-euo", "pipefail", "-c", preview_publish_step["run"]],
-        cwd=Path(sys.argv[1]).resolve().parents[2],
+        cwd=root,
         env={
             **os.environ,
             "PATH": f"{fake_bin}:{os.environ['PATH']}",
             "R2_ACCOUNT_ID": "test-account",
             "R2_BUCKET_NAME": "test-bucket",
+            "ARTIFACT_PREFIX": test_artifact_prefix,
             "CANONICAL_ASSETS": str(assets),
-            "ARTIFACT_EXISTS": "true",
+            "MOCK_READY_LOG": str(ready_log),
         },
         capture_output=True,
         text=True,
     )
     assert result.returncode != 0, result.stdout
     assert "storage publication failed" in result.stderr, result.stderr
+    assert not ready_log.exists(), "ready.json must not be committed when asset publication fails"
 
-# Both fresh-build writers must start before either completes. Exercise the
-# workflow shell with independent failures and rendezvous at both boundaries.
+# Both fresh-build writers must start before either completes, and ready.json
+# must be committed only after both succeed.
 with tempfile.TemporaryDirectory() as directory:
     root = Path(directory)
     for side, script in [
@@ -253,18 +276,126 @@ done
 touch {side}.finished
 [[ "$FAIL" != "{side}" ]]
 """)
-    for fail in ("", "archive", "assets"):
+    fake_bin = root / "bin"
+    fake_bin.mkdir()
+    aws_log = root / "aws.log"
+    aws = fake_bin / "aws"
+    aws.write_text(
+        "#!/usr/bin/env bash\n"
+        "set -euo pipefail\n"
+        '[[ -f archive.finished && -f assets.finished ]] || { echo "ready committed before parallel uploads finished" >&2; exit 9; }\n'
+        'printf "%s\\n" "$*" >> "$MOCK_AWS_LOG"\n'
+        'if [[ "$FAIL" == "ready" ]]; then\n'
+        '  echo "ready commit failed" >&2\n'
+        "  exit 23\n"
+        "fi\n"
+    )
+    aws.chmod(0o755)
+    for fail in ("", "archive", "assets", "ready"):
         for marker in [*root.glob("*.started"), *root.glob("*.finished")]:
             marker.unlink()
+        aws_log.unlink(missing_ok=True)
         result = subprocess.run(
             ["bash", "-euo", "pipefail", "-c", preview_publish_step["run"]],
             cwd=root,
-            env={**os.environ, "ARTIFACT_EXISTS": "false", "R2_ACCOUNT_ID": "test",
-                 "R2_BUCKET_NAME": "test", "CANONICAL_ASSETS": "dist/assets", "FAIL": fail},
+            env={
+                **os.environ,
+                "PATH": f"{fake_bin}:{os.environ['PATH']}",
+                "R2_ACCOUNT_ID": "test",
+                "R2_BUCKET_NAME": "test-bucket",
+                "ARTIFACT_PREFIX": test_artifact_prefix,
+                "CANONICAL_ASSETS": "dist/assets",
+                "FAIL": fail,
+                "MOCK_AWS_LOG": str(aws_log),
+            },
+            capture_output=True,
+            text=True,
             timeout=10,
         )
-        assert (result.returncode == 0) == (fail == ""), fail
+        assert (result.returncode == 0) == (fail == ""), (fail, result.stderr)
         assert all((root / f"{side}.finished").exists() for side in ("archive", "assets"))
+        if fail in ("archive", "assets"):
+            assert not aws_log.exists(), f"ready.json must not be written when {fail} fails"
+        else:
+            ready_calls = aws_log.read_text().splitlines()
+            assert len(ready_calls) == 1, ready_calls
+            ready_call = ready_calls[0]
+            for fragment in (
+                "s3api put-object",
+                "--endpoint-url https://test.r2.cloudflarestorage.com",
+                "--bucket test-bucket",
+                f"--key {test_artifact_prefix}/ready.json",
+                "--body /tmp/okou-app-ready.json",
+                "--content-type application/json",
+                "--cache-control public, max-age=31536000, immutable",
+                "--if-none-match *",
+            ):
+                assert fragment in ready_call, (fragment, ready_call)
+
+# Verify upload-okou-app-artifact.sh uploads dist.tar.gz (retaining source maps
+# for release-please Sentry upload) and manifest.json without committing ready.json.
+with tempfile.TemporaryDirectory() as directory:
+    root = Path(directory)
+    dist_assets = root / "turbo/apps/platform/dist/assets"
+    dist_assets.mkdir(parents=True)
+    (root / "turbo/apps/platform/dist/index.html").write_text("<!doctype html>\n")
+    (dist_assets / "app-AbCd1234.js").write_text("console.log('app');\n")
+    (dist_assets / "app-AbCd1234.js.map").write_text('{"version":3}\n')
+    fake_bin = root / "bin"
+    fake_bin.mkdir()
+    aws_log = root / "aws.log"
+    tar_entries_log = root / "tar-entries.log"
+    aws = fake_bin / "aws"
+    aws.write_text(
+        "#!/usr/bin/env bash\n"
+        "set -euo pipefail\n"
+        'printf "%s\\n" "$*" >> "$MOCK_AWS_LOG"\n'
+        'if [[ "$1" == "s3api" && "$2" == "put-object" ]]; then\n'
+        '  key=""\n'
+        '  body=""\n'
+        '  shift 2\n'
+        '  while (( $# > 0 )); do\n'
+        '    case "$1" in\n'
+        '      --key) key=$2; shift 2 ;;\n'
+        '      --body) body=$2; shift 2 ;;\n'
+        '      *) shift 2 ;;\n'
+        '    esac\n'
+        '  done\n'
+        '  if [[ "$key" == */dist.tar.gz ]]; then\n'
+        '    tar -tzf "$body" > "$MOCK_TAR_ENTRIES"\n'
+        '  fi\n'
+        'fi\n'
+    )
+    aws.chmod(0o755)
+    result = subprocess.run(
+        [
+            "bash",
+            str(repo_root / ".github/scripts/artifacts/upload-okou-app-artifact.sh"),
+            "https://test.r2.cloudflarestorage.com",
+        ],
+        cwd=root,
+        env={
+            **os.environ,
+            "PATH": f"{fake_bin}:{os.environ['PATH']}",
+            "R2_BUCKET_NAME": "test-bucket",
+            "ARTIFACT_PREFIX": test_artifact_prefix,
+            "MOCK_AWS_LOG": str(aws_log),
+            "MOCK_TAR_ENTRIES": str(tar_entries_log),
+        },
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    aws_calls = aws_log.read_text().splitlines()
+    assert len(aws_calls) == 3, aws_calls
+    assert f"s3 rm s3://test-bucket/{test_artifact_prefix}/ --endpoint-url https://test.r2.cloudflarestorage.com --recursive" == aws_calls[0]
+    assert f"--key {test_artifact_prefix}/dist.tar.gz" in aws_calls[1]
+    assert f"--key {test_artifact_prefix}/manifest.json" in aws_calls[2]
+    assert "--body /tmp/okou-app-manifest.json" in aws_calls[2]
+    assert all("ready.json" not in call for call in aws_calls), aws_calls
+    tar_entries = set(tar_entries_log.read_text().splitlines())
+    for expected_entry in ("./index.html", "./assets/app-AbCd1234.js", "./assets/app-AbCd1234.js.map"):
+        assert expected_entry in tar_entries, (expected_entry, tar_entries)
 
 with tempfile.TemporaryDirectory() as directory:
     root = Path(directory)

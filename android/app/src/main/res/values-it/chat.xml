@@ -13,11 +13,11 @@
     <string name="chat_mark_all_read">Segna tutto come letto</string>
     <string name="chat_mark_all_read_failed">Impossibile contrassegnare le chat come lette.</string>
     <string name="chat_filter">Filtra</string>
+    <string name="chat_return">Torna alla chat</string>
     <string name="chat_unread">Non lette</string>
     <string name="chat_has_draft">Contiene una bozza</string>
     <string name="chat_archived">Archiviate</string>
     <string name="chat_muted">Silenziate</string>
-    <string name="chat_project_empty">Ancora nessuna chat</string>
     <string name="chat_empty">Le tue chat appariranno qui.</string>
     <string name="chat_empty_unread">Nessuna chat non letta</string>
     <string name="chat_empty_archived">Nessuna chat archiviata</string>

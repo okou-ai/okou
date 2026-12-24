@@ -1,4 +1,5 @@
 import { Button, buttonVariants } from "@okouai/ui";
+import { artifactHomePath } from "@okouai/core/artifact-referral";
 import { useGet, useLastResolved, useSet } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import { ArrowLeft, ArrowRightLeft, LogIn } from "lucide-react";
@@ -153,7 +154,7 @@ export function HostedSiteAccessPage({
     >
       <header className="relative z-10 flex h-14 shrink-0 items-center gap-3 border-b border-border/70 bg-background px-3 sm:gap-4 sm:px-6">
         <a
-          href="/"
+          href={artifactHomePath("hosted_logo")}
           aria-label={BRAND_NAME}
           className="shrink-0 text-foreground hover:opacity-70"
         >
@@ -165,7 +166,7 @@ export function HostedSiteAccessPage({
           })}
         </h1>
         <a
-          href="/"
+          href={artifactHomePath("hosted_back")}
           className={buttonVariants({ variant: "quiet", size: "sm" })}
         >
           <ArrowLeft aria-hidden />

@@ -10,7 +10,7 @@ live in [Conversation cards](conversation-cards.md), email review in
 ## Transcript and app bar
 
 Use a small Material 3 `TopAppBar` on the page colour with no divider: Back as a
-round [floating control](../shared/components.md#floating-controls) at the
+round [floating control](../../../mobile/design/shared/components.md#floating-controls) at the
 start, the title and an optional subtitle, and end actions (Queue when
 non-empty, then the round floating `⋮` overflow, `ellipsis-vertical`, in the
 shared chat-menu order: pin, `Share chat` when the chat has something to
@@ -18,18 +18,20 @@ share, read state, the shared [`Manage chat` panel](inbox.md#manage-chat), then
 the open chat's own tools—`Find messages`, `Chat resources`, `Automations` and
 `Open browser`, opening the chat’s Cloud Browser session via the
 [authenticated in-app
-WebView](../shared/layout-and-navigation.md#authenticated-first-party-in-app-webview)
+WebView](../../../mobile/design/shared/layout-and-navigation.md#authenticated-first-party-in-app-webview)
 or Custom Tabs fallback—then `Archive`). Back
 and `⋮` stand on the page's `20dp` side margin, and the title starts `12dp`
-after Back. Transcript text passing under the bar fades into the page over
-`16dp` with no blur.
+after Back. The bar has no ground of its own: the transcript runs on behind it
+and behind the composer and [dissolves
+there](../../../mobile/design/shared/layout-and-navigation.md#app-bars), with no blur. Share mode's
+bars are opaque.
 
 - **Title typography:** Use `titleMedium` (`17/22sp` SemiBold,
   `0sp` tracking) for the single-line chat title and `bodySmall`
   `OnSurfaceVariant` for the subtitle. Untitled chats and New Chat both show `New chat` so promoting a new chat
   never flashes placeholder copy; keep the top bar, transcript, and composer
   mounted across promotion. Live in-place title changes use the
-  [200ms vertical crossfade](../shared/motion.md#in-place-transitions).
+  [200ms vertical crossfade](../../../mobile/design/shared/motion.md#in-place-transitions).
 - **Project subtitle:** A chat in a Project names it below the title in
   `bodySmall` `OnSurfaceVariant`, on one line that ends in an ellipsis before the
   end actions. The model stands in the [composer](composer.md#per-chat-settings),
@@ -114,7 +116,7 @@ no transcript notice.
   Changes in the local draft leave the message unchanged. Show only recognized
   choices, never private instructions or an older automatic report default.
   Omit the entire row when there are no explicit choices.
-- **[Inline references](../shared/foundations.md#inline-references):** Keep
+- **[Inline references](../../../mobile/design/shared/foundations.md#inline-references):** Keep
   adjacent prose and references in a single selectable paragraph. Match the
   editor’s `16sp` text and `24sp` line height in ordinary user bubbles and
   quote notes. Scale the `18dp` symbol with the actual text size. Show the
@@ -126,6 +128,11 @@ no transcript notice.
   Keep the workspace path relative to the selected Project in pending,
   failed and confirmed messages, including notes. Keep a typed path plain.
   Reading a file or folder reference never contacts the computer.
+  Use that same skill label in pending messages, retries and confirmed
+  quote notes. Keep the bound workspace, scope and path, even if the current
+  project list now returns a different skill for that name.
+  A literal slash command stays plain text. Reading either
+  form never runs a workflow or requests access.
   Match the editor’s `PrimaryContainer` fill and `OnPrimaryContainer` symbol and text.
   Keep the selected computer name or whole artifact title from the message
   through sending, retry and reload, including when a quote note contains the
@@ -218,7 +225,7 @@ no transcript notice.
 - **Cache-first & access revocation:** Show local history immediately
   (including background-saved replies while foreground refresh is pending),
   using the two-turn skeleton on cold uncached opens and
-  [ongoing retry](../shared/state-and-feedback.md#automatic-retries). Sync
+  [ongoing retry](../../../mobile/design/shared/state-and-feedback.md#automatic-retries). Sync
   validated snapshots and forward incremental updates while holding the visible
   anchor. Confirmed deletion or access denial immediately clears history and
   saved position (never overridden by stale saves or list omissions of hidden
@@ -243,8 +250,9 @@ summary stays in place; it snaps at reduced motion.
 ### Reading jump
 
 Show at most one floating pill `4dp` above the transcript bottom (`8dp` above
-any Snackbar; centered normally, `12dp` from end in compact height; `24dp`
-bottom transcript fade when content extends below):
+any Snackbar; centered normally, `12dp` from end in compact height). Without a
+composer to run behind, the transcript ends in a `24dp` fade when content
+extends below:
 
 | Priority         | Condition                                              | Action                                  |
 | ---------------- | ------------------------------------------------------ | --------------------------------------- |
@@ -254,12 +262,12 @@ bottom transcript fade when content extends below):
 
 Icon-only `Back to latest` is a `48dp` circle (`20dp` `arrow-down`);
 labelled pills are `>= 48dp` tall (`labelMedium`, `16dp` icon). Both use the
-flat, borderless [floating surface](../shared/components.md#floating-controls)
+flat, borderless [floating surface](../../../mobile/design/shared/components.md#floating-controls)
 (`FloatingControl` fill, no edge or shadow), like the chat's
 floating Back and `⋮` controls. Fade in/out over `150ms`,
 dropping action/semantics immediately on exit. The jump
 glides to its place, and sending from an older position brings the transcript
-to its end with the message ([Motion](../shared/motion.md#sending-a-message)).
+to its end with the message ([Motion](../../../mobile/design/shared/motion.md#sending-a-message)).
 
 ## Automatic read
 
@@ -323,7 +331,7 @@ keeping the prior turn's summary above it.
   failure card border, reply actions, or completion footer to the composer
   frame. Stop stands only in the composer's send position; see [Stop
   outcomes](composer.md#queue-and-stop).
-- When a stop cannot be confirmed, a [banner](../shared/components.md) over the
+- When a stop cannot be confirmed, a [banner](../../../mobile/design/shared/components.md) over the
   composer reads `Stopping has not been confirmed.` with `Check status` and
   `Stop again`, and leaves once the run settles.
 
@@ -335,7 +343,7 @@ Count saved workflow cards and their confirmation as one reply.
 | ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Zero                      | Omit; use activity, pending, or failure feedback.                                                                                                     |
 | One                       | Static `>= 32dp` summary beside the avatar, above the reply (`Working` / `Completed` or elapsed duration).                                            |
-| Two or more               | Expandable [inline text action](../shared/components.md#inline-text-actions) showing duration + step count (collapsed by default, restored per turn). |
+| Two or more               | Expandable [inline text action](../../../mobile/design/shared/components.md#inline-text-actions) showing duration + step count (collapsed by default, restored per turn). |
 
 Format execution duration excluding pre-start queue wait
 (`Working for 1 min · 1 step`, `Worked for 1 min 24 sec · 2 steps`; omit step
@@ -361,7 +369,7 @@ the end (`8dp` gaps).
 
 The suggested next message stands in the empty [composer](composer.md), never in
 the transcript. Fetch it once per eligible reply and retain it in the workspace
-[process-memory cache](../shared/state-and-feedback.md#data-patterns), so
+[process-memory cache](../../../mobile/design/shared/state-and-feedback.md#data-patterns), so
 reopening offers it at once and its arrival never moves the conversation. Remove
 the completion footer as soon as the next send, queued trigger, or turn starts.
 
@@ -384,12 +392,16 @@ and can go on, the title in `bodyLarge` Medium and the description in `bodyMediu
 `OnSurfaceVariant` `2dp` below. Place it at the end of
 the turn, exposing actions only on the latest recoverable turn while
 keeping historical reasons readable. Format account, usage, and balance facts
-with the [shared read-only detail card](../shared/components.md#read-only-detail-cards)
+with the [shared read-only detail card](../../../mobile/design/shared/components.md#read-only-detail-cards)
 stacking rule (`< 312dp` or `> 1.3×` font scale). Use a `250ms` static skeleton
 (`Loading recovery options…`) on cold server-backed recovery reads, refreshing
 details in place when returning to the chat. Every action is a neutral
 `OutlinedButton` (`8dp` wrapping gaps), in the order `Switch model`, `Retry` or
 `Continue`, then the usage reset.
+
+On Google Play, an insufficient-credit failure shows the reason and keeps
+read-only balance access. Omit purchase instructions and checkout addresses
+from system errors, including past failures. Keep agent replies intact.
 
 | Confirmed failure                                      | Guidance and available actions                                                                                                                                                              |
 | ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -402,7 +414,7 @@ details in place when returning to the chat. Every action is a neutral
 | Usage limit on model account                           | Show affected account, known renewal times, and eligible reset count; offer `Switch model` or (Codex-eligible) `Reset usage and continue` (Google AI offers `Continue` without paid reset). |
 | Provider out of quota / Credential expired             | Explain condition; show `Open Subscriptions` (returns directly to the chat and preserved draft on Back).                                                                                    |
 | Okou credits insufficient                              | Show known balance and offer `Open Credit balance`.                                                                                                                                         |
-| Claude terms required                                  | Offer `Open Claude` via [External links](../shared/layout-and-navigation.md#external-links).                                                                                                |
+| Claude terms required                                  | Offer `Open Claude` via [External links](../../../mobile/design/shared/layout-and-navigation.md#external-links).                                                                                                |
 | Conversation/context length limit                      | Explain limit and offer `New chat`.                                                                                                                                                         |
 | Oversized input or image / Safety refusal              | Explain constraint; keep composer available for revision.                                                                                                                                   |
 | Claude or Google account verification required         | Explain required provider verification (Google instructs opening Antigravity with the same account; no automatic retry).                                                                    |
@@ -442,12 +454,12 @@ Only conversation-wide Share selection hides the whole row for sharing.
   pitch** (`0dp` horizontal gap, `4dp` vertical wrap gap, `8dp` start outset
   aligning the first glyph to reply text) while preserving `48dp` vertical touch
   targets ([spacing
-  exception](../shared/foundations.md#spacing-shape-and-accessibility) and
-  [color exceptions](../shared/foundations.md#color-exceptions)). Leave `8dp`
+  exception](../../../mobile/design/shared/foundations.md#spacing-shape-and-accessibility) and
+  [color exceptions](../../../mobile/design/shared/foundations.md#color-exceptions)). Leave `8dp`
   above after content (`0dp` directly under a synthesized Okou header) and
   `24dp` optical clearance below to activity, completion, or composer.
 - **View run logs:** Opens the run debugger URL via
-  [External links](../shared/layout-and-navigation.md#external-links), updating
+  [External links](../../../mobile/design/shared/layout-and-navigation.md#external-links), updating
   immediately when debug visibility toggles in
   [Developer options](developer-options.md).
 - **Copy reply** copies the rendered reply, including tables, image
@@ -498,7 +510,7 @@ them. Keep feedback private and outside shared conversations.
 
 Read ratings together once per visit when the conversation has a saved reply.
 Keep the controls in place and preserve the [toolbar
-colors](../shared/foundations.md#color-exceptions) and any confirmed selections
+colors](../../../mobile/design/shared/foundations.md#color-exceptions) and any confirmed selections
 while waiting. Disable both toggles on every reply, including new arrivals, and
 disable form submission until this visit's read succeeds. Reading ratings never
 blocks the conversation. If the read fails, dim the icons and show
@@ -517,14 +529,14 @@ Only a pending submission freezes the form.
   every confirmed rating while the controls are disabled, including on other
   replies. If the action fails, keep the last confirmed selection and show
   `Couldn’t save feedback.` in a Snackbar.
-- `Bad response` opens the [shared mixed form](../shared/components.md#mixed-form-sheets)
+- `Bad response` opens the [shared mixed form](../../../mobile/design/shared/components.md#mixed-form-sheets)
   titled `What could be better?`. Wrap multi-select chips under `Reasons (optional)`
   in this order: `Inaccurate result`, `Didn’t follow instructions`, `Incomplete content`,
   `Poor formatting`, `Too slow or stuck`, `Other`. Follow with the multiline
   `Additional feedback (optional)` field and a character count up to 2,000.
 - `Cancel` or dismissal leaves the existing rating unchanged. `Submit feedback`
   accepts even an empty form. Follow [editing and
-  saving](../shared/state-and-feedback.md#editing-and-saving) while submitting.
+  saving](../../../mobile/design/shared/state-and-feedback.md#editing-and-saving) while submitting.
   Close on confirmation. On failure show `Couldn’t save feedback.` above the
   actions and keep the form editable with all input intact.
 
@@ -536,21 +548,21 @@ non-interactive `72dp`-wide slot (no skeleton) and fade the total in over
 `150ms` decelerating when loaded (or release width silently on empty/failed
 reads without shifting row height or sibling icons; drop the row if no other
 actions remain). Reuse cached totals immediately from
-[process memory](../shared/state-and-feedback.md#data-patterns). Tapping opens
+[process memory](../../../mobile/design/shared/state-and-feedback.md#data-patterns). Tapping opens
 the shared adaptive panel titled `Credit usage` with `Total credits` and
 grouped breakdowns (grouping default/preset model keys under `Okou`, using
-[read-only stacking](../shared/components.md#read-only-detail-cards)).
+[read-only stacking](../../../mobile/design/shared/components.md#read-only-detail-cards)).
 
 ## Find messages
 
 Opens via the standard [250ms
-slide-over](../shared/motion.md#page-transitions-and-predictive-back) (clipped
+slide-over](../../../mobile/design/shared/motion.md#page-transitions-and-predictive-back) (clipped
 to the detail pane on wide windows; predictive Back returns to the chat while
 keeping Workspace Search priority on wide windows when both are open). Uses the
 `56dp`-minimum integrated [Find search
-pill](../shared/components.md#search-bars-and-filters) (`720dp` cap) above
+pill](../../../mobile/design/shared/components.md#search-bars-and-filters) (`720dp` cap) above
 `16dp`-inset [segmented list
-rows](../shared/components.md#list-rows-and-segmented-lists).
+rows](../../../mobile/design/shared/components.md#list-rows-and-segmented-lists).
 
 - Searches the loaded chat snapshot (user and Okou text, displayed quotes,
   suggestion summaries, notes, inline reference titles, earlier replies, alt
@@ -568,9 +580,9 @@ rows](../shared/components.md#list-rows-and-segmented-lists).
 ## Conversation resources
 
 Opens from the `⋮` overflow via [250ms
-slide-over](../shared/motion.md#page-transitions-and-predictive-back) (`768dp`
+slide-over](../../../mobile/design/shared/motion.md#page-transitions-and-predictive-back) (`768dp`
 cap) using [segmented list
-groups](../shared/components.md#list-rows-and-segmented-lists) (`40dp` leading
+groups](../../../mobile/design/shared/components.md#list-rows-and-segmented-lists) (`40dp` leading
 tile, `24dp` trailing icon) in section order: `Artifacts` (newest-first with
 tail pagination and the same [live updates](artifacts.md#artifact-catalog) and
 [artifact actions](artifacts.md#favorites-and-deletion) as the directory), `Origin`,
@@ -590,7 +602,7 @@ earlier references.
 ## Chat automations
 
 In an existing chat, `⋮` → `Automations` opens a
-[detail page](../shared/motion.md#page-transitions-and-predictive-back)
+[detail page](../../../mobile/design/shared/motion.md#page-transitions-and-predictive-back)
 with Back and the title `Automations`. Keep the list pane on wide screens.
 Show only the signed-in member's rules that deliver to this chat, including
 paused rules and those that have never run. A chat watched by a trigger may
@@ -599,7 +611,7 @@ differ from the delivery chat.
 Group by workflow in server order. Use the workflow name as a heading and
 the [automation row](workflows.md#automations) for each rule, including the
 last run when available. Back the per-chat list with the
-[ten-minute memory cache](../shared/state-and-feedback.md#catalog-memory-cache),
+[ten-minute memory cache](../../../mobile/design/shared/state-and-feedback.md#catalog-memory-cache),
 loading only while the page is open. A remote rule change invalidates the
 affected chat's cached list. Reconnecting invalidates all cached chat lists.
 Keep the open list visible during refresh and read closed chats only when

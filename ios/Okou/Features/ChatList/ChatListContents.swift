@@ -6,8 +6,6 @@ struct ChatListContents {
   struct ProjectGroup {
     let project: ChatProject
     var indices: [Int] = []
-    /// The inbox leaves out archived chats this Project holds.
-    var hasHiddenArchivedThreads = false
   }
 
   /// All indices refer to this immutable, already ordered snapshot.
@@ -54,9 +52,7 @@ struct ChatListContents {
       case .recent:
         if project?.isArchived == true { continue }
         if thread.isArchived {
-          if let groupIndex {
-            groups[groupIndex].hasHiddenArchivedThreads = true
-          } else {
+          if groupIndex == nil {
             hasHiddenArchives = true
           }
           continue

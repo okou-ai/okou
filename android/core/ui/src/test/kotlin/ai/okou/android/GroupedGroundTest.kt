@@ -6,9 +6,12 @@ import androidx.activity.ComponentActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
@@ -19,6 +22,7 @@ import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performSemanticsAction
@@ -81,27 +85,82 @@ class GroupedGroundTest {
     @Test fun filterChipsStandOutFromTheDarkGround() = assertChipsStandOut(dark = true)
 
     @Test
-    fun contentFadesIntoTheGroundOnlyOnceItIsScrolledUnderTheBar() {
+    fun contentFadesIntoTheGroundOnlyWhereMoreOfItIsHidden() {
         compose.setContent {
             val scroll = rememberScrollState()
             Box(
                 Modifier.size(100.dp)
                     .testTag("page")
                     .topScrollEdge(Color.White) { scroll.value }
+                    .bottomScrollEdge(Color.White) { scroll.maxValue - scroll.value }
                     .verticalScroll(scroll),
             ) {
                 Box(Modifier.fillMaxWidth().height(400.dp).background(Color.Black))
             }
         }
-        assertColor(Color.Black, pixels("page")[50, 0])
+        fun scrollBy(distance: Float) =
+            compose.onNodeWithTag("page").performSemanticsAction(SemanticsActions.ScrollBy) {
+                assertTrue(it(0f, distance))
+            }
+        val resting = pixels("page")
+        assertColor(Color.Black, resting[50, 0])
+        assertTrue(resting[50, 99].red > 0.9f)
 
-        compose.onNodeWithTag("page").performSemanticsAction(SemanticsActions.ScrollBy) { scroll ->
-            assertTrue(scroll(0f, 60f))
-        }
+        scrollBy(60f)
 
         val scrolled = pixels("page")
         assertTrue(scrolled[50, 0].red > 0.9f)
         assertTrue(scrolled[50, 8].red in 0.3f..0.7f)
         assertColor(Color.Black, scrolled[50, 20])
+        assertColor(Color.Black, scrolled[50, 80])
+        assertTrue(scrolled[50, 91].red in 0.3f..0.7f)
+
+        scrollBy(240f)
+        assertColor(Color.Black, pixels("page")[50, 99])
+    }
+
+    @Test
+    fun rowsPassBehindFloatingBarsAndDissolveThere() {
+        compose.setContent {
+            val list = rememberLazyListState()
+            // A 64 dp bar, 104 dp of rows and a 64 dp composer, with nothing of the bars drawn.
+            Column(Modifier.size(100.dp, 232.dp).testTag("page").background(Color.White)) {
+                Box(Modifier.size(100.dp, 64.dp))
+                LazyColumn(
+                    Modifier.size(100.dp, 104.dp)
+                        .testTag("rows")
+                        .underFloatingBars(
+                            { Color.White },
+                            title = 24.dp,
+                            above = {
+                                if (list.firstVisibleItemIndex > 0) Int.MAX_VALUE
+                                else list.firstVisibleItemScrollOffset
+                            },
+                            below = { Int.MAX_VALUE },
+                        ),
+                    state = list,
+                    contentPadding = PaddingValues(vertical = ScrollUnderBar),
+                ) {
+                    items(20) { Box(Modifier.size(100.dp, 40.dp).background(Color.Black)) }
+                }
+            }
+        }
+        val rows = compose.onNodeWithTag("rows")
+        val place = rows.getBoundsInRoot()
+        assertEquals(64f, place.top.value, 0.5f)
+        assertEquals(168f, place.bottom.value, 0.5f)
+        // At rest the first row starts under the bar, and nothing veils it.
+        assertColor(Color.White, pixels("page")[50, 62])
+        assertColor(Color.Black, pixels("page")[50, 66])
+
+        rows.performSemanticsAction(SemanticsActions.ScrollBy) { assertTrue(it(0f, 100f)) }
+
+        val page = pixels("page")
+        assertColor(Color.White, page[50, 36]) // The title's middle.
+        assertTrue(page[50, 62].red in 0.4f..0.6f)
+        assertColor(Color.Black, page[50, 82])
+        assertColor(Color.Black, page[50, 150])
+        assertTrue(page[50, 176].red in 0.4f..0.6f)
+        assertColor(Color.White, page[50, 202])
     }
 }

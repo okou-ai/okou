@@ -53,6 +53,7 @@ final class ConversationCollectionContent<Content: View> {
 
   private typealias Measurement = ConversationMeasurementCache.Measurement
   private let input: @MainActor () -> ConversationContentInput<Content>?
+  private let scrollActivity: OkouAvatarScrollActivity
   private let didObserveHeight: @MainActor (CGFloat, Measurement) -> Void
   private var contentPrefetchContainer: UIView?
   private var prefetchedContent: [String: PrefetchedContent] = [:]
@@ -65,10 +66,12 @@ final class ConversationCollectionContent<Content: View> {
 
   init(
     input: @escaping @MainActor () -> ConversationContentInput<Content>?,
+    scrollActivity: OkouAvatarScrollActivity,
     didObserveHeight:
       @escaping @MainActor (CGFloat, ConversationMeasurementCache.Measurement) -> Void
   ) {
     self.input = input
+    self.scrollActivity = scrollActivity
     self.didObserveHeight = didObserveHeight
   }
 
@@ -131,6 +134,7 @@ final class ConversationCollectionContent<Content: View> {
     _ observation: CellHeightObservation, source: ConversationCollectionView<Content>
   ) -> some UIContentConfiguration {
     let content = source.content(row, source.anchor)
+    let scrollActivity = scrollActivity
     return UIHostingConfiguration {
       content
         .id(row.id)
@@ -142,6 +146,7 @@ final class ConversationCollectionContent<Content: View> {
           self?.didObserveHeight(height, measurement)
         }
         .frame(height: measurement.height, alignment: .topLeading)
+        .environment(\.okouAvatarScrollActivity, scrollActivity)
     }.margins(.all, 0)
   }
 

@@ -74,7 +74,7 @@ export async function runChromeBridge(
           ws.once("close", () => {
             return resolve();
           });
-          connectChromeDriver(ws, selected.origin, channel.exchange);
+          connectChromeDriver(ws, selected, channel.exchange);
         });
       });
       writeSync(4, JSON.stringify({ port: address.port }) + "\n");

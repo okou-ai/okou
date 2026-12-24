@@ -45,6 +45,8 @@ teardown() {
     THREAD_ID="$(jq -er '.threadId | select(type == "string" and length > 0)' <<<"$output")"
     run runner_wait_for_run "$RUN_ID" 180
     assert_success
+    run runner_e2e_run_completion_summary "$RUN_ID" 30
+    assert_success
     run jq -e '
         .status == "completed" and
         .modelProvider == "built-in" and

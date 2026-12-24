@@ -200,6 +200,13 @@ order is hidden in the module.
 The module exposes commands. The entry point awaits them in order and passes
 its signal through the sequence.
 
+Keep Store construction local to an invocation entry point. An HTTP request
+uses one Store for its whole graph, including any work joined during cleanup.
+A Worker tail batch can include unrelated actors. Give each launch its own
+Store and drain joined work before the invocation ends. The API configuration
+of `ccstate/no-create-store` allows one direct creation site in each named
+entry point. Keep the factory private to those sites.
+
 ```ts
 const picked = await settle(
   set(pickEnqueuedChatThread$, { orgId, chatThreadId }, signal),

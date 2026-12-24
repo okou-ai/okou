@@ -5,6 +5,8 @@ import androidx.annotation.DrawableRes
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -14,6 +16,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -24,6 +27,7 @@ internal val ComputerRowPictureWidth = 56.dp
 internal val ComputerDetailPictureWidth = 112.dp
 /** Every picture is drawn on the same canvas, so a row's outline is known before its computer. */
 internal const val COMPUTER_PICTURE_RATIO = 360f / 261f
+private const val COMPUTER_SETUP_PICTURE_RATIO = 720f / 440f
 
 /**
  * iOS `ComputerImage`: the computer in color, by what it is. The picture is decorative; the name
@@ -62,8 +66,18 @@ internal fun ComputerSetupPicture(linux: Boolean, modifier: Modifier = Modifier)
         ),
         contentDescription = null,
         modifier =
-            if (linux) modifier.heightIn(max = 100.dp)
-            else modifier.widthIn(max = 208.dp).heightIn(max = 144.dp),
+            if (linux) {
+                modifier
+                    .height(100.dp)
+                    .aspectRatio(COMPUTER_PICTURE_RATIO, matchHeightConstraintsFirst = true)
+            } else {
+                modifier
+                    .widthIn(max = 208.dp)
+                    .fillMaxWidth()
+                    .aspectRatio(COMPUTER_SETUP_PICTURE_RATIO)
+                    .heightIn(max = 144.dp)
+            },
+        contentScale = ContentScale.Fit,
     )
 }
 

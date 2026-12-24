@@ -7,7 +7,7 @@ let package = Package(
   products: [.library(name: "OkouCore", targets: ["OkouCore"])],
   dependencies: [
     .package(url: "https://github.com/getsentry/sentry-cocoa.git", exact: "9.30.0"),
-    .package(url: "https://github.com/jpsim/Yams.git", exact: "6.4.1")
+    .package(url: "https://github.com/jpsim/Yams.git", exact: "6.4.1"),
   ],
   targets: [
     .target(
@@ -19,6 +19,7 @@ let package = Package(
       path: "Okou/Core"),
     .target(
       name: "ScreenClipboard",
+      dependencies: ["OkouCore"],
       path: "ScreenHelper",
       exclude: ["Capture.swift"]),
     .target(
@@ -26,10 +27,14 @@ let package = Package(
       dependencies: ["OkouCore"],
       path: "Okou/App/ChromeSetup",
       resources: [.process("Artwork")]),
+    .target(
+      name: "ComputerDashboardUI",
+      dependencies: ["OkouCore"],
+      path: "Okou/App/Computers/Dashboard"),
     .testTarget(
       name: "OkouCoreTests",
       dependencies: [
-        "OkouCore", "ScreenClipboard", "ChromeSetupUI",
+        "OkouCore", "ScreenClipboard", "ChromeSetupUI", "ComputerDashboardUI",
         .product(name: "Sentry", package: "sentry-cocoa"),
       ]),
   ],

@@ -75,7 +75,14 @@ final class ComposerEditor {
   }
   @ObservationIgnored private var inputs: [ObjectIdentifier: Input] = [:]
   private(set) var mentionQuery: String?
-  private(set) var selectedMentionIndex = -1
+
+  // Only the implicit choice follows the ranking when more results arrive.
+  private enum MentionSelection {
+    case first
+    case item(String)
+    case none
+  }
+  private var mentionSelection: MentionSelection = .none
   @ObservationIgnored private weak var mentionView: ComposerTextView?
   @ObservationIgnored private var mentionRange: NSRange?
   @ObservationIgnored private var dismissedMention: String?
@@ -90,18 +97,33 @@ final class ComposerEditor {
     return displayedMentions ?? mentionView?.mentionSource?.suggestions(for: mentionQuery) ?? []
   }
 
+  func selectedMentionIndex(in suggestions: [ComposerMentionSuggestion]) -> Int {
+    switch mentionSelection {
+    case .first: suggestions.isEmpty ? -1 : 0
+    case .item(let id): suggestions.firstIndex { $0.id == id } ?? -1
+    case .none: -1
+    }
+  }
+
+  var selectedMentionIndex: Int { selectedMentionIndex(in: mentionSuggestions) }
+
   func registerMentions(
     _ owner: AnyObject, query: String, suggestions: [ComposerMentionSuggestion]
   ) {
     guard query == mentionQuery else { return }
     rowsOwner = owner
-    if suggestions != displayedMentions { displayedMentions = suggestions }
+    guard suggestions != displayedMentions else { return }
+    displayedMentions = suggestions
+    if case .item = mentionSelection, selectedMentionIndex(in: suggestions) < 0 {
+      mentionSelection = .none
+    }
   }
 
   func unregisterMentions(_ owner: AnyObject) {
     guard rowsOwner === owner else { return }
     rowsOwner = nil
     displayedMentions = nil
+    if case .item = mentionSelection { mentionSelection = .none }
   }
 
   func updateMention(in view: ComposerTextView, textChanged: Bool = false) {
@@ -121,7 +143,7 @@ final class ComposerEditor {
     if mentionQuery != query || mentionView !== view || mentionRange != range {
       rowsOwner = nil
       displayedMentions = nil
-      selectedMentionIndex = query.isEmpty ? -1 : 0
+      mentionSelection = query.isEmpty ? .none : .first
     }
     mentionView = view
     mentionRange = range
@@ -154,7 +176,7 @@ final class ComposerEditor {
     mentionView = nil
     mentionRange = nil
     mentionQuery = nil
-    selectedMentionIndex = -1
+    mentionSelection = .none
   }
 
   @discardableResult func handleMentionKey(_ key: String, in view: ComposerTextView) -> Bool {
@@ -167,15 +189,16 @@ final class ComposerEditor {
     }
     let suggestions = mentionSuggestions
     guard !suggestions.isEmpty else { return false }
+    let index = selectedMentionIndex(in: suggestions)
     switch key {
     case UIKeyCommand.inputUpArrow:
-      selectedMentionIndex =
-        selectedMentionIndex <= 0 ? suggestions.count - 1 : selectedMentionIndex - 1
+      let previous = index <= 0 ? suggestions.count - 1 : index - 1
+      mentionSelection = .item(suggestions[previous].id)
     case UIKeyCommand.inputDownArrow:
-      selectedMentionIndex = (selectedMentionIndex + 1) % suggestions.count
+      mentionSelection = .item(suggestions[(index + 1) % suggestions.count].id)
     case "\r", "\t":
-      guard suggestions.indices.contains(selectedMentionIndex) else { return false }
-      insertMention(suggestions[selectedMentionIndex])
+      guard suggestions.indices.contains(index) else { return false }
+      insertMention(suggestions[index])
     default: return false
     }
     return true
@@ -189,16 +212,7 @@ final class ComposerEditor {
       Self.activeMention(in: view.text ?? "", caret: view.selectedRange.location) == range,
       mentionSuggestions.contains(suggestion)
     else { return }
-    let insertion = NSMutableAttributedString(
-      attributedString: ComposerAttributedDocument.attributed(
-        ChatDraftDocument(parts: [suggestion.part])))
-    let after = (view.text as NSString).substring(from: NSMaxRange(range))
-    if !after.hasPrefix(" ") {
-      insertion.append(
-        NSAttributedString(string: " ", attributes: ComposerAttributedDocument.textAttributes))
-    }
-    view.replaceCharacters(
-      in: range, with: insertion, selection: NSRange(location: range.location + 2, length: 0))
+    view.insertReference(suggestion.part, replacing: range)
     clearMention()
     input.focusRequested()
     view.scrollRangeToVisible(view.selectedRange)
@@ -288,5 +302,20 @@ final class ComposerEditor {
       }
     }
     return nil
+  }
+}
+
+extension ComposerTextView {
+  func insertReference(_ part: MessageJSON, replacing range: NSRange) {
+    let insertion = NSMutableAttributedString(
+      attributedString: ComposerAttributedDocument.attributed(
+        ChatDraftDocument(parts: [part])))
+    let after = (text as NSString).substring(from: NSMaxRange(range))
+    if !after.hasPrefix(" ") {
+      insertion.append(
+        NSAttributedString(string: " ", attributes: ComposerAttributedDocument.textAttributes))
+    }
+    replaceCharacters(
+      in: range, with: insertion, selection: NSRange(location: range.location + 2, length: 0))
   }
 }

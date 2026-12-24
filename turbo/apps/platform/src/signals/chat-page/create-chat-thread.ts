@@ -23,10 +23,7 @@ import {
   sameSelectedModel,
 } from "@okouai/core/auto-run-model";
 import { isChatRunTerminalEventType } from "@okouai/api-contracts/contracts/chat-events";
-import type {
-  ChatThreadDraft,
-  UserMessageDocument,
-} from "@okouai/api-contracts/contracts/chat-threads";
+import type { UserMessageDocument } from "@okouai/api-contracts/contracts/chat-threads";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import {
   command,
@@ -194,7 +191,6 @@ import { markChatThreadRead$ } from "./chat-thread-mark-read.ts";
 import { createChatThreadPinSignals } from "./chat-thread-pin.ts";
 import {
   createDraftSync,
-  createRemoteChatThreadDraft,
   patchChatThreadModelSelection$,
   subscribeChatThreadRealtime$,
 } from "./chat-thread-remote-signals.ts";
@@ -521,7 +517,6 @@ function firstRunIdForGroup(group: ChatEventGroup): string | undefined {
 // While a run is active or a prompt is being sent, a conversation that ends
 // with the user turn gets an empty assistant turn whose status row shows the
 // thinking indicator. Queued automation groups trail the active groups.
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return[].question.grant.duration$
 function withPendingAssistantGroup(
   groups: ChatEventGroup[],
   activeCount: number,
@@ -552,16 +547,13 @@ interface ChatEventRenderResources {
   readonly userMessageDocuments: ReadonlyMap<string, UserMessageRenderDocument>;
 }
 
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return[].question.grant.duration$
 function renderChatGroups(
   groups: readonly ChatEventGroup[],
   resources: ChatEventRenderResources,
 ): ChatEventGroup[] {
-  // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.question.grant.duration$
   return groups.map((group) => {
     return {
       ...group,
-      // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.userMessageRenderDocument.voicePlayer.elapsed$
       events: group.events.map((event) => {
         const document = resources.userMessageDocuments.get(event.id);
         return {
@@ -577,20 +569,17 @@ function renderChatGroups(
   });
 }
 
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.allSemanticChatGroups$.result[].question.grant.duration$
 function createRenderedChatGroups(
   semanticGroups$: ChatEventSignals["semanticGroups$"],
   runActive$: Computed<boolean>,
   eventRenderResources$: Computed<ChatEventRenderResources>,
 ) {
-  // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return[].question.grant.duration$
   const allSemanticChatGroups$ = computed((get): ChatEventGroup[] => {
     // Storage has already reconciled optimistic and persisted rows by ID.
     // Keep the same turns as the status and follow-up projections.
     const { activeGroups, allGroups } = get(semanticGroups$);
     // Resolve each run before windowing can separate a reply from its prompt.
     const modelsByRun = new Map<string, string>();
-    // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.events[].userMessageRenderDocument.voicePlayer.elapsed$
     const groups = allGroups.map(({ role, events }) => {
       return {
         beginEventId: events[0]!.event.id,
@@ -607,7 +596,6 @@ function createRenderedChatGroups(
 
   // Full-transcript consumers keep access to resources already prepared by
   // the window without creating resources for the rest of the transcript.
-  // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return[].question.grant.duration$
   const allChatGroups$ = computed((get): ChatEventGroup[] => {
     return renderChatGroups(
       get(allSemanticChatGroups$),
@@ -631,7 +619,6 @@ function chatEventUserMessage(
 }
 
 const registerUserMessageRenderDocument$ = command(
-  // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.voicePlayer.elapsed$
   (
     { set },
     document: UserMessageDocument,
@@ -746,7 +733,6 @@ const registerUserMessageRenderDocument$ = command(
   },
 );
 
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return[].userMessageRenderDocument.voicePlayer.elapsed$
 function enrichedChatEventsFromSemantic(
   entries: readonly SemanticChatEventState[],
   modelsByRun: Map<string, string>,
@@ -925,123 +911,125 @@ interface EventTreeRegistries {
   readonly imageLoads: ImageLoadRegistry;
 }
 
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.result.signals.busy$
-function createCardRefRegistrar(
-  cards: EventTreeRegistries,
-): Command<MarkdownCardRef, [CardDescriptorBlock]> {
+function createCardRefRegistrar(cards: EventTreeRegistries) {
   return command(
-    // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.signals.busy$
     (
       { set },
-      { type: kind, descriptor }: CardDescriptorBlock,
-    ): MarkdownCardRef => {
+      refs: Map<string, MarkdownCardRef>,
+      block: CardDescriptorBlock,
+    ) => {
+      const key = markdownCardKey(cardSlotUrl(block));
+      const { type: kind, descriptor } = block;
+      const insert = (ref: MarkdownCardRef) => {
+        refs.set(key, ref);
+      };
       switch (kind) {
         case "gmail-trigger": {
           const { register$ } = cards.gmailTriggers;
-          return { kind, signals: set(register$, descriptor) };
+          return insert({ kind, signals: set(register$, descriptor) });
         }
         case "gmail-attachment": {
           const signals = set(cards.gmailAttachments.register$, descriptor);
-          return { kind, signals };
+          return insert({ kind, signals });
         }
         case "subscription-reset": {
           const { register$ } = cards.subscriptionResetCardSignals;
-          return { kind, signals: set(register$, descriptor) };
+          return insert({ kind, signals: set(register$, descriptor) });
         }
         case "connector-action": {
           const { register$ } = cards.connectorCardSignals;
-          return { kind, signals: set(register$, descriptor) };
+          return insert({ kind, signals: set(register$, descriptor) });
         }
         case "connector-account-action": {
           const { register$ } = cards.connectorAccountActionCardSignals;
-          return { kind, signals: set(register$, descriptor) };
+          return insert({ kind, signals: set(register$, descriptor) });
         }
         case "remote-device-approval": {
           const { register$ } = cards.remoteDeviceApprovalSignals;
           const signals = set(register$, descriptor);
-          return { kind, signals };
+          return insert({ kind, signals });
         }
         case "permission-batch-action": {
-          return {
+          return insert({
             kind,
             originalUrl: descriptor.originalUrl,
             signals: set(
               cards.permissionBatchCardSignals.register$,
               descriptor,
             ),
-          };
+          });
         }
         case "permission-action": {
-          return {
+          return insert({
             kind,
             signals: set(cards.permissionCardSignals.register$, descriptor),
-          };
+          });
         }
         case "unavailable-action": {
-          return { kind };
+          return insert({ kind });
         }
         case "browser-authorization": {
-          return {
+          return insert({
             kind,
             signals: set(
               cards.browserAuthorizationCardSignals.register$,
               descriptor,
             ),
-          };
+          });
         }
         case "plan-upgrade": {
-          return {
+          return insert({
             kind,
             signals: set(cards.planUpgradeCardSignals.register$, descriptor),
-          };
+          });
         }
         case "mail-draft": {
-          return {
+          return insert({
             kind,
             signals: set(cards.mailDraftCardSignals.register$, descriptor),
-          };
+          });
         }
         case "browser-session": {
-          return {
+          return insert({
             kind,
             signals: cards.browserSessionSignals,
-          };
+          });
         }
         case "banking-action": {
-          return {
+          return insert({
             kind,
             signals: set(cards.bankingCardSignals.register$, descriptor),
-          };
+          });
         }
         case "wallet-action": {
-          return {
+          return insert({
             kind,
             signals: set(cards.walletCardSignals.register$, descriptor),
-          };
+          });
         }
         case "browser-user-action": {
-          return {
+          return insert({
             kind,
             signals: set(
               cards.browserUserActionCardSignals.register$,
               descriptor,
             ),
-          };
+          });
         }
         case "elicitation-action": {
-          return {
+          return insert({
             kind,
             signals: set(
               cards.elicitationActionCardSignals.register$,
               descriptor,
             ),
-          };
+          });
         }
         case "options-action": {
-          return {
+          return insert({
             kind,
             signals: set(cards.optionsActionCardSignals.register$, descriptor),
-          };
+          });
         }
       }
     },
@@ -1102,10 +1090,7 @@ function createEventTreeParser(registries: EventTreeRegistries) {
     ) => {
       const cards = new Map<string, MarkdownCardRef>();
       for (const descriptor of plan.descriptors) {
-        cards.set(
-          markdownCardKey(cardSlotUrl(descriptor)),
-          set(registerCardRef$, descriptor),
-        );
+        set(registerCardRef$, cards, descriptor);
       }
       const tree = parseMarkdownTree(plan.treeSource, {
         streaming: plan.body.streaming,
@@ -1594,7 +1579,6 @@ function createOptionsSelectionReceipts(
 const summaryOnly$ = computed(() => {
   return false;
 });
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.eventRenderResources$.result.userMessageDocuments<ReadonlyMap>.voicePlayer.elapsed$
 function createPagedEventResources({
   chatActionContext,
   chatEvents,
@@ -1689,7 +1673,6 @@ function createPagedEventResources({
 
   const { internalUserMessageDocuments$, ensureUserMessageDocuments$ } =
     createUserMessageRenderDocumentSignals(artifactCardSignals, eventTrees$);
-  // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.userMessageDocuments<ReadonlyMap>.voicePlayer.elapsed$
   const eventRenderResources$ = computed((get): ChatEventRenderResources => {
     return {
       trees: get(eventTrees$),
@@ -1716,7 +1699,6 @@ interface ThinkingIndicatorSources {
   readonly thinkingSummaries$: Computed<Promise<ThinkingSummaries | null>>;
 }
 
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.allSemanticChatGroups$.result[].question.grant.duration$
 function createPagedEventProjections({
   chatEvents,
   thinkingSources,
@@ -1911,11 +1893,13 @@ function createEventChangeEffects({
 function createChatEventPresentationLifecycle({
   chatEvents,
   eventChangeHandler,
+  subscribeEstimates$,
   syncVisibleEventTrees$,
   initialEventsReady$,
 }: {
   readonly chatEvents: ChatEventSignals;
   readonly eventChangeHandler: ChatEventChangeHandler;
+  readonly subscribeEstimates$: Command<void, [AbortSignal]>;
   readonly syncVisibleEventTrees$: Command<
     Promise<void>,
     [boolean, AbortSignal]
@@ -1930,6 +1914,7 @@ function createChatEventPresentationLifecycle({
         eventChangeHandler,
         signal,
       );
+      set(subscribeEstimates$, signal);
       await set(syncVisibleEventTrees$, false, signal);
       // eslint-disable-next-line ccstate/no-settle -- Legacy 20261029: existing settle only; do not add new usages.
       const result = await settle(set(chatEvents.setup$, signal), signal);
@@ -2014,10 +1999,7 @@ function createChatThreadMessagePipeline({
     chatEvents,
     prefillComposer$,
   });
-  const usage = createChatRunUsageSignals(
-    threadId,
-    chatEvents.terminatedRunIds$,
-  );
+  const usage = createChatRunUsageSignals(chatEvents);
   const projections = createPagedEventProjections({
     chatEvents,
     thinkingSources: {
@@ -2075,6 +2057,7 @@ function createChatThreadMessagePipeline({
   const lifecycle = createChatEventPresentationLifecycle({
     chatEvents,
     eventChangeHandler: effects.eventChangeHandler,
+    subscribeEstimates$: usage.subscribeEstimates$,
     syncVisibleEventTrees$: renderWindow.ensureVisibleEventTrees$,
     initialEventsReady$,
   });
@@ -2082,7 +2065,6 @@ function createChatThreadMessagePipeline({
   const assistantErrorRecovery = createAssistantErrorRecoverySignals({
     threadId,
     chatEvents,
-    // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return<Promise>[].question.grant.duration$
     visibleRenderedChatGroups$: computed((get) => {
       return Promise.resolve(get(projections.allSemanticChatGroups$));
     }),
@@ -2124,16 +2106,12 @@ export interface ThreadDraftOwner {
   readonly persistence$: Computed<ThreadDraftPersistence>;
 }
 
-function createThreadDraftPersistence(
-  threadId: string,
-  draft: DraftSignals,
-  threadDraft$: Computed<Promise<ChatThreadDraft | null>>,
-) {
+function createThreadDraftPersistence(threadId: string, draft: DraftSignals) {
   const sync = createDraftSync(draft, threadId);
   return {
     ...sync,
     loadDraft$: sync.withRealtime(
-      createThreadDraftLoad(threadDraft$, draft, sync.queueDraftSync$),
+      createThreadDraftLoad(sync.readInitial$, draft, sync.queueDraftSync$),
     ),
   };
 }
@@ -2141,11 +2119,7 @@ function createThreadDraftPersistence(
 function createThreadDraftOwner(threadId: string): ThreadDraftOwner {
   const draft = createDraftSignals();
   const persistence$ = computed(() => {
-    return createThreadDraftPersistence(
-      threadId,
-      draft,
-      createRemoteChatThreadDraft(threadId),
-    );
+    return createThreadDraftPersistence(threadId, draft);
   });
   return { draft, persistence$ };
 }
@@ -2452,7 +2426,6 @@ function createEnsureVisibleEventTrees({
         Reason.Daemon,
         "Refresh project Git status",
       );
-      // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return[].userMessageRenderDocument.voicePlayer.elapsed$
       const visibleEvents = groups.flatMap((group) => {
         return group.events;
       });
@@ -2468,7 +2441,6 @@ function createEnsureVisibleEventTrees({
   );
 }
 
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.groupForEvent$.result.question.grant.duration$
 function createChatRenderWindow({
   threadId,
   syncRun$,
@@ -2504,7 +2476,6 @@ function createChatRenderWindow({
     const target = scrollTargetStartIndex(groups, get(threadScrollPosition$));
     return target === null ? start : Math.min(start, target);
   });
-  // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return[].question.grant.duration$
   const visibleChatGroups$ = computed((get): ChatEventGroup[] => {
     const groups = get(allSemanticChatGroups$);
     const range = get(transcriptWindow.range$);
@@ -2514,7 +2485,6 @@ function createChatRenderWindow({
     const start = get(windowStart$);
     return start === 0 ? groups : groups.slice(start);
   });
-  // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return[].question.grant.duration$
   const renderedVisibleChatGroups$ = computed((get) => {
     return renderChatGroups(
       // Semantic grouping separates the queue before the window is sliced.
@@ -2895,7 +2865,6 @@ function createThinkingIndicatorSignals() {
 // Factory: createChatPanelSignals
 // ---------------------------------------------------------------------------
 
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.visibleRows$.result[].model$.result.group.question.grant.duration$
 function publicChatThreadEventSignals(events: MessageListSignals) {
   return {
     agentActivity: events.agentActivity,

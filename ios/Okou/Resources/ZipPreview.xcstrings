@@ -1,0 +1,154 @@
+{
+  "sourceLanguage": "en",
+  "strings": {
+    "Archives over 32 MB can’t be previewed.": {
+      "localizations": {
+        "de": {
+          "stringUnit": { "state": "translated", "value": "Archive über 32 MB können nicht in der Vorschau angezeigt werden." }
+        },
+        "es": {
+          "stringUnit": { "state": "translated", "value": "Los archivos de más de 32 MB no se pueden previsualizar." }
+        },
+        "fr": {
+          "stringUnit": { "state": "translated", "value": "Les archives de plus de 32 Mo ne peuvent pas être prévisualisées." }
+        },
+        "hi": {
+          "stringUnit": { "state": "translated", "value": "32 MB से बड़े संग्रह का पूर्वावलोकन नहीं किया जा सकता।" }
+        },
+        "id": {
+          "stringUnit": { "state": "translated", "value": "Arsip di atas 32 MB tidak dapat dipratinjau." }
+        },
+        "it": {
+          "stringUnit": { "state": "translated", "value": "Gli archivi superiori a 32 MB non possono essere visualizzati in anteprima." }
+        },
+        "ja": {
+          "stringUnit": { "state": "translated", "value": "32 MB を超えるアーカイブはプレビューできません。" }
+        },
+        "ko": {
+          "stringUnit": { "state": "translated", "value": "32MB를 초과하는 압축 파일은 미리 볼 수 없습니다." }
+        },
+        "pt-BR": {
+          "stringUnit": { "state": "translated", "value": "Arquivos acima de 32 MB não podem ser visualizados." }
+        },
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "超过 32 MB 的压缩包无法预览。" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "超過 32 MB 的壓縮檔無法預覽。" }
+        }
+      }
+    },
+    "This archive has too many files to preview.": {
+      "localizations": {
+        "de": {
+          "stringUnit": { "state": "translated", "value": "Dieses Archiv enthält zu viele Dateien für die Vorschau." }
+        },
+        "es": {
+          "stringUnit": { "state": "translated", "value": "Este archivo tiene demasiados elementos para previsualizarlo." }
+        },
+        "fr": {
+          "stringUnit": { "state": "translated", "value": "Cette archive contient trop de fichiers pour l’aperçu." }
+        },
+        "hi": {
+          "stringUnit": { "state": "translated", "value": "इस संग्रह में पूर्वावलोकन के लिए बहुत अधिक फ़ाइलें हैं।" }
+        },
+        "id": {
+          "stringUnit": { "state": "translated", "value": "Arsip ini memiliki terlalu banyak file untuk dipratinjau." }
+        },
+        "it": {
+          "stringUnit": { "state": "translated", "value": "Questo archivio contiene troppi file per l’anteprima." }
+        },
+        "ja": {
+          "stringUnit": { "state": "translated", "value": "ファイル数が多すぎるためプレビューできません。" }
+        },
+        "ko": {
+          "stringUnit": { "state": "translated", "value": "파일이 너무 많아 미리 볼 수 없습니다." }
+        },
+        "pt-BR": {
+          "stringUnit": { "state": "translated", "value": "Este arquivo compactado tem itens demais para visualização." }
+        },
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "此压缩包内文件过多，无法预览。" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "此壓縮檔內檔案過多，無法預覽。" }
+        }
+      }
+    },
+    "Files (%lld)": {
+      "localizations": {
+        "de": {
+          "stringUnit": { "state": "translated", "value": "Dateien (%lld)" }
+        },
+        "es": {
+          "stringUnit": { "state": "translated", "value": "Archivos (%lld)" }
+        },
+        "fr": {
+          "stringUnit": { "state": "translated", "value": "Fichiers (%lld)" }
+        },
+        "hi": {
+          "stringUnit": { "state": "translated", "value": "फ़ाइलें (%lld)" }
+        },
+        "id": {
+          "stringUnit": { "state": "translated", "value": "File (%lld)" }
+        },
+        "it": {
+          "stringUnit": { "state": "translated", "value": "File (%lld)" }
+        },
+        "ja": {
+          "stringUnit": { "state": "translated", "value": "ファイル（%lld）" }
+        },
+        "ko": {
+          "stringUnit": { "state": "translated", "value": "파일 (%lld)" }
+        },
+        "pt-BR": {
+          "stringUnit": { "state": "translated", "value": "Arquivos (%lld)" }
+        },
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "文件（%lld）" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "檔案（%lld）" }
+        }
+      }
+    },
+    "Search files and folders": {
+      "localizations": {
+        "de": {
+          "stringUnit": { "state": "translated", "value": "Dateien und Ordner suchen" }
+        },
+        "es": {
+          "stringUnit": { "state": "translated", "value": "Buscar archivos y carpetas" }
+        },
+        "fr": {
+          "stringUnit": { "state": "translated", "value": "Rechercher des fichiers et dossiers" }
+        },
+        "hi": {
+          "stringUnit": { "state": "translated", "value": "फ़ाइलें और फ़ोल्डर खोजें" }
+        },
+        "id": {
+          "stringUnit": { "state": "translated", "value": "Cari file dan folder" }
+        },
+        "it": {
+          "stringUnit": { "state": "translated", "value": "Cerca file e cartelle" }
+        },
+        "ja": {
+          "stringUnit": { "state": "translated", "value": "ファイルとフォルダを検索" }
+        },
+        "ko": {
+          "stringUnit": { "state": "translated", "value": "파일 및 폴더 검색" }
+        },
+        "pt-BR": {
+          "stringUnit": { "state": "translated", "value": "Buscar arquivos e pastas" }
+        },
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "搜索文件和文件夹" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "搜尋檔案和資料夾" }
+        }
+      }
+    }
+  },
+  "version": "1.0"
+}

@@ -1970,6 +1970,62 @@ describe("Native Computer Use session authentication", () => {
     await api.startComputerUseHost(owner);
   });
 
+  it("resolves an audited Node name only in its owning workspace while linked", async () => {
+    const { owner, oauthHeaders } = standaloneOwner();
+    const { hostId: connectionId, headers: nodeHeaders } =
+      await registerShareableConnection(oauthHeaders);
+    const app = setupApp({
+      context,
+      routes: [...nodeTunnelRoutes, ...auditEventsRoutes],
+    });
+    const headers = sessionHeaders;
+    const history = async () => {
+      const result = await accept(
+        app(auditEventsContract).list({ headers, query: { connectionId } }),
+        [200],
+      );
+      return result.body.events;
+    };
+    signInDesktop(owner);
+    await expect(history()).resolves.toMatchObject([
+      { action: "connection.node_added", deviceName: "Shared Linux" },
+    ]);
+
+    signInDesktop(createBddApi(context).user({ userId: owner.userId }));
+    await accept(
+      app(nodeTunnelContract).authorizeStream({
+        headers,
+        body: { connectionId, operation: "terminal", sessionId: randomUUID() },
+      }),
+      [404],
+    );
+    await expect(history()).resolves.toMatchObject([
+      { action: "connection.accessed", outcome: "denied", deviceName: null },
+    ]);
+
+    signInDesktop(owner);
+    await accept(
+      sessionHosts().revoke({
+        headers: nodeHeaders,
+        params: { hostId: connectionId },
+        body: {},
+      }),
+      [200],
+    );
+    await expect(history()).resolves.toMatchObject([
+      {
+        action: "connection.node_removed",
+        deviceName: null,
+        details: { displayName: "Shared Linux" },
+      },
+      {
+        action: "connection.node_added",
+        deviceName: null,
+        details: { displayName: "Shared Linux" },
+      },
+    ]);
+  });
+
   it("keeps Node additions, shares and removals in the owner's history only", async () => {
     const { owner, oauthHeaders } = standaloneOwner();
     const recipient = {
@@ -2971,7 +3027,11 @@ describe("Native Computer Use session authentication", () => {
       }),
       [404],
     );
+    // The recipient's earlier denials must not count as accesses.
+    expect((await list())?.lastAccessedAt).toBeUndefined();
     expect((await accept(terminal(), [200])).body.ticket).toBeTruthy();
+    const terminalAccess = (await list())?.lastAccessedAt;
+    expect(terminalAccess).toStrictEqual(expect.any(String));
     await accept(
       node.connectV3({
         headers,
@@ -3010,6 +3070,9 @@ describe("Native Computer Use session authentication", () => {
       }),
       [200],
     );
+    for (const event of history.body.events) {
+      expect(event.deviceName).toBeNull();
+    }
     expect(
       history.body.events.map(({ actorUserId, outcome, details }) => {
         return { actorUserId, outcome, details };
@@ -3036,6 +3099,10 @@ describe("Native Computer Use session authentication", () => {
         details: { operation: "terminal", status: 404 },
       },
     ]);
+    expect(terminalAccess).toBe(history.body.events[1]?.occurredAt);
+    expect((await list())?.lastAccessedAt).toBe(
+      history.body.events[0]?.occurredAt,
+    );
     await accept(authorize("desktop", agentHeaders), [403]);
     await accept(
       devices.setServiceAccess({
@@ -3068,6 +3135,10 @@ describe("Native Computer Use session authentication", () => {
     await accept(ticket(), [200]);
     await allow();
     signInDesktop(owner);
+    // The same host has a different history for its owner.
+    expect((await list())?.lastAccessedAt).toBeUndefined();
+    await accept(desktop(), [200]);
+    expect((await list())?.lastAccessedAt).toStrictEqual(expect.any(String));
     await accept(ticket(), [200]);
     await accept(revoke(), [204]);
     const snapshot = await accept(

@@ -116,6 +116,8 @@ public struct ChatUserMessage: Decodable, Equatable, Sendable {
     public let workspaceId: String?
     public let path: String?
     public let entryKind: String?
+    public let name: String?
+    public let scope: String?
     public var isForwardedChat: Bool { type == "chat_thread" && runId != nil }
     public let runId: String?
     public let workflowId: String?
@@ -148,12 +150,13 @@ public struct ChatUserMessage: Decodable, Equatable, Sendable {
         workflowId
       case automationBrief, eventId, range, quote, source, selectedModel, serviceTier,
         annotatedFileId
-      case workspaceId, path, entryKind
+      case workspaceId, path, entryKind, name, scope
       case storedNote = "note"
     }
 
     fileprivate static let noteTypes: Set<String> = [
-      "text", "chat_thread", "project", "artifact", "workspace_file", "template", "remote_device"
+      "text", "chat_thread", "project", "artifact", "workspace_file", "workspace_skill",
+      "template", "remote_device"
     ]
     fileprivate static let messageTypes = noteTypes.union([
       "additional_info", "automation", "feedback", "file", "voice", "model", "source"
@@ -176,7 +179,7 @@ public struct ChatUserMessage: Decodable, Equatable, Sendable {
         if type == "source", !sourceKinds.contains(try fields.decode(String.self, forKey: .kind)) {
           continue
         }
-        if type == "artifact" || type == "workspace_file" {
+        if type == "artifact" || type == "workspace_file" || type == "workspace_skill" {
           let value = try item.singleValueContainer().decode(MessageJSON.self)
           guard isMention(value) else {
             throw ChatError.invalidContract("Invalid structured mention fields.")
@@ -194,7 +197,7 @@ public struct ChatUserMessage: Decodable, Equatable, Sendable {
       kind: String? = nil, href: String? = nil, clientName: String? = nil,
       threadId: String? = nil, deviceId: String? = nil, projectId: String? = nil,
       artifactId: String? = nil, workspaceId: String? = nil, path: String? = nil,
-      entryKind: String? = nil,
+      entryKind: String? = nil, name: String? = nil, scope: String? = nil,
       runId: String? = nil,
       workflowId: String? = nil, automationBrief: String? = nil,
       quote: String? = nil, note: [Part]? = nil, source: FeedbackSource? = nil,
@@ -220,6 +223,8 @@ public struct ChatUserMessage: Decodable, Equatable, Sendable {
       self.workspaceId = workspaceId
       self.path = path
       self.entryKind = entryKind
+      self.name = name
+      self.scope = scope
       self.runId = runId
       self.workflowId = workflowId
       self.automationBrief = automationBrief
@@ -239,6 +244,7 @@ public struct ChatUserMessage: Decodable, Equatable, Sendable {
       case "chat_thread", "artifact", "template": titleSnapshot ?? ""
       case "project": nameSnapshot ?? ""
       case "workspace_file": "@" + (path ?? "")
+      case "workspace_skill": "/" + (name ?? "")
       case "remote_device": "@" + (nameSnapshot ?? "")
       case "feedback": "\n" + (quote ?? "") + "\n" + (note ?? []).map(\.displayText).joined() + "\n"
       default: ""
@@ -259,8 +265,23 @@ public struct ChatUserMessage: Decodable, Equatable, Sendable {
           && isValidPath(
             workspaceId: fields["workspaceId"]?.string, path: fields["path"]?.string,
             kind: fields["entryKind"]?.string)
+      case "workspace_skill":
+        return fields.count == 5
+          && isValidSkill(
+            workspaceId: fields["workspaceId"]?.string, name: fields["name"]?.string,
+            path: fields["path"]?.string, scope: fields["scope"]?.string)
       default: return false
       }
+    }
+
+    private static func isValidSkill(
+      workspaceId: String?, name: String?, path: String?, scope: String?
+    ) -> Bool {
+      isMentionIdentity(workspaceId)
+        && (1...120).contains(
+          name?.trimmingCharacters(in: .whitespacesAndNewlines).utf16.count ?? 0)
+        && (1...2048).contains(path?.utf16.count ?? 0)
+        && (scope == "workspace" || scope == "personal")
     }
 
     private static func isValidPath(workspaceId: String?, path: String?, kind: String?) -> Bool {
@@ -291,6 +312,8 @@ public struct ChatUserMessage: Decodable, Equatable, Sendable {
       case "project": valid = present(nameSnapshot) && identity(projectId)
       case "workspace_file":
         valid = Self.isValidPath(workspaceId: workspaceId, path: path, kind: entryKind)
+      case "workspace_skill":
+        valid = Self.isValidSkill(workspaceId: workspaceId, name: name, path: path, scope: scope)
       case "artifact": valid = present(titleSnapshot) && Self.isMentionIdentity(artifactId)
       case "template": valid = present(titleSnapshot)
       case "automation":

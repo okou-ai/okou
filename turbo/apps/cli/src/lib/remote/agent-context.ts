@@ -20,6 +20,8 @@ import {
 import type { ContextSnapshot } from "@okouai/core/node-tunnel/agent-context";
 import { uuid } from "zod";
 
+declare const __PI_SDK_VERSION__: string;
+
 export interface ContextSource {
   progress(): LiveProgress | undefined;
   start(
@@ -30,6 +32,7 @@ export interface ContextSource {
     signal: AbortSignal,
     write: (chunk: Buffer) => Promise<void>,
     wantsProgress?: () => boolean,
+    wantsVersion?: () => boolean,
   ): Promise<void>;
 }
 function record(value: unknown): value is Record<string, unknown> {
@@ -211,12 +214,20 @@ type ProgressSource =
 
 // A single producer per sandbox, independent of viewers.
 function publisher(
+  framework: ContextSnapshot["runtime"],
   pump: (
     signal: AbortSignal,
     update: (value: ContextSnapshot) => void,
   ) => Promise<void>,
   progressSource?: ProgressSource,
 ): ContextSource {
+  const identity = liveRunDiagnosticsSchema.shape.harness.safeParse({
+    framework,
+    version:
+      framework === "pi"
+        ? __PI_SDK_VERSION__
+        : process.env.OKOU_HARNESS_VERSION,
+  }).data;
   let context: ContextSnapshot | undefined;
   let usage: LiveRunDiagnostics["usage"];
   let liveRates: LiveRunDiagnostics["liveRates"];
@@ -235,15 +246,17 @@ function publisher(
     progress() {
       return progress;
     },
-    async stream(signal, write, wantsProgress) {
+    async stream(signal, write, wantsProgress, wantsVersion) {
       viewers++;
       try {
         let last = "";
         while (!signal.aborted) {
           const includeProgress = wantsProgress?.();
           const subagents = includeProgress ? snapshot() : undefined;
-          if (context || usage || liveRates || subagents || last) {
+          const harness = wantsVersion?.() ? identity : undefined;
+          if (context || usage || liveRates || subagents || harness || last) {
             const next = JSON.stringify({
+              harness,
               context,
               usage,
               liveRates,
@@ -420,33 +433,42 @@ export function contextService(
 ): ContextSource {
   if (!/^[a-zA-Z0-9_-]{1,128}$/.test(thread))
     throw new Error("Invalid session ID");
-  return publisher(async (signal, update) => {
-    if (claude) {
-      const project = CANONICAL_WORKING_DIR.replaceAll("/", "-");
-      const path = join(home, "projects", project, thread + ".jsonl");
-      await streamContext(path, new ClaudeSession(), signal, update);
-    } else {
-      await streamContext(
-        await findRollout(home, thread, signal),
-        new Rollout(),
-        signal,
-        update,
-      );
-    }
-  }, progress);
+  return publisher(
+    claude ? "claude-code" : "codex",
+    async (signal, update) => {
+      if (claude) {
+        const project = CANONICAL_WORKING_DIR.replaceAll("/", "-");
+        const path = join(home, "projects", project, thread + ".jsonl");
+        await streamContext(path, new ClaudeSession(), signal, update);
+      } else {
+        await streamContext(
+          await findRollout(home, thread, signal),
+          new Rollout(),
+          signal,
+          update,
+        );
+      }
+    },
+    progress,
+  );
 }
 
 function snapshotService(
+  framework: "antigravity" | "pi",
   read: () => ContextSnapshot | undefined,
   progress?: ProgressSource,
 ) {
-  return publisher(async (signal, update) => {
-    while (!signal.aborted) {
-      const snapshot = read();
-      if (snapshot) update(snapshot);
-      await delay(750, undefined, { signal });
-    }
-  }, progress);
+  return publisher(
+    framework,
+    async (signal, update) => {
+      while (!signal.aborted) {
+        const snapshot = read();
+        if (snapshot) update(snapshot);
+        await delay(750, undefined, { signal });
+      }
+    },
+    progress,
+  );
 }
 
 export function acpContextService(
@@ -477,9 +499,13 @@ export function acpContextService(
       update({ subagents: list });
     });
   };
-  return snapshotService(() => {
-    return current;
-  }, progress);
+  return snapshotService(
+    "antigravity",
+    () => {
+      return current;
+    },
+    progress,
+  );
 }
 
 export function piContextService(
@@ -498,25 +524,29 @@ export function piContextService(
         return streamPiSubagents(subagentsDirectory, signal, update);
       }
     : undefined;
-  return snapshotService(() => {
-    const data = read();
-    if (!data) return undefined;
-    const bytes = emptyBytes();
-    bytes.instructions = textSize(data.systemPrompt);
-    for (const message of data.messages) {
-      if (
-        record(message) &&
-        (message.role === "compactionSummary" ||
-          message.role === "branchSummary")
-      ) {
-        bytes.instructions += textSize(message.summary);
-      } else countMessage(bytes, message);
-    }
-    return {
-      runtime: "pi",
-      input: data.tokens,
-      window: data.contextWindow,
-      bytes,
-    };
-  }, progress);
+  return snapshotService(
+    "pi",
+    () => {
+      const data = read();
+      if (!data) return undefined;
+      const bytes = emptyBytes();
+      bytes.instructions = textSize(data.systemPrompt);
+      for (const message of data.messages) {
+        if (
+          record(message) &&
+          (message.role === "compactionSummary" ||
+            message.role === "branchSummary")
+        ) {
+          bytes.instructions += textSize(message.summary);
+        } else countMessage(bytes, message);
+      }
+      return {
+        runtime: "pi",
+        input: data.tokens,
+        window: data.contextWindow,
+        bytes,
+      };
+    },
+    progress,
+  );
 }

@@ -172,12 +172,15 @@ export function installActivity(key) {
     });
   }
 
-  // Cache the distance from the rounded edge and the position along it once
-  // per resize. Only paint four narrow bands, even on a large Retina display.
+  // Keep the animated texture small. Let Canvas filter the straight edges at
+  // display resolution and only sample the curved corners pixel by pixel.
   const ink = canvas.getContext("2d");
   const steps = 640;
   const depth = 64;
-  const texture = new Uint32Array(steps * depth);
+  const strip = new OffscreenCanvas(depth, steps + 1);
+  const brush = strip.getContext("2d");
+  const image = new ImageData(depth, steps + 1);
+  const texture = new Uint32Array(image.data.buffer);
   const falloff = Float32Array.from({ length: 401 }, (_, i) =>
     Math.exp(-i / 40),
   );
@@ -198,62 +201,90 @@ export function installActivity(key) {
     [54, 140],
     [67, 206],
   ];
-  const bands = [];
+  const sides = [];
+  const corners = [];
   function fit() {
-    bands.length = 0;
+    sides.length = corners.length = 0;
     const w = innerWidth,
       h = innerHeight;
-    if (!ink || !w || !h || document.hidden) return;
-    // The diffuse edge needs one sample per CSS pixel. Keep the DOM pointer
-    // and text at native resolution without scaling the glow by device DPI.
-    const scale = Math.min(1, 1600 / Math.max(w, h));
+    if (!ink || !brush || !w || !h || document.hidden) return;
+    // Support Retina through 5K, bounding canvas memory and per-corner work
+    // even under extreme page zoom.
+    const scale = Math.min(devicePixelRatio, 2, 5120 / Math.max(w, h));
     const width = (canvas.width = Math.round(w * scale));
     const height = (canvas.height = Math.round(h * scale));
-    const size = Math.min(Math.ceil(depth * scale), width >> 1, height >> 1);
-    const radius = w < 600 ? 16 : 20;
-    const perimeter = 2 * (w + h);
-    function band(left, top, cols, rows) {
-      if (!cols || !rows) return;
-      const img = ink.createImageData(cols, rows);
-      const map = new Uint16Array(rows * cols);
-      for (let i = 0; i < map.length; i++) {
-        const x = (left + (i % cols) + 0.5) / scale;
-        const y = (top + Math.floor(i / cols) + 0.5) / scale;
-        const u = Math.min(x, w - x),
-          v = Math.min(y, h - y);
-        const d = Math.min(u, v);
-        const inset =
-          u < radius && v < radius
-            ? radius - Math.hypot(radius - u, radius - v)
-            : d;
-        const along =
-          u >= v
-            ? ((x - d) / Math.max(1, w - 2 * d)) * w
-            : ((y - d) / Math.max(1, h - 2 * d)) * h;
-        const pos =
-          u >= v
-            ? y < h / 2
-              ? along
-              : 2 * w + h - along
-            : x > w / 2
-              ? w + along
-              : perimeter - along;
-        const index = Math.round((pos * steps) / perimeter) % steps;
-        map[i] =
-          index * depth + Math.min(depth - 1, Math.max(0, Math.floor(inset)));
-      }
-      bands.push({
-        left,
-        top,
-        img,
-        map,
-        pixels: new Uint32Array(img.data.buffer),
+    const size = Math.min(Math.round(depth * scale), width >> 1, height >> 1);
+    if (!size) return;
+    const extent = Math.min(depth, size / scale);
+    const radius = Math.min(w < 600 ? 16 : 20, extent);
+    const density = steps / (2 * (width + height));
+
+    // Each transform turns the same strip clockwise, with depth facing in.
+    function side(start, length, transform) {
+      const span = length - 2 * size;
+      if (span <= 0) return;
+      sides.push({
+        transform,
+        start: (start + size) * density + 0.5,
+        samples: span * density,
+        span,
+        size,
+        extent,
       });
     }
-    band(0, 0, width, size);
-    band(0, height - size, width, size);
-    band(0, size, size, height - size * 2);
-    band(width - size, size, size, height - size * 2);
+    side(0, width, [0, 1, 1, 0, 0, 0]);
+    side(width, height, [-1, 0, 0, 1, width, 0]);
+    side(width + height, width, [0, -1, -1, 0, width, height]);
+    side(2 * width + height, height, [1, 0, 0, -1, 0, height]);
+
+    function corner(left, top, position, direction) {
+      const img = ink.createImageData(size, size);
+      // Cache the top-left texel and both bilinear weights across frames.
+      const map = new Float32Array(size * size * 3);
+      for (let i = 0; i < size * size; i++) {
+        const x = (i % size) + 0.5;
+        const y = Math.floor(i / size) + 0.5;
+        const u = left ? size - x : x;
+        const v = top ? size - y : y;
+        const d = Math.min(u, v);
+        const inset =
+          u < radius * scale && v < radius * scale
+            ? radius - Math.hypot(radius - u / scale, radius - v / scale)
+            : d / scale;
+        // Map the diagonal to the corner's color and meet both sides at
+        // exactly the same position along the perimeter.
+        const along = ((u - v) * size) / (size - d);
+        const row = ((position + direction * along) * density + steps) % steps;
+        const col = Math.min(depth - 1, Math.max(0, inset - 0.5));
+        const a = Math.floor(row);
+        const b = Math.min(depth - 2, Math.floor(col));
+        map[3 * i] = (a * depth + b) * 4;
+        map[3 * i + 1] = row - a;
+        map[3 * i + 2] = col - b;
+      }
+      corners.push({ left, top, img, map });
+    }
+    corner(0, 0, 0, 1);
+    corner(width - size, 0, width, -1);
+    corner(width - size, height - size, width + height, 1);
+    corner(0, height - size, 2 * width + height, -1);
+  }
+
+  function paintCorner({ left, top, img, map }) {
+    const data = image.data;
+    const pixels = img.data;
+    for (let i = 0, out = 0; i < map.length; i += 3) {
+      const row = map[i + 1];
+      const col = map[i + 2];
+      for (let c = 0; c < 4; c++) {
+        const p = map[i] + c;
+        const q = p + depth * 4;
+        const from = data[p] + (data[q] - data[p]) * row;
+        const to = data[p + 4] + (data[q + 4] - data[p + 4]) * row;
+        pixels[out++] = from + (to - from) * col;
+      }
+    }
+    ink.putImageData(img, left, top);
   }
 
   function paint(now) {
@@ -308,9 +339,15 @@ export function installActivity(key) {
           (Math.min(255, Math.round(alpha * 255)) << 24);
       }
     }
-    for (const { left, top, img, map, pixels } of bands) {
-      for (let i = 0; i < pixels.length; i++) pixels[i] = texture[map[i]];
-      ink.putImageData(img, left, top);
+    // Duplicate the first sample so filtering wraps across the top left.
+    texture.copyWithin(steps * depth, 0, depth);
+    // Finish pixel writes before drawImage to avoid flushing the side draws.
+    for (const corner of corners) paintCorner(corner);
+    brush.putImageData(image, 0, 0);
+    for (const { transform, start, span, samples, size, extent } of sides) {
+      ink.setTransform(...transform);
+      ink.clearRect(0, size, size, span);
+      ink.drawImage(strip, 0, start, extent, samples, 0, size, size, span);
     }
   }
 
@@ -327,7 +364,7 @@ export function installActivity(key) {
   function restart() {
     cancelAnimationFrame(frame);
     fit();
-    if (!bands.length) return;
+    if (!corners.length) return;
     last = -Infinity;
     draw(motion.matches ? 0 : performance.now());
   }
@@ -356,6 +393,49 @@ export function installActivity(key) {
     // fields. Keep that pre-bind signal unless we wrote this exact control.
     if (allowWritten && written.has(field)) return false;
     return field.matches(":user-valid,:user-invalid");
+  }
+  // Virtual focus belongs to this document, independent of snapshot handles.
+  // Keep only a weak reference. A fill already sent change, while a stream
+  // of appends needs one change when the agent leaves the control.
+  let pendingEdit;
+  function recordEdit(field, needsChange) {
+    pendingEdit = { ref: new WeakRef(field), type: field.type, needsChange };
+  }
+  function finishEdit(next) {
+    if (!pendingEdit) return;
+    const { ref, type, needsChange } = pendingEdit;
+    const field = ref.deref();
+    if (field && (field === next || next.closest("label")?.control === field))
+      return;
+    pendingEdit = undefined;
+    const value = field?.value;
+    function checkField() {
+      if (
+        !field?.isConnected ||
+        field.ownerDocument !== document ||
+        field.type !== type ||
+        field.value !== value ||
+        field.matches(":disabled,[readonly]") ||
+        editing(field, true)
+      )
+        throw new Error("Field changed before leaving");
+    }
+    checkField();
+    if (needsChange) {
+      field.dispatchEvent(new Event("change", { bubbles: true }));
+      checkField();
+    }
+    for (const name of ["blur", "focusout"]) {
+      field.dispatchEvent(
+        new FocusEvent(name, {
+          bubbles: name === "focusout",
+          composed: true,
+          relatedTarget: next,
+        }),
+      );
+      checkField();
+    }
+    return true;
   }
   function remember(event) {
     const { isTrusted, target, type } = event;
@@ -389,6 +469,8 @@ export function installActivity(key) {
     stop,
     show,
     editing,
+    recordEdit,
+    finishEdit,
     written,
     clicks,
     capture,
@@ -414,6 +496,18 @@ export function installActivity(key) {
     },
     { signal, capture: true, passive: true },
   );
+  // Moving a window across displays can change the pixel ratio without a resize.
+  function watchResolution() {
+    matchMedia(`(resolution: ${devicePixelRatio}dppx)`).addEventListener(
+      "change",
+      () => {
+        watchResolution();
+        restart();
+      },
+      { once: true, signal },
+    );
+  }
+  watchResolution();
   motion.addEventListener("change", restart, { signal });
   reset();
   if (!motion.matches) layer.animate([{ opacity: 0 }, { opacity: 1 }], 360);

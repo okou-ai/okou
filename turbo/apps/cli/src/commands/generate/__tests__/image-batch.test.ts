@@ -325,7 +325,7 @@ if (args[0] === "stop") {
           inlineMarkdownLink:
             "[hero](<https://cdn.example/hero-dog-portrait.png>)",
           previewMarkdownBlock:
-            "![hero](<https://cdn.example/hero-dog-portrait.png>)",
+            '![hero](<https://cdn.example/hero-dog-portrait.png> "1536x1024")',
         },
         { assetId: "detail" },
         { assetId: "retry" },
@@ -462,7 +462,7 @@ if (args[0] === "stop") {
               ? { visibility, ownerUrl: `https://app.okou.ai${reference}` }
               : {}),
             inlineMarkdownLink: `[hero](<${artifact.url}>)`,
-            previewMarkdownBlock: `![hero](<${artifact.url}>)`,
+            previewMarkdownBlock: `![hero](<${artifact.url}> "816x816")`,
           },
         ],
       });

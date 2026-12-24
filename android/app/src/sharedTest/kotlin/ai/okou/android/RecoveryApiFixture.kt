@@ -139,19 +139,6 @@ class RecoveryApiFixture(api: ChatListApiFixture) {
             seq: Long = 2,
             id: String = FAILURE,
             run: String = HISTORY_RUN,
-        ): String {
-            val row =
-                Json.parseToJsonElement(
-                        historyEventWire(
-                            id,
-                            seq,
-                            type = "run.failed",
-                            payload = """{"error":"Provider diagnostic"}""",
-                            run = run,
-                        ),
-                    )
-                    .jsonObject
-            return JsonObject(row + ("failureReason" to JsonPrimitive(reason))).toString()
-        }
+        ): String = failedEventWire(reason, seq, id, run)
     }
 }

@@ -1,5 +1,7 @@
+import AppKit
 import Darwin
 import Foundation
+import Observation
 import XCTest
 
 @testable import OkouCore
@@ -33,7 +35,8 @@ private actor Wire {
 final class ComputerViewerTests: XCTestCase {
   private let host = "50000000-0000-0000-0000-000000000001"
   private let session = "40000000-0000-0000-0000-000000000002"
-  private let format = DesktopFormat(width: 1280, height: 720, codec: 1, pixelScroll: true)
+  private let format = DesktopFormat(
+    width: 1280, height: 720, codec: 1, pixelScroll: true, localCursor: false)
 
   private func device(shared: Bool = false, v3: Bool = true)
     -> RemoteDeviceDirectory.DevicesElement
@@ -137,8 +140,10 @@ final class ComputerViewerTests: XCTestCase {
     let format = try await channel.negotiate(pixelScroll: true)
     XCTAssertEqual(format.width, 1280)
     XCTAssertEqual(format.height, 720)
+    XCTAssertFalse(format.localCursor)
     try await channel.receivePicture(
       first: true, displaySwitch: true,
+      cursor: { _ in XCTFail("Unexpected shape") },
       display: { bytes, key in
         XCTAssertTrue(key)
         await wire.write(bytes)
@@ -158,42 +163,243 @@ final class ComputerViewerTests: XCTestCase {
     for bytes: [UInt8] in [[2, 0, 0, 0, 1, 42], [1, 1, 0, 0, 1], [4, 0, 0, 0, 16]] {
       do {
         try await Wire(Data(bytes)).channel.receivePicture(
-          first: true, displaySwitch: false, display: { _, _ in XCTFail("Unexpected picture") },
+          first: true, displaySwitch: false, cursor: { _ in XCTFail("Unexpected shape") },
+          display: { _, _ in XCTFail("Unexpected picture") },
           acknowledge: { XCTFail("Unexpected acknowledgement") })
         XCTFail("Expected a valid key frame")
       } catch ComputerFailure.invalidVideo {}
     }
   }
 
-  private func viewer(_ wire: Wire, control: Bool = true) -> ComputerInput {
-    ComputerInput(format: format, control: control, write: wire.channel.write) {
+  private func viewer(_ wire: Wire, control: Bool = true, format: DesktopFormat? = nil)
+    -> ComputerInput
+  {
+    ComputerInput(format: format ?? self.format, control: control, write: wire.channel.write) {
       XCTFail("Unexpected disconnect")
     }
   }
 
-  func testShortcutTargetAndLocalExceptionsRoutePhysicalKeys() {
-    let local = ViewerShortcutRouting(target: .local, sendTab: true, sendSpace: true)
-    XCTAssertFalse(local.requiresCapture)
-    XCTAssertNil(local.shortcut(for: 48))
-    XCTAssertNil(local.shortcut(for: 49))
+  private func cursorShape(width: Int = 12) throws -> Data {
+    let image = try XCTUnwrap(
+      NSBitmapImageRep(
+        bitmapDataPlanes: nil, pixelsWide: width, pixelsHigh: 16, bitsPerSample: 8,
+        samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
+        bytesPerRow: 0, bitsPerPixel: 0))
+    image.setColor(.black, atX: 3, y: 5)
+    return Data([3, 5]) + (try XCTUnwrap(image.representation(using: .png, properties: [:])))
+  }
 
-    let remote = ViewerShortcutRouting(target: .remote, sendTab: true, sendSpace: true)
-    XCTAssertEqual(remote.shortcut(for: 48), .switchApp)
-    XCTAssertEqual(remote.shortcut(for: 49), .spotlight)
-    XCTAssertNil(remote.shortcut(for: 12))  // Q
-    XCTAssertNil(remote.shortcut(for: 13))  // W
+  func testLocalCursorAndClicksDoNotWaitForTheNextPicture() async throws {
+    _ = NSApplication.shared
+    let wire = Wire(Data([5, 0, 2, 208, 1, 1]))
+    let format = try await wire.channel.negotiate(pixelScroll: true)
+    let input = viewer(wire, format: format)
+    input.present()
+    let changed = XCTestExpectation(description: "AppKit receives the shape before video resumes")
+    var cursor: NSCursor?
+    input.trackCursor {
+      cursor = $0
+      if cursor != nil { changed.fulfill() }
+    }
 
-    let keepTab = ViewerShortcutRouting(target: .remote, sendTab: false, sendSpace: true)
-    XCTAssertTrue(keepTab.requiresCapture)
-    XCTAssertNil(keepTab.shortcut(for: 48))
-    XCTAssertEqual(keepTab.shortcut(for: 49), .spotlight)
-    let keepSpace = ViewerShortcutRouting(target: .remote, sendTab: true, sendSpace: false)
-    XCTAssertTrue(keepSpace.requiresCapture)
-    XCTAssertEqual(keepSpace.shortcut(for: 48), .switchApp)
-    XCTAssertNil(keepSpace.shortcut(for: 49))
+    // Withhold the next frame on a real mux stream until the click has gone out.
+    let pipe = Pipe()
+    let writer = pipe.fileHandleForWriting
+    func length(_ n: Int) -> Data { withUnsafeBytes(of: UInt32(n).bigEndian) { Data($0) } }
+    let shape = try cursorShape()
+    let packet = Data([3]) + length(shape.count) + shape
+    try writer.write(contentsOf: length(1) + length(packet.count) + packet)
+    let channel = try await ComputerChannel.muxStream(pipe.fileHandleForReading)
+    let picture = Task {
+      try await channel.receivePicture(
+        first: false, displaySwitch: false, cursor: { await input.receiveCursor($0) },
+        display: { data, key in
+          XCTAssertFalse(key)
+          XCTAssertEqual(data, Data([42]))
+        }, acknowledge: { await input.acknowledge() })
+    }
+    let result = await XCTWaiter.fulfillment(of: [changed], timeout: 3)
+    XCTAssertEqual(result, .completed)
+    XCTAssertEqual(cursor?.image.size, NSSize(width: 12, height: 16))
+    XCTAssertEqual(cursor?.hotSpot, NSPoint(x: 3, y: 5))
+    let layout = DesktopViewport().layout(
+      in: CGSize(width: 640, height: 480), pixels: CGSize(width: 1280, height: 720), backing: 2)
+    let (x, y) = try XCTUnwrap(layout.hostPoint(CGPoint(x: 100, y: 320), dragging: false))
+    input.pointer(x: x, y: y, buttons: 1, move: false)
+    input.pointer(x: x, y: y, buttons: 0, move: false)
+    await input.flush()
+    let before = await wire.output
+    XCTAssertEqual(
+      before,
+      [
+        Data([0, 0, 0, 0]), Data([1, 1]), Data([3, 1, 0, 200, 0, 200]),
+        Data([3, 0, 0, 200, 0, 200]),
+      ])
+    try writer.write(contentsOf: length(6) + Data([2, 0, 0, 0, 1, 42]))
+    try writer.close()
+    _ = try await picture.value
+    await input.flush()
+    let after = await wire.output
+    XCTAssertEqual(after, before + [Data([0])])
+  }
 
-    let keepBoth = ViewerShortcutRouting(target: .remote, sendTab: false, sendSpace: false)
-    XCTAssertFalse(keepBoth.requiresCapture)
+  func testCursorFollowsFocusAndControlAndRejectsInvalidShapes() async throws {
+    _ = NSApplication.shared
+    let wire = Wire(Data([5, 0, 2, 208, 1, 1]))
+    let format = try await wire.channel.negotiate(pixelScroll: true)
+    let input = viewer(wire, control: false, format: format)
+    let shape = try cursorShape()
+    var cursor: NSCursor?
+    let show: (NSCursor?) -> Void = { cursor = $0 }
+    input.present()
+    input.trackCursor(show)
+    input.receiveCursor(shape)
+    XCTAssertNil(cursor)
+    input.control(true)
+    input.trackCursor(show)
+    input.trackCursor(show)
+    let reset = [
+      Data([0]), Data([3, 5, 0]), try cursorShape(width: 129), try cursorShape(width: 3),
+    ]
+    for invalid in reset {
+      input.receiveCursor(shape)
+      XCTAssertEqual(cursor?.hotSpot, NSPoint(x: 3, y: 5))
+      input.receiveCursor(invalid)
+      XCTAssertEqual(cursor, .arrow)
+    }
+    input.trackCursor(nil)
+    input.receiveCursor(shape)
+    XCTAssertNil(cursor)
+    input.trackCursor(show)
+    input.receiveCursor(shape)
+    input.control(false)
+    input.receiveCursor(shape)
+    XCTAssertNil(cursor)
+    let embedded = viewer(wire)
+    embedded.present()
+    embedded.trackCursor(show)
+    embedded.receiveCursor(shape)
+    XCTAssertNil(cursor)
+    await input.flush()
+    await embedded.flush()
+    let sent = await wire.output
+    XCTAssertEqual(
+      sent, [Data([0, 0, 0, 0]), Data([1, 1]), Data([1, 0]), Data([1, 1]), Data([1, 0])])
+  }
+
+  func testPhysicalKeysRoundTripWithinTheScreenProtocolLimit() {
+    for (code, symbol) in ScreenKeyMap.symbols {
+      XCTAssertEqual(ScreenKeyMap.codes[Int(symbol)], code)
+    }
+    // okou-node closes the input stream on larger keysyms, including XF86 keys.
+    for symbol in ScreenKeyMap.codes.keys {
+      XCTAssertLessThanOrEqual(symbol, 0x0110_ffff)
+    }
+  }
+
+  private func escape(
+    _ type: NSEvent.EventType, at time: TimeInterval, repeating: Bool = false,
+    flags: NSEvent.ModifierFlags = []
+  ) throws -> NSEvent {
+    try XCTUnwrap(
+      NSEvent.keyEvent(
+        with: type, location: .zero, modifierFlags: flags, timestamp: time, windowNumber: 0,
+        context: nil, characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}",
+        isARepeat: repeating, keyCode: 53))
+  }
+
+  func testTappingEscapeSendsOnePressPerTapAndLeavesControlActive() async throws {
+    let wire = Wire()
+    let input = viewer(wire)
+    input.present()
+    let down = try escape(.keyDown, at: 1)
+    XCTAssertFalse(input.shortcut(down, target: .local))
+    XCTAssertTrue(input.shortcut(down, target: .remote))
+    XCTAssertTrue(input.shortcut(try escape(.keyDown, at: 1.5, repeating: true), target: .remote))
+    await input.flush()
+    let beforeRelease = await wire.output
+    XCTAssertTrue(beforeRelease.isEmpty)
+    XCTAssertTrue(input.shortcut(try escape(.keyUp, at: 1.599), target: .remote))
+    XCTAssertTrue(input.shortcut(try escape(.keyDown, at: 1.65), target: .remote))
+    XCTAssertTrue(input.shortcut(try escape(.keyUp, at: 1.7), target: .remote))
+    await input.flush()
+    let result = await wire.output
+    let tap = [Data([2, 1, 0, 0, 255, 27]), Data([2, 0, 0, 0, 255, 27])]
+    XCTAssertEqual(result, tap + tap)
+    XCTAssertTrue(input.controlling)
+  }
+
+  func testNewShortcutCancelsPendingEscapeWithoutStoppingControl() async throws {
+    let wire = Wire()
+    let input = viewer(wire)
+    input.present()
+    XCTAssertTrue(input.shortcut(try escape(.keyDown, at: 1), target: .remote))
+    for type in [NSEvent.EventType.keyDown, .keyUp] {
+      let commandW = try XCTUnwrap(
+        NSEvent.keyEvent(
+          with: type, location: .zero, modifierFlags: .command, timestamp: 1.2, windowNumber: 0,
+          context: nil, characters: "w", charactersIgnoringModifiers: "w", isARepeat: false,
+          keyCode: 13))
+      XCTAssertTrue(input.shortcut(commandW, target: .remote))
+    }
+    input.updateModifiers([], releaseOnly: true)
+    XCTAssertFalse(input.shortcut(try escape(.keyUp, at: 2), target: .remote))
+    XCTAssertTrue(input.controlling)
+    await input.flush()
+    let packets = await wire.output
+    XCTAssertEqual(
+      packets,
+      [
+        Data([2, 1, 0, 0, 255, 235]), Data([2, 1, 0, 0, 0, 119]),
+        Data([2, 0, 0, 0, 0, 119]), Data([2, 0, 0, 0, 255, 235]),
+      ])
+  }
+
+  func testHoldingEscapeStopsControlBeforeKeyUpWithoutSendingEscape() async throws {
+    let wire = Wire()
+    let input = viewer(wire)
+    input.present()
+    let stopped = XCTestExpectation(description: "Desktop switches to view only")
+    withObservationTracking {
+      _ = input.controlling
+    } onChange: {
+      stopped.fulfill()
+    }
+    XCTAssertTrue(input.shortcut(try escape(.keyDown, at: 1), target: .remote))
+    let result = await XCTWaiter.fulfillment(of: [stopped], timeout: 3)
+    XCTAssertEqual(result, .completed)
+    XCTAssertFalse(input.controlling)
+    XCTAssertTrue(input.hasVideo)
+    XCTAssertFalse(input.shortcut(try escape(.keyUp, at: 2), target: .remote))
+    await input.flush()
+    let packets = await wire.output
+    XCTAssertTrue(packets.isEmpty)
+  }
+
+  func testEscapeThresholdAndFocusLossDoNotLeakIntoNextInteraction() async throws {
+    let wire = Wire()
+    let input = viewer(wire)
+    input.present()
+    XCTAssertTrue(input.shortcut(try escape(.keyDown, at: 1), target: .remote))
+    input.release()
+    XCTAssertFalse(input.shortcut(try escape(.keyUp, at: 1.2), target: .remote))
+    XCTAssertTrue(input.controlling)
+    XCTAssertTrue(input.shortcut(try escape(.keyDown, at: 2), target: .remote))
+    XCTAssertTrue(input.shortcut(try escape(.keyUp, at: 2.6), target: .remote))
+    XCTAssertFalse(input.controlling)
+    input.control(true)
+    XCTAssertTrue(input.shortcut(try escape(.keyDown, at: 3, flags: .control), target: .remote))
+    XCTAssertTrue(input.shortcut(try escape(.keyUp, at: 4), target: .remote))
+    input.updateModifiers([], releaseOnly: true)
+    await input.flush()
+    let packets = await wire.output
+    XCTAssertEqual(
+      packets,
+      [
+        Data([2, 1, 0, 0, 255, 227]), Data([2, 1, 0, 0, 255, 27]),
+        Data([2, 0, 0, 0, 255, 27]), Data([2, 0, 0, 0, 255, 227]),
+      ])
+    XCTAssertTrue(input.controlling)
   }
 
   func testViewOnlyBlocksInputAndSuspendingReleasesHeldShortcut() async throws {
@@ -205,10 +411,12 @@ final class ComputerViewerTests: XCTestCase {
     input.scroll(x: 10, y: 20, dx: 1, dy: 5)
     input.acknowledge()
     input.control(true)
-    let routing = ViewerShortcutRouting(target: .remote, sendTab: true, sendSpace: true)
-    let tab = try XCTUnwrap(routing.shortcut(for: 48))
-    input.key(0xffeb, down: true)
-    input.key(tab.rawValue, down: true)
+    let tab = try XCTUnwrap(
+      NSEvent.keyEvent(
+        with: .keyDown, location: .zero, modifierFlags: .command, timestamp: 1, windowNumber: 0,
+        context: nil, characters: "\t", charactersIgnoringModifiers: "\t", isARepeat: false,
+        keyCode: 48))
+    XCTAssertTrue(input.shortcut(tab, target: .remote))
     await input.flush()
     input.release()
     await input.flush()
@@ -254,9 +462,13 @@ final class ComputerViewerTests: XCTestCase {
         ]))
     }
     let wire = Wire()
-    let input = viewer(wire)
+    let input = viewer(
+      wire,
+      format: DesktopFormat(
+        width: 1280, height: 720, codec: 1, pixelScroll: true, localCursor: true))
     _ = try input.configure(catalog(1, 0, 1))
     input.present()
+    input.trackCursor { _ in }
     input.key(0xffeb, down: true)
     await input.flush()
     input.select(2)
@@ -271,6 +483,7 @@ final class ComputerViewerTests: XCTestCase {
     XCTAssertFalse(input.controlling)
     input.present()
     XCTAssertTrue(input.controlling)
+    input.trackCursor { _ in }
     XCTAssertThrowsError(try input.configure(catalog(2, 1, 1)))
     XCTAssertThrowsError(try input.configure(catalog(3, 1, 3)))
     await input.flush()
@@ -278,8 +491,9 @@ final class ComputerViewerTests: XCTestCase {
     XCTAssertEqual(
       result,
       [
-        Data([6, 0, 0, 0, 1]), Data([2, 1, 0, 0, 255, 235]), Data([2, 0, 0, 0, 255, 235]),
-        Data([4, 0, 0, 0, 2]), Data([6, 0, 0, 0, 2]),
+        Data([6, 0, 0, 0, 1]), Data([1, 1]), Data([2, 1, 0, 0, 255, 235]),
+        Data([2, 0, 0, 0, 255, 235]), Data([1, 0]), Data([4, 0, 0, 0, 2]),
+        Data([6, 0, 0, 0, 2]), Data([1, 1]),
       ])
   }
 }
@@ -453,6 +667,60 @@ extension ComputerViewerTests {
     XCTAssertFalse(term.controlling)
     let commands = try await wire.terminalCommands()
     XCTAssertEqual(commands.compactMap { $0["type"].string }, ["attach", "take"])
+  }
+
+  func testWatcherReturnsToAnotherShellWithoutTakingControlUntilSelected() async throws {
+    let wire = Wire()
+    let term = RemoteTerminal(channel: wire.channel, disconnected: {})
+    func receive(_ json: String) throws { try term.receive(Data(json.utf8)) }
+    try receive(#"{"type":"list","ids":["\#(host)","\#(session)"]}"#)
+    try receive(#"{"type":"snapshot","id":"\#(host)","cols":80,"rows":24}"#)
+    try receive(#"{"type":"control","control":true}"#)
+    try receive(#"{"type":"control","control":false}"#)
+    try receive(#"{"type":"detached"}"#)
+    try receive(#"{"type":"list","ids":["\#(session)"]}"#)
+    try receive(#"{"type":"snapshot","id":"\#(session)","cols":80,"rows":24}"#)
+    try receive(#"{"type":"control","control":false}"#)
+    term.input(Data("blocked".utf8))
+    await term.flush()
+    XCTAssertEqual(term.current, session)
+    XCTAssertFalse(term.controlling)
+    let automatic = try await wire.terminalCommands()
+    XCTAssertEqual(automatic.compactMap { $0["type"].string }, ["attach", "list", "attach"])
+    XCTAssertEqual(automatic.last?["id"].string, session)
+
+    term.takeControl()
+    term.input(Data("too early".utf8))
+    try receive(#"{"type":"control","control":true}"#)
+    term.input(Data("resumed".utf8))
+    await term.flush()
+    let commands = try await wire.terminalCommands().dropFirst(automatic.count)
+    XCTAssertEqual(commands.compactMap { $0["type"].string }, ["take", "input"])
+    XCTAssertEqual(commands.compactMap { $0["id"].string }, [session, session])
+    XCTAssertEqual(commands.last?["data"].string, "resumed")
+  }
+
+  func testLaggedViewerResyncsTheSameShellWithoutReclaimingControl() async throws {
+    let wire = Wire()
+    let term = RemoteTerminal(channel: wire.channel, disconnected: {})
+    var screen = Data()
+    term.display = { if case .snapshot(_, let data) = $0 { screen = data } }
+    func receive(_ json: String) throws { try term.receive(Data(json.utf8)) }
+    try receive(#"{"type":"list","ids":["\#(host)"]}"#)
+    try receive(#"{"type":"snapshot","id":"\#(host)","cols":80,"rows":24}"#)
+    try receive(#"{"type":"control","control":true}"#)
+    // The viewer can miss the revocation while falling behind on output.
+    try receive(#"{"type":"detached"}"#)
+    try receive(#"{"type":"list","ids":["\#(host)"]}"#)
+    try receive(#"{"type":"snapshot","id":"\#(host)","cols":80,"rows":24}"#)
+    try receive(#"{"type":"output","data":"QQ=="}"#)
+    try receive(#"{"type":"control","control":false}"#)
+    await term.flush()
+    XCTAssertEqual(screen, Data("A".utf8))
+    XCTAssertFalse(term.controlling)
+    let commands = try await wire.terminalCommands()
+    XCTAssertEqual(commands.compactMap { $0["type"].string }, ["attach", "list", "attach"])
+    XCTAssertEqual(commands.last?["id"].string, host)
   }
 
   func testShellSwitchRevokesQueuedInputAndRestoresSnapshotBeforeControl() async throws {

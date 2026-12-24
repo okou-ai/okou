@@ -11,13 +11,17 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableFloatState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -35,15 +39,18 @@ import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.height
 import kotlin.math.abs
 import kotlinx.coroutines.runBlocking
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -72,6 +79,11 @@ class ImageViewerPagerContainmentTest {
     private fun testBitmap(): Bitmap =
         Bitmap.createBitmap(240, 180, Bitmap.Config.ARGB_8888).apply {
             eraseColor(android.graphics.Color.BLUE)
+        }
+
+    private fun portraitReportBitmap(): Bitmap =
+        Bitmap.createBitmap(360, 800, Bitmap.Config.ARGB_8888).apply {
+            eraseColor(android.graphics.Color.DKGRAY)
         }
 
     private fun hasCustomAction(label: String) =
@@ -414,5 +426,91 @@ class ImageViewerPagerContainmentTest {
         active = true
         compose.waitForIdle()
         compose.runOnIdle { assertTrue(barFocus.requestFocus()) }
+    }
+
+    @Test
+    fun previewOnlyNarrowPortraitImageUsesFullStageAndLeavesFeedbackUnobstructed() {
+        val pager = PagerState(currentPage = 0) { 2 }
+        val tallReport = portraitReportBitmap()
+        var problem by mutableStateOf<ArtifactProblem?>(null)
+        var snackbarMessage by mutableStateOf<String?>(null)
+        compose.setContent {
+            MaterialTheme {
+                val settlement = rememberPagerSettlement(pager)
+                val snackbar = remember { SnackbarHostState() }
+                LaunchedEffect(snackbarMessage) {
+                    val message = snackbarMessage ?: return@LaunchedEffect
+                    snackbar.showSnackbar(
+                        message = message,
+                        withDismissAction = true,
+                        duration = SnackbarDuration.Indefinite,
+                    )
+                }
+                Box(Modifier.size(360.dp, 640.dp).testTag("preview_host")) {
+                    ImageViewerGroup(
+                        pager = pager,
+                        wide = false,
+                        activeUnavailable = false,
+                        countMode = ViewerCountMode.Visible,
+                        keepNeighbors = true,
+                        settlement = settlement,
+                        toolbar = { _, _ -> },
+                    ) { index, zoom, viewer, pagingActions, modifier, animationScale ->
+                        val active = index == settlement.settledPage
+                        ImageViewerPage(
+                            source =
+                                MediaImageSource(
+                                    thumbnail = if (index == 0) tallReport else null,
+                                    fallbackBitmap = if (index == 1) tallReport else null,
+                                    problem = if (index == 0) problem else null,
+                                    previewOnly = index == 0,
+                                ),
+                            description = if (index == 0) "Tall report" else "Downloadable report",
+                            zoom = zoom,
+                            viewer = viewer,
+                            modifier = modifier,
+                            animationScale = animationScale,
+                            pagingFocus =
+                                ViewerPagingFocus(actions = pagingActions, focusForPaging = active),
+                            chrome =
+                                ViewerPageChrome(
+                                    shareSnackbar = snackbar.takeIf { active && index == 0 },
+                                ),
+                        )
+                    }
+                }
+            }
+        }
+
+        compose.waitForIdle()
+        compose.onNodeWithText("Preview only").assertDoesNotExist()
+        val host = compose.onNodeWithTag("preview_host").getUnclippedBoundsInRoot()
+        val restrictedSurface =
+            compose.onNodeWithTag("artifact_preview_surface").getUnclippedBoundsInRoot()
+        assertEquals(host.height.value, restrictedSurface.height.value, 0.5f)
+
+        compose.runOnIdle { problem = ArtifactProblem.Temporary }
+        compose.waitForIdle()
+        val count = compose.onNodeWithTag("artifact_preview_count").getUnclippedBoundsInRoot()
+        val error = compose.onNodeWithText("Couldn’t load image").getUnclippedBoundsInRoot()
+        assertTrue(error.bottom < count.top)
+        assertEquals(8.dp.value, (host.bottom - count.bottom).value, 1f)
+
+        compose.runOnIdle {
+            problem = null
+            snackbarMessage = "Link copied."
+        }
+        compose.waitForIdle()
+        val feedback = compose.onNodeWithTag("artifact_action_feedback").getUnclippedBoundsInRoot()
+        compose.onNodeWithText("Link copied.").assertIsDisplayed()
+        compose.onNodeWithText("Preview only").assertDoesNotExist()
+        assertTrue(feedback.bottom < count.top)
+
+        compose.onNodeWithTag("image_viewer_pager").performTouchInput { swipeLeft() }
+        compose.waitForIdle()
+        compose.onNodeWithText("Preview only").assertDoesNotExist()
+        val downloadableSurface =
+            compose.onNodeWithTag("artifact_preview_surface").getUnclippedBoundsInRoot()
+        assertEquals(host.height.value, downloadableSurface.height.value, 0.5f)
     }
 }

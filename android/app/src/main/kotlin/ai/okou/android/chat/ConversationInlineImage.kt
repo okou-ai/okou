@@ -116,12 +116,13 @@ internal fun ConversationInlineImage(
     find: ConversationFindHighlight?,
     gallery: Boolean = false,
     placeholder: Bitmap? = null,
+    imageRatio: Float? = null,
 ) {
     val colors = MaterialTheme.colorScheme
     val shape = RoundedCornerShape(imageCorner)
     val density = LocalDensity.current
     BoxWithConstraints(
-        Modifier.widthIn(max = if (gallery) 480.dp else OkouControl.mediaTileWidth)
+        (if (gallery) Modifier else Modifier.widthIn(max = OkouControl.mediaTileWidth))
             .fillMaxWidth()
             .heightIn(min = 48.dp)
             .then(if (gallery) Modifier else Modifier.aspectRatio(10f / 9))
@@ -132,13 +133,19 @@ internal fun ConversationInlineImage(
         val reader = checkNotNull(artifacts.images)
         val state = source?.let {
             val request =
-                remember(artifacts.threadId, source, width, gallery) {
-                    InlineImageRequest(
-                        artifacts.threadId,
-                        source,
-                        width,
-                        height = if (gallery) width else null,
-                    )
+                remember(artifacts.threadId, source, width, gallery, imageRatio) {
+                    if (gallery && imageRatio != null && imageRatio < 640f / 2048) {
+                        val height = InlineImageRequest.PAGE_HEIGHT
+                        val pageWidth = (height * imageRatio).toInt().coerceIn(1, minOf(width, 640))
+                        InlineImageRequest(artifacts.threadId, source, pageWidth, height)
+                    } else {
+                        InlineImageRequest(
+                            artifacts.threadId,
+                            source,
+                            width,
+                            height = if (gallery) 2048 else null,
+                        )
+                    }
                 }
             var visible by remember { mutableStateOf(false) }
             val result = if (visible) reader.visibleImageState(request) else reader.get(request)
@@ -297,8 +304,12 @@ internal fun ConversationInlineImage(
                     }
                 }
                 .clip(shape)
-                .background(colors.surfaceContainerHigh)
-                .border(OkouSpace.hairline, colors.outlineVariant, shape)
+                .then(
+                    if (gallery && bitmap != null) Modifier
+                    else
+                        Modifier.background(colors.surfaceContainerHigh)
+                            .border(OkouSpace.hairline, colors.outlineVariant, shape),
+                )
                 .semantics {
                     contentDescription = description
                     if (tileStateDescription != null) stateDescription = tileStateDescription
@@ -307,11 +318,20 @@ internal fun ConversationInlineImage(
             contentAlignment = Alignment.Center,
         ) {
             if (bitmap != null) {
+                val ratio = bitmap.width.toFloat() / bitmap.height
+                val topCrop = gallery && !isVideo && ratio < MinimumGalleryRatio.toFloat()
+                val image =
+                    if (gallery)
+                        Modifier.aspectRatio(ratio.coerceAtLeast(MinimumGalleryRatio.toFloat()))
+                            .align(if (isVideo) Alignment.Center else Alignment.CenterStart)
+                            .clip(shape)
+                    else Modifier.fillMaxSize()
                 Image(
                     remember(bitmap) { bitmap.asImageBitmap() },
                     contentDescription = null,
-                    modifier = Modifier.fillMaxSize().graphicsLayer { alpha = imageOpacity },
-                    contentScale = ContentScale.Fit,
+                    modifier = image.graphicsLayer { alpha = imageOpacity },
+                    contentScale = if (topCrop) ContentScale.Crop else ContentScale.Fit,
+                    alignment = if (topCrop) Alignment.TopCenter else Alignment.Center,
                 )
                 if (playableVideo) {
                     OkouPlayMark(Modifier.testTag("inline_video_play_badge"))

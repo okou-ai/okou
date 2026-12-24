@@ -10,6 +10,115 @@ import XCTest
 
 @MainActor
 final class ChatComposerWorkflowTests: XCTestCase {
+  func testWebSkillDraftCanBeEditedSyncedAndRetriedWithoutLoadingCandidates() async throws {
+    let fixture = AttachmentFlowFixture(failSend: true)
+    let skill: MessageJSON = .object([
+      "type": .string("workspace_skill"), "workspaceId": .string(skillProjectID),
+      "name": .string("review"), "path": .string("skills/review/SKILL.md"),
+      "scope": .string("personal")
+    ])
+    let original = ChatDraftDocument(parts: [skill])
+    let route = "/api/chat-drafts/composer"
+    fixture.state.value.withLock { $0.composerDrafts[route] = ComposerDraft(document: original) }
+    let workspace = fixture.http.workspace(draftsIn: CacheTestDirectory(owner: self))
+    defer { await workspace.close().value }
+    workspace.setPhase(.active)
+    await workspace.prepareWorkspaceComposer()
+    try await waitForBusinessResult(watching: workspace.newComposer) {
+      workspace.newComposer.document == original
+    }
+    let host = UIHostingController(rootView: MentionComposerHarness(workspace: workspace))
+    let window = try await mountMentionHost(host)
+    defer { unmount(window) }
+    let input = try XCTUnwrap(mentionInputs(in: host.view).first)
+    try await focusMentionInput(input)
+    XCTAssertEqual(ComposerAttributedDocument.clipboardText(input.attributedText), "/review")
+    input.selectedRange = NSRange(location: 1, length: 0)
+    input.insertText(" this PR")
+    let expected = ChatDraftDocument(parts: [
+      skill, .object(["type": .string("text"), "text": .string(" this PR")])
+    ])
+    try await waitForBusinessResult(watching: workspace.newComposer) {
+      workspace.newComposer.document == expected
+    }
+    await workspace.newComposer.synchronize()
+    XCTAssertEqual(
+      fixture.state.value.withLock { $0.composerDrafts[route]?.draftUserMessage }, expected)
+    await workspace.sendNewChat()
+    XCTAssertTrue(try XCTUnwrap(workspace.shell.firstInput).canRetry)
+    await workspace.checkFirstInput(retry: true)
+    let writes = fixture.state.value.withLock { $0.messages }
+    XCTAssertEqual(writes.count, 2)
+    XCTAssertEqual(writes.first, writes.last)
+    let sent = try JSONDecoder().decode(MentionSend.self, from: XCTUnwrap(writes.last))
+    XCTAssertEqual(sent.userMessage, expected)
+    XCTAssertTrue(sent.hasTextContent)
+    XCTAssertNotNil(workspace.selectedConversation)
+  }
+
+  func testSameNamedSkillAndWorkflowInsertDistinctPartsInTheProjectComposer() async throws {
+    let project = try JSONDecoder().decode(
+      ChatProject.self,
+      from: Data(
+        #"{"id":"\#(skillProjectID)","name":"Launch","createdAt":0,"updatedAt":0,"connectionId":"74000000-0000-4000-8000-000000000088","path":"/repo"}"#
+          .utf8))
+    let fixture = AttachmentFlowFixture(
+      workflows: { _ in ChatHTTPResponse(body: workflowResponse) },
+      projectSkills: { request in
+        guard request.url?.path == "/api/projects/\(skillProjectID)/skills" else {
+          throw URLError(.unsupportedURL)
+        }
+        return ChatHTTPResponse(body: skillResponse)
+      })
+    let source = ComposerWorkflowSource(client: fixture.http.client, didFail: { XCTFail("\($0)") })
+    let conversation = fixture.conversation(workflowSource: source)
+    defer {
+      conversation.close()
+      source.close()
+    }
+    let mentions = ComposerMentionSource(threads: [], projects: [project], projectID: project.id)
+    let host = UIHostingController(rootView: composer(conversation, mentions: mentions))
+    let window = try await mountMentionHost(host)
+    defer { unmount(window) }
+    let input = try XCTUnwrap(mentionInputs(in: host.view).first)
+    try await focusMentionInput(input)
+    let workflows = conversation.composer.editor.workflows
+    input.insertText("/release")
+    try await waitForDisplayedWorkflow(
+      ComposerFixtureWorkflowID.release, in: input, workflows: workflows)
+    let choices = workflows.matches.filter { $0.name == "release" }
+    XCTAssertEqual(choices.count, 2)
+    XCTAssertEqual(workflows.selectedIndex, -1)
+    let skill = try XCTUnwrap(choices.first { $0.reference != nil })
+    workflows.insert(skill)
+    let expected: MessageJSON = .object([
+      "type": .string("workspace_skill"), "workspaceId": .string(project.id),
+      "name": .string("release"), "scope": .string("workspace"),
+      "path": .string(".claude/skills/release/SKILL.md")
+    ])
+    try await waitForBusinessResult(watching: conversation.composer) {
+      conversation.composer.document.parts.first == expected
+    }
+    XCTAssertTrue(input.isFirstResponder)
+    input.insertText("/release")
+    try await waitForDisplayedWorkflow(
+      ComposerFixtureWorkflowID.release, in: input, workflows: workflows)
+    let workflow = try XCTUnwrap(
+      workflows.matches.first { $0.id == ComposerFixtureWorkflowID.release })
+    workflows.insert(workflow)
+    try await waitForBusinessResult(watching: conversation.composer) {
+      conversation.composer.document.text == " /release "
+    }
+    await conversation.send()
+    let request = try XCTUnwrap(fixture.state.value.withLock { $0.messages.first })
+    let sent = try JSONDecoder().decode(MentionSend.self, from: request)
+    XCTAssertEqual(
+      sent.userMessage.parts,
+      [
+        expected, .object(["type": .string("text"), "text": .string(" /release")])
+      ])
+  }
+
   func testIMEConfirmationCannotInsertWorkflowOrSend() async throws {
     let fixture = workflowFixture()
     let source = ComposerWorkflowSource(client: fixture.http.client, didFail: { _ in })
@@ -119,6 +228,38 @@ final class ComposerWorkflowResourceTests: XCTestCase {
       ["rel", "release", "report-12", "report-132", "research-notes", "pre-release"])
   }
 
+  func testProjectSwitchRejectsPreviousSkillsAndLeavesWorkflowsAvailableOnSkillFailure()
+    async throws
+  {
+    let nextID = "74000000-0000-4000-8000-000000000097"
+    let fixture = AttachmentFlowFixture(
+      workflows: { _ in ChatHTTPResponse(body: workflowResponse) },
+      projectSkills: { request in
+        switch request.url?.path {
+        case "/api/projects/\(skillProjectID)/skills": return ChatHTTPResponse(body: skillResponse)
+        case "/api/projects/\(nextID)/skills":
+          return ChatHTTPResponse(status: 503, errorCode: "SERVICE_UNAVAILABLE", message: "Offline")
+        default: throw URLError(.unsupportedURL)
+        }
+      })
+    let source = ComposerWorkflowSource(client: fixture.http.client, didFail: { _ in })
+    let resources = ComposerWorkflowResources(graph: makeTestWorkspaceGraph())
+    defer {
+      resources.dismiss()
+      source.close()
+    }
+    resources.update(query: "release")
+    resources.reload(source: source, projectID: skillProjectID)
+    let first = try await resources.store.get(resources.matches).value
+    XCTAssertEqual(first.values.compactMap(\.reference).count, 1)
+    resources.reload(source: source, projectID: nextID)
+    XCTAssertFalse(resources.owns(first))
+    let next = try await resources.store.get(resources.matches).value
+    XCTAssertEqual(next.unavailable, .skills(nextID))
+    XCTAssertTrue(next.values.compactMap(\.reference).isEmpty)
+    XCTAssertEqual(next.values.first?.id, ComposerFixtureWorkflowID.release)
+  }
+
   func testCandidateReplacementAndDismissalCancelTheirOriginalHTTP() async throws {
     let oldGate = HTTPResponseGate()
     let dismissedGate = HTTPResponseGate()
@@ -190,14 +331,16 @@ extension XCTestCase {
     AttachmentFlowFixture(workflows: { _ in ChatHTTPResponse(body: workflowResponse) })
   }
 
-  fileprivate func composer(_ conversation: ConversationStore) -> some View {
+  fileprivate func composer(
+    _ conversation: ConversationStore, mentions: ComposerMentionSource? = nil
+  ) -> some View {
     StoreProvider(conversation.composer.store) {
       ChatComposerView(
         isBusy: conversation.isSending, showsProgress: false, canStop: false, needsUpgrade: false,
         error: conversation.error, attachmentURL: conversation.webURL,
         draftState: conversation.composer,
         submit: { await conversation.send() }, refresh: nil,
-        workflowSource: conversation.workflowSource
+        mentionSource: mentions, workflowSource: conversation.workflowSource
       )
       .frame(maxHeight: .infinity, alignment: .bottom)
       .background(Color(uiColor: .systemBackground))
@@ -245,6 +388,10 @@ enum ComposerFixtureWorkflowID {
   static let report132 = "77000000-0000-4000-8000-000000000007"
   static let morning = "77000000-0000-4000-8000-000000000008"
 }
+
+private let skillProjectID = "74000000-0000-4000-8000-000000000099"
+private let skillResponse =
+  #"{"projectId":"\#(skillProjectID)","revision":"1:0","skills":[{"name":"release","description":"Review the release","argumentHint":null,"path":".claude/skills/release/SKILL.md","scope":"workspace"}]}"#
 
 private let workflowResponse =
   #"[{"id":"\#(ComposerFixtureWorkflowID.release)","name":"release","displayName":"Release notes","description":"Summarize the latest changes"},{"id":"\#(ComposerFixtureWorkflowID.quick)","name":"rel","displayName":null,"description":"Quick release check"},{"id":"\#(ComposerFixtureWorkflowID.prerelease)","name":"pre-release","displayName":null,"description":"Prepare a release"},{"id":"\#(ComposerFixtureWorkflowID.research)","name":"research-notes","displayName":"Research notes","description":"Related release research"},{"id":"\#(ComposerFixtureWorkflowID.report12)","name":"report-12","displayName":null,"description":null},{"id":"\#(ComposerFixtureWorkflowID.report132)","name":"report-132","displayName":null,"description":null},{"id":"\#(ComposerFixtureWorkflowID.morning)","name":"morning-brief","displayName":"Morning brief","description":"A daily overview"}]"#

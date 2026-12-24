@@ -598,7 +598,7 @@ internal class ConversationHandoffCardTest : ComposeRuleFixture {
             withOwnedCards(
                 buildStores = { scope ->
                     ConversationActionCardStores(
-                        bankingActions = api.actionModel(scope),
+                        financialCards = ApkFinancialCards(bankingActions = api.actionModel(scope)),
                     )
                 },
                 content = { cards ->
@@ -673,14 +673,17 @@ internal class ConversationHandoffCardTest : ComposeRuleFixture {
             dark = dark,
         ) { scope ->
             ConversationActionCardStores(
-                conversationHandoffs =
-                    ConversationHandoffModel(
-                        fixture.service.conversationActions::handoff,
-                        composer,
-                        {},
-                        {},
-                        scope = scope,
-                        history = history,
+                financialCards =
+                    ApkFinancialCards(
+                        conversationHandoffs =
+                            ConversationHandoffModel(
+                                fixture.service.conversationActions::handoff,
+                                composer,
+                                {},
+                                {},
+                                scope = scope,
+                                history = history,
+                            ),
                     ),
             )
         }

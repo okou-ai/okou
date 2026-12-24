@@ -50,6 +50,7 @@ class MarkdownParseHooks(
     val parseArtifact: ((String) -> MarkdownArtifactMatch?)? = null,
     val classifyAction: ((destination: String, inTable: Boolean, link: Node) -> Any?)? = null,
     val standaloneParagraphAction: ((destination: String) -> Any?)? = null,
+    val resolveRootQuery: ((String) -> String?)? = null,
     val resolveInlineImage: ((String) -> String?)? = null,
     val linkLabelsOnly: Boolean = false,
     val optionsFence: ((json: String, index: Int) -> MarkdownContent?)? = null,
@@ -234,6 +235,7 @@ sealed interface MarkdownInsert {
         val source: String?,
         val description: String,
         val outerLink: String?,
+        val title: String? = null,
     ) : MarkdownInsert
 }
 
@@ -546,10 +548,13 @@ private fun MarkdownContent.findPassages(
 fun parseConversationMarkdownWithLinks(
     source: String,
     allowUrlAfterIdeograph: Boolean = false,
+    scanRootQueries: Boolean = false,
 ): Node =
     parseConversationMarkdownDocumentWithLinks(
         source,
-        relativePrefixes = TrustedPlatformUrls.relativePrefixes,
+        relativePrefixes =
+            if (scanRootQueries) TrustedPlatformUrls.relativePrefixes + "/?"
+            else TrustedPlatformUrls.relativePrefixes,
         completeRelativePaths = listOf(BankingAccessPath),
         allowUrlAfterIdeograph = allowUrlAfterIdeograph,
     )
@@ -682,9 +687,10 @@ fun markdownBlocks(
         showCode && ("~~~" in source || "```" in source || "    " in source || '\t' in source)
     // Share has no link actions, but still excludes URL fragments from color previews.
     val readOnlyColors = readOnlyImageLabel != null && '#' in source
+    val scanRootQueries = parseHooks?.resolveRootQuery != null && "/?" in source
     val needsUrlParser =
         (artifactCards || interactiveLinks || parseHooks?.hasActions == true || readOnlyColors) &&
-            mayContainUrlCandidate(source)
+            (scanRootQueries || mayContainUrlCandidate(source))
     val document =
         when {
             disableRawHtml ->
@@ -696,7 +702,8 @@ fun markdownBlocks(
                 } else {
                     parseOptionsPreviewMarkdownDocument(source)
                 }
-            needsUrlParser -> parseConversationMarkdownWithLinks(source)
+            needsUrlParser ->
+                parseConversationMarkdownWithLinks(source, scanRootQueries = scanRootQueries)
             // CommonMark can decode a destination such as &#47;artifacts/... with no raw URL.
             // Keep inline source spans so the link retains its identity across card boundaries.
             interactiveLinks && ('[' in source || '<' in source) ->
@@ -1034,6 +1041,13 @@ private fun renderMarkdownNode(
             private fun actionFor(destination: String, link: Node): Any? =
                 parseHooks?.classifyAction?.invoke(destination, inTable, link)
 
+            private fun linkDestination(value: String): String? {
+                if (!interactiveLinks) return null
+                if (conversationLink(value) != null) return value
+                return if (value.startsWith("/?")) parseHooks?.resolveRootQuery?.invoke(value)
+                else null
+            }
+
             // Record the Markdown occurrence before localized text or card layout can change
             // its display offset. An image can split a single link into multiple text controls.
             private fun annotateLink(node: Node, url: String, start: Int, end: Int, part: Int = 0) {
@@ -1076,9 +1090,7 @@ private fun renderMarkdownNode(
                     }
                 }
                 append(node.raw)
-                if (interactiveLinks && conversationLink(destination) != null) {
-                    annotateLink(node, destination, start, length)
-                }
+                linkDestination(destination)?.let { annotateLink(node, it, start, length) }
             }
 
             override fun visit(node: org.commonmark.node.CustomBlock) {
@@ -1349,14 +1361,17 @@ private fun renderMarkdownNode(
                         actions?.add(MarkdownInsert.Action(length, length, action))
                         return
                     }
-                    if (interactiveLinks && conversationLink(node.destination) != null) {
+                    linkDestination(node.destination)?.let { destination ->
                         var offset = start
                         for (index in imageCount until images.size) {
                             val image = images[index]
+                            if (destination != node.destination) {
+                                images[index] = image.copy(outerLink = destination)
+                            }
                             if (offset < image.start) {
                                 annotateLink(
                                     node,
-                                    node.destination,
+                                    destination,
                                     offset,
                                     image.start,
                                     index - imageCount,
@@ -1367,7 +1382,7 @@ private fun renderMarkdownNode(
                         if (offset < length) {
                             annotateLink(
                                 node,
-                                node.destination,
+                                destination,
                                 offset,
                                 length,
                                 images.size - imageCount,
@@ -1393,9 +1408,9 @@ private fun renderMarkdownNode(
                     }
                     return
                 }
-                if (interactiveLinks && conversationLink(node.destination) != null) {
+                linkDestination(node.destination)?.let { destination ->
                     if (length == start) append(node.destination)
-                    annotateLink(node, node.destination, start, length)
+                    annotateLink(node, destination, start, length)
                     return
                 }
                 if (readOnlyImageLabel != null && copyTracker == null) {
@@ -1488,6 +1503,7 @@ private fun renderMarkdownNode(
                                 source,
                                 description,
                                 outer,
+                                node.title,
                             ),
                         )
                         return

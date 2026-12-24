@@ -24,6 +24,7 @@ import ai.okou.android.chat.ConversationContentMaxWidth
 import ai.okou.android.chat.ConversationFailureCard
 import ai.okou.android.chat.ConversationFind
 import ai.okou.android.chat.ConversationHistoryModel
+import ai.okou.android.chat.ConversationInteraction
 import ai.okou.android.chat.ConversationLink
 import ai.okou.android.chat.ConversationLinkSource
 import ai.okou.android.chat.ConversationModelControls
@@ -39,7 +40,6 @@ import ai.okou.android.chat.ConversationShareVisit
 import ai.okou.android.chat.ConversationStopNotice
 import ai.okou.android.chat.ConversationToolbarActions
 import ai.okou.android.chat.ConversationToolbarActionsButton
-import ai.okou.android.chat.ConversationTopEdge
 import ai.okou.android.chat.ConversationUiState as HistoryConversationUiState
 import ai.okou.android.chat.HistoryInlineReference
 import ai.okou.android.chat.HistoryPhase
@@ -53,16 +53,16 @@ import ai.okou.android.chat.allowsComputerLink
 import ai.okou.android.chat.composerDestinationHeadroom
 import ai.okou.android.chat.conversationAttachmentPickerAction
 import ai.okou.android.chat.rememberChatModelPicker
+import ai.okou.android.chat.rememberConversationInteraction
 import ai.okou.android.chat.rememberConversationQueueCount
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.foundations.OkouSpace
 import ai.okou.android.feature.browser.R as BrowserR
 import ai.okou.android.foryou.ForYouDirectionMinHeight
 import ai.okou.android.foryou.ForYouModel
-import ai.okou.android.foryou.ForYouScene
 import ai.okou.android.foryou.ForYouScreen
 import ai.okou.android.foryou.ForYouSubtitle
-import ai.okou.android.foryou.forYouBarGround
+import ai.okou.android.foryou.forYouGround
 import ai.okou.android.foryou.rememberForYouScene
 import ai.okou.android.state.WorkflowTab
 import ai.okou.android.state.WorkspaceTarget
@@ -100,6 +100,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.structuralEqualityPolicy
 import androidx.compose.ui.Alignment
@@ -108,6 +109,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -116,6 +118,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
@@ -322,6 +325,7 @@ internal data class WorkspaceDetailChromeSnapshot(
 private data class WorkspaceMainPageContext(
     val pageKey: Any,
     val currentMain: Boolean,
+    val interaction: ConversationInteraction,
     val findMatch: Boolean,
     val chatTarget: WorkspaceTarget.Chat?,
     val pageThread: ConfirmedChat?,
@@ -524,7 +528,6 @@ internal fun WorkspaceDetailBarHost(
     findMatch: Boolean,
     state: WorkspaceState,
     frame: WorkspaceFrameSnapshot,
-    forYouScene: ForYouScene? = null,
 ) {
     val session = frame.session
     val detailBarMetrics = frame.detailBarMetrics
@@ -564,7 +567,7 @@ internal fun WorkspaceDetailBarHost(
             titleTransitionKey =
                 transitionKey.takeUnless { sharing || target == WorkspaceTarget.ForYou },
             subtitle = {
-                if (forYouScene != null && !sharing) ForYouSubtitle()
+                if (showsForYou) ForYouSubtitle()
                 else if (!sharing)
                     detailBarMetrics.projectSubtitle?.let { ConversationProjectSubtitle(it) }
             },
@@ -595,12 +598,8 @@ internal fun WorkspaceDetailBarHost(
             noBackTitleStartInset = if (frame.listWidth == 344) 40.dp else 32.dp,
             showDivider = sharing,
             floatingBack = !sharing,
-            modifier =
-                if (forYouScene != null && !sharing) Modifier.forYouBarGround(forYouScene)
-                else Modifier,
             containerColor =
-                if (forYouScene != null && !sharing) Color.Transparent
-                else MaterialTheme.colorScheme.background,
+                if (sharing) MaterialTheme.colorScheme.background else Color.Transparent,
             windowInsets = PageBarInsets,
             actions =
                 if (sharing) ({ if (visit != null) ConversationShareSelectAll(visit) })
@@ -637,7 +636,7 @@ internal fun WorkspaceConversationSubpageHost(
             if (!state.expandedCode) {
                 fullCodeReader(
                     checkNotNull(models.history),
-                    session.runPresentation(models.composer)?.presentation,
+                    session.runPresentation(models.composerInput)?.presentation,
                     page.visit,
                     listWidth != null,
                 )
@@ -924,85 +923,144 @@ internal fun ColumnScope.WorkspaceMainDetailHost(
     val showsBar =
         (page.target != WorkspaceTarget.List || session.wideWelcome) &&
             !(page.target == WorkspaceTarget.ForYou && detailBarMetrics.compactForYouEditor)
-    if (showsBar) {
-        if (currentMain) {
-            WorkspaceDetailBarHost(route.key, page.findMatch, state, frame, forYouScene)
-        } else {
-            WorkspaceDetailTopBar(
-                title = pageChrome.title,
-                subtitle = {
-                    if (forYouScene != null) ForYouSubtitle()
-                    else pageChrome.projectSubtitle?.let { ConversationProjectSubtitle(it) }
-                },
-                titleStyle =
-                    if (pageConversationTitle) detailBarMetrics.conversationTitleStyle
-                    else MaterialTheme.typography.titleLarge,
-                onBack =
-                    if (pageShowsBack) ({ state.actions.back(frame.backNavigation.backStep) })
-                    else null,
-                backLabel = stringResource(pageBackLabel),
-                horizontalInset =
-                    detailBarInset(pageConversationTitle, forYou = forYouScene != null),
-                titleGap = detailBarTitleGap(pageConversationTitle, forYou = forYouScene != null),
-                noBackTitleStartInset = if (listWidth == 344) 40.dp else 32.dp,
-                modifier =
-                    if (forYouScene != null) Modifier.forYouBarGround(forYouScene) else Modifier,
-                containerColor =
-                    if (page.target == WorkspaceTarget.ForYou) Color.Transparent
-                    else MaterialTheme.colorScheme.background,
-                windowInsets = PageBarInsets,
-                actions =
-                    if (pageChrome.queueCount > 0 || pageChrome.hasToolbarActions) {
-                        {
-                            if (pageChrome.queueCount > 0) {
-                                ConversationQueueButton(pageChrome.queueCount, onClick = {})
+    val safeInsets = WindowInsets.safeDrawing
+    val bar: @Composable () -> Unit = {
+        if (showsBar) {
+            if (currentMain) {
+                WorkspaceDetailBarHost(route.key, page.findMatch, state, frame)
+            } else {
+                WorkspaceDetailTopBar(
+                    title = pageChrome.title,
+                    subtitle = {
+                        if (forYouScene != null) ForYouSubtitle()
+                        else pageChrome.projectSubtitle?.let { ConversationProjectSubtitle(it) }
+                    },
+                    titleStyle =
+                        if (pageConversationTitle) detailBarMetrics.conversationTitleStyle
+                        else MaterialTheme.typography.titleLarge,
+                    onBack =
+                        if (pageShowsBack) ({ state.actions.back(frame.backNavigation.backStep) })
+                        else null,
+                    backLabel = stringResource(pageBackLabel),
+                    horizontalInset =
+                        detailBarInset(pageConversationTitle, forYou = forYouScene != null),
+                    titleGap =
+                        detailBarTitleGap(pageConversationTitle, forYou = forYouScene != null),
+                    noBackTitleStartInset = if (listWidth == 344) 40.dp else 32.dp,
+                    containerColor = Color.Transparent,
+                    windowInsets = PageBarInsets,
+                    floatingBack = true,
+                    actions =
+                        if (pageChrome.queueCount > 0 || pageChrome.hasToolbarActions) {
+                            {
+                                if (pageChrome.queueCount > 0) {
+                                    ConversationQueueButton(pageChrome.queueCount, onClick = {})
+                                }
+                                if (pageChrome.hasToolbarActions) {
+                                    ConversationToolbarActionsButton(onClick = {})
+                                }
                             }
-                            if (pageChrome.hasToolbarActions) {
-                                ConversationToolbarActionsButton(onClick = {})
-                            }
-                        }
-                    } else null,
-            )
+                        } else null,
+                )
+            }
         }
     }
-    val safeInsets = WindowInsets.safeDrawing
+    if (forYouScene != null) {
+        Column(
+            Modifier.fillMaxSize().forYouGround(forYouScene),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            bar()
+            Column(
+                // The bar floats over the page, which runs on behind it.
+                Modifier.zIndex(-1f)
+                    .fillMaxWidth()
+                    .weight(1f)
+                    .then( // The bar's own color already fills the status bar.
+                        if (showsBar)
+                            Modifier.consumeWindowInsets(safeInsets.only(WindowInsetsSides.Top))
+                        else Modifier,
+                    ),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                val resumed by rememberUpdatedState(rememberDestinationResumed())
+                val isCurrentDestination = {
+                    resumed && currentMain && !queue.open && state.isInputVisible(page.target)
+                }
+                val forYou = models.forYou
+                val forYouState = models.forYouState
+                val composer = models.composer
+                if (forYou != null && forYouState != null) {
+                    ForYouScreen(
+                        forYou,
+                        forYouState,
+                        chrome.forYouPositions,
+                        editorState = chrome.forYouEditorState,
+                        wide = listWidth != null,
+                        compactEditor = detailBarMetrics.compactForYouEditor,
+                        scene = forYouScene,
+                        hasDirectionInput = { cardId ->
+                            composer?.hasDirectionInput(cardId) == true
+                        },
+                        isCurrentDestination = isCurrentDestination,
+                        attemptedOption = { cardId ->
+                            models.composerInput
+                                ?.value
+                                ?.entry(ComposerTarget(suggestionId = cardId))
+                                ?.suggestionOption
+                        },
+                    ) { direction, open, inset, modifier, snackbar, feedback, onVoiceBusy ->
+                        if (composer != null) {
+                            WorkspaceForYouEditor(
+                                model = forYou,
+                                busy = forYouState.value.busy,
+                                isCurrentDestination = isCurrentDestination,
+                                composer = composer,
+                                attachmentPicker = frame.attachmentPicker,
+                                direction = direction,
+                                open = open,
+                                inset = inset,
+                                onVoiceBusy = onVoiceBusy,
+                                modifier = modifier,
+                                snackbar = snackbar,
+                                onOptionsFeedbackInOverlay = feedback,
+                                compact = detailBarMetrics.compactForYouEditor,
+                                workflowOverlay = chrome.workflowOverlay,
+                                appBarHeight =
+                                    if (detailBarMetrics.compactForYouEditor) 0.dp
+                                    else detailBarMetrics.appBarHeight,
+                                openUploadedAttachment = frame.openComposerAttachment,
+                                attachmentImages = models.chatArtifacts?.inlineImages,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        return
+    }
+    bar()
+    val titleHeight =
+        with(LocalDensity.current) {
+            detailBarMetrics.conversationTitleStyle.lineHeight.toDp() +
+                if (pageChrome.projectSubtitle == null) 0.dp
+                else MaterialTheme.typography.bodySmall.lineHeight.toDp()
+        }
     Column(
-        Modifier.fillMaxWidth()
+        // The bar floats over the page, which runs on behind it.
+        Modifier.zIndex(-1f)
+            .fillMaxWidth()
             .weight(1f)
             .then( // The bar's own color already fills the status bar.
                 if (showsBar) Modifier.consumeWindowInsets(safeInsets.only(WindowInsetsSides.Top))
                 else Modifier,
             )
-            .then( // For You's cover runs edge to edge under its content.
-                if (page.target == WorkspaceTarget.ForYou) Modifier
-                else Modifier.windowInsetsPadding(safeInsets),
-            ),
+            .windowInsetsPadding(safeInsets),
         horizontalAlignment = Alignment.CenterHorizontally,
-    ) detail@{
-        if (page.target == WorkspaceTarget.ForYou) {
-            val forYou = models.forYou
-            val forYouState = models.forYouState
-            val composer = models.composer
-            if (forYou != null && forYouState != null && composer != null && forYouScene != null) {
-                ForYouScreen(
-                    forYou,
-                    forYouState,
-                    composer,
-                    frame.attachmentPicker,
-                    chrome.forYouPositions,
-                    editorState = chrome.forYouEditorState,
-                    wide = listWidth != null,
-                    compactEditor = detailBarMetrics.compactForYouEditor,
-                    workflowOverlay = chrome.workflowOverlay,
-                    appBarHeight =
-                        if (detailBarMetrics.compactForYouEditor) 0.dp
-                        else detailBarMetrics.appBarHeight,
-                    openUploadedAttachment = frame.openComposerAttachment,
-                    attachmentImages = models.chatArtifacts?.inlineImages,
-                    scene = forYouScene,
-                )
-            }
-            return@detail
+    ) {
+        val resumed by rememberUpdatedState(rememberDestinationResumed())
+        val isCurrentDestination = {
+            resumed && currentMain && !queue.open && state.isInputVisible(page.target)
         }
         val confirmedTarget = pageThread?.let {
             ComposerTarget(threadId = it.id, projectId = it.projectId)
@@ -1023,6 +1081,13 @@ internal fun ColumnScope.WorkspaceMainDetailHost(
             WorkspaceMainPageContext(
                 pageKey = route.key,
                 currentMain = currentMain,
+                interaction =
+                    rememberConversationInteraction(
+                        chatTarget?.id ?: session.provisionalId.takeIf { currentMain },
+                        frame.deepLinkEpoch,
+                        models.history?.responseFeedback,
+                        isCurrentDestination,
+                    ),
                 findMatch = page.findMatch,
                 chatTarget = chatTarget,
                 pageThread = pageThread,
@@ -1036,7 +1101,7 @@ internal fun ColumnScope.WorkspaceMainDetailHost(
             )
         var followup by remember(chatTarget, confirmedTarget) { mutableStateOf<String?>(null) }
         val sendMotion = remember { SendMotion() }
-        val composerLink = remember(pageThread?.id) { ConversationComposerLink() }
+        val composerLink = remember(pageContext.interaction) { ConversationComposerLink() }
         CompositionLocalProvider(
             LocalSendMotion provides sendMotion.takeUnless { rememberReducedMotion() },
             LocalConversationComposerLink provides composerLink,
@@ -1046,6 +1111,7 @@ internal fun ColumnScope.WorkspaceMainDetailHost(
                 frame = frame,
                 pageContext = pageContext,
                 onFollowup = { followup = it },
+                titleHeight = titleHeight.takeIf { showsBar },
                 modifier = Modifier.fillMaxWidth().weight(1f),
             )
             if (pageReplyShare != null) {
@@ -1114,6 +1180,7 @@ private fun WorkspaceConversationTranscriptHost(
     frame: WorkspaceFrameSnapshot,
     pageContext: WorkspaceMainPageContext,
     onFollowup: (String) -> Unit,
+    titleHeight: Dp?,
     modifier: Modifier = Modifier,
 ) {
     val models = frame.models
@@ -1127,9 +1194,10 @@ private fun WorkspaceConversationTranscriptHost(
     val pageDraft = pageContext.pageDraft
     val confirmedTarget = pageContext.confirmedTarget
     val hasComposer = pageContext.hasComposer
+    val composerLink = checkNotNull(LocalConversationComposerLink.current)
     Box(modifier) {
         // Keep the transcript mounted when the list confirms a first send.
-        val threadId = chatTarget?.id ?: session.provisionalId.takeIf { currentMain }
+        val threadId = pageContext.interaction.threadId
         val destinationClearance =
             composerDestinationHeadroom(interactive = true) - ChatComposerTopInset
         val newChatFeedback =
@@ -1227,6 +1295,7 @@ private fun WorkspaceConversationTranscriptHost(
                         composerDraftKey,
                         attachmentPickerSharing,
                         attachmentPicker,
+                        attachmentPicker?.active,
                         state,
                     ) {
                         conversationAttachmentPickerAction(
@@ -1238,18 +1307,28 @@ private fun WorkspaceConversationTranscriptHost(
                             onLaunch = { state.platform.cancelNotificationRouting() },
                         )
                     }
+                val controls =
+                    if (currentMain) session.runPresentation(models.composerInput) else null
                 ConversationRoute(
                     history,
                     threadId,
                     models.listState,
                     Modifier.fillMaxSize(),
                     visible = LocalDestinationInteractive.current,
-                    composer = composer,
+                    localMessages =
+                        if (controls == null)
+                            rememberConversationPreviews(models.composerInput, threadId)
+                        else emptyList(),
+                    interaction = pageContext.interaction,
+                    onRetryRejectedSend =
+                        composer?.let {
+                            { eventId -> composerLink.retryRejectedSend(threadId, eventId) }
+                        },
                     historyAvailable =
                         if (chatTarget == null) session.provisionalChat != null
                         else if (currentMain) !session.awaitingCreatedChat else pageThread != null,
-                    controls = if (currentMain) session.runPresentation(composer) else null,
-                    workflowOverlay = chrome.workflowOverlay,
+                    controls = controls,
+                    workflowOpen = chrome.workflowOverlay.open,
                     feedback =
                         session.conversationSnackbar.takeIf {
                             session.visibleConversationId == threadId &&
@@ -1264,6 +1343,8 @@ private fun WorkspaceConversationTranscriptHost(
                     queuePosition = queue.position,
                     dismissQueue = queue::dismiss,
                     overlayDismissEpoch = frame.deepLinkEpoch,
+                    titleHeight = titleHeight,
+                    underComposer = hasComposer && pageContext.pageShareVisit == null,
                     codeReading = frame.codeReading.takeIf { chatTarget != null },
                     readVisit = session.conversationReadVisit.takeIf { currentMain },
                     modelOptions =
@@ -1271,7 +1352,6 @@ private fun WorkspaceConversationTranscriptHost(
                     actionOrgId = models.actionOrgId,
                     actionUserId = models.actionUserId,
                     shareVisit = pageContext.pageShareVisit,
-                    isSharing = { sharing?.visit?.value != null },
                     onShareReply =
                         if (
                             chatTarget != null && frame.workspaceReady && sharing?.available == true
@@ -1391,10 +1471,12 @@ private fun WorkspaceConversationTranscriptHost(
                     },
                 ) { failure ->
                     val recovery = models.recovery
-                    if (recovery != null && composer != null && confirmedTarget != null) {
+                    val input = models.composerInput
+                    if (recovery != null && input != null && confirmedTarget != null) {
                         AssistantRecoveryPanel(
                             recovery,
-                            composer,
+                            input,
+                            composerLink,
                             confirmedTarget,
                             failure = failure,
                             restoreOpenModelAccountsFocus =
@@ -1412,7 +1494,6 @@ private fun WorkspaceConversationTranscriptHost(
                             },
                             onOpenCredits = actions::openCreditsRecovery,
                             onNewChat = { actions.openRecoveryNewChat(confirmedTarget.projectId) },
-                            onChangeModel = { session.openModelDirectly = true },
                             listState = models.listState,
                         )
                     } else {
@@ -1440,7 +1521,6 @@ private fun WorkspaceConversationTranscriptHost(
                 )
             }
         }
-        if (threadId != null) ConversationTopEdge(Modifier.align(Alignment.TopCenter))
     }
 }
 
@@ -1486,10 +1566,13 @@ private fun WorkspaceConversationBottomBar(
                 ChatComposerField(
                     composer,
                     composerTarget,
-                    modifier = Modifier.widthIn(max = ConversationContentMaxWidth),
+                    // The transcript runs on behind the composer, which keeps its own touches.
+                    modifier =
+                        Modifier.widthIn(max = ConversationContentMaxWidth).pointerInput(Unit) {},
                     followup = followup,
                     onFollowupInserted = onFollowupInserted,
                     conversationLink = LocalConversationComposerLink.current,
+                    isCurrentDestination = pageContext.interaction::canAct,
                     beforeSend = {
                         if (session.wideWelcome) {
                             actions.startNewChat(null, resetDestination = false)
@@ -1501,8 +1584,6 @@ private fun WorkspaceConversationBottomBar(
                     defaultModel =
                         models.defaultModel.takeIf { pageDraft != null || confirmedTarget != null },
                     modelPicker = detailBarMetrics.modelPicker.takeIf { currentMain },
-                    openModelDirectly = currentMain && session.openModelDirectly,
-                    onDirectModelOpened = { session.openModelDirectly = false },
                     conversationSnackbar =
                         session.conversationSnackbar.takeIf {
                             currentMain &&

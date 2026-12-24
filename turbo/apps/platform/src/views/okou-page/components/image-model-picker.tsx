@@ -322,7 +322,7 @@ function useImageModelSelection({
   upgrade,
 }: ImageModelPickerProps) {
   const billing = useLoadable(billingStatusAsync$);
-  const setUpgrading = useSet(upgrade.open$);
+  const setUpgrading = useSet(upgrade.setOpen$);
   const showUpgrade = useImageModelUpgrade(setUpgrading, Boolean(composer));
   const planKey = billing.state === "hasData" ? billing.data.planKey : null;
   const isRestricted = (model: ImageModel) => {

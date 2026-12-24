@@ -20,12 +20,12 @@ explanatory footer:
    - `Build commit` row (no leading icon or reserved icon slot, trailing
      `arrow-up-right`, 40-character lowercase monospace commit SHA wrapping without
      truncation at `320dp` / `200%`), opening the GitHub commit via
-     [External links](../shared/layout-and-navigation.md#external-links).
+     [External links](../../../mobile/design/shared/layout-and-navigation.md#external-links).
    - `Feature switches` navigation row (no leading icon, standard chevron)
      opening the child [Feature switches](#feature-switches) page.
 2. **[Run debug logs](#run-debug-logs)** for the current workspace member.
 3. **`Push diagnostics` group:** Uses the
-   [shared read-only detail card](../shared/components.md#read-only-detail-cards)
+   [shared read-only detail card](../../../mobile/design/shared/components.md#read-only-detail-cards)
    for Google Play services, app notification permission, and the chat-run
    notification channel (keeping labels visible while checking; refreshing
    local checks on entry and foreground return without triggering registration
@@ -73,7 +73,7 @@ keys, descriptions, and maintainers locally after IME commit, plus a
 single-select `FilterChip` opening the maintainer choice panel).
 
 - **Catalog & caching:** Backed by the
-  [ten-minute catalog memory cache](../shared/state-and-feedback.md#catalog-memory-cache)
+  [ten-minute catalog memory cache](../../../mobile/design/shared/state-and-feedback.md#catalog-memory-cache)
   (never loaded during app startup). Group switches in `Released`, `Beta`,
   `Alpha`, and `Internal` order (omitting empty groups). Each row displays the
   exact technical key (`bodyLarge`), server description (`bodyMedium`), and
