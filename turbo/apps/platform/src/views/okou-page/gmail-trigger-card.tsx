@@ -288,7 +288,7 @@ function GmailTriggerInbox({
     return $.workflows.automations.gmail.mailbox;
   });
   const selected = useGet(signals.selectedId$);
-  const select = useSet(signals.selectedId$);
+  const select = useSet(signals.selectMailbox$);
   const busy = useGet(signals.busy$);
   return mailboxes.length > 1 && !created ? (
     <WorkflowSelect
