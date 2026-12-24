@@ -37,13 +37,20 @@ const LOG: &str = concat!(
 );
 
 #[tokio::test]
-async fn deferred_network_upload_emits_only_attributed_provider_requests() {
+async fn only_a_debug_assignment_uploads_network_and_provider_requests() {
     let server = RawHttpTestServer::spawn(vec![accepted(5), accepted(2)]).await;
-    let context = context();
-    let direct = Sink::new(&server.url(), "host-only", "dev", "session".into())
-        .unwrap()
-        .for_job(&context, "v1")
-        .unwrap();
+    let mut context = context();
+    let sink = Sink::new(&server.url(), "host-only", "dev", "session".into()).unwrap();
+    // Use the same populated file for both assignments. Only the opted-in
+    // one can send the raw batch and its two derived provider operations.
+    context.debug_run = false;
+    let ordinary = sink.for_job(&context, "v1").unwrap();
+    assert_eq!(
+        upload_network_logs(&ordinary, context.run_id, Path::new(LOG)).await,
+        NetworkLogUploadSessionOutcome::Excluded
+    );
+    context.debug_run = true;
+    let direct = sink.for_job(&context, "v1").unwrap();
     let outcome = upload_network_logs(&direct, context.run_id, Path::new(LOG)).await;
     assert_eq!(outcome, NetworkLogUploadSessionOutcome::Success);
     let requests = server.assert_finished_with_requests().await;
@@ -101,7 +108,8 @@ async fn deferred_network_upload_emits_only_attributed_provider_requests() {
 #[tokio::test]
 async fn incomplete_network_receipt_cannot_confirm_a_batch() {
     let server = RawHttpTestServer::spawn(vec![accepted(4)]).await;
-    let context = context();
+    let mut context = context();
+    context.debug_run = true;
     let direct = Sink::new(&server.url(), "host-only", "dev", "session".into())
         .unwrap()
         .for_job(&context, "v1")

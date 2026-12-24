@@ -206,6 +206,8 @@ def log_proxy_entry(
     or arbitrary nested values.  Usage underbilling signals should use the
     dedicated usage-underbilling helper for that logging contract.
     """
+    if not proxy_log_path:
+        return
     entry: dict = {
         "timestamp": utc_millisecond_timestamp(),
         "level": log_level,

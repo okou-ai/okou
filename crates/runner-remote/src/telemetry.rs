@@ -30,6 +30,7 @@ struct Destinations {
 
 struct Job {
     run: RunId,
+    debug_run: bool,
     user: String,
     framework: String,
     subscription: Option<String>,

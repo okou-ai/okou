@@ -9,6 +9,7 @@
 use std::process::Stdio;
 
 use chrono::{DateTime, Utc};
+use runner_host::dmesg;
 use tokio::io::{AsyncBufRead, AsyncBufReadExt};
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
@@ -19,7 +20,7 @@ use crate::network_log_drain::{
     DrainableLineReaderExit, NetworkLogDrainProducer, NetworkLogDrainRequest,
     run_drainable_line_reader,
 };
-use crate::network_log_manager::NetworkLogManager;
+use crate::network_log_manager::{NetworkLogManager, SourceEvent};
 use crate::network_log_process::NetworkLogProcess;
 
 /// Prefix used in iptables `--log-prefix` to identify our log lines.
@@ -201,11 +202,13 @@ async fn handle_kmsg_line(network_log_manager: &NetworkLogManager, line: &str) {
         return;
     }
 
-    if let Some(entry) = parse_log_message(line) {
+    if let Some((emitted_at, message)) = dmesg::parse_raw_record(line)
+        && let Some(entry) = parse_log_message(message)
+    {
         // Capture the timestamp before handing the row to the manager so
         // it reflects observation time, not delayed write time.
         let timestamp = Utc::now();
-        append_log_entry(network_log_manager, &entry, timestamp).await;
+        append_log_entry(network_log_manager, &entry, emitted_at, timestamp).await;
     }
 }
 
@@ -224,7 +227,7 @@ struct LogEntry {
 /// ```text
 /// [12345.678901] VM0:10.200.0.2:IN=vm0-ve-00-00 OUT=ens5 SRC=10.200.0.2 DST=8.8.8.8 LEN=64 ... PROTO=UDP SPT=12345 DPT=53
 /// ```
-/// The parser finds `VM0:` anywhere in the line, so the `[timestamp]` prefix is ignored.
+/// The caller checks the kernel timestamp separately from the iptables fields.
 fn parse_log_message(message: &str) -> Option<LogEntry> {
     // Find our prefix
     let prefix_pos = message.find(LOG_PREFIX)?;
@@ -274,13 +277,17 @@ fn extract_field<'a>(line: &'a str, key: &str) -> Option<&'a str> {
 async fn append_log_entry(
     network_log_manager: &NetworkLogManager,
     entry: &LogEntry,
+    emitted_at: dmesg::Timestamp,
     timestamp: DateTime<Utc>,
 ) -> bool {
     network_log_manager
         .record_for_ip(
             &entry.source_ip,
-            Some(entry.packet_size),
-            network_log_row(entry, timestamp),
+            SourceEvent::Packet {
+                bytes: entry.packet_size,
+                emitted_at,
+            },
+            || network_log_row(entry, timestamp),
         )
         .await
 }

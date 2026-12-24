@@ -20,13 +20,14 @@ async def test_traffic_without_inference_includes_partial_and_failed_flows(
     tmp_path, control, real_flow, real_tcp_flow, mitm_ctx, details
 ):
     log = tmp_path / "net.jsonl"
+    proxy = tmp_path / "proxy.jsonl"
     sandbox = _sandbox_without_firewalls(
         tmp_path,
         run_id="run-1",
         sandbox_fields={
             "usageGeneration": "generation-1",
             "networkLogPath": str(log) if details else "",
-            "proxyLogPath": "",
+            "proxyLogPath": str(proxy) if details else "",
         },
     )
     path = _write_registry(tmp_path, sandbox_info=sandbox)
@@ -86,10 +87,13 @@ async def test_traffic_without_inference_includes_partial_and_failed_flows(
     }
     assert read_usage(control)["traffic"] == traffic
     rows = read_jsonl_entries_after_flush(log, missing_ok=True)
+    diagnostics = read_jsonl_entries_after_flush(proxy, missing_ok=True)
     if details:
+        assert any(entry["type"] == "connection_error" for entry in diagnostics)
         assert len(rows) == 4
         assert longest_ms == max(row["latency_ms"] for row in rows)
     else:
         assert not log.exists()
+        assert not proxy.exists()
     mitm_addon.tcp_error(connection)
     assert read_usage(control)["traffic"] == traffic
