@@ -92,8 +92,8 @@ one section below the `Select all ready` section.
 
 ### iOS
 
-For a single Gmail draft with reviewed sending enabled, open the large
-(`.large`) sheet titled `Draft` (or `Email` once sent). Show the subject as a
+For a single Gmail draft with reviewed sending enabled, open a full-height
+sheet titled `Draft` (or `Email` once sent). Show the subject as a
 heading, group the sender (`From:`) and nonempty recipient lines (`To:`, `Cc:`,
 `Bcc:`) above the selectable plain-text message, and follow the message with the
 available attachment filenames and `Open in Gmail`. Omit the attachment area for
@@ -239,7 +239,7 @@ that stops being ready.
     auth/session failures. Per-row outcomes: `Failed` (`Error`),
     `Outcome unknown`, `Rate limited`, `No recipients` (`OnSurfaceVariant`).
 - **iOS:**
-  - **Segmented controls & inline expansion:** Presents a `.large` approval
+  - **Segmented controls & inline expansion:** Presents a full-height approval
     sheet with a segmented control (`All`, `Draft`, `Sent` without counts), a
     `Select all ready` toggle, and an `Expand all` / `Collapse all` button.
     Loads rows via infinite scroll in increments of 20 rather than numbered
@@ -374,7 +374,7 @@ that stops being ready.
     draft replacement, full-screen vs. panel attachment preview, `Check status`
     reconciliation, and `320dp` / `200%` wrapping in light and dark themes.
 - On iOS:
-  - Check short and long reviewed Gmail drafts (`.large` `"Draft"` / `"Email"`
+  - Check short and long reviewed Gmail drafts (full-height `"Draft"` / `"Email"`
     sheet, inline `"Send this email?"` confirmation, large text stacking, known
     empty, named, and missing attachment details) and plain non-reviewed single
     drafts (system confirmation dialog, non-clickable attachment counts, static

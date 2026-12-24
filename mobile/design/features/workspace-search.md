@@ -30,7 +30,7 @@ directory scope.
   start pane in two-pane layouts, mirror in RTL, reverse smoothly on
   interruption, and settle immediately at reduced motion. On phone return from a
   search destination, restore Search directly without replaying the Home morph.
-- **iOS:** Presents as a native `.large`-detent modal sheet with a visible drag
+- **iOS:** Presents as a native large-detent modal sheet with a visible drag
   indicator, fixed search field (`Search`), trailing circular Liquid Glass close
   button (no separate inline clear button), and a `.hard` top scroll edge so
   results terminate cleanly beneath the search header.
@@ -176,7 +176,7 @@ date, and `N matches` when multiple), workflows (`Workflows`), and artifacts
     `Top match` promotion, heading result counts, `View all` buttons, or
     `Search all types`.
   - **Emoji match highlighting:** Because color emoji ignore bold emphasis,
-    matched emoji graphemes in message snippets receive a subtle `brandSubtle`
+    matched emoji graphemes in message snippets receive a subtle `brand-subtle`
     background tint while leaving unmatched text and emoji unchanged.
   - **Row actions & errors:**
     - Tapping a **Workflow** (`workflow` icon, title + one-line description)
@@ -233,7 +233,7 @@ date, and `N matches` when multiple), workflows (`Workflows`), and artifacts
   for Options cards / workflow recaps / Mermaid / closed HTML previews (with
   previews on and off), exact message jump, and wide two-pane hub persistence
   with dirty-editor discard guards at `200%` font scale.
-- On iOS: verify `.large`-detent modal sheet presentation with `.hard` top
+- On iOS: verify large-detent modal sheet presentation with `.hard` top
   scroll edge and trailing circular Liquid Glass close button, 5-category chip
   rail, blank `Workflows` listing (`Loading workflows…`) and blank `Artifacts`
   empty state (`Search artifacts` / `Find a file, site or deck by its name.`),

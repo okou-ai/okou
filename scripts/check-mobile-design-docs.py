@@ -17,19 +17,24 @@ SWITCH_VALUE_RE = re.compile(r'=\s*"([A-Za-z0-9_]+)"')
 
 PLUMBING_PATTERNS = (
     (
-        "Android/SDK symbol",
+        "Android/iOS SDK symbol",
         re.compile(
             r"\b(?:"
             r"AuthenticatedWebActivity|FileProvider|ClipData|ListView|ImageDecoder"
             r"|OpenMultipleDocuments|MULTI_PROFILE|WEB_ORIGIN"
             r"|clipToPadding|wrap_content|match_parent|minHeight|widthDp"
             r"|safeDrawing|adjustResize|serverAuthCode"
-            r"|Intent\.ACTION_[A-Z0-9_]+|FLAG_ACTIVITY_[A-Z0-9_]+"
+            r"|Intent\.ACTION_[A-Z0-9_]+|FLAG_ACTIVITY_[A-Z0-9_]+|FLAG_SECURE"
             r"|ImeAction\.[A-Za-z0-9_]+|Clerk\.auth\.[A-Za-z0-9_]+"
             r"|Identity\.getAuthorizationClient"
             r"|java\.util\.[A-Za-z0-9_]+|androidx\.[A-Za-z0-9_.]+"
             r"|com\.strava"
-            r")\b|okou-auth-web"
+            r"|SFSafariViewController|ASWebAuthenticationSession|AVPlayer|QLPreviewController"
+            r"|DisclosureGroup|confirmationDialog|SecureField"
+            r"|systemSmall|systemMedium|systemLarge"
+            r"|accessoryRectangular|accessoryCircular|accessoryInline"
+            r"|brandSubtle|chromeProfiles|GMAIL_DRAFT_READ_TIMEOUT"
+            r")\b|okou-auth-web|#if DEBUG|\.searchable\b"
         ),
     ),
     (

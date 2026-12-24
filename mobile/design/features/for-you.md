@@ -26,7 +26,7 @@ Show `For you` over the second line `Okou’s picks to handle` (`Footnote`,
 `OnSurface` at `72%`), with no count or place in the deck:
 
 - **Warm ground:** For You is the one page whose ground is not the white canvas:
-  the grouped ground (`GroupedBackground`) warmed at the top by a `brandSubtle`
+  the grouped ground (`GroupedBackground`) warmed at the top by a `brand-subtle`
   wash (`55%` → `25%` at `42%` → `0`, a warm brown at night). The brand's line
   brush (in the action amber at `12%` by day and `8%` at night) stands in the
   four corners, each a quarter turn from the last, masked away well before the

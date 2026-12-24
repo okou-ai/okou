@@ -181,11 +181,11 @@ from the active workspace's confirmed snapshot.
     when needed.
 - **iOS:**
   - **Families & lock-screen privacy:** Ships as the Okou status widget across
-    **6 WidgetKit families**: Home Screen `systemSmall`, `systemMedium` (2
-    rows), and `systemLarge` (6 rows), plus Lock Screen `accessoryRectangular`,
-    `accessoryCircular`, and `accessoryInline`. Chat titles use system privacy
-    redaction so Lock Screen widgets redact titles while the device is locked;
-    when signed out, Lock Screen families show `Open Okou to sign in`.
+    **6 WidgetKit families**: small, medium (2 rows), and large (6 rows) Home
+    Screen widgets, plus rectangular, circular, and inline Lock Screen widgets.
+    Chat titles use system privacy redaction so Lock Screen widgets redact
+    titles while the device is locked; when signed out, Lock Screen families
+    show `Open Okou to sign in`.
   - **Time-of-day timeline & moods:** Advances across 4 daily timeline steps
     (`05:00` morning, `11:00` day, `17:00` evening, `22:00` night), pairing
     time-of-day new-chat greetings with 7 Okou moods (`ready`, `evening`,
@@ -194,10 +194,10 @@ from the active workspace's confirmed snapshot.
     Screen) and switching quiet copy from `Nothing running` to
     `All quiet tonight` at night.
   - **Layouts & rows:**
-    - `systemSmall`: Shows the lead active chat (mascot, `Finished` or `Working`
-      label, up to 4 title lines, relative time or live running timer) or quiet
-      mascot over the greeting and quiet note.
-    - `systemMedium` / `systemLarge`: Unified header with mascot (`44pt` medium,
+    - Small Home Screen: Shows the lead active chat (mascot, `Finished` or
+      `Working` label, up to 4 title lines, relative time or live running timer)
+      or quiet mascot over the greeting and quiet note.
+    - Medium and large Home Screen: Unified header with mascot (`44pt` medium,
       `48pt` large), quiet greeting or busy summary (`N unread · M working` over
       `Updated <time>`), and a top-right `36pt` circular `square-pen` `New chat`
       button. Quiet large widgets show a `Pinned`, `Recent`, or
@@ -208,14 +208,11 @@ from the active workspace's confirmed snapshot.
       monospaced elapsed timer beside a `9pt` `Running` dot on a `15pt`
       translucent ring for `Working`, `pencil` for drafts, or short relative
       time (`Just now`, `4m`, `2h`, weekday) for idle rows.
-    - Lock Screen families: `accessoryRectangular` shows heading
+    - Lock Screen families: Rectangular shows heading
       (`Finished`/`Working`/`Okou`), lead title (privacy-redacted), and count
-      summary (or quiet greeting); `accessoryCircular` shows the monochrome
-      mascot opening New Chat; `accessoryInline` shows `Okou: N unread`,
-      `Okou: N working`, or the greeting.
-  - **Reserved approval state:** The widget model and views include a `Needs
-    you` / `Review` (`shield-alert`, warning tint) tier ahead of unread/working
-    for future approval prompts.
+      summary (or quiet greeting); circular shows the monochrome mascot opening
+      New Chat; inline shows `Okou: N unread`, `Okou: N working`, or the
+      greeting.
   - **Publishing & routing:** Publishes snapshots only while at least one widget
     instance is installed (clearing on sign-out or workspace switch). Tapping a
     chat opens it only when the active workspace matches the snapshot's

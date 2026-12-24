@@ -274,9 +274,9 @@ commitments.
 ### Color exceptions
 
 This table is the single registry for intentional Okou color overrides (entries
-written with Material 3 role names currently document Android until their owning
-feature is unified across Android and iOS; any unlisted control uses its
-platform default mapping).
+written with Material 3 role names specify the Android treatment, with iOS
+equivalents noted where both platforms override defaults; any unlisted control
+uses its platform default mapping).
 
 | Control                                                                                                                                                                                                                                                  | Treatment and scope                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |

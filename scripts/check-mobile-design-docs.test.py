@@ -120,6 +120,8 @@ class DesignDocsAuditTest(unittest.TestCase):
                 "mobile/design/features/f.md": (
                     "# Feature\n\n"
                     "Open AuthenticatedWebActivity at `/browsers/123` with `java.util.zip`.\n"
+                    "Avoid `ASWebAuthenticationSession`, `AVPlayer`, `FLAG_SECURE`, `.searchable`,\n"
+                    "`#if DEBUG`, `systemSmall`, and `brandSubtle`.\n"
                     "Gate behind `_googleOAuthRemediation` or chatForms, not `banking`.\n"
                 ),
                 "turbo/packages/core/src/feature-switch-key.ts": (
@@ -133,11 +135,21 @@ class DesignDocsAuditTest(unittest.TestCase):
         )
         errors = audit.violations(root)
         joined = "\n".join(errors)
-        self.assertIn("AuthenticatedWebActivity", joined)
-        self.assertIn("/browsers/", joined)
-        self.assertIn("java.util.zip", joined)
-        self.assertIn("_googleOAuthRemediation", joined)
-        self.assertIn("chatForms", joined)
+        for forbidden in (
+            "AuthenticatedWebActivity",
+            "/browsers/",
+            "java.util.zip",
+            "ASWebAuthenticationSession",
+            "AVPlayer",
+            "FLAG_SECURE",
+            ".searchable",
+            "#if DEBUG",
+            "systemSmall",
+            "brandSubtle",
+            "_googleOAuthRemediation",
+            "chatForms",
+        ):
+            self.assertIn(forbidden, joined)
         self.assertNotIn("banking", joined)
 
     def test_ignores_fenced_code_and_link_destinations(self):

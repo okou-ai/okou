@@ -90,7 +90,7 @@ connected/attention status).
 
 - **Android:** Each connector is a borderless Material 3 `Card` on the `16dp`
   page edge. The whole card opens the connector; a two-pane layout marks the
-  open connector with the `secondaryContainer` fill and selected semantics. The
+  open connector with the `SecondaryContainer` fill and selected semantics. The
   name uses `bodyLarge` Medium on one line over up to two `bodySmall` supporting
   lines (description or custom protocol · target). In a trailing `48dp` column,
   show a `16dp` chevron (`TrailingValue`) once the connector has an account, or
@@ -264,8 +264,8 @@ a local staged draft, `Reset` back to catalog defaults, and a pinned bottom
     retaining remaining edits.
 - **iOS:**
   - Hidden until at least one account is connected for the service (no read-only
-    preview without an account). Pushed as a grouped `Permissions` page with
-    `.searchable` (`Find permissions` — note copy difference from Android's
+    preview without an account). Pushed as a grouped `Permissions` page with a
+    native search bar (`Find permissions` — note copy difference from Android's
     `Search permissions`) and a pinned `Cancel` / `Apply` bar at the bottom.
   - Top row shows `"<connector> · All chats and accounts"` with a trailing
     `Reset` button guarded by a `"Reset permissions?"` / `"Apply to save."`
@@ -337,8 +337,8 @@ cancel, or exit.
     sheet with method picker, manual fields, start-option pickers, and inline
     notices (no collapsible `Setup instructions` accordion).
   - Launches browser OAuth in the user's default external browser via the system
-    URL handler (never `ASWebAuthenticationSession`; an in-app Safari view is
-    used only for managed-only web fallbacks).
+    URL handler (never an in-app authentication session; an in-app Safari view
+    is used only for managed-only web fallbacks).
   - Supports native provider apps for **Strava, TikTok, and Dropbox** with
     automatic browser fallback.
   - Copy differences vs. Android: `Submit code` (iOS) vs. `Confirm code`

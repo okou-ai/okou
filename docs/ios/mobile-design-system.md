@@ -892,6 +892,8 @@ against an isolated `.invalid` HTTP fixture with suggestion and paused-automatio
 the deck, the dock, dismissal and the caught-up panel can be checked without signing
 in or sending read receipts. Add `--for-you-deck-slow` to hold the first load (the skeleton)
 and every choice (a direction's progress), or `--for-you-deck-failure` to fail the first load.
+In Debug builds, `--computer-access-cards` opens `ComputerAuthorizationGallery` directly without
+signing in.
 
 The Iconography page's **Native icon calibration** includes native SF Symbol and
 Okou glass actions, list labels, and a real UIKit menu containing both image

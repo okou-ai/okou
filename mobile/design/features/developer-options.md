@@ -42,9 +42,9 @@ platform's diagnostic and design-review workflows.
        skips and historical failures in `OnSurfaceVariant`; process-local and
        cleared on session change).
 - **iOS:**
-  - Exposes a Debug-build-only (`#if DEBUG`, omitted completely from Release
-    builds) `Developer` section inside [Settings](settings.md#settings-layout)
-    between `Support` and `Account`, with English-only labels and section footer
+  - Exposes a Debug-build-only (omitted completely from Release builds)
+    `Developer` section inside [Settings](settings.md#settings-layout) between
+    `Support` and `Account`, with English-only labels and section footer
     `"Only in Debug builds."`:
     - `Design system` (`layout-grid` icon): pushes the live interactive Design
       System Catalog inside Settings (Foundations, Components, Patterns, and
@@ -53,13 +53,9 @@ platform's diagnostic and design-review workflows.
     - `Results in a chat` (`images` icon): pushes the result styles gallery
       showing every chat result card state, live website snapshot, and Quick
       Look covers.
-  - **Debug and Staging launch arguments:** Isolated design and fixture
-    galleries can also be launched directly without signing in or initializing
-    product services via launch arguments (`--mobile-design-system`,
-    `--composer-preview`, `--result-styles`, `--chat-cards`,
-    `--chat-sync-status`, `--computer-access-cards`, `--for-you-deck`,
-    `--for-you-deck-slow`, and `--for-you-deck-failure`); see
-    [The catalog](../../../docs/ios/mobile-design-system.md#the-catalog).
+  - Debug and Staging builds also support launching isolated design and fixture
+    galleries directly without signing in; see the engineering launch-argument
+    reference in [The catalog](../../../docs/ios/mobile-design-system.md#the-catalog).
   - Runtime workspace-gated `Build commit`, `Feature switches`,
     `Run debug logs`, and `Push diagnostics` are currently implemented on
     Android only.
@@ -148,8 +144,7 @@ single-select `FilterChip` opening the maintainer choice panel).
     `"Only in Debug builds."`) appears in Debug builds, pushes both pages with
     Back returning to Settings and trailing `x` dismissing Settings, and is
     completely omitted from Release builds.
-  - Verify Debug/Staging launch arguments (`--mobile-design-system`,
-    `--composer-preview`, `--result-styles`, `--chat-cards`,
-    `--chat-sync-status`, `--computer-access-cards`, `--for-you-deck`) open
+  - Verify Debug/Staging catalog launch entries documented in
+    [The catalog](../../../docs/ios/mobile-design-system.md#the-catalog) open
     their isolated galleries without signing in or initializing product
     services.

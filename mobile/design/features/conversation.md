@@ -379,16 +379,19 @@ row and show the paused card reading `Run paused — resume anytime.` (`circle-p
 even if the run ended before its first reply.
 
 - **Android:** The summary's `48dp` touch target overflows the `28dp` line by up
-  to `10dp` above and below. Plays the 8s daydream animated avatar while queued,
-  processing, or replying (static at reduced motion), keeping animation
-  continuous across waiting-to-first-reply handoff. Uses static normal
-  expression on completion, crossed eyes on failure, and surprised expression
-  when stopped (retaining the identity row and terminal avatar with the failure
-  or paused card `8dp` below).
+  to `10dp` above and below. Plays the gentle 8s idle animated avatar on the
+  latest assistant reply group (queued, working, replying, and after normal
+  completion) while visible and at rest, pausing while the transcript is
+  actively scrolling, off-screen, or backgrounded, and holding static under
+  reduced motion. Keeps playback continuous across waiting-to-reply and
+  completion handoffs while earlier reply groups stay static (including during
+  share selection). Uses static crossed eyes on failure and a surprised
+  expression when stopped (retaining the identity row and terminal avatar with
+  the failure or paused card `8dp` below even if a run ends before its first
+  reply).
 - **iOS:** Uses the 21-mood avatar rig playing its `idle` animation at `30fps`
-  on the latest assistant group only, holding earlier groups `.still` (static
-  under reduced motion) with no separate failure or stopped expression
-  overrides.
+  on the latest assistant group only, holding earlier groups still (static under
+  reduced motion) with no separate failure or stopped expression overrides.
 
 ### Activity and Stop
 

@@ -89,8 +89,8 @@ on-canvas `Preview only` overlay over the image.
   - Routes oversized (`> 16 MP`), animated (GIF, APNG, WebP, HEIF), and SVG
     images into a sandboxed zero-JS local web document (directory-scoped hard
     link, strict `default-src 'none'; img-src file: data:` CSP, no network
-    access) so WebKit tiles large originals and plays animations safely without
-    allocating a full bitmap in app memory.
+    access) so the platform web engine tiles large originals and plays animations
+    safely without allocating a full bitmap in app memory.
   - Terminal failures replace the stage with the full-screen
     `"Unable to open result"` empty state and `"Retry"` rather than retaining
     the thumbnail under a bottom error pill.
@@ -222,7 +222,7 @@ external links off to the system browser.
     bypass or automatically retry on resume. A new authorization received after
     the failure can reload the same URL.
 - **iOS:**
-  - Uses the same isolated non-persistent `WKWebView` (no app tokens, cookies,
+  - Uses the same isolated non-persistent web viewer (no app tokens, cookies,
     or native bridge; web inspector disabled; inline media playback enabled;
     same-origin navigation only; user-tapped `http`/`https`/`mailto` links hand
     off to the system browser) for **both** hosted HTML presentations and hosted
@@ -265,7 +265,7 @@ external links off to the system browser.
     audio, native fullscreen/PiP/AirPlay/speed controls, and the audio-session
     conflict banner
     (`"Audio is unavailable right now. End any call or recording in another app, then try again."`).
-  - Verify native Quick Look for PDF and `.pptx` files, and ephemeral
-    `WKWebView` for both hosted presentations and hosted websites (floating
-    `"Loading page…"`, 1-time expired URL renewal, `Share website link`, and
-    `"Open in browser"` on failure).
+  - Verify native Quick Look for PDF and `.pptx` files, and the isolated
+    ephemeral web viewer for both hosted presentations and hosted websites
+    (floating `"Loading page…"`, 1-time expired URL renewal,
+    `Share website link`, and `"Open in browser"` on failure).

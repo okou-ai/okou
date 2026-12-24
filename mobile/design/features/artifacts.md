@@ -218,7 +218,7 @@ retry on retryable load failures.
     disallowed. `Details` and `View source conversation` are not currently
     shipped on iOS.
   - **Hosted websites & covers:** Hosted websites render live inside an embedded
-    ephemeral `WKWebView` (see
+    ephemeral web viewer (see
     [Presentation viewer](media-viewers.md#presentation-viewer)) with off-screen
     website cover snapshotting powering in-chat website cards, rather than a
     static cover-only preview.
@@ -439,7 +439,7 @@ conversation's [composer draft](composer.md#quoted-passages).
     `Share or save to Files` / `Download file to share or save` /
     `Share website link`, `chevron-left`/`chevron-right` for image galleries,
     trailing `x`), and preview-only ZIP hiding download/share when disallowed.
-  - Verify embedded ephemeral `WKWebView` for hosted websites, off-screen
+  - Verify embedded ephemeral web viewer for hosted websites, off-screen
     website cover snapshots on chat cards, `Deliverables (N)` + `View all` rail
     and sheet for collapsed intermediate work, `File details unavailable`
     disclosure, image-only pager with `2 / 5` count on uploaded attachments
