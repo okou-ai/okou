@@ -1,11 +1,4 @@
-import {
-  command,
-  computed,
-  state,
-  type Command,
-  type Computed,
-  type State,
-} from "ccstate";
+import { command, computed, state, type Command, type Computed } from "ccstate";
 import {
   chatThreadDateDividers,
   type ChatDateDivider,
@@ -60,7 +53,10 @@ export interface ChatThreadRowSignals {
 }
 
 interface ChatThreadRow extends ChatThreadRowSignals {
-  readonly internalModel$: State<ChatThreadRowModel>;
+  readonly reconcileModel$: Command<
+    void,
+    [ChatThreadRowModel, ReadonlyMap<string, EnrichedChatEvent>]
+  >;
 }
 
 interface ChatThreadRowDraft {
@@ -294,7 +290,6 @@ function reconcileRowModel(
     : candidate;
 }
 
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.internalModel$
 function createChatThreadRow(
   model: ChatThreadRowModel,
   scrollTargetEventId$: Computed<string | null>,
@@ -303,6 +298,19 @@ function createChatThreadRow(
   const model$ = computed((get) => {
     return get(internalModel$);
   });
+  const reconcileModel$ = command(
+    (
+      { get, set },
+      draft: ChatThreadRowModel,
+      previousEvents: ReadonlyMap<string, EnrichedChatEvent>,
+    ) => {
+      const previous = get(model$);
+      const next = reconcileRowModel(previous, draft, previousEvents);
+      if (next !== previous) {
+        set(internalModel$, next);
+      }
+    },
+  );
   const expandedKey$ = state<string | null>(null);
   const toggleRunWorkExpanded$ = command(({ get, set }, key: string) => {
     set(expandedKey$, get(expandedKey$) === key ? null : key);
@@ -324,7 +332,7 @@ function createChatThreadRow(
       })
     );
   });
-  return { internalModel$, model$, runWorkExpanded$, toggleRunWorkExpanded$ };
+  return { model$, reconcileModel$, runWorkExpanded$, toggleRunWorkExpanded$ };
 }
 
 /**
@@ -379,7 +387,7 @@ export function createChatThreadRows({
     const drafts = get(rowDrafts$);
     const previousRows = get(internalVisibleRows$);
     const previousModels = previousRows.map((row) => {
-      return get(row.internalModel$);
+      return get(row.model$);
     });
     const previousEvents = rowEventsById(previousModels);
     // Every draft shares the window's divider and model-change maps.
@@ -402,32 +410,26 @@ export function createChatThreadRows({
           );
     const rowsByKey = get(internalRowsByKey$);
 
-    // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.internalModel$
     const rows = drafts.map(({ key, model }) => {
       const existing = rowsByKey.get(key);
-      const previous = existing ? get(existing.internalModel$) : undefined;
-      const next = reconcileRowModel(
-        previous,
-        {
-          ...model,
-          dateDividers: dateDividers ?? model.dateDividers,
-          modelChanges: modelChanges ?? model.modelChanges,
-        },
-        previousEvents,
+      const draft = {
+        ...model,
+        dateDividers: dateDividers ?? model.dateDividers,
+        modelChanges: modelChanges ?? model.modelChanges,
+      };
+      if (existing) {
+        set(existing.reconcileModel$, draft, previousEvents);
+        return existing;
+      }
+      return createChatThreadRow(
+        reconcileRowModel(undefined, draft, previousEvents),
+        scrollTargetEventId$,
       );
-      if (!existing) {
-        return createChatThreadRow(next, scrollTargetEventId$);
-      }
-      if (next !== previous) {
-        set(existing.internalModel$, next);
-      }
-      return existing;
     });
     if (!equalArrays(previousRows, rows)) {
       set(
         internalRowsByKey$,
         new Map(
-          // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return[].internalModel$
           drafts.map(({ key }, i) => {
             return [key, rows[i]!] as const;
           }),
