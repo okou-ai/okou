@@ -41,6 +41,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS-w800dp-h1000dp")
@@ -106,6 +107,7 @@ class MarkdownLayoutTest {
     }
 
     @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun threeColumnChineseAndEnglishProseTablesFitInsideAvailableWidth() {
         val chineseMarkdown =
             """
@@ -200,12 +202,13 @@ class MarkdownLayoutTest {
     }
 
     @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun fiveColumnAndWideTokenOrMediaTablesOverflowNaturallyToFloorTotal() {
         val fiveColumnMarkdown =
             """
             | 一列标题 | 二列标题 | 三列标题 | 四列标题 | 五列标题 |
             | --- | --- | --- | --- | --- |
-            | 这是一段较长的第一列中文内容 | 这是一段较长的第二列中文内容 | 这是一段较长的第三列中文内容 | 这是一段较长的第四列中文内容 | 这是一段较长的第五列中文内容 |
+            | 这是一段足够长的第一列中文说明文字用来保证单行自然宽度超过最小列宽 | 这是一段足够长的第二列中文说明文字用来保证单行自然宽度超过最小列宽 | 这是一段足够长的第三列中文说明文字用来保证单行自然宽度超过最小列宽 | 这是一段足够长的第四列中文说明文字用来保证单行自然宽度超过最小列宽 | 这是一段足够长的第五列中文说明文字用来保证单行自然宽度超过最小列宽 |
             """
                 .trimIndent()
         val wideUrl = "https://example.com/very/long/unbreakable/path/segment/alpha"
@@ -310,6 +313,7 @@ class MarkdownLayoutTest {
     }
 
     @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun tableColumnWidthsRemainStableAcrossScreenWidthsAndFontScale() {
         val mixedMarkdown =
             """
@@ -383,7 +387,7 @@ class MarkdownLayoutTest {
                     wordMaxPx,
                 ),
             )
-            assertFalse(exceedsWidthLowerBound(AnnotatedString("a".repeat(25)), style, wordMaxPx))
+            assertFalse(exceedsWidthLowerBound(AnnotatedString("a".repeat(30)), style, wordMaxPx))
             assertFalse(exceedsWidthLowerBound(AnnotatedString("i".repeat(20)), style, wordMaxPx))
             assertTrue(exceedsWidthLowerBound(AnnotatedString("中".repeat(30)), style, pageMaxPx))
             assertFalse(
@@ -410,11 +414,12 @@ class MarkdownLayoutTest {
         }
 
         with(density2x) {
-            assertTrue(exceedsWidthLowerBound(AnnotatedString("a".repeat(25)), style, wordMaxPx))
+            assertTrue(exceedsWidthLowerBound(AnnotatedString("a".repeat(30)), style, wordMaxPx))
         }
     }
 
     @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun conversationTextWidthTakesFastPathForInlineCodeAndRespectsWidthAffectingAnnotations() {
         val inlineCodeAndSource = buildAnnotatedString {
             append("run_fast_path")
@@ -496,6 +501,7 @@ class MarkdownLayoutTest {
     }
 
     @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun tableWidthCacheReusesMeasuredWidthsAndInvalidatesOnInputOrClear() {
         val baseSource =
             """

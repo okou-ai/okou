@@ -899,6 +899,10 @@ internal fun isTableBreakableCodePoint(codePoint: Int): Boolean {
 
 private fun isCjkPunctuation(codePoint: Int): Boolean =
     codePoint in 0x3000..0x303F ||
+        codePoint in 0x3099..0x309C ||
+        codePoint == 0x30A0 ||
+        codePoint == 0x30FB ||
+        codePoint == 0x30FC ||
         codePoint in 0xFE30..0xFE4F ||
         codePoint in 0xFF01..0xFF60 ||
         codePoint in 0xFFE0..0xFFEE
