@@ -203,6 +203,10 @@ impl NetworkLogState {
         if let Some(bytes) = packet_size {
             source.non_tcp.observe_packet(bytes);
         }
+        // Observation-only registrations never get a writer snapshot.
+        if source.path.as_os_str().is_empty() {
+            return None;
+        }
         Some(SourceSnapshot {
             path: Arc::clone(&source.path),
             generation: source.generation,

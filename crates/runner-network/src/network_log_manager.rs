@@ -323,6 +323,8 @@ impl NetworkLogManager {
         self.register_run_source(source_ip, path, Arc::default())
     }
 
+    /// An empty path keeps DNS readiness and packet accounting active without
+    /// admitting any rows to the writer.
     pub fn register_run_source(
         &self,
         source_ip: impl Into<String>,
@@ -356,20 +358,21 @@ impl NetworkLogManager {
     /// file when a complete snapshot of already accepted writes is required.
     /// `flush_path` does not close source acceptance; use `NetworkLogSession`
     /// when preparing a per-run file for upload.
+    #[cfg(any(test, feature = "test-support"))]
     pub async fn append_for_ip(&self, source_ip: &str, row: serde_json::Value) -> bool {
-        self.record_for_ip(source_ip, None, row).await
+        self.record_for_ip(source_ip, None, || row).await
     }
 
     pub(crate) async fn record_for_ip(
         &self,
         source_ip: &str,
         packet_size: Option<u16>,
-        row: serde_json::Value,
+        row: impl FnOnce() -> serde_json::Value,
     ) -> bool {
         let Some(snapshot) = self.inner.state.observe_source(source_ip, packet_size) else {
             return false;
         };
-        let line = match serde_json::to_string(&row) {
+        let line = match serde_json::to_string(&row()) {
             Ok(mut line) => {
                 line.push('\n');
                 line

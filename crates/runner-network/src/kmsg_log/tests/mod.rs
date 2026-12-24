@@ -350,11 +350,13 @@ async fn packet_bytes_follow_the_run_across_failed_writes_retries_and_ip_reuse()
         .await;
 
     let next = Arc::new(NonTcpTraffic::default());
-    let session = manager.register_run_source(ip, dir.path().join("other"), next.clone());
+    // The next assignment on the same source only collects traffic totals.
+    let session = manager.register_run_source(ip, Default::default(), next.clone());
     handle_kmsg_line(&manager, packet).await;
-    session
+    let closed = session
         .close_for_upload(RunId::new_v4(), &NetworkLogDrainCoordinator::noop())
         .await;
+    assert!(!closed.writer_failed());
     assert_eq!(traffic.tx_bytes(), 128);
     assert_eq!(next.tx_bytes(), 64);
 }

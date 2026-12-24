@@ -39,7 +39,8 @@ const LOG: &str = concat!(
 #[tokio::test]
 async fn deferred_network_upload_emits_only_attributed_provider_requests() {
     let server = RawHttpTestServer::spawn(vec![accepted(5), accepted(2)]).await;
-    let context = context();
+    let mut context = context();
+    context.debug_run = true;
     let direct = Sink::new(&server.url(), "host-only", "dev", "session".into())
         .unwrap()
         .for_job(&context, "v1")
@@ -101,7 +102,8 @@ async fn deferred_network_upload_emits_only_attributed_provider_requests() {
 #[tokio::test]
 async fn incomplete_network_receipt_cannot_confirm_a_batch() {
     let server = RawHttpTestServer::spawn(vec![accepted(4)]).await;
-    let context = context();
+    let mut context = context();
+    context.debug_run = true;
     let direct = Sink::new(&server.url(), "host-only", "dev", "session".into())
         .unwrap()
         .for_job(&context, "v1")

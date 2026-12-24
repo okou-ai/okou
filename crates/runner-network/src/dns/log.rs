@@ -240,7 +240,7 @@ async fn append_dns_entry(
     timestamp: DateTime<Utc>,
 ) -> bool {
     network_log_manager
-        .append_for_ip(entry.source_ip, network_log_row(entry, timestamp))
+        .record_for_ip(entry.source_ip, None, || network_log_row(entry, timestamp))
         .await
 }
 

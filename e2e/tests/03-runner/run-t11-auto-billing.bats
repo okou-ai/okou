@@ -21,7 +21,7 @@ teardown() {
     runner_e2e_teardown_test
 }
 
-@test "auto reports billable model usage after a successful answer" {
+@test "auto reports billable model usage and traffic totals without network details" {
     # This account has no personal subscription: Auto is the only platform model.
     run runner_api_curl "/api/run-models"
     echo "$output"
@@ -125,5 +125,10 @@ EOF
         )
     ' <<<"$usage_record"
     echo "$output"
+    assert_success
+
+    # The billing account has no Debug Run window. Check after reconciliation
+    # so the first Run's deferred telemetry has had time to arrive.
+    run runner_e2e_assert_ordinary_run_traffic "$billable_run_id"
     assert_success
 }

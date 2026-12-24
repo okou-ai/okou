@@ -24,6 +24,31 @@ fn assert_result_event(entry: &DnsLogEntry<'_>, expected_kind: &str, expected_re
 }
 
 #[tokio::test]
+async fn readiness_observes_query_and_reply_without_a_detail_file() {
+    let manager = NetworkLogManager::new();
+    let ip = "10.200.0.2";
+    let session = manager.register_source_ip(ip, Default::default()).await;
+    session.begin_dns_readiness();
+    for line in [
+        format!("42 {ip}/54321 query[A] {DNS_READINESS_HOSTNAME} from {ip}"),
+        format!("42 {ip}/54321 reply {DNS_READINESS_HOSTNAME} is 192.0.2.1"),
+    ] {
+        handle_dns_line(&manager, &line).await;
+    }
+    let observation = session
+        .close_for_upload(RunId::new_v4(), &NetworkLogDrainCoordinator::noop())
+        .await;
+    assert_eq!(
+        observation.dns_readiness,
+        Some(DnsReadinessCounts {
+            query_count: 1,
+            result_count: 1,
+        })
+    );
+    assert!(!observation.writer_failed());
+}
+
+#[tokio::test]
 async fn readiness_counts_cover_one_attempt_through_the_drain_even_if_writes_fail() {
     let dir = tempfile::tempdir().unwrap();
     let manager = NetworkLogManager::new();

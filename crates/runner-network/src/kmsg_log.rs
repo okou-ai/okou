@@ -277,11 +277,9 @@ async fn append_log_entry(
     timestamp: DateTime<Utc>,
 ) -> bool {
     network_log_manager
-        .record_for_ip(
-            &entry.source_ip,
-            Some(entry.packet_size),
-            network_log_row(entry, timestamp),
-        )
+        .record_for_ip(&entry.source_ip, Some(entry.packet_size), || {
+            network_log_row(entry, timestamp)
+        })
         .await
 }
 

@@ -15,6 +15,25 @@ USAGE_UNDERBILLING_COMPONENT_MITM_ADDON = "mitm_addon"
 _UNDERBILLING_PROTECTED_FIELDS = frozenset(
     ("type", "reason", "underbilling_class", "component", "timestamp", "level", "message")
 )
+_OPERATIONAL_FIELDS = frozenset(
+    (
+        "run_id",
+        "counter",
+        "missing_sandbox_token",
+        "missing_api_url",
+        "usage_billed",
+        "source_event_count",
+        "aggregate_event_count",
+        "webhook_batch_count",
+        "dropped_webhook_batch_count",
+        "dropped_source_event_count",
+        "retained_webhook_batch_count",
+        "retained_source_event_count",
+        "retained_retry_count",
+        "run_count",
+        "destination_count",
+    )
+)
 _SECRET_FIELD_WORDS = frozenset(
     (
         "authorization",
@@ -218,6 +237,11 @@ def log_usage_underbilling(
     extra-field contract still applies; callers must not assume broad proxy-log
     redaction for arbitrary context.
     """
+    if not proxy_log_path:
+        # The process event reaches Axiom independently of the JSONL writer.
+        # Both the original message and free-form extras can identify requests.
+        message = "Usage underbilling signal"
+        extra = {key: value for key, value in extra.items() if key in _OPERATIONAL_FIELDS}
     fields = underbilling_fields(reason, underbilling_class, **extra)
     process_event_fields = _render_process_event_extra_fields(fields)
     addon_process_logging.emit_addon_process_event(
