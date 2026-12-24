@@ -1,4 +1,3 @@
-import CCStateSwiftUI
 import ChatData
 import ChatDataTestSupport
 import ChatDomain
@@ -28,10 +27,8 @@ final class ChatComposerWorkflowTests: XCTestCase {
       workspace.newComposer.document == original
     }
     let host = UIHostingController(rootView: MentionComposerHarness(workspace: workspace))
-    let window = try await mountMentionHost(host)
+    let (window, input) = try await mountFocusedComposer(host)
     defer { unmount(window) }
-    let input = try XCTUnwrap(mentionInputs(in: host.view).first)
-    try await focusMentionInput(input)
     XCTAssertEqual(ComposerAttributedDocument.clipboardText(input.attributedText), "/review")
     input.selectedRange = NSRange(location: 1, length: 0)
     input.insertText(" this PR")
@@ -77,11 +74,10 @@ final class ChatComposerWorkflowTests: XCTestCase {
       source.close()
     }
     let mentions = ComposerMentionSource(threads: [], projects: [project], projectID: project.id)
-    let host = UIHostingController(rootView: composer(conversation, mentions: mentions))
-    let window = try await mountMentionHost(host)
+    let host = UIHostingController(
+      rootView: MentionComposerHarness(conversation: conversation, source: mentions))
+    let (window, input) = try await mountFocusedComposer(host)
     defer { unmount(window) }
-    let input = try XCTUnwrap(mentionInputs(in: host.view).first)
-    try await focusMentionInput(input)
     let workflows = conversation.composer.editor.workflows
     input.insertText("/release")
     try await waitForDisplayedWorkflow(
@@ -127,17 +123,17 @@ final class ChatComposerWorkflowTests: XCTestCase {
       conversation.close()
       source.close()
     }
-    let host = UIHostingController(rootView: composer(conversation))
-    let window = try await mountMentionHost(host)
+    let host = UIHostingController(rootView: MentionComposerHarness(conversation: conversation))
+    let (window, input) = try await mountFocusedComposer(host)
     defer { unmount(window) }
-    let input = try XCTUnwrap(mentionInputs(in: host.view).first)
-    try await focusMentionInput(input)
     let workflows = conversation.composer.editor.workflows
     input.insertText("/")
     try await waitForDisplayedWorkflow(
       ComposerFixtureWorkflowID.morning, in: input, workflows: workflows)
     host.view.layoutIfNeeded()
-    let table = try XCTUnwrap(workflowTable(in: host.view))
+    let table = try XCTUnwrap(
+      nativeViews(in: host.view).first { $0.accessibilityIdentifier == "workflow-suggestions" }
+        as? UITableView)
     table.layoutIfNeeded()
     let savedRow = try XCTUnwrap(
       table.visibleCells.first {
@@ -331,32 +327,9 @@ extension XCTestCase {
     AttachmentFlowFixture(workflows: { _ in ChatHTTPResponse(body: workflowResponse) })
   }
 
-  fileprivate func composer(
-    _ conversation: ConversationStore, mentions: ComposerMentionSource? = nil
-  ) -> some View {
-    StoreProvider(conversation.composer.store) {
-      ChatComposerView(
-        isBusy: conversation.isSending, showsProgress: false, canStop: false, needsUpgrade: false,
-        error: conversation.error, attachmentURL: conversation.webURL,
-        draftState: conversation.composer,
-        submit: { await conversation.send() }, refresh: nil,
-        mentionSource: mentions, workflowSource: conversation.workflowSource
-      )
-      .frame(maxHeight: .infinity, alignment: .bottom)
-      .background(Color(uiColor: .systemBackground))
-      .composerSuggestionOverlay()
-    }
-  }
-  fileprivate func workflowTable(in view: UIView) -> UITableView? {
-    if let table = view as? UITableView, table.accessibilityIdentifier == "workflow-suggestions" {
-      return table
-    }
-    return view.subviews.compactMap { workflowTable(in: $0) }.first
-  }
   fileprivate func waitForDisplayedWorkflow(
     _ id: String, in input: ComposerTextView, workflows: ComposerWorkflowSuggestions
   ) async throws {
-    let started = ContinuousClock.now
     let matches = try await workflows.resources.store.get(workflows.resources.matches).value
     _ = try XCTUnwrap(matches.values.first { $0.id == id }, mentionInputStatus(input))
     try await waitForBusinessResult(
@@ -365,9 +338,6 @@ extension XCTestCase {
     ) {
       workflows.matches.contains { $0.id == id }
     }
-    print(
-      "Workflow IME candidate \(id) displayed after \(started.duration(to: .now)); "
-        + "composition settling=\(input.isSettlingComposition)")
   }
   fileprivate func type(_ text: String, in input: ComposerTextView, conversation: ConversationStore)
     async throws

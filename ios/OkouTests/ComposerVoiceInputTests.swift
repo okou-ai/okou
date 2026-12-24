@@ -34,31 +34,19 @@ final class ComposerVoiceInputTests: XCTestCase {
     return starting
   }
 
-  private func mountVoiceInsertionTarget(_ composer: ComposerDraftStore) async throws -> UIWindow {
-    // Keep the native insertion target without rendering the live waveform during capture.
-    let initial = composer.currentPresentation
-    let input = ChatFeedbackComposer(
-      state: composer, presentation: initial, inputID: initial.attachments.inputID,
-      isFocused: .constant(false), acceptsImages: false)
-    return try await mountMentionHost(UIHostingController(rootView: input))
-  }
-
   func testFailedPolishRestoresRecordingAndReusesTranscriptsAfterRelaunch() async throws {
     let fixture = VoiceComposerFixture()
-    let root = temporaryRootWithTeardown()
+    let root = CacheTestDirectory(owner: self).url
     let capture = VoiceCaptureFixture()
     let composer = fixture.composer(root: root, capture: capture)
     defer { composer.close() }
     composer.text = "Notes: "
     let window = try await mountVoiceEditor(composer)
     defer { unmount(window) }
-    let input = try XCTUnwrap(mentionInputs(in: window).first)
-    try await focusMentionInput(input)
-    input.selectedRange = NSRange(location: input.text.utf16.count, length: 0)
     let voice = try XCTUnwrap(composer.voice)
     fixture.state.value.withLock { $0.failPolish = true }
     await voice.start()
-    capture.speak(seconds: 1)
+    capture.speak(seconds: 1, sampleLimit: 8_000)
     await voice.finish()
     XCTAssertEqual(composer.text, "Notes: ")
     XCTAssertNotNil(voice.error)
@@ -72,7 +60,7 @@ final class ComposerVoiceInputTests: XCTestCase {
     defer { unmount(restoredWindow) }
     await restored.voice?.finish()
     XCTAssertEqual(restored.text, "Notes: spoken words")
-    XCTAssertEqual(fixture.state.value.withLock { $0.audioUploads }, 1)
+    XCTAssertEqual(fixture.state.value.withLock { $0.uploadedAudioBytes }, [16_000])
     restored.close()
     let reopened = fixture.composer(root: root, capture: VoiceCaptureFixture())
     defer { reopened.close() }
@@ -82,12 +70,12 @@ final class ComposerVoiceInputTests: XCTestCase {
 
   func testClosingDraftDuringTranscriptionKeepsRecordingOutOfReplacementDraft() async throws {
     let fixture = VoiceComposerFixture()
-    let root = temporaryRootWithTeardown()
+    let root = CacheTestDirectory(owner: self).url
     let capture = VoiceCaptureFixture()
     let composer = fixture.composer(root: root, capture: capture)
     defer { composer.close() }
     composer.text = "Original draft"
-    let window = try await mountVoiceInsertionTarget(composer)
+    let window = try await mountVoiceEditor(composer)
     defer { unmount(window) }
     let gate = VoiceResponseGate(started: expectation(description: "Polish requested"))
     fixture.state.value.withLock { $0.gate = gate }
@@ -125,12 +113,12 @@ final class ComposerVoiceInputTests: XCTestCase {
 
   func testDeniedQuotaStopsAndDrainsCaptureWithoutLosingTheRecording() async throws {
     let fixture = VoiceComposerFixture()
-    let root = temporaryRootWithTeardown()
+    let root = CacheTestDirectory(owner: self).url
     let capture = VoiceCaptureFixture()
     capture.finalSeconds = 1
     let composer = fixture.composer(root: root, capture: capture)
     defer { composer.close() }
-    let window = try await mountVoiceInsertionTarget(composer)
+    let window = try await mountVoiceEditor(composer)
     defer { unmount(window) }
     let gate = VoiceResponseGate(started: expectation(description: "Quota requested"))
     fixture.state.value.withLock {
@@ -158,12 +146,12 @@ final class ComposerVoiceInputTests: XCTestCase {
 
   func testFinishingWhileOfflineRetainsAudioForAnExplicitRetryAfterReopening() async throws {
     let fixture = VoiceComposerFixture()
-    let root = temporaryRootWithTeardown()
+    let root = CacheTestDirectory(owner: self).url
     let capture = VoiceCaptureFixture()
     let composer = fixture.composer(root: root, capture: capture)
     defer { composer.close() }
     composer.text = "Notes: "
-    let window = try await mountVoiceInsertionTarget(composer)
+    let window = try await mountVoiceEditor(composer)
     defer { unmount(window) }
     let gate = VoiceResponseGate(started: expectation(description: "Quota requested"))
     fixture.state.value.withLock {
@@ -203,7 +191,7 @@ final class ComposerVoiceInputTests: XCTestCase {
     let restored = fixture.composer(root: root, capture: VoiceCaptureFixture())
     defer { restored.close() }
     addTeardownBlock { @MainActor in await restored.voice?.discard() }
-    let restoredWindow = try await mountVoiceInsertionTarget(restored)
+    let restoredWindow = try await mountVoiceEditor(restored)
     defer { unmount(restoredWindow) }
     XCTAssertEqual(restored.voice?.duration, 1)
     await restored.voice?.finish()
@@ -214,11 +202,11 @@ final class ComposerVoiceInputTests: XCTestCase {
 
   func testDiscardingBeforeQuotaReturnsCannotUploadAudioIntoTheNextRecording() async throws {
     let fixture = VoiceComposerFixture()
-    let root = temporaryRootWithTeardown()
+    let root = CacheTestDirectory(owner: self).url
     let capture = VoiceCaptureFixture()
     let composer = fixture.composer(root: root, capture: capture)
     defer { composer.close() }
-    let window = try await mountVoiceInsertionTarget(composer)
+    let window = try await mountVoiceEditor(composer)
     defer { unmount(window) }
     let gate = VoiceResponseGate(started: expectation(description: "Quota requested"))
     fixture.state.value.withLock { $0.quotaGate = gate }
@@ -240,7 +228,7 @@ final class ComposerVoiceInputTests: XCTestCase {
 
   func testLateMicrophonePermissionCannotStartRecordingInAReplacementDraft() async throws {
     let fixture = VoiceComposerFixture()
-    let root = temporaryRootWithTeardown()
+    let root = CacheTestDirectory(owner: self).url
     let capture = VoiceCaptureFixture()
     let gate = VoiceResponseGate(
       started: expectation(description: "Microphone permission requested"))
@@ -284,7 +272,7 @@ final class ComposerVoiceInputTests: XCTestCase {
 final class VoiceAudioCaptureTests: XCTestCase {
   func testConfirmedSilenceLeavesDraftUnchangedWithoutVoiceRequests() async throws {
     let fixture = VoiceComposerFixture()
-    let root = temporaryRootWithTeardown()
+    let root = CacheTestDirectory(owner: self).url
     let capture = VoiceCaptureFixture()
     let composer = fixture.composer(root: root, capture: capture)
     defer { composer.close() }
@@ -309,7 +297,7 @@ final class VoiceAudioCaptureTests: XCTestCase {
     for expected in [200, 32_000, 72_000] {
       let fixture = VoiceComposerFixture()
       let capture = VoiceCaptureFixture()
-      let composer = fixture.composer(root: temporaryRootWithTeardown(), capture: capture)
+      let composer = fixture.composer(root: CacheTestDirectory(owner: self).url, capture: capture)
       defer { composer.close() }
       let window = try await mountVoiceEditor(composer)
       defer { unmount(window) }
@@ -357,7 +345,7 @@ final class VoiceAudioCaptureTests: XCTestCase {
 
   func testSuspensionDrainsFinalAudioBeforeTheSavedRecordingCanBeUsed() async throws {
     let fixture = VoiceComposerFixture()
-    let root = temporaryRootWithTeardown()
+    let root = CacheTestDirectory(owner: self).url
     let capture = VoiceCaptureFixture()
     capture.finalSeconds = 1
     let composer = fixture.composer(root: root, capture: capture)
@@ -378,21 +366,11 @@ final class VoiceAudioCaptureTests: XCTestCase {
 }
 
 @MainActor
-extension XCTestCase {
-  fileprivate func temporaryRootWithTeardown() -> URL {
-    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-    // XCTest runs this after the async teardown blocks registered by the caller.
-    addTeardownBlock {
-      if FileManager.default.fileExists(atPath: root.path) {
-        try FileManager.default.removeItem(at: root)
-      }
-    }
-    return root
-  }
-}
-
-@MainActor
 func mountVoiceEditor(_ composer: ComposerDraftStore) async throws -> UIWindow {
-  // Voice insertion takes its destination from the mounted native editor.
-  try await mountMentionHost(UIHostingController(rootView: MentionComposerHarness(state: composer)))
+  // Voice needs a real, current native insertion target. Waveform rendering is independent.
+  let initial = composer.currentPresentation
+  let input = ChatFeedbackComposer(
+    state: composer, presentation: initial, inputID: initial.attachments.inputID,
+    isFocused: .constant(false), acceptsImages: false)
+  return try await mountMentionHost(UIHostingController(rootView: input))
 }

@@ -41,8 +41,7 @@ final class ChatSyncTests: XCTestCase {
       default: throw URLError(.unsupportedURL)
       }
     }
-    let scope = syncScope(fixture)
-    let service = ChatSync(client: fixture.client, cache: directory.cache(scope: scope))
+    let service = directory.open(fixture)
     let history = try await service.eventHistory(threadID: syncThreadID)
     XCTAssertEqual(history.latestFailureID, syncEventID(3))
     XCTAssertEqual(history.messages.first?.inputError, "Input rejected")
@@ -50,12 +49,13 @@ final class ChatSyncTests: XCTestCase {
     XCTAssertEqual(history.messages.last?.failure?.reason, "execution_timeout")
     XCTAssertEqual(history.messages.last?.failure?.recovery(personalFramework: nil).kind, .timeout)
     offline.withLock { $0 = true }
-    let reopened = ChatSync(client: fixture.client, cache: directory.cache(scope: scope))
+    let reopened = directory.open(fixture)
     let cached = await reopened.cachedHistory(threadID: syncThreadID)
     XCTAssertEqual(cached?.latestFailureID, history.latestFailureID)
     XCTAssertEqual(cached?.messages.last?.failure?.reason, "execution_timeout")
     XCTAssertEqual(cached, history)
-    let stored = try await directory.cache(scope: scope).loadHistory(threadID: syncThreadID)
+    let stored = try await directory.cache(scope: fixture.memberScope).loadHistory(
+      threadID: syncThreadID)
     let retained = try XCTUnwrap(stored?.rows.last?.data)
     XCTAssertEqual(
       try JSONSerialization.jsonObject(with: retained) as? NSDictionary,
@@ -79,11 +79,10 @@ final class ChatSyncTests: XCTestCase {
       default: throw URLError(.unsupportedURL)
       }
     }
-    let scope = syncScope(fixture)
-    let app = ChatSync(client: fixture.client, cache: directory.cache(scope: scope))
+    let app = directory.open(fixture)
     _ = try await app.eventHistory(threadID: syncThreadID)
     later.withLock { $0 = true }
-    let nse = ChatSync(client: fixture.client, cache: directory.cache(scope: scope))
+    let nse = directory.open(fixture)
     try await nse.prefetchHistoryTail(threadID: syncThreadID)
     offline.withLock { $0 = true }
     let cached = await app.cachedHistory(threadID: syncThreadID)
@@ -112,8 +111,7 @@ final class ChatSyncTests: XCTestCase {
       default: throw URLError(.unsupportedURL)
       }
     }
-    let scope = syncScope(fixture)
-    let cache = directory.cache(scope: scope)
+    let cache = directory.cache(scope: fixture.memberScope)
     try await cache.replaceHistory(
       threadID: syncThreadID,
       rows: [
@@ -121,8 +119,7 @@ final class ChatSyncTests: XCTestCase {
           id: syncEventID(1), seqID: 1, data: Data(syncRow(1, text: "Old cached output").utf8))
       ],
       cursor: ChatCacheCursor(eventID: syncEventID(1), seqID: 1), schemaVersion: 8)
-    let service = ChatSync(
-      client: fixture.client, cache: directory.cache(scope: scope))
+    let service = directory.open(fixture)
 
     let previousSchemaHistory = await service.cachedHistory(threadID: syncThreadID)
     XCTAssertNil(previousSchemaHistory)
@@ -136,8 +133,7 @@ final class ChatSyncTests: XCTestCase {
     XCTAssertTrue(
       observed.allSatisfy { $0.value(forHTTPHeaderField: "X-Chat-Event-Schema-Version") == nil })
 
-    let restarted = ChatSync(
-      client: fixture.client, cache: directory.cache(scope: scope))
+    let restarted = directory.open(fixture)
     let restored = await restarted.cachedHistory(threadID: syncThreadID)
     XCTAssertEqual(restored?.messages.map(\.text), ["Current snapshot"])
     XCTAssertEqual(restored?.executionState, .completed)
@@ -163,9 +159,7 @@ final class ChatSyncTests: XCTestCase {
       default: throw URLError(.unsupportedURL)
       }
     }
-    let scope = syncScope(fixture)
-    let service = ChatSync(
-      client: fixture.client, cache: directory.cache(scope: scope))
+    let service = directory.open(fixture)
     let first = try await service.eventHistory(threadID: syncThreadID)
     _ = await service.releaseHistory(threadID: syncThreadID)
     let retained = await service.cachedHistory(threadID: syncThreadID)
@@ -178,8 +172,7 @@ final class ChatSyncTests: XCTestCase {
     let latest = try await service.eventHistory(threadID: syncThreadID)
     XCTAssertEqual(latest.messages.map(\.text), ["Initial answer", "Later answer"])
 
-    let restarted = ChatSync(
-      client: fixture.client, cache: directory.cache(scope: scope))
+    let restarted = directory.open(fixture)
     let restored = await restarted.cachedHistory(threadID: syncThreadID)
     XCTAssertEqual(restored?.messages.map(\.text), ["Initial answer", "Later answer"])
     XCTAssertEqual(restored?.executionState, .completed)
@@ -232,9 +225,7 @@ final class ChatSyncTests: XCTestCase {
       default: throw URLError(.unsupportedURL)
       }
     }
-    let scope = syncScope(fixture)
-    let service = ChatSync(
-      client: fixture.client, cache: directory.cache(scope: scope))
+    let service = directory.open(fixture)
     let firstRead = Task { try await service.eventHistory(threadID: syncThreadID) }
     addTeardownBlock {
       firstRead.cancel()
@@ -280,11 +271,10 @@ final class ChatSyncTests: XCTestCase {
     XCTAssertEqual(first.messages.map(\.text), ["Initial answer"])
     XCTAssertEqual(second.messages.map(\.text), ["Initial answer", "Latest answer"])
     assertOverlappingHistoryRequests(requests.withLock { $0 })
-    let cache = directory.cache(scope: scope)
+    let cache = directory.cache(scope: fixture.memberScope)
     let durable = try await cache.loadHistory(threadID: syncThreadID)
     XCTAssertEqual(durable?.cursor, ChatCacheCursor(eventID: syncEventID(4), seqID: 4))
-    let restarted = ChatSync(
-      client: fixture.client, cache: directory.cache(scope: scope))
+    let restarted = directory.open(fixture)
     let restored = await restarted.cachedHistory(threadID: syncThreadID)
     XCTAssertEqual(restored?.messages.map(\.text), ["Initial answer", "Latest answer"])
   }
@@ -336,8 +326,7 @@ final class ChatSyncTests: XCTestCase {
       default: throw URLError(.unsupportedURL)
       }
     }
-    let scope = syncScope(fixture)
-    let cache = directory.cache(scope: scope)
+    let cache = directory.cache(scope: fixture.memberScope)
     let service = ChatSync(client: fixture.client, cache: cache)
     _ = try await service.eventHistory(threadID: syncThreadID)
     // The resident cursor must still win after its durable copy disappears.
@@ -353,7 +342,7 @@ final class ChatSyncTests: XCTestCase {
     }
     try await service.warmHistories(threadIDs: [lastStored] + all.reversed() + [syncThreadID])
 
-    let reopened = ChatSync(client: fixture.client, cache: directory.cache(scope: scope))
+    let reopened = directory.open(fixture)
     let rebuilt = await reopened.cachedHistory(threadID: old)
     let updated = await reopened.cachedHistory(threadID: lastStored)
     XCTAssertEqual(rebuilt?.messages.map(\.text), ["Rebuilt"])
@@ -384,8 +373,7 @@ final class ChatSyncTests: XCTestCase {
       default: throw URLError(.unsupportedURL)
       }
     }
-    let scope = syncScope(fixture)
-    let service = ChatSync(client: fixture.client, cache: directory.cache(scope: scope))
+    let service = directory.open(fixture)
     let warming = Task { try await service.warmHistories(threadIDs: [syncThreadID, readyID]) }
     addTeardownBlock {
       warming.cancel()
@@ -393,7 +381,7 @@ final class ChatSyncTests: XCTestCase {
       _ = await warming.result
     }
     await fulfillment(of: [started], timeout: 2)
-    let reopened = ChatSync(client: fixture.client, cache: directory.cache(scope: scope))
+    let reopened = directory.open(fixture)
     let cached = await reopened.cachedHistory(threadID: readyID)
     XCTAssertEqual(cached?.messages.map(\.text), ["Available offline"])
     release.open()
@@ -452,8 +440,7 @@ final class ChatSyncTests: XCTestCase {
       default: throw URLError(.unsupportedURL)
       }
     }
-    let scope = syncScope(fixture)
-    let service = ChatSync(client: fixture.client, cache: directory.cache(scope: scope))
+    let service = directory.open(fixture)
     let ids = [syncThreadID, other]
     let warming = Task { try await service.warmHistories(threadIDs: ids) }
     addTeardownBlock {
@@ -479,7 +466,7 @@ final class ChatSyncTests: XCTestCase {
     try await warming.value
     try await service.warmHistories(threadIDs: ids)
 
-    let reopened = ChatSync(client: fixture.client, cache: directory.cache(scope: scope))
+    let reopened = directory.open(fixture)
     let retained = await reopened.cachedHistory(threadID: syncThreadID)
     let rebuilt = await reopened.cachedHistory(threadID: other)
     XCTAssertEqual(retained, latest)
@@ -499,8 +486,7 @@ final class ChatSyncTests: XCTestCase {
       else { throw URLError(.unsupportedURL) }
       return ChatHTTPResponse(body: "{\"events\":{},\"notFoundThreads\":[]}")
     }
-    let service = ChatSync(
-      client: fixture.client, cache: directory.cache(scope: syncScope(fixture)))
+    let service = directory.open(fixture)
     do {
       try await service.warmHistories(threadIDs: [syncThreadID])
       XCTFail("An incomplete response must not become an empty cached conversation")
@@ -539,10 +525,6 @@ private func syncSequence(_ request: URLRequest) -> Int? {
 
 private func syncSecondAnswer(_ text: String) -> [String] {
   [syncRow(3, text: text, runID: syncSecondRunID), syncRow(4, runID: syncSecondRunID)]
-}
-
-private func syncScope(_ fixture: ChatHTTPFixture) -> ChatCacheScope {
-  ChatCacheScope(apiBaseURL: fixture.baseURL, userID: "sync-user", workspaceID: "sync-workspace")
 }
 
 private func syncMissingSnapshot() -> ChatHTTPResponse {

@@ -7,25 +7,8 @@ import XCTest
 @MainActor
 final class AuthenticationStartupTests: XCTestCase {
   func testHomeDataAndLocalDraftStayUsableWhileIdentityRestores() async throws {
-    let fixture = try AuthenticationHTTPFixture()
-    addTeardownBlock { await fixture.close() }
-    let authentication = try await fixture.authentication()
-    let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
-    let bundleURL = directory.appending(path: "Startup.bundle")
-    try FileManager.default.createDirectory(at: bundleURL, withIntermediateDirectories: true)
-    addTeardownBlock { try FileManager.default.removeItem(at: directory) }
-    let info = [
-      "CFBundleIdentifier": "ai.okou.tests.startup", "CFBundleShortVersionString": "1.0.0",
-      "APIBaseURL": fixture.api.baseURL.absoluteString,
-      "WebBaseURL": fixture.api.baseURL.absoluteString
-    ]
-    try PropertyListSerialization.data(fromPropertyList: info, format: .xml, options: 0)
-      .write(to: bundleURL.appending(path: "Info.plist"))
-    let configuration = try AppConfiguration(bundle: XCTUnwrap(Bundle(url: bundleURL)))
-    let suite = "startup-" + UUID().uuidString
-    let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-    addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
-    let notifications = NotificationService(system: NotificationSystemFixture(), defaults: defaults)
+    let (fixture, authentication) = try await session()
+    let (configuration, notifications) = try startupServices(baseURL: fixture.api.baseURL)
     let data = try XCTUnwrap(
       notifications.data(
         authentication: authentication, configuration: configuration, session: fixture.api.session))
@@ -62,5 +45,28 @@ final class AuthenticationStartupTests: XCTestCase {
     XCTAssertEqual(data.scopeID, authentication.scopeID)
     XCTAssertEqual(store.newChatDraft, "Draft written before identity verification")
     _ = try await resolved.client.data("/api/feature-switches/enabled")
+  }
+}
+
+@MainActor
+extension XCTestCase {
+  /// Keep the real configuration reader and isolate the app and notification defaults per launch.
+  func startupServices(baseURL: URL) throws -> (AppConfiguration, NotificationService) {
+    let bundleURL = CacheTestDirectory(owner: self).url.appending(path: "Test.bundle")
+    try FileManager.default.createDirectory(at: bundleURL, withIntermediateDirectories: true)
+    let info = [
+      "CFBundleIdentifier": "ai.okou.tests." + UUID().uuidString,
+      "CFBundleShortVersionString": "1.0.0",
+      "APIBaseURL": baseURL.absoluteString, "WebBaseURL": baseURL.absoluteString
+    ]
+    try PropertyListSerialization.data(fromPropertyList: info, format: .xml, options: 0)
+      .write(to: bundleURL.appending(path: "Info.plist"))
+    let configuration = try AppConfiguration(bundle: XCTUnwrap(Bundle(url: bundleURL)))
+    let suite = "startup-" + UUID().uuidString
+    let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+    addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
+    return (
+      configuration, NotificationService(system: NotificationSystemFixture(), defaults: defaults)
+    )
   }
 }

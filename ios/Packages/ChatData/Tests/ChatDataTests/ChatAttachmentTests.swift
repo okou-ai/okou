@@ -111,8 +111,8 @@ final class ChatAttachmentTests: XCTestCase {
     let firstFour = expectation(description: "Four independent PUTs reached storage")
     firstFour.expectedFulfillmentCount = 4
     let tail = expectation(description: "The next part uses the first free slot")
-    let gates = (0..<4).map { _ in AsyncStream<Void>.makeStream() }
-    defer { for gate in gates { gate.continuation.finish() } }
+    let gates = (0..<4).map { _ in HTTPResponseGate() }
+    defer { for gate in gates { gate.open() } }
     let attempts = Mutex<[Int: Int]>([:])
     let stored = Mutex<Set<Int>>([])
     let progress = Mutex<[Double]>([])
@@ -138,7 +138,7 @@ final class ChatAttachmentTests: XCTestCase {
         }
         if number <= 4 && attempt == 1 {
           firstFour.fulfill()
-          for await _ in gates[number - 1].stream { break }
+          await gates[number - 1].wait()
         }
         if number == 4 {
           if attempt == 1 { throw URLError(.timedOut) }
@@ -161,14 +161,14 @@ final class ChatAttachmentTests: XCTestCase {
       }
     }
     defer {
-      for gate in gates { gate.continuation.finish() }
+      for gate in gates { gate.open() }
       upload.cancel()
       _ = await upload.result
     }
     await fulfillment(of: [firstFour], timeout: 5)
-    gates[3].continuation.finish()
+    gates[3].open()
     await fulfillment(of: [tail], timeout: 5)
-    for gate in gates { gate.continuation.finish() }
+    for gate in gates { gate.open() }
     let attachment = try await upload.value
     XCTAssertEqual(attachment.id, fileID)
     XCTAssertEqual(attempts.withLock { $0 }, [1: 1, 2: 1, 3: 1, 4: 3, 5: 1])
@@ -253,8 +253,8 @@ final class ChatAttachmentTests: XCTestCase {
     let started = expectation(description: "Multipart transfer started")
     let aborted = expectation(description: "Multipart transfer aborted")
     started.expectedFulfillmentCount = 2
-    let gates = (0..<2).map { _ in AsyncStream<Void>.makeStream() }
-    defer { for gate in gates { gate.continuation.finish() } }
+    let gates = (0..<2).map { _ in HTTPResponseGate() }
+    defer { for gate in gates { gate.open() } }
     let fixture = ChatHTTPFixture.api { request in
       switch request.url?.path {
       case "/api/uploads/prepare" where request.httpMethod == "POST":
@@ -265,7 +265,7 @@ final class ChatAttachmentTests: XCTestCase {
         }
         let index = request.url?.lastPathComponent == "1" ? 0 : 1
         started.fulfill()
-        for await _ in gates[index].stream { break }
+        await gates[index].wait()
         return ChatHTTPResponse(status: 200, body: "")
       case "/api/uploads/multipart/abort" where request.httpMethod == "POST":
         aborted.fulfill()

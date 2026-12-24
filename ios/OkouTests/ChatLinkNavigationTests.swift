@@ -196,15 +196,15 @@ final class ChatLinkFixture: Sendable {
           return ChatHTTPResponse.threadSnapshot(
             archive: "{\"chatThreads\":[\(threads)]}")
         case "/api/chat-threads/events":
-          return ChatHTTPResponse(body: #"{"events":[],"hasMore":false}"#)
+          return try ChatHTTPResponse.emptyThreadChanges(request)
         case "/api/indicators":
-          return ChatHTTPResponse(body: #"{"threads":{},"unreadAt":{}}"#)
+          return try ChatHTTPResponse.emptyIndicators(request)
         case "/api/chat-threads/\(Self.sourceID)/metadata":
           return ChatHTTPResponse.threadMetadata(id: Self.sourceID)
         case "/api/chat-threads/\(Self.sourceID)/event-snapshot":
           return missingHistorySnapshot()
         case "/api/chat-threads/\(Self.sourceID)":
-          return ChatHTTPResponse(body: #"{"lastReadAt":null}"#)
+          return ChatHTTPResponse.noReadMarker
         default: throw URLError(.unsupportedURL)
         }
       })

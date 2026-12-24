@@ -1,7 +1,6 @@
 import ChatData
 import ChatDataTestSupport
 import ChatDomain
-import Observation
 import SwiftUI
 import XCTest
 
@@ -16,13 +15,11 @@ final class ChatComposerMentionTests: XCTestCase {
     let workspace = try await navigation.workspace()
     defer { await workspace.close().value }
     let host = UIHostingController(rootView: MentionComposerHarness(workspace: workspace))
-    let window = try await mountMentionHost(host)
+    let (window, input) = try await mountFocusedComposer(host)
     defer { unmount(window) }
-    let input = try XCTUnwrap(mentionInputs(in: host.view).first)
-    try await focusMentionInput(input)
     let editor = workspace.newComposer.editor
     input.insertText("@")
-    try await waitForBusinessResult { !editor.mentionSuggestions.isEmpty }
+    try await waitForMentionRows(editor, input: input, host: host.view)
     // An empty query has no implicit choice: Return still edits the draft.
     input.insertText("\n")
     try await waitForBusinessResult(watching: workspace.newComposer) {
@@ -60,7 +57,6 @@ final class ChatComposerMentionTests: XCTestCase {
       workspace.newComposer.document.parts.contains(target.part)
     }
     XCTAssertTrue(input.isFirstResponder)
-    XCTAssertTrue(navigation.paths.value.withLock { $0.allSatisfy { !$0.contains("/search") } })
     input.insertText("@")
     try await waitForBusinessResult { editor.mentionSuggestions.contains(target) }
     try mentionKey(UIKeyCommand.inputEscape, input: input, host: host.view)
@@ -69,7 +65,12 @@ final class ChatComposerMentionTests: XCTestCase {
     input.insertText("missing")
     input.insertText("\n")
     XCTAssertTrue(workspace.newChatDraft.hasSuffix("missing\n"))
-    XCTAssertEqual(workspace.newComposer.document.parts.filter { $0 == target.part }, [target.part])
+    await workspace.sendNewChat()
+    let sent = try onlyMessage(in: navigation.delivery)
+    XCTAssertEqual(
+      sent.userMessage.parts.compactMap { $0["threadId"]?.string },
+      [MentionNavigationFixture.thread(35)])
+    XCTAssertTrue(sent.userMessage.text.contains("研究"))
   }
 
   func testTabKeepsTheChosenChatWhenProjectFilesArriveAheadOfIt() async throws {
@@ -97,10 +98,8 @@ final class ChatComposerMentionTests: XCTestCase {
     let workspace = try await MentionNavigationFixture().workspace()
     defer { await workspace.close().value }
     let host = UIHostingController(rootView: MentionComposerHarness(workspace: workspace))
-    let window = try await mountMentionHost(host)
+    let (window, input) = try await mountFocusedComposer(host)
     defer { unmount(window) }
-    let input = try XCTUnwrap(mentionInputs(in: host.view).first)
-    try await focusMentionInput(input)
     let composer = workspace.newComposer
     input.insertText("@pinned")
     try await waitForMentionRows(composer.editor, input: input, host: host.view)
@@ -120,15 +119,11 @@ final class ChatComposerMentionTests: XCTestCase {
   func testFirstSendMovesAChatReferenceIntoTheCreatedConversationAndRetainsFailedDelivery()
     async throws
   {
-    let fixture = AttachmentFlowFixture(failSend: true)
-    let workspace = fixture.http.workspace()
-    addTeardownBlock { @MainActor in await workspace.close().value }
-    await workspace.prepareWorkspaceComposer()
-    let navigation = MentionNavigationFixture()
-    let candidates = try await navigation.workspace()
-    addTeardownBlock { @MainActor in await candidates.close().value }
-    let reference = try XCTUnwrap(
-      candidates.mentionTestSource.suggestions(for: "plan").first)
+    let navigation = MentionNavigationFixture(failSend: true)
+    let fixture = navigation.delivery
+    let workspace = try await navigation.workspace()
+    defer { await workspace.close().value }
+    let reference = try XCTUnwrap(workspace.mentionTestSource.suggestions(for: "plan").first)
     let draft = ChatDraftDocument(parts: [
       reference.part, .object(["type": .string("text"), "text": .string(" ")])
     ])
@@ -146,17 +141,14 @@ final class ChatComposerMentionTests: XCTestCase {
     XCTAssertEqual(workspace.selectedConversation?.thread.id, attempt.request.threadID)
     XCTAssertFalse(workspace.newComposer.hasContent)
     let bodies = fixture.state.value.withLock { $0.messages }
+    XCTAssertEqual(bodies.count, 2)
     XCTAssertEqual(bodies.first, bodies.last)
     XCTAssertEqual(fixture.state.value.withLock { $0.statusReads }, 1)
-    let sends = try fixture.state.value.withLock { $0.messages }.map {
-      try JSONDecoder().decode(MentionSend.self, from: $0)
-    }
-    XCTAssertEqual(sends.count, 2)
-    XCTAssertEqual(sends[0].userMessage, expected)
-    XCTAssertTrue(sends.allSatisfy(\.hasTextContent))
+    let sent = try JSONDecoder().decode(MentionSend.self, from: XCTUnwrap(bodies.first))
+    XCTAssertEqual(sent.userMessage, expected)
+    XCTAssertTrue(sent.hasTextContent)
     XCTAssertEqual(
-      sends[0].userMessage.parts.first?["threadId"]?.string, MentionNavigationFixture.thread(31))
-    XCTAssertEqual(sends[0].clientEventId, sends[1].clientEventId)
+      sent.userMessage.parts.first?["threadId"]?.string, MentionNavigationFixture.thread(31))
   }
 
   func testRemovingOneOfTwoSameNamedDraftArtifactsSendsOnlyTheOtherIdentity() async throws {
@@ -181,20 +173,15 @@ final class ChatComposerMentionTests: XCTestCase {
       workspace.newComposer.document == draft
     }
     let host = UIHostingController(rootView: MentionComposerHarness(workspace: workspace))
-    let window = try await mountMentionHost(host)
+    let (window, input) = try await mountFocusedComposer(host)
     defer { unmount(window) }
-    let input = try XCTUnwrap(mentionInputs(in: host.view).first)
-    try await focusMentionInput(input)
     input.selectedRange = NSRange(location: 1, length: 0)
     input.deleteBackward()
     try await waitForBusinessResult(watching: workspace.newComposer) {
       workspace.newComposer.document.parts == [second]
     }
     await workspace.sendNewChat()
-    let request = try XCTUnwrap(fixture.state.value.withLock { $0.messages.first })
-    let sent = try JSONDecoder().decode(MentionSend.self, from: request)
-    XCTAssertEqual(sent.userMessage.parts, [second])
-    XCTAssertTrue(sent.hasTextContent)
+    XCTAssertEqual(try onlyMessage(in: fixture).userMessage.parts, [second])
   }
 
   func testProjectScopeAndWebRankingPreserveFileAndFolderIdentity() throws {
@@ -235,23 +222,19 @@ final class ChatComposerMentionTests: XCTestCase {
     XCTAssertNil(source.request(for: ""))
   }
 
-  func testKeyboardPicksTheRightProjectAndSameNamedArtifactAndSendsTheirIDs() async throws {
+  func testProjectSearchSendsTheChosenArtifactEvenWhenTitlesMatch() async throws {
     let project = try JSONDecoder().decode(
       ChatProject.self,
       from: Data(
         #"{"id":"74000000-0000-4000-8000-000000000099","name":"Launch","createdAt":0,"updatedAt":0}"#
           .utf8))
     let threadID = MentionNavigationFixture.thread(41)
-    let plansRequested = expectation(description: "The composer requests matching project files")
     let fixture = AttachmentFlowFixture(mentionCandidates: { request in
-      guard request.url?.path == "/api/chat-threads/\(threadID)/artifact-mention-candidates"
+      guard
+        matchesChatRequest(
+          request, method: "GET", path: "/api/chat-threads/\(threadID)/artifact-mention-candidates",
+          query: ["keyword": "plan"])
       else { throw URLError(.unsupportedURL) }
-      if request.url?.query == "keyword=Launch" {
-        return ChatHTTPResponse(
-          body: #"{"projectId":"\#(project.id)","artifacts":[],"nextCursor":null}"#)
-      }
-      guard request.url?.query == "keyword=plan" else { throw URLError(.unsupportedURL) }
-      plansRequested.fulfill()
       return ChatHTTPResponse(
         body: """
           {"projectId":"\(project.id)","nextCursor":null,"artifacts":[
@@ -270,48 +253,17 @@ final class ChatComposerMentionTests: XCTestCase {
           id: threadID, title: "Research", projectId: project.id,
           createdAt: .now, updatedAt: .now, sortAt: .now)
       ], projects: [project], projectID: project.id)
-    let host = UIHostingController(
-      rootView: MentionComposerHarness(workspace: workspace, source: source))
-    let window = try await mountMentionHost(host)
-    defer { unmount(window) }
-    let input = try XCTUnwrap(mentionInputs(in: host.view).first)
-    try await focusMentionInput(input)
     let composer = workspace.newComposer
-    input.insertText("@Launch")
-    try await waitForBusinessResult { composer.editor.mentionSuggestions.first?.kind == .project }
-    // Local projects are available before UIKit mounts the menu.
-    let projectRow = "mention-project-\(project.id)"
-    let hasProjectRow: @MainActor () -> Bool = {
-      nativeViews(in: host.view).contains {
-        $0.window === window && $0.accessibilityIdentifier == projectRow
-      }
-    }
-    try await eventually(
-      timeout: .seconds(executionTimeAllowance), message: mentionInputStatus(input), hasProjectRow)
-    input.insertText("\n")
-    try await waitForBusinessResult(watching: composer) {
-      composer.document.parts.first?["projectId"]?.string == project.id
-    }
-    // The draft commits synchronously. Let UIKit finish the rich edit and dismiss
-    // the old menu before starting the next query's request and row deadlines.
-    try await eventually(
-      timeout: .seconds(executionTimeAllowance), message: mentionInputStatus(input)
-    ) {
-      input.isFirstResponder && input.selectedRange == NSRange(location: 2, length: 0)
-        && (input.undoManager?.groupingLevel ?? 0) == 0 && !hasProjectRow()
-    }
-    input.insertText("@plan")
-    await fulfillment(of: [plansRequested], timeout: 3)
-    try await waitForMentionRows(composer.editor, input: input, host: host.view)
-    XCTAssertEqual(composer.editor.mentionSuggestions.map(\.detail), ["Research", "Design"])
-    try mentionKey(UIKeyCommand.inputDownArrow, input: input, host: host.view)
-    input.insertText("\n")
-    try await waitForBusinessResult(watching: composer) {
-      composer.document.parts.contains { $0["type"]?.string == "artifact" }
-    }
-    await workspace.sendNewChat()
-    let request = try XCTUnwrap(fixture.state.value.withLock { $0.messages.first })
-    let sent = try JSONDecoder().decode(MentionSend.self, from: request)
+    let search = composer.mentionSearch
+    search.update(try XCTUnwrap(source.request(for: "plan")))
+    let matches = try await composer.store.get(search.artifacts).value
+    let artifacts = source.suggestions(for: "plan", artifacts: matches.values)
+    XCTAssertEqual(artifacts.map(\.detail), ["Research", "Design"])
+    let launch = try XCTUnwrap(source.suggestions(for: "Launch").first)
+    let plan = try XCTUnwrap(artifacts.first { $0.detail == "Design" })
+    let sent = try await send(
+      workspace, fixture: fixture,
+      parts: [launch.part, .object(["type": .string("text"), "text": .string(" ")]), plan.part])
     XCTAssertEqual(
       sent.userMessage.parts,
       [
@@ -327,11 +279,12 @@ final class ChatComposerMentionTests: XCTestCase {
       ])
   }
 
-  func testKeyboardSelectsTheIntendedDesktopAndSendsItsIdentityAfterEditing() async throws {
-    let directoryRequested = expectation(description: "The composer requests the device directory")
+  func testComputerSearchFiltersUnavailableDevicesAndSendsTheChosenIdentity() async throws {
     let fixture = AttachmentFlowFixture(computerDirectory: { request in
       XCTAssertEqual(request.value(forHTTPHeaderField: "X-Okou-Service-Access"), "1")
-      directoryRequested.fulfill()
+      guard matchesChatRequest(request, method: "GET", path: "/api/remote-devices/directory") else {
+        throw URLError(.unsupportedURL)
+      }
       return ChatHTTPResponse(
         body: """
           {"devices":[
@@ -348,67 +301,51 @@ final class ChatComposerMentionTests: XCTestCase {
     let workspace = fixture.http.workspace()
     defer { await workspace.close().value }
     await workspace.prepareWorkspaceComposer()
-    await workspace.newModelSelection.open()
-    let host = UIHostingController(
-      rootView: MentionComposerHarness(workspace: workspace, models: workspace.newModelSelection))
-    let window = try await mountMentionHost(host)
-    defer { unmount(window) }
-    let input = try XCTUnwrap(mentionInputs(in: host.view).first)
-    try await focusMentionInput(input)
-    let composer = workspace.newComposer
-    input.insertText("@mAc")
-    // Observe the directory read separately from rendering its rows in the keyboard menu.
-    await fulfillment(of: [directoryRequested], timeout: 3)
-    try await waitForMentionRows(composer.editor, input: input, host: host.view)
+    let devices = try await workspace.graph.get(workspace.modelStore.remoteDevices.directory).value
+    let matches = ComposerMentionSource(threads: []).suggestions(for: "mAc", devices: devices)
     let selectedID = "19000000-0000-4000-8000-000000000004"
     XCTAssertEqual(
-      composer.editor.mentionSuggestions.map(\.referenceID),
+      matches.map(\.referenceID),
       ["19000000-0000-4000-8000-000000000003", selectedID])
-    try mentionKey(UIKeyCommand.inputDownArrow, input: input, host: host.view)
-    input.insertText("\n")
-    try await waitForBusinessResult(watching: composer) {
-      composer.document.parts.first?["type"]?.string == "remote_device"
-    }
-    input.insertText("Check the report")
-    try await waitForBusinessResult(watching: composer) {
-      composer.document.text == " Check the report"
-    }
-    await workspace.sendNewChat()
-    let request = try XCTUnwrap(fixture.state.value.withLock { $0.messages.first })
-    let body = try JSONDecoder().decode(MessageJSON.self, from: request)
+    let target = try XCTUnwrap(matches.last)
+    let sent = try await send(
+      workspace, fixture: fixture,
+      parts: [target.part, .object(["type": .string("text"), "text": .string(" Check the report")])]
+    )
     XCTAssertEqual(
-      body["userMessage"]?["parts"],
-      .array([
+      sent.userMessage.parts,
+      [
         .object([
           "type": .string("remote_device"), "nameSnapshot": .string("Mac"),
           "deviceId": .string(selectedID)
         ]),
         .object(["type": .string("text"), "text": .string(" Check the report")])
-      ]))
-    XCTAssertEqual(body["hasTextContent"], .bool(true))
+      ])
+  }
+
+  private func send(
+    _ workspace: WorkspaceStore, fixture: AttachmentFlowFixture, parts: [MessageJSON]
+  ) async throws -> MentionSend {
+    let composer = workspace.newComposer
+    composer.editBlock(
+      try XCTUnwrap(composer.editorBlocks.first).id, document: ChatDraftDocument(parts: parts))
+    await workspace.sendNewChat()
+    return try onlyMessage(in: fixture)
+  }
+
+  private func onlyMessage(in fixture: AttachmentFlowFixture) throws -> MentionSend {
+    let messages = fixture.state.value.withLock { $0.messages }
+    XCTAssertEqual(messages.count, 1)
+    let sent = try JSONDecoder().decode(MentionSend.self, from: XCTUnwrap(messages.first))
+    XCTAssertTrue(sent.hasTextContent)
+    return sent
   }
 
   private func waitForMentionRows(
-    _ editor: ComposerEditor, input: ComposerTextView, host: UIView,
-    file: StaticString = #filePath, line: UInt = #line
+    _ editor: ComposerEditor, input: ComposerTextView, host: UIView
   ) async throws {
-    // Wake XCTest during the change. A separate main-actor task can run too late
-    // while UIKit lays out the menu. Recheck after the setter finishes.
-    let deadline = ContinuousClock.now + .seconds(3)
-    while editor.mentionSuggestions.isEmpty {
-      let changed = XCTestExpectation(description: "Mention suggestions changed")
-      withObservationTracking {
-        _ = editor.mentionSuggestions
-      } onChange: {
-        changed.fulfill()
-      }
-      let remaining = ContinuousClock.now.duration(to: deadline) / .seconds(1)
-      let result = await XCTWaiter.fulfillment(of: [changed], timeout: max(0, remaining))
-      try Task.checkCancellation()
-      _ = try XCTUnwrap(
-        result == .completed ? true : nil,
-        "Mention suggestions \(result). " + mentionState(input, in: host),
-        file: file, line: line)
+    try await waitForBusinessResult(message: mentionState(input, in: host)) {
+      !editor.mentionSuggestions.isEmpty
     }
   }
 

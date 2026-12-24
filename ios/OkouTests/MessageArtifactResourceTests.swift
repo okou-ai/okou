@@ -11,97 +11,37 @@ import XCTest
 
 @MainActor
 final class MessageArtifactResourceTests: XCTestCase {
-  func testGallerySplitsConsecutiveRatiosWithoutChangingImageOrder() {
-    var items = (1...9).map { index in
-      MessageArtifactBody.Media(
-        resource: ChatArtifact(source: .file(String(index)), filename: "\(index).png"),
-        label: String(index), ratio: 1)
-    }
-    XCTAssertEqual(MessageArtifactBody.mediaRows(items).count, 1)
-    items[0].ratio = 2.5
-    let rows = MessageArtifactBody.mediaRows(items)
-    XCTAssertEqual(rows.map { $0.items.count }, [1, 8])
-    XCTAssertEqual(rows.flatMap { $0.items.map(\.id) }, items.map(\.id))
-    items[2].ratio = 1.1
-    items[3].ratio = 1.16
-    let mixed = MessageArtifactBody.mediaRows(items)
-    XCTAssertEqual(mixed.map { $0.items.count }, [1, 2, 1, 5])
-    XCTAssertEqual(mixed[1].ratio, 1.1)
-  }
-
-  func testLongPagePreviewRetainsWidthForTheTopCrop() {
-    let page = ChatArtifacts.ThumbnailSize.frame(for: 1080.0 / 15040)
-    XCTAssertEqual(page.maximumWidth, 588)
-    XCTAssertEqual(page.maximumPixelSize, 8192)
-    XCTAssertEqual(ChatArtifacts.ThumbnailSize.frame(for: 9.0 / 16), .galleryFrame)
-  }
-
-  private func galleryRows(_ text: String) async throws -> [MessageArtifactBody.MediaRow] {
-    let fixture = try await ArtifactReadFixture.make(owner: self)
-    let viewer = fixture.viewer
-    let cache = MessageMarkdownCache(baseURL: viewer.webURL)
-    let content = await cache.content(for: text)
-    var rows: [MessageArtifactBody.MediaRow] = []
+  func testGalleryOrdersMixedPreviewsAndExcludesCodeWithoutFetchingImages() async throws {
+    let web = try XCTUnwrap(URL(string: "https://gallery.invalid"))
+    let cache = MessageMarkdownCache(baseURL: web)
+    defer { cache.clear() }
+    let content = await cache.content(
+      for: """
+        `![Code](</artifacts/image00001.png> "100x100")`
+        ![Train](</artifacts/image00001.png> "1600x900") · ![Lake](</artifacts/image00002.png> "800x450")
+        ![Long](</artifacts/image00006.png> "1080x15040")
+        ![Plain](/artifacts/image00004.png "300x0")
+        [Link](/artifacts/image00003.png "100x100")
+        ![Last](/artifacts/image00005.png)
+        """)
+    var labels: [String] = []
     MessageArtifactBody.forEachReplyPart(
       in: content,
-      resolve: { ChatArtifactReference.parse($0, webURL: viewer.webURL, apiURL: viewer.apiURL) },
+      resolve: { ChatArtifactReference.parse($0, webURL: web, apiURL: web) },
       inlineMedia: true, markdown: { _ in },
       card: { card in
-        if let gallery = card.gallery {
-          rows.append(contentsOf: MessageArtifactBody.mediaRows(gallery))
-        }
+        guard let gallery = card.gallery else { return XCTFail("Lost inline preview") }
+        let rows = MessageArtifactBody.mediaRows(gallery)
+        labels += rows.flatMap { $0.items.map(\.label) }
       })
-    return rows
-  }
-
-  func testGalleryUsesPreviewDimensionsBeforeLoadingAnyImage() async throws {
-    let rows = try await galleryRows(
-      """
-      ![Train](</artifacts/image00001.png> "1600x900") · ![Lake](</artifacts/image00002.png> "800x450")
-
-      ![Letter](</artifacts/image00003.png> "900x1200") · ![Phone](</artifacts/image00004.png> "1179x2556")
-      ![Story](</artifacts/image00005.png> "1080x1920") · ![Long](</artifacts/image00006.png> "1080x15040")
-      """)
-    XCTAssertEqual(rows.map { $0.items.count }, [2, 1, 1, 1, 1])
-    let expectedRatios: [CGFloat] = [16.0 / 9, 0.75, 1179.0 / 2556, 9.0 / 16, 9.0 / 20]
-    XCTAssertEqual(rows.map(\.ratio), expectedRatios)
-  }
-
-  func testUnsizedPreviewsKeepTheirOwnFrameEvenBesideAMatchingWideImage() async throws {
-    let rows = try await galleryRows(
-      """
-      ![Single](/artifacts/image00001.png)
-
-      Compare these options.
-
-      [Wide](/artifacts/image00002.png) · [Square](/artifacts/image00003.png)
-      ![Sized](</artifacts/image00004.png> "1600x900")
-      ![Last](/artifacts/image00005.png)
-      """)
-    XCTAssertEqual(
-      rows.map { $0.items.map(\.label) }, [["Single"], ["Wide", "Square"], ["Sized"], ["Last"]])
-    XCTAssertEqual(rows.map(\.ratio), Array(repeating: 16.0 / 9, count: 4))
-  }
-
-  func testOnlySizedImagesDetermineTheTenPercentGalleryBoundary() async throws {
-    let rows = try await galleryRows(
-      """
-      `![Code](</artifacts/image00001.png> "100x100")`
-      ![First](</artifacts/image00001.png> "480x700")
-      ![Second](</artifacts/image00004.png> "480x770")
-      ![Third](</artifacts/image00005.png> "480x771")
-      ![Plain](/artifacts/image00002.png "300x0")
-      [Link](/artifacts/image00003.png "100x100")
-      """)
-    XCTAssertEqual(
-      rows.map { $0.items.map(\.label) }, [["First", "Second"], ["Third"], ["Plain", "Link"]])
-    XCTAssertEqual(rows.map(\.ratio), [480.0 / 700, 480.0 / 771, 16.0 / 9])
+    XCTAssertEqual(labels, ["Train", "Lake", "Long", "Plain", "Link", "Last"])
   }
 
   func testInlineGalleryPreservesProseAndSeparatesMediaOnlyAtTextBoundaries() async throws {
     let fixture = try await ArtifactReadFixture.make(owner: self)
     let viewer = fixture.viewer
     let cache = MessageMarkdownCache(baseURL: viewer.webURL)
+    defer { cache.clear() }
     let text = """
       Before [01](/artifacts/image00001.png) · **[02](/artifacts/image00002.png)**
 

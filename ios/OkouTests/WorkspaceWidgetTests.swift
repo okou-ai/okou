@@ -16,7 +16,7 @@ final class WorkspaceWidgetTests: XCTestCase {
       case "/api/chat-threads/snapshot":
         return threadSnapshot(title: "Plan", threadIDs: [storeThreadID, otherID])
       case "/api/chat-threads/events":
-        return ChatHTTPResponse(body: #"{"events":[],"hasMore":false}"#)
+        return try ChatHTTPResponse.emptyThreadChanges(request)
       default: throw URLError(.unsupportedURL)
       }
     }

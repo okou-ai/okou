@@ -172,8 +172,8 @@ final class WorkspaceDraftStartupTests: XCTestCase {
       switch path {
       case "/api/chat-threads/snapshot": return threadSnapshot(title: "Cached chat")
       case "/api/chat-threads/events":
-        return ChatHTTPResponse(body: #"{"events":[],"hasMore":false}"#)
-      case "/api/indicators": return ChatHTTPResponse(body: #"{"unreadAt":{},"threads":{}}"#)
+        return try ChatHTTPResponse.emptyThreadChanges(request)
+      case "/api/indicators": return try ChatHTTPResponse.emptyIndicators(request)
       case "/api/realtime/token" where request.url?.query == nil:
         return ChatHTTPResponse(
           status: 401,

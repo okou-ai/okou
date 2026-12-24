@@ -10,8 +10,7 @@ final class ComposerVoiceOutputTests: XCTestCase {
   func testSendRecordingSubmitsVoiceClipWithExistingDraft() async throws {
     let clipRead = expectation(description: "The uploaded clip file URL was delivered")
     let fixture = VoiceComposerFixture(clipRead: clipRead)
-    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-    defer { try? FileManager.default.removeItem(at: root) }
+    let root = CacheTestDirectory(owner: self).url
     let capture = VoiceCaptureFixture()
     let composer = fixture.composer(root: root, capture: capture, allowsVoiceMessages: true)
     defer { composer.close() }

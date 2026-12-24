@@ -118,13 +118,10 @@ final class NotificationTests: XCTestCase {
   }
 
   func testColdTapWaitsForMembershipAndWorkspaceStartupAndRejectsAnotherAccount() async throws {
-    let identity = try AuthenticationHTTPFixture()
-    addTeardownBlock { await identity.close() }
-    identity.state.withLock {
+    let (identity, authentication) = try await session {
       $0.workspaceIDs = ["org_one", "org_two"]
       $0.activeWorkspaceID = nil
     }
-    let authentication = try await identity.authentication()
     let service = notifications()
     let chat = ChatLinkFixture()
     let initial = chat.workspace()

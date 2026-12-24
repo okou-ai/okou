@@ -82,7 +82,8 @@ final class ElicitationCardTests: XCTestCase {
     XCTAssertEqual(card.current.issues["decision"], .required)
     let field = try XCTUnwrap(card.form.inlineChoice)
     card.edit(field, value: .string("choice-2"))
-    XCTAssertTrue(scope.registry.elicitation(card.form) === card)
+    let repeated = try XCTUnwrap(scope.registry.elicitation(card.form))
+    XCTAssertEqual(repeated.current.values[field.id], .string("choice-2"))
     let conflicting = try XCTUnwrap(
       ChatElicitation(value: link(options: 6), webURL: web, threadID: thread))
     XCTAssertNil(scope.registry.elicitation(conflicting))
@@ -91,7 +92,7 @@ final class ElicitationCardTests: XCTestCase {
     scope.registry.activate()
     XCTAssertEqual(card.current.values[field.id], .string("choice-2"))
     XCTAssertTrue(scope.server.state.withLock { $0.prompts.isEmpty })
-    await card.respond(.accept)
+    await repeated.respond(.accept)
     await card.respond(.decline)
     let prompts = scope.server.state.withLock { $0.prompts }
     XCTAssertTrue(card.current.submitted)
@@ -108,14 +109,16 @@ final class ElicitationCardTests: XCTestCase {
 
     let path = String(link(id, schema: schema).dropFirst(web.absoluteString.count))
     let repeated = try XCTUnwrap(ChatElicitation(value: path, webURL: web, threadID: thread))
-    XCTAssertTrue(scope.registry.elicitation(repeated) === scope.card)
+    let otherCard = try XCTUnwrap(scope.registry.elicitation(repeated))
+    XCTAssertEqual(otherCard.current.values[field.id], .string("report.pdf"))
+    otherCard.edit(field, value: .string("final.pdf"))
 
     // The labels look identical, but the provider expects a different wire key.
     let other = schema.replacingOccurrences(of: #"Caf\u00e9"#, with: #"Cafe\u0301"#)
     let conflict = try XCTUnwrap(
       ChatElicitation(value: link(id, schema: other), webURL: web, threadID: thread))
     XCTAssertNil(scope.registry.elicitation(conflict))
-    XCTAssertEqual(scope.card.current.values[field.id], .string("report.pdf"))
+    XCTAssertEqual(scope.card.current.values[field.id], .string("final.pdf"))
     XCTAssertTrue(scope.server.state.withLock { $0.prompts.isEmpty })
   }
 

@@ -37,11 +37,11 @@ final class MessageAttachmentTests: XCTestCase {
   func testReplacingAndDismissingPreviewsCancelTheirOriginalReads() async throws {
     let oldStarted = expectation(description: "Old preview requested authorization")
     let nextStarted = expectation(description: "Replacement preview requested authorization")
-    let oldGate = AsyncStream<Void>.makeStream()
-    let nextGate = AsyncStream<Void>.makeStream()
+    let oldGate = HTTPResponseGate()
+    let nextGate = HTTPResponseGate()
     defer {
-      oldGate.continuation.finish()
-      nextGate.continuation.finish()
+      oldGate.open()
+      nextGate.open()
     }
     let fixture = ChatHTTPFixture.api { request in
       guard request.httpMethod == "GET", let url = request.url,
@@ -52,10 +52,10 @@ final class MessageAttachmentTests: XCTestCase {
       switch id {
       case "old":
         oldStarted.fulfill()
-        for await _ in oldGate.stream { break }
+        await oldGate.wait()
       case "next":
         nextStarted.fulfill()
-        for await _ in nextGate.stream { break }
+        await nextGate.wait()
       default: throw URLError(.unsupportedURL)
       }
       return ChatHTTPResponse(status: 403, errorCode: "FORBIDDEN", message: "Retired")
@@ -74,8 +74,8 @@ final class MessageAttachmentTests: XCTestCase {
     let replacement = try own(next.store.get(next.file))
     await fulfillment(of: [nextStarted], timeout: 3)
     viewer.dismiss()
-    oldGate.continuation.finish()
-    nextGate.continuation.finish()
+    oldGate.open()
+    nextGate.open()
     try await expectCancellation(original)
     try await expectCancellation(replacement)
     XCTAssertNil(viewer.preview)

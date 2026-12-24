@@ -1,4 +1,3 @@
-import CCStateSwiftUI
 import SwiftUI
 import XCTest
 
@@ -50,7 +49,7 @@ final class ChatComposerFollowupTests: XCTestCase {
     let conversation = fixture.conversation()
     defer { conversation.close() }
     let host = UIHostingController(
-      rootView: FollowupComposerHarness(conversation: conversation, followup: prompt))
+      rootView: MentionComposerHarness(conversation: conversation, followup: prompt))
     let window = try await mountMentionHost(host)
     defer { unmount(window) }
     let input = try XCTUnwrap(mentionInputs(in: host.view).first)
@@ -60,28 +59,5 @@ final class ChatComposerFollowupTests: XCTestCase {
     host.view.layoutIfNeeded()
     try await check(input, conversation.composer)
     XCTAssertTrue(fixture.state.value.withLock { $0.messages.isEmpty })
-  }
-}
-
-private struct FollowupComposerHarness: View {
-  let conversation: ConversationStore
-  let followup: String
-
-  var body: some View {
-    Color.clear.safeAreaBar(edge: .bottom, spacing: 0) {
-      // Production provides the session Store at the workspace root.
-      StoreProvider(conversation.composer.store) {
-        ChatComposerView(
-          isBusy: false, showsProgress: false, canStop: false, needsUpgrade: false, error: nil,
-          attachmentURL: URL(string: "https://example.invalid")!,
-          draftState: conversation.composer,
-          submit: { await conversation.send() }, refresh: nil, recommendedFollowup: followup
-        )
-        .transaction {
-          $0.animation = nil
-          $0.disablesAnimations = true
-        }
-      }
-    }
   }
 }

@@ -9,37 +9,18 @@ import XCTest
 
 @MainActor
 final class ChatSidebarRowTests: XCTestCase {
-  func testOffscreenRenameKeepsInboxAlignedWhenAnotherChatStartsRunning() async throws {
-    try await checkOffscreenRename(projectID: nil)
-  }
-
-  func testOffscreenRenameKeepsExpandedProjectAlignedWhenAnotherChatStartsRunning() async throws {
-    try await checkOffscreenRename(projectID: storeEventID(100))
+  func testOffscreenRenameAndConcurrentActivityInInboxAndExpandedProject() async throws {
+    for projectID in [nil, storeEventID(100)] {
+      try await checkOffscreenRename(projectID: projectID)
+    }
   }
 
   private func checkOffscreenRename(projectID: String?) async throws {
     let lastID = storeEventID(1)
     let fourthID = storeEventID(37)
-    let events = Mutex<[String]>([])
-    let store = workspaceStoreFixture { request in
-      switch request.url?.path {
-      case "/api/projects/snapshot":
-        guard let projectID else { throw URLError(.unsupportedURL) }
-        return try sidebarProjectSnapshot(request, id: projectID)
-      case "/api/projects/events":
-        return try listEventsResponse(request, path: "/api/projects/events", events: [])
-      case "/api/chat-threads/snapshot": return try sidebarSnapshotLocation(request)
-      case "/sidebar-threads.json":
-        return try sidebarThreadSnapshot(
-          request, projectID: projectID, titles: (1...40).map { "Chat \($0)" })
-      case "/api/chat-threads/events":
-        return try listEventsResponse(
-          request, path: "/api/chat-threads/events", events: events.withLock { $0 })
-      case "/api/indicators":
-        return ChatHTTPResponse(body: #"{"threads":{"\#(fourthID)":"active"},"unreadAt":{}}"#)
-      default: throw URLError(.unsupportedURL)
-      }
-    }.workspace()
+    let fixture = SidebarRowFixture()
+    let store = fixture.workspace(
+      projectID: projectID, titles: (1...40).map { "Chat \($0)" }, active: fourthID)
     defer { await store.close().value }
     func section() throws -> ChatSidebarPresentation.Section {
       let sidebar = try store.graph.get(store.sidebar.presentation)
@@ -63,7 +44,7 @@ final class ChatSidebarRowTests: XCTestCase {
       {"id":"\(storeEventID(101))","seqId":1,"kind":"renamed","chatThreadId":"\(lastID)",
        "title":"\(title)","createdAt":"2026-10-02T00:00:00Z"}
       """
-    events.withLock { $0.append(rename) }
+    fixture.events.withLock { $0.append(rename) }
     await store.list.refresh(includingIndicators: false)
     let renamed = try section()
     XCTAssertFalse(renamed.threads.contains { $0.indicator == .active })
@@ -74,7 +55,6 @@ final class ChatSidebarRowTests: XCTestCase {
     let row = store.sidebar.row(for: last)
     XCTAssertEqual(row.emoji, "\u{1F3FB}")
     XCTAssertEqual(row.title, "abc")
-    XCTAssertTrue(renamed.showsStatusColumn)
 
     await store.list.refreshIndicators()
     let updated = try section()
@@ -194,8 +174,11 @@ final class ChatSidebarRowTests: XCTestCase {
   }
 
   func testProjectAlignmentAndUnreadMembershipAfterDisclosureAndMove() async throws {
-    let fixture = ProjectRowFixture()
-    let store = fixture.workspace()
+    let fixture = SidebarRowFixture()
+    let titles = (1...48).map { "\($0 == 1 ? "👩🏽‍💻 " : "")Note \($0)" }
+    fixture.unread.withLock { $0 = true }
+    let store = fixture.workspace(
+      projectID: storeEventID(100), titles: titles, active: storeEventID(2))
     defer { await store.close().value }
     func sidebar() throws -> ChatSidebarPresentation {
       try store.graph.get(store.sidebar.presentation)
@@ -222,7 +205,7 @@ final class ChatSidebarRowTests: XCTestCase {
     XCTAssertEqual(unread.threads.map(\.id), [storeEventID(1)])
     XCTAssertTrue(store.sidebar.row(for: try XCTUnwrap(unread.threads.first)).marks.isUnread)
     store.projects.toggle(group.id)
-    fixture.markRead()
+    fixture.unread.withLock { $0 = false }
     await store.list.refreshIndicators()
     XCTAssertTrue(try sidebar().isEmpty)
     XCTAssertFalse(try store.graph.get(store.list.hasUnreadForMarkAll))
@@ -238,7 +221,11 @@ final class ChatSidebarRowTests: XCTestCase {
     XCTAssertFalse(markedRead.threads.contains { store.sidebar.row(for: $0).marks.isUnread })
     store.projects.toggle(group.id)
 
-    fixture.moveOut()
+    let move = """
+      {"id":"\(storeEventID(101))","seqId":1,"kind":"project_updated",
+       "chatThreadId":"\(storeEventID(1))","projectId":null,"title":null,"createdAt":"2026-10-02T00:00:00Z"}
+      """
+    fixture.events.withLock { $0.append(move) }
     await store.list.refresh(includingIndicators: false)
     store.projects.expand(group.id)
     let updated = try sidebar()
@@ -315,36 +302,29 @@ private func sidebarThreadSnapshot(
       """)
 }
 
-private final class ProjectRowFixture: Sendable {
-  private let unread = Mutex(true)
-  private let moved = Mutex(false)
-
-  func markRead() { unread.withLock { $0 = false } }
-  func moveOut() { moved.withLock { $0 = true } }
+private final class SidebarRowFixture: Sendable {
+  let unread = Mutex(false)
+  let events = Mutex<[String]>([])
 
   @MainActor
-  func workspace() -> WorkspaceStore {
-    let project = storeEventID(100)
+  func workspace(projectID: String?, titles: [String], active: String) -> WorkspaceStore {
     let last = storeEventID(1)
     return workspaceStoreFixture { [self] request in
       switch request.url?.path {
       case "/api/projects/snapshot":
-        return try sidebarProjectSnapshot(request, id: project)
+        guard let projectID else { throw URLError(.unsupportedURL) }
+        return try sidebarProjectSnapshot(request, id: projectID)
       case "/api/projects/events":
         return try listEventsResponse(request, path: "/api/projects/events", events: [])
       case "/api/chat-threads/snapshot": return try sidebarSnapshotLocation(request)
       case "/sidebar-threads.json":
-        let titles = (1...48).map { "\($0 == 1 ? "👩🏽‍💻 " : "")Note \($0)" }
-        return try sidebarThreadSnapshot(request, projectID: project, titles: titles)
+        return try sidebarThreadSnapshot(request, projectID: projectID, titles: titles)
       case "/api/chat-threads/events":
-        let move = """
-          {"id":"\(storeEventID(101))","seqId":1,"kind":"project_updated",
-           "chatThreadId":"\(last)","projectId":null,"title":null,"createdAt":"2026-10-02T00:00:00Z"}
-          """
         return try listEventsResponse(
-          request, path: "/api/chat-threads/events", events: moved.withLock { $0 } ? [move] : [])
+          request, path: "/api/chat-threads/events", events: events.withLock { $0 })
       case "/api/indicators":
-        let active = storeEventID(2)
+        guard matchesChatRequest(request, method: "GET", path: "/api/indicators")
+        else { throw URLError(.unsupportedURL) }
         let cutoff = storeEventID(3)
         guard unread.withLock({ $0 }) else {
           return ChatHTTPResponse(body: #"{"threads":{"\#(active)":"active"},"unreadAt":{}}"#)

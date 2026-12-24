@@ -20,7 +20,7 @@ final class WorkspaceStartupModelTests: XCTestCase {
             {"chatThreads":[{"id":"\(id)","title":"Example","selectedModel":"\(model)","createdAt":"\(storeDate)","updatedAt":"\(storeDate)","sortAt":"\(storeDate)","pinnedAt":null,"renamedAt":null,"archived":false}]}
             """)
       case "/api/chat-threads/events":
-        return ChatHTTPResponse(body: #"{"events":[],"hasMore":false}"#)
+        return try ChatHTTPResponse.emptyThreadChanges(request)
       default:
         guard var response = ModelHTTPFixtures.authenticatedWorkspaceRead(request) else {
           throw URLError(.unsupportedURL)
@@ -124,7 +124,7 @@ final class WorkspaceStartupModelTests: XCTestCase {
           return response
         }
         switch path {
-        case "/api/indicators": return ChatHTTPResponse(body: #"{"unreadAt":{},"threads":{}}"#)
+        case "/api/indicators": return try ChatHTTPResponse.emptyIndicators(request)
         case "/api/chat-drafts/composer",
           "/api/chat-threads/\(ConversationHistoryFixture.threadID)/composer-draft":
           return ChatHTTPResponse(

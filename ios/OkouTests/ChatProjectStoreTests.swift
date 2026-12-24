@@ -22,12 +22,9 @@ final class ChatProjectStoreTests: XCTestCase {
     let projectID = Self.project
     let fixture = ChatHTTPFixture.api { request in
       if request.httpMethod == "GET", request.url?.path == "/api/projects/events" {
-        return ChatHTTPResponse(body: #"{"events":[],"hasMore":false}"#)
+        return try ChatHTTPResponse.emptyProjectChanges(request)
       }
-      let record: @Sendable (String) -> String = { name in
-        "{\"id\":\"\(projectID)\",\"name\":\"\(name)\",\"createdAt\":\"2026-11-09T01:00:00Z\",\"updatedAt\":\"2026-11-09T01:00:00Z\"}"
-      }
-      if request.httpMethod == "PATCH", request.url?.path == "/api/projects/\(projectID)" {
+      if matchesChatRequest(request, method: "PATCH", path: "/api/projects/\(projectID)") {
         let body = try JSONDecoder().decode(RenameBody.self, from: chatRequestBody(request))
         let fail = server.withLock {
           $0.writes.append(body.eventId)
@@ -38,15 +35,12 @@ final class ChatProjectStoreTests: XCTestCase {
         if fail {
           throw URLError(.cannotConnectToHost)
         }
-        return ChatHTTPResponse(body: record(body.name))
+        return ChatHTTPResponse(body: projectRecord(name: body.name))
       }
-      guard request.httpMethod == "GET", request.url?.path == "/api/projects/snapshot" else {
+      guard matchesChatRequest(request, method: "GET", path: "/api/projects/snapshot") else {
         throw URLError(.unsupportedURL)
       }
-      return ChatHTTPResponse(
-        body:
-          "{\"latestEventId\":null,\"latestSeqId\":0,\"projects\":[\(record(server.withLock { $0.name }))]}"
-      )
+      return projectList(name: server.withLock { $0.name })
     }
     let resources = WorkspaceResources(
       client: fixture.client, sync: ChatSync(client: fixture.client), sleep: { _ in })
@@ -101,12 +95,12 @@ final class ChatProjectStoreTests: XCTestCase {
         }
         return try projectTail(request, name: response.0)
       }
-      if request.httpMethod == "PATCH", request.url?.path == "/api/projects/\(projectID)" {
+      if matchesChatRequest(request, method: "PATCH", path: "/api/projects/\(projectID)") {
         let body = try JSONDecoder().decode(RenameBody.self, from: chatRequestBody(request))
         server.withLock { $0.name = body.name }
         return ChatHTTPResponse(body: projectRecord(name: body.name))
       }
-      guard request.httpMethod == "GET", request.url?.path == "/api/projects/snapshot" else {
+      guard matchesChatRequest(request, method: "GET", path: "/api/projects/snapshot") else {
         throw URLError(.unsupportedURL)
       }
       return projectList(name: server.withLock { $0.name })
@@ -144,7 +138,7 @@ final class ChatProjectStoreTests: XCTestCase {
     let cancelled = expectation(description: "Original Project HTTP read was cancelled")
     let fixture = ChatHTTPFixture.api { request in
       if request.httpMethod == "GET", request.url?.path == "/api/projects/events" {
-        return ChatHTTPResponse(body: #"{"events":[],"hasMore":false}"#)
+        return try ChatHTTPResponse.emptyProjectChanges(request)
       }
       guard request.url?.path == "/api/projects/snapshot" else { throw URLError(.unsupportedURL) }
       began.fulfill()
@@ -182,7 +176,7 @@ final class ChatProjectStoreTests: XCTestCase {
     let began = expectation(description: "The first deletion is pending")
     let fixture = ChatHTTPFixture.api { request in
       if request.httpMethod == "GET", request.url?.path == "/api/projects/events" {
-        return ChatHTTPResponse(body: #"{"events":[],"hasMore":false}"#)
+        return try ChatHTTPResponse.emptyProjectChanges(request)
       }
       if request.httpMethod == "DELETE" {
         guard let url = request.url,
@@ -210,9 +204,9 @@ final class ChatProjectStoreTests: XCTestCase {
         return ChatHTTPResponse(
           body: #"{"chatThreads":[],"latestEventId":null,"latestSeqId":null}"#)
       case "/api/chat-threads/events":
-        return ChatHTTPResponse(body: #"{"events":[],"hasMore":false}"#)
+        return try ChatHTTPResponse.emptyThreadChanges(request)
       case "/api/indicators":
-        return ChatHTTPResponse(body: #"{"threads":{},"unreadAt":{}}"#)
+        return try ChatHTTPResponse.emptyIndicators(request)
       default: throw URLError(.unsupportedURL)
       }
     }
@@ -246,7 +240,7 @@ final class ChatProjectStoreTests: XCTestCase {
       let denied = Mutex(false)
       let fixture = ChatHTTPFixture.api { request in
         if request.httpMethod == "GET", request.url?.path == "/api/projects/events" {
-          return ChatHTTPResponse(body: #"{"events":[],"hasMore":false}"#)
+          return try ChatHTTPResponse.emptyProjectChanges(request)
         }
         guard request.url?.path == "/api/projects/snapshot" else { throw URLError(.unsupportedURL) }
         if denied.withLock({ $0 }) {

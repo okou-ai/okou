@@ -149,7 +149,7 @@ final class ChatClientTests: XCTestCase {
                 seq: 11, kind: "renamed", thread: fixtureThread, title: "Synced title")
             ])
         case "/api/indicators":
-          return ChatHTTPResponse(body: "{\"unreadAt\":{},\"threads\":{}}")
+          return try ChatHTTPResponse.emptyIndicators(request)
         case "/api/chat-threads/\(fixtureThread)/event-snapshot":
           return ChatHTTPResponse(
             body: """
@@ -251,9 +251,9 @@ final class ChatCursorRecoveryTests: XCTestCase {
                 "{\"events\":[\(threadEventJSON(seq: 21, kind: "renamed", thread: fixtureThread, title: "Current title"))],\"hasMore\":false}"
             )
           }
-          return ChatHTTPResponse(body: "{\"events\":[],\"hasMore\":false}")
+          return try ChatHTTPResponse.emptyThreadChanges(request)
         case "/api/indicators":
-          return ChatHTTPResponse(body: "{\"unreadAt\":{},\"threads\":{}}")
+          return try ChatHTTPResponse.emptyIndicators(request)
         case "/api/chat-threads/\(fixtureThread)/event-snapshot":
           let sequence = current == 1 ? 1 : 3
           return ChatHTTPResponse(

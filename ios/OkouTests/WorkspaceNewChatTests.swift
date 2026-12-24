@@ -173,9 +173,9 @@ final class WorkspaceNewChatTests: XCTestCase {
       case "/api/chat-threads/snapshot" where request.httpMethod == "GET":
         return threadSnapshot(title: "Latest title")
       case "/api/chat-threads/events" where request.httpMethod == "GET":
-        return ChatHTTPResponse(body: "{\"events\":[],\"hasMore\":false}")
+        return try ChatHTTPResponse.emptyThreadChanges(request)
       case "/api/indicators" where request.httpMethod == "GET":
-        return ChatHTTPResponse(body: "{\"unreadAt\":{},\"threads\":{}}")
+        return try ChatHTTPResponse.emptyIndicators(request)
       default: throw URLError(.unsupportedURL)
       }
     }

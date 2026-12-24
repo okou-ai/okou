@@ -10,7 +10,7 @@ import XCTest
 
 @MainActor
 final class ShareChatTests: XCTestCase {
-  func testSharedLinkAcceptsTypingOnTheNextLineAndSendsOnceWithoutUploading() async throws {
+  func testSharedLinkAndEditedCaptionSendOnceWithoutUploading() async throws {
     let fixture = ShareChatFixture()
     let link = "https://example.invalid/a%20page?lang=zh&part=2#results"
     let provider = NSItemProvider(object: link as NSString)
@@ -27,12 +27,8 @@ final class ShareChatTests: XCTestCase {
       selection: try await ShareAttachmentSelection.load([caption, provider]),
       allowsSharing: { true })
     defer { draft.close() }
-    let window = try await mountShare(draft)
-    defer { unmount(window) }
-    let input = try XCTUnwrap(mentionInputs(in: window).first)
-    try await focusMentionInput(input)
-    XCTAssertEqual(input.text, link + "\n")
-    input.insertText("帮我总结一下")
+    XCTAssertEqual(draft.snapshot.text, link + "\n")
+    draft.edit(draft.snapshot.text + "帮我总结一下")
 
     let sent = await draft.send()
     XCTAssertTrue(sent)
@@ -77,11 +73,7 @@ final class ShareChatTests: XCTestCase {
     XCTAssertFalse(declined)
     XCTAssertEqual(draft.snapshot.text, replacement)
     draft.close()
-    XCTAssertTrue(
-      fixture.state.value.withLock {
-        $0.preparations.isEmpty && $0.uploadBytes.isEmpty
-          && $0.creations.isEmpty && $0.messages.isEmpty
-      })
+    assertNoSubmission(fixture)
   }
 
   func testRejectsNonWebLinksEmbeddedCredentialsAndMultipleLinks() async throws {
@@ -105,9 +97,7 @@ final class ShareChatTests: XCTestCase {
   func testDecliningAISharingKeepsTheDraftAndSendsNothingUntilAllowed() async throws {
     let fixture = ShareChatFixture()
     var allowed = false
-    let draft = ShareChatStore(
-      client: fixture.http.client, selection: try await selectFiles(["private notes"]),
-      allowsSharing: { allowed })
+    let draft = try await fileDraft(fixture, contents: ["private notes"]) { allowed }
     defer { draft.close() }
     draft.edit("Keep my draft")
 
@@ -116,11 +106,7 @@ final class ShareChatTests: XCTestCase {
     XCTAssertEqual(draft.snapshot.text, "Keep my draft")
     let file = try XCTUnwrap(draft.snapshot.files.first).file
     XCTAssertEqual(try Data(contentsOf: file.url), Data("private notes".utf8))
-    XCTAssertTrue(
-      fixture.state.value.withLock {
-        $0.preparations.isEmpty && $0.uploadBytes.isEmpty
-          && $0.creations.isEmpty && $0.messages.isEmpty
-      })
+    assertNoSubmission(fixture)
 
     allowed = true
     let sent = await draft.send()
@@ -137,13 +123,11 @@ final class ShareChatTests: XCTestCase {
     await gate.hold()
     addTeardownBlock { await gate.releaseAll() }
     let fixture = ShareChatFixture()
-    let draft = ShareChatStore(
-      client: fixture.http.client, selection: try await selectFiles(["private notes"]),
-      allowsSharing: {
-        arrived.fulfill()
-        await gate.enter()
-        return true
-      })
+    let draft = try await fileDraft(fixture, contents: ["private notes"]) {
+      arrived.fulfill()
+      await gate.enter()
+      return true
+    }
     defer { draft.close() }
 
     let sending = Task { await draft.send() }
@@ -154,18 +138,12 @@ final class ShareChatTests: XCTestCase {
     await gate.releaseAll()
     let sent = await sending.value
     XCTAssertFalse(sent)
-    XCTAssertTrue(
-      fixture.state.value.withLock {
-        $0.preparations.isEmpty && $0.uploadBytes.isEmpty
-          && $0.creations.isEmpty && $0.messages.isEmpty
-      })
+    assertNoSubmission(fixture)
   }
 
   func testSharedNativeComposerKeepsNewlinesAndCommitsMarkedTextBeforeSending() async throws {
     let fixture = ShareChatFixture()
-    let draft = ShareChatStore(
-      client: fixture.http.client, selection: try await selectFiles(["notes"]),
-      allowsSharing: { true })
+    let draft = try await fileDraft(fixture)
     defer { draft.close() }
     let window = try await mountShare(draft)
     defer { unmount(window) }
@@ -201,9 +179,7 @@ final class ShareChatTests: XCTestCase {
 
   func testSharedSubmissionPreservesInlineReferencesAlongsideSelectedFiles() async throws {
     let fixture = ShareChatFixture()
-    let draft = ShareChatStore(
-      client: fixture.http.client, selection: try await selectFiles(["notes"]),
-      allowsSharing: { true })
+    let draft = try await fileDraft(fixture)
     defer { draft.close() }
     let reference = MentionNavigationFixture.inlineReferenceDraft
     draft.edit(reference)
@@ -227,10 +203,7 @@ final class ShareChatTests: XCTestCase {
     defer { draft.close() }
     draft.edit("  Summarize this file  \n")
     draft.remove(try XCTUnwrap(selection.files.last).id)
-    XCTAssertTrue(
-      fixture.state.value.withLock {
-        $0.preparations.isEmpty && $0.creations.isEmpty && $0.messages.isEmpty
-      })
+    assertNoSubmission(fixture)
 
     let sent = await draft.send()
     XCTAssertTrue(sent)
@@ -246,24 +219,17 @@ final class ShareChatTests: XCTestCase {
 
   func testCancelledShareCannotUploadOrCreateAChat() async throws {
     let fixture = ShareChatFixture()
-    let draft = ShareChatStore(
-      client: fixture.http.client, selection: try await selectFiles(["notes"]),
-      allowsSharing: { true })
+    let draft = try await fileDraft(fixture)
     draft.close()
     let sent = await draft.send()
     XCTAssertFalse(sent)
-    XCTAssertTrue(
-      fixture.state.value.withLock {
-        $0.preparations.isEmpty && $0.creations.isEmpty && $0.messages.isEmpty
-      })
+    assertNoSubmission(fixture)
   }
 
   func testRetryReconcilesAnUncertainSendAndKeepsTheOriginalMessageIdentity() async throws {
     for accepted in [false, true] {
       let fixture = ShareChatFixture(failFirstSend: true, acceptBeforeFailure: accepted)
-      let draft = ShareChatStore(
-        client: fixture.http.client, selection: try await selectFiles(["notes"]),
-        allowsSharing: { true })
+      let draft = try await fileDraft(fixture)
       defer { draft.close() }
       draft.edit("Send once")
       let first = await draft.send()
@@ -285,9 +251,7 @@ final class ShareChatTests: XCTestCase {
 
   func testRetryRecoversAChatCreatedBeforeItsResponseWasLost() async throws {
     let fixture = ShareChatFixture(failCreationResponse: true)
-    let draft = ShareChatStore(
-      client: fixture.http.client, selection: try await selectFiles(["notes"]),
-      allowsSharing: { true })
+    let draft = try await fileDraft(fixture)
     defer { draft.close() }
     let first = await draft.send()
     XCTAssertFalse(first)
@@ -307,9 +271,7 @@ final class ShareChatTests: XCTestCase {
       arrived.fulfill()
       await gate.enter()
     })
-    let draft = ShareChatStore(
-      client: fixture.http.client, selection: try await selectFiles(["notes"]),
-      allowsSharing: { true })
+    let draft = try await fileDraft(fixture)
     let sending = Task { await draft.send() }
     await fulfillment(of: [arrived], timeout: 5)
     draft.close()
@@ -321,9 +283,7 @@ final class ShareChatTests: XCTestCase {
 
   func testAnUpdateRequirementBlocksFurtherShareSubmission() async throws {
     let fixture = ShareChatFixture(requiresUpgrade: true)
-    let draft = ShareChatStore(
-      client: fixture.http.client, selection: try await selectFiles(["notes"]),
-      allowsSharing: { true })
+    let draft = try await fileDraft(fixture)
     defer { draft.close() }
     let first = await draft.send()
     let second = await draft.send()
@@ -335,9 +295,7 @@ final class ShareChatTests: XCTestCase {
 
   func testRejectedUploadKeepsTheFileNoticeWithoutDuplicatingTheDeliveryError() async throws {
     let fixture = ShareChatFixture(uploadFailureStatus: 403)
-    let draft = ShareChatStore(
-      client: fixture.http.client, selection: try await selectFiles(["notes"]),
-      allowsSharing: { true })
+    let draft = try await fileDraft(fixture)
     defer { draft.close() }
     let sent = await draft.send()
     XCTAssertFalse(sent)
@@ -348,6 +306,25 @@ final class ShareChatTests: XCTestCase {
     XCTAssertNil(current.error)
     XCTAssertFalse(current.canSend)
     XCTAssertTrue(fixture.state.value.withLock { $0.creations.isEmpty && $0.messages.isEmpty })
+  }
+
+  private func fileDraft(
+    _ fixture: ShareChatFixture, contents: [String] = ["notes"],
+    allowsSharing: @escaping @MainActor () async -> Bool = { true }
+  ) async throws -> ShareChatStore {
+    ShareChatStore(
+      client: fixture.http.client, selection: try await selectFiles(contents),
+      allowsSharing: allowsSharing)
+  }
+
+  private func assertNoSubmission(
+    _ fixture: ShareChatFixture, file: StaticString = #filePath, line: UInt = #line
+  ) {
+    let result = fixture.state.value.withLock { $0 }
+    XCTAssertTrue(result.preparations.isEmpty, file: file, line: line)
+    XCTAssertTrue(result.uploadBytes.isEmpty, file: file, line: line)
+    XCTAssertTrue(result.creations.isEmpty, file: file, line: line)
+    XCTAssertTrue(result.messages.isEmpty, file: file, line: line)
   }
 
   private func mountShare(_ draft: ShareChatStore) async throws -> UIWindow {

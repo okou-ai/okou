@@ -27,11 +27,7 @@ final class ChatIndicatorCacheTests: XCTestCase {
       return unreadResponse(later: !first, running: true)
     }
     let directory = CacheTestDirectory(owner: self)
-    let scope = indicatorScope(fixture)
-    func open(_ identity: ChatCacheScope) -> ChatSync {
-      ChatSync(client: fixture.client, cache: directory.cache(scope: identity))
-    }
-    let app = open(scope)
+    let app = directory.open(fixture)
     try await app.prefetchThreadList()
     let slow = Task { try await app.indicators() }
     defer {
@@ -40,18 +36,19 @@ final class ChatIndicatorCacheTests: XCTestCase {
       _ = await slow.result
     }
     await fulfillment(of: [started], timeout: 2)
-    let current = try await open(scope).indicators()
+    let current = try await directory.open(fixture).indicators()
     XCTAssertEqual(current.threads[indicatorOtherThread], .active)
     XCTAssertEqual(current.unreadAt[indicatorThread], indicatorLaterDate)
     gate.open()
     let late = try await slow.value
     XCTAssertEqual(late.unreadAt[indicatorThread], indicatorLaterDate)
-    let saved = await open(scope).cachedIndicators()
+    let saved = await directory.open(fixture).cachedIndicators()
     XCTAssertEqual(saved?.indicators.threads, [indicatorThread: .unread])
     XCTAssertEqual(saved?.unreadAt[indicatorThread], indicatorLaterDate)
     let other = ChatCacheScope(
-      apiBaseURL: fixture.baseURL, userID: "another-user", workspaceID: scope.workspaceID)
-    let foreign = await open(other).cachedIndicators()
+      apiBaseURL: fixture.baseURL, userID: "another-user",
+      workspaceID: fixture.memberScope.workspaceID)
+    let foreign = await directory.open(fixture, scope: other).cachedIndicators()
     XCTAssertNil(foreign)
     XCTAssertEqual(reads.withLock { $0 }, 2)
   }
@@ -79,11 +76,10 @@ final class ChatIndicatorCacheTests: XCTestCase {
       }
     }
     let directory = CacheTestDirectory(owner: self)
-    let scope = indicatorScope(fixture)
-    let app = ChatSync(client: fixture.client, cache: directory.cache(scope: scope))
+    let app = directory.open(fixture)
     try await app.prefetchThreadList()
     _ = try await app.indicators()
-    let nse = ChatSync(client: fixture.client, cache: directory.cache(scope: scope))
+    let nse = directory.open(fixture)
     let stale = Task { try await nse.indicators() }
     addTeardownBlock {
       stale.cancel()
@@ -96,7 +92,7 @@ final class ChatIndicatorCacheTests: XCTestCase {
     gate.open()
     let staleResult = try await stale.value
     XCTAssertTrue(staleResult.unreadAt.isEmpty)
-    let reopened = ChatSync(client: fixture.client, cache: directory.cache(scope: scope))
+    let reopened = directory.open(fixture)
     let read = await reopened.cachedIndicators()
     XCTAssertTrue(read?.unreadAt.isEmpty == true)
 
@@ -126,8 +122,7 @@ final class ChatIndicatorCacheTests: XCTestCase {
       }
     }
     let directory = CacheTestDirectory(owner: self)
-    let scope = indicatorScope(fixture)
-    let app = ChatSync(client: fixture.client, cache: directory.cache(scope: scope))
+    let app = directory.open(fixture)
     try await app.prefetchThreadList()
     _ = try await app.indicators()
     let commands = ChatCommands(client: fixture.client, sync: app)
@@ -139,7 +134,7 @@ final class ChatIndicatorCacheTests: XCTestCase {
     }
     await fulfillment(of: [started], timeout: 2)
     later.withLock { $0 = true }
-    let nse = ChatSync(client: fixture.client, cache: directory.cache(scope: scope))
+    let nse = directory.open(fixture)
     _ = try await nse.indicators()
     gate.open()
     try await marking.value
@@ -164,14 +159,13 @@ final class ChatIndicatorCacheTests: XCTestCase {
       return ChatHTTPResponse(body: #"{"lastReadAt":"2026-11-09T00:01:00Z"}"#)
     }
     let directory = CacheTestDirectory(owner: self)
-    let scope = indicatorScope(fixture)
-    let sync = ChatSync(client: fixture.client, cache: directory.cache(scope: scope))
+    let sync = directory.open(fixture)
     try await sync.prefetchThreadList()
     _ = try await sync.indicators()
     let confirmed = try await ChatCommands(client: fixture.client, sync: sync)
       .markRead(threadID: indicatorThread, through: boundary)
     XCTAssertEqual(confirmed, indicatorDate)
-    let reopened = ChatSync(client: fixture.client, cache: directory.cache(scope: scope))
+    let reopened = directory.open(fixture)
     let saved = await reopened.cachedIndicators()
     XCTAssertEqual(saved?.unreadAt[indicatorThread], indicatorLaterDate)
   }
@@ -190,18 +184,17 @@ final class ChatIndicatorCacheTests: XCTestCase {
         if first {
           started.fulfill()
           await gate.wait()
-          return ChatHTTPResponse(body: #"{"threads":{},"unreadAt":{}}"#)
+          return try ChatHTTPResponse.emptyIndicators(request)
         }
         return unreadResponse()
       case ("POST", "/api/chat-threads/\(indicatorThread)/mark-unread"):
-        return ChatHTTPResponse(body: #"{"lastReadAt":null}"#)
+        return ChatHTTPResponse.noReadMarker
       default: return try indicatorMetadata(request)
       }
     }
     let directory = CacheTestDirectory(owner: self)
-    let scope = indicatorScope(fixture)
-    let app = ChatSync(client: fixture.client, cache: directory.cache(scope: scope))
-    let nse = ChatSync(client: fixture.client, cache: directory.cache(scope: scope))
+    let app = directory.open(fixture)
+    let nse = directory.open(fixture)
     let old = Task { try await nse.indicators() }
     addTeardownBlock {
       old.cancel()
@@ -224,10 +217,6 @@ private let indicatorOtherThread = "66000000-0000-4000-8000-000000000002"
 private let indicatorDate = Date(timeIntervalSince1970: 1_794_182_400)
 private let indicatorLaterDate = indicatorDate.addingTimeInterval(60)
 
-private func indicatorScope(_ fixture: ChatHTTPFixture) -> ChatCacheScope {
-  ChatCacheScope(apiBaseURL: fixture.baseURL, userID: "user", workspaceID: "workspace")
-}
-
 private func unreadResponse(later: Bool = false, running: Bool = false) -> ChatHTTPResponse {
   let timestamp = later ? "2026-11-09T00:01:00Z" : "2026-11-09T00:00:00Z"
   let activeThread = running ? ",\"\(indicatorOtherThread)\":\"active\"" : ""
@@ -246,7 +235,7 @@ private func indicatorMetadata(_ request: URLRequest) throws -> ChatHTTPResponse
         {"chatThreads":[{"id":"\(indicatorThread)","title":"Unread","createdAt":"2026-11-09T00:00:00Z","updatedAt":"2026-11-09T00:00:00Z","sortAt":"2026-11-09T00:00:00Z","pinnedAt":null,"renamedAt":null,"archived":false}]}
         """)
   case "/api/chat-threads/events":
-    return ChatHTTPResponse(body: #"{"events":[],"hasMore":false}"#)
+    return try ChatHTTPResponse.emptyThreadChanges(request)
   default: throw URLError(.unsupportedURL)
   }
 }

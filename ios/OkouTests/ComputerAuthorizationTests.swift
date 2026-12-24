@@ -279,7 +279,7 @@ private final class ComputerAuthorizationFixture: Sendable {
             isAuthorizationWrite: isAuthorizationWrite, state: &value)
         }
         if path == threadPath {
-          return ChatHTTPResponse(body: "{\"lastReadAt\":null}")
+          return ChatHTTPResponse.noReadMarker
         }
         if path == threadPath + "/metadata" {
           return ChatHTTPResponse.threadMetadata(

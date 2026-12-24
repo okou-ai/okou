@@ -25,9 +25,8 @@ final class ChatForkTests: XCTestCase {
           message: message,
           range: (message.text as NSString).range(of: "selected 🌷 passage")))
       workspace.startFork(selection, from: source)
-      let fork = try XCTUnwrap(workspace.fork)
       let presentation = workspace.navigationActions.forkValue
-      XCTAssertTrue(try workspace.graph.get(presentation) === fork)
+      let fork = try XCTUnwrap(workspace.graph.get(presentation))
       let sheet = try workspace.graph.watch(presentation) {
         if workspace.fork == nil {
           XCTAssertEqual(workspace.threadFeedback?.actionTitle, "Open")
@@ -136,7 +135,7 @@ private final class ForkFixture: Sendable {
             "enabled": [String]()
           ])
         case ("GET", "/api/indicators"):
-          return ChatHTTPResponse(body: #"{"threads":{},"unreadAt":{}}"#)
+          return try ChatHTTPResponse.emptyIndicators(request)
         case ("GET", "/api/v2/models"):
           return userModelsResponse()
         case ("POST", "/api/chat-threads"):
@@ -149,7 +148,7 @@ private final class ForkFixture: Sendable {
           return try ChatHTTPResponse.createdThread(
             id: input.clientThreadId, createdAt: "2026-10-20T10:00:00Z")
         case ("GET", "/api/chat-threads/\(createdThreadID)") where !createdThreadID.isEmpty:
-          return ChatHTTPResponse(body: #"{"lastReadAt":null}"#)
+          return ChatHTTPResponse.noReadMarker
         case ("GET", "/api/chat-threads/\(createdThreadID)/event-snapshot")
         where !createdThreadID.isEmpty:
           return missingHistorySnapshot()

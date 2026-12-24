@@ -31,7 +31,7 @@ final class AttachmentDraftTests: XCTestCase {
         attachments: files.map { .init(attachment: $0, url: "artifact://\($0.id)") })
     }
     let directory = CacheTestDirectory(owner: self)
-    let storage = ChatDraftStorage(scope: fixture.http.memberScope, directory: directory.url)
+    let storage = directory.drafts(for: fixture.http)
     let editor = fixture.conversation(storage: storage)
     defer { editor.close() }
     await editor.composer.synchronize()
@@ -86,9 +86,7 @@ final class AttachmentDraftTests: XCTestCase {
       let fixture = AttachmentFlowFixture(
         failUpload: true, failSend: true, acceptBeforeFailure: committed)
       let directory = CacheTestDirectory(owner: self)
-      let scope = ChatCacheScope(
-        apiBaseURL: fixture.http.baseURL, userID: "user", workspaceID: "org")
-      let storage = ChatDraftStorage(scope: scope, directory: directory.url)
+      let storage = directory.drafts(for: fixture.http)
       let editor = fixture.conversation(storage: storage)
       defer { editor.close() }
       await editor.composer.synchronize()
@@ -118,7 +116,7 @@ final class AttachmentDraftTests: XCTestCase {
       editor.close()
 
       let reopened = fixture.conversation(
-        storage: ChatDraftStorage(scope: scope, directory: directory.url))
+        storage: directory.drafts(for: fixture.http))
       defer { reopened.close() }
       XCTAssertEqual(reopened.pending.first?.id, pending.id)
       XCTAssertEqual(reopened.messages.first?.copyText, "Only once 🌷")
@@ -144,15 +142,15 @@ final class AttachmentDraftTests: XCTestCase {
 
   func testClosingWorkspaceCancelsInFlightUploadAndCleansItsPrivateCopy() async throws {
     let started = expectation(description: "Upload reached storage")
-    let (stream, continuation) = AsyncStream<Void>.makeStream()
+    let gate = HTTPResponseGate()
     let fixture = AttachmentFlowFixture(storage: {
       started.fulfill()
-      for await _ in stream { break }
+      await gate.wait()
     })
     let store = fixture.http.workspace()
     defer {
       let closing = store.close()
-      continuation.finish()
+      gate.open()
       await closing.value
     }
     let source = try makeFile()
@@ -166,7 +164,7 @@ final class AttachmentDraftTests: XCTestCase {
     let closing = store.close()
     XCTAssertFalse(FileManager.default.fileExists(atPath: copy.path))
     XCTAssertTrue(FileManager.default.fileExists(atPath: source.path))
-    continuation.finish()
+    gate.open()
     await closing.value
   }
 
@@ -174,22 +172,12 @@ final class AttachmentDraftTests: XCTestCase {
     async throws
   {
     let fixture = AttachmentFlowFixture()
-    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-    defer { try? FileManager.default.removeItem(at: directory) }
-    let storage = ChatDraftStorage(
-      scope: ChatCacheScope(
-        apiBaseURL: fixture.http.baseURL,
-        userID: "user", workspaceID: "org"), directory: directory)
-    let store = WorkspaceStore(
-      client: fixture.http.client, webURL: fixture.http.baseURL, draftStorage: storage)
+    let directory = CacheTestDirectory(owner: self)
+    let store = fixture.http.workspace(draftsIn: directory)
     defer { await store.close().value }
     await store.prepareWorkspaceComposer()
     store.newChatDraft = "workspace draft"
-    let source = try makeFile()
-    store.newAttachmentDraft.importFiles([source])
-    try await waitForBusinessResult(watching: store.newComposer) {
-      store.newAttachmentDraft.hasAttachments && store.newAttachmentDraft.isReady
-    }
+    try await attachNotes(to: store)
     store.startNewChat()
     XCTAssertEqual(store.newChatDraft, "workspace draft")
     XCTAssertTrue(store.newAttachmentDraft.hasAttachments)
@@ -202,8 +190,7 @@ final class AttachmentDraftTests: XCTestCase {
     store.selectChat(created.id)
     XCTAssertEqual(store.selectedConversation?.draft, "Thread draft")
     await store.close().value
-    let reopened = WorkspaceStore(
-      client: fixture.http.client, webURL: fixture.http.baseURL, draftStorage: storage)
+    let reopened = fixture.http.workspace(draftsIn: directory)
     defer { await reopened.close().value }
     await reopened.prepareWorkspaceComposer()
     XCTAssertEqual(reopened.newChatDraft, "workspace draft")
@@ -223,11 +210,7 @@ final class NewChatAttachmentTests: XCTestCase {
     let fixture = AttachmentFlowFixture()
     let store = fixture.http.workspace()
     defer { await store.close().value }
-    let source = try makeFile()
-    store.newAttachmentDraft.importFiles([source])
-    try await waitForBusinessResult(watching: store.newComposer) {
-      !store.newAttachmentDraft.items.isEmpty && store.newAttachmentDraft.isReady
-    }
+    let source = try await attachNotes(to: store)
     let first = try XCTUnwrap(store.newAttachmentDraft.items.first)
     store.newAttachmentDraft.remove(first.id)
     XCTAssertFalse(FileManager.default.fileExists(atPath: first.file.url.path))
@@ -249,30 +232,26 @@ final class NewChatAttachmentTests: XCTestCase {
 
   func testNewChatPresentsItsFirstMessageBeforeCreationAndDeliversTheSameIdentity() async throws {
     let creating = expectation(description: "Conversation creation is awaiting its response")
-    let (responses, release) = AsyncStream<Void>.makeStream()
+    let gate = HTTPResponseGate()
     let fixture = AttachmentFlowFixture(creation: {
       creating.fulfill()
-      for await _ in responses { break }
+      await gate.wait()
       return true
     })
     let store = fixture.http.workspace()
     defer {
       let closing = store.close()
-      release.finish()
+      gate.open()
       await closing.value
     }
     await store.prepareWorkspaceComposer()
     store.newChatDraft = "\n  Show this message immediately\n\t"
-    let source = try makeFile()
-    store.newAttachmentDraft.importFiles([source])
-    try await waitForBusinessResult(watching: store.newComposer) {
-      store.newAttachmentDraft.hasAttachments && store.newAttachmentDraft.isReady
-    }
+    try await attachNotes(to: store)
 
     let send = Task { await store.sendNewChat() }
     addTeardownBlock { @MainActor in
       send.cancel()
-      release.finish()
+      gate.open()
       await send.value
     }
     await fulfillment(of: [creating], timeout: 3)
@@ -281,7 +260,7 @@ final class NewChatAttachmentTests: XCTestCase {
     XCTAssertEqual(firstMessage.copyText, firstMessage.text)
     XCTAssertEqual(firstMessage.attachments.first?.filename, "notes.txt")
 
-    release.yield(())
+    gate.open()
     await send.value
     let delivered = try XCTUnwrap(store.selectedConversation?.messages.first)
     XCTAssertEqual(delivered.id, firstMessage.id)
@@ -299,8 +278,8 @@ final class NewChatAttachmentTests: XCTestCase {
   func testFinishingAnEarlierSendKeepsTheNextNewChatsFirstMessageVisible() async throws {
     let sending = expectation(description: "The first conversation's send is held")
     let creating = expectation(description: "The second conversation's creation is held")
-    let (sends, releaseSend) = AsyncStream<Void>.makeStream()
-    let (creations, releaseCreation) = AsyncStream<Void>.makeStream()
+    let sendGate = HTTPResponseGate()
+    let creationGate = HTTPResponseGate()
     let creationCount = Mutex(0)
     let fixture = AttachmentFlowFixture(
       failSend: true,
@@ -311,18 +290,18 @@ final class NewChatAttachmentTests: XCTestCase {
         }
         if count == 1 { return true }
         creating.fulfill()
-        for await _ in creations { break }
+        await creationGate.wait()
         return false
       },
       sending: {
         sending.fulfill()
-        for await _ in sends { break }
+        await sendGate.wait()
       })
     let store = fixture.http.workspace()
     defer {
       let closing = store.close()
-      releaseSend.finish()
-      releaseCreation.finish()
+      sendGate.open()
+      creationGate.open()
       await closing.value
     }
     await store.prepareWorkspaceComposer()
@@ -332,8 +311,8 @@ final class NewChatAttachmentTests: XCTestCase {
     let first = Task { await store.sendNewChat(sendTransition: ConversationSendTransition()) }
     addTeardownBlock { @MainActor in
       first.cancel()
-      releaseSend.finish()
-      releaseCreation.finish()
+      sendGate.open()
+      creationGate.open()
       await first.value
     }
     await fulfillment(of: [sending], timeout: 3)
@@ -344,46 +323,46 @@ final class NewChatAttachmentTests: XCTestCase {
     let second = Task { await store.sendNewChat() }
     addTeardownBlock { @MainActor in
       second.cancel()
-      releaseCreation.finish()
+      creationGate.open()
       await second.value
     }
     await fulfillment(of: [creating], timeout: 3)
     let secondMessage = try XCTUnwrap(store.newChatSubmission?.message.message)
-    releaseSend.yield(())
+    sendGate.open()
     await first.value
 
     XCTAssertEqual(store.newChatSubmission?.message.message, secondMessage)
     XCTAssertEqual(firstConversation.messages.first?.text, "First conversation")
     XCTAssertTrue(firstConversation.pending.first?.needsRetry == true)
-    releaseCreation.yield(())
+    creationGate.open()
     await second.value
     XCTAssertEqual(store.newChatDraft, "Second conversation")
   }
 
   func testFailedCreationPreservesTheFirstMessageWhenDefaultDraftLoadsDuringSend() async throws {
     let creating = expectation(description: "First chat creation is pending")
-    let gate = AsyncStream<Void>.makeStream()
+    let gate = HTTPResponseGate()
     let fixture = AttachmentFlowFixture(creation: {
       creating.fulfill()
-      for await _ in gate.stream {}
+      await gate.wait()
       return false
     })
     let store = fixture.http.workspace()
     defer {
       let closing = store.close()
-      gate.continuation.finish()
+      gate.open()
       await closing.value
     }
     store.newChatDraft = "Keep the first message for retry"
     let sending = Task { await store.sendNewChat() }
     addTeardownBlock { @MainActor in
       sending.cancel()
-      gate.continuation.finish()
+      gate.open()
       await sending.value
     }
     await fulfillment(of: [creating], timeout: 3)
     await store.prepareWorkspaceComposer()
-    gate.continuation.finish()
+    gate.open()
     await sending.value
     XCTAssertEqual(store.newChatDraft, "Keep the first message for retry")
     XCTAssertNil(store.selectedThreadID)
@@ -392,7 +371,7 @@ final class NewChatAttachmentTests: XCTestCase {
 
   func testFailedNewChatCreationCannotSendAttachmentsIntoAChatOpenedWhileWaiting() async throws {
     let creating = expectation(description: "New chat creation started")
-    let (stream, continuation) = AsyncStream<Void>.makeStream()
+    let gate = HTTPResponseGate()
     let calls = Mutex(0)
     let fixture = AttachmentFlowFixture(creation: {
       let count = calls.withLock {
@@ -401,31 +380,27 @@ final class NewChatAttachmentTests: XCTestCase {
       }
       if count == 1 { return true }
       creating.fulfill()
-      for await _ in stream { break }
+      await gate.wait()
       return false
     })
     let store = fixture.http.workspace()
     defer {
       let closing = store.close()
-      continuation.finish()
+      gate.open()
       await closing.value
     }
     await store.createChat()
     store.startNewChat()
-    let source = try makeFile()
-    store.newAttachmentDraft.importFiles([source])
-    try await waitForBusinessResult(watching: store.newComposer) {
-      !store.newAttachmentDraft.items.isEmpty && store.newAttachmentDraft.isReady
-    }
+    try await attachNotes(to: store)
     let operation = Task { await store.sendNewChat() }
     addTeardownBlock { @MainActor in
       operation.cancel()
-      continuation.finish()
+      gate.open()
       await operation.value
     }
     await fulfillment(of: [creating], timeout: 3)
     store.selectChat(AttachmentFlowFixture.threadID)
-    continuation.yield()
+    gate.open()
     await operation.value
     XCTAssertEqual(store.selectedThreadID, AttachmentFlowFixture.threadID)
     XCTAssertTrue(fixture.state.value.withLock { $0.messages.isEmpty })
@@ -436,15 +411,17 @@ final class NewChatAttachmentTests: XCTestCase {
 
 @MainActor
 extension XCTestCase {
-  fileprivate func makeFile(filename: String = "notes.txt", content: Data = Data("notes".utf8))
-    throws
-    -> URL
-  {
-    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-    addTeardownBlock { try FileManager.default.removeItem(at: directory) }
-    let file = directory.appendingPathComponent(filename)
-    try content.write(to: file)
-    return file
+  @discardableResult
+  fileprivate func attachNotes(to store: WorkspaceStore) async throws -> URL {
+    let source = try makeFile()
+    store.newAttachmentDraft.importFiles([source])
+    try await waitForBusinessResult(watching: store.newComposer) {
+      store.newAttachmentDraft.hasAttachments && store.newAttachmentDraft.isReady
+    }
+    return source
+  }
+
+  fileprivate func makeFile() throws -> URL {
+    try CacheTestDirectory(owner: self).file("notes.txt", contents: Data("notes".utf8))
   }
 }

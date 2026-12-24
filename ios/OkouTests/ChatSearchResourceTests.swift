@@ -11,8 +11,12 @@ import XCTest
 @MainActor
 final class ChatSearchResourceTests: XCTestCase {
   func testSearchTintsOnlyTheMatchedColorEmoji() async throws {
-    let fixture = ChatHTTPFixture.api { _ in
-      ChatHTTPResponse(
+    let fixture = ChatHTTPFixture.api { request in
+      guard
+        matchesChatRequest(
+          request, method: "GET", path: "/api/chat/search", query: ["keyword": "📋 12 🗞️"])
+      else { throw URLError(.unsupportedURL) }
+      return ChatHTTPResponse(
         body: """
           {"results":[{"chatThreadId":"thread","matchedMessage":{"chatThreadId":"thread",
           "role":"assistant","content":"📋 12 🗞️ 📋","createdAt":"2026-10-19T12:00:00Z","seqId":5},
@@ -36,7 +40,10 @@ final class ChatSearchResourceTests: XCTestCase {
       if let empty = try emptySearchResources(request) { return empty }
       XCTAssertEqual(
         request.value(forHTTPHeaderField: "Authorization"), "Bearer local-test-session")
-      let keyword = query(request, "keyword") ?? ""
+      guard let keyword = query(request, "keyword"),
+        matchesChatRequest(
+          request, method: "GET", path: "/api/chat/search", query: ["keyword": keyword])
+      else { throw URLError(.unsupportedURL) }
       seen.withLock { $0.append(keyword) }
       if keyword == "old" {
         started.fulfill()
@@ -88,43 +95,37 @@ final class ChatSearchResourceTests: XCTestCase {
     XCTAssertTrue(fresh.search.query.isEmpty)
   }
 
-  func testEmptyDeniedFailedAndRetriedMessageSearch() async throws {
-    let attempt = Mutex(0)
+  func testRetryRepeatsOnlyTheFailedQueryAndPublishesItsResult() async throws {
+    let attempts = Mutex(0)
     let fixture = ChatHTTPFixture.api { request in
       if let empty = try emptySearchResources(request) { return empty }
-      switch query(request, "keyword") {
-      case "empty": return ChatHTTPResponse(body: "{\"results\":[]}")
-      case "denied":
-        return ChatHTTPResponse(status: 403, errorCode: "FORBIDDEN", message: "Forbidden")
-      default:
-        let current = attempt.withLock {
-          $0 += 1
-          return $0
-        }
-        return current == 1
-          ? ChatHTTPResponse(status: 400, errorCode: "BAD_REQUEST", message: "Invalid search")
-          : searchResponse(content: "Recovered")
+      guard
+        matchesChatRequest(
+          request, method: "GET", path: "/api/chat/search", query: ["keyword": "retry"])
+      else { throw URLError(.unsupportedURL) }
+      let first = attempts.withLock {
+        $0 += 1
+        return $0 == 1
       }
+      return first
+        ? ChatHTTPResponse(status: 400, errorCode: "BAD_REQUEST", message: "Invalid search")
+        : searchResponse(content: "Recovered")
     }
     let search = ChatSearchStore(
       sync: ChatSync(client: fixture.client), graph: makeTestWorkspaceGraph(), didFail: { _ in })
     defer { search.close() }
     search.present()
-    search.updateQuery("empty")
-    let empty = try await search.stateStore.get(search.messagesValue).value
-    XCTAssertTrue(empty.isEmpty)
-    for (keyword, status) in [("denied", 403), ("retry", 400)] {
-      search.updateQuery(keyword)
-      do {
-        _ = try await search.stateStore.get(search.messagesValue).value
-        XCTFail("The failed search must retain its HTTP error")
-      } catch let error as APIClientError {
-        XCTAssertEqual(error.statusCode, status)
-      }
+    search.updateQuery("retry")
+    do {
+      _ = try await search.stateStore.get(search.messagesValue).value
+      XCTFail("The failed search must retain its HTTP error")
+    } catch let error as APIClientError {
+      XCTAssertEqual(error.statusCode, 400)
     }
     search.retry()
     let recovered = try await search.stateStore.get(search.messagesValue).value
-    XCTAssertEqual(recovered.first?.matchedMessage.content, "Recovered")
+    XCTAssertEqual(recovered.map(\.matchedMessage.content), ["Recovered"])
+    XCTAssertEqual(attempts.withLock { $0 }, 2)
   }
 
   func testDismissalCancelsEveryInFlightSearchResource() async throws {

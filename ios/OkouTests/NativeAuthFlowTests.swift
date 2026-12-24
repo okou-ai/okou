@@ -11,9 +11,7 @@ final class NativeAuthFlowTests: XCTestCase {
   private func begin(password: Bool = false, secondFactor: Bool = false) async throws
     -> (Clerk, NativeAuthIdentityFixture)
   {
-    let fixture = try AuthenticationHTTPFixture()
-    addTeardownBlock { await fixture.close() }
-    let authentication = try await fixture.authentication()
+    let (fixture, authentication) = try await session()
     let clerk = try XCTUnwrap(authentication.clerk)
     try await clerk.auth.signOut()
     let server = NativeAuthIdentityFixture(

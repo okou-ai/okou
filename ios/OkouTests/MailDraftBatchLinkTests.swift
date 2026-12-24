@@ -48,7 +48,7 @@ final class MailDraftBatchLinkTests: XCTestCase {
   func testCardReadsOnlyTheStoredBatchAndReadsItAgainWhenReactivated() async throws {
     let fixture = Fixture()
     fixture.state.withLock { $0.drafts[Fixture.ids[1]]?.status = "sent" }
-    let registry = activeRegistry(fixture)
+    let registry = mailRegistry(fixture)
     let link = try registry.mailDraftBatchLink(action(fixture))
     let read = try await registry.stateStore.get(link.batch).value
     let stored = try XCTUnwrap(read)
@@ -72,7 +72,7 @@ final class MailDraftBatchLinkTests: XCTestCase {
   }
 
   func testClosingTheConversationCancelsAndInvalidatesSharedLogoReads() async throws {
-    let registry = activeRegistry(Fixture())
+    let registry = mailRegistry(Fixture())
     let icon = try XCTUnwrap(registry.mailBatchIcon(for: Fixture.batch()))
     let read = try registry.stateStore.get(icon)
     registry.close()
@@ -124,7 +124,7 @@ final class MailDraftBatchLinkTests: XCTestCase {
 
   func testBatchLogoUsesOnlyTheSharedProviderAndDoesNotReadDrafts() async throws {
     let fixture = Fixture()
-    let registry = activeRegistry(fixture)
+    let registry = mailRegistry(fixture)
     let link = try registry.mailDraftBatchLink(action(fixture))
     let mixed = try await registry.stateStore.get(link.batch).value
     XCTAssertNil(registry.mailBatchIcon(for: mixed))
@@ -153,21 +153,5 @@ final class MailDraftBatchLinkTests: XCTestCase {
   ) throws -> ChatMailDraftBatchAction {
     try XCTUnwrap(
       ChatMailDraftBatchAction(value: Fixture.link(batch: batch), webURL: fixture.http.baseURL))
-  }
-
-  private func activeRegistry(_ fixture: Fixture) -> ApprovalCardRegistry {
-    let sync = ChatSync(client: fixture.http.client)
-    let registry = ApprovalCardRegistry(
-      thread: ChatThread(
-        id: Fixture.threadID, title: "Batch mail links",
-        createdAt: .now, updatedAt: .now, sortAt: .now, pinnedAt: nil, pinOrder: nil),
-      commands: ChatCommands(client: fixture.http.client, sync: sync), sync: sync,
-      graph: makeTestWorkspaceGraph(), didFail: { _ in }, didContinue: {})
-    addTeardownBlock { @MainActor in
-      registry.close()
-      fixture.http.session.invalidateAndCancel()
-    }
-    registry.activate()
-    return registry
   }
 }

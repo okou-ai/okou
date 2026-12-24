@@ -315,7 +315,7 @@ final class ChatSearchUnreadTests: XCTestCase {
             {"chatThreads":[{"id":"\(SearchUnreadFixture.id(1))","title":"Chat","createdAt":"\(SearchUnreadFixture.timestamp)","updatedAt":"\(SearchUnreadFixture.timestamp)","sortAt":"\(SearchUnreadFixture.timestamp)","pinnedAt":null,"renamedAt":null,"archived":false}]}
             """)
       case ("GET", "/api/chat-threads/events"):
-        return ChatHTTPResponse(body: "{\"events\":[],\"hasMore\":false}")
+        return try ChatHTTPResponse.emptyThreadChanges(request)
       case ("GET", "/api/indicators"):
         let alreadyRead = read.withLock { $0 }
         let attempt = count.withLock {
@@ -330,7 +330,7 @@ final class ChatSearchUnreadTests: XCTestCase {
           await freshGate.wait()
         }
         if alreadyRead {
-          return ChatHTTPResponse(body: "{\"threads\":{},\"unreadAt\":{}}")
+          return try ChatHTTPResponse.emptyIndicators(request)
         }
         return ChatHTTPResponse(
           body:

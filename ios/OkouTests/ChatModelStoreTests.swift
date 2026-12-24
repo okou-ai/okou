@@ -39,7 +39,7 @@ final class ChatModelCommandTests: XCTestCase {
               {"chatThreads":[{"id":"\(id)","title":null,"selectedModel":"\(model)","createdAt":"2026-10-20T00:00:00Z","updatedAt":"2026-10-20T00:00:00Z","sortAt":"2026-10-20T00:00:00Z","pinnedAt":null,"renamedAt":null,"archived":false}]}
               """)
         case "/api/chat-threads/events" where request.httpMethod == "GET":
-          return ChatHTTPResponse(body: "{\"events\":[],\"hasMore\":false}")
+          return try ChatHTTPResponse.emptyThreadChanges(request)
         case "/api/indicators" where request.httpMethod == "GET":
           return ChatHTTPResponse(body: "{\"threads\":{}}")
         case "/api/chat-threads/\(id)/event-snapshot"
@@ -49,7 +49,7 @@ final class ChatModelCommandTests: XCTestCase {
         where request.httpMethod == "GET":
           return try chatEventRowsResponse(request, threadID: id, rows: [])
         case "/api/chat-threads/\(id)" where request.httpMethod == "GET":
-          return ChatHTTPResponse(body: "{\"lastReadAt\":null}")
+          return ChatHTTPResponse.noReadMarker
         default:
           var response = try ModelHTTPFixtures.response(request)
           if path == "/api/v2/models", changed.withLock({ $0 }) {
@@ -193,7 +193,7 @@ final class ChatModelCommandTests: XCTestCase {
       where request.httpMethod == "GET":
         return try chatEventRowsResponse(request, threadID: ModelHTTPFixtures.threadID, rows: [])
       case "/api/chat-threads/\(ModelHTTPFixtures.threadID)" where request.httpMethod == "GET":
-        return ChatHTTPResponse(body: "{\"lastReadAt\":null}")
+        return ChatHTTPResponse.noReadMarker
       case "/api/chat-threads/\(ModelHTTPFixtures.threadID)/metadata"
       where request.httpMethod == "GET":
         let metadata =
@@ -207,11 +207,7 @@ final class ChatModelCommandTests: XCTestCase {
         return try ModelHTTPFixtures.response(request)
       }
     }
-    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-    defer { try? FileManager.default.removeItem(at: directory) }
-    let storage = ChatDraftStorage(
-      scope: ChatCacheScope(apiBaseURL: fixture.baseURL, userID: "user", workspaceID: "org"),
-      directory: directory)
+    let storage = CacheTestDirectory(owner: self).drafts(for: fixture)
     let resource = ChatModelStore(
       client: fixture.client, webURL: fixture.baseURL, didFail: { _ in })
     defer { resource.close() }

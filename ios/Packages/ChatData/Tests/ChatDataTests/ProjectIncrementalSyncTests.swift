@@ -90,8 +90,7 @@ final class ProjectIncrementalSyncTests: XCTestCase {
       }
     }
     let directory = CacheTestDirectory(owner: self)
-    let scope = projectScope(fixture)
-    let sync = ChatSync(client: fixture.client, cache: directory.cache(scope: scope))
+    let sync = directory.open(fixture)
     let initial = try await sync.projectList()
     XCTAssertEqual(initial.first?.name, "Launch")
     expired.withLock { $0 = true }
@@ -102,7 +101,7 @@ final class ProjectIncrementalSyncTests: XCTestCase {
     XCTAssertEqual(reads.withLock { $0 }, ["events since 1", "snapshot", "events since 5"])
 
     reads.withLock { $0.removeAll() }
-    let reopened = ChatSync(client: fixture.client, cache: directory.cache(scope: scope))
+    let reopened = directory.open(fixture)
     let next = try await reopened.projectList()
     XCTAssertEqual(next.first?.name, "Recovered")
     // The rebuilt frontier was saved, so the next owner continues without another snapshot.
@@ -135,8 +134,7 @@ final class ProjectIncrementalSyncTests: XCTestCase {
       }
     }
     let directory = CacheTestDirectory(owner: self)
-    let scope = projectScope(fixture)
-    let first = ChatSync(client: fixture.client, cache: directory.cache(scope: scope))
+    let first = directory.open(fixture)
     _ = try await first.projectList()
     phase.withLock { $0 = 1 }
     do {
@@ -145,7 +143,7 @@ final class ProjectIncrementalSyncTests: XCTestCase {
     } catch let error as APIClientError { XCTAssertEqual(error.statusCode, 409) }
     phase.withLock { $0 = 2 }
     reads.withLock { $0.removeAll() }
-    let reopened = ChatSync(client: fixture.client, cache: directory.cache(scope: scope))
+    let reopened = directory.open(fixture)
     let recovered = try await reopened.projectList()
     XCTAssertEqual(recovered.map(\.name), ["Renamed", "Other"])
     // The next owner resumes at the saved frontier: the failed tail neither moved it past the
@@ -180,8 +178,7 @@ final class ProjectIncrementalSyncTests: XCTestCase {
       }
     }
     let directory = CacheTestDirectory(owner: self)
-    let scope = projectScope(fixture)
-    let sync = ChatSync(client: fixture.client, cache: directory.cache(scope: scope))
+    let sync = directory.open(fixture)
     _ = try await sync.projectList()
     hold.withLock { $0 = true }
     let reading = Task { try await sync.projectList() }
@@ -202,7 +199,7 @@ final class ProjectIncrementalSyncTests: XCTestCase {
     }
     hold.withLock { $0 = false }
     reads.withLock { $0.removeAll() }
-    let reopened = ChatSync(client: fixture.client, cache: directory.cache(scope: scope))
+    let reopened = directory.open(fixture)
     let result = try await reopened.projectList()
     XCTAssertEqual(result.first?.name, "Launch")
     // The cancelled read left the saved frontier in place, so the next owner needs no snapshot.
@@ -212,10 +209,6 @@ final class ProjectIncrementalSyncTests: XCTestCase {
 
 private func projectID(_ value: Int) -> String {
   String(format: "30000000-0000-4000-8000-%012d", value)
-}
-
-private func projectScope(_ fixture: ChatHTTPFixture) -> ChatCacheScope {
-  ChatCacheScope(apiBaseURL: fixture.baseURL, userID: "project-reader", workspaceID: "scope")
 }
 
 private func projectBaseline(sequence: Int = 1) -> ChatHTTPResponse {

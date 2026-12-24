@@ -9,9 +9,8 @@ final class ChatThreadDeleteTests: XCTestCase {
   func testDeletionBetweenDraftReadAndSaveClosesTheComposerWithoutAConflict() async throws {
     let fixture = ThreadActionsFixture()
     let directory = CacheTestDirectory(owner: self)
-    let scope = ChatCacheScope(
-      apiBaseURL: fixture.http.baseURL, userID: "owner", workspaceID: "workspace")
-    let storage = ChatDraftStorage(scope: scope, directory: directory.url)
+    let scope = fixture.http.memberScope
+    let storage = directory.drafts(for: fixture.http)
     let id = ThreadActionsFixture.thread
     let store = WorkspaceStore(
       client: fixture.http.client, webURL: fixture.http.baseURL,

@@ -1,5 +1,4 @@
 import CCState
-import CCStateSwiftUI
 import ChatData
 import ChatDomain
 import Observation
@@ -20,11 +19,9 @@ final class ChatComposerPasteTests: XCTestCase {
     let expected = MentionNavigationFixture.inlineReferenceDraft
     let block = try XCTUnwrap(conversation.composer.editorBlocks.first)
     conversation.composer.editBlock(block.id, document: expected)
-    let host = UIHostingController(rootView: MentionComposerHarness(state: conversation.composer))
-    let window = try await mountMentionHost(host)
+    let host = UIHostingController(rootView: MentionComposerHarness(conversation: conversation))
+    let (window, input) = try await mountFocusedComposer(host)
     defer { unmount(window) }
-    let input = try XCTUnwrap(mentionInputs(in: host.view).first)
-    try await focusMentionInput(input)
     let expectedNativeText = "Before \u{fffc} and \u{fffc} after 🌷"
     XCTAssertEqual(input.text, expectedNativeText)
 
@@ -138,30 +135,19 @@ final class ChatComposerPasteTests: XCTestCase {
     let conversation = fixture.conversation()
     defer { conversation.close() }
     conversation.draft = "Old draft"
-    let host = UIHostingController(rootView: pasteComposer(conversation))
-    let window = try await mount(host)
+    let host = UIHostingController(rootView: MentionComposerHarness(conversation: conversation))
+    let (window, input) = try await mountFocusedComposer(host)
     defer { unmount(window) }
-    let input = try XCTUnwrap(textView(in: host.view))
-    try await focusMentionInput(input)
     conversation.composer.clear()
     input.insertText("stale callback")
     XCTAssertEqual(conversation.draft, "")
     XCTAssertTrue(input.text.contains("stale callback"))
-    try await eventually(
-      message:
-        "Replacement: same=\(self.textView(in: host.view) === input), focused=\(self.textView(in: host.view)?.isFirstResponder == true), text=\(self.textView(in: host.view)?.text ?? "<missing>"), key=\(window.isKeyWindow)"
-    ) {
-      guard let replacement = self.textView(in: host.view) else { return false }
+    try await eventually(message: mentionState(input, in: host.view)) {
+      guard let replacement = mentionInputs(in: host.view).first else { return false }
       return replacement !== input && !replacement.isFirstResponder && replacement.text.isEmpty
     }
     XCTAssertFalse(conversation.composer.hasContent)
     XCTAssertTrue(fixture.state.value.withLock { $0.messages.isEmpty })
-  }
-
-  private func mount<V: View>(_ host: UIHostingController<V>) async throws -> UIWindow {
-    try await mountNativeHost(host) { window in
-      self.textView(in: host.view)?.window === window
-    }
   }
 
   private func imageData() -> Data {
@@ -176,21 +162,5 @@ final class ChatComposerPasteTests: XCTestCase {
       "Screenshot-\(UUID()).png")
     try imageData().write(to: file)
     return file
-  }
-
-  private func textView(in view: UIView) -> ComposerTextView? {
-    if let input = view as? ComposerTextView { return input }
-    return view.subviews.lazy.compactMap { self.textView(in: $0) }.first
-  }
-}
-
-/// A conversation composer under the session Store that the workspace root provides.
-@MainActor private func pasteComposer(_ conversation: ConversationStore) -> some View {
-  StoreProvider(conversation.composer.store) {
-    ChatComposerView(
-      isBusy: false, showsProgress: false, canStop: false, needsUpgrade: false,
-      error: nil, attachmentURL: URL(string: "https://app.example.invalid")!,
-      draftState: conversation.composer,
-      submit: { await conversation.send() }, refresh: nil)
   }
 }

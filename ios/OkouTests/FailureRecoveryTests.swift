@@ -96,16 +96,9 @@ final class FailureRecoveryTests: XCTestCase {
       $0.sendStatus = 503
       $0.persistSend = false
     }
-    let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
-    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-    defer { try? FileManager.default.removeItem(at: directory) }
-    let source = directory.appending(path: "notes.txt")
     let contents = Data("Unsent local attachment".utf8)
-    try contents.write(to: source)
-    let storage = ChatDraftStorage(
-      scope: ChatCacheScope(
-        apiBaseURL: fixture.http.baseURL, userID: "user", workspaceID: "workspace"),
-      directory: directory)
+    let source = try CacheTestDirectory(owner: self).file("notes.txt", contents: contents)
+    let storage = CacheTestDirectory(owner: self).drafts(for: fixture.http)
     let firstSession = await fixture.open(draftStorage: storage)
     defer { firstSession.close() }
     let original = firstSession.chat
@@ -205,8 +198,7 @@ final class FailureRecoveryTests: XCTestCase {
   func testHTTPFailureFactsSurviveSQLiteReplay() async throws {
     let fixture = FailureRecoveryFixture(reason: "provider_image_too_large", error: "Image limit")
     let cacheDirectory = CacheTestDirectory(owner: self)
-    let scope = ChatCacheScope(
-      apiBaseURL: fixture.http.baseURL, userID: "user", workspaceID: "workspace")
+    let scope = fixture.http.memberScope
     let session = await fixture.open(
       cache: cacheDirectory.cache(scope: scope))
     XCTAssertEqual(session.chat.messages.last?.failure?.reason, "provider_image_too_large")

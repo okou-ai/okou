@@ -19,9 +19,9 @@ final class WorkspaceStartupTests: XCTestCase {
         try requireListSnapshotRead(request)
         return threadSnapshot(title: "Existing chat")
       case "/api/chat-threads/events":
-        return ChatHTTPResponse(body: #"{"events":[],"hasMore":false}"#)
+        return try ChatHTTPResponse.emptyThreadChanges(request)
       case "/api/indicators":
-        return ChatHTTPResponse(body: #"{"unreadAt":{},"threads":{}}"#)
+        return try ChatHTTPResponse.emptyIndicators(request)
       case "/api/realtime/token" where request.httpMethod == "GET":
         if requestedRealtime.withLock({ requested in
           guard !requested else { return false }
@@ -66,8 +66,8 @@ final class WorkspaceStartupTests: XCTestCase {
         return ChatHTTPResponse(status: 426, errorCode: "IOS_UPDATE_REQUIRED", message: "Upgrade")
       case "/api/chat-threads/snapshot": return threadSnapshot(title: "Chat")
       case "/api/chat-threads/events":
-        return ChatHTTPResponse(body: #"{"events":[],"hasMore":false}"#)
-      case "/api/indicators": return ChatHTTPResponse(body: #"{"unreadAt":{},"threads":{}}"#)
+        return try ChatHTTPResponse.emptyThreadChanges(request)
+      case "/api/indicators": return try ChatHTTPResponse.emptyIndicators(request)
       default: throw URLError(.unsupportedURL)
       }
     }
@@ -109,15 +109,15 @@ final class WorkspaceStartupTests: XCTestCase {
             "createdAt":"\(storeDate)","updatedAt":"\(storeDate)"}]}
             """)
       case "/api/projects/events":
-        return ChatHTTPResponse(body: #"{"events":[],"hasMore":false}"#)
+        return try ChatHTTPResponse.emptyProjectChanges(request)
       case "/api/chat-threads/events":
         if holdCatchUp.withLock({ $0 }) {
           catchUpStarted.fulfill()
           await releaseCatchUp.wait()
         }
-        return ChatHTTPResponse(body: "{\"events\":[],\"hasMore\":false}")
+        return try ChatHTTPResponse.emptyThreadChanges(request)
       case "/api/indicators":
-        return ChatHTTPResponse(body: "{\"unreadAt\":{},\"threads\":{}}")
+        return try ChatHTTPResponse.emptyIndicators(request)
       case "/api/realtime/token" where request.httpMethod == "GET":
         return ChatHTTPResponse(
           status: 401, errorCode: "UNAUTHORIZED", message: "No live updates")
@@ -211,9 +211,9 @@ final class WorkspaceStartupTests: XCTestCase {
             catchUpStarted.fulfill()
             await releaseCatchUp.wait()
           }
-          return ChatHTTPResponse(body: #"{"events":[],"hasMore":false}"#)
+          return try ChatHTTPResponse.emptyThreadChanges(request)
         case "/api/indicators":
-          return ChatHTTPResponse(body: #"{"unreadAt":{},"threads":{}}"#)
+          return try ChatHTTPResponse.emptyIndicators(request)
         case "/api/realtime/token" where request.httpMethod == "GET":
           return ChatHTTPResponse(
             status: 401, errorCode: "UNAUTHORIZED", message: "No live updates")

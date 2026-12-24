@@ -86,9 +86,9 @@ final class ForYouDraftTests: XCTestCase {
         case "/api/chat-threads/snapshot":
           return threadSnapshot(title: "Destination chat", threadIDs: [threadID])
         case "/api/chat-threads/events":
-          return ChatHTTPResponse(body: #"{"events":[],"hasMore":false}"#)
+          return try ChatHTTPResponse.emptyThreadChanges(request)
         case "/api/indicators":
-          return ChatHTTPResponse(body: #"{"threads":{},"unreadAt":{}}"#)
+          return try ChatHTTPResponse.emptyIndicators(request)
         default: throw URLError(.unsupportedURL)
         }
       },

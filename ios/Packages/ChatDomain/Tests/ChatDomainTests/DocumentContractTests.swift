@@ -7,6 +7,24 @@ final class DocumentContractTests: XCTestCase {
     Data("{\"version\":1,\"parts\":[\(parts)]}".utf8)
   }
 
+  @discardableResult
+  private func assertSendableDraft(
+    _ input: String, encodedAs expected: String? = nil, file: StaticString = #filePath,
+    line: UInt = #line
+  ) throws -> Data {
+    let decoder = JSONDecoder()
+    let draft = try decoder.decode(ChatDraftDocument.self, from: data(input))
+    XCTAssertTrue(draft.isSupported, input, file: file, line: line)
+    XCTAssertTrue(draft.hasTextContent, input, file: file, line: line)
+    let saved = try JSONEncoder().encode(draft.trimmingWhitespace())
+    XCTAssertEqual(
+      try decoder.decode(MessageJSON.self, from: saved),
+      try decoder.decode(MessageJSON.self, from: data(expected ?? input)), file: file, line: line)
+    XCTAssertEqual(
+      try decoder.decode(ChatDraftDocument.self, from: saved), draft, file: file, line: line)
+    return saved
+  }
+
   private func transcript(_ parts: String) throws -> ChatHistory {
     let message = try JSONDecoder().decode(ChatUserMessage.self, from: data(parts))
     let prompt = ChatEvent(
@@ -25,13 +43,7 @@ final class DocumentContractTests: XCTestCase {
     for input in [
       project, file, folder, #"{"type":"feedback","quote":"Here","note":[\#(file),\#(folder)]}"#
     ] {
-      let draft = try JSONDecoder().decode(ChatDraftDocument.self, from: data(input))
-      XCTAssertTrue(draft.isSupported)
-      XCTAssertTrue(draft.hasTextContent)
-      let saved = try JSONEncoder().encode(draft.trimmingWhitespace())
-      XCTAssertEqual(
-        try JSONDecoder().decode(MessageJSON.self, from: saved),
-        try JSONDecoder().decode(MessageJSON.self, from: data(input)))
+      try assertSendableDraft(input)
     }
     XCTAssertEqual(
       try transcript("\(project),\(file),\(folder)").messages.first?.text,
@@ -49,13 +61,7 @@ final class DocumentContractTests: XCTestCase {
       let text = #"{"type":"text","text":" check this"}"#
       let note = #"{"type":"feedback","quote":"Plan","note":[\#(skill),\#(text)]}"#
       for parts in [skill, "\(skill),\(text)", note] {
-        let draft = try JSONDecoder().decode(ChatDraftDocument.self, from: data(parts))
-        XCTAssertTrue(draft.isSupported)
-        XCTAssertTrue(draft.hasTextContent)
-        let saved = try JSONEncoder().encode(draft.trimmingWhitespace())
-        XCTAssertEqual(
-          try JSONDecoder().decode(MessageJSON.self, from: saved),
-          try JSONDecoder().decode(MessageJSON.self, from: data(parts)))
+        let saved = try assertSendableDraft(parts)
         let message = try JSONDecoder().decode(ChatUserMessage.self, from: saved)
         try message.validate()
         let part = try XCTUnwrap(message.parts.first?.note?.first ?? message.parts.first)
@@ -123,14 +129,7 @@ final class DocumentContractTests: XCTestCase {
       (tagged, expected), (quote(tagged), quote(expected)),
       ("\(literal),\(tagged)", "\(literal),\(expected)")
     ] {
-      let draft = try JSONDecoder().decode(ChatDraftDocument.self, from: data(input))
-      XCTAssertTrue(draft.isSupported)
-      XCTAssertTrue(draft.hasTextContent)
-      let saved = try JSONEncoder().encode(draft.trimmingWhitespace())
-      XCTAssertEqual(
-        try JSONDecoder().decode(MessageJSON.self, from: saved),
-        try JSONDecoder().decode(MessageJSON.self, from: data(output)))
-      XCTAssertEqual(try JSONDecoder().decode(ChatDraftDocument.self, from: saved), draft)
+      try assertSendableDraft(input, encodedAs: output)
     }
     XCTAssertEqual(try transcript(expected).messages.first?.text, "@My Mac")
     XCTAssertEqual(try transcript(quote(expected)).messages.first?.text, "\nRun here\n@My Mac\n")

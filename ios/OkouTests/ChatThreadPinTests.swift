@@ -109,7 +109,7 @@ private final class PinOrderFixture: Sendable {
     server = state
     http = ChatHTTPFixture.api { request in
       if request.httpMethod == "GET", request.url?.path == "/api/projects/events" {
-        return ChatHTTPResponse(body: #"{"events":[],"hasMore":false}"#)
+        return try ChatHTTPResponse.emptyProjectChanges(request)
       }
       let path = request.url?.path ?? ""
       switch (request.httpMethod, path) {
@@ -140,7 +140,7 @@ private final class PinOrderFixture: Sendable {
         return ChatHTTPResponse(
           body: "{\"events\":[\(events.joined(separator: ","))],\"hasMore\":false}")
       case ("GET", "/api/indicators"):
-        return ChatHTTPResponse(body: "{\"threads\":{},\"unreadAt\":{}}")
+        return try ChatHTTPResponse.emptyIndicators(request)
       default:
         guard request.httpMethod == "POST",
           let threadID = (1...5).map(Self.id).first(where: {

@@ -9,56 +9,16 @@ final class PersonalSubscriptionsTests: XCTestCase {
   private let secondAccountID = "75000000-0000-4000-8000-000000000002"
 
   func testOmittedAndEmptyModelWindowsPreserveOverallBehavior() async throws {
-    let payload = """
-      {"subscriptions":[
-        {
-          "id":"\(accountID)",
-          "type":"claude-code-oauth-token",
-          "framework":"claude-code",
-          "createdAt":"2026-10-01T00:00:00Z",
-          "updatedAt":"2026-10-20T00:00:00Z",
-          "isActive":true,
-          "needsReconnect":false,
-          "lastRefreshErrorCode":null,
-          "subscriptionUsageCachedAt":"2026-10-20T00:00:00.000Z",
-          "subscriptionUsage":{
-            "fiveHour":{
-              "usedPercent":20,
-              "remainingPercent":80,
-              "resetAt":"2030-10-20T08:00:00Z",
-              "windowSeconds":18000
-            },
-            "weekly":{
-              "usedPercent":70,
-              "remainingPercent":30,
-              "resetAt":"2030-10-25T00:00:00Z",
-              "windowSeconds":604800
-            }
-          }
-        },
-        {
-          "id":"\(secondAccountID)",
-          "type":"claude-code-oauth-token",
-          "framework":"claude-code",
-          "createdAt":"2026-10-01T00:00:00Z",
-          "updatedAt":"2026-10-20T00:00:00Z",
-          "isActive":false,
-          "needsReconnect":false,
-          "lastRefreshErrorCode":null,
-          "subscriptionUsage":{
-            "fiveHour":{"usedPercent":20,"remainingPercent":80,"resetAt":null,"windowSeconds":null},
-            "weekly":{"usedPercent":70,"remainingPercent":30,"resetAt":null,"windowSeconds":null},
-            "modelWindows":[]
-          }
-        }
-      ]}
-      """
-    let accounts = try await loadSubscriptions(payload: payload)
+    let accounts = try await list([
+      subscription(weekly: week70, cached: true),
+      subscription(id: secondAccountID, weekly: week70, models: [])
+    ])
     XCTAssertEqual(accounts.count, 2)
 
-    let omitted = accounts[0]
+    let omitted = try XCTUnwrap(accounts.first)
     XCTAssertEqual(omitted.subscriptionUsageCachedAt?.formatted(.iso8601), "2026-10-20T00:00:00Z")
-    XCTAssertNil(accounts[1].subscriptionUsageCachedAt)
+    let empty = try XCTUnwrap(accounts.dropFirst().first)
+    XCTAssertNil(empty.subscriptionUsageCachedAt)
     XCTAssertNil(omitted.subscriptionUsage?.modelWindows)
     XCTAssertTrue(omitted.modelUsageWindows.isEmpty)
     XCTAssertEqual(omitted.usageWindows.map(\.id), ["fiveHour", "week"])
@@ -68,7 +28,6 @@ final class PersonalSubscriptionsTests: XCTestCase {
     XCTAssertEqual(omitted.limitingUsage?.kind, .weekly)
     XCTAssertEqual(omitted.limitingWindow?.remaining, 30)
 
-    let empty = accounts[1]
     XCTAssertEqual(empty.subscriptionUsage?.modelWindows?.isEmpty, true)
     XCTAssertTrue(empty.modelUsageWindows.isEmpty)
     XCTAssertEqual(empty.displayUsageWindows.map(\.id), ["fiveHour", "week"])
@@ -76,28 +35,16 @@ final class PersonalSubscriptionsTests: XCTestCase {
   }
 
   func testCodexObservationAndCreditExpiryStayDistinctInSettingsAndResetDetails() async throws {
-    let subscription = """
-      {
-        "id":"\(accountID)",
-        "type":"codex-oauth-token",
-        "framework":"codex",
-        "createdAt":"2026-10-01T00:00:00Z",
-        "updatedAt":"2026-10-20T00:00:00Z",
-        "needsReconnect":false,
-        "lastRefreshErrorCode":null,
-        "subscriptionUsageCachedAt":"2026-10-19T22:10:00Z",
-        "subscriptionUsage":{
-          "fiveHour":{"usedPercent":28,"remainingPercent":72,"resetAt":null,"windowSeconds":18000},
-          "weekly":null
-        },
-        "subscriptionResetSupported":true,
-        "subscriptionResetCredits":3,
-        "subscriptionResetCreditsNextExpiresAt":"2026-10-25T00:00:00Z"
-      }
+    let codex = """
+      {"id":"\(accountID)","type":"codex-oauth-token","framework":"codex",
+       "createdAt":"2026-10-01T00:00:00Z","updatedAt":"2026-10-20T00:00:00Z",
+       "needsReconnect":false,"lastRefreshErrorCode":null,
+       "subscriptionUsageCachedAt":"2026-10-19T22:10:00Z",
+       "subscriptionUsage":{"fiveHour":\(fiveHour),"weekly":null},
+       "subscriptionResetSupported":true,"subscriptionResetCredits":3,
+       "subscriptionResetCreditsNextExpiresAt":"2026-10-25T00:00:00Z"}
       """
-    let list = try await loadSubscriptions(payload: "{\"subscriptions\":[\(subscription)]}")
-    let detail = try await loadSubscription(id: accountID, payload: subscription)
-    for account in [try XCTUnwrap(list.first), try XCTUnwrap(detail)] {
+    for account in try await listAndDetail(codex) {
       XCTAssertEqual(account.displayUsageWindows.map(\.kind), [.fiveHour])
       XCTAssertEqual(account.subscriptionUsageCachedAt?.formatted(.iso8601), "2026-10-19T22:10:00Z")
       XCTAssertEqual(account.subscriptionResetCredits, 3)
@@ -107,59 +54,13 @@ final class PersonalSubscriptionsTests: XCTestCase {
   }
 
   func testDecodesModelWindowsAndPreservesDisplayOrderAcrossListAndDetail() async throws {
-    let subscriptionJSON = """
-      {
-        "id":"\(accountID)",
-        "type":"claude-code-oauth-token",
-        "framework":"claude-code",
-        "createdAt":"2026-10-01T00:00:00Z",
-        "updatedAt":"2026-10-20T00:00:00Z",
-        "isActive":true,
-        "accountEmail":"claude@example.invalid",
-        "planType":"max",
-        "needsReconnect":false,
-        "lastRefreshErrorCode":null,
-        "subscriptionUsage":{
-          "fiveHour":{
-            "usedPercent":20,
-            "remainingPercent":80,
-            "resetAt":"2030-10-20T08:00:00Z",
-            "windowSeconds":18000
-          },
-          "weekly":{
-            "usedPercent":45,
-            "remainingPercent":55,
-            "resetAt":"2030-10-25T00:00:00Z",
-            "windowSeconds":604800
-          },
-          "modelWindows":[
-            {
-              "key":"fable",
-              "label":"Fable",
-              "usedPercent":28,
-              "remainingPercent":72,
-              "resetAt":"2030-10-26T00:00:00Z",
-              "windowSeconds":604800
-            },
-            {
-              "key":"sonnet",
-              "label":"Sonnet",
-              "usedPercent":40,
-              "remainingPercent":null,
-              "resetAt":null,
-              "windowSeconds":604800
-            }
-          ]
-        }
-      }
-      """
-    let listAccounts = try await loadSubscriptions(
-      payload: "{\"subscriptions\":[\(subscriptionJSON)]}")
-    let fromList = try XCTUnwrap(listAccounts.first)
-    let detailAccount = try await loadSubscription(id: accountID, payload: subscriptionJSON)
-    let fromDetail = try XCTUnwrap(detailAccount)
-
-    for account in [fromList, fromDetail] {
+    let payload = try subscription(
+      weekly: week45,
+      models: [
+        model("fable", "Fable", used: 28, remaining: 72, reset: "2030-10-26T00:00:00Z"),
+        model("sonnet", "Sonnet", used: 40)
+      ])
+    for account in try await listAndDetail(payload) {
       XCTAssertEqual(account.usageWindows.map(\.id), ["fiveHour", "week"])
       XCTAssertEqual(account.modelUsageWindows.map(\.id), ["model:fable", "model:sonnet"])
       XCTAssertEqual(
@@ -171,83 +72,32 @@ final class PersonalSubscriptionsTests: XCTestCase {
       XCTAssertEqual(
         account.displayUsageWindows.map(\.kind),
         [.fiveHour, .weekly, .model("Fable"), .model("Sonnet")])
-      XCTAssertEqual(account.modelUsageWindows[0].window.remaining, 72)
+      let fable = try XCTUnwrap(account.modelUsageWindows.first).window
+      let sonnet = try XCTUnwrap(account.modelUsageWindows.last).window
+      XCTAssertEqual(fable.remaining, 72)
       XCTAssertEqual(
-        account.modelUsageWindows[0].window.resetAt?.formatted(.iso8601),
+        fable.resetAt?.formatted(.iso8601),
         "2030-10-26T00:00:00Z")
-      XCTAssertEqual(account.modelUsageWindows[0].window.windowSeconds, 604800)
-      XCTAssertEqual(account.modelUsageWindows[1].window.remaining, 60)
+      XCTAssertEqual(fable.windowSeconds, 604800)
+      XCTAssertEqual(sonnet.remaining, 60)
       XCTAssertEqual(
-        account.modelUsageWindows[1].window.resetAt?.formatted(.iso8601),
+        sonnet.resetAt?.formatted(.iso8601),
         "2030-10-25T00:00:00Z")
     }
   }
 
   func testExhaustedWeeklyPoolClampsFiveHourAndModelWindows() async throws {
-    let payload = """
-      {"subscriptions":[
-        {
-          "id":"\(accountID)",
-          "type":"claude-code-oauth-token",
-          "framework":"claude-code",
-          "createdAt":"2026-10-01T00:00:00Z",
-          "updatedAt":"2026-10-20T00:00:00Z",
-          "needsReconnect":false,
-          "lastRefreshErrorCode":null,
-          "subscriptionUsage":{
-            "fiveHour":{"usedPercent":20,"remainingPercent":80,"resetAt":null,"windowSeconds":null},
-            "weekly":{
-              "usedPercent":100,
-              "remainingPercent":0,
-              "resetAt":"2030-10-25T00:00:00Z",
-              "windowSeconds":null
-            },
-            "modelWindows":[
-              {
-                "key":"fable",
-                "label":"Fable",
-                "usedPercent":28,
-                "remainingPercent":72,
-                "resetAt":null,
-                "windowSeconds":604800
-              }
-            ]
-          }
-        },
-        {
-          "id":"\(secondAccountID)",
-          "type":"claude-code-oauth-token",
-          "framework":"claude-code",
-          "createdAt":"2026-10-01T00:00:00Z",
-          "updatedAt":"2026-10-20T00:00:00Z",
-          "needsReconnect":false,
-          "lastRefreshErrorCode":null,
-          "subscriptionUsage":{
-            "fiveHour":null,
-            "weekly":{
-              "usedPercent":100,
-              "remainingPercent":null,
-              "resetAt":"2030-10-25T00:00:00Z",
-              "windowSeconds":null
-            },
-            "modelWindows":[
-              {
-                "key":"fable",
-                "label":"Fable",
-                "usedPercent":50,
-                "remainingPercent":50,
-                "resetAt":"2030-10-27T00:00:00Z",
-                "windowSeconds":null
-              }
-            ]
-          }
-        }
-      ]}
-      """
-    let accounts = try await loadSubscriptions(payload: payload)
+    let accounts = try await list([
+      subscription(weekly: exhausted, models: [model("fable", "Fable", used: 28, remaining: 72)]),
+      subscription(
+        id: secondAccountID, short: "null",
+        weekly:
+          #"{"usedPercent":100,"remainingPercent":null,"resetAt":"2030-10-25T00:00:00Z","windowSeconds":null}"#,
+        models: [model("fable", "Fable", used: 50, remaining: 50, reset: "2030-10-27T00:00:00Z")])
+    ])
     XCTAssertEqual(accounts.count, 2)
 
-    let first = accounts[0]
+    let first = try XCTUnwrap(accounts.first)
     let fiveHour = try XCTUnwrap(first.usageWindows.first)
     let firstModel = try XCTUnwrap(first.modelUsageWindows.first)
     XCTAssertEqual(fiveHour.window.usedPercent, 100)
@@ -259,7 +109,7 @@ final class PersonalSubscriptionsTests: XCTestCase {
     XCTAssertEqual(firstModel.window.remaining, 0)
     XCTAssertEqual(firstModel.window.resetAt?.formatted(.iso8601), "2030-10-25T00:00:00Z")
 
-    let secondModel = try XCTUnwrap(accounts[1].modelUsageWindows.first)
+    let secondModel = try XCTUnwrap(accounts.dropFirst().first?.modelUsageWindows.first)
     XCTAssertEqual(secondModel.window.usedPercent, 100)
     XCTAssertEqual(secondModel.window.remainingPercent, 0)
     XCTAssertEqual(secondModel.window.remaining, 0)
@@ -267,34 +117,13 @@ final class PersonalSubscriptionsTests: XCTestCase {
   }
 
   func testExhaustedModelWindowDoesNotAffectOverallLimitingWindow() async throws {
-    let payload = """
-      {"subscriptions":[
-        {
-          "id":"\(accountID)",
-          "type":"claude-code-oauth-token",
-          "framework":"claude-code",
-          "createdAt":"2026-10-01T00:00:00Z",
-          "updatedAt":"2026-10-20T00:00:00Z",
-          "needsReconnect":false,
-          "lastRefreshErrorCode":null,
-          "subscriptionUsage":{
-            "fiveHour":{"usedPercent":20,"remainingPercent":80,"resetAt":null,"windowSeconds":null},
-            "weekly":{"usedPercent":45,"remainingPercent":55,"resetAt":null,"windowSeconds":null},
-            "modelWindows":[
-              {
-                "key":"fable",
-                "label":"Fable",
-                "usedPercent":100,
-                "remainingPercent":0,
-                "resetAt":"2030-10-26T00:00:00Z",
-                "windowSeconds":null
-              }
-            ]
-          }
-        }
-      ]}
-      """
-    let accounts = try await loadSubscriptions(payload: payload)
+    let accounts = try await list([
+      subscription(
+        weekly: week45,
+        models: [
+          model("fable", "Fable", used: 100, remaining: 0, reset: "2030-10-26T00:00:00Z")
+        ])
+    ])
     let account = try XCTUnwrap(accounts.first)
     XCTAssertEqual(account.usageWindows.map(\.id), ["fiveHour", "week"])
     XCTAssertEqual(account.limitingUsage?.id, "week")
@@ -305,34 +134,13 @@ final class PersonalSubscriptionsTests: XCTestCase {
   }
 
   func testModelWindowsOnlyAccountExposesDisplayWindowsWithoutOverallLimit() async throws {
-    let payload = """
-      {"subscriptions":[
-        {
-          "id":"\(accountID)",
-          "type":"claude-code-oauth-token",
-          "framework":"claude-code",
-          "createdAt":"2026-10-01T00:00:00Z",
-          "updatedAt":"2026-10-20T00:00:00Z",
-          "needsReconnect":false,
-          "lastRefreshErrorCode":null,
-          "subscriptionUsage":{
-            "fiveHour":null,
-            "weekly":null,
-            "modelWindows":[
-              {
-                "key":"fable",
-                "label":"Fable",
-                "usedPercent":36,
-                "remainingPercent":64,
-                "resetAt":"2030-10-26T00:00:00Z",
-                "windowSeconds":null
-              }
-            ]
-          }
-        }
-      ]}
-      """
-    let accounts = try await loadSubscriptions(payload: payload)
+    let accounts = try await list([
+      subscription(
+        short: "null", weekly: "null",
+        models: [
+          model("fable", "Fable", used: 36, remaining: 64, reset: "2030-10-26T00:00:00Z")
+        ])
+    ])
     let account = try XCTUnwrap(accounts.first)
     XCTAssertTrue(account.usageWindows.isEmpty)
     XCTAssertNil(account.limitingUsage)
@@ -344,84 +152,85 @@ final class PersonalSubscriptionsTests: XCTestCase {
   }
 
   func testModelWindowsTrimDeduplicateAndSkipInvalidEntries() async throws {
-    let payload = """
-      {"subscriptions":[
-        {
-          "id":"\(accountID)",
-          "type":"claude-code-oauth-token",
-          "framework":"claude-code",
-          "createdAt":"2026-10-01T00:00:00Z",
-          "updatedAt":"2026-10-20T00:00:00Z",
-          "needsReconnect":false,
-          "lastRefreshErrorCode":null,
-          "subscriptionUsage":{
-            "fiveHour":null,
-            "weekly":null,
-            "modelWindows":[
-              {"key":"   ","label":"Blank Key","usedPercent":null,"remainingPercent":50,"resetAt":null,"windowSeconds":null},
-              {"key":"blank-label","label":" \\n ","usedPercent":null,"remainingPercent":50,"resetAt":null,"windowSeconds":null},
-              {
-                "key":"empty",
-                "label":"Empty",
-                "usedPercent":null,
-                "remainingPercent":null,
-                "resetAt":null,
-                "windowSeconds":null
-              },
-              {"key":"  fable ","label":" Fable ","usedPercent":null,"remainingPercent":72,"resetAt":null,"windowSeconds":null},
-              {"key":"fable","label":"Fable Duplicate","usedPercent":null,"remainingPercent":10,"resetAt":null,"windowSeconds":null},
-              {
-                "key":"reset-only",
-                "label":"Reset Only",
-                "usedPercent":null,
-                "remainingPercent":null,
-                "resetAt":"2030-10-28T00:00:00Z",
-                "windowSeconds":null
-              }
-            ]
-          }
-        }
-      ]}
-      """
-    let accounts = try await loadSubscriptions(payload: payload)
+    let accounts = try await list([
+      subscription(
+        short: "null", weekly: "null",
+        models: [
+          model("   ", "Blank Key", remaining: 50),
+          model("blank-label", " \n ", remaining: 50),
+          model("empty", "Empty"),
+          model("  fable ", " Fable ", remaining: 72),
+          model("fable", "Fable Duplicate", remaining: 10),
+          model("reset-only", "Reset Only", reset: "2030-10-28T00:00:00Z")
+        ])
+    ])
     let account = try XCTUnwrap(accounts.first)
     XCTAssertEqual(account.modelUsageWindows.map(\.id), ["model:fable", "model:reset-only"])
     XCTAssertEqual(
       account.modelUsageWindows.map(\.kind),
       [.model("Fable"), .model("Reset Only")])
-    XCTAssertEqual(account.modelUsageWindows[0].window.remaining, 72)
-    XCTAssertNil(account.modelUsageWindows[1].window.remaining)
+    let fable = try XCTUnwrap(account.modelUsageWindows.first).window
+    let resetOnly = try XCTUnwrap(account.modelUsageWindows.last).window
+    XCTAssertEqual(fable.remaining, 72)
+    XCTAssertNil(resetOnly.remaining)
     XCTAssertEqual(
-      account.modelUsageWindows[1].window.resetAt?.formatted(.iso8601),
+      resetOnly.resetAt?.formatted(.iso8601),
       "2030-10-28T00:00:00Z")
   }
 
-  private func loadSubscriptions(
-    payload: String, file: StaticString = #filePath, line: UInt = #line
-  ) async throws -> [PersonalSubscription] {
-    let fixture = ChatHTTPFixture.api(file: file, line: line) { request in
-      switch (request.httpMethod, request.url?.path) {
-      case ("GET", "/api/me/3rd-party-subscriptions"):
-        return ChatHTTPResponse(body: payload)
-      default:
-        throw URLError(.unsupportedURL)
-      }
+  private let fiveHour =
+    #"{"usedPercent":20,"remainingPercent":80,"resetAt":null,"windowSeconds":18000}"#
+  private let week70 =
+    #"{"usedPercent":70,"remainingPercent":30,"resetAt":null,"windowSeconds":604800}"#
+  private let week45 =
+    #"{"usedPercent":45,"remainingPercent":55,"resetAt":"2030-10-25T00:00:00Z","windowSeconds":604800}"#
+  private let exhausted =
+    #"{"usedPercent":100,"remainingPercent":0,"resetAt":"2030-10-25T00:00:00Z","windowSeconds":null}"#
+
+  private func model(
+    _ key: String, _ label: String, used: Int? = nil, remaining: Int? = nil, reset: String? = nil
+  ) -> [String: Any] {
+    [
+      "key": key, "label": label, "usedPercent": used as Any? ?? NSNull(),
+      "remainingPercent": remaining as Any? ?? NSNull(), "resetAt": reset as Any? ?? NSNull(),
+      "windowSeconds": 604800
+    ]
+  }
+
+  private func subscription(
+    id: String? = nil, short: String? = nil, weekly: String,
+    models: [[String: Any]]? = nil, cached: Bool = false
+  ) throws -> String {
+    let windows =
+      try models.map { ",\"modelWindows\":" + (try JSONSerialization.string(withJSONObject: $0)) }
+      ?? ""
+    let timestamp = cached ? #","subscriptionUsageCachedAt":"2026-10-20T00:00:00.000Z""# : ""
+    return """
+      {"id":"\(id ?? accountID)","type":"claude-code-oauth-token","framework":"claude-code",
+       "createdAt":"2026-10-01T00:00:00Z","updatedAt":"2026-10-20T00:00:00Z",
+       "isActive":\(id == nil),"needsReconnect":false,"lastRefreshErrorCode":null\(timestamp),
+       "subscriptionUsage":{"fiveHour":\(short ?? fiveHour),"weekly":\(weekly)\(windows)}}
+      """
+  }
+
+  private func list(_ items: [String]) async throws -> [PersonalSubscription] {
+    let fixture = ChatHTTPFixture.api { request in
+      guard matchesChatRequest(request, method: "GET", path: "/api/me/3rd-party-subscriptions")
+      else { throw URLError(.unsupportedURL) }
+      return ChatHTTPResponse(body: #"{"subscriptions":[\#(items.joined(separator: ","))]}"#)
     }
     return try await PersonalSubscriptionService(client: fixture.client).list()
   }
 
-  private func loadSubscription(
-    id: String, payload: String, file: StaticString = #filePath, line: UInt = #line
-  ) async throws -> PersonalSubscription? {
-    let expectedPath = "/api/me/subscriptions/\(id)"
-    let fixture = ChatHTTPFixture.api(file: file, line: line) { request in
-      switch (request.httpMethod, request.url?.path) {
-      case ("GET", expectedPath):
-        return ChatHTTPResponse(body: payload)
-      default:
-        throw URLError(.unsupportedURL)
-      }
+  private func listAndDetail(_ item: String) async throws -> [PersonalSubscription] {
+    let accounts = try await list([item])
+    let path = "/api/me/subscriptions/\(accountID)"
+    let fixture = ChatHTTPFixture.api { request in
+      guard matchesChatRequest(request, method: "GET", path: path)
+      else { throw URLError(.unsupportedURL) }
+      return ChatHTTPResponse(body: item)
     }
-    return try await fixture.client.personalSubscription(id: id)
+    let detail = try await fixture.client.personalSubscription(id: accountID)
+    return [try XCTUnwrap(accounts.first), try XCTUnwrap(detail)]
   }
 }

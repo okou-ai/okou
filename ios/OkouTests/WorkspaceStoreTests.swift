@@ -16,9 +16,9 @@ final class WorkspaceStoreTests: XCTestCase {
       case "/api/chat-threads/snapshot":
         return threadSnapshot(title: "Drafts", threadIDs: [storeThreadID, otherID], hasDraft: true)
       case "/api/chat-threads/events":
-        return ChatHTTPResponse(body: #"{"events":[],"hasMore":false}"#)
+        return try ChatHTTPResponse.emptyThreadChanges(request)
       case "/api/indicators":
-        return ChatHTTPResponse(body: #"{"threads":{},"unreadAt":{}}"#)
+        return try ChatHTTPResponse.emptyIndicators(request)
       case "/api/chat-drafts/composer", "/api/chat-threads/\(storeThreadID)/composer-draft":
         guard request.httpMethod == "GET", request.url?.query == nil else {
           throw URLError(.unsupportedURL)
@@ -27,7 +27,7 @@ final class WorkspaceStoreTests: XCTestCase {
       case "/api/chat-threads/\(storeThreadID)/event-snapshot": return missingHistorySnapshot()
       case "/api/chat-threads/\(storeThreadID)/event-rows": return try answerHistoryPage(request)
       case "/api/chat-threads/\(storeThreadID)" where request.httpMethod == "GET":
-        return ChatHTTPResponse(body: #"{"lastReadAt":null}"#)
+        return ChatHTTPResponse.noReadMarker
       default: throw URLError(.unsupportedURL)
       }
     }
@@ -66,9 +66,9 @@ final class WorkspaceStoreTests: XCTestCase {
       case "/api/chat-threads/snapshot":
         return threadSnapshot(title: "Existing chat")
       case "/api/chat-threads/events":
-        return ChatHTTPResponse(body: "{\"events\":[],\"hasMore\":false}")
+        return try ChatHTTPResponse.emptyThreadChanges(request)
       case "/api/indicators":
-        return ChatHTTPResponse(body: "{\"unreadAt\":{},\"threads\":{}}")
+        return try ChatHTTPResponse.emptyIndicators(request)
       case "/api/chat-threads/\(storeThreadID)/metadata":
         return ChatHTTPResponse.threadMetadata(
           id: storeThreadID, title: "Existing chat", selectedModel: "gpt-5.6-sol")
@@ -106,7 +106,7 @@ final class WorkspaceStoreTests: XCTestCase {
         }
         return try chatEventRowsResponse(request, threadID: storeThreadID, rows: rows)
       case "/api/chat-threads/\(storeThreadID)" where request.httpMethod == "GET":
-        return ChatHTTPResponse(body: "{\"lastReadAt\":null}")
+        return ChatHTTPResponse.noReadMarker
       default: throw URLError(.unsupportedURL)
       }
     }
@@ -149,9 +149,9 @@ final class WorkspaceStoreTests: XCTestCase {
       case "/api/chat-threads/snapshot":
         return threadSnapshot(title: "Chat", threadIDs: [storeThreadID, otherID])
       case "/api/chat-threads/events":
-        return ChatHTTPResponse(body: "{\"events\":[],\"hasMore\":false}")
+        return try ChatHTTPResponse.emptyThreadChanges(request)
       case "/api/indicators":
-        return ChatHTTPResponse(body: "{\"unreadAt\":{},\"threads\":{}}")
+        return try ChatHTTPResponse.emptyIndicators(request)
       default:
         let id = path.contains(otherID) ? otherID : storeThreadID
         if path == "/api/chat-threads/\(id)/event-snapshot" {
@@ -168,7 +168,7 @@ final class WorkspaceStoreTests: XCTestCase {
           return try chatEventRowsResponse(request, threadID: id, rows: rows)
         }
         if path == "/api/chat-threads/\(id)" {
-          return ChatHTTPResponse(body: "{\"lastReadAt\":null}")
+          return ChatHTTPResponse.noReadMarker
         }
         throw URLError(.unsupportedURL)
       }
@@ -207,7 +207,7 @@ final class WorkspaceStoreTests: XCTestCase {
       case "/api/chat-threads/snapshot":
         return threadSnapshot(title: "Chat", threadIDs: [storeThreadID, nextID])
       case "/api/chat-threads/events":
-        return ChatHTTPResponse(body: #"{"events":[],"hasMore":false}"#)
+        return try ChatHTTPResponse.emptyThreadChanges(request)
       default: throw URLError(.unsupportedURL)
       }
     }
@@ -241,7 +241,7 @@ final class WorkspaceStoreTests: XCTestCase {
         switch path {
         case "/api/chat-threads/snapshot": return threadSnapshot(title: "Chat")
         case "/api/chat-threads/events":
-          return ChatHTTPResponse(body: "{\"events\":[],\"hasMore\":false}")
+          return try ChatHTTPResponse.emptyThreadChanges(request)
         default: throw URLError(.unsupportedURL)
         }
       }
@@ -272,9 +272,9 @@ final class WorkspaceRefreshTests: XCTestCase {
       case "/api/chat-threads/snapshot":
         return threadSnapshot(title: "Draft recovery")
       case "/api/chat-threads/events":
-        return ChatHTTPResponse(body: "{\"events\":[],\"hasMore\":false}")
+        return try ChatHTTPResponse.emptyThreadChanges(request)
       case "/api/indicators":
-        return ChatHTTPResponse(body: "{\"unreadAt\":{},\"threads\":{}}")
+        return try ChatHTTPResponse.emptyIndicators(request)
       case "/api/chat-drafts/composer"
       where request.httpMethod == "GET" && request.url?.query == nil:
         return ChatHTTPResponse(body: "{\"draftUserMessage\":null,\"draftAttachments\":null}")
@@ -288,7 +288,7 @@ final class WorkspaceRefreshTests: XCTestCase {
       case "/api/chat-threads/\(storeThreadID)/event-snapshot": return missingHistorySnapshot()
       case "/api/chat-threads/\(storeThreadID)/event-rows": return try answerHistoryPage(request)
       case "/api/chat-threads/\(storeThreadID)" where request.httpMethod == "GET":
-        return ChatHTTPResponse(body: "{\"lastReadAt\":null}")
+        return ChatHTTPResponse.noReadMarker
       default: throw URLError(.unsupportedURL)
       }
     }

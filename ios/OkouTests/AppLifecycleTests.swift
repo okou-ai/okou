@@ -10,9 +10,7 @@ import XCTest
 @MainActor
 final class AppLifecycleTests: XCTestCase {
   func testForegroundCatchUpAndMemoryPressurePreserveTheSelectedChatAndDraft() async throws {
-    let identity = try AuthenticationHTTPFixture()
-    addTeardownBlock { await identity.close() }
-    let authentication = try await identity.authentication()
+    let (identity, authentication) = try await session()
     await authentication.refresh()
     let fixture = LifecycleHTTPFixture(identity: identity)
     let lifecycle = try lifecycle(authentication, fixture)
@@ -50,10 +48,7 @@ final class AppLifecycleTests: XCTestCase {
   }
 
   func testWorkspaceReplacementFencesHeldStartupAndKeepsTheNewWorkspaceUsable() async throws {
-    let identity = try AuthenticationHTTPFixture()
-    addTeardownBlock { await identity.close() }
-    identity.state.withLock { $0.workspaceIDs = ["org_one", "org_two"] }
-    let authentication = try await identity.authentication()
+    let (identity, authentication) = try await session { $0.workspaceIDs = ["org_one", "org_two"] }
     await authentication.refresh()
     let held = expectation(description: "First workspace navigation is held")
     let gate = HTTPResponseGate()
@@ -99,9 +94,7 @@ final class AppLifecycleTests: XCTestCase {
   }
 
   func testRootCancellationCancelsOriginalWorkspaceHttpBeforeItsReplyIsReleased() async throws {
-    let identity = try AuthenticationHTTPFixture()
-    addTeardownBlock { await identity.close() }
-    let authentication = try await identity.authentication()
+    let (identity, authentication) = try await session()
     await authentication.refresh()
     let held = expectation(description: "Workspace HTTP is held")
     let cancelled = expectation(description: "Original HTTP is cancelled before its reply")
@@ -141,9 +134,7 @@ final class AppLifecycleTests: XCTestCase {
   }
 
   func testPendingNotificationOpensThroughTheCurrentWorkspaceOwner() async throws {
-    let identity = try AuthenticationHTTPFixture()
-    addTeardownBlock { await identity.close() }
-    let authentication = try await identity.authentication()
+    let (identity, authentication) = try await session()
     await authentication.refresh()
     let fixture = LifecycleHTTPFixture(identity: identity)
     let lifecycle = try lifecycle(authentication, fixture)
@@ -166,9 +157,7 @@ final class AppLifecycleTests: XCTestCase {
   }
 
   func testColdTapOpensWhenTheRestoredAccountBecomesReadyWithoutAnotherTap() async throws {
-    let identity = try AuthenticationHTTPFixture()
-    addTeardownBlock { await identity.close() }
-    let authentication = try await identity.authentication()
+    let (identity, authentication) = try await session()
     let fixture = LifecycleHTTPFixture(identity: identity)
     let lifecycle = try lifecycle(authentication, fixture)
     await lifecycle.updateScope()
@@ -203,25 +192,11 @@ final class AppLifecycleTests: XCTestCase {
   private func lifecycle(_ authentication: AuthenticationService, _ fixture: LifecycleHTTPFixture)
     throws -> AppLifecycle
   {
-    let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
-    let bundleURL = directory.appending(path: "Lifecycle.bundle")
-    try FileManager.default.createDirectory(at: bundleURL, withIntermediateDirectories: true)
-    addTeardownBlock { try FileManager.default.removeItem(at: directory) }
-    let info = [
-      "CFBundleIdentifier": "ai.okou.tests.lifecycle", "CFBundleShortVersionString": "1.0.0",
-      "APIBaseURL": fixture.history.http.baseURL.absoluteString,
-      "WebBaseURL": fixture.history.http.baseURL.absoluteString
-    ]
-    try PropertyListSerialization.data(fromPropertyList: info, format: .xml, options: 0)
-      .write(to: bundleURL.appending(path: "Info.plist"))
-    let configuration = try AppConfiguration(bundle: XCTUnwrap(Bundle(url: bundleURL)))
-    let suite = "lifecycle-" + UUID().uuidString
-    let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-    addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
+    let (configuration, notifications) = try startupServices(baseURL: fixture.history.http.baseURL)
     let lifecycle = AppLifecycle(
       authentication: authentication, configuration: configuration,
       session: fixture.history.http.session,
-      notifications: NotificationService(system: NotificationSystemFixture(), defaults: defaults))
+      notifications: notifications)
     let workspaceIDs = Set(
       authentication.workspaces.map(\.id)
         + [authentication.presentationWorkspaceID].compactMap { $0 })
@@ -319,9 +294,9 @@ private final class LifecycleHTTPFixture: Sendable {
           let workspace = try Self.workspace(request)
           state.indicatorWorkspaces.withLock { $0.append(workspace) }
           await beforeIndicators?()
-          return ChatHTTPResponse(body: #"{"threads":{},"unreadAt":{}}"#)
+          return try ChatHTTPResponse.emptyIndicators(request)
         case "/api/projects/events" where request.httpMethod == "GET":
-          return ChatHTTPResponse(body: #"{"events":[],"hasMore":false}"#)
+          return try ChatHTTPResponse.emptyProjectChanges(request)
         case "/api/projects/snapshot" where request.httpMethod == "GET":
           return ChatHTTPResponse(body: #"{"latestEventId":null,"latestSeqId":0,"projects":[]}"#)
         case "/api/chat-drafts/composer",

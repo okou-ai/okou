@@ -52,7 +52,7 @@ final class RecommendedFollowupTests: XCTestCase {
       [.init(prompt: "Turn this into slides", kind: .generate, generationType: .presentation)])
     XCTAssertEqual(followupRequests(), 1)
 
-    let host = UIHostingController(rootView: MentionComposerHarness(state: conversation.composer))
+    let host = UIHostingController(rootView: MentionComposerHarness(conversation: conversation))
     let window = try await mountMentionHost(host)
     defer { unmount(window) }
     let prompt = try XCTUnwrap(shown?.followups.first?.prompt)

@@ -13,10 +13,8 @@ final class ChatComposerReturnKeyTests: XCTestCase {
     let source = ComposerMentionSource(threads: [])
     let host = UIHostingController(
       rootView: MentionComposerHarness(conversation: conversation, source: source))
-    let window = try await mountMentionHost(host)
+    let (window, input) = try await mountFocusedComposer(host)
     defer { unmount(window) }
-    let input = try XCTUnwrap(mentionInputs(in: host.view).first)
-    try await focusMentionInput(input)
     input.insertText("First")
     input.insertText("\n")
     input.insertText("Second")

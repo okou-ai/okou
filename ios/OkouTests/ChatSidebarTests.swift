@@ -38,23 +38,21 @@ final class ChatSidebarTests: XCTestCase {
       unread.projects.first?.expandedSection(in: state)?.threads.map {
         store.sidebar.row(for: $0).title
       }, ["New"])
-    let muted = try sidebar(.muted)
-    XCTAssertEqual(muted.projects.map(\.project.name), ["Launch", "Paused"])
-    store.projects.expand(SidebarFixture.paused)
-    let expanded = store.projects.currentPresentation
-    XCTAssertEqual(
-      muted.projects.flatMap {
-        $0.expandedSection(in: expanded)?.threads.map { store.sidebar.row(for: $0).title } ?? []
-      },
-      ["Muted", "On hold"])
-    let archived = try sidebar(.archived)
-    XCTAssertEqual(archived.projects.map(\.project.name), ["History", "Paused"])
-    XCTAssertEqual(
-      archived.projects.flatMap {
-        $0.expandedSection(in: expanded)?.threads.map { store.sidebar.row(for: $0).title } ?? []
-      },
-      ["Previous", "On hold"])
-    XCTAssertEqual(archived.chats.threads.map { store.sidebar.row(for: $0).title }, ["Filed"])
+    let filters: [(ChatListFilter, [String], [String], [String])] = [
+      (.muted, ["Launch", "Paused"], ["Muted", "On hold"], []),
+      (.archived, ["History", "Paused"], ["Previous", "On hold"], ["Filed"])
+    ]
+    for (filter, names, children, inbox) in filters {
+      let result = try sidebar(filter)
+      XCTAssertEqual(result.projects.map(\.project.name), names)
+      store.projects.expand(SidebarFixture.paused)
+      let expanded = store.projects.currentPresentation
+      let titles = result.projects.flatMap { group in
+        group.expandedSection(in: expanded)?.threads.map { store.sidebar.row(for: $0).title } ?? []
+      }
+      XCTAssertEqual(titles, children)
+      XCTAssertEqual(result.chats.threads.map { store.sidebar.row(for: $0).title }, inbox)
+    }
   }
 
   func testReopeningShowsTitleEmojiMembershipAndIndicatorsReceivedWhileFolded() async throws {

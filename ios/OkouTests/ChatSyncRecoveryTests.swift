@@ -247,7 +247,7 @@ private final class SyncRecoveryFixture: Sendable {
             "updatedAt":"\(Self.date)","pinnedAt":null,"renamedAt":null,"archived":false}]}
             """)
       case "/api/chat-threads/events":
-        return ChatHTTPResponse(body: #"{"events":[],"hasMore":false}"#)
+        return try ChatHTTPResponse.emptyThreadChanges(request)
       case "/api/chat/events/catch-up":
         state.value.withLock {
           $0.historyBatches += 1
@@ -256,7 +256,7 @@ private final class SyncRecoveryFixture: Sendable {
         return ChatHTTPResponse(
           body: #"{"events":{"\#(Self.threadID)":[]},"notFoundThreads":[]}"#)
       case "/api/indicators":
-        return ChatHTTPResponse(body: #"{"threads":{},"unreadAt":{}}"#)
+        return try ChatHTTPResponse.emptyIndicators(request)
       case "/api/chat-threads/\(Self.threadID)/event-snapshot":
         return missingHistorySnapshot()
       case "/api/chat-threads/\(Self.threadID)/event-rows":
@@ -272,7 +272,7 @@ private final class SyncRecoveryFixture: Sendable {
         }
         return try chatEventRowsResponse(request, threadID: Self.threadID, rows: rows)
       case "/api/chat-threads/\(Self.threadID)" where request.httpMethod == "GET":
-        return ChatHTTPResponse(body: #"{"lastReadAt":null}"#)
+        return ChatHTTPResponse.noReadMarker
       case "/api/chat-threads/\(Self.threadID)/rename":
         let offline = state.value.withLock {
           $0.renameRequests += 1

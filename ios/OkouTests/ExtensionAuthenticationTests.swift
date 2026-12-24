@@ -13,9 +13,7 @@ final class ExtensionAuthenticationTests: XCTestCase {
   }
 
   private func assertRetiredScope(signOut: Bool) async throws {
-    let provider = try AuthenticationHTTPFixture()
-    addTeardownBlock { await provider.close() }
-    let application = try await provider.authentication()
+    let (provider, application) = try await session()
     let extensionSession = ExtensionAuthentication(clerk: try XCTUnwrap(application.clerk))
     let scope = try await extensionSession.authenticate()
     _ = try await extensionSession.token(for: scope)

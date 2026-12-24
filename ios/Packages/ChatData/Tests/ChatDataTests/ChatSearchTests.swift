@@ -75,14 +75,22 @@ final class ChatSearchTests: XCTestCase, @unchecked Sendable {
 
   func testSearchAuthorizationFailureIsNotAnEmptyResult() async throws {
     let fixture = ChatHTTPFixture.api { request in
+      if matchesChatRequest(
+        request, method: "GET", path: "/api/chat/search", query: ["keyword": "empty"])
+      {
+        return ChatHTTPResponse(body: #"{"results":[]}"#)
+      }
       guard
         matchesChatRequest(
           request, method: "GET", path: "/api/chat/search", query: ["keyword": "private"])
       else { throw URLError(.unsupportedURL) }
       return ChatHTTPResponse(status: 403, errorCode: "FORBIDDEN", message: "Forbidden")
     }
+    let sync = ChatSync(client: fixture.client)
+    let empty = try await sync.searchMessages(keyword: "empty")
+    XCTAssertTrue(empty.isEmpty)
     do {
-      _ = try await ChatSync(client: fixture.client).searchMessages(keyword: "private")
+      _ = try await sync.searchMessages(keyword: "private")
       XCTFail("A denied search must remain an error")
     } catch let error as APIClientError {
       XCTAssertEqual(error.statusCode, 403)
