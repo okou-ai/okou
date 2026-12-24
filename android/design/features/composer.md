@@ -402,8 +402,10 @@ the selected `Send to` destination. Show the localized type, a `20dp` file
 or open-folder icon and the complete relative path in `bodyLarge`, wrapping
 across lines as needed. Announce the type and path together once.
 
-Keep local suggestions available while searching. Show search progress,
-no matches or an unavailable file search in the panel. Changing the query,
+Keep local suggestions available while searching. Show `Searching…` while
+checking the Project connection. Report file search progress, no matches
+or an unavailable search only after that check. A Project without a connected
+folder keeps the ordinary local results. Changing the query,
 editor, Project or connection retires earlier paths. Dismissing the panel
 or losing access keeps the draft, selection and editor focus. Choosing a
 path replaces the current token in the message, a gap or a quote note.

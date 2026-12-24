@@ -51,12 +51,14 @@ internal class ComposerWorkspaceFilesUiTest : ActivityFileFixture() {
 
     private fun render(
         draft: EditableComposerDraft = EditableComposerDraft(),
+        projectReady: CompletableDeferred<Unit>? = null,
         search: suspend (String, String) -> List<WorkspaceFileMatch>,
         test: (ChatComposerModel) -> Unit,
     ) {
         val files =
             ComposerWorkspaceFiles(
                 projectDetail = { id ->
+                    projectReady?.await()
                     ConfirmedProject(
                         id,
                         "Research",
@@ -87,6 +89,30 @@ internal class ComposerWorkspaceFilesUiTest : ActivityFileFixture() {
             waitMainIdle { model.uiState.value.journal != null }
             compose.waitForIdle()
             test(model)
+        }
+    }
+
+    @Test
+    fun pendingProjectLookupKeepsTheLatestQueryWithoutAnnouncingAnEmptyList() {
+        val ready = CompletableDeferred<Unit>()
+        render(
+            projectReady = ready,
+            search = { _, query -> if (query == "docs") listOf(folder) else listOf(file) },
+        ) {
+            try {
+                input.performClick().performTextInput("Read @src")
+                waitExists(hasText("Searching…"))
+                input.performTextReplacement("Read @docs")
+                assertDisplayed("Searching…")
+                assertMissing("No chats or Projects available", "No matching files or folders")
+                ready.complete(Unit)
+                waitDesc("Folder, ${folder.path}")
+                desc("File, ${file.path}").assertDoesNotExist()
+                assertMissing("Searching…")
+                input.assertIsFocused().assertTextContains("Read @docs")
+            } finally {
+                ready.complete(Unit)
+            }
         }
     }
 
