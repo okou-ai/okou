@@ -499,8 +499,7 @@ internal class ComposerDraftReadTest : ComposerJournalTestFixture() {
     fun supersededResetDoesNotHideANewerListDraftWhileRefreshing() = check { f ->
         f.api.drafts[path] =
             JsonObject(plainDraftDocument("Original") + ("sync" to syncSnapshot(2)))
-        val model = f.open()
-        model.awaitSync()
+        val model = f.openSynced()
         val oldList = SavedDraftMarker.currentOrder()
         val newer = syncSnapshot(5, epoch = 2)
         val listDuringReset = CompletableDeferred<Long>()
@@ -519,15 +518,13 @@ internal class ComposerDraftReadTest : ComposerJournalTestFixture() {
             check(release.await(15, TimeUnit.SECONDS))
         }
         val marked = setOf(CHAT_PERSONAL)
-        try {
+        releaseLatches(release) {
             model.send(target)
             val newerList = listDuringReset.await()
             refreshing.await()
             val flags = model.uiState.value.listDraftFlags()
             assertTrue(draftThreadIdsFromFlags(marked, flags, oldList).isEmpty())
             assertEquals(marked, draftThreadIdsFromFlags(marked, flags, newerList))
-        } finally {
-            release.countDown()
         }
         val refreshed = model.awaitSync()
         assertEquals("From Web", refreshed.entry(target).text)
@@ -1113,9 +1110,6 @@ internal class ComposerDraftDeliveryTest : ComposerJournalTestFixture() {
     }
 }
 
-@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], application = TestOkouApplication::class)
 internal class ComposerDraftSaveDuringSendTest : ComposerJournalTestFixture() {
     private val path = "/api/chat-threads/$CHAT_PERSONAL/draft"
 
@@ -1140,8 +1134,7 @@ internal class ComposerDraftSaveDuringSendTest : ComposerJournalTestFixture() {
                 .setHeader("Content-Type", "application/json")
                 .setBody("""{"sync":$newer,"refresh":true}""")
         }
-        val model = open()
-        model.awaitSync()
+        val model = openSynced()
         val oldList = SavedDraftMarker.currentOrder()
         val refreshing = CompletableDeferred<Unit>()
         val releaseRead = CountDownLatch(1)
@@ -1153,7 +1146,7 @@ internal class ComposerDraftSaveDuringSendTest : ComposerJournalTestFixture() {
             assertNotNull(model.entry().pending)
         }
         model.edit(target, "Original")
-        try {
+        releaseLatches(releaseSave, releaseRead, releaseSend) {
             saving.await()
             // Web sent the previous draft and started another before Android's save arrived.
             api.drafts[path] = JsonObject(plainDraftDocument("From Web") + ("sync" to newer))
@@ -1176,10 +1169,6 @@ internal class ComposerDraftSaveDuringSendTest : ComposerJournalTestFixture() {
             assertTrue(draftThreadIdsFromFlags(marked, flags, oldList).isEmpty())
             assertEquals(marked, draftThreadIdsFromFlags(marked, flags, newerList))
             assertTrue(draftThreadIdsFromFlags(emptySet(), flags, newerList).isEmpty())
-        } finally {
-            releaseSave.countDown()
-            releaseRead.countDown()
-            releaseSend.countDown()
         }
 
         model.awaitSync(durable = true)
