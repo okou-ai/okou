@@ -5272,6 +5272,13 @@
       "when": 1798039946129,
       "tag": "1831_retire_binding_usage_columns",
       "breakpoints": true
+    },
+    {
+      "idx": 1832,
+      "version": "7",
+      "when": 1798090512926,
+      "tag": "1832_prepare_subscription_usage_email",
+      "breakpoints": true
     }
   ]
 }

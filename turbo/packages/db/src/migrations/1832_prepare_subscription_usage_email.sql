@@ -1,0 +1,1 @@
+ALTER TABLE "model_provider_subscription_usage" ADD COLUMN "account_email" varchar(320);
