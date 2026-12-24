@@ -356,8 +356,9 @@ private val ThinkingPalette =
         Color(0xFF3363D3) to Color(0xFFB4DEF5),
         Color(0xFF008D76) to Color(0xFFBFE123),
     )
-private val ThinkingPaletteFilters =
-    ThinkingPalette.map { (ground, ink) -> ColorFilter.tint(ground) to ColorFilter.tint(ink) }
+private val ThinkingPaletteFilters = ThinkingPalette.map { (ground, ink) ->
+    ColorFilter.tint(ground) to ColorFilter.tint(ink)
+}
 private val ThinkingCurve = CubicBezierEasing(0.42f, 0f, 0.58f, 1f)
 /** The common period of the palette (8 s), breath (2.8 s) and sweep (5.6 s) cycles. */
 private const val THINKING_LOOP_NANOS = 56_000_000_000L
