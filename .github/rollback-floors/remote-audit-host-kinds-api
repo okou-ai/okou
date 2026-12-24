@@ -1,4 +1,0 @@
-The first-parent main commit adding this marker enforces a Web minimum
-that understands standalone and Android audit events. The earlier API
-reader accepts these stored values but still serves incompatible tabs.
-Keep the minimum after rollback or recover forward.
