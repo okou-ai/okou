@@ -78,7 +78,7 @@ export function remoteDeviceView(
   };
 }
 
-// One bounded index lookup per visible host in the existing directory queries.
+// Use a bounded index lookup per row in the existing directory queries.
 // On shared hosts, look up the viewer's history, never the host owner's.
 function accessFields(viewer: RemoteDeviceOwner, runActive: SQL | undefined) {
   const latest = new QueryBuilder()
