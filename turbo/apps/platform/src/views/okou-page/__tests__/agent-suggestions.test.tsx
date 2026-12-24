@@ -40,6 +40,7 @@ import {
 } from "./chat-list-test-helpers.ts";
 import { menuItemByText, openThreadMenu } from "./sidebar-test-helpers.tsx";
 import {
+  chatEventsContract,
   chatThreadDraftContract,
   chatThreadsContract,
   type ChatThreadEvent,
@@ -846,39 +847,62 @@ test("agent-suggestions-027 feedback on two independent cards can finish in oppo
   await expect(activeCard(one)).resolves.toBeVisible();
   await expect(undone.promise).resolves.toBe(original);
 });
+
 async function sendCustomDirection(
-  confirmation: "event" | "snapshot" | "deleted",
+  confirmation:
+    "event" | "snapshot" | "deleted" | "deleted-before-create-response",
 ) {
   const launch = proposal("Launch plan", 40),
     second = proposal("Revisit estimates", 10);
   feed([launch, second]);
   const wrote = context.mocks.deferred<UserMessageDocument | undefined>();
-  const finishSend = context.mocks.deferred<void>();
+  const finishRequest = context.mocks.deferred<void>();
+  const delayedCreate = confirmation === "deleted-before-create-response";
   const peer = chatListThread(1, "Other chat");
   const created = context.mocks.deferred<ChatThreadEvent>();
-  createChatRunFixtures(context).installRunChat({
-    onThreadCreate: ({ clientThreadId, eventId, title }) => {
-      if (!clientThreadId || !eventId) {
-        throw new Error("Missing client identity on create");
-      }
-      created.resolve(
-        chatListEvent(943, 102, "created", clientThreadId, {
-          id: eventId,
-          title,
-          createdAt: "2026-08-01T02:00:00Z",
-        }),
-      );
-    },
-    sendGate: finishSend.promise,
-    onSendRequest: (body) => {
-      return wrote.resolve(body.userMessage);
-    },
+  createChatRunFixtures(context).installRunChat();
+  context.mocks.api(chatThreadsContract.create, async ({ body, respond }) => {
+    const { clientThreadId, eventId, title } = body;
+    if (!clientThreadId || !eventId) {
+      throw new Error("Missing client identity on create");
+    }
+    const createdAt = "2026-08-01T02:00:00Z";
+    created.resolve(
+      chatListEvent(943, 102, "created", clientThreadId, {
+        id: eventId,
+        title,
+        createdAt,
+      }),
+    );
+    if (delayedCreate) {
+      await finishRequest.promise;
+    }
+    return respond(201, {
+      id: clientThreadId,
+      title: title ?? null,
+      createdAt,
+      selectedModel: body.model ?? "claude-sonnet-5",
+      serviceTier: body.serviceTier ?? null,
+    });
+  });
+  context.mocks.api(chatEventsContract.send, async ({ body, respond }) => {
+    wrote.resolve(body.userMessage);
+    if (delayedCreate) {
+      return respond(404, {
+        error: { code: "NOT_FOUND", message: "Chat thread not found" },
+      });
+    }
+    await finishRequest.promise;
+    return respond(201, {
+      threadId: (await created.promise).chatThreadId,
+      createdAt: "2026-08-01T02:00:10Z",
+    });
   });
   const stream = installChatListStream(context, {
     caseId: 943,
     snapshot: [peer],
   });
-  const removed = confirmation === "deleted";
+  const removed = confirmation === "deleted" || delayedCreate;
   const renamed = chatListEvent(943, 104, "renamed", peer.id, {
     title: "List updated",
     createdAt: "2026-08-01T02:00:40Z",
@@ -935,9 +959,16 @@ async function sendCustomDirection(
       return send;
     }),
   );
-  const doc = await wrote.promise;
   try {
     const chat = await created.promise;
+    if (!delayedCreate) {
+      await wrote.promise;
+    }
+    await waitFor(() => {
+      expect(sidebarThreadTitles()).toStrictEqual(
+        delayedCreate ? ["Other chat"] : ["Launch plan", "Other chat"],
+      );
+    });
     const events = [chat];
     if (removed) {
       events.push(
@@ -961,23 +992,41 @@ async function sendCustomDirection(
       await screen.findByText("Updated peer");
     }
   } finally {
-    finishSend.resolve();
+    finishRequest.resolve();
   }
+  return { doc: await wrote.promise, direction, second, box };
+}
+
+async function sendAcceptedDirection(
+  confirmation: "event" | "snapshot" | "deleted",
+) {
+  const { doc, direction, second } = await sendCustomDirection(confirmation);
   expect(JSON.stringify(doc?.parts)).toContain(direction);
   expect(JSON.stringify(doc?.parts)).toContain("Launch plan");
   await expect(activeCard(second)).resolves.toBeVisible();
   expect(location.pathname).toBe("/for-you");
 }
 
+test("A late creation response keeps the draft and leaves the concurrently deleted chat out of the sidebar", async () => {
+  const { box, direction } = await sendCustomDirection(
+    "deleted-before-create-response",
+  );
+  await screen.findByText("Chat thread not found");
+  expect(
+    within(box).getByRole("textbox", { name: "Message" }),
+  ).toHaveTextContent(direction);
+  expect(sidebarThreadTitles()).toStrictEqual(["Updated peer"]);
+});
+
 test("A delayed custom send does not restore a chat deleted before the next list sync", async () => {
-  await sendCustomDirection("deleted");
+  await sendAcceptedDirection("deleted");
   expect(sidebarThreadTitles()).toStrictEqual(["Updated peer"]);
 });
 
 test.each(["event", "snapshot"] as const)(
   "agent-suggestions-037 a chat confirmed by a list %s before a custom send finishes stays deletable on For you",
   async (confirmation) => {
-    await sendCustomDirection(confirmation);
+    await sendAcceptedDirection(confirmation);
     openThreadMenu("Launch plan");
     await waitFor(() => {
       expect(menuItemByText("Delete")).not.toHaveAttribute(

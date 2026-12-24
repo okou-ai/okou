@@ -44,7 +44,10 @@ import {
 import { createNewThreadRecord, sendRawEvent$ } from "./send-raw-event.ts";
 import { sendChatEvent } from "./chat-event-api.ts";
 import type { ChatForwardContext } from "./chat-forward.ts";
-import { registerOptimisticChatThreadEvent$ } from "./chat-thread-event-sourcing.ts";
+import {
+  registerOptimisticChatThreadEvent$,
+  registerThreadAfterCreation$,
+} from "./chat-thread-event-sourcing.ts";
 import {
   apiServiceTierFromSelection,
   runOptionsFromModelProviderSelection,
@@ -375,13 +378,16 @@ function newThreadBody(
 
 const registerNewThread$ = command(
   (
-    { set },
+    { get, set },
     creation: ReturnType<typeof newThreadBody>,
     modelSettings: ModelProviderSelection["modelSettings"],
+    createFirst: boolean,
+    signal: AbortSignal,
   ) => {
-    set(registerOptimisticChatThreadEvent$, {
+    signal.throwIfAborted();
+    const event = {
       id: creation.eventId,
-      kind: "created",
+      kind: "created" as const,
       chatThreadId: creation.clientThreadId,
       projectId: creation.projectId,
       title: creation.title ?? null,
@@ -389,16 +395,19 @@ const registerNewThread$ = command(
       modelSettings: modelSettings ?? {},
       serviceTier: creation.serviceTier,
       workspace: creation.workspace ?? null,
-    });
+    };
+    if (!createFirst) {
+      set(registerOptimisticChatThreadEvent$, event);
+      return;
+    }
+    return set(
+      registerThreadAfterCreation$,
+      event,
+      createNewThreadRecord(get(apiClient$), creation, signal),
+      signal,
+    );
   },
 );
-
-function requiresThreadBeforeSend(
-  request: SendNewThreadMessageRequest,
-  customDirection: boolean,
-): boolean {
-  return Boolean(request.workspace || customDirection);
-}
 
 const flushNewThreadDraft$ = command(
   async (
@@ -438,7 +447,7 @@ const sendNewThreadMessage$ = command(
     if (!resolved) {
       return null;
     }
-    const resolvedModelSelection = resolved.modelSelection;
+    const { modelSelection, models } = resolved;
     const prepared = await set(
       prepareUserMessageFromDraft$,
       draft,
@@ -452,57 +461,53 @@ const sendNewThreadMessage$ = command(
     signal.throwIfAborted();
     const annotatedUserMessage = withSelectedModelAnnotation(
       userMessageForNewThread(request, prepared),
-      resolvedModelSelection.selectedModel,
-      apiServiceTierFromSelection(resolvedModelSelection) ?? undefined,
+      modelSelection.selectedModel,
+      apiServiceTierFromSelection(modelSelection) ?? undefined,
     );
     const { threadId, clientEventId, chatThreadEventId, customDirection } =
       await set(
         reserveNewThreadSubmissionIdentity$,
-        {
-          request,
-          draft,
-          userMessage: annotatedUserMessage,
-          modelSelection: resolvedModelSelection,
-        },
+        { request, draft, userMessage: annotatedUserMessage, modelSelection },
         signal,
       );
-    const createClient = get(apiClient$);
     L.debug("sendNewThreadMessage$ POST chat-threads start", { threadId });
     const creation = newThreadBody(
       request,
       { threadId, chatThreadEventId },
-      resolvedModelSelection,
-      resolved.models,
+      modelSelection,
+      models,
     );
-    const createFirst = requiresThreadBeforeSend(request, customDirection);
-    // Workspaces and custom follow-ups require the Chat to
-    // exist before publishing or clearing the composer.
-    if (createFirst) {
-      await createNewThreadRecord(createClient, creation, signal);
+    // Workspaces and custom follow-ups require a saved chat before sending.
+    const creationRequest = set(
+      registerNewThread$,
+      creation,
+      modelSelection.modelSettings,
+      Boolean(request.workspace || customDirection),
+      signal,
+    );
+    if (creationRequest) {
+      await creationRequest;
+      signal.throwIfAborted();
     }
     const sendBody = newThreadSendBody({
       threadId,
       clientEventId,
       prepared,
-      modelSelection: resolvedModelSelection,
+      modelSelection,
       realAgentInPreviewEnabled:
         features[FeatureSwitchKey.RealAgentInPreview] ?? false,
       userMessage: annotatedUserMessage,
       forward: request.forward,
     });
-    signal.throwIfAborted();
-    // Register the thread once at creation. A list sync may already confirm
-    // and remove it while a custom follow-up waits for message acceptance.
-    set(registerNewThread$, creation, resolvedModelSelection.modelSettings);
     // Custom follow-ups keep the complete composer and card until the input is
     // durably accepted. A failed or unknown delivery can replay the same IDs.
     if (customDirection) {
-      await sendChatEvent(createClient, sendBody, signal, direction);
+      await sendChatEvent(get(apiClient$), sendBody, signal, direction);
       signal.throwIfAborted();
     }
     set(appendOptimisticChatEvent$, {
       awaitingCreation:
-        !createFirst && !!features[FeatureSwitchKey.RealtimeDrafts],
+        !creationRequest && !!features[FeatureSwitchKey.RealtimeDrafts],
       ...createOptimisticChatEventEntry(
         createNewThreadOptimisticEventEntry({
           threadId,
@@ -525,7 +530,7 @@ const sendNewThreadMessage$ = command(
       },
       signal,
     );
-    if (createFirst) {
+    if (creationRequest) {
       set(draft.confirmThreadIdentity$, threadId);
     }
     const sent = customDirection
@@ -536,7 +541,7 @@ const sendNewThreadMessage$ = command(
             clearDraft: cleared,
             body: sendBody,
             direction,
-            creation: createFirst
+            creation: creationRequest
               ? undefined
               : { body: creation, confirm$: draft.confirmThreadIdentity$ },
           },

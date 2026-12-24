@@ -100,7 +100,16 @@ const chatThreadEventState$ = state<ChatThreadEventState>({
 export const canonicalProjectChatThreads$ = computed((get) => {
   return visibleChatThreads(get(chatThreadEventState$));
 });
-const threadEdits = createOptimisticEdits<OptimisticChatThreadEvent>(
+// A create request can be confirmed by the list before its HTTP response.
+// Match it like a creation, but never replay the request as a sidebar row.
+interface CreationRequest {
+  readonly kind: "creating";
+  readonly id: string;
+  readonly chatThreadId: string;
+}
+
+type ThreadEdit = OptimisticChatThreadEvent | CreationRequest;
+const threadEdits = createOptimisticEdits<ThreadEdit>(
   computed((get) => {
     const { events, compactedEventIds } = get(chatThreadEventState$);
     const ids = new Set(compactedEventIds);
@@ -174,14 +183,12 @@ const optimisticChatThreadCreateIds$ = computed((get): ReadonlySet<string> => {
  * The thread field an event sets, keyed by thread. Activity touches, creation
  * and deletion return null because a later edit does not replace them.
  */
-function optimisticThreadField(
-  event: OptimisticChatThreadEvent,
-): string | null {
+function optimisticThreadField(event: ThreadEdit): string | null {
   const field = threadFieldKind(event);
   return field === null ? null : `${event.chatThreadId}:${field}`;
 }
 
-function threadFieldKind(event: OptimisticChatThreadEvent): string | null {
+function threadFieldKind(event: ThreadEdit): string | null {
   switch (event.kind) {
     case "renamed":
     case "project_updated":
@@ -207,6 +214,7 @@ function threadFieldKind(event: OptimisticChatThreadEvent): string | null {
       }
       return typeof event.pinOrder === "string" ? "pinOrder" : null;
     }
+    case "creating":
     case "created":
     case "deleted": {
       return null;
@@ -215,22 +223,18 @@ function threadFieldKind(event: OptimisticChatThreadEvent): string | null {
 }
 
 const reconcileThreadEdits$ = command(({ get, set }) => {
-  const pending = get(threadEdits.pending$);
   const { snapshot } = get(chatThreadEventState$);
   // A snapshot retains the client thread ID but not the individual event
   // IDs. Only creation is proven by the presence of the thread itself.
-  const remaining = pending.filter((edit) => {
+  set(threadEdits.reconcile$, (edit) => {
     return (
-      edit.kind !== "created" ||
-      !snapshot?.chatThreads.some((thread) => {
+      (edit.kind === "created" || edit.kind === "creating") &&
+      snapshot !== null &&
+      snapshot.chatThreads.some((thread) => {
         return thread.id === edit.chatThreadId;
       })
     );
   });
-  set(
-    threadEdits.edits$,
-    remaining.length === pending.length ? pending : remaining,
-  );
 });
 
 const applyPersistedChatThreadEventResult$ = command(
@@ -319,7 +323,9 @@ export const initializeChatThreadEventSource$ = command(
 );
 
 export const eventDrivenChatThreads$ = computed((get) => {
-  const edits = get(threadEdits.pending$);
+  const edits = get(threadEdits.pending$).filter((edit) => {
+    return edit.kind !== "creating";
+  });
   return edits.length
     ? visibleChatThreads(get(chatThreadEventState$), edits)
     : get(canonicalProjectChatThreads$);
@@ -622,13 +628,53 @@ export const registerOptimisticChatThreadEvent$ = command(
     };
     if (
       !get(threadEdits.edits$).some((existing) => {
-        return existing.id === event.id;
+        return existing.kind !== "creating" && existing.id === event.id;
       })
     ) {
       set(threadEdits.append$, event);
     }
-    // A custom follow-up can receive its creation event while awaiting send.
     set(reconcileThreadEdits$);
     set(syncVisibleGitFolders$);
+  },
+);
+
+const releaseCreationRequest$ = command(
+  ({ get, set }, request: CreationRequest) => {
+    if (!get(threadEdits.edits$).includes(request)) {
+      return false;
+    }
+    set(threadEdits.reconcile$, (edit) => {
+      return edit === request;
+    });
+    return true;
+  },
+);
+
+export const registerThreadAfterCreation$ = command(
+  async (
+    { set },
+    event: OptimisticChatThreadEventInput & { readonly kind: "created" },
+    creation: Promise<void>,
+    signal: AbortSignal,
+  ) => {
+    const request: CreationRequest = {
+      kind: "creating",
+      id: event.id,
+      chatThreadId: event.chatThreadId,
+    };
+    set(threadEdits.append$, request);
+    set(reconcileThreadEdits$);
+    const [result] = await Promise.allSettled([creation]);
+    if (signal.aborted) {
+      set(releaseCreationRequest$, request);
+      signal.throwIfAborted();
+    }
+    const unmatched = set(releaseCreationRequest$, request);
+    if (result.status === "rejected") {
+      throw result.reason;
+    }
+    if (unmatched) {
+      set(registerOptimisticChatThreadEvent$, event);
+    }
   },
 );

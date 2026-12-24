@@ -48,9 +48,17 @@ export function createOptimisticEdits<T extends { readonly id: string }>(
       set(edits$, next);
     }
   });
-  const reconcile$ = command(({ get, set }) => {
-    set(edits$, get(pending$));
-  });
+  const reconcile$ = command(
+    ({ get, set }, settled?: (edit: T) => boolean) => {
+      const pending = get(pending$);
+      const remaining = settled
+        ? pending.filter((edit) => {
+            return !settled(edit);
+          })
+        : pending;
+      set(edits$, remaining.length === pending.length ? pending : remaining);
+    },
+  );
   return {
     edits$: computed((get) => {
       return get(edits$);
