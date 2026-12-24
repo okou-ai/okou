@@ -147,9 +147,8 @@ width throughout, allowing the edges to overlap. The chevron turns from the
 reading direction to down. Both icons retrace their motion on collapse. Show
 restored Projects in their saved state immediately.
 
-An expanded Project without chats (after list confirmation, counting provisional
-children as content) says so in its [empty line](#loading-and-empty-states). Its
-menu and right swipe start a chat in it.
+An expanded Project without chats renders no placeholder rows; its menu and
+right swipe start a chat in it.
 
 ### Working spinner
 
@@ -203,11 +202,8 @@ visible.
     archived Projects, and `Unread` mark read) slide out in the swipe direction
     while fading and closing their list slot, all on one decelerating `250ms`
     progress (clearing the row's unread dot and bold title immediately on
-    release for `Unread` mark read, revealing the empty-Project line in place
-    when the last Inbox child leaves, closing empty pinned separators and
+    release for `Unread` mark read, closing empty pinned separators and
     `Unread` or `Archived` Project headers cleanly with their last child,
-    moving the rows below once, in one direction, from the chat's height to the
-    empty Project's own,
     reversing smoothly if interrupted or undone, and updating directly at
     reduced motion).
 - **List changes:** Every later membership or order change

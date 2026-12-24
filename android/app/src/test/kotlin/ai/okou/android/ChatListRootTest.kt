@@ -4525,7 +4525,6 @@ internal class ChatListProjectsRootTest : ChatListRootTestFixture() {
             jsonResponse("""{"events":[$events],"hasMore":false}""")
         }
         val project = text("Research")
-        val emptyProject = text("No chats yet")
         val archiveEmpty = text("No archived chats")
         chatsGate.holdWhile {
             app.responseGate.countDown()
@@ -4533,13 +4532,11 @@ internal class ChatListProjectsRootTest : ChatListRootTestFixture() {
             scrollListTo(hasText("Research"))
             project.performClick()
             project.assert(keyDefined(SemanticsActions.Collapse))
-            emptyProject.assertDoesNotExist()
             openFilter("Archived")
             archiveEmpty.assertDoesNotExist()
             openFilter("Chats")
             project.assertIsDisplayed()
         }
-        emptyProject.assertDoesNotExist()
         openFilter("Archived")
         waitText("No archived chats")
         // One quiet line under For You, with no illustration, then the way back.
@@ -4553,7 +4550,6 @@ internal class ChatListProjectsRootTest : ChatListRootTestFixture() {
         assertEquals(OkouTypography.bodyMedium.fontSize, emptyStyle.fontSize)
         showAll.performClick()
         waitText("Research")
-        emptyProject.assertDoesNotExist()
         startProjectChat()
     }
 

@@ -604,7 +604,6 @@ internal class UiFocusAndTintConformanceTest : ComposeRuleFixture {
             newChatEnabled = { enabled.value },
             expandProjects = { setOf(ACTION_COLOR_PROJECT) },
         )
-        text("No chats yet").assertDoesNotExist()
         text("Show archived chats").assertDoesNotExist()
         val project = text("Research")
         project.performSemanticsAction(SemanticsActions.OnLongClick)

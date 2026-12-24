@@ -123,7 +123,6 @@ internal class ChatListSwipeMotionTest : ChatListInteractionFixture() {
         val original = boundsOf(MENU_CHAT_A)
         val divider = projectsDivider()
         val positions = swipeAndTrackNextRow()
-        emptyProjectLine().assertDoesNotExist()
         text("Show archived chats").assertDoesNotExist()
         assertSmoothClose(positions, original.top + divider)
     }
@@ -233,7 +232,6 @@ internal class ChatListSwipeMotionTest : ChatListInteractionFixture() {
             assertTrue("Extra row: $positions", positions.max() <= end)
         }
         assertEquals(original, chatNode(MENU_CHAT_C).displayedBounds())
-        emptyProjectLine().assertDoesNotExist()
     }
 
     @Test
@@ -249,7 +247,6 @@ internal class ChatListSwipeMotionTest : ChatListInteractionFixture() {
             swipeBothThenSync(first = MENU_CHAT_C, second = MENU_CHAT_A) {
                 state.updateThreads { rows -> rows.filterNot { it.id == MENU_CHAT_A } }
             }
-        emptyProjectLine().assertDoesNotExist()
         assertEquals(original.top + divider, positions.last())
     }
 
@@ -328,7 +325,7 @@ internal class ChatListSwipeMotionTest : ChatListInteractionFixture() {
         val original = row.bounds()
         val end = original.bottom + projectsDivider()
         val positions = swipeAndTrackNextRow {
-            assertMissing(row, emptyProjectLine())
+            row.assertDoesNotExist()
             state.setOnIdle(initial)
         }
         assertEquals(end, positions.last())
@@ -346,7 +343,6 @@ internal class ChatListSwipeMotionTest : ChatListInteractionFixture() {
         val divider = projectsDivider()
         assertSmoothClose(swipeAndTrackNextRow(), original.bottom + divider)
         assertEquals(original, chatNode(MENU_CHAT_C).displayedBounds())
-        emptyProjectLine().assertDoesNotExist()
     }
 
     @Test
@@ -499,7 +495,6 @@ internal class ChatListClippedSwipeTest : ChatListInteractionFixture() {
         assertEquals(original, chatNode(incoming.id).displayedBounds())
         val end = original.bottom + divider
         assertEquals(end, positions.last())
-        emptyProjectLine().assertDoesNotExist()
     }
 
     @Test
@@ -561,7 +556,6 @@ internal class ChatListClippedSwipeTest : ChatListInteractionFixture() {
         val state = showProjectPair(pin())
         scrollFromChatTop(MENU_CHAT_C, clip)
         val pin = chatNode(MENU_CHAT_C)
-        val action = emptyProjectLine()
         val original = pin.bounds()
         val listTop = listTop()
         val divider = projectsDivider()
@@ -573,10 +567,8 @@ internal class ChatListClippedSwipeTest : ChatListInteractionFixture() {
         if (reversePin) {
             assertEquals(original.bottom + divider, positions.last())
             assertEquals(original, pin.displayedBounds())
-            action.assertDoesNotExist()
         } else {
             assertEquals(listTop + divider, positions.last())
-            action.assertDoesNotExist()
             pin.assertDoesNotExist()
         }
     }
@@ -1149,7 +1141,6 @@ internal class ChatListMenuStabilityTest : ChatListInteractionFixture() {
         )
         val newInProject = text("New chat")
         val projectRow = text("Research")
-        emptyProjectLine().assertDoesNotExist()
         newInProject.assertDoesNotExist()
         for (filterState in listOf(archived, muted)) {
             uiState.setOnIdle(filterState)
@@ -1847,7 +1838,6 @@ internal abstract class ChatListInteractionFixture : ContentComposeFixture() {
             chatNode(MENU_CHAT_A).assertDoesNotExist()
             state.update { copy(threads = threads.filterNot { it.id == MENU_CHAT_C }) }
         }
-        emptyProjectLine().assertDoesNotExist()
         val end = if (clip == MENU_CHAT_A) listTop() else first.top
         assertEquals(end + divider, positions.last())
     }
@@ -1863,7 +1853,6 @@ internal abstract class ChatListInteractionFixture : ContentComposeFixture() {
                 chatNode(MENU_CHAT_A).assertDoesNotExist()
                 upperRow.swipeLeft(durationMillis = 48)
             }
-        emptyProjectLine().assertDoesNotExist()
         val end = if (clipTop) listTop() else original.top
         assertEquals(end + divider, positions.last())
     }
@@ -2071,14 +2060,10 @@ internal abstract class ChatListInteractionFixture : ContentComposeFixture() {
             muted = muted,
         )
 
-    protected fun emptyProjectLine(useUnmergedTree: Boolean = false) =
-        text(EMPTY_PROJECT, useUnmergedTree = useUnmergedTree)
-
     /** As on iOS, a hairline closes the projects above the first chat outside them. */
     protected fun projectsDivider(): Dp = requireVisibleItem("projects_divider").size.toDp()
 }
 
-internal const val EMPTY_PROJECT = "No chats yet"
 /** How far a full swipe travels, as a share of the row: past the half where it commits. */
 private const val FULL_SWIPE_SHARE = 0.85f
 /** A drag from beside a list row's edge that clears half of a 400 dp window's row. */

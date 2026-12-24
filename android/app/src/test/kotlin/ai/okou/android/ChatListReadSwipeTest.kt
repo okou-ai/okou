@@ -190,7 +190,6 @@ internal class ChatListReadSwipeTest : ChatListInteractionFixture() {
         }
         assertSmoothClose(positions, target)
         header.assertDoesNotExist()
-        emptyProjectLine().assertDoesNotExist()
     }
 
     @Test
@@ -271,7 +270,6 @@ internal class ChatListReadSwipeTest : ChatListInteractionFixture() {
         assertTrue("Extra unread row: $positions", positions.max() <= end)
         assertEquals(end, positions.last())
         assertEquals(original, chatNode(MENU_CHAT_C).displayedBounds())
-        emptyProjectLine().assertDoesNotExist()
     }
 
     @Test
