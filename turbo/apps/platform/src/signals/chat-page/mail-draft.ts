@@ -744,7 +744,6 @@ function createMailDraftMutations(context: MailDraftMutationContext) {
   };
 }
 
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.gmailAttachments.files$
 export function createMailDraftSignals(
   descriptor: MailDraftDescriptor,
   threadId?: string,
@@ -869,7 +868,6 @@ export function createMailDraftSignals(
   };
 }
 
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.register$.result.gmailAttachments.files$
 export function createMailDraftCardSignalsRegistry(
   threadId?: string,
   writes = createMailWriteState(),
@@ -930,7 +928,6 @@ export function createMailDraftCardSignalsRegistry(
     (descriptor: MailDraftDescriptor) => {
       return descriptor.mailDraftId.toLowerCase();
     },
-    // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.gmailAttachments.files$
     (descriptor) => {
       const signals = createMailDraftSignals(
         descriptor,

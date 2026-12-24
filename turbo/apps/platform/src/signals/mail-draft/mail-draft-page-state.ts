@@ -7,7 +7,6 @@ import {
 } from "../chat-page/mail-draft.ts";
 import { pathParams$ } from "../route.ts";
 
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.gmailAttachments.files$
 export const mailDraftPageSignals$ = computed((get) => {
   const mailDraftId = String(get(pathParams$)?.mailDraftId ?? "");
   const link = parseTrustedPlatformLink(`/mail/drafts/${mailDraftId}`);

@@ -22,7 +22,6 @@ export interface GmailAttachmentDescriptor extends GmailAttachmentRequest {
 
 type Status = "ready" | "busy" | "submitted" | "closed";
 
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.reload$
 function createGmailAttachmentRequest(
   { threadId, sourceEventId, originalUrl }: GmailAttachmentDescriptor,
   receipts$: CardInputReceipts,
@@ -35,6 +34,11 @@ function createGmailAttachmentRequest(
   const params = { threadId, sourceEventId };
   const gmail = connectors.target({ kind: "builtin", connectorSlug: "gmail" });
   const reload$ = state(0);
+  const invalidateAccess$ = command(({ set }) => {
+    set(reload$, (version) => {
+      return version + 1;
+    });
+  });
   const oauth$ = computed(async (get) => {
     const connector = gmail.definition$ && (await get(gmail.definition$));
     const method =
@@ -124,7 +128,7 @@ function createGmailAttachmentRequest(
     },
   );
 
-  return { receipt$, access$, oauth$, submit$, reload$, mount$ };
+  return { receipt$, access$, oauth$, submit$, invalidateAccess$, mount$ };
 }
 
 function createGmailAttachmentSignals(
@@ -133,7 +137,7 @@ function createGmailAttachmentSignals(
   connectors: ThreadConnectorSignals,
 ) {
   const { sender, filenames } = descriptor;
-  const { receipt$, access$, oauth$, submit$, reload$, mount$ } =
+  const { receipt$, access$, oauth$, submit$, invalidateAccess$, mount$ } =
     createGmailAttachmentRequest(descriptor, receipts$, connectors);
   const localStatus$ = state<Status>("ready");
   const status$ = computed((get): Status => {
@@ -218,9 +222,7 @@ function createGmailAttachmentSignals(
       }
       signal.throwIfAborted();
       if (retryCheck) {
-        set(reload$, (version) => {
-          return version + 1;
-        });
+        set(invalidateAccess$);
       }
       set(localStatus$, "busy");
       const outcome = await set(continue$, signal).finally(() => {
@@ -230,9 +232,7 @@ function createGmailAttachmentSignals(
       if (outcome === "submitted") {
         set(localStatus$, "submitted");
       } else {
-        set(reload$, (version) => {
-          return version + 1;
-        });
+        set(invalidateAccess$);
       }
       return outcome;
     },

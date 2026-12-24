@@ -95,7 +95,6 @@ export interface MailBulkSelectionAdapter<Row extends MailSelectionItem> {
   readonly deselectIds$: Command<void, [readonly string[]]>;
 }
 
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.selected$
 function createThreadMailSelectionSignals(
   mails$: MailSource<ThreadMailSummary>,
   filteredDrafts$: Computed<Promise<readonly ThreadMailSummary[]>>,
@@ -163,7 +162,9 @@ function createThreadMailSelectionSignals(
   });
   return {
     mails$,
-    selected$,
+    selected$: computed((get) => {
+      return get(selected$);
+    }),
     selectedMails$,
     selectedDrafts$,
     select$,
@@ -381,7 +382,6 @@ function createServerBatchSendCommand<Row extends MailSelectionItem>({
 }
 
 const registerBatchDrafts$ = command(
-  // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return[].gmailAttachments.files$
   (
     { set },
     registry: MailDraftCardSignalsRegistry,
@@ -389,7 +389,6 @@ const registerBatchDrafts$ = command(
     ownerSignal: AbortSignal,
   ) => {
     // A selection from the thread-wide list can include drafts with no mounted card.
-    // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.gmailAttachments.files$
     const drafts = mails.map(({ mailDraftId }) => {
       const href = `/mail/drafts/${mailDraftId}`;
       return set(registry.register$, {
@@ -586,7 +585,6 @@ function createMailBulkConfirmCommand<Row extends MailSelectionItem>(options: {
   };
 }
 
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.activeDraft$.result.gmailAttachments.files$
 export function createMailBulkSignals<Row extends MailSelectionItem>(
   registry: MailDraftCardSignalsRegistry,
   selection: MailBulkSelectionAdapter<Row>,
@@ -662,7 +660,6 @@ export function createMailBulkSignals<Row extends MailSelectionItem>(
     confirm$,
     running$,
     approval$,
-    // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.gmailAttachments.files$
     activeDraft$: computed((get) => {
       return get(activeDraft$);
     }),
@@ -761,7 +758,6 @@ function createThreadMailSourceSignals(
   return { mails$, refresh$ };
 }
 
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.activeDraft$.result.gmailAttachments.files$
 export function createThreadMailSignals(
   threadId: string,
   registry: MailDraftCardSignalsRegistry,
@@ -815,9 +811,7 @@ export function createThreadMailSignals(
     selectedDrafts$: selection.selectedDrafts$,
     select$: selection.select$,
     selectAll$: selection.selectAll$,
-    selected$: computed((get) => {
-      return get(selection.selected$);
-    }),
+    selected$: selection.selected$,
     ...bulk,
     result$: computed((get) => {
       return get(result$);
