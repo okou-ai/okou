@@ -66,15 +66,39 @@ class MockR2Handler(BaseHTTPRequestHandler):
     def log_message(self, format: str, *args: object) -> None:  # noqa: A002
         return
 
-    def _send(self, status: int, body: bytes = b"", headers: dict[str, str] | None = None) -> None:
+    def _send(
+        self,
+        status: int,
+        body: bytes = b"",
+        headers: dict[str, str] | None = None,
+        *,
+        head_only: bool = False,
+        content_length: int | None = None,
+    ) -> None:
         self.send_response(status)
         if headers:
             for k, v in headers.items():
                 self.send_header(k, v)
-        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Content-Length", str(content_length if content_length is not None else len(body)))
         self.end_headers()
-        if body:
+        if not head_only and body:
             self.wfile.write(body)
+
+    def do_HEAD(self) -> None:  # noqa: N802
+        hdrs = {k.lower(): v for k, v in self.headers.items()}
+        self.server.requests.append(("HEAD", self.path, hdrs))
+        if self.server.force_status is not None:
+            self._send(self.server.force_status, head_only=True)
+            return
+        if self.server.fail_next_get > 0:
+            self.server.fail_next_get -= 1
+            self._send(503, head_only=True)
+            return
+        data = self.server.objects.get(self.path)
+        if data is None:
+            self._send(404, head_only=True)
+            return
+        self._send(200, head_only=True, content_length=len(data))
 
     def do_GET(self) -> None:  # noqa: N802
         hdrs = {k.lower(): v for k, v in self.headers.items()}
@@ -127,6 +151,83 @@ class MockR2Handler(BaseHTTPRequestHandler):
             return
         self.server.objects[self.path] = body
         self._send(200)
+
+
+class MockMavenServer(ThreadingHTTPServer):
+    allow_reuse_address = True
+    daemon_threads = False
+
+    def __init__(self) -> None:
+        self.objects: dict[str, bytes] = {}
+        self.status_overrides: dict[str, int] = {}
+        self.redirects: dict[str, tuple[int, str | None]] = {}
+        self.omit_head_length: set[str] = set()
+        self.requests: list[tuple[str, str]] = []
+        self.truncate_next_get = 0
+        self.entered: dict[str, threading.Event] = {}
+        self.release: dict[str, threading.Event] = {}
+        super().__init__(("127.0.0.1", 0), MockMavenHandler)
+
+
+class MockMavenHandler(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+    server: MockMavenServer  # type: ignore[assignment]
+
+    def log_message(self, format: str, *args: object) -> None:  # noqa: A002
+        return
+
+    def _serve(self, *, head_only: bool) -> None:
+        self.server.requests.append(("HEAD" if head_only else "GET", self.path))
+        entered = self.server.entered.get(self.path)
+        if entered is not None:
+            entered.set()
+        release = self.server.release.get(self.path)
+        if release is not None:
+            release.wait(timeout=5)
+        redirect = self.server.redirects.get(self.path)
+        if redirect is not None:
+            code, location = redirect
+            self.send_response(code)
+            if location is not None:
+                self.send_header("Location", location)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
+        override = self.server.status_overrides.get(self.path)
+        if override is not None:
+            self.send_response(override)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
+        data = self.server.objects.get(self.path)
+        if data is None:
+            self.send_response(404)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
+        if not head_only and self.server.truncate_next_get > 0:
+            self.server.truncate_next_get -= 1
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(data)))
+            self.send_header("Connection", "close")
+            self.close_connection = True
+            self.end_headers()
+            self.wfile.write(data[: max(1, len(data) // 2)])
+            self.wfile.flush()
+            return
+        self.send_response(200)
+        if not (head_only and self.path in self.server.omit_head_length):
+            self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        if not head_only:
+            self.wfile.write(data)
+            self.wfile.flush()
+
+    def do_HEAD(self) -> None:  # noqa: N802
+        self._serve(head_only=True)
+
+    def do_GET(self) -> None:  # noqa: N802
+        self._serve(head_only=False)
 
 
 class R2CiCacheTest(unittest.TestCase):
@@ -206,8 +307,13 @@ class R2CiCacheTest(unittest.TestCase):
         )
 
     @contextmanager
-    def proxy(self, client, token):
-        proxy = MOD.GradleCacheProxyServer(("127.0.0.1", 0), client, token)
+    def proxy(self, client, token, *, gradle_user_home=None, maven_upstreams=None):
+        kwargs = {}
+        if gradle_user_home is not None:
+            kwargs["gradle_user_home"] = gradle_user_home
+        if maven_upstreams is not None:
+            kwargs["maven_upstreams"] = maven_upstreams
+        proxy = MOD.GradleCacheProxyServer(("127.0.0.1", 0), client, token, **kwargs)
         thread = threading.Thread(target=proxy.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True)
         thread.start()
         try:
@@ -216,6 +322,18 @@ class R2CiCacheTest(unittest.TestCase):
             self.mock_r2.force_status = None
             proxy.shutdown()
             proxy.server_close()
+            thread.join(timeout=5)
+
+    @contextmanager
+    def maven_server(self):
+        srv = MockMavenServer()
+        thread = threading.Thread(target=srv.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True)
+        thread.start()
+        try:
+            yield srv, f"http://127.0.0.1:{srv.server_address[1]}"
+        finally:
+            srv.shutdown()
+            srv.server_close()
             thread.join(timeout=5)
 
     def assert_request(self, conn, status, method, path, *, expected=None, no_length=False, **kwargs):
@@ -471,6 +589,10 @@ class R2CiCacheTest(unittest.TestCase):
                     f"http://127.0.0.1:{control_data['port']}/{token}/",
                 )
                 self.assertEqual(env_lines["OKOU_GRADLE_REMOTE_CACHE_PUSH"], "true")
+                self.assertEqual(
+                    env_lines["OKOU_MAVEN_CENTRAL_MIRROR_URL"],
+                    f"http://127.0.0.1:{control_data['port']}/{token}/maven-central/",
+                )
                 self.assertEqual(control.stat().st_mode & 0o777, 0o600)
                 for secret in (ACCOUNT, BUCKET, ACCESS_KEY, SECRET_KEY, "r2.cloudflarestorage.com"):
                     self.assertNotIn(secret, start_res.stdout)
@@ -489,7 +611,43 @@ class R2CiCacheTest(unittest.TestCase):
                 "short_circuited=0 circuit_open=0 errors=0",
                 stop_res.stdout,
             )
+            self.assertIn(
+                "Android R2 Maven Central mirror: local_hits=0 r2_hits=0 upstream_hits=0 "
+                "puts=0 already_cached=0 errors=0 bytes_read=0 bytes_written=0",
+                stop_res.stdout,
+            )
             self.assertFalse(control.exists())
+
+            # Main instrumentation shard 0 publishes dependencies-v2 and must keep canonical mavenCentral().
+            writer_env = env | {
+                "GITHUB_EVENT_NAME": "push",
+                "GITHUB_REF": "refs/heads/main",
+                "GITHUB_JOB": "instrumentation",
+                "SHARD_INDEX": "0",
+            }
+            gh_env.write_text("", encoding="utf-8")
+            gh_out.write_text("", encoding="utf-8")
+            writer_start = subprocess.run(
+                [sys.executable, "-I", "-W", "error", str(SCRIPT), "start-gradle-proxy", "--control-file", str(control)],
+                env=writer_env,
+                text=True,
+                capture_output=True,
+            )
+            try:
+                self.assertEqual(writer_start.returncode, 0, writer_start.stderr)
+                writer_lines = dict(
+                    line.split("=", 1) for line in gh_env.read_text(encoding="utf-8").splitlines()
+                )
+                self.assertIn("OKOU_GRADLE_REMOTE_CACHE_URL", writer_lines)
+                self.assertNotIn("OKOU_MAVEN_CENTRAL_MIRROR_URL", writer_lines)
+            finally:
+                subprocess.run(
+                    [sys.executable, "-I", "-W", "error", str(SCRIPT), "stop-gradle-proxy", "--control-file", str(control)],
+                    env={"PATH": os.environ.get("PATH", "")},
+                    text=True,
+                    capture_output=True,
+                    check=True,
+                )
 
     def test_start_gradle_proxy_cleans_up_daemon_on_export_failure(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -754,6 +912,439 @@ class R2CiCacheTest(unittest.TestCase):
         )
         self.assertNotEqual(res.returncode, 0)
         self.assertIn("-dev", res.stderr)
+
+    def test_maven_mirror_serves_local_files_2_1_and_checksums_without_network(self) -> None:
+        token = "5" * 32
+        jar_bytes = b"local-seeded-jar-bytes" * 100
+        pom_bytes = b"<project><artifactId>demo</artifactId></project>"
+        with tempfile.TemporaryDirectory() as tmp, self.maven_server() as (upstream, upstream_url):
+            ghome = Path(tmp)
+            f21 = ghome / "caches/modules-2/files-2.1"
+            jar_path = f21 / "org.example/demo/1.0/abcd1234/demo-1.0.jar"
+            pom_path = f21 / "org.example/demo/1.0/ef567890/demo-1.0.pom"
+            jar_path.parent.mkdir(parents=True)
+            pom_path.parent.mkdir(parents=True)
+            jar_path.write_bytes(jar_bytes)
+            pom_path.write_bytes(pom_bytes)
+
+            # Ambiguous duplicate hash entries and symlinks must never be served from local cache.
+            for hash_dir in ("1111", "2222"):
+                dup = f21 / "org.example/dup/1.0" / hash_dir / "dup-1.0.jar"
+                dup.parent.mkdir(parents=True)
+                dup.write_bytes(b"dup")
+            secret = ghome / "secret.txt"
+            secret.write_bytes(b"top-secret")
+            link = f21 / "org.example/link/1.0/3333/link-1.0.jar"
+            link.parent.mkdir(parents=True)
+            link.symlink_to(secret)
+
+            with self.proxy(
+                self.client, token, gradle_user_home=ghome, maven_upstreams=(upstream_url,)
+            ) as (proxy, port, _):
+                with closing(http.client.HTTPConnection("127.0.0.1", port, timeout=5)) as conn:
+                    base = f"/{token}/maven-central/org/example/demo/1.0"
+                    conn.request("HEAD", f"{base}/demo-1.0.jar")
+                    r = conn.getresponse()
+                    self.assertEqual(r.status, 200)
+                    self.assertEqual(r.getheader("Content-Length"), str(len(jar_bytes)))
+                    self.assertEqual(r.read(), b"")
+
+                    self.assert_request(conn, 200, "GET", f"{base}/demo-1.0.jar", expected=jar_bytes)
+                    self.assert_request(conn, 200, "GET", f"{base}/demo-1.0.pom", expected=pom_bytes)
+                    self.assert_request(
+                        conn,
+                        200,
+                        "GET",
+                        f"{base}/demo-1.0.jar.sha1",
+                        expected=b"376ad3ee2f03091be9e23bf201f23070d3b7d62d",
+                    )
+                    self.assert_request(
+                        conn,
+                        200,
+                        "GET",
+                        f"{base}/demo-1.0.jar.sha512",
+                        expected=hashlib.sha512(jar_bytes).hexdigest().encode("ascii"),
+                    )
+                    self.assert_request(
+                        conn,
+                        200,
+                        "GET",
+                        f"{base}/demo-1.0.pom.md5",
+                        expected=b"1cc2f4587cb4ddf49a1284cdb0b2c530",
+                    )
+                    self.assertEqual(len(self.mock_r2.requests), 0)
+                    self.assertEqual(len(upstream.requests), 0)
+
+                    # Symlinked and ambiguous local artifacts fall through (404 when absent upstream).
+                    self.assert_request(conn, 404, "GET", f"/{token}/maven-central/org/example/link/1.0/link-1.0.jar")
+                    self.assert_request(conn, 404, "GET", f"/{token}/maven-central/org/example/dup/1.0/dup-1.0.jar")
+
+                    # Path traversal, empty segments, and query strings are rejected without hitting R2/upstream.
+                    r2_before = len(self.mock_r2.requests)
+                    up_before = len(upstream.requests)
+                    for bad in (
+                        f"/{token}/maven-central/../secret.txt",
+                        f"/{token}/maven-central/org//demo/1.0/demo-1.0.jar",
+                        f"/{token}/maven-central/org/example/demo/1.0/demo-1.0.jar?x=1",
+                        f"/{token}/maven-central/org/example/demo/1.0/bad%20space.jar",
+                    ):
+                        self.assert_request(conn, 404, "GET", bad)
+                    self.assertEqual(len(self.mock_r2.requests), r2_before)
+                    self.assertEqual(len(upstream.requests), up_before)
+
+                stats = proxy.snapshot_stats()
+                self.assertEqual(stats["maven_local_hits"], 6)
+                self.assertEqual(stats["maven_r2_hits"], 0)
+                self.assertEqual(stats["maven_upstream_hits"], 0)
+
+    def test_maven_mirror_r2_pull_through_immutability_and_streaming(self) -> None:
+        token = "6" * 32
+        rel = "org/robolectric/nativeruntime-dist-compat/1.0.20/nativeruntime-dist-compat-1.0.20.jar"
+        payload = (b"native-runtime-chunk-0123456789abcdef" * 5000)  # ~185 KiB multi-chunk stream
+        with tempfile.TemporaryDirectory() as tmp, self.maven_server() as (upstream, upstream_url):
+            upstream.objects[f"/{rel}"] = payload
+            with self.proxy(
+                self.client, token, gradle_user_home=Path(tmp), maven_upstreams=(upstream_url,)
+            ) as (proxy, port, _):
+                with closing(http.client.HTTPConnection("127.0.0.1", port, timeout=5)) as conn:
+                    # Cold miss fetches upstream and stores immutably in R2.
+                    self.assert_request(conn, 200, "GET", f"/{token}/maven-central/{rel}", expected=payload)
+                    r2_key = f"/{BUCKET}/{MOD.MAVEN_PREFIX}/{rel}"
+                    self.assertEqual(self.mock_r2.objects[r2_key], payload)
+                    self.assertEqual(len(upstream.requests), 1)
+
+                    # Warm GET and HEAD serve from R2 with zero upstream traffic and reuse pooled R2 socket.
+                    conns_before = self.mock_r2.accepted_connections
+                    self.assert_request(conn, 200, "GET", f"/{token}/maven-central/{rel}", expected=payload)
+                    conn.request("HEAD", f"/{token}/maven-central/{rel}")
+                    hr = conn.getresponse()
+                    self.assertEqual(hr.status, 200)
+                    self.assertEqual(hr.getheader("Content-Length"), str(len(payload)))
+                    self.assertEqual(hr.read(), b"")
+                    self.assertEqual(len(upstream.requests), 1)
+                    self.assertEqual(self.mock_r2.accepted_connections, conns_before)
+
+                    # Client PUT to maven-central is forbidden (405, never writes to R2).
+                    conn.request("PUT", f"/{token}/maven-central/{rel}", body=b"evil", headers={"Content-Length": "4"})
+                    pr = conn.getresponse()
+                    pr.read()
+                    self.assertEqual(pr.status, 405)
+                    self.assertEqual(pr.getheader("Allow"), "GET, HEAD")
+                    self.assertEqual(self.mock_r2.objects[r2_key], payload)
+
+                    # Concurrent writer winning the R2 PUT (412) still returns 200 and records already_cached.
+                    rel_race = "org/robolectric/nativeruntime/4.18.1/nativeruntime-4.18.1.jar"
+                    race_bytes = b"race-artifact-bytes"
+                    upstream.objects[f"/{rel_race}"] = race_bytes
+                    race_r2_key = f"/{BUCKET}/{MOD.MAVEN_PREFIX}/{rel_race}"
+                    entered = threading.Event()
+                    release = threading.Event()
+                    upstream.entered[f"/{rel_race}"] = entered
+                    upstream.release[f"/{rel_race}"] = release
+
+                    race_out: list[tuple[int, bytes]] = []
+
+                    def fetch_race() -> None:
+                        with closing(http.client.HTTPConnection("127.0.0.1", port, timeout=5)) as c2:
+                            c2.request("GET", f"/{token}/maven-central/{rel_race}")
+                            r2_resp = c2.getresponse()
+                            race_out.append((r2_resp.status, r2_resp.read()))
+
+                    rt = threading.Thread(target=fetch_race)
+                    rt.start()
+                    self.assertTrue(entered.wait(timeout=5))
+                    # Another runner populates R2 before our upstream fetch completes.
+                    self.mock_r2.objects[race_r2_key] = race_bytes
+                    release.set()
+                    rt.join(timeout=5)
+                    self.assertEqual(race_out, [(200, race_bytes)])
+
+                # Expect: 100-continue PUT to maven-central is also rejected before 100 Continue.
+                with socket.create_connection(("127.0.0.1", port), timeout=5) as sock:
+                    sock.sendall(
+                        (
+                            f"PUT /{token}/maven-central/{rel} HTTP/1.1\r\n"
+                            f"Host: 127.0.0.1:{port}\r\n"
+                            f"Expect: 100-continue\r\n"
+                            f"Content-Length: 4\r\n\r\n"
+                        ).encode("ascii")
+                    )
+                    resp = read_response(sock)
+                    self.assertNotIn(b"100 Continue", resp)
+                    self.assertIn(b"405", resp)
+
+                stats = proxy.snapshot_stats()
+                self.assertEqual(stats["maven_upstream_hits"], 2)
+                self.assertEqual(stats["maven_puts"], 1)
+                self.assertEqual(stats["maven_already_cached"], 1)
+                self.assertEqual(stats["maven_r2_hits"], 2)
+                self.assertEqual(stats["maven_bytes_written"], len(payload))
+                self.assertEqual(stats["maven_bytes_read"], 2 * len(payload) + len(race_bytes))
+
+    def test_maven_mirror_falls_back_to_secondary_on_429_5xx_truncation_but_not_404(self) -> None:
+        token = "7" * 32
+        rel_429 = "org/robolectric/android-all-instrumented/15/android-all-instrumented-15.jar"
+        rel_trunc = "org/robolectric/nativeruntime/4.18.1/nativeruntime-4.18.1.pom"
+        rel_missing = "org/example/missing/1.0/missing-1.0.jar"
+        rel_down = "org/example/down/1.0/down-1.0.jar"
+        jar_bytes = b"sdk-jar-content-" * 100
+        pom_bytes = b"<project>ok</project>"
+
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            self.maven_server() as (primary, primary_url),
+            self.maven_server() as (secondary, secondary_url),
+        ):
+            primary.status_overrides[f"/{rel_429}"] = 429
+            secondary.objects[f"/{rel_429}"] = jar_bytes
+
+            primary.objects[f"/{rel_trunc}"] = pom_bytes
+            primary.truncate_next_get = 1
+            secondary.objects[f"/{rel_trunc}"] = pom_bytes
+
+            primary.status_overrides[f"/{rel_down}"] = 429
+            secondary.status_overrides[f"/{rel_down}"] = 503
+
+            with self.proxy(
+                self.client,
+                token,
+                gradle_user_home=Path(tmp),
+                maven_upstreams=(primary_url, secondary_url),
+            ) as (proxy, port, _):
+                with closing(http.client.HTTPConnection("127.0.0.1", port, timeout=5)) as conn:
+                    # HEAD falls back on primary 429 -> secondary 200 without caching.
+                    conn.request("HEAD", f"/{token}/maven-central/{rel_429}")
+                    hr = conn.getresponse()
+                    self.assertEqual(hr.status, 200)
+                    self.assertEqual(hr.getheader("Content-Length"), str(len(jar_bytes)))
+                    hr.read()
+
+                    # GET falls back on primary 429 -> secondary 200 and caches in R2.
+                    self.assert_request(conn, 200, "GET", f"/{token}/maven-central/{rel_429}", expected=jar_bytes)
+                    self.assertEqual(self.mock_r2.objects[f"/{BUCKET}/{MOD.MAVEN_PREFIX}/{rel_429}"], jar_bytes)
+
+                    # Truncated primary 200 is discarded, falls back to secondary, and caches complete bytes.
+                    self.assert_request(conn, 200, "GET", f"/{token}/maven-central/{rel_trunc}", expected=pom_bytes)
+                    self.assertEqual(self.mock_r2.objects[f"/{BUCKET}/{MOD.MAVEN_PREFIX}/{rel_trunc}"], pom_bytes)
+
+                    # Primary 404 returns 404 immediately without consulting secondary or writing R2.
+                    sec_before = len(secondary.requests)
+                    self.assert_request(conn, 404, "GET", f"/{token}/maven-central/{rel_missing}")
+                    self.assertEqual(len(secondary.requests), sec_before)
+                    self.assertNotIn(f"/{BUCKET}/{MOD.MAVEN_PREFIX}/{rel_missing}", self.mock_r2.objects)
+
+                    # Both upstreams failing returns upstream status (503, never 404) and does not trip R2 breaker.
+                    for _ in range(MOD.CIRCUIT_BREAKER_THRESHOLD + 1):
+                        self.assert_request(conn, 503, "GET", f"/{token}/maven-central/{rel_down}")
+                    self.assertEqual(proxy.snapshot_stats()["circuit_open"], 0)
+                    self.assertEqual(proxy.snapshot_stats()["errors"], 0)
+                    self.assertEqual(proxy.snapshot_stats()["maven_errors"], MOD.CIRCUIT_BREAKER_THRESHOLD + 1)
+
+    def test_maven_mirror_bypasses_r2_for_mutable_metadata_and_snapshots(self) -> None:
+        token = "8" * 32
+        meta = "org/robolectric/android-all-instrumented/maven-metadata.xml"
+        snap = "org/example/lib/1.0-SNAPSHOT/lib-1.0-SNAPSHOT.jar"
+        snap_ts = "org/example/lib/1.0-SNAPSHOT/lib-1.0-20261224.120000-1.jar"
+        release_named_snapshot = "org/example/snapshot-testing/1.0.0/snapshot-testing-1.0.0.jar"
+        with tempfile.TemporaryDirectory() as tmp, self.maven_server() as (upstream, upstream_url):
+            upstream.objects[f"/{meta}"] = b"<metadata>v1</metadata>"
+            upstream.objects[f"/{snap}"] = b"snap-v1"
+            upstream.objects[f"/{snap_ts}"] = b"snap-ts-v1"
+            upstream.objects[f"/{release_named_snapshot}"] = b"release-jar"
+            with self.proxy(
+                self.client, token, gradle_user_home=Path(tmp), maven_upstreams=(upstream_url,)
+            ) as (proxy, port, _):
+                with closing(http.client.HTTPConnection("127.0.0.1", port, timeout=5)) as conn:
+                    self.assert_request(conn, 200, "GET", f"/{token}/maven-central/{meta}", expected=b"<metadata>v1</metadata>")
+                    self.assert_request(conn, 200, "GET", f"/{token}/maven-central/{snap}", expected=b"snap-v1")
+                    self.assert_request(conn, 200, "GET", f"/{token}/maven-central/{snap_ts}", expected=b"snap-ts-v1")
+                    upstream.objects[f"/{meta}"] = b"<metadata>v2</metadata>"
+                    self.assert_request(conn, 200, "GET", f"/{token}/maven-central/{meta}", expected=b"<metadata>v2</metadata>")
+                    self.assertEqual(len(self.mock_r2.requests), 0)
+                    self.assertEqual(proxy.snapshot_stats()["maven_puts"], 0)
+
+                    # Release coordinates containing "snapshot" in the artifact name are immutable and cached.
+                    self.assert_request(
+                        conn,
+                        200,
+                        "GET",
+                        f"/{token}/maven-central/{release_named_snapshot}",
+                        expected=b"release-jar",
+                    )
+                    self.assertEqual(
+                        self.mock_r2.objects[f"/{BUCKET}/{MOD.MAVEN_PREFIX}/{release_named_snapshot}"],
+                        b"release-jar",
+                    )
+                    self.assertEqual(proxy.snapshot_stats()["maven_puts"], 1)
+
+    def test_maven_mirror_follows_safe_redirects_and_falls_back_on_broken_redirects(self) -> None:
+        token = "b" * 32
+        rel_ok = "org/jetbrains/kotlin/kotlin-compiler-embeddable/2.4.10/kotlin-compiler-embeddable-2.4.10.jar"
+        rel_noloc = "org/example/noloc/1.0/noloc-1.0.jar"
+        rel_loop = "org/example/loop/1.0/loop-1.0.jar"
+        rel_no_cl = "org/example/nocl/1.0/nocl-1.0.jar"
+        jar_bytes = b"redirected-compiler-jar-" * 100
+        fallback_bytes = b"secondary-after-broken-redirect"
+
+        # Verify HTTPS redirect policy blocks scheme downgrades, localhost, private IPs, and userinfo.
+        self.assertIsNotNone(
+            MOD._resolve_redirect_target(
+                "https",
+                "repo.maven.apache.org",
+                "https://repo.maven.apache.org/maven2/a/b.jar",
+                "https://repo1.maven.org/maven2/a/b.jar?sig=abc",
+            )
+        )
+        for unsafe_loc in (
+            "http://repo1.maven.org/maven2/a/b.jar",
+            "https://localhost/a/b.jar",
+            "https://127.0.0.1/a/b.jar",
+            "https://169.254.169.254/latest/meta-data/",
+            "https://[::1]/a/b.jar",
+            "https://user:pass@repo1.maven.org/a/b.jar",
+            "",
+        ):
+            self.assertIsNone(
+                MOD._resolve_redirect_target(
+                    "https",
+                    "repo.maven.apache.org",
+                    "https://repo.maven.apache.org/maven2/a/b.jar",
+                    unsafe_loc,
+                ),
+                unsafe_loc,
+            )
+
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            self.maven_server() as (primary, primary_url),
+            self.maven_server() as (cdn, cdn_url),
+            self.maven_server() as (secondary, secondary_url),
+        ):
+            # Primary redirects relative -> cross-port CDN URL with query string.
+            primary.redirects[f"/{rel_ok}"] = (301, "/hop1/compiler.jar")
+            primary.redirects["/hop1/compiler.jar"] = (302, f"{cdn_url}/signed/compiler.jar?token=xyz")
+            cdn.objects["/signed/compiler.jar?token=xyz"] = jar_bytes
+
+            # Missing Location header and redirect loops must fall back to secondary instead of leaking 3xx.
+            primary.redirects[f"/{rel_noloc}"] = (301, None)
+            secondary.objects[f"/{rel_noloc}"] = fallback_bytes
+
+            primary.redirects[f"/{rel_loop}"] = (302, f"/{rel_loop}")
+            secondary.objects[f"/{rel_loop}"] = fallback_bytes
+
+            # Upstream HEAD 200 without Content-Length omits Content-Length rather than fabricating 0.
+            primary.objects[f"/{rel_no_cl}"] = b"non-empty-payload"
+            primary.omit_head_length.add(f"/{rel_no_cl}")
+
+            with self.proxy(
+                self.client,
+                token,
+                gradle_user_home=Path(tmp),
+                maven_upstreams=(primary_url, secondary_url),
+            ) as (proxy, port, _):
+                with closing(http.client.HTTPConnection("127.0.0.1", port, timeout=5)) as conn:
+                    conn.request("HEAD", f"/{token}/maven-central/{rel_ok}")
+                    hr = conn.getresponse()
+                    self.assertEqual(hr.status, 200)
+                    self.assertEqual(hr.getheader("Content-Length"), str(len(jar_bytes)))
+                    hr.read()
+
+                    self.assert_request(conn, 200, "GET", f"/{token}/maven-central/{rel_ok}", expected=jar_bytes)
+                    self.assertEqual(self.mock_r2.objects[f"/{BUCKET}/{MOD.MAVEN_PREFIX}/{rel_ok}"], jar_bytes)
+
+                    self.assert_request(conn, 200, "GET", f"/{token}/maven-central/{rel_noloc}", expected=fallback_bytes)
+                    self.assert_request(conn, 200, "GET", f"/{token}/maven-central/{rel_loop}", expected=fallback_bytes)
+
+                with closing(http.client.HTTPConnection("127.0.0.1", port, timeout=5)) as conn:
+                    conn.request("HEAD", f"/{token}/maven-central/{rel_no_cl}")
+                    hr = conn.getresponse()
+                    self.assertEqual(hr.status, 200)
+                    self.assertIsNone(hr.getheader("Content-Length"))
+                    hr.read()
+
+                self.assertEqual(proxy.snapshot_stats()["maven_errors"], 0)
+
+    def test_maven_mirror_deduplicates_concurrent_cold_misses(self) -> None:
+        token = "9" * 32
+        rel = "org/robolectric/nativeruntime-dist-compat/1.0.20/nativeruntime-dist-compat-1.0.20.jar"
+        payload = b"single-flight-payload-" * 500
+        with tempfile.TemporaryDirectory() as tmp, self.maven_server() as (upstream, upstream_url):
+            upstream.objects[f"/{rel}"] = payload
+            entered = threading.Event()
+            release = threading.Event()
+            upstream.entered[f"/{rel}"] = entered
+            upstream.release[f"/{rel}"] = release
+
+            with self.proxy(
+                self.client, token, gradle_user_home=Path(tmp), maven_upstreams=(upstream_url,)
+            ) as (proxy, port, _):
+                results: list[tuple[int, bytes]] = []
+                errors: list[Exception] = []
+
+                def worker() -> None:
+                    try:
+                        with closing(http.client.HTTPConnection("127.0.0.1", port, timeout=5)) as conn:
+                            conn.request("GET", f"/{token}/maven-central/{rel}")
+                            resp = conn.getresponse()
+                            results.append((resp.status, resp.read()))
+                    except Exception as exc:  # pragma: no cover - surfaced by assertion
+                        errors.append(exc)
+
+                t1 = threading.Thread(target=worker)
+                t1.start()
+                self.assertTrue(entered.wait(timeout=5))
+                t2 = threading.Thread(target=worker)
+                t2.start()
+                # Wait until t2 is queued behind t1's per-key lock.
+                deadline = time.monotonic() + 5.0
+                while time.monotonic() < deadline:
+                    with proxy._maven_locks_guard:
+                        if proxy._maven_inflight.get(rel, (None, 0))[1] >= 2:
+                            break
+                    time.sleep(0.01)
+                release.set()
+                t1.join(timeout=5)
+                t2.join(timeout=5)
+
+                self.assertEqual(errors, [])
+                self.assertEqual(results, [(200, payload), (200, payload)])
+                self.assertEqual(len(upstream.requests), 1)
+                stats = proxy.snapshot_stats()
+                self.assertEqual(stats["maven_upstream_hits"], 1)
+                self.assertEqual(stats["maven_puts"], 1)
+                self.assertEqual(stats["maven_r2_hits"], 1)
+                with proxy._maven_locks_guard:
+                    self.assertEqual(proxy._maven_inflight, {})
+
+    def test_maven_mirror_survives_open_r2_circuit_breaker_and_r2_truncation(self) -> None:
+        token = "a" * 32
+        rel_r2 = "org/example/trunc/1.0/trunc-1.0.jar"
+        rel_up = "org/example/live/1.0/live-1.0.jar"
+        payload = b"complete-maven-jar-" * 100
+        self.mock_r2.objects[f"/{BUCKET}/{MOD.MAVEN_PREFIX}/{rel_r2}"] = payload
+
+        with tempfile.TemporaryDirectory() as tmp, self.maven_server() as (upstream, upstream_url):
+            upstream.objects[f"/{rel_up}"] = payload
+            with self.proxy(
+                self.client, token, gradle_user_home=Path(tmp), maven_upstreams=(upstream_url,)
+            ) as (proxy, port, _):
+                # Mid-stream R2 truncation closes client socket so client raises IncompleteRead.
+                self.mock_r2.truncate_next_get = 1
+                with closing(http.client.HTTPConnection("127.0.0.1", port, timeout=5)) as conn:
+                    conn.request("GET", f"/{token}/maven-central/{rel_r2}")
+                    resp = conn.getresponse()
+                    with self.assertRaises(http.client.IncompleteRead):
+                        resp.read()
+                self.assertEqual(proxy.snapshot_stats()["errors"], 1)
+
+                # R2 403 trips the R2 circuit breaker, yet Maven mirror still falls back cleanly to upstream.
+                self.mock_r2.force_status = 403
+                with closing(http.client.HTTPConnection("127.0.0.1", port, timeout=5)) as conn:
+                    self.assert_request(conn, 200, "GET", f"/{token}/maven-central/{rel_up}", expected=payload)
+                    self.assertEqual(proxy.snapshot_stats()["circuit_open"], 1)
+                    r2_after_trip = len(self.mock_r2.requests)
+                    self.assert_request(conn, 200, "GET", f"/{token}/maven-central/{rel_up}", expected=payload)
+                    self.assertEqual(len(self.mock_r2.requests), r2_after_trip)
 
 
 if __name__ == "__main__":

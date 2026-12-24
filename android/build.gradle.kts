@@ -16,6 +16,8 @@ plugins {
     alias(libs.plugins.spotless)
 }
 
+val mavenCentralMirrorUrl = providers.environmentVariable("OKOU_MAVEN_CENTRAL_MIRROR_URL").orNull
+
 subprojects {
     fun configureAndroidDefaults(disableResValues: Boolean) {
         extensions.configure<CommonExtension> {
@@ -61,6 +63,11 @@ subprojects {
 
     tasks.withType<KotlinCompilationTask<*>>().configureEach {
         compilerOptions.allWarningsAsErrors.set(true)
+    }
+    if (!mavenCentralMirrorUrl.isNullOrBlank()) {
+        tasks.withType<Test>().configureEach {
+            systemProperty("robolectric.dependency.repo.url", mavenCentralMirrorUrl.trimEnd('/'))
+        }
     }
     // Keep in-process K2 UAST lint analysis out of the heap window where debug unit-test
     // classpath resolution runs JavaResCompressionTransform on large test jars such as
