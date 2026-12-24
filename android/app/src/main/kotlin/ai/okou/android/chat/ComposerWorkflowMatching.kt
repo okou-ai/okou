@@ -133,10 +133,13 @@ internal data class WorkflowMatch(
 }
 
 internal data class SkillMatch(
-    val target: ComposerMentionTarget.WorkspaceSkill,
+    val skill: ComposerSkill,
     override val ranges: List<IntRange>,
     override val rank: Int,
 ) : SlashMatch {
+    val target
+        get() = skill.target
+
     override val id = with(target) { "skill:$workspaceId:$scope:${name.length}:$name:$path" }
     override val name
         get() = target.name
@@ -161,8 +164,11 @@ internal fun ComposerWorkflowSnapshot?.slashCandidates(
     val matches =
         skills.skills
             .mapNotNull { skill ->
-                val hit = slashHit(skill.name, term) ?: return@mapNotNull null
-                SkillMatch(skill, hit.ranges, hit.rank)
+                val hit = slashHit(skill.target.name, term)
+                if (hit != null) SkillMatch(skill, hit.ranges, hit.rank)
+                else if (skill.description?.contains(term, ignoreCase = true) == true)
+                    SkillMatch(skill, emptyList(), 3)
+                else null
             }
             .sortedBy { it.name }
     return commands.copy(all = (commands.all + matches).sortedBy { it.rank }, skills = skills)

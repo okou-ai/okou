@@ -328,8 +328,9 @@ internal fun ComposerSuggestionsHost(
                     if (
                         current.workflowToken() != token ||
                             skill.workspaceId != model.currentSkillWorkspace(target) ||
-                            (latestSkills as? ComposerSkills.Loaded)?.skills?.contains(skill) !=
-                                true
+                            (latestSkills as? ComposerSkills.Loaded)
+                                ?.skills
+                                ?.contains(match.skill) != true
                     )
                         return@editFromPicker null
                     current.content.insertSkill(token, skill)

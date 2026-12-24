@@ -425,8 +425,11 @@ available while skills load or if access fails. Show local text for
 Use the same popup and short-window search for all slash results. When a
 workflow and both skill scopes share `/review`, offer the workflow and the
 workspace skill. Show the slash name in `bodyLarge` above `Workflow`,
-`Personal skill` or `Workspace skill` in `bodySmall`. Let names wrap. Keep
-each action and its type in a single accessibility stop.
+`Personal skill` or `Workspace skill` in `bodySmall`. Let names wrap. Match
+skill descriptions after name matches. Show the optional argument hint and
+description on one secondary line with end ellipsis. Keep these hints out of
+the draft and the sent message. Group each action, type and detail in a
+single accessibility stop.
 
 On tap or keyboard selection, recheck the live target and query. A skill
 replaces only that slash token in the body, a gap or a quote note. Bind its

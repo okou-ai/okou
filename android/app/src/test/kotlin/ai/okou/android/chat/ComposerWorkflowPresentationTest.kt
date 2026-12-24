@@ -102,7 +102,7 @@ internal class ComposerWorkflowPresentationTest : ActivityFileFixture() {
             }
         }
         assertDisplayed("Loading skills")
-        val rows = (1..5).map { skill.copy(name = "check-$it") }
+        val rows = (1..5).map { ComposerSkill(skill.copy(name = "check-$it")) }
         compose.runOnIdle { skills = ComposerSkills.Loaded(rows) }
         assertDisplayed("/check-1")
         compose.runOnIdle {

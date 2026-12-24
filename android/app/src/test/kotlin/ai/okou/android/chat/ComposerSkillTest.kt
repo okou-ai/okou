@@ -34,7 +34,7 @@ internal class ComposerSkillTest {
         val command = ComposerWorkflow(CHAT_EVENT, "review", null, null)
         val catalog = ComposerWorkflowSnapshot(listOf(command), listOf(command.id))
         for (skill in listOf(workspace, personal)) {
-            val skills = ComposerSkills.Loaded(listOf(skill))
+            val skills = ComposerSkills.Loaded(listOf(ComposerSkill(skill)))
             val choices = catalog.slashCandidates("REV", skills).rows
             assertEquals(2, choices.size)
             assertEquals(2, choices.map { it.id }.distinct().size)
@@ -49,6 +49,24 @@ internal class ComposerSkillTest {
         assertEquals(
             command.id,
             catalog.slashCandidates("review", ComposerSkills.Failed).rows.single().id,
+        )
+    }
+
+    @Test
+    fun descriptionMatchesFollowNameHitsAndHintsStayOutOfSearchAndBindings() {
+        val described =
+            ComposerSkill(personal.copy(name = "audit"), "Summarize changes", "[PR URL]")
+        val named = ComposerSkill(workspace.copy(name = "summarize"))
+        val skills = ComposerSkills.Loaded(listOf(described, named))
+        val matches = null.slashCandidates("SUMMARIZE", skills).rows.filterIsInstance<SkillMatch>()
+        assertEquals(listOf(named, described), matches.map { it.skill })
+        assertTrue(matches.last().ranges.isEmpty())
+        assertTrue(null.slashCandidates("url", skills).rows.isEmpty())
+        val target = matches.last().target
+        assertEquals(personal.copy(name = "audit"), target)
+        assertEquals(
+            setOf("type", "workspaceId", "name", "scope", "path"),
+            target.messagePart().keys,
         )
     }
 

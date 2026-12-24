@@ -9,12 +9,19 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
+// Hints and descriptions belong to the picker only. Drafts keep the selected target.
+internal data class ComposerSkill(
+    val target: ComposerMentionTarget.WorkspaceSkill,
+    val description: String? = null,
+    val argumentHint: String? = null,
+)
+
 internal sealed interface ComposerSkills {
     data object Loading : ComposerSkills
 
     data object Failed : ComposerSkills
 
-    data class Loaded(val skills: List<ComposerMentionTarget.WorkspaceSkill>) : ComposerSkills
+    data class Loaded(val skills: List<ComposerSkill>) : ComposerSkills
 }
 
 // The Desktop workspace is the connected Project, independent of organization identity.

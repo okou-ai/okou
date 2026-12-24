@@ -614,10 +614,9 @@ private fun WorkflowCandidate(
                 else description
             }
             is SkillMatch ->
-                stringResource(
-                    if (match.target.scope == "personal") R.string.composer_personal_skill
-                    else R.string.composer_workspace_skill,
-                )
+                listOfNotNull(match.skill.argumentHint, match.skill.description)
+                    .takeIf { it.isNotEmpty() }
+                    ?.joinToString(" · ")
         }
     val command =
         remember(match) {
@@ -662,6 +661,14 @@ private fun WorkflowCandidate(
     ) {
         if (match is SkillMatch) {
             Text(command, style = MaterialTheme.typography.bodyLarge, color = colors.onSurface)
+            Text(
+                stringResource(
+                    if (match.target.scope == "personal") R.string.composer_personal_skill
+                    else R.string.composer_workspace_skill,
+                ),
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.onSurfaceVariant,
+            )
         } else if (match is WorkflowMatch) {
             Row(
                 horizontalArrangement = Arrangement.spacedBy(OkouSpace.sm),
@@ -690,7 +697,7 @@ private fun WorkflowCandidate(
                 detail,
                 color = colors.onSurfaceVariant,
                 style = MaterialTheme.typography.bodySmall,
-                maxLines = if (match is SkillMatch) Int.MAX_VALUE else 1,
+                maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
     }

@@ -115,14 +115,18 @@ internal constructor(
             if (result.projectId != projectId) throw ApiFailure.IncompatibleResponse()
             val skills =
                 result.skills.map {
-                    ComposerMentionTarget.WorkspaceSkill(
-                        projectId,
-                        it.name,
-                        it.path,
-                        it.scope.name.lowercase(),
+                    ComposerSkill(
+                        ComposerMentionTarget.WorkspaceSkill(
+                            projectId,
+                            it.name,
+                            it.path,
+                            it.scope.name.lowercase(),
+                        ),
+                        it.description?.takeIf(String::isNotBlank),
+                        it.argumentHint?.takeIf(String::isNotBlank),
                     )
                 }
-            if (!skills.all { it.isValidMention() }) throw ApiFailure.IncompatibleResponse()
+            if (!skills.all { it.target.isValidMention() }) throw ApiFailure.IncompatibleResponse()
             ComposerSkills.Loaded(skills)
         } catch (failure: ApiFailure) {
             if (connection.current() && failure.isWorkspaceSessionFailure())

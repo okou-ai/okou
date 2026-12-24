@@ -40,7 +40,7 @@ private const val SKILLS = "/api/projects/$CHAT_PROJECT/skills"
 private const val CATALOG =
     """{"projectId":"$CHAT_PROJECT","revision":"1:2","skills":[
     {"name":"review","path":"team/SKILL.md","scope":"workspace","description":null,"argumentHint":null},
-    {"name":"review-mine","path":"~/mine/SKILL.md","scope":"personal","description":null,"argumentHint":null}
+    {"name":"review-mine","path":"~/mine/SKILL.md","scope":"personal","description":"Summarize changes","argumentHint":"[PR URL]"}
 ]}"""
 
 class SkillComposerApplication : ComposerRootApplication() {
@@ -167,7 +167,8 @@ internal class ComposerSkillRootTest : ChatComposerRootTestFixture() {
         val draft = checkNotNull(model.uiState.value.draft(target))
         val note = "composer_quote_note_${draft.feedbackBlocks.single().id}"
         val gap = "composer_gap_${draft.textGaps.first().id}"
-        awaitTagNode(note).performClick().performTextInput("Note /rev")
+        awaitTagNode(note).performClick().performTextInput("Note /summarize")
+        waitExists(hasText("/review-mine") and hasText("[PR URL] · Summarize changes"))
         awaitLabel("Personal skill").performClick()
         tag(note).assertIsFocused()
         tag(gap).performClick().performTextReplacement("Before /rev")
