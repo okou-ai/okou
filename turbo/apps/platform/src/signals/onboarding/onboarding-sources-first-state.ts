@@ -16,7 +16,10 @@ import {
   loadServerOnboardingDraft$,
 } from "./onboarding-server-draft.ts";
 
-export type SourcesFirstFlow = "owner" | "member";
+interface SourcesFirstFlow {
+  readonly isOwner: boolean;
+  readonly developer: boolean;
+}
 export type SourcesFirstStep = NonNullable<OnboardingDraftPayload["step"]>;
 
 export const SOURCES_FIRST_STEP_ROUTES: Readonly<
@@ -36,7 +39,10 @@ export type SubscriptionProvider = OnboardingSubscriptionProvider;
 /** The other places a mention works, offered beside Slack on the same step. */
 export type ChatChannelId = "telegram" | "imessage" | "teams" | "discord";
 
-export interface SourcesFirstDraft {
+export interface SourcesFirstDraft extends Pick<
+  OnboardingDraftPayload["answers"],
+  "flow" | "skillImportKey" | "skillImportOutcome"
+> {
   readonly industry: OnboardingIndustry | null;
   /** Null until the step is answered, so nothing is pre-chosen for the user. */
   readonly experienced: boolean | null;
@@ -90,6 +96,9 @@ function restoredDraft(
       : null;
   return {
     ...emptyDraft(),
+    flow: saved.flow,
+    skillImportKey: saved.skillImportKey,
+    skillImportOutcome: saved.skillImportOutcome,
     industry: saved.industry,
     experienced: saved.experienced,
     provider: saved.provider,
@@ -188,6 +197,10 @@ const syncSourcesFirstDraft$ = command(({ get, set }): void => {
 
 export const saveSourcesFirstStep$ = command(
   ({ get, set }, step: SourcesFirstStep): void => {
+    const draft = get(internalDraft$);
+    if (step === "skills" && !draft.skillImportKey) {
+      set(internalDraft$, { ...draft, skillImportKey: crypto.randomUUID() });
+    }
     if (get(internalDraftIdentity$) === null) {
       return;
     }
@@ -207,7 +220,7 @@ export const clearSourcesFirstDraft$ = command(({ set }): void => {
 /**
  * Keep workspace role for funnel telemetry; both roles use the same steps.
  */
-const internalFlow$ = state<SourcesFirstFlow>("owner");
+const internalOwner$ = state(true);
 
 /**
  * One `onboarding-start` per application start, beside the draft it belongs
@@ -246,13 +259,21 @@ export const updateSourcesFirstUi$ = command(
   },
 );
 
-export const sourcesFirstFlow$ = computed((get) => {
-  return get(internalFlow$);
+export const sourcesFirstFlow$ = computed((get): SourcesFirstFlow => {
+  return {
+    isOwner: get(internalOwner$),
+    developer: get(internalDraft$).flow === "developer",
+  };
 });
 
 export const setSourcesFirstFlow$ = command(
-  ({ set }, flow: SourcesFirstFlow) => {
-    set(internalFlow$, flow);
+  ({ get, set }, flow: SourcesFirstFlow) => {
+    set(internalOwner$, flow.isOwner);
+    const draft = get(internalDraft$);
+    const selected = flow.developer ? "developer" : "source_first";
+    if (draft.flow !== selected) {
+      set(internalDraft$, { ...draft, flow: selected });
+    }
   },
 );
 
@@ -267,7 +288,11 @@ export const updateSourcesFirstDraft$ = command(
       -readonly [Key in keyof SourcesFirstDraft]: SourcesFirstDraft[Key];
     }>,
   ) => {
-    const next = { ...get(internalDraft$), ...patch };
+    const draft = get(internalDraft$);
+    const next = { ...draft, ...patch };
+    if (next.provider !== draft.provider) {
+      next.skillImportOutcome = undefined;
+    }
     if (patch.startingPromptKey === "") {
       next.startingPromptOutput = null;
     }
@@ -301,47 +326,15 @@ export const selectStartingPromptOutput$ = command(
   },
 );
 
-/** A subscription adds Skills; everyone chooses Capabilities before the first task. */
-export function sourcesFirstSteps(
-  provider: SubscriptionProvider | null,
-): readonly SourcesFirstStep[] {
-  return [
-    "industry",
-    "sources",
-    "experience",
-    ...(provider === null ? [] : ["skills" as const]),
-    "slack",
-    "capabilities",
-    "ready",
-  ];
-}
-
-/** Progress markers: one per step of this run. */
-export function sourcesFirstProgress(
-  step: SourcesFirstStep,
-  provider: SubscriptionProvider | null,
-): { readonly current: number; readonly total: number } {
-  const steps = sourcesFirstSteps(provider);
-  const index = steps.indexOf(step);
-  return { current: (index === -1 ? 0 : index) + 1, total: steps.length };
-}
-
-/** The step before `step`, or null when it is the first one. */
-export function previousSourcesFirstStep(
-  step: SourcesFirstStep,
-  provider: SubscriptionProvider | null,
-): SourcesFirstStep | null {
-  const steps = sourcesFirstSteps(provider);
-  const index = steps.indexOf(step);
-  return index > 0 ? (steps[index - 1] ?? null) : null;
-}
-
-/** The step after `step`, or null when the flow is finished. */
-export function nextSourcesFirstStep(
-  step: SourcesFirstStep,
-  provider: SubscriptionProvider | null,
-): SourcesFirstStep | null {
-  const steps = sourcesFirstSteps(provider);
-  const index = steps.indexOf(step);
-  return index === -1 ? null : (steps[index + 1] ?? null);
-}
+/** Navigation, progress and telemetry all follow the selected plan. */
+export const sourcesFirstSteps$ = computed(
+  (get): readonly SourcesFirstStep[] => {
+    if (get(sourcesFirstFlow$).developer) {
+      return ["experience", "ready"];
+    }
+    const { provider } = get(sourcesFirstDraft$);
+    const plan: SourcesFirstStep[] =
+      provider === null ? ["experience"] : ["experience", "skills"];
+    return ["industry", "sources", ...plan, "slack", "capabilities", "ready"];
+  },
+);

@@ -269,6 +269,7 @@ function alreadyApplied(previous: DraftSnapshot | null, next: DraftSnapshot) {
   );
 }
 
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.snapshot$
 function createDraftReader(draft: DraftSignals, threadId: string | null) {
   const subscription$ = resetSignal();
   const snapshot$ = state<DraftSnapshot | null>(null);
@@ -463,6 +464,7 @@ function startDraftWhenCreated(
   });
 }
 
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.pendingWrite$
 function createLiveDraft(draft: DraftSignals, threadId: string | null) {
   const reader = createDraftReader(draft, threadId);
   const {

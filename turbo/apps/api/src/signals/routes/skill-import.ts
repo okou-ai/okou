@@ -22,6 +22,7 @@ import { randomUUID } from "node:crypto";
 import { win32 } from "node:path";
 import { command, computed } from "ccstate";
 import { and, asc, eq, isNull, or, sql } from "drizzle-orm";
+import { v5 as uuidv5 } from "uuid";
 
 import { apiBackendUrl } from "../../lib/api-backend-url";
 import {
@@ -105,11 +106,20 @@ const createSessionInner$ = command(
       return bodyResult.response;
     }
 
-    const sessionId = randomUUID();
+    // A reload can renew the credential while an earlier prompt is still
+    // uploading. Scope the result list and quota to this member, draft and
+    // tool. Imports from Workflows always start a separate session.
+    const { provider, onboardingImportKey } = bodyResult.data;
+    const sessionId = onboardingImportKey
+      ? uuidv5(
+          JSON.stringify([auth.orgId, auth.userId, provider]),
+          onboardingImportKey,
+        )
+      : randomUUID();
     const session = generateSkillImportToken(
       auth.userId,
       auth.orgId,
-      bodyResult.data.provider,
+      provider,
       sessionId,
     );
     // The token is a credential; keep it out of every cache on the way back.

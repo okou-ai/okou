@@ -37,6 +37,7 @@ export type ShareRecipientInput = (
 export type ShareRecipientKey = string | { readonly invitationId: string };
 type SharePerson = ArtifactUserShareEntry | ArtifactEmailInvitation;
 
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.input$
 function createPeopleSearch(
   resource$: Computed<Promise<SharePeopleResource | null>>,
 ) {
@@ -110,6 +111,7 @@ function createPeopleSearch(
   };
 }
 
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.reload$
 function createPeopleList(
   resource$: Computed<Promise<SharePeopleResource | null>>,
 ) {
@@ -250,6 +252,7 @@ function createPeopleRemoval(
   );
 }
 
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.input$
 export function createSharePeopleSignals(
   resource$: Computed<Promise<SharePeopleResource | null>>,
 ) {

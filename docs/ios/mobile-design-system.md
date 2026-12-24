@@ -1,11 +1,15 @@
 # Okou Mobile Design System
 
-This is the design authority for first-party iOS UI. Its executable foundations
+This is the iOS design-system guide for first-party Okou UI. Its executable foundations
 and reusable primitives live in [`ios/Okou/DesignSystem`](../../ios/Okou/DesignSystem).
-New screens and design revisions start here. Web owns shared brand/color
-definitions; Mobile owns native geometry, component composition, and interaction
-adaptation. A component uses semantic roles rather than choosing palette stops
-independently in each screen.
+New screens and design revisions start here. Web owns shared brand/color definitions;
+iOS and Android stay consistent on mobile product design, information architecture,
+visual tokens, signature surfaces, and shipped copy, while each platform owns its own
+native capabilities and system mechanics (for example, Liquid Glass and HIG controls on
+iOS; Material 3 system chrome, opaque flat surfaces, and predictive Back on Android; see
+the [Android Design System](../android/android-design-system.md) and
+[Android design specification](../../android/design/README.md)). A component uses
+semantic roles rather than choosing palette stops independently in each screen.
 
 ## How the system is organised
 
@@ -18,7 +22,7 @@ a component is in the same place in all three.
 | ----------- | -------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------- |
 | Foundations | Color, type, layout and motion tokens, icons, materials, brand | `Foundations/`                                                                                                               | Color, Typography, Iconography, Materials & surfaces |
 | Components  | Reusable views, grouped by what they do                        | `Components/Actions`, `SelectionAndInput`, `ListsAndRows`, `NavigationAndSearch`, `StatusAndFeedback`, `Content`, `Identity` | One page per group                                   |
-| Patterns    | The product's assemblies of components on its screens          | The owning feature in `Features/`                                                                                            | Chat, Sidebar, Sign-in & account, Connectors         |
+| Patterns    | The product's assemblies of components on its screens          | The owning feature in `Features/`                                                                                            | Chat, Message cards & sheets, Sidebar, Sign-in & account, Connectors |
 | Catalog     | The Debug-only reference itself                                | `Catalog/`                                                                                                                   | The index                                            |
 
 - A component goes in the group for what it does, not for the screen that first used it.
@@ -48,11 +52,18 @@ reference their semantic name through the shared layer.
 
 ## Principles
 
-Okou is warm, clear, and capable. Preserve the Web's Amber/Ink action pair,
-Geist typography, Lucide artwork with native optical weight, wordmark, and default assistant artwork.
-Quiet neutral surfaces let work and agent identity lead; amber identifies a
-primary commitment, rather than decorating every control. Do not substitute a
-competitor's primary palette, typeface, illustrations, or brand motion.
+Okou is warm, clear, and capable across Web, iOS, and Android. Preserve the shared
+Amber/Ink action pair, Geist typography, Lucide artwork with native optical weight,
+wordmark, and default assistant artwork. Quiet neutral surfaces let work and agent
+identity lead; amber identifies a primary commitment rather than decorating every
+control. Do not substitute a competitor's primary palette, typeface, illustrations, or
+brand motion.
+
+Keep product design, page hierarchy, and shipped copy consistent across iOS and Android
+without treating either client as a copy of the other. Platform-specific capabilities
+belong only on the platform that provides them: iOS uses native Liquid Glass, `.soft`
+scroll-edge blur, and HIG system chrome where appropriate, while Android uses Material 3
+system chrome and opaque flat tonal surfaces without replicating iOS-only materials.
 
 Interaction conventions are references, not visual templates. Use a bottom
 composer and predictable navigation; group related tools behind one entry and
@@ -78,7 +89,7 @@ These rules follow actual shared Web components and their consumers, including
 [`chat-message-surface.tsx`](../../turbo/apps/platform/src/views/okou-page/chat-message-surface.tsx),
 and [`sidebar-threads.tsx`](../../turbo/apps/platform/src/views/okou-page/sidebar-threads.tsx).
 
-| Use                                         | Web role                                                     | Mobile role / rule                                                                                          |
+| Use                                         | Web role                                                     | iOS role / rule                                                                                             |
 | ------------------------------------------- | ------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------- |
 | Page canvas                                 | `background`                                                 | `OkouColor.background`                                                                                      |
 | Cards and large composer surfaces           | `card`, `card-foreground`, `border`                          | Same semantic roles; use `OkouSurfaceStyle` for general cards                                               |
@@ -105,15 +116,15 @@ and [`sidebar-threads.tsx`](../../turbo/apps/platform/src/views/okou-page/sideba
 
 Colors are generated in sRGB with independent light/dark values. Raw `white` and
 `black` Web tokens invert with the theme: media overlays instead use the fixed
-`OkouMediaColor` pair. Do not treat palette ramps as semantic roles. Web's optional
-user-selected color palettes and custom navigation presets are not currently
-synced to native preferences; the native mapping follows the default product
+`OkouMediaColor` pair. Do not treat palette ramps as semantic roles. Web's optional user-selected color palettes and custom navigation presets are not currently
+synced to iOS preferences; the iOS mapping follows the default product
 palette and the device color scheme.
 
 ### Typography, layout and motion
 
-All geometry is measured in points. Values are Mobile design choices; they are
-not copied from CSS and are not all mandated by Apple.
+All geometry is measured in points. Values follow the shared mobile scale
+(Android mirrors these roles in `dp`/`sp`); they are not copied from CSS and are
+not all mandated by Apple.
 
 | Foundation   | Rule                                                                                                                                                                                                                                                                                                                              |
 | ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -228,11 +239,11 @@ appearance. A 24-unit SVG viewBox is a drawing coordinate system, not a required
 - **Fills on white are neutral.** The warm `muted` and `control-surface` read pink on `card`
   and `background`; tiles, placeholders, media backdrops, zebra rows and tracks use the
   `state-hover` or `nested-fill` layers instead.
-- **Glass controls** use `OkouGlassControl`: native `.glassEffect(.regular.interactive())`
+- **Glass controls (iOS-only native capability)** use `OkouGlassControl`: native `.glassEffect(.regular.interactive())`
   drawn on an exact 44 pt shape — `.circle` for a single glyph (the chat's menu),
   `.capsule` at the same 44 pt height for a labeled control or a group (the sidebar's search
   field; its chat list menu and back, which share one capsule). Every bar control is the
-  same clear glass, the sidebar's new chat included —
+  same clear glass, the sidebar's "New Message" capsule included —
   no dark-tinted "prominent" circle. `.buttonStyle(.glass)`
   drew a ~35 pt circle inside its 44 pt frame and looked smaller than the UIKit glass
   "…" menu beside it. UIKit menu entries keep `UIButton.Configuration.glass()`, unless a
@@ -272,7 +283,7 @@ appearance. A 24-unit SVG viewBox is a drawing coordinate system, not a required
   inside the sheet's `NavigationStack` (as part of `okouGroupedBackground()` once was), the
   ground reaches the sheet after its slide has begun: the sheet appears in place and only
   its rows slide up.
-- **Edges under bars**: the top scroll edge defaults to native `.soft` and the bottom
+- **Edges under bars (iOS-only native capability)**: the top scroll edge defaults to native `.soft` and the bottom
   edge is hidden everywhere (`OkouAppearance`, and `okouGroupedBackground()` for sheets).
   Content passes plainly under the composer, the sidebar footer and other floating
   controls, which carry their own glass. Where a custom bar's text sits over scrolling text
@@ -599,11 +610,9 @@ Textual Markdown uses `OkouMarkdownStyle` for links, code surfaces, headings, qu
 
 #### Agent artwork
 
-`OkouAgentAvatar` is shared by chat rows, the new-chat greeting, and assistant
-messages. The default agent is drawn by `OkouAvatar`. Other agents show an
-uploaded bitmap image or a neutral tile with their name's initial. Keep the
-existing typography, semantic colors, native sizing, and accessible name in the
-shared component.
+`OkouAvatar` draws Okou in chat rows, the new-chat greeting, and assistant
+messages, keeping shared typography, semantic colors, native sizing, and
+accessible names in one component.
 
 `OkouAvatar` is Web's `OkouAvatar` drawn natively, and follows its rules:
 
@@ -661,10 +670,10 @@ within the available height so the editor stays in place as matches change.
 `hasImage` is true; the SDK also supplies generated image URLs, which must not
 be mistaken for custom uploads. Without a custom image, use the exact eight
 Web textures selected by FNV-1a of the workspace ID over UTF-16.
-Default artwork stays the same across themes and clients, except that Web also
-draws the workspace initial from `core/src/workspace-logo.ts` (`letter`,
-`workspaceInitial`) on the texture; native clients show the texture alone until
-they port it (owner: tongx-blip; native release timing). Workspace marks are
+Default artwork stays the same across themes and clients, except that Web and
+Android also draw the workspace initial from `core/src/workspace-logo.ts`
+(`letter`, `workspaceInitial`) on the texture; iOS currently shows the texture
+alone until it ports it (owner: tongx-blip; iOS release timing). Workspace marks are
 rounded squares, with a radius of one quarter of their size; people remain a
 separate avatar family. Use the shared logo in workspace chrome, selection,
 and settings. The compact native workspace mark is 32 pt.
@@ -770,7 +779,7 @@ Every shared view, in the same groups. Feature folders keep only views bound to 
 | Component                              | Use / states                                                                                                                                                              |
 | -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `OkouAvatar`                           | Okou, the default agent: Web's 21-mood rig in a continuous-corner square over the brand texture; plays its mood at 30 fps, `.still` and Reduce Motion hold its hero frame |
-| `OkouAgentAvatar`, `OkouWorkspaceLogo` | Shared avatar and workspace artwork with native sizing                                                                                                                    |
+| `OkouWorkspaceLogo`                    | Shared workspace artwork (uploaded logo or deterministic brand texture) with native sizing                                                                                |
 | `OkouProfileAvatar`                    | The signed-in person's photo in a circle with a hairline; without one the web's initial on `muted` (sidebar Settings, Settings profile row)                               |
 | `OkouWorkspaceMenuLogos`               | Workspace logos for a system menu: each tile drawn once at 28 pt (`OkouAvatarSize.menu`) with the logo's own corners; a neutral tile until an upload loads                |
 | `OkouWorkspaceGlassLogo`               | A workspace's logo as a 44 pt glass circle (the sidebar's switcher): the logo round at 28 pt (`OkouAvatarSize.glassControl`), concentric with the circle                  |
@@ -1098,6 +1107,12 @@ feature; the catalog shows each one.
 
 ## Platform and SDK exceptions
 
+iOS-only platform capabilities—such as Liquid Glass (`.glassEffect`), veiled scene glass,
+partial-detent sheet materials, `.soft` progressive scroll-edge blur, UIKit interactive
+pop, and HIG control chrome—belong exclusively to iOS and are not cross-platform
+requirements for Android. The items below document iOS platform ownership and SDK
+boundaries:
+
 - System menus, alerts, keyboard, selection handles, sheets, share/preview/media
   controllers, and native Form/List row chrome retain platform interaction and
   material behavior. Product labels and supplied menu icons use the shared
@@ -1189,14 +1204,15 @@ in admission CI.
 
 1. Look for an existing role, asset, or component before introducing another.
 2. For shared color changes, update the Web authority and regenerate native
-   colors. For native dimensions or composition, update the Mobile foundation or
-   owning component, then its consumers and catalog.
+   colors. For native dimensions or composition, update the iOS foundation or
+   owning component (keeping shared product contracts and copy aligned with
+   Android and Web), then its consumers and catalog.
 3. Put a new component in the `Components/` group for what it does, show its states on
    that group's catalog page, and add its row to the component index here. A new group
    needs its folder, its catalog page and its section here together.
 4. Register new Lucide names in `DesignSystem/Foundations/icons.json`; regenerate rather
-   than drawing substitute paths. Keep its version aligned with both Web
-   dependencies. The script verifies the official archive's SHA-512 integrity
+   than drawing substitute paths. Keep its version aligned with Web and Android.
+   The script verifies the official archive's SHA-512 integrity
    and preserves the ISC/MIT license. The manifest owns the native 2-unit stroke;
    it deliberately differs from Web’s 1.5-unit optical weight.
 5. Document any necessary platform exception here with its owner and reason.

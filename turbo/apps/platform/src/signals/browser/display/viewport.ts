@@ -154,6 +154,7 @@ function inconsistent(
   );
 }
 
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.revisionState$
 function createViewportState() {
   const revisionState$ = state(0);
   const timestamp$ = state(-Infinity);

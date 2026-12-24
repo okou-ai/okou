@@ -134,8 +134,7 @@ function OnboardingStepExplanation({
  * step scrolls beneath it.
  */
 function OnboardingStepTopBar({
-  current,
-  total,
+  progress,
   secondaryAction,
   secondaryLabel,
   onSecondary,
@@ -143,8 +142,7 @@ function OnboardingStepTopBar({
   secondaryBusy,
   onBack,
 }: {
-  readonly current: number;
-  readonly total: number;
+  readonly progress: ReactNode;
   readonly secondaryAction?: ReactNode;
   readonly secondaryLabel?: string;
   readonly onSecondary?: () => void;
@@ -153,6 +151,15 @@ function OnboardingStepTopBar({
   readonly onBack?: () => void;
 }) {
   const { t } = useTranslation();
+
+  if (
+    !progress &&
+    !onBack &&
+    !secondaryAction &&
+    !(secondaryLabel && onSecondary)
+  ) {
+    return null;
+  }
 
   return (
     <div className="sticky top-0 z-10 flex h-14 shrink-0 items-center gap-2 bg-background px-2 sm:hidden">
@@ -169,9 +176,7 @@ function OnboardingStepTopBar({
       ) : (
         <span className="size-9 shrink-0" />
       )}
-      <div className="min-w-0 flex-1 px-1">
-        <OnboardingStepProgress current={current} total={total} />
-      </div>
+      <div className="min-w-0 flex-1 px-1">{progress}</div>
       {secondaryAction ??
         (secondaryLabel && onSecondary ? (
           <Button
@@ -282,6 +287,7 @@ function OnboardingStepActions({
 interface OnboardingStepLayoutProps {
   readonly currentStep: number;
   readonly totalSteps: number;
+  readonly showProgress?: boolean;
   readonly title: ReactNode;
   readonly description: ReactNode;
   readonly mobileTitle?: string;
@@ -310,6 +316,7 @@ interface OnboardingStepLayoutProps {
 export function OnboardingStepLayout({
   currentStep,
   totalSteps,
+  showProgress = true,
   title,
   description,
   mobileTitle,
@@ -332,6 +339,9 @@ export function OnboardingStepLayout({
 }: OnboardingStepLayoutProps) {
   const { t } = useTranslation();
   const mobile = useMobileOnboarding();
+  const progress = showProgress ? (
+    <OnboardingStepProgress current={currentStep} total={totalSteps} />
+  ) : null;
   const canSkipPreview = useGet(canSkipPreviewOnboarding$);
   const pageSignal = useGet(pageSignal$);
   const [skipLoadable, skipPreview] = useLoadableSet(skipPreviewOnboarding$);
@@ -363,8 +373,7 @@ export function OnboardingStepLayout({
         className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto lg:grid lg:grid-cols-[minmax(0,calc(50%_-_1.75rem))_minmax(0,calc(50%_+_1.75rem))] lg:grid-rows-[minmax(0,1fr)] lg:overflow-hidden"
       >
         <OnboardingStepTopBar
-          current={currentStep}
-          total={totalSteps}
+          progress={progress}
           secondaryAction={canSkipPreview ? undefined : secondaryAction}
           secondaryLabel={secondaryActionLabel}
           onSecondary={secondaryHandler}
@@ -378,12 +387,7 @@ export function OnboardingStepLayout({
           className={`w-full min-w-0 px-6 pt-8 pb-6 max-sm:px-5 max-sm:pt-2 max-sm:pb-0 lg:overflow-y-auto lg:px-10 ${illustration ? "lg:pt-24" : "lg:pt-28"} lg:pb-10`}
         >
           <div className="lg:mx-auto lg:w-full lg:max-w-[480px]">
-            <div className="max-sm:hidden">
-              <OnboardingStepProgress
-                current={currentStep}
-                total={totalSteps}
-              />
-            </div>
+            {progress ? <div className="max-sm:hidden">{progress}</div> : null}
             <OnboardingStepExplanation
               title={title}
               description={description}

@@ -102,6 +102,7 @@
         "sendMessage": "메시지 보내기",
         "setIcon": "아이콘 설정 (Ctrl+Shift+1-9)",
         "showShortcuts": "단축키 표시",
+        "togglePanel": "오른쪽 패널 표시 전환",
         "togglePin": "채팅 고정 / 고정 해제",
         "toggleSidebar": "사이드바 토글"
       },
@@ -4500,6 +4501,14 @@
         "continue": "계속",
         "notNow": "나중에"
       },
+      "computer": {
+        "copy": "Mac 또는 Linux 컴퓨터에 Okou를 설치하고 이 계정으로 로그인하면 로컬 파일로 작업할 수 있어요. 나중에 설정해도 됩니다.",
+        "hint": "연결한 후 로컬 폴더로 프로젝트를 만들거나 @를 입력해 컴퓨터를 선택하세요.",
+        "mention": "컴퓨터 멘션하기",
+        "project": "로컬 프로젝트 만들기",
+        "registered": "{{name}} 기기가 계정에 등록되었습니다",
+        "title": "컴퓨터 연결하기"
+      },
       "documentTitles": {
         "experience": "시작 방법 선택",
         "industry": "분야 선택",
@@ -4509,6 +4518,8 @@
       },
       "experience": {
         "copy": "Okou로 바로 시작하거나 기존 Codex 또는 Claude Code 요금제를 연결하세요.",
+        "developerCopy": "기존 구독을 연결하면 해당 요금제로 작업을 실행할 수 있어요. 나중에 연결해도 됩니다.",
+        "developerTitle": "어떤 코딩 에이전트를 사용하시나요?",
         "no": "Okou로 시작하기",
         "noCopy": "첫 작업을 Okou의 도움으로 시작하세요.",
         "title": "Okou를 어떻게 시작하고 싶으신가요?",
@@ -5739,7 +5750,8 @@
           "reconnectAction": "ChatGPT 재연결",
           "reconnectTitle": "Codex 재연결",
           "signIn": "ChatGPT로 로그인"
-        }
+        },
+        "planUsageNotice": "이 요금제로 실행한 작업은 요금제 사용량에 포함되며 Okou 크레딧을 소모하지 않아요."
       },
       "personal": {
         "accountFallback": "계정 {{number}}",

@@ -21,9 +21,17 @@ let package = Package(
       name: "ScreenClipboard",
       path: "ScreenHelper",
       exclude: ["Capture.swift"]),
+    .target(
+      name: "ChromeSetupUI",
+      dependencies: ["OkouCore"],
+      path: "Okou/App/ChromeSetup",
+      resources: [.process("Artwork")]),
     .testTarget(
       name: "OkouCoreTests",
-      dependencies: ["OkouCore", "ScreenClipboard", .product(name: "Sentry", package: "sentry-cocoa")]),
+      dependencies: [
+        "OkouCore", "ScreenClipboard", "ChromeSetupUI",
+        .product(name: "Sentry", package: "sentry-cocoa"),
+      ]),
   ],
   swiftLanguageModes: [.v6]
 )

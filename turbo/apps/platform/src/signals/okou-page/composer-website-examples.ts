@@ -67,6 +67,7 @@ export function hasWebsiteExampleCopy(
   return Object.hasOwn(WEBSITE_EXAMPLE_PURPOSES, slug);
 }
 
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.query$
 export function createWebsiteExampleSignals(
   editor: WorkflowComposerSignals["editor"],
   insertTemplate$: WorkflowComposerSignals["insertTemplate$"],

@@ -51,7 +51,7 @@ export type OnboardingSubscriptionProvider = zInfer<
 export type OnboardingRecommendationConnectorSlug =
   (typeof ONBOARDING_RECOMMENDATION_CONNECTOR_SLUGS)[number];
 
-/** A short, evidence-based portrait from the same sources as the first task. */
+/** Earlier API versions included this in saved recommendations and responses. */
 export const onboardingUserProfileSchema = object({
   overview: string().trim().min(1).max(240),
   professionalIdentity: array(string().trim().min(1).max(180)).max(3),
@@ -64,9 +64,9 @@ export type OnboardingUserProfile = zInfer<typeof onboardingUserProfileSchema>;
 export const onboardingRecommendationSchema = object({
   kind: zEnum(["task", "workflow"]),
   title: string().trim().min(1).max(120),
-  outcome: string().trim().min(1).max(240),
+  outcome: string().trim().min(1).max(240).optional(),
   prompt: string().trim().min(1).max(1000),
-  profile: onboardingUserProfileSchema,
+  profile: onboardingUserProfileSchema.optional(),
 }).strict();
 
 export type OnboardingRecommendation = zInfer<

@@ -110,6 +110,7 @@ interface TransactionHost {
   readonly ownsTarget$: Computed<boolean>;
 }
 
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.applied$
 function createTransactionState(context: TransactionHost) {
   const { ownsTarget$, target } = context;
   const applied$ = state<AppliedReceipt | null>(null);

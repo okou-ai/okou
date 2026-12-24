@@ -72,6 +72,7 @@ function createTemplatePersistenceCommands(
   return { insertTemplateAndSave$, selectTemplateAndSave$, removeSocialImage$ };
 }
 
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.home.templateQuery$
 export function createComposerTaskChipsSignals(
   create: ComposerCreateSignals,
   workflowActions: WorkflowRecommendationActions,

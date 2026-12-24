@@ -11,6 +11,9 @@ import { sourcesFirstDraft$ } from "./onboarding-sources-first-state.ts";
 const provider$ = computed((get) => {
   return get(sourcesFirstDraft$).provider;
 });
+const importKey$ = computed((get) => {
+  return get(sourcesFirstDraft$).skillImportKey;
+});
 
 /** Back retains this flow session; identity or provider changes replace it. */
 export const sourcesFirstSkillImportSignals$ = computed((get) => {
@@ -19,6 +22,7 @@ export const sourcesFirstSkillImportSignals$ = computed((get) => {
   const provider = get(provider$);
   return createSkillImportSignals({
     provider,
+    onboardingImportKey: get(importKey$),
     onPromptShown$: captureSourceOnboardingImportPromptShown$,
     onPromptCopied$: captureSourceOnboardingPromptCopied$,
   });

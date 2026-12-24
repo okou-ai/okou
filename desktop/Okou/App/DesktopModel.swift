@@ -610,6 +610,7 @@ final class DesktopModel: ObservableObject {
             await chromeNode.configureChrome(registration.extensionID)
             let profiles = await chromeNode.chromeProfiles
             guard !Task.isCancelled else { return }
+            if chromeNotice != nil { chromeNotice = nil }
             if chromeProfiles != profiles { chromeProfiles = profiles }
           } catch {
             chromeNotice = error.localizedDescription
@@ -624,21 +625,17 @@ final class DesktopModel: ObservableObject {
     }
   }
 
-  func openChromeInstallation() {
-    guard chromeAvailable, let registration = chromeRegistration else { return }
+  func revealChromeExtension() throws {
+    guard chromeAvailable, ready, runtime.status == "online", let registration = chromeRegistration else {
+      throw DesktopFailure("chrome_unavailable", "Go online to connect Chrome.")
+    }
     let directory = Bundle.main.bundleURL.appendingPathComponent("Contents/Resources/ChromeExtension")
     let manifest = directory.appendingPathComponent("manifest.json")
     guard FileManager.default.isReadableFile(atPath: manifest.path) else {
-      chromeNotice = "The bundled Chrome extension is missing. Reinstall Okou Desktop."
-      return
+      throw DesktopFailure("missing_extension", "The bundled Chrome extension is missing. Reinstall Okou Desktop.")
     }
-    do {
-      try registration.install()
-      chromeNotice = nil
-      NSWorkspace.shared.activateFileViewerSelecting([directory])
-    } catch {
-      chromeNotice = error.localizedDescription
-    }
+    try registration.install()
+    NSWorkspace.shared.activateFileViewerSelecting([directory])
   }
 
   func manageChrome(_ profile: ChromeProfile, name: String? = nil) {

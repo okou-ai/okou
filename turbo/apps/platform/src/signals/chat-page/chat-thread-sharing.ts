@@ -85,6 +85,7 @@ function groupBytes(events: readonly ShareableChatEvent[]): number {
 
 // Only the share picker separates a saved card from its confirmation.
 // Use the same groups for on-screen checkboxes and transcript-wide selection.
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return[].question.grant.duration$
 export function chatGroupsForSharing(
   group: ChatEventGroup,
   resultCount?: number,
@@ -93,6 +94,7 @@ export function chatGroupsForSharing(
     return [group];
   }
   if (resultCount !== undefined) {
+    // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.question.grant.duration$
     return group.events.slice(0, resultCount).map((event) => {
       return { ...group, beginEventId: event.id, events: [event] };
     });
@@ -151,6 +153,7 @@ function shareableGroups(
     activeGroups,
     pageByEvent,
   );
+  // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return[].question.grant.duration$
   const selectionGroups = visibleGroups.flatMap((group) => {
     return chatGroupsForSharing(
       group,

@@ -1503,6 +1503,9 @@ importers:
       '@typescript/native':
         specifier: npm:typescript@7.0.2
         version: typescript@7.0.2
+      ccstate:
+        specifier: ^6.1.0
+        version: 6.1.0
       eslint:
         specifier: ^9.34.0
         version: 9.39.4(jiti@2.7.0)

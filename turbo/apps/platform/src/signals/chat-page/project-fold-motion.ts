@@ -44,6 +44,7 @@ interface FoldRequest {
   readonly expanded: boolean;
 }
 
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.internalMotion$
 function createFoldDomSignals() {
   const internalMotion$ = state<ProjectFoldMotion | null>(null);
   const host$ = state<HTMLElement | null>(null);

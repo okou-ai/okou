@@ -45,6 +45,7 @@ type AddressTarget =
   | { readonly kind: "target"; readonly id: string }
   | { readonly kind: "unselected" | "detached" };
 
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.editorState$
 function createAddressState(sources: AddressSources) {
   const { selectedTabId$, navigation$, navigationScope$ } = sources;
   const editorState$ = state<AddressEditor | null>(null);

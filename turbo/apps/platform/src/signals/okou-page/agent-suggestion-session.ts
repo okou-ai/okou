@@ -64,6 +64,7 @@ function createSuggestionImpression(item: Suggestion) {
   return { show$, readOnRef$: createForYouReadRef(item.id, show$) };
 }
 
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.unavailable$
 function createSuggestionEntry(
   item: Suggestion,
   processedItemIds$: State<readonly string[]>,
@@ -223,12 +224,15 @@ export interface SuggestionDirectionSession {
 export type ForYouEntry =
   AgentSuggestionEntry | ReturnType<typeof createPlatformEventEntry>;
 
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.refreshed$
 function createFeedPage(
   apiClient: ApiClientFactory,
+  // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.unavailable$
   entryFor: (item: ActiveFeedItem) => ForYouEntry,
   target: string | null,
 ) {
   const client = apiClient(feedContract);
+  // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return<Promise>[].unavailable$
   async function read(signal?: AbortSignal) {
     const result = await accept(
       client.list({ query: { creditExpiry: "1" }, fetchOptions: { signal } }),
@@ -248,6 +252,7 @@ function createFeedPage(
     return cards.map(entryFor);
   }
   const readImmediately$ = state(Boolean(target));
+  // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return<Promise>[].unavailable$
   const list$ = computed(async (get) => {
     if (!get(readImmediately$) && !(await get(forYouPageSummary$))?.firstItem) {
       return undefined;
@@ -272,6 +277,7 @@ function createFeedPage(
   return { list$, refreshed$, request$, reload$, readImmediately$ };
 }
 
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.initialPreview$
 function createSuggestionSession() {
   const initialPreview$ = state<ForYouEntry | null | undefined>(undefined);
   const direction$ = state<SuggestionDirectionSession | null>(null);
@@ -282,6 +288,7 @@ function createSuggestionSession() {
   // Like sidebar thread signals, the preview and the page share item signals.
   // Never replace a draft or a signed action with a newer server revision.
   const entries = new Map<string, ForYouEntry>();
+  // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.unavailable$
   function entryFor(item: ActiveFeedItem): ForYouEntry {
     const existing = entries.get(item.id);
     if (existing && existing.item.updatedAt === item.updatedAt) {
@@ -305,6 +312,7 @@ function createSuggestionSession() {
     return entry;
   }
 
+  // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.unavailable$
   function previewFor(
     firstItem: ActiveFeedItem | null | undefined,
     target: string | null,
@@ -317,6 +325,7 @@ function createSuggestionSession() {
 
   // Each delivery owns one lazy page query. Reading a card refreshes the
   // summary badge but must not restart a pending list or replace its result.
+  // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.refreshed$
   const page$ = computed((get) => {
     get(forYouFeedVersion$);
     const target = get(searchParams$).get("suggestion");
@@ -351,6 +360,7 @@ export const startSuggestionSession$ = command(
   },
 );
 
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.initialPreview$
 export const suggestionSession$ = computed((get) => {
   const visit = get(visit$);
   return visit?.owner === get(authenticatedSessionKey$) ? visit.session : null;
@@ -371,7 +381,16 @@ export const forYouReflection$ = computed(async (get) => {
 
 export const suggestionDirectionSession$ = computed((get) => {
   const session = get(suggestionSession$);
-  return session ? get(session.direction$) : null;
+  const current = session && get(session.direction$);
+  if (!current) {
+    return null;
+  }
+  return {
+    itemId: current.entry.item.id,
+    isCurrent(candidate: SuggestionDirectionSession) {
+      return current === candidate;
+    },
+  };
 });
 export const setSuggestionDirectionSession$ = command(
   ({ get, set }, direction: SuggestionDirectionSession | null) => {
@@ -382,7 +401,7 @@ export const setSuggestionDirectionSession$ = command(
   },
 );
 export const suggestionDirectionItemId$ = computed((get) => {
-  return get(suggestionDirectionSession$)?.entry.item.id ?? null;
+  return get(suggestionDirectionSession$)?.itemId ?? null;
 });
 
 export const focusSuggestionTitleOnRef$ = onRef<HTMLHeadingElement>(
@@ -457,6 +476,7 @@ export const settleAgentSuggestion$ = command(
       set(setActiveSuggestionImpression$, null);
     }
     set(entry.hide$);
+    // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return[].unavailable$
     set(session.restored$, (entries) => {
       return entries.filter((candidate) => {
         return candidate !== entry;
@@ -481,6 +501,7 @@ export const linkAgentSuggestionThread$ = command(
     const outcome: SuggestionOutcome = { type: "sent", threadId };
     set(
       session.settled$,
+      // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.entry.unavailable$
       get(session.settled$).map((candidate) => {
         return candidate.entry === entry ? { entry, outcome } : candidate;
       }),
@@ -507,6 +528,7 @@ export const restoreAgentSuggestion$ = command(
         return id !== entry.item.id;
       });
     });
+    // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return[].unavailable$
     set(session.restored$, (entries) => {
       return [...entries, entry];
     });

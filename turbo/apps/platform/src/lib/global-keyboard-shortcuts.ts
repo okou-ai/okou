@@ -15,6 +15,10 @@ export const GLOBAL_KEYBOARD_SHORTCUTS = {
     binding: "mod+b",
     ariaKeyShortcuts: "Meta+B Control+B",
   },
+  toggleWorkspacePanel: {
+    binding: "mod+shift+b",
+    ariaKeyShortcuts: "Meta+Shift+B Control+Shift+B",
+  },
   toggleUnreadOnly: {
     binding: "mod+shift+u",
     ariaKeyShortcuts: "Meta+Shift+U Control+Shift+U",

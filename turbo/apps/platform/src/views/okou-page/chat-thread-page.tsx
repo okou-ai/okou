@@ -406,6 +406,7 @@ import {
   ChatUserMessageBubble,
   CHAT_THREAD_ASSISTANT_MESSAGE_ACTIONS_CLASS,
   CHAT_THREAD_ASSISTANT_MESSAGE_ACTIONS_ROW_CLASS,
+  CHAT_THREAD_ASSISTANT_AVATAR_FRAME_CLASS,
   CHAT_THREAD_ASSISTANT_MESSAGE_GROUP_CLASS,
   CHAT_THREAD_ASSISTANT_MESSAGE_ROW_CLASS,
   CHAT_THREAD_ASSISTANT_NAME_LINE_CLASS,
@@ -2465,6 +2466,7 @@ function ActiveRunModelNotice({
   return <RunSectionDividerRow label={label} announce />;
 }
 
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.hiddenEvents[].userMessageRenderDocument.voicePlayer.elapsed$
 function createRunWorkSectionControl(
   section: RunWorkSection | null,
   runId: string | undefined,
@@ -6696,6 +6698,7 @@ function AssistantMessages({
 function useReplyPresentation(group: ChatEventGroup) {
   const switches = useLastResolved(featureSwitches$);
   return {
+    avatarPending: switches === undefined,
     nameLine: switches?.[FeatureSwitchKey.ChatReplyNameLine] === true,
     model: switches?.[FeatureSwitchKey.ChatReplyModelAvatar]
       ? group.runModel
@@ -6855,7 +6858,7 @@ function AssistantGroupLayout({
 }) {
   const statusRow = useRunStatusRow(holdsStatusRow ? thread : undefined);
   const turnOnRef = useSet(thread.locator.turnOnRef$);
-  const { nameLine, model } = useReplyPresentation(group);
+  const { nameLine, model, avatarPending } = useReplyPresentation(group);
   const first = group.events.find(isRenderableAssistantEvent);
   if (!first && !runWorkSection && statusRow === undefined) {
     return null;
@@ -6903,6 +6906,11 @@ function AssistantGroupLayout({
       >
         {nameLine ? (
           <AssistantNameLine />
+        ) : avatarPending ? (
+          <span
+            aria-hidden
+            className={CHAT_THREAD_ASSISTANT_AVATAR_FRAME_CLASS}
+          />
         ) : (
           <MyOkouAvatarButton
             model={model}

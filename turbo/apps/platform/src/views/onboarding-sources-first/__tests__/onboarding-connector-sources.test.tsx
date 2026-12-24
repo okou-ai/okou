@@ -183,6 +183,9 @@ test("onboarding-experience-connect-002 a completed device session marks the lis
   click(await screen.findByText("Codex"));
   click(await findAction("button", "Connect Codex"));
   await screen.findByText("HARBOR-23");
+  expect(
+    within(screen.getByRole("dialog")).queryByText(/Okou credits/),
+  ).not.toBeInTheDocument();
   approved.resolve();
   const linked = await findAction("button", "Connected");
   expect(linked).toBeDisabled();

@@ -169,6 +169,7 @@ function customActionConnector(
   });
 }
 
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.duration$
 export function createConnectorAccountActionSignals(
   descriptor: ConnectorAccountActionDescriptor,
   shared: ThreadConnectorSignals,
@@ -264,12 +265,14 @@ export function createConnectorAccountActionSignals(
   };
 }
 
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.register$.result.duration$
 export function createConnectorAccountActionCardSignalsRegistry(
   shared: ThreadConnectorSignals,
   receipts$: CardInputReceipts,
 ): ConnectorAccountActionCardSignalsRegistry {
   return createCardSignalsRegistry(
     connectorAccountActionResourceKey,
+    // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.duration$
     (descriptor) => {
       return createConnectorAccountActionSignals(descriptor, shared, receipts$);
     },

@@ -8,6 +8,7 @@ import {
   assistantEvent,
   completedEvent,
   promptEvent,
+  sendText,
 } from "./chat-run-test-fixtures.ts";
 import { findFastControl } from "./chat-message-experience-test-helpers.ts";
 import { mockChatLifecycle } from "./chat-test-helpers.ts";
@@ -83,6 +84,51 @@ async function replyAvatar(text: string) {
   const group = answer.closest<HTMLElement>('[data-role="assistant"]')!;
   return findFastControl("button", "My Okou", group);
 }
+
+test("An optimistic reply shows the model logo without flashing the Okou portrait", async () => {
+  const threadId = crypto.randomUUID();
+  const gate = context.mocks.deferred<void>();
+  accountModels(context, [gpt], gpt);
+  mockChatLifecycle(context, {
+    threadId,
+    selectedModel: gpt,
+    sendGate: gate.promise,
+  });
+  await setupPage({
+    context,
+    path: `/chats/${threadId}`,
+    featureSwitches: { [FeatureSwitchKey.ChatReplyModelAvatar]: true },
+  });
+
+  // A settled logo alone cannot tell us which image was mounted first.
+  const thread = document.querySelector(
+    `[data-chat-thread-container-id="${threadId}"]`,
+  )!;
+  const portraits: Element[] = [];
+  const observer = new MutationObserver((records) => {
+    for (const record of records) {
+      for (const node of record.removedNodes) {
+        if (
+          node instanceof Element &&
+          (node.matches("[data-okou-avatar]") ||
+            node.querySelector("[data-okou-avatar]"))
+        ) {
+          portraits.push(node);
+        }
+      }
+    }
+  });
+  observer.observe(thread, { childList: true, subtree: true });
+  try {
+    await sendText("Check totals");
+    const avatar = await replyAvatar("Thinking...");
+    await within(avatar).findByRole("img", { name: "GPT 5.6 Luna" });
+    expect(portraits).toHaveLength(0);
+  } finally {
+    observer.disconnect();
+    gate.resolve();
+  }
+});
 
 test("Each reply shows its own model logo and still opens My Okou", async () => {
   await openReplies(true, [{ model: claude }, { model: gpt, duration: 57 }]);

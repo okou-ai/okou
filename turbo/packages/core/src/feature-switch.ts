@@ -48,6 +48,12 @@ export interface FeatureSwitchContext {
  * Registry of all feature switches
  */
 const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
+  [FeatureSwitchKey.DeveloperOnboarding]: {
+    maintainer: "ming@okou.ai",
+    description:
+      "Offer subscription and local computer setup on the developer onboarding link.",
+    enabled: true,
+  },
   [FeatureSwitchKey.ForYouReflection]: {
     maintainer: "ethan@okou.ai",
     description:
@@ -60,6 +66,13 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     description:
       "Download the previous CLI session from a backup when the Runner cannot reuse it locally.",
     enabled: false,
+  },
+  [FeatureSwitchKey.WorkspacePanelShortcut]: {
+    maintainer: "ethan@okou.ai",
+    description:
+      "Collapse and restore the workspace panel with Command or Ctrl + Shift + B.",
+    enabled: false,
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
   [FeatureSwitchKey.KeepPanelOnNavigation]: {
     maintainer: "ethan@okou.ai",

@@ -76,9 +76,8 @@ the full reply width. The open action has a ripple and a `2dp` focus outline.
 
 ### Result cards
 
-Draw every result a reply names with the shared `OkouResultCard`,
-`OkouResultTile` and `OkouImageStack`, for a file the user attached and for one
-Okou made.
+Draw every result a reply names with the shared result card, media tile, and
+image stack layouts, for a file the user attached and for one Okou made.
 
 - **Covered results:** A website, slides, a PDF or a document leads with a
   `16:9` cover over its title and one supporting line that names the kind, the
@@ -141,14 +140,13 @@ workflows, unidentified recaps and earlier runs intact.
 
 ## Conversation action cards
 
-A request in a reply is a summary card, as iOS draws it: a `16dp` glyph, the
+A request in a reply is a summary card: a `16dp` glyph, the
 title, and one supporting line of `status · subject` that ends with an ellipsis,
 so the transcript keeps its height while a status changes. The whole card is
-one target with a disclosure chevron. It decides nothing itself. Use
-`ConversationApprovalCard` with `ConversationApprovalSheet`; the few cards that
-stay inline (a confirmation without fields, a single required choice, an Options
-preview, the Gmail attachment picker and failure recovery) use
-`ConversationActionCard`.
+one target with a disclosure chevron and opens the shared approval sheet; it
+decides nothing itself. The few cards that stay inline (a confirmation without
+fields, a single required choice, an Options preview, the Gmail attachment
+picker, and failure recovery) use the shared inline action card.
 
 - **Approval sheet:** Group the facts in inset sections: the status with the
   glyph and color of its tone, then key-value rows, then the reason in full. Pin
@@ -419,10 +417,11 @@ Ordinary and provider forms use these controls.
   (`Decline to answer` / `Submit`, with `Cancel request` below) supporting
   strings, numbers, choices, checkboxes, and native date/date-time pickers
   (applying device time-zone offsets).
-- **Write-in answers.** With ChatForms enabled, ordinary chat questions
-  include a labeled, single-line text field below the radios, dropdown or
-  checkboxes. Keep member and tool confirmations, Google Workspace approvals
-  and other provider forms limited to their supplied options.
+- **Write-in answers.** When interactive chat forms are enabled for the
+  workspace, ordinary chat questions include a labeled, single-line text field
+  below the radios, dropdown or checkboxes. Keep member and tool confirmations,
+  Google Workspace approvals and other provider forms limited to their supplied
+  options.
   - For single choice, typing a nonblank answer clears the selection. Deleting
     the answer leaves the question unanswered. Choosing a preset clears the text.
   - For multiple choice, keep checked options and append one typed answer.
@@ -458,10 +457,11 @@ Ordinary and provider forms use these controls.
 
 ## Options preview and confirmation
 
-With ChatForms enabled, a valid top-level `okou-options` fenced block in an
-assistant reply uses the same Options card. Keep an unfinished block hidden
-while streaming, including in Copy reply and conversation Find. Disabled,
-malformed and nested examples retain ordinary code behavior.
+When interactive chat forms are enabled for the workspace, a valid top-level
+`okou-options` fenced block in an assistant reply uses the same Options card.
+Keep an unfinished block hidden while streaming, including in Copy reply and
+conversation Find. Disabled, malformed and nested examples retain ordinary code
+behavior.
 
 For these inline cards, Copy reply, conversation Find and the local Share
 preview use the title, visible choice label, active preview text and optional

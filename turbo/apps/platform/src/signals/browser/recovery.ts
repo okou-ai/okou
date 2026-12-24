@@ -262,6 +262,7 @@ function sameScope(scope: RecoveryScope, view: RecoveryView): boolean {
   );
 }
 
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.active$
 function createRecoveryState(ports: RecoveryPorts) {
   const active$ = state<RecoveryOperation | null>(null);
   const spent$ = state<SpentRecovery | null>(null);

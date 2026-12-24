@@ -196,6 +196,7 @@ function createConnectorAccountQuerySubscription(
   });
 }
 
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.query$
 function createConnectorAccountQuerySignals() {
   const query$ = state<ConnectorAccountQuery | null>(null);
   const resetQuerySignal$ = resetSignal();

@@ -97,6 +97,7 @@ function createFeedbackStorage(threadId: string) {
   return { feedback$, localFeedback$, write$, writeLike$ };
 }
 
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.draft$
 export function createChatResponseFeedbackSignals(
   threadId: string,
   newResponseRunIds$: Computed<ReadonlySet<string>>,

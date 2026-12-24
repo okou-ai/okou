@@ -7,7 +7,10 @@ import {
 } from "./onboarding-first-chat-test-helpers.ts";
 import { expect, test } from "vitest";
 import { screen, waitFor, cleanup, within } from "@testing-library/react";
-import { skillImportSessionsContract } from "@okouai/api-contracts/contracts/skill-import";
+import {
+  SKILL_IMPORT_LIMITS,
+  skillImportSessionsContract,
+} from "@okouai/api-contracts/contracts/skill-import";
 import { click, fill, setupPage } from "../../../__tests__/page-helper.ts";
 import {
   testContext,
@@ -26,7 +29,7 @@ function newcomer() {
   });
 }
 const label = "Skill import prompt";
-function arrivingSkill() {
+function arrivingSkill(sessionId?: string) {
   let uploaded = false;
   const workflow = {
     id: crypto.randomUUID(),
@@ -44,9 +47,17 @@ function arrivingSkill() {
     importSource: null,
     createdAt: "2026-11-01T00:00:00Z",
   } as const;
-  context.mocks.api(skillImportSessionsContract.listSkills, ({ respond }) => {
-    return respond(200, uploaded ? [workflow] : []);
-  });
+  context.mocks.api(
+    skillImportSessionsContract.listSkills,
+    ({ params, respond }) => {
+      return respond(
+        200,
+        uploaded && (!sessionId || sessionId === params.sessionId)
+          ? [workflow]
+          : [],
+      );
+    },
+  );
   return () => {
     uploaded = true;
     context.mocks.ably.trigger("skillImportChanged");
@@ -57,6 +68,51 @@ async function chooseCodex() {
   click(await screen.findByRole("radio", { name: /Codex/i }));
   click(await findAction("button", "Continue"));
 }
+test("standard onboarding restores imported skills after refresh and continues to channels", async () => {
+  newcomer();
+  const saved = mockOnboardingDraft(context);
+  const sessionId = crypto.randomUUID();
+  let firstKey: string | undefined;
+  context.mocks.api(skillImportSessionsContract.create, ({ body, respond }) => {
+    firstKey ??= body.onboardingImportKey;
+    return respond(200, {
+      sessionId:
+        firstKey && firstKey === body.onboardingImportKey
+          ? sessionId
+          : crypto.randomUUID(),
+      token: "vm0_skillimport_" + crypto.randomUUID(),
+      uploadUrl: "https://api.okou.test/api/skill-import/skills",
+      expiresAt: "2099-01-01T00:00:00.000Z",
+      limits: SKILL_IMPORT_LIMITS,
+    });
+  });
+  const arrive = arrivingSkill(sessionId);
+  await chooseCodex();
+  const firstPrompt = (await screen.findByLabelText(label)).textContent;
+  await waitFor(() => {
+    return expect(
+      context.mocks.ably.hasSubscription("skillImportChanged"),
+    ).toBeTruthy();
+  });
+  arrive();
+  await screen.findByRole("heading", { name: "Your skills are in Okou" });
+  await waitFor(() => {
+    expect(saved()?.step).toBe("skills");
+  });
+  expect(JSON.stringify(saved())).not.toContain("vm0_skillimport_");
+  const url = location.pathname + location.search;
+  cleanup();
+  await setupPage({ context: createTestRuntime(context), path: url });
+  await expect(screen.findByText("Weekly budget")).resolves.toBeVisible();
+  const prompt = await screen.findByLabelText(label);
+  expect(prompt.textContent).not.toBe(firstPrompt);
+  expect(prompt).toHaveTextContent('select "Not now"');
+  click(await findAction("button", "Continue"));
+  await screen.findByRole("heading", { name: "Keep Okou a message away" });
+  expect(location.pathname).toBe("/onboarding/slack");
+  expect(saved()?.answers.skillImportOutcome).toBe("imported");
+});
+
 test("onboarding-skill-import-001 copying the mobile import session and receiving a skill unlocks chat-app choice", async () => {
   newcomer();
   context.mocks.browser.matchMedia((q) => {
@@ -190,6 +246,7 @@ test("onboarding-skill-import-011 leaving skills releases its subscription and r
 });
 test("onboarding-skill-import-007 completing the first task after connecting Gmail and skipping optional steps sends the marketing industry", async () => {
   newcomer();
+  const events = context.mocks.posthog().events;
   const gmail = onboardingOAuth(context, "gmail", "Gmail");
   const industry = context.mocks.deferred<string | null | undefined>();
   const sent = receiveFirstChat(context);
@@ -234,4 +291,14 @@ test("onboarding-skill-import-007 completing the first task after connecting Gma
   await expect(industry.promise).resolves.toBe("marketing");
   expect((await sent).prompt).toBe(text);
   await expect(findSentPrompt(text)).resolves.toBeVisible();
+  expect(events).toContainEqual(
+    expect.objectContaining({
+      name: "Onboarding: Completed",
+      properties: expect.objectContaining({
+        flow: "source_first",
+        skill_import: "skipped",
+        step_key: "ready",
+      }),
+    }),
+  );
 });

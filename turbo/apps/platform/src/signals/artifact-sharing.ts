@@ -175,6 +175,7 @@ async function loadShareDetails(
 }
 type ShareDetails = Awaited<ReturnType<typeof loadShareDetails>>;
 
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.pending$
 function createAudienceSignals(source: ArtifactShareSource) {
   const request$ = state<
     | ((
@@ -276,6 +277,7 @@ function createAudienceSignals(source: ArtifactShareSource) {
   return { details$, pending$, change$: persist$, initialize$ };
 }
 
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.signal$
 function createArtifactShareSession(source: ArtifactShareSource) {
   // The preview owner installs its live signal after this graph is constructed.
   const signal$ = state<AbortSignal | null>(null);
@@ -358,8 +360,10 @@ export type ArtifactShareSession = ReturnType<
   typeof createArtifactShareSession
 >;
 
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.session$.result.signal$
 function createArtifactShareScope() {
   const source$ = state<ArtifactShareSource | null>(null);
+  // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.signal$
   const session$ = computed((get) => {
     const source = get(source$);
     return source ? createArtifactShareSession(source) : null;
@@ -405,6 +409,7 @@ const shareScopes = Object.freeze({
   viewer: createArtifactShareScope(),
   "hover-card": createArtifactShareScope(),
 });
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.session$.result.signal$
 export function getArtifactShareScope(surface: keyof typeof shareScopes) {
   return shareScopes[surface];
 }

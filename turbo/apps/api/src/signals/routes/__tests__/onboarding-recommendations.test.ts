@@ -61,12 +61,6 @@ function expectedRecommendation() {
     outcome: "Draft replies for the client threads waiting on you.",
     prompt:
       "Review my recent client emails and draft replies to the important ones.",
-    profile: {
-      overview: "Runs business operations with an active client inbox.",
-      professionalIdentity: ["Business operator"],
-      communicationStyle: [] as string[],
-      priorities: ["Answer client email promptly"],
-    },
   };
 }
 
@@ -199,7 +193,10 @@ const card = Object.freeze({
 
 type ModelCard = Readonly<Record<keyof typeof card, string>>;
 
-function mockRecommendationModel(forYou?: ModelCard) {
+function mockRecommendationModel(
+  forYou?: ModelCard,
+  fields?: Record<string, unknown>,
+) {
   const captured: { latest?: CapturedModelRequest } = {};
   server.use(
     http.post(OPENROUTER_URL, async ({ request }) => {
@@ -210,7 +207,7 @@ function mockRecommendationModel(forYou?: ModelCard) {
         raw,
       };
       return openRouterTextResponse(
-        JSON.stringify({ ...expectedRecommendation(), forYou }),
+        JSON.stringify({ ...expectedRecommendation(), ...fields, forYou }),
       );
     }),
   );
@@ -219,10 +216,12 @@ function mockRecommendationModel(forYou?: ModelCard) {
 
 async function runGmailWithFailingGithubRecommendation({
   mcpOnly = false,
+  fields,
   forYou,
   suggestions = true,
 }: {
   mcpOnly?: boolean;
+  fields?: Record<string, unknown>;
   forYou?: ModelCard;
   suggestions?: boolean;
 } = {}) {
@@ -243,7 +242,7 @@ async function runGmailWithFailingGithubRecommendation({
       }),
     );
   }
-  const captured = mockRecommendationModel(forYou);
+  const captured = mockRecommendationModel(forYou, fields);
   createRouteMocks(context).clerk.session(
     admin.userId,
     admin.orgId,
@@ -286,6 +285,80 @@ test("onboarding-recommendations-002 (1/2) returns the completed recommendation 
   });
 });
 
+async function readGeneratedRecommendation(fields: Record<string, unknown>) {
+  const { started } = await runGmailWithFailingGithubRecommendation({
+    fields,
+    forYou: card,
+  });
+  const { jobId } = started.body;
+  const read = await accept(
+    recommendations.get({ headers: authHeaders(), params: { jobId } }),
+    [200],
+  );
+  return { jobId, body: read.body };
+}
+
+test("preserves a workflow exactly at the recommendation field limits", async () => {
+  const recommendation = {
+    kind: "workflow",
+    title: "📧".repeat(120),
+    outcome: "信".repeat(240),
+    prompt: "Review my inbox now.".repeat(50),
+  };
+  const { jobId, body } = await readGeneratedRecommendation(recommendation);
+  expect(body).toStrictEqual({ jobId, status: "completed", recommendation });
+});
+
+test.each([
+  { field: "title", limit: 120, character: "📧" },
+  { field: "outcome", limit: 240, character: "信" },
+])(
+  "keeps the first task when the model exceeds the $field limit",
+  async ({ field, limit, character }) => {
+    const { jobId, body } = await readGeneratedRecommendation({
+      [field]: character.repeat(limit + 1),
+    });
+    expect(body).toStrictEqual({
+      jobId,
+      status: "completed",
+      recommendation: {
+        ...expectedRecommendation(),
+        [field]: character.repeat(limit - 1) + "…",
+      },
+    });
+  },
+);
+
+test("shows a preview of the task when the model omits usable display text", async () => {
+  const prompt = "Review my inbox. ".repeat(58).trim();
+  const { jobId, body } = await readGeneratedRecommendation({
+    title: "   ",
+    outcome: null,
+    prompt,
+  });
+  expect(body).toStrictEqual({
+    jobId,
+    status: "completed",
+    recommendation: {
+      kind: "task",
+      title: "Review my inbox. ".repeat(7).trimEnd() + "…",
+      prompt,
+    },
+  });
+});
+
+test.each([
+  { reason: "unsupported kind", fields: { kind: "unsupported" } },
+  { reason: "empty prompt", fields: { prompt: "   " } },
+  { reason: "oversized prompt", fields: { prompt: "x".repeat(1001) } },
+])(
+  "fails the job for an $reason even with a valid card",
+  async ({ fields }) => {
+    const { jobId, body } = await readGeneratedRecommendation(fields);
+    expect(body).toStrictEqual({ jobId, status: "failed" });
+  },
+);
+
 test("onboarding-recommendations-002 (2/2) sends redacted Gmail context and unavailable GitHub status to Gemini without credentials", async () => {
   const { captured } = await runGmailWithFailingGithubRecommendation();
 
@@ -298,6 +371,20 @@ test("onboarding-recommendations-002 (2/2) sends redacted Gmail context and unav
   expect(wire.model).toBe("google/gemini-3.1-flash-lite");
   expect(wire.reasoning.effort).toBe("minimal");
   expect(wire.response_format?.type).toBe("json_schema");
+  expect(wire.response_format?.json_schema.schema.required).toStrictEqual([
+    "kind",
+    "title",
+    "outcome",
+    "prompt",
+    "forYou",
+  ]);
+  const system = wire.messages.find((message) => {
+    return message.role === "system";
+  });
+  expect(system?.content).toContain("title 120, outcome 240, prompt 1000");
+  expect(system?.content).toContain(
+    "forYou.title 120, forYou.rationale 200, forYou.label 80, forYou.prompt 1000",
+  );
   const userMessage = wire.messages.find((message) => {
     return message.role === "user";
   });
@@ -536,7 +623,6 @@ test("a feed opt-out keeps the model request focused on the first task and suppr
     "title",
     "outcome",
     "prompt",
-    "profile",
   ]);
   const status = await accept(
     recommendations.get({ headers: authHeaders(), params: { jobId } }),

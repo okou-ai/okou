@@ -9,6 +9,7 @@ import { apiClient$ } from "../api-client.ts";
 import { authenticatedSessionKey$ } from "../auth.ts";
 import { createDeferredPromise, onRef } from "../utils.ts";
 
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.version$
 const sourceState$ = computed((get) => {
   get(authenticatedSessionKey$);
   return { version$: state(0), summaryVersion$: state(0) };

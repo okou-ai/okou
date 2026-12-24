@@ -10,6 +10,7 @@ const reset$ = resetSignal();
 const composer$ = state<ReturnType<typeof createComputerChatComposer> | null>(
   null,
 );
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.create.imageSize$
 export const deviceChat$ = computed((get) => {
   return get(composer$);
 });

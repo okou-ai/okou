@@ -151,7 +151,7 @@ settle. Adjacent pager placeholders stay static and silent.
   Conversation skeletons show two turns `20dp` apart (`52dp` and `40dp` user
   bubbles with `16dp` corners, reply identity row, `12dp` name bar, `14dp` text
   bars with `8dp` gaps).
-- **Shimmer:** As on iOS, every skeleton block on screen shimmers as one: a
+- **Shimmer:** Every skeleton block on screen shimmers as one: a
   soft band of the page's `Background`, slanted `12°`, crosses all blocks
   together every `1.6s`, drawn in window coordinates so separate blocks share
   one band. With reduced motion nothing travels: the blocks breathe between
@@ -173,7 +173,7 @@ without a catalog header use `24dp` bottom list padding measured below the
 shared category strip so equivalent empty states stay aligned across category
 switches.
 
-Both are drawn as iOS `OkouEmptyState`, as quiet as the Web's load error:
+Both use the quiet shared empty-state layout:
 
 | Element | Empty                                                                                         | Terminal load failure               |
 | ------- | --------------------------------------------------------------------------------------------- | ----------------------------------- |
@@ -183,7 +183,7 @@ Both are drawn as iOS `OkouEmptyState`, as quiet as the Web's load error:
 | Width   | At most `300dp` wide inside `24dp` of padding                                                 | Same                                |
 
 Where the region has no room for the mark, the text stands alone at the leading
-edge, as iOS's empty list rows. Use full empty states for chat filters,
+edge. Use full empty states for chat filters,
 completed search/Find, tool directories, empty existing chats, wholly empty
 resources, and wholly unconnected model accounts; use local text states for
 empty Projects, single resource sections, workflow detail tabs, candidate lists,
@@ -242,7 +242,7 @@ or automatic post-failure follow-up retries.
 
 ## Snackbar and Undo
 
-Use a Material 3 Snackbar host restyled as the iOS feedback card: a flat
+Use a Material 3 Snackbar host styled as Okou's flat tonal feedback card: a flat
 `FloatingControl` card with `OnSurface` content, `20dp` corners and no line
 (`5s` default duration extended by accessibility timeout; a Snackbar with
 Dismiss stays until dismissed). Use it only for: (1) a confirmed Undo
@@ -265,7 +265,8 @@ Project expansion, auto-read, and queue delivery silent.
   Subheadline (`15sp`) Medium message, a SemiBold `OnSurface` `Undo` text
   action, and a `16dp` Dismiss ✕ (each `>= 48 × 48dp` target), wrapping
   actions to a second end-aligned line when the row leaves the text too little
-  room. iOS's spinner and horizontal-swipe dismissal are not drawn.
+  room. Snackbars do not draw an inline spinner or support horizontal-swipe
+  dismissal.
 - **Undo semantics:** Scope Undo to exact account, workspace, object, and
   operation for [eligible list writes](../features/inbox.md#list-writes-and-undo).
   Dismissal or timeout preserves the committed action. Tapping `Undo` removes

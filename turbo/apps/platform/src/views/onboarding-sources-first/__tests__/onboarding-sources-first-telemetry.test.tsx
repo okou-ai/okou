@@ -94,6 +94,16 @@ test("onboarding-sources-first-telemetry-005 records only edit metadata when sta
   click(await findAction("button", "Start my first task"));
   expect((await sent).prompt).toBe(text);
   await expect(findSentPrompt(text)).resolves.toBeVisible();
+  expect(events).toContainEqual(
+    expect.objectContaining({
+      name: "Onboarding: Completed",
+      properties: expect.objectContaining({
+        flow: "source_first",
+        skill_import: "not_offered",
+        step_key: "ready",
+      }),
+    }),
+  );
   for (const event of ["PromptEdited", "StartClicked"]) {
     expect(events).toContainEqual(
       expect.objectContaining({

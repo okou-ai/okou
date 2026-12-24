@@ -15,7 +15,9 @@ import {
   type ForYouEntry,
 } from "./agent-suggestion-session.ts";
 
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.result.suggestions[].unavailable$
 function createDeck(entries: readonly ForYouEntry[], complete: boolean) {
+  // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.suggestions[].unavailable$
   return computed((get) => {
     const session = get(suggestionSession$);
     if (!session) {
@@ -57,6 +59,7 @@ function createDeck(entries: readonly ForYouEntry[], complete: boolean) {
     );
     const ordered = [...sorted.slice(start), ...sorted.slice(0, start)];
     const suggestions = new Map(
+      // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return[].unavailable$
       settled.map(({ entry }) => {
         return [entry.item.id, entry] as const;
       }),
@@ -77,6 +80,7 @@ function createDeck(entries: readonly ForYouEntry[], complete: boolean) {
             getSuggestionExpiresAt(entry.item) > now())
         );
       })
+      // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.entry.unavailable$
       .map((entry) => {
         return "dismissed$" in entry
           ? { kind: "event" as const, entry, outcome: null }
@@ -97,6 +101,7 @@ function createDeck(entries: readonly ForYouEntry[], complete: boolean) {
             outcome: { type: "dismissed" as const },
           };
         }),
+      // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.entry.unavailable$
       ...settled.map((item) => {
         return { ...item, kind: "suggestion" as const };
       }),
@@ -119,6 +124,7 @@ function createDeck(entries: readonly ForYouEntry[], complete: boolean) {
   });
 }
 
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.result.suggestions[].unavailable$
 function previewDeck(entry: ForYouEntry | null | undefined) {
   return createDeck(entry ? [entry] : [], entry === null);
 }
@@ -157,11 +163,13 @@ export const snapshotForYouSummary$ = command(
   },
 );
 
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.result.suggestions[].unavailable$
 export const initialForYouDeck$ = computed((get) => {
   const session = get(suggestionSession$);
   return previewDeck(session ? get(session.initialPreview$) : undefined);
 });
 
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return<Promise>.session.initialPreview$
 export const forYouPreview$ = computed(async (get) => {
   const session = get(suggestionSession$);
   const target = get(searchParams$).get("suggestion");
@@ -171,6 +179,7 @@ export const forYouPreview$ = computed(async (get) => {
     deck$: previewDeck(session?.previewFor(summary?.firstItem, target)),
   };
 });
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return<Promise>.session.initialPreview$
 export const forYouList$ = computed(async (get) => {
   const session = get(suggestionSession$);
   if (!session) {

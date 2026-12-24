@@ -4,7 +4,9 @@
  * Defines all available feature switch identifiers.
  */
 export enum FeatureSwitchKey {
+  DeveloperOnboarding = "developerOnboarding",
   SessionRestore = "sessionRestore",
+  WorkspacePanelShortcut = "workspacePanelShortcut",
   KeepPanelOnNavigation = "keepPanelOnNavigation",
   RealtimeDrafts = "realtimeDrafts",
   ForYouReflection = "forYouReflection",

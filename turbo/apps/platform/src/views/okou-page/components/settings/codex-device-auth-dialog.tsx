@@ -22,6 +22,7 @@ import {
 
 type CodexDeviceAuthDialogState = {
   open: boolean;
+  showPlanUsageNotice: boolean;
   mode: "connect" | "reconnect";
 };
 
@@ -76,6 +77,7 @@ function CodexDeviceAuthDialogView({
       close={close}
       iconType="codex-oauth-token"
       title={title}
+      showPlanUsageNotice={dialog.showPlanUsageNotice}
     >
       <CodexDeviceAuthBody
         flow={flow}

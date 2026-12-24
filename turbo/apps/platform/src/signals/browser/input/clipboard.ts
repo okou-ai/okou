@@ -31,6 +31,7 @@ interface CopyAttempt extends ClipboardOrigin {
 }
 
 /** Clipboard snapshots and their original input identity are private atoms. */
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.attempt$
 function createClipboardObservation(
   surface$: Computed<HTMLElement | null>,
   input$: Computed<NativeInputPort | null>,

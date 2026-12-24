@@ -48,9 +48,11 @@ export const idleAttachmentProgress$ = computed((): number | null => {
 
 // Only registration and removal change this index. Each transfer publishes
 // measurements independently, even for overlapping reads of the same URL.
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return<Map>
 export const attachmentDownloadProgress$ = computed((get) => {
   const transfers = get(transfers$);
   return new Map(
+    // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return[]
     Array.from(transfers, ([percent$, url]) => {
       return [url, percent$] as const;
     }),
@@ -483,6 +485,7 @@ export const downloadAttachmentContent$ = command(
       audience,
       signal,
     ).finally(() => {
+      // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return<ReadonlyMap>
       set(transfers$, (current) => {
         if (!current.has(percent$)) {
           return current;

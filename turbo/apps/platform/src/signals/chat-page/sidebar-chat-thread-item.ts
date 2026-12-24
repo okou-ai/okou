@@ -1,4 +1,5 @@
-import { sideChatId$ } from "./panel-location.ts";
+import { expandWorkspacePanel$ } from "./panel-coordinator.ts";
+import { panelCollapsed$, sideChatId$ } from "./panel-location.ts";
 import { command, computed, state, type Command, type Computed } from "ccstate";
 import { pathParams$ } from "../route.ts";
 import { setPendingDeleteThreadId$ } from "../okou-page/sidebar-state.ts";
@@ -144,7 +145,11 @@ function createThreadSelectionCommand(threadId: string) {
         return true;
       }
       if (threadId === currentRightId) {
-        set(unloadRightThread$);
+        if (get(panelCollapsed$)) {
+          set(expandWorkspacePanel$);
+        } else {
+          set(unloadRightThread$);
+        }
       } else {
         set(loadRightThread$, threadId);
       }
@@ -174,7 +179,7 @@ function createSidebarChatThreadItemSignals(
   });
   const panelThreadId$ = computed((get): string | null => {
     const mainThreadId = get(pathParams$)?.threadId;
-    const panelThreadId = get(sideChatId$);
+    const panelThreadId = get(panelCollapsed$) ? null : get(sideChatId$);
     return panelThreadId && panelThreadId !== mainThreadId
       ? panelThreadId
       : null;
