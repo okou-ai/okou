@@ -1871,7 +1871,7 @@
         "continue": "계속",
         "filesystemFullDescription": "이 실행에서 더 이상 파일을 저장할 수 없습니다. 다시 시도해 계속하세요.",
         "filesystemFullTitle": "이 실행의 저장 공간이 부족합니다",
-        "fiveHourReset": "5시간 한도는 {{time}}에 재설정",
+        "fiveHourReset": "5시간 한도는 {{time}}에 초기화됩니다",
         "googleAccountVerificationDescription": "같은 Google 계정으로 Antigravity를 열고 인증을 완료한 후 다시 시도하세요.",
         "googleAccountVerificationTitle": "Google 계정 인증이 필요합니다",
         "inputTooLargeDescription": "메시지를 줄인 다음 다시 보내세요.",
@@ -1897,7 +1897,7 @@
         "providerServerErrorTitle": "모델 제공자에 일시적인 오류가 발생했습니다",
         "providerStreamTimeoutTitle": "모델 응답 시간이 초과되었습니다",
         "reconnectTitle": "모델 계정을 다시 연결하세요",
-        "resetsAt": "{{time}}에 재설정",
+        "resetsAt": "{{time}}에 초기화",
         "resetUsageRemaining": "재설정 · {{value}}회 남음",
         "safetyDescription": "이 요청은 모델의 안전 기준을 통과하지 못했습니다. 표현을 바꾸거나 다른 모델을 선택해 보세요.",
         "safetyTitle": "모델이 이 요청을 처리할 수 없습니다",
@@ -1913,7 +1913,7 @@
         "usageDescription": "사용량 한도가 재설정되면 계속하거나 지금 다른 모델로 전환할 수 있습니다.",
         "usageFallbackTitle": "모델 제공자 한도에 도달했습니다",
         "usageTitle": "{{framework}} 한도에 도달했습니다",
-        "weeklyReset": "주간 한도는 {{time}}에 재설정"
+        "weeklyReset": "주간 한도는 {{time}}에 초기화됩니다"
       },
       "runCancelled": "실행이 일시 중지됨 — 재개하세요."
     },
@@ -2368,13 +2368,13 @@
       "done": {
         "allDone": "모두 완료 — {{time}}",
         "default": "완료",
-        "delivered": "{{time}}에 전달됨",
-        "doneAndDusted": "완료 — {{time}}",
-        "finished": "{{time}}에 완료되었습니다, 도와드리겠습니다",
+        "delivered": "전달 완료 — {{time}}",
+        "doneAndDusted": "모두 처리했습니다 — {{time}}",
+        "finished": "완료! 또 도와드릴게요 — {{time}}",
         "missionComplete": "임무 완료, {{time}}",
-        "signedOff": "{{time}}에 서명 완료",
-        "wrap": "마무리 — {{time}}",
-        "wrappedUp": "{{time}}에 마무리됨"
+        "signedOff": "작업 종료 — {{time}}",
+        "wrap": "마무리했습니다 — {{time}}",
+        "wrappedUp": "작업을 마쳤습니다 — {{time}}"
       },
       "duration": {
         "hoursMinutesShort": "{{hours}}시간 {{minutes}}분",
@@ -2400,20 +2400,20 @@
       "keepGoing": "계속 진행",
       "keepGoingAt": "계속 진행 · {{timestamp}}",
       "modelChangedTo": "모델을 {{model}}로 변경했습니다",
-      "modelWorkedFor": "{{model}} · {{duration}} 동안 작업 완료",
-      "modelWorkingFor": "{{model}} · {{duration}} 동안 작업 중",
+      "modelWorkedFor": "{{model}} 작업 시간 · {{duration}}",
+      "modelWorkingFor": "{{model}} 작업 중 · {{duration}} 경과",
       "relatedArtifactCount_one": "{{formattedCount}}개의 아티팩트",
       "relatedArtifactCount_other": "{{formattedCount}}개의 아티팩트",
       "relatedArtifacts": "관련 아티팩트",
-      "selectedModelAppliesAfterCurrentRun": "선택한 {{model}} 모델은 이번 실행 후에 적용됩니다",
+      "selectedModelAppliesAfterCurrentRun": "다음 실행에 사용할 모델 · {{model}}",
       "speedChangedTo": "속도가 {{speed}}(으)로 변경되었습니다",
       "thinking": {
         "default": "생각 중..."
       },
       "ultrafastModelName": "{{model}} · 매우 빠름",
       "viewLogs": "실행 로그 보기",
-      "workedFor": "{{duration}} 동안 작업 완료",
-      "workingFor": "{{duration}} 동안 작업 중"
+      "workedFor": "작업 시간 · {{duration}}",
+      "workingFor": "작업 중 · {{duration}} 경과"
     },
     "sharing": {
       "accessNote": "액세스 권한은 본인만 변경할 수 있습니다.",
@@ -5535,7 +5535,7 @@
         "limitReached": "한도에 도달했습니다",
         "lowUsage": "구독 사용량: 남은 한도 20% 미만",
         "modelWeeklyLimit": "{{model}} 주간 한도",
-        "resetTimeUnavailable": "재설정 시간 사용 불가",
+        "resetTimeUnavailable": "초기화 시간을 확인할 수 없습니다",
         "updated": "업데이트됨 {{date}}",
         "usage": "{{provider}} 사용량",
         "usageRemaining": "{{provider}} {{window}} 남음",
@@ -5773,8 +5773,8 @@
           "fiveHour": "5시간",
           "fiveHourShort": "5h",
           "left": "{{percent}} 남음",
-          "modelWeekly": "{{model}} 주간",
-          "stale": "주의 필요",
+          "modelWeekly": "{{model}} 주간 한도",
+          "stale": "다시 연결 필요",
           "week": "주간",
           "weekShort": "주"
         },
@@ -5814,14 +5814,14 @@
         "ultrafastUsage": "Codex 사용 한도를 더 많이 소모합니다."
       },
       "reset": {
-        "confirmDescription": "현재 사용량 창을 재설정하려면 Codex 재설정 1회를 사용하세요. 남은 횟수: {{remaining}}.",
-        "progress": "재설정 중...",
-        "remaining_one": "{{value}}회 재설정 가능",
-        "remaining_other": "{{value}}회 재설정 가능",
-        "remainingUnavailable": "재설정 가능 횟수 없음",
-        "remainingUnknown": "재설정 —",
-        "remainingWithExpiry_other": "{{value}}회 재설정 가능 · {{expiry}} 만료",
-        "title": "Codex 사용량을 재설정하시겠습니까?"
+        "confirmDescription": "현재 주기별 사용량을 초기화합니다. Codex 초기화 가능 횟수가 1회 줄어듭니다. {{remaining}}.",
+        "progress": "초기화 중…",
+        "remaining_one": "{{value}}회 초기화 가능",
+        "remaining_other": "{{value}}회 초기화 가능",
+        "remainingUnavailable": "남은 초기화 횟수를 확인할 수 없습니다",
+        "remainingUnknown": "초기화 횟수 —",
+        "remainingWithExpiry_other": "{{value}}회 초기화 가능 · {{expiry}} 만료",
+        "title": "Codex 사용량을 초기화할까요?"
       },
       "toasts": {
         "accountDisconnected": "계정 연결이 해제되었습니다",
@@ -5835,13 +5835,13 @@
         "inDaysHours": "{{days}}일 {{hours}}시간 후",
         "inHours": "{{hours}}시간 후",
         "inHoursMinutes": "{{hours}}시간 {{minutes}}분 후",
-        "inLessThanMinute": "1분 미만 후",
+        "inLessThanMinute": "1분 이내",
         "inMinutes": "{{minutes}}분 후",
-        "resetsAt": "{{date}}에 재설정됨",
-        "resetsRaw": "{{value}}회 재설정됨",
-        "resetsRelative": "{{relative}}에 재설정됨",
-        "resetTimePassed": "재설정 시간이 지났습니다.",
-        "resetTimePassedTitle": "재설정 시간 경과"
+        "resetsAt": "{{date}}에 초기화 예정",
+        "resetsRaw": "초기화 예정 시간 {{value}}",
+        "resetsRelative": "{{relative}} 초기화 예정",
+        "resetTimePassed": "초기화 시간이 지났습니다",
+        "resetTimePassedTitle": "초기화 시간이 지났습니다"
       }
     },
     "paidTools": {

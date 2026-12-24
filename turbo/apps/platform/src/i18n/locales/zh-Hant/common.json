@@ -1871,7 +1871,7 @@
         "continue": "繼續",
         "filesystemFullDescription": "這次執行無法再儲存檔案。請重試後繼續。",
         "filesystemFullTitle": "這次執行的儲存空間用完了",
-        "fiveHourReset": "5 小時額度於 {{time}} 重置",
+        "fiveHourReset": "5 小時額度將於 {{time}} 重設",
         "googleAccountVerificationDescription": "請使用同一個 Google 帳戶開啟 Antigravity，完成驗證後再試一次。",
         "googleAccountVerificationTitle": "Google 帳戶需要驗證",
         "inputTooLargeDescription": "請縮短訊息內容後重新傳送。",
@@ -1897,7 +1897,7 @@
         "providerServerErrorTitle": "模型服務商暫時出錯",
         "providerStreamTimeoutTitle": "模型回應已逾時",
         "reconnectTitle": "重新連接模型帳戶",
-        "resetsAt": "{{time}} 重置",
+        "resetsAt": "{{time}} 重設",
         "resetUsageRemaining": "重置 · 剩 {{value}} 次",
         "safetyDescription": "這個請求未通過模型的安全檢查。可以換個說法，或選擇其他模型。",
         "safetyTitle": "模型無法處理這個請求",
@@ -1913,7 +1913,7 @@
         "usageDescription": "等用量額度重置後可以繼續，也可以現在換個模型。",
         "usageFallbackTitle": "模型服務商用量已達上限",
         "usageTitle": "{{framework}} 已達用量上限",
-        "weeklyReset": "週額度於 {{time}} 重置"
+        "weeklyReset": "每週額度將於 {{time}} 重設"
       },
       "runCancelled": "執行已暫停，可隨時繼續。"
     },
@@ -2368,13 +2368,13 @@
       "done": {
         "allDone": "全部搞定 — {{time}}",
         "default": "完成",
-        "delivered": "{{time}}交付完成",
+        "delivered": "已交付 — {{time}}",
         "doneAndDusted": "大功告成 — {{time}}",
-        "finished": "{{time}}已完工，隨時待命",
-        "missionComplete": "任務完成，{{time}}",
-        "signedOff": "{{time}}收工",
-        "wrap": "順利收官 — {{time}}",
-        "wrappedUp": "{{time}}已收尾"
+        "finished": "已完成，隨時可以繼續 — {{time}}",
+        "missionComplete": "任務完成 — {{time}}",
+        "signedOff": "收工了 — {{time}}",
+        "wrap": "順利完成 — {{time}}",
+        "wrappedUp": "處理完畢 — {{time}}"
       },
       "duration": {
         "hoursMinutesShort": "{{hours}} 小時 {{minutes}} 分鐘",
@@ -2399,21 +2399,21 @@
       "justNow": "剛剛",
       "keepGoing": "繼續",
       "keepGoingAt": "繼續 · {{timestamp}}",
-      "modelChangedTo": "模型已切換為{{model}}",
+      "modelChangedTo": "已切換至 {{model}}",
       "modelWorkedFor": "{{model}} 耗時 {{duration}}",
-      "modelWorkingFor": "{{model}} 已工作 {{duration}}",
+      "modelWorkingFor": "{{model}} 已執行 {{duration}}",
       "relatedArtifactCount_one": "{{formattedCount}} 個成果",
       "relatedArtifactCount_other": "{{formattedCount}} 個成果",
       "relatedArtifacts": "相關成果",
-      "selectedModelAppliesAfterCurrentRun": "下次執行將使用{{model}}",
+      "selectedModelAppliesAfterCurrentRun": "下次執行將使用 {{model}}",
       "speedChangedTo": "速度已切換至 {{speed}}",
       "thinking": {
         "default": "思考中…"
       },
       "ultrafastModelName": "{{model}} · 極速",
       "viewLogs": "檢視執行日誌",
-      "workedFor": "共工作 {{duration}}",
-      "workingFor": "已工作 {{duration}}"
+      "workedFor": "耗時 {{duration}}",
+      "workingFor": "已執行 {{duration}}"
     },
     "sharing": {
       "accessNote": "只有你能修改權限。",
@@ -5535,7 +5535,7 @@
         "limitReached": "額度已用盡",
         "lowUsage": "訂閱用量：剩餘額度低於 20%",
         "modelWeeklyLimit": "{{model}} 每週額度",
-        "resetTimeUnavailable": "重置時間不可用",
+        "resetTimeUnavailable": "暫時無法取得重設時間",
         "updated": "更新於 {{date}}",
         "usage": "{{provider}}用量",
         "usageRemaining": "{{provider}}{{window}}剩餘用量",
@@ -5758,14 +5758,14 @@
         "creditsBalance": "{{value}} {{provider}} 積分",
         "creditsLabel": "{{provider}} 積分",
         "creditsUnlimited": "無上限",
-        "disconnectAccount": "斷開帳號連線",
-        "disconnectDescription": "這會把帳號從 Okou 中移除，但不會取消你在該服務商處的訂閱。",
-        "disconnecting": "正在斷開…",
-        "disconnectTitle": "斷開{{account}}？",
+        "disconnectAccount": "中斷帳號連線",
+        "disconnectDescription": "中斷連線後，Okou 會移除這個帳號。你向服務商訂閱的方案不會取消。",
+        "disconnecting": "正在中斷連線…",
+        "disconnectTitle": "要中斷與 {{account}} 的連線嗎？",
         "loadError": "無法載入你的帳號。",
         "loadingAccounts": "正在載入帳號…",
         "managePlans": "管理方案",
-        "noAccounts": "還沒有連線任何帳號。",
+        "noAccounts": "尚未連結任何帳號。",
         "ownPlan": "使用你自己的方案",
         "reconnectAccount": "重新連線",
         "status": {
@@ -5773,8 +5773,8 @@
           "fiveHour": "5 小時",
           "fiveHourShort": "5h",
           "left": "剩餘 {{percent}}",
-          "modelWeekly": "{{model}} 每週",
-          "stale": "需處理",
+          "modelWeekly": "{{model}} 每週額度",
+          "stale": "需要重新連線",
           "week": "本週",
           "weekShort": "週"
         },
@@ -5814,14 +5814,14 @@
         "ultrafastUsage": "會消耗更多 Codex 額度。"
       },
       "reset": {
-        "confirmDescription": "消耗一次 Codex 重置額度，重置當前的用量週期。你還有{{remaining}}。",
-        "progress": "正在重置…",
-        "remaining_one": "還剩 {{value}} 次重置",
-        "remaining_other": "還剩 {{value}} 次重置",
-        "remainingUnavailable": "剩餘重置次數不可用",
-        "remainingUnknown": "重置 —",
-        "remainingWithExpiry_other": "還剩 {{value}} 次重置 · {{expiry}}過期",
-        "title": "重置 Codex 用量？"
+        "confirmDescription": "這會重設目前各週期的用量，並扣除一次 Codex 重設額度。{{remaining}}。",
+        "progress": "正在重設…",
+        "remaining_one": "還可重設 {{value}} 次",
+        "remaining_other": "還可重設 {{value}} 次",
+        "remainingUnavailable": "無法取得剩餘重設次數",
+        "remainingUnknown": "重設次數 —",
+        "remainingWithExpiry_other": "還可重設 {{value}} 次 · {{expiry}}到期",
+        "title": "要重設 Codex 用量嗎？"
       },
       "toasts": {
         "accountDisconnected": "帳號已斷開連線",
@@ -5837,11 +5837,11 @@
         "inHoursMinutes": "{{hours}} 小時 {{minutes}} 分鐘後",
         "inLessThanMinute": "1 分鐘內",
         "inMinutes": "{{minutes}} 分鐘後",
-        "resetsAt": "{{date}}重置",
-        "resetsRaw": "{{value}}重置",
-        "resetsRelative": "{{relative}}重置",
-        "resetTimePassed": "重置時間已過",
-        "resetTimePassedTitle": "重置時間已過"
+        "resetsAt": "將於 {{date}} 重設",
+        "resetsRaw": "重設時間為 {{value}}",
+        "resetsRelative": "{{relative}}重設",
+        "resetTimePassed": "已過重設時間",
+        "resetTimePassedTitle": "已過重設時間"
       }
     },
     "paidTools": {
