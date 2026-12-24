@@ -18,6 +18,21 @@ final class ComputerDirectoryRead {
     shared = directory.shared.map { ComputerRead(computer: $0, queue: queue) }
   }
 
+  func ordered(_ entries: [ComputerRead], recent: [UUID: Int]) -> [ComputerRead] {
+    entries.sorted { left, right in
+      let a = left.computer.device
+      let b = right.computer.device
+      let first = recent[a.id] ?? 0
+      let second = recent[b.id] ?? 0
+      if first != second { return first > second }
+      if a.lastAccessedAt != b.lastAccessedAt {
+        return (a.lastAccessedAt ?? .distantPast) > (b.lastAccessedAt ?? .distantPast)
+      }
+      let names = a.displayName.localizedStandardCompare(b.displayName)
+      return names == .orderedSame ? a.id.uuidString < b.id.uuidString : names == .orderedAscending
+    }
+  }
+
   func entry(_ id: UUID) -> ComputerRead? {
     mine.first { $0.id == id } ?? shared.first { $0.id == id }
   }

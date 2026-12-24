@@ -199,6 +199,8 @@ final class RemoteDeviceResources {
 
   let viewer = ComputerViewer()
   private(set) lazy var computers = makeComputers()
+  private let accesses = CCState.State([UUID: Int]())
+  let recentAccess: Computed<[UUID: Int]>
   let computerLimit: Computed<Task<Int, Error>>
   private let allowance: WorkspaceRead<Int>
   private var checks = LifecycleTasks()
@@ -221,6 +223,8 @@ final class RemoteDeviceResources {
     #if DEBUG || STAGING
       let client = ComputerPicturePreview.workspaceClient ?? client
     #endif
+    let accesses = accesses
+    recentAccess = Computed { try $0(accesses) }
     let service = ChatRemoteDevices(client: client)
     self.service = service
     let read = WorkspaceRead(
@@ -263,6 +267,7 @@ final class RemoteDeviceResources {
     guard !closed else { throw CancellationError() }
     lifecycleTasks.track(checks.close())
     checks = LifecycleTasks()
+    try graph.set(accesses, [:])
     try graph.set(read.reload)
     try graph.set(allowance.reload)
   }
@@ -329,7 +334,16 @@ final class RemoteDeviceResources {
     switch request {
     case .connect: return try await service.open(session)
     case .stream(let sessionID):
-      return try await service.authorizeStream(session, sessionID: sessionID)
+      let grant = try await service.authorizeStream(session, sessionID: sessionID)
+      try Task.checkCancellation()
+      guard !closed else { throw CancellationError() }
+      // Reorder the existing rows without invalidating their live host checks.
+      try graph.set(accesses, update: { current in
+        var next = current
+        next[session.deviceID] = (current.values.max() ?? 0) + 1
+        return next
+      })
+      return grant
     }
   }
 

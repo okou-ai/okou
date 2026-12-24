@@ -9,6 +9,7 @@ import { openDeviceChat$ } from "../../signals/okou-page/device-chat.ts";
 import { AddNodeDialog } from "./computer-use-download-dialog.tsx";
 import { ComputerVersion } from "./computer-version.tsx";
 import { NodeActions } from "./remote-node-actions.tsx";
+import { computerOrder$ } from "../../signals/remote-device-directory.ts";
 import { remotePanel$ } from "../../signals/remote-node.ts";
 import {
   ComputerPresenceBadge,
@@ -1580,10 +1581,12 @@ export function ComputerGroups({
 }) {
   const allowance = useLastResolved(computerAllowance$);
   const { t } = useTranslation();
-  const mine = devices.filter((device) => {
+  const order = useGet(computerOrder$);
+  const ordered = [...devices].sort(order);
+  const mine = ordered.filter((device) => {
     return !device.sharedWithMe;
   });
-  const shared = devices.filter((device) => {
+  const shared = ordered.filter((device) => {
     return device.sharedWithMe;
   });
   const groups = [

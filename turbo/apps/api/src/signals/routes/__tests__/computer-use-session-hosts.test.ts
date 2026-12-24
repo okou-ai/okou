@@ -3027,7 +3027,11 @@ describe("Native Computer Use session authentication", () => {
       }),
       [404],
     );
+    // The recipient's earlier denials must not count as accesses.
+    expect((await list())?.lastAccessedAt).toBeUndefined();
     expect((await accept(terminal(), [200])).body.ticket).toBeTruthy();
+    const terminalAccess = (await list())?.lastAccessedAt;
+    expect(terminalAccess).toEqual(expect.any(String));
     await accept(
       node.connectV3({
         headers,
@@ -3095,6 +3099,10 @@ describe("Native Computer Use session authentication", () => {
         details: { operation: "terminal", status: 404 },
       },
     ]);
+    expect(terminalAccess).toBe(history.body.events[1]?.occurredAt);
+    expect((await list())?.lastAccessedAt).toBe(
+      history.body.events[0]?.occurredAt,
+    );
     await accept(authorize("desktop", agentHeaders), [403]);
     await accept(
       devices.setServiceAccess({
@@ -3127,6 +3135,10 @@ describe("Native Computer Use session authentication", () => {
     await accept(ticket(), [200]);
     await allow();
     signInDesktop(owner);
+    // The same host has a different history for its owner.
+    expect((await list())?.lastAccessedAt).toBeUndefined();
+    await accept(desktop(), [200]);
+    expect((await list())?.lastAccessedAt).toEqual(expect.any(String));
     await accept(ticket(), [200]);
     await accept(revoke(), [204]);
     const snapshot = await accept(

@@ -1243,6 +1243,61 @@ function mockDevice(connectionId: string, shared = false) {
   });
 }
 
+test("shared computers use personal recency, then numeric names, and promote a new desktop grant", async () => {
+  const devices = ["dev-11", "dev-2", "dev-3", "dev-4"].map((displayName) => {
+    const id = crypto.randomUUID();
+    return {
+      id,
+      displayName,
+      sharedWithMe: true,
+      ownerAccess: true,
+      serviceSessions: true,
+      supportsTunnelV3: true,
+      accessAllowed: false,
+      accessExpiresAt: null,
+      lastAccessedAt:
+        displayName === "dev-4"
+          ? "2026-12-23T12:00:00.000Z"
+          : displayName === "dev-3"
+            ? "2026-12-22T12:00:00.000Z"
+            : undefined,
+      connections: [
+        {
+          id,
+          kind: "standalone" as const,
+          supportsRemoteDesktop: displayName === "dev-2",
+          displayName,
+          lastSeenAt: null,
+        },
+      ],
+    };
+  });
+  context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
+    return respond(200, { devices });
+  });
+  context.mocks.browser.secureContext();
+  context.mocks.browser.visibilityState("visible");
+  context.mocks.browser.canvasRendering();
+  arrangeDesktop();
+  await setupPage({ context, path: "/computers" });
+  click(await findFastControl("tab", /Devices shared with me/));
+  const names = () => {
+    const group = screen.getByRole("tabpanel", {
+      name: /Devices shared with me/,
+    });
+    return within(group)
+      .getAllByText(/^dev-\d+$/)
+      .map((element) => {
+        return element.textContent;
+      });
+  };
+  const desktop = await findFastControl("link", "Desktop");
+  expect(names()).toEqual(["dev-4", "dev-3", "dev-2", "dev-11"]);
+  click(desktop);
+  await screen.findByLabelText("Remote input");
+  expect(names()).toEqual(["dev-2", "dev-4", "dev-3", "dev-11"]);
+});
+
 test("folding a desktop releases input and restores the same viewer in view-only mode", async () => {
   mockDevice(crypto.randomUUID());
   context.mocks.browser.matchMedia((query) => {

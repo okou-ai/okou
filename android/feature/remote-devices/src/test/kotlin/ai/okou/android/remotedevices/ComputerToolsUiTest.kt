@@ -3,6 +3,7 @@ package ai.okou.android.remotedevices
 import ai.okou.android.OkouColorPalette
 import ai.okou.android.OkouTheme
 import ai.okou.android.resolvePalette
+import ai.okou.android.state.ComputersDirectoryScope
 import android.content.ClipData
 import android.os.PersistableBundle
 import androidx.activity.ComponentActivity
@@ -20,6 +21,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.lifecycle.Lifecycle
+import kotlin.time.Instant
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.currentCoroutineContext
@@ -38,6 +40,35 @@ import org.robolectric.annotation.Config
 @Config(sdk = [35], qualifiers = "en-rUS-mdpi")
 internal class ComputerToolsUiTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+
+    @Test
+    fun catalogPromotesLocalGrantsAheadOfPersonalHistoryAndNumericNames() {
+        fun computer(number: Int, access: String? = null) =
+            RemoteDeviceItem(
+                id = "dev-$number",
+                displayName = "dev-$number",
+                accessAllowed = false,
+                lastAccessedAt = access?.let { Instant.parse(it) },
+            )
+        val devices =
+            listOf(
+                computer(11),
+                computer(2),
+                computer(3, "2026-12-22T12:00:00.000Z"),
+                computer(4, "2026-12-23T12:00:00.000Z"),
+                computer(5, "2026-12-24T12:00:00.000Z").copy(sharedWithMe = true),
+            )
+        val initial = RemoteDeviceDirectoryUiState(devices = devices)
+        fun sections(state: RemoteDeviceDirectoryUiState) =
+            checkNotNull(computersCatalogSections(state, ComputersDirectoryScope.All, ""))
+        assertEquals(
+            listOf("dev-4", "dev-3", "dev-2", "dev-11"),
+            sections(initial).mine.map { it.id },
+        )
+        val after = sections(initial.accessed("dev-2"))
+        assertEquals(listOf("dev-2", "dev-4", "dev-3", "dev-11"), after.mine.map { it.id })
+        assertEquals(listOf("dev-5"), after.shared.map { it.id })
+    }
 
     @Test
     fun onlySelectableCaptureLimitsAppearInThePanel() {

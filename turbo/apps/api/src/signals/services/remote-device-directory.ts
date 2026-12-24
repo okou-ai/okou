@@ -14,8 +14,14 @@ import {
   type RemoteDirectoryDevice,
 } from "@okouai/api-contracts/contracts/remote-devices";
 import { computerUseHosts } from "@okouai/db/runtime/computer-use-host";
-import { and, eq, isNull, type SQL } from "drizzle-orm";
+import {
+  auditEvents,
+  successfulComputerAccess,
+} from "@okouai/db/schema/audit-event";
+import { and, desc, eq, isNull, sql, type SQL } from "drizzle-orm";
+import { QueryBuilder } from "drizzle-orm/pg-core";
 import { HTTPException } from "hono/http-exception";
+import { nullableDriverValueDecoder } from "../../lib/db-structured-result";
 import { settle } from "../utils";
 import {
   computerUseHostAvailability$,
@@ -72,6 +78,31 @@ export function remoteDeviceView(
   };
 }
 
+// One bounded index lookup per visible host in the existing directory queries.
+// On shared hosts, look up the viewer's history, never the host owner's.
+function accessFields(viewer: RemoteDeviceOwner, runActive: SQL | undefined) {
+  const latest = new QueryBuilder()
+    .select({ at: auditEvents.occurredAt })
+    .from(auditEvents)
+    .where(
+      and(
+        eq(auditEvents.orgId, viewer.orgId),
+        eq(auditEvents.userId, viewer.userId),
+        eq(auditEvents.deviceId, computerUseHosts.id),
+        successfulComputerAccess(auditEvents),
+      ),
+    )
+    .orderBy(sql`${desc(auditEvents.occurredAt)} NULLS LAST`)
+    .limit(1);
+  return {
+    ...(!runActive && {
+      lastAccessedAt: sql`(${latest})`.mapWith(
+        nullableDriverValueDecoder(auditEvents.occurredAt),
+      ),
+    }),
+  };
+}
+
 const sharedDevices$ = command(
   async (
     { get, set },
@@ -89,6 +120,7 @@ const sharedDevices$ = command(
         capabilities: computerUseHosts.supportedCapabilities,
         appVersion: computerUseHosts.appVersion,
         grant: remoteMemberGrants,
+        ...accessFields(owner, runActive),
       })
       .from(computerUseHosts)
       .leftJoin(
@@ -124,6 +156,7 @@ const sharedDevices$ = command(
           id: host.id,
           displayName: host.displayName,
           sharedWithMe: true,
+          lastAccessedAt: host.lastAccessedAt?.toISOString(),
           ...sessionFeatures(host.capabilities, "standalone"),
           ...(!runActive
             ? softwareFields(host.appVersion, "standalone", false)
@@ -374,11 +407,14 @@ export const readRemoteDeviceDirectory$ = command(
     }
     const includeStatus = inspect !== undefined;
     const rows = await db
-      .select(directoryFields(includeStatus))
+      .select({
+        ...directoryFields(includeStatus),
+        ...accessFields(owner, runActive),
+      })
       .from(computerUseHosts)
       .where(and(ownedConnection(owner), runActive));
     signal.throwIfAborted();
-    for (const { lastSeenAt, host, ...row } of rows) {
+    for (const { lastSeenAt, lastAccessedAt, host, ...row } of rows) {
       const requested = inspect === "all" || inspect === row.id;
       const device = directoryDevice(row, lastSeenAt, {
         runActive,
@@ -387,6 +423,9 @@ export const readRemoteDeviceDirectory$ = command(
         saved: byHost.get(row.id),
         share: audiences.get(row.id),
       });
+      if (lastAccessedAt) {
+        device.lastAccessedAt = lastAccessedAt.toISOString();
+      }
       // Each availability check revalidates host authority through the database.
       if (requested && host) {
         const result = await settle(
