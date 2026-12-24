@@ -36,6 +36,7 @@ import {
   customUnknownEndpointPolicyGuidance,
 } from "./custom-connector-guidance";
 import { printConnectorCheckJson } from "./check-json";
+import { GMAIL_MCP_REQUIRED, requiresGmailMcp } from "./gmail-guidance";
 import { diagnoseWithConnectorSelector } from "./diagnostic-connector-selector";
 import { withErrorHandler } from "../../lib/command/with-error-handler";
 import { toPlatformUrl } from "../../lib/platform-url";
@@ -748,6 +749,12 @@ Permission recovery:
           awsContextIncomplete,
           allowedChatAccount,
         );
+        return;
+      }
+      if (requiresGmailMcp(diagnostic)) {
+        if (diagnostic.outcome !== "resolved")
+          throw new Error(GMAIL_MCP_REQUIRED);
+        console.log(GMAIL_MCP_REQUIRED);
         return;
       }
       await printUnavailableCustomConnectorStatus(diagnostic);

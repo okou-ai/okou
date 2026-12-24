@@ -8,6 +8,11 @@ import {
   isIntegrationManagedCustomConnector,
 } from "@okouai/api-contracts/contracts/custom-connectors";
 import { readMemberAccountFacts } from "./member-status";
+import {
+  GMAIL_MCP_REQUIRED,
+  GMAIL_MCP_SEARCH,
+  requiresGmailMcp,
+} from "./gmail-guidance";
 
 import {
   getCustomConnector,
@@ -301,6 +306,32 @@ async function unavailableCustomConnectorEvidence(
   };
 }
 
+const gmailActions: CheckAction[] = [
+  { kind: "guidance", message: GMAIL_MCP_REQUIRED },
+  { kind: "command", command: GMAIL_MCP_SEARCH },
+];
+
+async function unresolvedGuidance(
+  request: ConnectorDiagnosticRequest,
+  diagnostic: Exclude<ConnectorCheckDiagnosticResult, ResolvedDiagnostic>,
+  runBound: boolean,
+  retry: CheckAction,
+) {
+  if (requiresGmailMcp(diagnostic)) {
+    return { message: GMAIL_MCP_REQUIRED, guidance: [], actions: gmailActions };
+  }
+  const evidence = await unavailableCustomConnectorEvidence(
+    diagnostic,
+    runBound,
+  );
+  return {
+    message: connectorCheckDiagnosticError(request, diagnostic).message,
+    guidance: diagnosticContextGuidance(request),
+    ...evidence,
+    actions: [...(evidence?.actions ?? []), retry],
+  };
+}
+
 export async function printConnectorCheckJson(
   request: ConnectorDiagnosticRequest,
   diagnostic: ConnectorCheckDiagnosticResult,
@@ -314,20 +345,13 @@ export async function printConnectorCheckJson(
     command: `${connectorCheckRetryCommand(request)} --json`,
   };
   if (diagnostic.outcome !== "resolved") {
-    const evidence = await unavailableCustomConnectorEvidence(
-      diagnostic,
-      runBound,
-    );
     console.log(
       JSON.stringify(
         {
           context,
           request,
           diagnostic,
-          message: connectorCheckDiagnosticError(request, diagnostic).message,
-          guidance: diagnosticContextGuidance(request),
-          ...evidence,
-          actions: [...(evidence?.actions ?? []), retry],
+          ...(await unresolvedGuidance(request, diagnostic, runBound, retry)),
         },
         null,
         2,
@@ -340,6 +364,7 @@ export async function printConnectorCheckJson(
     requireUrlRequest(request);
   }
   const target = diagnostic.connector.target;
+  const gmailMcpOnly = requiresGmailMcp(diagnostic);
   const incompleteUnknown =
     awsContextIncomplete &&
     diagnostic.mode === "url" &&
@@ -413,13 +438,13 @@ export async function printConnectorCheckJson(
           ...customUnknownEndpointGuidance(diagnostic),
           ...diagnosticContextGuidance(request),
           ...(incompleteUnknown ? [AWS_INCOMPLETE_CONTEXT_GUIDANCE] : []),
-          ...(runBound
+          ...(runBound && !gmailMcpOnly
             ? [
                 "Inspect connector account list for Chat allowance. Use connector account switch for an enabled account, or switch-request for owner approval.",
               ]
             : []),
         ],
-        actions,
+        actions: gmailMcpOnly ? gmailActions : actions,
       },
       null,
       2,

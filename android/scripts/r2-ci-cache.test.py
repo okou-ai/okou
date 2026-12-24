@@ -639,6 +639,7 @@ class R2CiCacheTest(unittest.TestCase):
                     line.split("=", 1) for line in gh_env.read_text(encoding="utf-8").splitlines()
                 )
                 self.assertIn("OKOU_GRADLE_REMOTE_CACHE_URL", writer_lines)
+                self.assertEqual(writer_lines["OKOU_GRADLE_REMOTE_CACHE_PUSH"], "true")
                 self.assertNotIn("OKOU_MAVEN_CENTRAL_MIRROR_URL", writer_lines)
             finally:
                 subprocess.run(
@@ -648,6 +649,57 @@ class R2CiCacheTest(unittest.TestCase):
                     capture_output=True,
                     check=True,
                 )
+
+    def test_start_gradle_proxy_gates_remote_cache_push_by_shard_index(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            control = root / "r2-gradle-cache.json"
+            gh_env = root / "github_env"
+            gh_out = root / "github_output"
+            base_env = {
+                "PATH": os.environ.get("PATH", ""),
+                "R2_BUCKET_NAME": BUCKET,
+                "R2_ACCOUNT_ID": ACCOUNT,
+                "AWS_ACCESS_KEY_ID": ACCESS_KEY,
+                "AWS_SECRET_ACCESS_KEY": SECRET_KEY,
+                "GITHUB_ENV": str(gh_env),
+                "GITHUB_OUTPUT": str(gh_out),
+            }
+            for shard_index, expected_push in (
+                ("", "true"),
+                ("0", "true"),
+                ("1", "false"),
+                ("5", "false"),
+                ("invalid", "false"),
+            ):
+                with self.subTest(shard_index=shard_index):
+                    gh_env.write_text("", encoding="utf-8")
+                    gh_out.write_text("", encoding="utf-8")
+                    start_res = subprocess.run(
+                        [sys.executable, "-I", "-W", "error", str(SCRIPT), "start-gradle-proxy", "--control-file", str(control)],
+                        env=base_env | {"SHARD_INDEX": shard_index},
+                        text=True,
+                        capture_output=True,
+                    )
+                    try:
+                        self.assertEqual(start_res.returncode, 0, start_res.stderr)
+                        self.assertEqual(start_res.stderr, "")
+                        env_lines = dict(
+                            line.split("=", 1) for line in gh_env.read_text(encoding="utf-8").splitlines()
+                        )
+                        self.assertEqual(env_lines["OKOU_GRADLE_REMOTE_CACHE_PUSH"], expected_push)
+                        self.assertIn("OKOU_GRADLE_REMOTE_CACHE_URL", env_lines)
+                        self.assertIn("OKOU_MAVEN_CENTRAL_MIRROR_URL", env_lines)
+                    finally:
+                        stop_res = subprocess.run(
+                            [sys.executable, "-I", "-W", "error", str(SCRIPT), "stop-gradle-proxy", "--control-file", str(control)],
+                            env={"PATH": os.environ.get("PATH", "")},
+                            text=True,
+                            capture_output=True,
+                            check=True,
+                        )
+                        self.assertEqual(stop_res.stderr, "")
+                        self.assertFalse(control.exists())
 
     def test_start_gradle_proxy_cleans_up_daemon_on_export_failure(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

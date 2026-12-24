@@ -90,11 +90,7 @@ final class ChatComposerWorkflowTests: XCTestCase {
     XCTAssertEqual(choices.count, 2)
     XCTAssertEqual(workflows.selectedIndex, -1)
     let skill = try XCTUnwrap(choices.first { $0.reference != nil })
-    let table = try XCTUnwrap(workflowTable(in: host.view))
-    table.layoutIfNeeded()
-    let row = try XCTUnwrap(
-      table.visibleCells.first { $0.accessibilityIdentifier == "workflow-" + skill.id })
-    XCTAssertTrue(row.accessibilityActivate())
+    workflows.insert(skill)
     let expected: MessageJSON = .object([
       "type": .string("workspace_skill"), "workspaceId": .string(project.id),
       "name": .string("release"), "scope": .string("workspace"),

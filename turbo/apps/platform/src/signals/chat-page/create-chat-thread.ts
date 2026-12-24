@@ -921,123 +921,125 @@ interface EventTreeRegistries {
   readonly imageLoads: ImageLoadRegistry;
 }
 
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.result.signals.busy$
-function createCardRefRegistrar(
-  cards: EventTreeRegistries,
-): Command<MarkdownCardRef, [CardDescriptorBlock]> {
+function createCardRefRegistrar(cards: EventTreeRegistries) {
   return command(
-    // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.signals.busy$
     (
       { set },
-      { type: kind, descriptor }: CardDescriptorBlock,
-    ): MarkdownCardRef => {
+      refs: Map<string, MarkdownCardRef>,
+      block: CardDescriptorBlock,
+    ) => {
+      const key = markdownCardKey(cardSlotUrl(block));
+      const { type: kind, descriptor } = block;
+      const insert = (ref: MarkdownCardRef) => {
+        refs.set(key, ref);
+      };
       switch (kind) {
         case "gmail-trigger": {
           const { register$ } = cards.gmailTriggers;
-          return { kind, signals: set(register$, descriptor) };
+          return insert({ kind, signals: set(register$, descriptor) });
         }
         case "gmail-attachment": {
           const signals = set(cards.gmailAttachments.register$, descriptor);
-          return { kind, signals };
+          return insert({ kind, signals });
         }
         case "subscription-reset": {
           const { register$ } = cards.subscriptionResetCardSignals;
-          return { kind, signals: set(register$, descriptor) };
+          return insert({ kind, signals: set(register$, descriptor) });
         }
         case "connector-action": {
           const { register$ } = cards.connectorCardSignals;
-          return { kind, signals: set(register$, descriptor) };
+          return insert({ kind, signals: set(register$, descriptor) });
         }
         case "connector-account-action": {
           const { register$ } = cards.connectorAccountActionCardSignals;
-          return { kind, signals: set(register$, descriptor) };
+          return insert({ kind, signals: set(register$, descriptor) });
         }
         case "remote-device-approval": {
           const { register$ } = cards.remoteDeviceApprovalSignals;
           const signals = set(register$, descriptor);
-          return { kind, signals };
+          return insert({ kind, signals });
         }
         case "permission-batch-action": {
-          return {
+          return insert({
             kind,
             originalUrl: descriptor.originalUrl,
             signals: set(
               cards.permissionBatchCardSignals.register$,
               descriptor,
             ),
-          };
+          });
         }
         case "permission-action": {
-          return {
+          return insert({
             kind,
             signals: set(cards.permissionCardSignals.register$, descriptor),
-          };
+          });
         }
         case "unavailable-action": {
-          return { kind };
+          return insert({ kind });
         }
         case "browser-authorization": {
-          return {
+          return insert({
             kind,
             signals: set(
               cards.browserAuthorizationCardSignals.register$,
               descriptor,
             ),
-          };
+          });
         }
         case "plan-upgrade": {
-          return {
+          return insert({
             kind,
             signals: set(cards.planUpgradeCardSignals.register$, descriptor),
-          };
+          });
         }
         case "mail-draft": {
-          return {
+          return insert({
             kind,
             signals: set(cards.mailDraftCardSignals.register$, descriptor),
-          };
+          });
         }
         case "browser-session": {
-          return {
+          return insert({
             kind,
             signals: cards.browserSessionSignals,
-          };
+          });
         }
         case "banking-action": {
-          return {
+          return insert({
             kind,
             signals: set(cards.bankingCardSignals.register$, descriptor),
-          };
+          });
         }
         case "wallet-action": {
-          return {
+          return insert({
             kind,
             signals: set(cards.walletCardSignals.register$, descriptor),
-          };
+          });
         }
         case "browser-user-action": {
-          return {
+          return insert({
             kind,
             signals: set(
               cards.browserUserActionCardSignals.register$,
               descriptor,
             ),
-          };
+          });
         }
         case "elicitation-action": {
-          return {
+          return insert({
             kind,
             signals: set(
               cards.elicitationActionCardSignals.register$,
               descriptor,
             ),
-          };
+          });
         }
         case "options-action": {
-          return {
+          return insert({
             kind,
             signals: set(cards.optionsActionCardSignals.register$, descriptor),
-          };
+          });
         }
       }
     },
@@ -1098,10 +1100,7 @@ function createEventTreeParser(registries: EventTreeRegistries) {
     ) => {
       const cards = new Map<string, MarkdownCardRef>();
       for (const descriptor of plan.descriptors) {
-        cards.set(
-          markdownCardKey(cardSlotUrl(descriptor)),
-          set(registerCardRef$, descriptor),
-        );
+        set(registerCardRef$, cards, descriptor);
       }
       const tree = parseMarkdownTree(plan.treeSource, {
         streaming: plan.body.streaming,

@@ -8,14 +8,17 @@ import { nowDate } from "../../lib/time.ts";
 import type { AuditFormatters } from "../../signals/locale-formatters.ts";
 import { serviceLabel } from "../okou-page/remote-service-permissions.tsx";
 import { AuditEventDetail } from "./audit-event-detail.tsx";
-import { auditEventHeading } from "./audit-labels.ts";
+import {
+  auditConnectionKindText,
+  auditEventHeading,
+  auditEventResourceName,
+} from "./audit-labels.ts";
 import {
   AUDIT_ROW_CLASS,
   AUDIT_ROW_TRIGGER_CLASS,
   AuditOutcome,
   AuditResourceIcon,
   useAuditConnector,
-  useAuditResourceLine,
 } from "./audit-shared.tsx";
 
 function deviceLabel(event: AuditEvent, fallback: string) {
@@ -69,10 +72,9 @@ function accessExpiry(event: AuditEvent): string | null {
  */
 function useAuditEventPresentation(event: AuditEvent) {
   const { t } = useTranslation();
-  const resource = useAuditResourceLine(event);
   const connector = useAuditConnector(event);
+  const resource = auditEventResourceName(event, connector?.label);
   const heading = auditEventHeading(event);
-  const snapshot = event.details.displayName?.trim() || null;
   if (event.type === "remote_device") {
     return {
       title:
@@ -80,15 +82,17 @@ function useAuditEventPresentation(event: AuditEvent) {
           ? t(($) => {
               return $.settings.workspace.security.computerLimit;
             })
-          : deviceLabel(event, snapshot || resource.primary),
+          : deviceLabel(event, resource),
       heading,
       resource,
-      context: null,
+      context: event.connectionKind
+        ? auditConnectionKindText(event.connectionKind)
+        : null,
       account: null,
       grants: null,
     };
   }
-  const provider = resource.primary;
+  const snapshot = event.details.displayName?.trim() || null;
   const grants = event.details.permissions?.map((grant) => {
     const label = permissionName(
       connector?.permissions.find((item) => {
@@ -119,17 +123,17 @@ function useAuditEventPresentation(event: AuditEvent) {
               { total: grants.length },
             ),
       resource,
-      context: provider,
+      context: resource,
       account: snapshot,
       grants,
     };
   }
-  const title = snapshot || provider;
+  const title = snapshot || resource;
   return {
     title,
     heading,
     resource,
-    context: title === provider ? null : provider,
+    context: title === resource ? null : resource,
     account: null,
     grants: null,
   };
@@ -192,6 +196,10 @@ export function AuditEventRow({
   const summary = useAuditEventPresentation(event);
   const expiresAt = accessExpiry(event);
   const where = [summary.heading, summary.context].filter(Boolean).join(" · ");
+  const isDevice = event.type === "remote_device";
+  const outcome = event.outcome !== "success" && (
+    <AuditOutcome outcome={event.outcome} />
+  );
   const threadTitle = event.threadId ? event.threadTitle?.trim() : null;
 
   return (
@@ -200,7 +208,7 @@ export function AuditEventRow({
       className={AUDIT_ROW_CLASS}
     >
       <Collapsible.Trigger className={AUDIT_ROW_TRIGGER_CLASS}>
-        <AuditResourceIcon event={event} />
+        <AuditResourceIcon event={event} name={summary.resource} />
         <span className="flex min-w-0 flex-1 flex-col gap-0.5">
           <span className="flex min-w-0 items-center gap-2">
             {/* A phone wraps the title rather than cutting a permission's name
@@ -220,10 +228,20 @@ export function AuditEventRow({
             the rhythm of the dots between them. */}
           {/* A phone keeps the title whole and moves the expiry after these
             parts, wrapping it to its own line when they fill the row. */}
-          <span className="flex min-w-0 items-center gap-1 text-xs text-muted-foreground max-sm:flex-wrap max-sm:gap-y-1">
-            <span className="min-w-0 truncate">{where}</span>
-            {/* The conversation gives way first when the line runs short, and
-              stays in the expanded row on a phone. */}
+          <span
+            className={cn(
+              "flex min-w-0 items-center gap-1 text-xs text-muted-foreground max-sm:gap-y-1",
+              isDevice ? "flex-wrap" : "max-sm:flex-wrap",
+            )}
+          >
+            {/* A long failure label beside the time can squeeze the recorded
+              device kind down to one letter per line. Let them wrap together. */}
+            <span
+              className={cn("min-w-0", isDevice ? "wrap-anywhere" : "truncate")}
+            >
+              {where}
+            </span>
+            {isDevice && outcome}
             {threadTitle && (
               <span className="flex min-w-0 shrink-[100] items-center gap-1 max-sm:hidden">
                 <span aria-hidden="true">·</span>
@@ -241,9 +259,7 @@ export function AuditEventRow({
           </span>
         </span>
         <span className="flex shrink-0 items-center gap-2">
-          {event.outcome !== "success" && (
-            <AuditOutcome outcome={event.outcome} />
-          )}
+          {!isDevice && outcome}
           <time
             dateTime={event.occurredAt}
             className="text-xs tabular-nums text-muted-foreground"

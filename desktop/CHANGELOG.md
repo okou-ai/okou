@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.52.5](https://github.com/okou-ai/okou/compare/desktop-v1.52.4...desktop-v1.52.5) (2026-12-24)
+
+### Release Dependencies
+
+* Release of `turbo/apps/desktop-browser-extension`
+
+## [1.52.4](https://github.com/okou-ai/okou/compare/desktop-v1.52.3...desktop-v1.52.4) (2026-12-24)
+
+
+### Bug Fixes
+
+* **desktop:** load shared computer dashboards on selection ([#59286](https://github.com/okou-ai/okou/issues/59286)) ([07c5683](https://github.com/okou-ai/okou/commit/07c5683b17110f9db8888a312e781167ab94fd99))
+
 ## [1.52.3](https://github.com/okou-ai/okou/compare/desktop-v1.52.2...desktop-v1.52.3) (2026-12-24)
 
 

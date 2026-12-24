@@ -99,6 +99,7 @@ export function WorkflowSelect<T extends string>({
   onValueChange,
   triggerClassName = "h-9 w-full",
   ariaLabel,
+  wrapLabels = false,
 }: {
   readonly items: readonly WorkflowSelectItem<T>[];
   readonly label?: string;
@@ -109,6 +110,7 @@ export function WorkflowSelect<T extends string>({
   readonly onValueChange?: (value: T) => void;
   readonly triggerClassName?: string;
   readonly ariaLabel?: string;
+  readonly wrapLabels?: boolean;
 }) {
   const select = (
     <Select
@@ -133,9 +135,19 @@ export function WorkflowSelect<T extends string>({
         className={triggerClassName}
         aria-label={ariaLabel ?? label}
       >
-        <SelectValue />
+        <SelectValue
+          className={
+            wrapLabels
+              ? "max-h-10 overflow-auto line-clamp-none wrap-anywhere"
+              : undefined
+          }
+        />
       </SelectTrigger>
-      <SelectContent>
+      <SelectContent
+        className={
+          wrapLabels ? "max-w-(--available-width) wrap-anywhere" : undefined
+        }
+      >
         {items.map((item) => {
           return (
             <SelectItem
@@ -699,35 +711,47 @@ export function quote(value: string): string {
   return `"${value}"`;
 }
 
-function quoteList(values: readonly string[]): string {
-  return values.map(quote).join(", ");
-}
-
 function textMatcherParts(
   field: string,
   matcher: GmailTextMatcher,
   chat: boolean,
+  inbox?: string,
 ): readonly string[] {
+  // Matching is case-insensitive. Keep the operator visible even when the
+  // condition uses the exact address already shown by the inbox control.
+  const display = (value: string) => {
+    return inbox && value.toLowerCase() === inbox.toLowerCase()
+      ? i18n.t(($) => {
+          return $.chat.gmailTrigger.inboxAddress;
+        })
+      : quote(value);
+  };
   const specs: readonly (readonly [
     "contains" | "containsAny" | "doesNotContain" | "doesNotContainAny",
     string | undefined,
     boolean,
   ])[] = [
-    ["contains", matcher.contains ? quote(matcher.contains) : undefined, false],
+    [
+      "contains",
+      matcher.contains ? display(matcher.contains) : undefined,
+      false,
+    ],
     [
       "containsAny",
-      matcher.containsAny ? quoteList(matcher.containsAny) : undefined,
+      matcher.containsAny
+        ? matcher.containsAny.map(display).join(", ")
+        : undefined,
       true,
     ],
     [
       "doesNotContain",
-      matcher.doesNotContain ? quote(matcher.doesNotContain) : undefined,
+      matcher.doesNotContain ? display(matcher.doesNotContain) : undefined,
       false,
     ],
     [
       "doesNotContainAny",
       matcher.doesNotContainAny
-        ? quoteList(matcher.doesNotContainAny)
+        ? matcher.doesNotContainAny.map(display).join(", ")
         : undefined,
       true,
     ],
@@ -764,6 +788,7 @@ function textMatcherParts(
 export function formatGmailMatchSummary(
   config: GmailNewMessageEventConfig,
   chat: boolean,
+  review?: { readonly inbox?: string },
 ): string {
   const parts: string[] = [];
   if (config.threadId) {
@@ -784,12 +809,14 @@ export function formatGmailMatchSummary(
       if (matcher) {
         const label = gmailTextFieldLabel(fieldName, chat);
         const field = chat ? label : label.toLocaleLowerCase(currentLocale());
-        parts.push(...textMatcherParts(field, matcher, chat));
+        const inbox =
+          fieldName === "to" || fieldName === "cc" ? review?.inbox : undefined;
+        parts.push(...textMatcherParts(field, matcher, chat, inbox));
       }
     }
   }
   return parts.length > 0
-    ? parts.join("; ")
+    ? parts.join(review ? "\n" : "; ")
     : i18n.t(($) => {
         return chat
           ? $.chat.automations.matchSummary.allInboundMessages

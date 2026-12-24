@@ -7,7 +7,10 @@ import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { closeSettingsModal$ } from "../../signals/okou-page/settings/settings-dialog.ts";
 import type { AuditFormatters } from "../../signals/locale-formatters.ts";
-import { formatShortId } from "../../signals/audit-page/audit-page-model.ts";
+import {
+  formatShortId,
+  isDeletedCustomConnector,
+} from "../../signals/audit-page/audit-page-model.ts";
 import { ROUTES } from "../../signals/route-paths.ts";
 import { deviceLink } from "../okou-page/remote-device-directory.tsx";
 import { Link } from "../router/link.tsx";
@@ -223,16 +226,18 @@ function ConversationRow({ event }: { readonly event: AuditEvent }) {
 }
 
 function manageTarget(event: AuditEvent, summary: AuditEventPresentation) {
-  if (event.type === "security" || summary.resource.deleted) {
+  if (event.type === "security" || isDeletedCustomConnector(event)) {
     return null;
   }
   if (event.type === "remote_device") {
-    return event.deviceId ? deviceLink(event.deviceId) : null;
+    return event.deviceId && event.deviceName !== null
+      ? deviceLink(event.deviceId)
+      : null;
   }
   const searchParams = new URLSearchParams(
     event.customConnectorId
       ? { scope: "custom" }
-      : { scope: "connected", keywords: summary.resource.primary },
+      : { scope: "connected", keywords: summary.resource },
   );
   return { searchParams };
 }

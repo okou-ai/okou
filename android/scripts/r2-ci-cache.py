@@ -97,6 +97,10 @@ def is_dependency_seed_writer() -> bool:
     )
 
 
+def is_gradle_remote_cache_push_enabled() -> bool:
+    return os.getenv("SHARD_INDEX", "").strip() in ("", "0")
+
+
 def validate_maven_relpath(raw_segments: list[str]) -> str | None:
     if not raw_segments:
         return None
@@ -1611,9 +1615,10 @@ def start_gradle_proxy(control_file: Path) -> int:
         maven_url = f"http://127.0.0.1:{port}/{token}/maven-central/"
         github_env = os.environ.get("GITHUB_ENV")
         if github_env:
+            push_enabled = "true" if is_gradle_remote_cache_push_enabled() else "false"
             with open(github_env, "a", encoding="utf-8") as env_file:
                 print(f"OKOU_GRADLE_REMOTE_CACHE_URL={remote_url}", file=env_file)
-                print("OKOU_GRADLE_REMOTE_CACHE_PUSH=true", file=env_file)
+                print(f"OKOU_GRADLE_REMOTE_CACHE_PUSH={push_enabled}", file=env_file)
                 if not is_dependency_seed_writer():
                     print(f"OKOU_MAVEN_CENTRAL_MIRROR_URL={maven_url}", file=env_file)
         github_output = os.environ.get("GITHUB_OUTPUT")

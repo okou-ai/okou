@@ -21,7 +21,13 @@ import {
   DialogTitle,
   Skeleton,
 } from "@okouai/ui";
-import { useGet, useLastLoadable, useLoadable, useSet } from "ccstate-react";
+import {
+  type Loadable,
+  useGet,
+  useLastLoadable,
+  useLoadable,
+  useSet,
+} from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import {
   AlertCircle,
@@ -40,6 +46,7 @@ import type { Computed } from "ccstate";
 import { useTranslation } from "react-i18next";
 
 import {
+  idleBatchDetail$,
   isBatchRowSelected,
   type MailDraftBatchRow,
   type MailDraftBatchSignals,
@@ -49,6 +56,7 @@ import type {
   MailResult,
 } from "../../signals/chat-page/thread-mail.ts";
 import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
+import { smoothMailDraftExpansion$ } from "../../signals/external/feature-switch.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 import { MailFilters, MailResultText } from "./mail-list-controls.tsx";
 import { MailDraftStatusBadge } from "./mail-draft-card.tsx";
@@ -376,6 +384,30 @@ interface BatchEmailProps extends BatchProps {
   readonly batchTitle: string;
 }
 
+function useBatchExpansion(
+  row: MailDraftBatchRow,
+  signals: MailDraftBatchSignals,
+  discarded: boolean,
+) {
+  const expanded = useGet(signals.expanded$).has(row.mailDraftId) && !discarded;
+  const preload = useGet(smoothMailDraftExpansion$) && expanded;
+  // Base UI measures on mount, before even a cached Promise can resolve in the panel.
+  const detail = useLastLoadable<MailDraft | null | undefined>(
+    preload ? row.signals.draft$ : idleBatchDetail$,
+  );
+  let initialDetail: Loadable<MailDraft | null> | undefined;
+  if (detail.state === "hasError") {
+    initialDetail = detail;
+  } else if (detail.state === "hasData" && detail.data !== undefined) {
+    initialDetail = { state: detail.state, data: detail.data };
+  }
+  return {
+    expanded,
+    initialDetail,
+    loading: preload && !initialDetail,
+  };
+}
+
 function useBatchEmailState(
   row: MailDraftBatchRow,
   signals: MailDraftBatchSignals,
@@ -395,7 +427,9 @@ function useBatchEmailState(
   const unknown =
     !locked && (outcome === "unknown" || draft?.gmailReview === "trashing");
   const idle = !locked && !unknown && inProgressAction === null;
+  const expansion = useBatchExpansion(row, signals, discarded);
   return {
+    ...expansion,
     draft,
     discarded,
     sent,
@@ -590,14 +624,13 @@ function MailDraftBatchEmailHeader({
   signals,
   batchTitle,
   state,
-  expanded,
-}: BatchEmailViewProps & { readonly expanded: boolean }) {
+}: BatchEmailViewProps) {
   const { t } = useTranslation();
   const policy = useGet(signals.selectionPolicy$);
   const initial = useLastLoadable(signals.initialSelection$);
   const pending = useGet(signals.pending$);
   const select = useSet(signals.select$);
-  const { ready, sent, discarded } = state;
+  const { ready, sent, discarded, expanded, loading } = state;
   const initialSet = initial.state === "hasData" ? initial.data : undefined;
   const checked = isBatchRowSelected(
     row.mailDraftId,
@@ -637,6 +670,7 @@ function MailDraftBatchEmailHeader({
       )}
       <Collapsible.Trigger
         disabled={discarded}
+        aria-busy={loading || undefined}
         aria-label={
           expanded
             ? t(
@@ -654,13 +688,20 @@ function MailDraftBatchEmailHeader({
         }
         className="flex min-h-11 min-w-0 flex-1 items-center gap-2 rounded-md px-2 py-1 text-left text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:cursor-default"
       >
-        <ChevronRight
-          aria-hidden="true"
-          className={cn(
-            "size-4 shrink-0 text-muted-foreground motion-safe:transition-transform motion-safe:duration-200 motion-safe:ease-out",
-            expanded && "rotate-90",
-          )}
-        />
+        {loading ? (
+          <Loader2
+            aria-hidden="true"
+            className="size-4 shrink-0 text-muted-foreground motion-safe:animate-spin"
+          />
+        ) : (
+          <ChevronRight
+            aria-hidden="true"
+            className={cn(
+              "size-4 shrink-0 text-muted-foreground motion-safe:transition-transform motion-safe:duration-200 motion-safe:ease-out",
+              expanded && "rotate-90",
+            )}
+          />
+        )}
         <span className="min-w-0 flex-1">
           <span
             className={cn(
@@ -683,6 +724,16 @@ function MailDraftBatchEmailHeader({
   );
 }
 
+// Seed the first measurement, then let the panel own updates through its close transition.
+function panelDetail(
+  state: BatchEmailState,
+  current: Loadable<MailDraft | null>,
+) {
+  return current.state === "loading" && state.initialDetail
+    ? state.initialDetail
+    : current;
+}
+
 function MailDraftBatchEmailActions({
   row,
   signals,
@@ -694,7 +745,7 @@ function MailDraftBatchEmailActions({
   const refresh = useSet(row.signals.reloadDraft$);
   const signal = useViewSignal();
   const { draft, unknown, discarded, sent, discardable, ready } = state;
-  const detail = useLoadable(row.signals.draft$);
+  const detail = panelDetail(state, useLoadable(row.signals.draft$));
   const providerUrl =
     detail.state === "hasData" && detail.data
       ? getMailDraftProviderUrl(detail.data)
@@ -839,7 +890,7 @@ function MailDraftBatchEmailDetails({
   readonly row: MailDraftBatchRow;
   readonly state: BatchEmailState;
 }) {
-  const detail = useLastLoadable(row.signals.draft$);
+  const detail = panelDetail(state, useLastLoadable(row.signals.draft$));
   if (detail.state === "loading") {
     return <Skeleton className="h-16 w-full rounded" />;
   }
@@ -864,16 +915,14 @@ function MailDraftBatchEmailDetails({
 
 function MailDraftBatchEmail({ row, signals, batchTitle }: BatchEmailProps) {
   const { t } = useTranslation();
-  const expanded = useGet(signals.expanded$).has(row.mailDraftId);
   const expand = useSet(signals.expand$);
   const state = useBatchEmailState(row, signals);
-  // Discarding closes the row through the same height transition.
-  const open = expanded && !state.discarded;
   return (
     <Collapsible.Root
-      open={open}
-      onOpenChange={(open) => {
-        expand([row.mailDraftId], open);
+      open={state.expanded && !state.loading}
+      onOpenChange={() => {
+        // A second press while the panel is still closed cancels the request.
+        expand([row.mailDraftId], !state.expanded);
       }}
       data-testid="mail-draft-batch-row"
       data-mail-draft-id={row.mailDraftId}
@@ -884,7 +933,6 @@ function MailDraftBatchEmail({ row, signals, batchTitle }: BatchEmailProps) {
         signals={signals}
         batchTitle={batchTitle}
         state={state}
-        expanded={open}
       />
       {state.unknown ? (
         <p className="pb-2 pl-14 pr-2 pt-0.5 text-xs text-muted-foreground">

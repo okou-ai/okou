@@ -67,8 +67,9 @@ export interface ChatThreadFeedbackSelection {
 interface CapturedFeedbackSelection {
   readonly text: string;
   readonly quote: string;
-  readonly rect: ChatThreadFeedbackSelection["rect"];
-  readonly scrollReferenceRect: ChatThreadFeedbackSelection["rect"];
+  // An offscreen passage keeps its identity so scrolling back can restore it.
+  readonly rect: ChatThreadFeedbackSelection["rect"] | null;
+  readonly scrollReferenceRect: ChatThreadFeedbackSelection["rect"] | null;
   readonly threadId: string | null;
   readonly runId: string | null;
   readonly eventId?: string;
@@ -342,6 +343,19 @@ function rectFromRange(range: Range): ChatThreadFeedbackSelection["rect"] {
   return { top, left, width: right - left, height: bottom - top };
 }
 
+function visiblePassageRect(
+  rect: ChatThreadFeedbackSelection["rect"],
+  viewport: DOMRectReadOnly,
+): ChatThreadFeedbackSelection["rect"] | null {
+  const left = Math.max(rect.left, viewport.left);
+  const top = Math.max(rect.top, viewport.top);
+  const right = Math.min(rect.left + rect.width, viewport.right);
+  const bottom = Math.min(rect.top + rect.height, viewport.bottom);
+  return right > left && bottom > top
+    ? { top, left, width: right - left, height: bottom - top }
+    : null;
+}
+
 function readFeedbackSelection(
   artifactOnly: boolean,
 ): CapturedFeedbackSelection | null {
@@ -366,11 +380,18 @@ function readFeedbackSelection(
   const location =
     source?.type === "artifact" ? undefined : resolveFeedbackLocation(range);
   const rect = rectFromRange(range);
+  const viewport = sourceElement
+    .closest("[data-scroll-container]")
+    ?.getBoundingClientRect();
   return {
     text,
     quote: readQuoteText(range, text),
-    rect,
-    scrollReferenceRect: rect,
+    rect:
+      viewport && hasVisibleArea(viewport)
+        ? visiblePassageRect(rect, viewport)
+        : rect,
+    // Standalone mail and artifact panels retain their scroll dismissal policy.
+    scrollReferenceRect: viewport ? null : rect,
     threadId,
     runId:
       source?.type === "artifact" ? null : resolveSelectionRunId(sourceElement),
@@ -393,7 +414,7 @@ function createSelectionState(threadId: string, artifactOnly = false) {
   const resetToolbarSignal$ = resetSignal();
   const selection$ = computed((get): ChatThreadFeedbackSelection | null => {
     const selection = get(internalSelection$);
-    return selection
+    return selection?.rect
       ? {
           canQuote: !artifactOnly || !!get(currentLeftThread$),
           rect: selection.rect,
@@ -441,26 +462,26 @@ function createSelectionState(threadId: string, artifactOnly = false) {
       set(close$);
       return;
     }
-    const horizontalDisplacement =
-      selection.rect.left - currentSelection.scrollReferenceRect.left;
-    const verticalDisplacement =
-      selection.rect.top - currentSelection.scrollReferenceRect.top;
+    const reference = currentSelection.scrollReferenceRect;
+    const { rect } = selection;
     if (
-      Math.hypot(horizontalDisplacement, verticalDisplacement) >
-      SELECTION_SCROLL_DISMISS_DISTANCE_PX
+      reference &&
+      rect &&
+      Math.hypot(rect.left - reference.left, rect.top - reference.top) >
+        SELECTION_SCROLL_DISMISS_DISTANCE_PX
     ) {
       set(close$);
       return;
     }
     if (
-      selection.rect.top !== currentSelection.rect.top ||
-      selection.rect.left !== currentSelection.rect.left ||
-      selection.rect.width !== currentSelection.rect.width ||
-      selection.rect.height !== currentSelection.rect.height
+      rect?.top !== currentSelection.rect?.top ||
+      rect?.left !== currentSelection.rect?.left ||
+      rect?.width !== currentSelection.rect?.width ||
+      rect?.height !== currentSelection.rect?.height
     ) {
       set(internalSelection$, {
         ...currentSelection,
-        rect: selection.rect,
+        rect,
       });
     }
   });

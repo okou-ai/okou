@@ -11,6 +11,29 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.114.4](https://github.com/okou-ai/okou/compare/api-v3.114.3...api-v3.114.4) (2026-12-24)
+
+
+### Bug Fixes
+
+* **api:** ignore json key order in google calendar change detection ([#59291](https://github.com/okou-ai/okou/issues/59291)) ([a67ca47](https://github.com/okou-ai/okou/commit/a67ca474390d1f3cb0e3c7ced2d1315246df4795))
+* **platform:** refresh service notices over ably without browser polling ([#59181](https://github.com/okou-ai/okou/issues/59181)) ([d6ef0ca](https://github.com/okou-ai/okou/commit/d6ef0ca9e4d61669bbff75b1cf02494dfd378c79))
+
+
+### Refactoring
+
+* **api:** retire network capture storage and obsolete preference fields ([#59279](https://github.com/okou-ai/okou/issues/59279)) ([9585cc4](https://github.com/okou-ai/okou/commit/9585cc4ee6bce7a36872d1b66145d8639df3f48b))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.109.3
+    * @okouai/core bumped to 8.1032.4
+    * @okouai/db bumped to 3.52.19
+    * @okouai/pi-agent-runtime bumped to 1.59.54
+
 ## [3.114.3](https://github.com/okou-ai/okou/compare/api-v3.114.2...api-v3.114.3) (2026-12-24)
 
 

@@ -588,6 +588,7 @@
       "desktop": "Escritorio",
       "ios": "iOS",
       "ssh": "SSH",
+      "standalone": "Nodo independiente",
       "vnc": "VNC"
     },
     "current": {
@@ -601,7 +602,6 @@
       "today": "Hoy, {{date}}",
       "yesterday": "Ayer, {{date}}"
     },
-    "deletedMarker": "Eliminado",
     "description": "Tus verificaciones de identidad, permisos de conectores, cuentas y accesos a dispositivos en este espacio de trabajo.",
     "detail": {
       "access": "Acceso",
@@ -660,7 +660,7 @@
       "allEvents": "Todos los eventos",
       "allResources": "Todos los recursos",
       "clearRunFilter": "Quitar filtro de ejecución",
-      "deletedResourceOption": "{{name}} (Eliminado)",
+      "deletedResourceOption": "Eliminado · {{name}}",
       "eventLabel": "Evento",
       "resourceLabel": "Conector o dispositivo",
       "runChip": "Ejecución {{id}}",
@@ -1976,10 +1976,13 @@
       "unavailable": "No se pudieron obtener los archivos. Comprueba la cuenta de Gmail, el remitente, los nombres y el tamaño (25 MB en total)."
     },
     "gmailTrigger": {
-      "authorize": "Conectar y crear",
-      "create": "Crear activador",
-      "created": "Activador de Gmail creado",
+      "authorize": "Conectar y supervisar",
+      "create": "Supervisar esta bandeja",
+      "created": "Supervisión configurada",
       "followup": "Se creó el activador de Gmail. Verifica que esté activo y continúa.",
+      "inbox": "Bandeja de entrada",
+      "inboxAddress": "la dirección de esta bandeja",
+      "runOnMatch": "Ejecutar «{{workflow}}» si el correo coincide",
       "wrongMailbox": "Elige la cuenta de Gmail indicada e inténtalo de nuevo."
     },
     "holidayTemplates": {

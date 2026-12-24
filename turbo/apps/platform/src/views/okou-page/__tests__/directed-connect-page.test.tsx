@@ -120,9 +120,6 @@ test("a denied opener write lets the member continue the same Wati authorization
     .mockReturnValue(provider);
   const telemetry = context.mocks.sentry();
   initSentry();
-  context.mocks.http.get("https://api.instatus.com/issues", () => {
-    return Response.json({ activeIncidents: [], activeMaintenances: [] });
-  });
   const completions = mockOAuthCompletions(context);
   const saved: ConnectorAccountConnection[] = [];
   accounts(() => {

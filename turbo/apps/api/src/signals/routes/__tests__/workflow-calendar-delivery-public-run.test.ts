@@ -124,12 +124,22 @@ function calendarProvider(requestedAt: number) {
       return new HttpResponse(null, { status: state.stopStatus });
     }),
   );
-  function event(summary: string, revision: number) {
+  function event(
+    summary: string,
+    revision: number,
+    responseStatus = "needsAction",
+  ) {
+    const organizer = { email: "owner@example.com", self: true };
     return {
       id: "business-planning",
       summary,
       etag: `revision-${revision}`,
       status: "confirmed",
+      organizer,
+      attendees: [
+        { ...organizer, organizer: true, responseStatus: "accepted" },
+        { email: "guest@example.com", responseStatus },
+      ],
       created: new Date(requestedAt + 1000).toISOString(),
       updated: new Date(requestedAt + 1000 * revision).toISOString(),
       start: { dateTime: new Date(requestedAt + 86_400_000).toISOString() },
@@ -236,6 +246,17 @@ async function expectEventPrompt(
   );
 }
 
+function expectChangedFields(
+  execution: RunnerExecutionInput,
+  fields: string[],
+) {
+  const data = execution.prompt.split("Event data:\n")[1]?.split("\n\n")[0];
+  if (!data) {
+    throw new Error("Expected Calendar event data in the automation prompt");
+  }
+  expect(JSON.parse(data)).toMatchObject({ changedFields: fields });
+}
+
 const dispatchedOnce = Object.freeze({
   success: true,
   watchStates: 1,
@@ -310,6 +331,7 @@ test(
     flow.state.items = [flow.event("Existing updated", 2)];
     await expect(flow.push(2)).resolves.toMatchObject({ dispatched: 1 });
     const first = await flow.next();
+    expectChangedFields(first, ["etag", "summary", "updated"]);
     await expectEventPrompt(
       flow,
       first,
@@ -331,9 +353,10 @@ test(
   async () => {
     const flow = await calendarWorkflow("Existing updated", 2);
     await flow.create("google-calendar-event-updated");
-    flow.state.items = [flow.event("Existing updated again", 3)];
+    flow.state.items = [flow.event("Existing updated again", 3, "accepted")];
     await expect(flow.push(2)).resolves.toMatchObject({ dispatched: 1 });
     const execution = await flow.next();
+    expectChangedFields(execution, ["attendees", "etag", "summary", "updated"]);
     await expectEventPrompt(
       flow,
       execution,
@@ -344,6 +367,27 @@ test(
     );
   },
 );
+
+test("webhooks-google-calendar-022 detects only real changes without an etag or update time", async () => {
+  const flow = await calendarWorkflow();
+  const event = {
+    id: "business-planning",
+    organizer: { email: "owner@example.com", self: true },
+  };
+  flow.state.items = [event];
+  await flow.create("google-calendar-event-updated");
+  await expect(flow.push(2)).resolves.toMatchObject({
+    dispatched: 0,
+    duplicates: 0,
+  });
+  expect(runners.unobservedDispatches(flow.owner.runnerGroup)).toStrictEqual(
+    [],
+  );
+
+  flow.state.items = [{ ...event, organizer: { email: "new@example.com" } }];
+  await expect(flow.push(3)).resolves.toStrictEqual(dispatchedOnce);
+  expectChangedFields(await flow.next(), ["organizer"]);
+});
 
 test(
   "webhooks-google-calendar-019 delivers a minimal cancellation once and does not treat it as an update",

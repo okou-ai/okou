@@ -12,6 +12,7 @@ import {
   customConnectorSettingsGuidance,
 } from "./custom-connector-guidance";
 import { diagnoseWithConnectorSelector } from "./diagnostic-connector-selector";
+import { GMAIL_MCP_REQUIRED, requiresGmailMcp } from "./gmail-guidance";
 
 function permissionMismatchError(args: {
   readonly permission: string;
@@ -87,6 +88,9 @@ export async function diagnosePermissionRequest(
       });
     },
   );
+  if (requiresGmailMcp(diagnostic)) {
+    throw new Error(GMAIL_MCP_REQUIRED);
+  }
   const result = resolveConnectorCheckDiagnostic(request, diagnostic);
   if (result.connector.target.kind !== "builtin") {
     throw new Error(
