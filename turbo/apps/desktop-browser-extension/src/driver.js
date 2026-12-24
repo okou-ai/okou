@@ -82,8 +82,7 @@ function field(isolated, text, replace) {
       data: text,
     }),
   );
-  // Virtual focus never blurs. Commit a complete fill once, but don't turn
-  // each character of agent-browser type into a separate form change.
+  // Keep the immediate change for fill. Appends commit together on exit.
   const accepted = () =>
     this.isConnected && this.type === type && this.value === value;
   if (replace && before !== value && accepted())
@@ -92,6 +91,7 @@ function field(isolated, text, replace) {
     if (type === "number") return "NUMBER_CHANGED";
     throw new Error("Field changed during input");
   }
+  if (before !== value) activity?.recordEdit(this, !replace);
   return { x, y, width, height };
 }
 
@@ -270,6 +270,14 @@ export function controller(tabId, current, show, openBackground, capture) {
     };
     const isolated = (id) => objects.get(id)?.isolated === true;
     const edit = (id, ...args) => call(id, field, [isolated(id), ...args]);
+    // Let page handlers run before rechecking the next target. A blur can
+    // replace a control, move a button, or start navigation.
+    const finishEdit = async (id) => {
+      if (isolated(id))
+        await call(id, function () {
+          globalThis.okouActivity?.finishEdit(this);
+        });
+    };
     const resolve = async (backendNodeId) => {
       if (!nodes.has(backendNodeId)) throw new Error("Unknown element");
       const executionContextId = worlds.get(frameId);
@@ -528,6 +536,7 @@ export function controller(tabId, current, show, openBackground, capture) {
           return scalar({ ok: true });
         }
         if (op === "land" || op === "focus") {
+          await finishEdit(id);
           const result = await edit(id);
           if (!result.result.value) {
             show?.({ kind: "skip" });
@@ -546,6 +555,7 @@ export function controller(tabId, current, show, openBackground, capture) {
           values.forEach((value) => text(value, 16000));
           const by = p.arguments?.[1]?.value ?? null;
           if (![null, "value", "label"].includes(by)) break;
+          await finishEdit(id);
           const result = await call(id, choose, [isolated(id), values, by]);
           keyboardTarget = objects.get(id).backendNodeId;
           return result;
@@ -651,7 +661,11 @@ export function controller(tabId, current, show, openBackground, capture) {
         if (p.type === "mouseMoved") return {};
         if (p.button !== "left" || p.clickCount !== 1) break;
         if (p.type === "mousePressed") {
-          pressed = candidate;
+          // Chrome normally leaves the text control on mouse down. The
+          // release still has to pass the final hit test after any handlers.
+          const target = candidate;
+          await finishEdit(target.objectId);
+          pressed = target;
           return {};
         }
         if (p.type !== "mouseReleased" || pressed !== candidate) break;
