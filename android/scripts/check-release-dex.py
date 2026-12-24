@@ -99,7 +99,7 @@ def load_mapping(mapping_path):
             if not frame[4]:
                 chosen = frame
                 break
-        obf_cls, obf_method, qualified, params, _synthetic = chosen
+        obf_cls, obf_method, qualified, params, _ = chosen
         if pending_residual:
             residual_methods.setdefault((obf_cls, obf_method, pending_residual), qualified)
         exact_methods.setdefault((obf_cls, obf_method, params), qualified)
@@ -183,8 +183,8 @@ class DexReader:
             self.type_off,
             self.proto_size,
             self.proto_off,
-            _field_size,
-            _field_off,
+            _,
+            _,
             self.method_size,
             self.method_off,
             self.class_size,
@@ -211,7 +211,7 @@ class DexReader:
         class_idx, proto_idx, name_idx = struct.unpack_from(
             "<HHI", self.data, self.method_off + method_idx * 8
         )
-        _shorty, ret_idx, params_off = struct.unpack_from(
+        _, ret_idx, params_off = struct.unpack_from(
             "<3I", self.data, self.proto_off + proto_idx * 12
         )
         params = []
@@ -245,12 +245,12 @@ class DexReader:
                 method_idx = 0
                 for _ in range(count):
                     diff, off = read_uleb128(data, off)
-                    _access, off = read_uleb128(data, off)
+                    _, off = read_uleb128(data, off)
                     code_off, off = read_uleb128(data, off)
                     method_idx += diff
                     if not code_off:
                         continue
-                    regs, ins, outs, _tries, _dbg, insns = struct.unpack_from(
+                    regs, ins, outs, _, _, insns = struct.unpack_from(
                         "<HHHHII", data, code_off
                     )
                     yield method_idx, regs, ins, outs, insns
@@ -312,7 +312,7 @@ def check_package(package_path, mapping_path=None, *, app_prefix=APP_PACKAGE_PRE
         for name in dex_names:
             dex_count += 1
             dex = DexReader(archive.read(name), name)
-            for method_idx, regs, _ins, outs, insns in dex.iter_code_methods():
+            for method_idx, regs, _, outs, insns in dex.iter_code_methods():
                 total_methods += 1
                 if max_insns is None or insns > max_insns[0]:
                     max_insns = (insns, regs, outs, dex, method_idx)

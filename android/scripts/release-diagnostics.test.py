@@ -433,7 +433,7 @@ class ReleaseDiagnosticsTest(unittest.TestCase):
                         if mode == "rejected":
                             lines.append("12-24 10:00:02.100 101 101 W dex2oat64: Verifier rejected class uz1: bad")
                         return subprocess.CompletedProcess(args, 0, "\n".join(lines) + "\n", "")
-                    self.fail(f"Unexpected adb call: {args}")
+                    raise AssertionError(f"Unexpected adb call: {args}")
 
                 if mode.startswith("pass-"):
                     verify(device, artifacts)
@@ -469,7 +469,7 @@ class ReleaseDiagnosticsTest(unittest.TestCase):
                 if args[0] == "install-multiple":
                     installed.extend(Path(p).name for p in args[1:])
                     return subprocess.CompletedProcess(args, 0, "Success\n", "")
-                self.fail(f"Unexpected adb call: {args}")
+                raise AssertionError(f"Unexpected adb call: {args}")
 
             def fake_bundletool(argv, **_options):
                 self.assertEqual(argv[:4], ["java", "-jar", str(root / "bundletool.jar"), "build-apks"])

@@ -8,7 +8,7 @@ import runpy
 import struct
 import tempfile
 import unittest
-from unittest import mock
+import unittest.mock
 import zipfile
 
 SCRIPT = Path(__file__).with_name("check-release-dex.py")
@@ -79,7 +79,7 @@ def build_dex(methods):
         body += encode_uleb128(len(text)) + encoded + b"\x00"
 
     proto_param_offs = []
-    for _ret, params in protos:
+    for _, params in protos:
         if not params:
             proto_param_offs.append(0)
             continue
@@ -168,7 +168,7 @@ class ReleaseDexHealthTest(unittest.TestCase):
                 pkg = root / name
                 self.write_package(pkg, dex, is_aab=is_aab)
                 stderr = StringIO()
-                with mock.patch("sys.stderr", stderr):
+                with unittest.mock.patch("sys.stderr", stderr):
                     summary = DEX["check_package"](pkg)
                 self.assertEqual(summary["maxInsns"], 10000)
                 self.assertEqual(summary["maxRegs"], 255)
@@ -201,7 +201,7 @@ class ReleaseDexHealthTest(unittest.TestCase):
             mapping_gz = root / "mapping.txt.gz"
             mapping_gz.write_bytes(gzip.compress(mapping_text.encode("utf-8")))
             stderr = StringIO()
-            with mock.patch.dict(os.environ, GITHUB_ACTIONS="true"), mock.patch("sys.stderr", stderr):
+            with unittest.mock.patch.dict(os.environ, GITHUB_ACTIONS="true"), unittest.mock.patch("sys.stderr", stderr):
                 summary = DEX["check_package"](aab, mapping_gz)
             self.assertEqual(len(summary["warnings"]), 2)
             output = stderr.getvalue()
@@ -225,7 +225,7 @@ class ReleaseDexHealthTest(unittest.TestCase):
             mapping = root / "mapping.txt"
             mapping.write_text(mapping_text, encoding="utf-8")
             stderr = StringIO()
-            with mock.patch("sys.stderr", stderr):
+            with unittest.mock.patch("sys.stderr", stderr):
                 with self.assertRaisesRegex(ValueError, "16383"):
                     DEX["check_package"](apk, mapping)
             self.assertIn("ChatComposerFieldKt.ChatComposerField", stderr.getvalue())
