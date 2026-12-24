@@ -1,5 +1,8 @@
 import { getNodeCapabilities } from "./remote-node-actions.tsx";
 import {
+  panelHeaderClassName,
+  cn,
+  panelSurfaceClassName,
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
@@ -298,12 +301,9 @@ function NodePanel({
   return (
     <section
       aria-label={title}
-      className="@container flex min-h-0 min-w-0 flex-1 flex-col bg-background"
+      className={cn(panelSurfaceClassName, "@container")}
     >
-      <header
-        ref={monitor}
-        className="flex min-h-14 shrink-0 items-center gap-2 px-3 @lg:px-5"
-      >
+      <header ref={monitor} className={cn(panelHeaderClassName, "border-b-0")}>
         <Laptop size={18} className="shrink-0" />
         <h2 title={title} className="truncate text-sm font-medium">
           {title}

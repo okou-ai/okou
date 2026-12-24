@@ -1,3 +1,4 @@
+import { panelSurfaceClassName } from "@okouai/ui";
 import { useLoadable, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import {
@@ -10,7 +11,7 @@ import {
 import { closeWorkspacePanel$ } from "../../signals/chat-page/panel-coordinator.ts";
 import { emptyPreviewItem$ } from "../../signals/chat-page/chat-artifact-preview.ts";
 import { ArtifactSidebarContent } from "./artifact-sidebar.tsx";
-import { ThreadPanelHeader } from "./thread-panel.tsx";
+import { ThreadPanelHeader } from "./workspace-panel-header.tsx";
 
 export function ImagePanel({ panel }: { readonly panel: ImagePanelState }) {
   const { t } = useTranslation();
@@ -21,10 +22,7 @@ export function ImagePanel({ panel }: { readonly panel: ImagePanelState }) {
   const detail = useLoadable(current?.artifactReads.item$ ?? emptyPreviewItem$);
   if (!current) {
     return (
-      <aside
-        className="flex min-w-0 flex-1 flex-col bg-background"
-        aria-busy={panel.loading}
-      >
+      <aside className={panelSurfaceClassName} aria-busy={panel.loading}>
         <ThreadPanelHeader
           title={t(($) => {
             return $.artifacts.sidebar.singularTitle;

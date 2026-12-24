@@ -17,6 +17,7 @@ import {
   X,
 } from "lucide-react";
 import {
+  panelHeaderClassName,
   Button,
   cn,
   IconButton,
@@ -1155,7 +1156,7 @@ function BrowserTabs({
     <div
       ref={toolbarRef}
       data-browser-toolbar
-      className="flex min-w-0 shrink-0 items-center gap-1 border-b border-divider px-2 py-1"
+      className={cn(panelHeaderClassName, "gap-1 px-2")}
     >
       <div
         data-browser-tab-budget

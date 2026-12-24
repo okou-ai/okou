@@ -1,7 +1,8 @@
 import type { ReactNode } from "react";
 import { useGet, useLoadable, useSet } from "ccstate-react";
-import { Button } from "@okouai/ui";
-import { Loader2, X } from "lucide-react";
+import { panelSurfaceClassName } from "@okouai/ui";
+import { ThreadPanelHeader } from "../okou-page/workspace-panel-header.tsx";
+import { Loader2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { closeArtifactCatalogPreview$ } from "../../signals/artifacts-page/artifact-catalog-signals.ts";
 import { artifactCatalogSidebar } from "../../signals/artifacts-page/artifact-catalog-instance.ts";
@@ -50,26 +51,17 @@ export function ArtifactCatalogSidebar() {
           aria-label={t(($) => {
             return $.artifacts.sidebar.singularTitle;
           })}
-          className="flex h-full w-full min-h-0 flex-col bg-background"
+          className={panelSurfaceClassName}
         >
-          <div className="flex min-h-14 shrink-0 items-center gap-3 border-b border-border/60 px-4">
-            <span className="min-w-0 flex-1 truncate text-sm font-medium">
-              {t(($) => {
-                return $.artifacts.sidebar.singularTitle;
-              })}
-            </span>
-            <Button
-              type="button"
-              variant="quiet"
-              size="icon-sm"
-              onClick={close}
-              aria-label={t(($) => {
-                return $.artifacts.actions.closeArtifact;
-              })}
-            >
-              <X size={16} />
-            </Button>
-          </div>
+          <ThreadPanelHeader
+            title={t(($) => {
+              return $.artifacts.sidebar.singularTitle;
+            })}
+            closeLabel={t(($) => {
+              return $.artifacts.actions.closeArtifact;
+            })}
+            onClose={close}
+          />
           <div className="flex min-h-0 flex-1 items-center justify-center p-6 text-sm text-muted-foreground">
             {detail.state === "loading" ? (
               <Loader2 size={20} className="animate-spin" />

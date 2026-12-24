@@ -11,6 +11,7 @@ import {
   restoreScrollAnchor,
   type ScrollAnchorSnapshot,
 } from "../../lib/scroll-anchor";
+import { panelSurfaceClassName } from "./panel";
 
 type FullscreenPanelProps = ComponentPropsWithoutRef<"div"> & {
   readonly as?: "div" | "aside";
@@ -77,7 +78,7 @@ class FullscreenPanelPortal extends Component<
         className={cn(
           fullscreen
             ? "fixed inset-0 z-40 flex min-h-0 flex-col bg-background p-safe"
-            : "flex h-full w-full min-h-0 flex-col border-l border-border/60 bg-background xl:border-l-0",
+            : panelSurfaceClassName,
           className,
         )}
       >
