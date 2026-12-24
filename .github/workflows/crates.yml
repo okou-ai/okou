@@ -668,8 +668,6 @@ jobs:
       # Match nested cargo build mock fixtures to the enclosing test build.
       CARGO_PROFILE_DEV_DEBUG: line-tables-only
       CARGO_PROFILE_TEST_DEBUG: line-tables-only
-      # Merge concurrent cases into a bounded pool per executable build ID.
-      LLVM_PROFILE_FILE_NAME: crates-%b-%8m.profraw
     container:
       image: ghcr.io/${{ github.repository_owner }}/vm0-toolchain-rust:20261215
     needs: [detect]
@@ -691,13 +689,10 @@ jobs:
           r2-account-id: ${{ vars.R2_ACCOUNT_ID }}
           r2-bucket-name: ${{ vars.R2_USER_STORAGES_BUCKET_NAME }}
 
-      - name: Install coverage tools
+      - name: Install test tools
         uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2.91.3
         with:
-          tool: cargo-llvm-cov@0.9.1,cargo-nextest@0.9.148
-
-      - name: Install LLVM coverage tools
-        run: rustup component add llvm-tools-preview
+          tool: cargo-nextest@0.9.148
 
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
@@ -712,88 +707,14 @@ jobs:
         working-directory: crates/runner/mitm-addon
         run: uv sync --locked
 
-      - name: Run tests with coverage
+      - name: Run tests
         run: |
           cd crates
-          rm -f target/llvm-cov-target/cargo-timings/cargo-timing.html lcov.info coverage-profile-statistics.txt
-          cargo llvm-cov nextest --all-targets --all-features --test-threads 8 --lcov --output-path lcov.info --timings
-
-      - name: Validate coverage report
-        run: |
-          report=crates/lcov.info
-          source_files="${RUNNER_TEMP:-/tmp}/coverage-source-files.txt"
-          [ -s "$report" ]
-          awk -v root="${GITHUB_WORKSPACE}/" '
-            index($0, "SF:") == 1 {
-              path = substr($0, 4)
-              if (index(path, root) == 1) {
-                path = substr(path, length(root) + 1)
-              }
-              print path
-            }
-          ' "$report" | LC_ALL=C sort -u > "$source_files"
-          source_file_count=$(wc -l < "$source_files" | tr -d ' ')
-          [ "$source_file_count" -gt 0 ]
-          source_file_digest=$(sha256sum "$source_files" | cut -d ' ' -f 1)
-          echo "Coverage source files: $source_file_count"
-          echo "Coverage source file set SHA-256: $source_file_digest"
-
-      - name: Report final coverage disk usage
-        if: success() || failure()
-        continue-on-error: true
-        shell: bash
-        run: |
-          set -euo pipefail
-          df -h "$GITHUB_WORKSPACE"
-          for path in crates/target crates/target/llvm-cov-target; do
-            if [ -e "$path" ]; then
-              du -sh "$path"
-            else
-              echo "$path: not present"
-            fi
-          done
-          find crates/target/llvm-cov-target -maxdepth 1 -type f -name '*.profraw' -printf '%s\n' |
-            awk '{ count++; bytes += $1 } END {
-              printf "Coverage raw profile files: %d\nCoverage raw profile bytes: %.0f\n", count, bytes
-            }' | tee crates/coverage-profile-statistics.txt
-
-      - name: Upload coverage to Codecov
-        if: success() || failure()
-        continue-on-error: true
-        timeout-minutes: 1
-        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
-        with:
-          token: ${{ secrets.CODECOV_TOKEN }}
-          files: crates/lcov.info
-          flags: rust
+          cargo nextest run --workspace --all-targets --all-features --test-threads 8
 
       - name: Report sccache statistics
         if: always() && steps.sccache.outputs.started == 'true'
         run: .github/scripts/report-sccache-stats.sh
-
-      - name: Upload coverage build timings
-        if: success() || failure()
-        continue-on-error: true
-        timeout-minutes: 1
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: rust-coverage-build-timings-${{ github.run_attempt }}
-          path: crates/target/llvm-cov-target/cargo-timings/cargo-timing.html
-          if-no-files-found: warn
-          retention-days: 7
-
-      - name: Upload coverage profile evidence
-        if: success() || failure()
-        continue-on-error: true
-        timeout-minutes: 1
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: rust-coverage-profile-evidence-${{ github.run_attempt }}
-          path: |
-            crates/lcov.info
-            crates/coverage-profile-statistics.txt
-          if-no-files-found: warn
-          retention-days: 7
 
       - name: Report peak memory
         if: always()

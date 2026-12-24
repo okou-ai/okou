@@ -174,6 +174,14 @@ async function workflowOwner() {
         expect(sameThread(execution)).toBe(response.body.chatThreadId);
         return execution;
       },
+      async enable() {
+        return (
+          await accept(
+            automations.enable({ headers: session(), params }),
+            [200],
+          )
+        ).body;
+      },
       async cron() {
         return (
           await accept(
@@ -260,6 +268,8 @@ test(
     await expect(schedule.read()).resolves.toMatchObject({
       enabled: true,
     });
+    // Enabling an already active loop must preserve the two failures.
+    await expect(schedule.enable()).resolves.toMatchObject({ enabled: true });
 
     const third = await schedule.launch();
     await scene.finish(third, 1, null);
