@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.213.2](https://github.com/okou-ai/okou/compare/android-v0.213.1...android-v0.213.2) (2026-12-24)
+
+
+### Documentation
+
+* **mobile:** migrate shared foundations and motion specs to mobile/design/shared ([#59267](https://github.com/okou-ai/okou/issues/59267)) ([94daacc](https://github.com/okou-ai/okou/commit/94daaccec0d2a232a59b5d68314866d0f790da9d))
+
+
+### Performance Improvements
+
+* **android:** rebalance device shards, stabilize lint ci version, and sparse-checkout node builds ([#59273](https://github.com/okou-ai/okou/issues/59273)) ([8dfbd08](https://github.com/okou-ai/okou/commit/8dfbd08d89bff648027b9070dca929e6df4dbb6e))
+
 ## [0.213.1](https://github.com/okou-ai/okou/compare/android-v0.213.0...android-v0.213.1) (2026-12-24)
 
 
