@@ -4291,9 +4291,16 @@ function createTabClosingGraph(
         );
         return decide(hasSurvivor);
       };
-      const verify = (owner: AbortSignal) => {
+      const verify = async (owner: AbortSignal) => {
         assertCurrent(owner);
-        return set(discovery.assertTabMember$, targetId, owner);
+        const [proof] = await Promise.allSettled([
+          set(discovery.assertTabMember$, targetId, owner),
+        ]);
+        // Removal or loss of control supersedes a failed lookup too.
+        assertCurrent(owner);
+        if (proof.status === "rejected") {
+          throw proof.reason;
+        }
       };
       const keepsWindow = await withWindow((hasSurvivor) => {
         const close = {

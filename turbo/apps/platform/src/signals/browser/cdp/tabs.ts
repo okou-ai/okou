@@ -491,9 +491,17 @@ export function createTabCreation(client: CdpClient, options: CreationOptions) {
           }
         },
       };
-      const id = await set(create$, attempt, signal);
+      const [created] = await Promise.allSettled([
+        set(create$, attempt, signal),
+      ]);
+      signal.throwIfAborted();
+      if (created.status === "rejected") {
+        // A rejected request skips the normal ownership check after the await.
+        set(resources.assertCurrent$, resources.admission, signal);
+        throw created.reason;
+      }
       established = true;
-      return id;
+      return created.value;
     },
   );
   return { open$ };

@@ -828,15 +828,24 @@ test("Other finishes closing while Example is rechecked after the blank opens", 
   selected("New tab");
   expect(errors.reports).toStrictEqual([]);
 });
-test.each(["before", "after"])(
-  "A late window check cannot close Other again %s its native removal arrives",
-  async (order) => {
-    const errors = context.mocks.sentry();
-    const remote = await localPair();
-    initSentry();
-    const proof = remote.holdNextMembership("notes");
-    click(screen.getByLabelText("Close Other"));
-    await proof.received;
+async function holdOtherCloseCheck() {
+  const errors = context.mocks.sentry();
+  const remote = await localPair();
+  initSentry();
+  const proof = remote.holdNextMembership("notes");
+  click(screen.getByLabelText("Close Other"));
+  await proof.received;
+  return { errors, remote, proof };
+}
+test.each([
+  ["success", "before"],
+  ["success", "after"],
+  ["failure", "before"],
+  ["failure", "after"],
+] as const)(
+  "Closing Other ignores a late lookup %s %s its native removal arrives",
+  async (result, order) => {
+    const { errors, remote, proof } = await holdOtherCloseCheck();
     remote.event("Target.targetDestroyed", { targetId: "notes" });
     await waitFor(() => {
       expect(screen.queryByLabelText("Close Other")).toBeNull();
@@ -848,7 +857,11 @@ test.each(["before", "after"])(
       await act(removed);
     }
     await act(async () => {
-      await proof.release();
+      if (result === "failure") {
+        await proof.releaseFailure("No target with given id found");
+      } else {
+        await proof.release();
+      }
     });
     if (order === "before") {
       await act(removed);
@@ -858,13 +871,29 @@ test.each(["before", "after"])(
     expect(errors.reports).toStrictEqual([]);
   },
 );
-test("A failed window recheck after another tab opens leaves Other open and reports the error", async () => {
-  const errors = context.mocks.sentry();
-  const remote = await localPair();
-  initSentry();
-  const proof = remote.holdNextMembership("notes");
+test("Resuming ignores a failed check from the previous close and allows a fresh close", async () => {
+  const visibility = context.mocks.browser.visibilityState("visible");
+  const { errors, remote, proof } = await holdOtherCloseCheck();
+  visibility.changeTo("hidden");
+  await screen.findByText("Viewing paused");
+  visibility.changeTo("visible");
+  await expectStreamingAt(home);
+  await act(async () => {
+    await proof.releaseFailure("Window lookup failed");
+  });
+  expect(screen.getByLabelText("Close Other")).toBeEnabled();
+  expect(remote.targets).toStrictEqual([primary, { ...sibling, windowId: 0 }]);
+  expect(
+    screen.queryByText(/The browser action could not be completed/),
+  ).toBeNull();
+  expect(errors.reports).toStrictEqual([]);
   click(screen.getByLabelText("Close Other"));
-  await proof.received;
+  await waitFor(() => {
+    expect(remote.targets).toStrictEqual([primary]);
+  });
+});
+test("A failed window recheck after another tab opens leaves Other open and reports the error", async () => {
+  const { errors, remote, proof } = await holdOtherCloseCheck();
   await act(() => {
     remote.duplicate("main");
   });
@@ -908,21 +937,55 @@ test("Delayed removals of two closed neighbors cannot interrupt closing Example"
   selected("New tab");
   expect(errors.reports).toStrictEqual([]);
 });
+async function holdPreparedTabCheck(remote: Remote, trigger: HTMLElement) {
+  const preparation = remote.holdNext("Page.navigate");
+  await userEvent.click(trigger);
+  await preparation.received;
+  const proof = remote.holdNextMembership(created(remote).targetId);
+  await preparation.release();
+  return proof;
+}
+test.each(["New tab", "Close Example"])(
+  "Pausing %s before its final window check fails keeps Example usable",
+  async (action) => {
+    const errors = context.mocks.sentry();
+    const visibility = context.mocks.browser.visibilityState("visible");
+    const remote = await openWindow();
+    initSentry();
+    const proof = await holdPreparedTabCheck(
+      remote,
+      action === "New tab" ? newTabButton() : screen.getByLabelText(action),
+    );
+    await proof.received;
+    visibility.changeTo("hidden");
+    await screen.findByText("Viewing paused");
+    await act(async () => {
+      await proof.releaseFailure("Window lookup failed");
+    });
+    visibility.changeTo("visible");
+    await expectStreamingAt(home);
+    selected("Example");
+    expect(remote.targets).toStrictEqual([
+      primary,
+      sibling,
+      expect.objectContaining({ url: "about:blank", windowId: 0 }),
+    ]);
+    expect(errors.reports).toStrictEqual([]);
+    expect(
+      screen.queryByText(/The browser action could not be completed/),
+    ).toBeNull();
+  },
+);
 async function holdCloseVerification(
   remote: Remote,
   page: "Other" | "New tab",
 ) {
   const close = screen.getByLabelText("Close Other");
-  if (page === "Other") {
-    const proof = remote.holdNextMembership("notes");
-    await userEvent.click(close);
-    return proof;
+  if (page === "New tab") {
+    return holdPreparedTabCheck(remote, close);
   }
-  const preparation = remote.holdNext("Page.navigate");
+  const proof = remote.holdNextMembership("notes");
   await userEvent.click(close);
-  await preparation.received;
-  const proof = remote.holdNextMembership(created(remote).targetId);
-  await preparation.release();
   return proof;
 }
 test.each(["Other", "New tab"] as const)(
