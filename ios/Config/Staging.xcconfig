@@ -1,5 +1,8 @@
 #include "Release.xcconfig"
 
+// Keep Release optimizations while compiling the device preview in batches.
+SWIFT_COMPILATION_MODE = singlefile
+
 // Optimized QA builds use the same TEST instance as the Web staging app.
 OKOU_API_BASE_URL = https:/$()/okou-api-preview-staging.vm0.workers.dev
 OKOU_WEB_BASE_URL = https:/$()/staging-app-okou-app-preview.vm0.workers.dev
