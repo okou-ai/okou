@@ -6,6 +6,7 @@ import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
 import { bodyResultOf, pathParamsOf, queryOf } from "../context/request";
+import { requestIO } from "../context/request-io";
 import { db$ } from "../external/db";
 import {
   publishChatIndicatorsChangedSafely$,
@@ -27,6 +28,7 @@ import {
   notifyComputerUseHostWorkspacesChanged$,
 } from "../services/workspace.service";
 import { chatThreadOrganizationPredicate } from "../services/chat-thread-organization.service";
+import { synchronizeUserPushBadge$ } from "../services/push-notifications.service";
 import { notFound } from "../../lib/error";
 import type { RouteEntry } from "../route-entry";
 
@@ -159,6 +161,10 @@ const update$ = command(async ({ get, set }, signal: AbortSignal) => {
     return unavailable;
   }
   const archiveChanged = body.data.archived !== undefined;
+  // Background devices cannot rely on the live indicator refresh.
+  if (body.data.archived) {
+    requestIO().hint(set(synchronizeUserPushBadge$, owner.userId, signal));
+  }
   await set(
     publishProjectMutation$,
     owner,
