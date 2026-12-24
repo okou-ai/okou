@@ -1706,6 +1706,9 @@ export function createThreadClaimRunObjects(
         ...(input.creditSteerThreshold !== undefined
           ? { creditSteerThreshold: input.creditSteerThreshold }
           : {}),
+        ...(modelProvider.codexMemberDigest
+          ? { codexMemberDigest: modelProvider.codexMemberDigest }
+          : {}),
         framework: runtime.framework,
         runnerProfile: DEFAULT_PROFILE,
       };
