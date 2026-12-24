@@ -2522,8 +2522,8 @@ print(os.environ['QUEUED_BRANCH'])
     failed = execute(classify, {'EVENT_NAME': 'merge_group', 'MQ_HEAD_REF': 'unexpected-ref'})
     assert failed.returncode != 0, failed.stderr
 
-    gate_env = dict(IS_RELEASE='false', DETECT='success',
-                    NEEDED='true', BUILD='success', LINT='success', JVM='success', NODE='success',
+    gate_env = dict(EVENT_NAME='pull_request', IS_RELEASE='false', DETECT='success',
+                    NEEDED='true', BYPASS_ANDROID_TEST='false', BUILD='success', LINT='success', JVM='success', NODE='success',
                     INSTRUMENTATION='success', RELEASE_SMOKE='success', PLAY_NEEDED='false', PLAY_BUNDLE='skipped')
     skipped = dict(BUILD='skipped', LINT='skipped', JVM='skipped', NODE='skipped',
                    INSTRUMENTATION='skipped', RELEASE_SMOKE='skipped')
@@ -2531,6 +2531,13 @@ print(os.environ['QUEUED_BRANCH'])
         ({}, True),
         (skipped | {'IS_RELEASE': 'true', 'NEEDED': '', 'PLAY_NEEDED': ''}, True),
         (skipped | {'NEEDED': 'false'}, True),
+        (skipped | {'EVENT_NAME': 'merge_group', 'BYPASS_ANDROID_TEST': 'true', 'PLAY_NEEDED': 'true', 'PLAY_BUNDLE': 'skipped'}, True),
+        (skipped | {'EVENT_NAME': 'merge_group', 'BYPASS_ANDROID_TEST': 'true', 'PLAY_NEEDED': 'false', 'PLAY_BUNDLE': 'skipped'}, True),
+        (skipped | {'EVENT_NAME': 'pull_request', 'BYPASS_ANDROID_TEST': 'true'}, False),
+        (skipped | {'EVENT_NAME': 'merge_group', 'BYPASS_ANDROID_TEST': 'true', 'RELEASE_SMOKE': 'failure'}, False),
+        (skipped | {'EVENT_NAME': 'merge_group', 'BYPASS_ANDROID_TEST': 'true', 'BUILD': 'success'}, False),
+        ({'BYPASS_ANDROID_TEST': ''}, False),
+        ({'BYPASS_ANDROID_TEST': 'unknown'}, False),
         ({'DETECT': 'failure', 'IS_RELEASE': 'true'}, False),
         ({'IS_RELEASE': ''}, False),
         ({'IS_RELEASE': 'unknown'}, False),
