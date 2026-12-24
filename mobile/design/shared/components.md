@@ -219,8 +219,8 @@ Shared floating-control roles:
 - **Icon button:** One `20`-unit `OnSurface` glyph with a localized accessible
   name (search, conversation Back/menu, and overflow).
 - **Prompt capsule:** A leading `20`-unit glyph and one-line `Body` label
-  (`16` side padding, `8` gap) filling its available width (Inbox `New
-  Message`, For You prompt).
+  (`16` side padding, `8` gap), both in `Placeholder` on plain surfaces,
+  filling its available width (Inbox `New Message`, For You prompt).
 - **Named menu capsule:** A glyph plus a short label when the menu holds a
   non-default choice (`16` side padding, `6` gap); the glyph alone otherwise
   (Inbox list menu).
@@ -248,12 +248,11 @@ Platform surface treatments:
     conversation bar draws floating controls.
 - **iOS:**
   - Uses native interactive **Liquid Glass** on exact `44pt` circles and
-    capsules (clear glass over plain pages and bars; `New Message` and prompt
-    capsules use `Placeholder` on plain pages).
+    capsules (clear glass over plain pages and bars).
   - Over strongly colored scenes or photos, floating glass controls add an
     `85%` veil of the page `Background` so controls stay lifted off the scene
-    in both themes, and prompt text switches to hierarchical `.secondary`
-    vibrancy so contrast holds over imagery.
+    in both themes, and prompt text switches from `Placeholder` to hierarchical
+    `.secondary` vibrancy so contrast holds over imagery.
 
 ## Tool directories and actions
 
@@ -454,7 +453,7 @@ or text aligned to the surrounding prose edge.
     fixed in place.
 - **iOS:**
   - Standalone first-party fields use `52pt` minimum height on `input` fill
-    with a `0.5pt` `controlBorder` hairline that strengthens to `primary` with
+    with a `0.5pt` `control-border` hairline that strengthens to `primary` with
     a `10%` `3pt` focus ring when focused (`50%` opacity when disabled).
   - Grouped form sheets use native inset-grouped `Form`/`List` fields and menu
     value pickers, while single-field renames use the native name alert above.
