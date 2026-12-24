@@ -292,10 +292,11 @@ class OkouBadgesTest : CoreUiActivityFixture() {
             settledUnread.assertPixelColor(52, 20, running, "Settled unread dot center")
             settledUnread.assertPixelColor(44, 20, BADGE_HOST_COLOR, "Settled 5 dp unread cutout")
             settledUnread.assertPixelColor(40, 20, BADGE_GLYPH_COLOR, "Running cutout shrank")
+            // Check above the 6 dp unread dot (y = 14..26), where only the 10 dp spinner overflows.
             settledUnread.assertRegionHasColor(
                 running,
                 xRange = 42..62,
-                yRange = 10..15,
+                yRange = 10..12,
                 present = false,
                 label = "No spinner overflow after settling to unread",
             )
