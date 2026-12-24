@@ -19,7 +19,6 @@ import ai.okou.android.core.ui.R as UiR
 import android.graphics.Point
 import android.graphics.Rect
 import android.os.Build
-import android.view.KeyEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModelProvider
@@ -202,7 +201,7 @@ class NativeRealtimeTest {
             condition("The suggestion stays editable") {
                 device.findObject(editText())?.text == expectedDraft
             }
-            assertTrue(device.pressKeyCode(KeyEvent.KEYCODE_BACK))
+            device.pressBackKey()
             ime(false)
             val replyBounds = checkNotNull(device.findObject(reply)).visibleBounds
             external.snapshot.value =
@@ -257,7 +256,7 @@ class NativeRealtimeTest {
             checkNotNull(device.waitObject(app.pkgDesc(queueTitle))).click()
             text("External automation")
             // The queue can close without the accessibility event awaited by pressBack().
-            assertTrue("Could not inject Back", device.pressKeyCode(KeyEvent.KEYCODE_BACK))
+            device.pressBackKey()
             condition("System Back closes the queue") { !device.hasObject(label(queueTitle)) }
             assertEquals(expectedDraft, checkNotNull(device.findObject(editText())).text)
 
@@ -423,8 +422,7 @@ class NativeRealtimeTest {
                     """{"rows":[${rows.filter { it.seqId > since }.joinToString(",") { it.archiveJson() }}],"cursor":{"lastEventId":"${last.id}","lastSeqId":${last.seqId}},"hasMore":false}""",
                 )
             }
-            val followupEditor = checkNotNull(device.findObject(editText()))
-            followupEditor.setText("Native follow-up")
+            checkNotNull(device.findObject(editText())).setText("Native follow-up")
             checkNotNull(
                     device.waitObject(
                         app.pkgDesc(UiR.string.composer_send).clickable(true).enabled(true),

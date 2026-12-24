@@ -29,16 +29,8 @@ import androidx.compose.ui.graphics.PixelMap
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.test.ComposeUiTestConfig
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.captureToImage
-import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.compose.ui.test.onAllNodesWithTag
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.onRoot
-import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -603,8 +595,7 @@ internal class OkouNavDisplayTest : OkouNavDisplayFixture() {
         )
         cancelBack()
         drag(progress = 0.8f, edge = NavigationEvent.EDGE_RIGHT)
-        val leftSlide = pageUnclipped(1)
-        assertTrue(leftSlide.left < initial.left)
+        assertTrue(pageUnclipped(1).left < initial.left)
         assertTrue(
             "Expected left slide to stay clipped inside $containerBounds, saw ${pageBounds("nav-page-1")}",
             pageBounds("nav-page-1").left >= containerBounds.left - 0.5f,

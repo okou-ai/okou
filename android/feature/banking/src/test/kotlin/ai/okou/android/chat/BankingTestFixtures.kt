@@ -2,9 +2,9 @@ package ai.okou.android.chat
 
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.ApiTransport
-import ai.okou.android.api.WorkspaceTokenProvider
 import ai.okou.android.errorResponse
 import ai.okou.android.jsonResponse
+import ai.okou.android.testApiTransport
 import ai.okou.android.withTouchMode
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.graphics.Color
@@ -359,13 +359,7 @@ internal class BankingTestServer(
                 }
             }
         server.start()
-        transport =
-            ApiTransport(
-                server.url("/"),
-                WorkspaceTokenProvider { "test-token" },
-                version = "0.1.0",
-                allowLoopbackCleartext = true,
-            )
+        transport = server.testApiTransport { "test-token" }
         service = CanonicalBankingActionService(transport, reverify)
     }
 

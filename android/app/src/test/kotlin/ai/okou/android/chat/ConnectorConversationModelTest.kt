@@ -3,7 +3,6 @@ package ai.okou.android.chat
 import ai.okou.android.*
 import ai.okou.android.SuspendGate
 import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.ApiTransport
 import ai.okou.android.api.generated.AcceptedInput
 import ai.okou.android.api.generated.SendRequestVariant1
 import ai.okou.android.api.httpError
@@ -55,12 +54,8 @@ internal inline fun withMockConnectorService(
     MockWebServer().use { server ->
         configure(server)
         server.start()
-        ApiTransport(
-                server.url("/"),
-                { "fixture-token" },
-                version = "1.0.0",
-                allowLoopbackCleartext = true,
-            )
+        server
+            .testApiTransport("1.0.0") { "fixture-token" }
             .use { transport -> block(server, ConnectorService(transport) {}) }
     }
 
@@ -375,15 +370,9 @@ class ConnectorConversationModelTest {
         withMockConnectorService(
             configure = { server ->
                 repeat(2) {
-                    server.enqueue(
-                        jsonResponse(
-                            """{"permissions":{"connectorSlug":"github","label":"GitHub","icon":{"url":"https://example.test/icon.png","invertInDarkMode":false},"permissionCount":1,"permissions":[{"name":"repo:read"}],"categories":null,"defaultPolicy":{"permissionDefault":"deny","unknownPolicy":"ask"}}}""",
-                        ),
-                    )
-                    server.enqueue(
-                        jsonResponse(
-                            """{"target":{"kind":"builtin","connectorSlug":"github"},"grants":[{"permission":"repo:read","action":"allow","expiresAt":"$expiresAt"}]}""",
-                        ),
+                    server.enqueueJson(
+                        """{"permissions":{"connectorSlug":"github","label":"GitHub","icon":{"url":"https://example.test/icon.png","invertInDarkMode":false},"permissionCount":1,"permissions":[{"name":"repo:read"}],"categories":null,"defaultPolicy":{"permissionDefault":"deny","unknownPolicy":"ask"}}}""",
+                        """{"target":{"kind":"builtin","connectorSlug":"github"},"grants":[{"permission":"repo:read","action":"allow","expiresAt":"$expiresAt"}]}""",
                     )
                 }
             },

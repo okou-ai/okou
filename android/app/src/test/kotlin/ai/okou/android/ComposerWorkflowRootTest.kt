@@ -30,7 +30,6 @@ import org.robolectric.shadows.ShadowDialog
 
 private const val POPUP_TAG = "composer-workflow-popup"
 private const val SEARCH_TAG = "composer-workflow-search"
-private const val OPTIONS_BTN = "chat-options-button"
 
 @Config(
     sdk = [35],
@@ -55,8 +54,6 @@ internal class ComposerWorkflowRootTest : ChatComposerRootTestFixture() {
     }
 
     private fun inDialog(matcher: SemanticsMatcher) = matcher and hasAnyAncestor(isDialog())
-
-    private fun latestDialog() = compose.runOnIdle { ShadowDialog.getLatestDialog() }
 
     private fun startWorkflows(
         releaseContext: Boolean = true,

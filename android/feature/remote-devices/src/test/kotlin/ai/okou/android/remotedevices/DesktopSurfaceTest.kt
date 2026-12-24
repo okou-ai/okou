@@ -1,6 +1,5 @@
 package ai.okou.android.remotedevices
 
-import ai.okou.android.OkouTheme
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
@@ -8,13 +7,8 @@ import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.test.assertIsSelected
-import androidx.compose.ui.test.click
+import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.test.runTest
@@ -41,7 +35,7 @@ internal class DesktopSurfaceTest {
         val second = RemoteDisplay(2, 180, 320, false)
         val single = DisplayCatalog(1, 0, 1, 320, 180, listOf(first))
         targets.configure(single, output)
-        compose.setContent { OkouTheme(false) { ViewerMenu(null, session) {} } }
+        compose.setOkouContent { ViewerMenu(null, session) {} }
         val more = compose.onNodeWithContentDescription("More actions")
         more.assertDoesNotExist()
         val both = single.copy(displays = listOf(first, second))
@@ -83,7 +77,7 @@ internal class DesktopSurfaceTest {
         val displays = listOf(RemoteDisplay(1, 320, 180, true), RemoteDisplay(2, 180, 320, false))
         val initial = DisplayCatalog(1, 0, 1, 320, 180, displays)
         session.targets.configure(initial, sender)
-        compose.setContent { OkouTheme(false) { ViewerMenu(null, session) {} } }
+        compose.setOkouContent { ViewerMenu(null, session) {} }
         fun openPicker() {
             compose.onNodeWithContentDescription("More actions").performClick()
             compose.onNodeWithText("Displays").performClick()
@@ -149,9 +143,7 @@ internal class DesktopSurfaceTest {
     fun twoFingerTapRightClicksOnlyOnTheMacTouchpad() {
         val input = DesktopInput(DisplaySpec(200, 200, Avc), pixelScroll = true)
         val mac = mutableStateOf(false)
-        compose.setContent {
-            OkouTheme(false) { DesktopTouchpad(input, mac.value, Modifier.size(300.dp, 200.dp)) }
-        }
+        compose.setOkouContent { DesktopTouchpad(input, mac.value, Modifier.size(300.dp, 200.dp)) }
         val pad = compose.onNodeWithContentDescription("Trackpad.", substring = true)
         fun twoFingerTap() {
             pad.performTouchInput {
@@ -178,9 +170,7 @@ internal class DesktopSurfaceTest {
     @Test
     fun turningTwoFingersAroundTheirCenterDoesNotRightClick() {
         val input = DesktopInput(DisplaySpec(200, 200, Avc), pixelScroll = true)
-        compose.setContent {
-            OkouTheme(false) { DesktopTouchpad(input, true, Modifier.size(300.dp, 200.dp)) }
-        }
+        compose.setOkouContent { DesktopTouchpad(input, true, Modifier.size(300.dp, 200.dp)) }
         compose.onNodeWithContentDescription("Trackpad.", substring = true).performTouchInput {
             down(0, center - Offset(40f, 0f))
             down(1, center + Offset(40f, 0f))
@@ -196,9 +186,7 @@ internal class DesktopSurfaceTest {
     @Test
     fun macHoldDragsFromTheCurrentPointerAndReleasesOnLift() {
         val input = DesktopInput(DisplaySpec(200, 200, Avc), pixelScroll = true)
-        compose.setContent {
-            OkouTheme(false) { DesktopTouchpad(input, true, Modifier.size(300.dp, 200.dp)) }
-        }
+        compose.setOkouContent { DesktopTouchpad(input, true, Modifier.size(300.dp, 200.dp)) }
         compose.onNodeWithContentDescription("Trackpad.", substring = true).performTouchInput {
             down(center)
             advanceEventTime(viewConfiguration.longPressTimeoutMillis + 1)
@@ -219,10 +207,8 @@ internal class DesktopSurfaceTest {
         val input = DesktopInput(display, pixelScroll = true)
         val session = DesktopSession()
         val zoom = DesktopZoom()
-        compose.setContent {
-            OkouTheme(false) {
-                Box(Modifier.size(200.dp)) { DesktopSurface(session, display, input, zoom) }
-            }
+        compose.setOkouContent {
+            Box(Modifier.size(200.dp)) { DesktopSurface(session, display, input, zoom) }
         }
         val surface = compose.onNodeWithContentDescription("Remote desktop")
         surface.performTouchInput {

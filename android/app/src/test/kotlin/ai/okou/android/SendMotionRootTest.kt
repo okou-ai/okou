@@ -1,14 +1,7 @@
 package ai.okou.android
 
 import ai.okou.android.designsystem.foundations.OkouMotion
-import androidx.compose.ui.test.SemanticsNodeInteraction
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.getUnclippedBoundsInRoot
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollToIndex
-import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.*
 import java.util.UUID
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
@@ -135,11 +128,11 @@ internal class SendMotionRootTest : ChatComposerRootTestFixture() {
             }
         }
         app.contextGate.countDown()
-        waitExists(hasText("Personal chat"), 10_000)
+        waitExists(hasText("Personal chat"))
         text("Personal chat").performClick()
         captureOwners()
         awaitConversation { editor?.uiState?.value?.journal != null }
-        waitExists(hasTestTag("message_${rowIds.last()}"), 10_000)
+        waitExists(hasTestTag("message_${rowIds.last()}"))
         compose.waitForIdle()
     }
 

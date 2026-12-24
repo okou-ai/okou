@@ -3,10 +3,7 @@ package ai.okou.android.artifacts
 import ai.okou.android.api.parseHttpsUrl
 import ai.okou.android.chat.TrustedPlatformUrls
 import okhttp3.HttpUrl.Companion.toHttpUrl
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 
 class MessageArtifactLinkTest {

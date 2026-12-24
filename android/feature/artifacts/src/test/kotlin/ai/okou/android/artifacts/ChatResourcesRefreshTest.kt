@@ -1,5 +1,6 @@
 package ai.okou.android.artifacts
 
+import ai.okou.android.jsonResponse
 import ai.okou.android.releaseLatches
 import android.graphics.Color
 import coil3.imageLoader
@@ -108,9 +109,8 @@ class ChatResourcesRefreshTest {
                     check(started.trySend(checkNotNull(path)).isSuccess)
                     val gate = if (firstRound) releaseFirst else releaseFollowUp
                     check(gate.await(8, TimeUnit.SECONDS))
-                    if (firstRound || path.endsWith("/children"))
-                        artifactJsonResponse(EmptyRelations)
-                    else artifactJsonResponse(UpdatedCommunications)
+                    if (firstRound || path.endsWith("/children")) jsonResponse(EmptyRelations)
+                    else jsonResponse(UpdatedCommunications)
                 } else null
             }
             releaseLatches(releaseFirst, releaseFollowUp) {
@@ -159,12 +159,12 @@ class ChatResourcesRefreshTest {
                         check(started.trySend(checkNotNull(path)).isSuccess)
                         check(releaseOriginal.await(8, TimeUnit.SECONDS))
                         check(originalReleased.trySend(Unit).isSuccess)
-                        if (path.endsWith("/children")) artifactJsonResponse(EmptyRelations)
-                        else artifactJsonResponse(UpdatedCommunications)
+                        if (path.endsWith("/children")) jsonResponse(EmptyRelations)
+                        else jsonResponse(UpdatedCommunications)
                     }
                     in newPaths -> {
                         check(started.trySend(checkNotNull(path)).isSuccess)
-                        artifactJsonResponse(EmptyRelations)
+                        jsonResponse(EmptyRelations)
                     }
                     else -> null
                 }
@@ -210,7 +210,7 @@ class ChatResourcesRefreshTest {
                     if (deny) {
                         check(releaseDenial.await(8, TimeUnit.SECONDS))
                         MockResponse().setResponseCode(403)
-                    } else artifactJsonResponse(EmptyRelations)
+                    } else jsonResponse(EmptyRelations)
                 } else null
             }
             releaseLatches(releaseDenial) {
@@ -329,14 +329,14 @@ class ChatResourcesRefreshTest {
                     path == "/api/artifacts/catalog" -> {
                         catalogRequests++
                         when (catalogRequests) {
-                            1 -> artifactJsonResponse(twoItemPage)
+                            1 -> jsonResponse(twoItemPage)
                             2 -> {
                                 startedSecond.trySend(Unit)
                                 check(releaseSecond.await(8, TimeUnit.SECONDS))
                                 releasedSecond.trySend(Unit)
-                                artifactJsonResponse(partialPageWithCursor)
+                                jsonResponse(partialPageWithCursor)
                             }
-                            else -> artifactJsonResponse(twoItemPage)
+                            else -> jsonResponse(twoItemPage)
                         }
                     }
                     path != null && path.startsWith("/api/artifacts/") -> {
@@ -401,7 +401,7 @@ class ChatResourcesRefreshTest {
                 check(pages.trySend(id).isSuccess)
                 if (cursor == null) {
                     if (version == "new") check(refresh.await(8, TimeUnit.SECONDS))
-                    artifactJsonResponse(
+                    jsonResponse(
                         singleArtifactCatalogJson(id)
                             .replace(
                                 """"nextCursor":null""",
@@ -410,7 +410,7 @@ class ChatResourcesRefreshTest {
                     )
                 } else {
                     check(release.await(8, TimeUnit.SECONDS))
-                    artifactJsonResponse(singleArtifactCatalogJson(id))
+                    jsonResponse(singleArtifactCatalogJson(id))
                 }
             }
             releaseLatches(release, refresh) {
@@ -478,8 +478,7 @@ class ChatResourcesRefreshTest {
                 runStep { changes.emit(resync) }
                 api.setCatalogByKind { checkNotNull(it) }
                 model.query(files, debounce = false)
-                val result = model.awaitReadyCatalog(files)
-                assertEquals("file", result.page?.items?.single()?.id)
+                assertEquals("file", model.awaitReadyCatalog(files).page?.items?.single()?.id)
             }
             runCurrent()
             assertNull(model.observeCatalog(files).value.reading)
@@ -584,7 +583,7 @@ class ChatResourcesRefreshTest {
                         else -> releaseDetour
                     }
                 check(gate.await(8, TimeUnit.SECONDS))
-                artifactJsonResponse(
+                jsonResponse(
                     singleArtifactCatalogJson(if (kind == "file") "file-2" else "all-2"),
                 )
             }
@@ -697,17 +696,17 @@ class ChatResourcesRefreshTest {
             val previewStarted = Channel<Unit>(1)
             val releasePreview = CountDownLatch(1)
             api.onPath("/api/artifacts/catalog") {
-                artifactJsonResponse(singleArtifactCatalogJson(previewId))
+                jsonResponse(singleArtifactCatalogJson(previewId))
             }
             api.onPath("/api/chat-threads/$TEST_CHAT_PERSONAL/relations/children") {
                 relationsStarted.trySend(Unit)
                 check(releaseRelations.await(8, TimeUnit.SECONDS))
-                artifactJsonResponse(EmptyRelations)
+                jsonResponse(EmptyRelations)
             }
             api.onPath("/api/artifacts/catalog/$previewId") {
                 previewStarted.trySend(Unit)
                 check(releasePreview.await(8, TimeUnit.SECONDS))
-                artifactJsonResponse(
+                jsonResponse(
                     """{"id":"$previewId","title":"Spec","kind":"file","createdAt":"2026-04-01T12:00:00.000Z","updatedAt":"2026-04-01T12:00:00.000Z","thumbnail":null,"sourceChatThreadId":null}""",
                 )
             }
@@ -783,7 +782,7 @@ class ChatResourcesRefreshTest {
 
     private fun ArtifactsTestApi.setCatalogByKind(idForKind: (String?) -> String) =
         onCatalog { kind ->
-            artifactJsonResponse(singleArtifactCatalogJson(idForKind(kind)))
+            jsonResponse(singleArtifactCatalogJson(idForKind(kind)))
         }
 
     private suspend fun withCatalogGate(
@@ -799,7 +798,7 @@ class ChatResourcesRefreshTest {
                 started.trySend(kind ?: "ALL").isSuccess,
             )
             check(release.await(8, TimeUnit.SECONDS))
-            artifactJsonResponse(singleArtifactCatalogJson(artifactId))
+            jsonResponse(singleArtifactCatalogJson(artifactId))
         }
         try {
             block(started)

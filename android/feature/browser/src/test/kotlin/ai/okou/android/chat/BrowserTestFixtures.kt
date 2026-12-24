@@ -2,23 +2,16 @@ package ai.okou.android.chat
 
 import ai.okou.android.api.ApiTransport
 import ai.okou.android.api.SignedTransferClient
-import ai.okou.android.api.WorkspaceTokenProvider
 import ai.okou.android.jsonResponse
+import ai.okou.android.testApiTransport
 import ai.okou.android.withTouchMode
 import android.content.Context
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.test.SemanticsNodeInteraction
-import androidx.compose.ui.test.hasAnyAncestor
-import androidx.compose.ui.test.hasClickAction
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.AndroidComposeTestRule
 import androidx.compose.ui.test.junit4.ComposeTestRule
-import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ApplicationProvider
@@ -197,13 +190,7 @@ internal class BrowserHttpFixture(
                     commandResponse(request) ?: MockResponse().setResponseCode(404)
             }
         server.start()
-        transport =
-            ApiTransport(
-                server.url("/"),
-                WorkspaceTokenProvider { "token" },
-                version = "0.1.0",
-                allowLoopbackCleartext = true,
-            )
+        transport = server.testApiTransport()
         authorizations = CanonicalBrowserAuthorizationService(transport)
         sessions = CanonicalBrowserSessionService(transport)
     }
@@ -265,13 +252,7 @@ internal class BrowserUserActionTestFixture(
                 }
             }
         server.start()
-        transport =
-            ApiTransport(
-                server.url("/"),
-                WorkspaceTokenProvider { "token" },
-                version = "0.1.0",
-                allowLoopbackCleartext = true,
-            )
+        transport = server.testApiTransport()
         service =
             CanonicalBrowserUserActionService(
                 transport,

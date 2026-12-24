@@ -13,6 +13,7 @@ import ai.okou.android.connectors.ConnectorTarget
 import ai.okou.android.connectors.ConnectorUiState
 import ai.okou.android.designsystem.foundations.okouColors
 import ai.okou.android.resolvePalette
+import ai.okou.android.setSystemThemedContent
 import ai.okou.android.textLayoutResult
 import ai.okou.android.withKeyboardInput
 import androidx.compose.foundation.layout.Box
@@ -31,30 +32,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.test.SemanticsNodeInteraction
-import androidx.compose.ui.test.assertCountEquals
-import androidx.compose.ui.test.assertHasClickAction
-import androidx.compose.ui.test.assertHasNoClickAction
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsFocused
-import androidx.compose.ui.test.assertIsNotFocused
-import androidx.compose.ui.test.click
-import androidx.compose.ui.test.getUnclippedBoundsInRoot
-import androidx.compose.ui.test.onAllNodesWithTag
-import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performSemanticsAction
-import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
 import kotlinx.coroutines.flow.MutableStateFlow
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
@@ -90,12 +73,9 @@ internal class WorkflowRecapCardTest : ActivityComposeFixture() {
                 ConversationMessageRow(
                     entry,
                     links =
-                        ConversationLinkActions(
-                            open = { link, _ -> opened = link },
-                            restoreKey = null,
-                            restored = {},
-                            canOpenTrigger = { available.value },
-                        ),
+                        testLinkActions(canOpenTrigger = { available.value }) { link, _ ->
+                            opened = link
+                        },
                 )
         }
         val header = text("Morning digest")
@@ -126,12 +106,10 @@ internal class WorkflowRecapCardTest : ActivityComposeFixture() {
         val share = mutableStateOf(false)
         val directory = MutableStateFlow(ConnectorUiState())
         val workspace = mutableStateOf(directory)
-        compose.setContent {
-            OkouTheme {
-                CompositionLocalProvider(LocalWorkflowRecapCatalog provides workspace.value) {
-                    if (share.value) ConversationShareMessage(row.message)
-                    else ConversationMessageRow(row)
-                }
+        compose.setSystemThemedContent {
+            CompositionLocalProvider(LocalWorkflowRecapCatalog provides workspace.value) {
+                if (share.value) ConversationShareMessage(row.message)
+                else ConversationMessageRow(row)
             }
         }
         fun assertLabels(github: String, gmail: String) {
@@ -196,7 +174,7 @@ internal class WorkflowRecapCardTest : ActivityComposeFixture() {
     fun appendingAConfirmationKeepsKeyboardFocusOnTheCard() = compose.withKeyboardInput {
         val card = recapEvent(1)
         val row = mutableStateOf(reply(card))
-        val links = ConversationLinkActions(open = { _, _ -> }, restoreKey = null, restored = {})
+        val links = testLinkActions()
         setThemedContent { ConversationMessageRow(row.value, links = links) }
         val header = text("Morning digest")
         header.performSemanticsAction(SemanticsActions.RequestFocus)
@@ -220,7 +198,7 @@ internal class WorkflowRecapCardTest : ActivityComposeFixture() {
             )
         val updated = recapEvent(3, content.replace("Morning digest", "Revised digest"))
         val row = mutableStateOf(reply(first, second))
-        val links = ConversationLinkActions(open = { _, _ -> }, restoreKey = null, restored = {})
+        val links = testLinkActions()
         setThemedContent {
             LazyColumn(reverseLayout = true) {
                 val entry = row.value
@@ -246,7 +224,7 @@ internal class WorkflowRecapCardTest : ActivityComposeFixture() {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 ConversationMessageRow(
                     row.value,
-                    artifactActions = ChatArtifactActions({ _, _ -> }, null, {}),
+                    artifactActions = testArtifactActions(),
                 )
             }
         }
@@ -264,12 +242,10 @@ internal class WorkflowRecapCardTest : ActivityComposeFixture() {
     fun replyActionsUseTheGapForTheLastVisibleBlock() {
         val card = recapEvent(1)
         val row = mutableStateOf(reply(card))
-        compose.setContent {
-            OkouTheme {
-                Column {
-                    Box(Modifier.spaceAfterFinalFrame()) { ConversationMessageRow(row.value) }
-                    ConversationReplyActions(ResolvedTurnActions(copyReply = row.value.results))
-                }
+        compose.setSystemThemedContent {
+            Column {
+                Box(Modifier.spaceAfterFinalFrame()) { ConversationMessageRow(row.value) }
+                ConversationReplyActions(ResolvedTurnActions(copyReply = row.value.results))
             }
         }
         fun gap() =
@@ -319,7 +295,7 @@ internal class WorkflowRecapCardTest : ActivityComposeFixture() {
                 WorkflowRecapCard(
                     recap,
                     "idless",
-                    ConversationLinkActions({ _, _ -> error("No workflow") }, null, {}),
+                    testLinkActions { _, _ -> error("No workflow") },
                 )
             }
         }

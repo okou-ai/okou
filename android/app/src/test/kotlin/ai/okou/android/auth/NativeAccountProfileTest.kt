@@ -9,6 +9,7 @@ import ai.okou.android.TestOkouApplication
 import ai.okou.android.assertColorClose
 import ai.okou.android.dispatchImeInsets
 import ai.okou.android.resolvePalette
+import ai.okou.android.setSystemThemedContent
 import ai.okou.android.textLayoutResult
 import ai.okou.android.withTestFontScale
 import androidx.compose.foundation.layout.Box
@@ -135,16 +136,14 @@ internal class NativeAccountProfileTest : ActivityComposeFixture() {
             compose.runOnIdle { lifecycle.value = Lifecycle.State.RESUMED }
         }
 
-        compose.setContent {
-            OkouTheme {
-                Box(Modifier.fillMaxSize().safeDrawingPadding().testTag("viewport")) {
-                    ScopedEntryLifecycleOwner(lifecycle.value) {
-                        OkouNavDisplay(
-                            backStack = listOf("settings", "account"),
-                            onBack = { error("Back left the profile") },
-                        ) { page ->
-                            if (page == "account") NativeAccountProfile {}
-                        }
+        compose.setSystemThemedContent {
+            Box(Modifier.fillMaxSize().safeDrawingPadding().testTag("viewport")) {
+                ScopedEntryLifecycleOwner(lifecycle.value) {
+                    OkouNavDisplay(
+                        backStack = listOf("settings", "account"),
+                        onBack = { error("Back left the profile") },
+                    ) { page ->
+                        if (page == "account") NativeAccountProfile {}
                     }
                 }
             }
@@ -235,7 +234,7 @@ internal class NativeAccountProfileTest : ActivityComposeFixture() {
             app.profile.value = app.profile.value.copy(firstName = name, username = "taylor")
             val first = app.accounts.value.first()
             app.accounts.value = listOf(first, first.copy(id = "two"))
-            compose.setContent { OkouTheme { NativeAccountProfile {} } }
+            compose.setSystemThemedContent { NativeAccountProfile {} }
             assertTrue(text(name).textLayoutResult().lineCount > 1)
             for (id in
                 listOf("manageAccount", "security", "switchAccount", "addAccount", "signOut")) {
@@ -247,7 +246,7 @@ internal class NativeAccountProfileTest : ActivityComposeFixture() {
     @Config(qualifiers = "en-rUS-w320dp-h640dp")
     fun profileEditorKeepsTheFocusedFieldAndSaveReachableAboveTheKeyboard() =
         withTestFontScale(2f, recreate = { compose.activityRule.scenario.recreate() }) {
-            compose.setContent { OkouTheme { NativeAccountProfile {} } }
+            compose.setSystemThemedContent { NativeAccountProfile {} }
             text(compose.activity.getString(ClerkR.string.edit_profile))
                 .performScrollTo()
                 .performClick()
@@ -279,7 +278,7 @@ internal class NativeAccountProfileTest : ActivityComposeFixture() {
     @Config(qualifiers = "en-rUS-w640dp-h360dp-land")
     fun shortProfileScrollsAndNestedBackReturnsToTheAccount() {
         var dismissals = 0
-        compose.setContent { OkouTheme { NativeAccountProfile { dismissals++ } } }
+        compose.setSystemThemedContent { NativeAccountProfile { dismissals++ } }
         row("signOut").performScrollTo().assertIsDisplayed().assertHeightIsAtLeast(48.dp)
         val manage = row("manageAccount").performScrollTo()
         val position = manage.getUnclippedBoundsInRoot().top

@@ -5,10 +5,7 @@ import android.graphics.Bitmap
 import androidx.exifinterface.media.ExifInterface
 import java.io.File
 import java.io.RandomAccessFile
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder

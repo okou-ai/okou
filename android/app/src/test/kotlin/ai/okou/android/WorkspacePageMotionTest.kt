@@ -39,20 +39,8 @@ import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.test.ComposeUiTestConfig
-import androidx.compose.ui.test.SemanticsMatcher
-import androidx.compose.ui.test.assert
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsSelected
-import androidx.compose.ui.test.assertTextContains
-import androidx.compose.ui.test.captureToImage
-import androidx.compose.ui.test.getUnclippedBoundsInRoot
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.junit.Assert.*
@@ -599,8 +587,7 @@ internal class WorkspacePageMotionTest : ComposeRuleFixture {
         }
         val beforePromotion = checkNotNull(compose.runOnIdle { activeToken })
         compose.runOnIdle { conversationId.value = TITLE_CHAT_A }
-        val afterPromotion = checkNotNull(compose.runOnIdle { activeToken })
-        assertSame(beforePromotion, afterPromotion)
+        assertSame(beforePromotion, checkNotNull(compose.runOnIdle { activeToken }))
         compose.runWithManualClock {
             compose.runOnIdle { sharing.value = true }
             val blended = transitionFrame("chrome") { it.blue in 0.05f..0.95f }.center()

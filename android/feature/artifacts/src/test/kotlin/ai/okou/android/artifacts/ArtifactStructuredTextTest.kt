@@ -1,11 +1,7 @@
 package ai.okou.android.artifacts
 
 import kotlinx.coroutines.test.runTest
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 
 class ArtifactStructuredTextTest {
@@ -407,15 +403,10 @@ class ArtifactStructuredTextTest {
         }
 
         // Exact depth boundary: 64 nested arrays pass, 65 returns null.
-        val depth64 = "[".repeat(MAX_JSON_PREVIEW_DEPTH) + "]".repeat(MAX_JSON_PREVIEW_DEPTH)
-        val depth65 =
-            "[".repeat(MAX_JSON_PREVIEW_DEPTH + 1) + "]".repeat(MAX_JSON_PREVIEW_DEPTH + 1)
-        assertNotNull(formatJsonForPreview(depth64))
-        assertNull(formatJsonForPreview(depth65))
-
-        // Deeply nested input (10,000 levels) must bail iteratively with zero StackOverflowError.
-        val depth10000 = "[".repeat(10_000) + "]".repeat(10_000)
-        assertNull(formatJsonForPreview(depth10000))
+        fun nested(depth: Int) = formatJsonForPreview("[".repeat(depth) + "]".repeat(depth))
+        assertNotNull(nested(MAX_JSON_PREVIEW_DEPTH))
+        assertNull(nested(MAX_JSON_PREVIEW_DEPTH + 1))
+        assertNull(nested(10_000))
 
         // Line budget overflow (> 10,000 lines) returns null.
         val manyElements = "[" + (1..MAX_JSON_PREVIEW_LINES).joinToString(",") + "]"
@@ -526,7 +517,7 @@ class ArtifactStructuredTextTest {
         val staleTotalCsv = prepare(csv, "a,b\n1,2\n3,4\n5,partial", 21L, 21L)
         assertEquals(ArtifactTextTruncation(21L, null, 3), staleTotalCsv.truncation)
         val staleTotalText = prepare(plain, "line1\nline2", 21L, 10L)
-        assertEquals(ArtifactTextTruncation(21L, null), staleTotalText.truncation)
+        assertEquals(ArtifactTextTruncation(21L), staleTotalText.truncation)
     }
 
     @Test

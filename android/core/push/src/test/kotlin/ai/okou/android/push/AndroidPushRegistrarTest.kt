@@ -285,7 +285,7 @@ class AndroidPushRegistrarTest {
 
     @Test
     fun authorizationErrorsReportFailureOnlyForTheActiveRegistrationSession() = runTest {
-        val active = testPushAuthState("user-a", "sess-a", "org-a")
+        val active = testPushAuthState("user-a", "sess-a")
         val auth = FakePushAuthentication(active)
         val service = RecordingPushService()
         val diagnostics = PushDiagnostics(auth, backgroundScope)
@@ -510,8 +510,7 @@ class AndroidPushRegistrarTest {
         }
     }
 
-    private fun defaultAuth() =
-        FakePushAuthentication(testPushAuthState("user-a", "sess-a", "org-a"))
+    private fun defaultAuth() = FakePushAuthentication(testPushAuthState("user-a", "sess-a"))
 
     private suspend fun TestScope.withChildScope(block: suspend (CoroutineScope) -> Unit) {
         val job = SupervisorJob(backgroundScope.coroutineContext[Job])

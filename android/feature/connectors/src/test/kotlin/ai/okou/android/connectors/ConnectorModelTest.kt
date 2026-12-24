@@ -45,10 +45,7 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -628,8 +625,7 @@ internal class ConnectorModelTest : ConnectorModelTestFixture() {
 
             fixture.removeAccount(id)
             model.setMemberPolicy(id, ConnectorAccountPolicyChoice.Deny)
-            val missing = model.memberPolicies.awaitPolicyFailure()
-            assertEquals(calendarTarget, missing.value.target)
+            assertEquals(calendarTarget, model.memberPolicies.awaitPolicyFailure().value.target)
             model.await { it.accountsFor(CONNECTOR_CALENDAR).none { account -> account.id == id } }
         }
 
@@ -1124,8 +1120,7 @@ internal class ConnectorAccountModelTest : ConnectorModelTestFixture() {
         withModel(CONNECTOR_CALENDAR) { fixture, model ->
             fixture.rejectConnection = true
             model.rename(CONNECTOR_CALENDAR_PRIMARY, "Meeting calendar")
-            val failed = model.awaitProblem(ConnectorProblem.Network)
-            assertTrue(failed.canChangeAccounts)
+            assertTrue(model.awaitProblem(ConnectorProblem.Network).canChangeAccounts)
             assertEquals(0, fixture.renameRequests.get())
 
             fixture.rejectConnection = false

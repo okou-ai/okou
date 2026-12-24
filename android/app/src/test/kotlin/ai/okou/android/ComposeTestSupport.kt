@@ -57,31 +57,13 @@ import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
-import androidx.compose.ui.test.SemanticsMatcher
-import androidx.compose.ui.test.SemanticsNodeInteraction
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsEnabled
-import androidx.compose.ui.test.captureToImage
-import androidx.compose.ui.test.getUnclippedBoundsInRoot
-import androidx.compose.ui.test.hasAnyAncestor
-import androidx.compose.ui.test.hasContentDescription
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.AndroidComposeTestRule
 import androidx.compose.ui.test.junit4.ComposeContentTestRule
 import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
-import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performKeyInput
-import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performSemanticsAction
-import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
@@ -201,6 +183,10 @@ internal interface ComposeRuleFixture {
 
     fun clickThrough(vararg labels: String) {
         for (label in labels) text(label).performClick()
+    }
+
+    fun clickThrough(vararg nodes: SemanticsNodeInteraction) {
+        for (node in nodes) node.performClick()
     }
 
     fun dismissByDragHandle() {
@@ -882,6 +868,11 @@ internal fun assertFocusOutline(row: SemanticsNodeInteraction, surface: Color, o
     assertColorClose(pixels[x, 4], outline)
     assertColorClose(pixels[x, 5], surface)
 }
+
+internal fun ComposeContentTestRule.setSystemThemedContent(content: @Composable () -> Unit) =
+    setContent {
+        OkouTheme(content = content)
+    }
 
 internal fun ComposeContentTestRule.setOkouContent(
     dark: Boolean = false,

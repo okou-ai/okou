@@ -908,8 +908,7 @@ internal class ConversationHistoryTest : ConversationHistoryTestFixture() {
         val tail = row(id = "tail-event", seq = 39)
         val staleAppend =
             newer.copy(rows = newer.rows + tail, cursor = HistoryCursor(tail.id, tail.seqId))
-        val staleWrite = lease.saveHistory(staleAppend, 300, append)
-        assertNull(staleWrite)
+        assertNull(lease.saveHistory(staleAppend, 300, append))
         val persisted = checkNotNull(lease.loadHistory(CHAT_PERSONAL))
         assertEquals(rebuilt.rows + tail, persisted.checkpoint.rows)
     }

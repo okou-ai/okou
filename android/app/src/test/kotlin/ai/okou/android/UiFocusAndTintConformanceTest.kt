@@ -50,23 +50,8 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.test.ComposeUiTestConfig
-import androidx.compose.ui.test.SemanticsMatcher
-import androidx.compose.ui.test.SemanticsNodeInteraction
-import androidx.compose.ui.test.assert
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsEnabled
-import androidx.compose.ui.test.assertIsFocused
-import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.assertIsNotFocused
-import androidx.compose.ui.test.captureToImage
-import androidx.compose.ui.test.hasAnyAncestor
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.isDisplayed
+import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performMouseInput
-import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
@@ -93,8 +78,6 @@ private const val ACTION_COLOR_CHAT_B = "22222222-2222-4222-8222-222222222222"
 private const val EXACT_CHANNEL_TOLERANCE = 1.01f / 255f
 // Tells a quiet mark (gray-500) from a 38% disabled one, about 7 channel values apart.
 private const val MARK_TOLERANCE = 3.01f / 255f
-private val TINT_VARIANT_BLUE = Color(0xFF1565C0)
-private val TINT_SELECTED_RED = Color(0xFFB71C1C)
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp-mdpi")
@@ -605,8 +588,7 @@ internal class UiFocusAndTintConformanceTest : ComposeRuleFixture {
             expandProjects = { setOf(ACTION_COLOR_PROJECT) },
         )
         text("Show archived chats").assertDoesNotExist()
-        val project = text("Research")
-        project.performSemanticsAction(SemanticsActions.OnLongClick)
+        text("Research").performSemanticsAction(SemanticsActions.OnLongClick)
         text("New chat").assertDoesNotExist()
         compose.runOnIdle { enabled.value = true }
         text("New chat").performClick()
@@ -732,15 +714,6 @@ internal class UiFocusAndTintConformanceTest : ComposeRuleFixture {
         }
     }
 
-    private fun tintTestScheme() =
-        lightColorScheme(
-            surface = Color.White,
-            onSurface = Color.Black,
-            onSurfaceVariant = TINT_VARIANT_BLUE,
-            secondaryContainer = Color(0xFFFFF8E1),
-            onSecondaryContainer = TINT_SELECTED_RED,
-        )
-
     private fun renderChatListScreen(
         colorScheme: ColorScheme? = null,
         dark: () -> Boolean = { false },
@@ -848,13 +821,6 @@ internal class UiFocusAndTintConformanceTest : ComposeRuleFixture {
         val message = "Expected color $expected present=$present in x=$xRange y=$yRange"
         if (present) assertTrue(message, found) else assertFalse(message, found)
     }
-
-    private fun PixelMap.assertExactColor(
-        expected: Color,
-        present: Boolean = true,
-        xRange: IntRange = 0 until width,
-        yRange: IntRange = 0 until height,
-    ) = assertColor(expected, present, xRange, yRange, EXACT_CHANNEL_TOLERANCE)
 
     private fun PixelMap.containsColorIn(
         expected: Color,

@@ -8,22 +8,19 @@ import ai.okou.android.OkouColorPalette
 import ai.okou.android.OkouTheme
 import ai.okou.android.OkouTypography
 import ai.okou.android.TestBrowser
-import ai.okou.android.WorkspaceKeyboardInputModeManager
-import ai.okou.android.api.generated.CanonicalInteger1
-import ai.okou.android.api.generated.SettledRunUsage
+import ai.okou.android.assertMissing
 import ai.okou.android.hasTableCopy
 import ai.okou.android.remotedevices.ChromeProfile
 import ai.okou.android.resolvePalette
 import ai.okou.android.setOkouContent
+import ai.okou.android.setSystemThemedContent
 import ai.okou.android.testHistoryEvent
 import ai.okou.android.textLayoutResult
 import android.content.ActivityNotFoundException
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -39,27 +36,11 @@ import androidx.compose.ui.input.InputModeManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInputModeManager
-import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.test.assertHasNoClickAction
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsFocused
-import androidx.compose.ui.test.assertIsOff
-import androidx.compose.ui.test.assertIsOn
-import androidx.compose.ui.test.captureToImage
-import androidx.compose.ui.test.getUnclippedBoundsInRoot
-import androidx.compose.ui.test.hasClickAction
-import androidx.compose.ui.test.hasContentDescription
-import androidx.compose.ui.test.isToggleable
-import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollToKey
-import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.Density
-import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import kotlin.math.abs
@@ -76,27 +57,6 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [35], qualifiers = "en-rUS-w412dp-h780dp")
 internal class ConversationShareMessageTest : ContentComposeFixture() {
     private val type = OkouTypography
-
-    private fun setShareContent(
-        dark: () -> Boolean = { false },
-        fontScale: Float? = null,
-        layoutDirection: LayoutDirection? = null,
-        keyboardMode: Boolean = false,
-        content: @Composable () -> Unit,
-    ) = compose.setContent {
-        val baseDensity = LocalDensity.current
-        val baseDirection = LocalLayoutDirection.current
-        val baseInputMode = LocalInputModeManager.current
-        CompositionLocalProvider(
-            LocalDensity provides
-                if (fontScale == null) baseDensity else Density(baseDensity.density, fontScale),
-            LocalLayoutDirection provides (layoutDirection ?: baseDirection),
-            LocalInputModeManager provides
-                if (keyboardMode) WorkspaceKeyboardInputModeManager else baseInputMode,
-        ) {
-            OkouTheme(dark = dark(), content = content)
-        }
-    }
 
     @Test
     fun assistantMarkdownPreservesReadableLabelsWithoutLinksInLightAndDarkThemes() {
@@ -194,10 +154,8 @@ internal class ConversationShareMessageTest : ContentComposeFixture() {
                 textBlock("Read the [plan](https://example.org/plan)."),
             )
         var selected by mutableStateOf(false)
-        compose.setContent {
-            OkouTheme {
-                ConversationShareChoice(message, selected, onClick = { selected = !selected })
-            }
+        compose.setSystemThemedContent {
+            ConversationShareChoice(message, selected, onClick = { selected = !selected })
         }
         val row =
             compose.onNode(
@@ -211,34 +169,6 @@ internal class ConversationShareMessageTest : ContentComposeFixture() {
         row.performClick().assertIsOn()
         assertEquals(bounds, row.getUnclippedBoundsInRoot())
         row.performClick().assertIsOff()
-    }
-
-    private fun renderReplyActions(
-        usageCredits: Long? = null,
-        fontScale: Float? = null,
-        layoutDirection: LayoutDirection? = null,
-        width: Dp? = null,
-    ) {
-        val reply = sampleDebugReply()
-        val usage = usageCredits?.let(::sampleUsageResult)
-        setShareContent(fontScale = fontScale, layoutDirection = layoutDirection) {
-            val columnModifier =
-                (if (width == null) Modifier else Modifier.width(width)).padding(horizontal = 24.dp)
-            Column(columnModifier) {
-                ConversationMessageRow(ConversationMessage(reply))
-                ConversationReplyActions(
-                    actions =
-                        ResolvedTurnActions(
-                            debugRunId = SAMPLE_RUN_ID,
-                            copyReply = listOf(reply),
-                            shareReplyId = reply.id,
-                            usageRunId = usage?.let { SAMPLE_RUN_ID },
-                            usageResult = usage,
-                        ),
-                    onShare = { true },
-                )
-            }
-        }
     }
 
     @Test
@@ -257,7 +187,7 @@ internal class ConversationShareMessageTest : ContentComposeFixture() {
                 MarkdownHtmlPreviewHost { CompletableDeferred(true) },
             )
         ChatListApiFixture().use { api ->
-            setShareContent {
+            compose.setOkouContent {
                 val scope = rememberCoroutineScope()
                 val visit = remember {
                     ConversationShareVisit(
@@ -332,8 +262,7 @@ internal class ConversationShareMessageTest : ContentComposeFixture() {
         )
         text("Plan\nBrief\nFirst preview").assertIsDisplayed().assertHasNoClickAction()
         assertMissing("Plan\nLong\nHidden detail")
-        partialText("confirm").assertDoesNotExist()
-        tag("options-action-card").assertDoesNotExist()
+        assertMissing(partialText("confirm"), tag("options-action-card"))
     }
 
     @Test
@@ -506,7 +435,7 @@ internal class ConversationShareMessageTest : ContentComposeFixture() {
             ChatAttachmentReference("marked", "plan.v2.annotated.png", "image/png"),
             blocks.first().attachment,
         )
-        compose.setContent { OkouTheme { ConversationShareMessage(message) } }
+        compose.setSystemThemedContent { ConversationShareMessage(message) }
         for (label in
             listOf("Review plan\nBefore publishing", "Skill /review", "plan.v2.annotated.png")) {
             unmergedText(label).assertIsDisplayed().assertHasNoClickAction()
@@ -540,12 +469,10 @@ internal class ConversationShareMessageTest : ContentComposeFixture() {
                 "Weekly report",
                 """{"type":"file","fileId":"f1","filenameSnapshot":"brief.pdf","contentType":"application/pdf"}""",
             )
-        compose.setContent {
-            OkouTheme {
-                Column {
-                    ConversationShareMessage(mail)
-                    ConversationShareMessage(attachment)
-                }
+        compose.setSystemThemedContent {
+            Column {
+                ConversationShareMessage(mail)
+                ConversationShareMessage(attachment)
             }
         }
         val text = unmergedText(subject).assertIsDisplayed()
@@ -653,7 +580,7 @@ internal class ConversationShareMessageTest : ContentComposeFixture() {
             "Read [release notes](https://example.org/releases) and ![chart](https://example.org/chart.png)."
         val expected =
             "Read release notes (https://example.org/releases) and chart [https://example.org/chart.png]."
-        setShareContent {
+        compose.setOkouContent {
             HistoryMarkdown(
                 source = source,
                 style = MaterialTheme.typography.bodyLarge,
@@ -802,22 +729,7 @@ internal class ConversationShareMessageTest : ContentComposeFixture() {
         assertEquals(color, style.color)
     }
 
-    private fun sampleDebugReply() = testReply(SAMPLE_TEXT, id = "reply-1", runId = SAMPLE_RUN_ID)
-
-    private fun sampleUsageResult(totalCredits: Long = 148L) =
-        RunUsageResult(
-            revision = 0L,
-            usage =
-                SettledRunUsage(
-                    version = CanonicalInteger1,
-                    totalCredits = totalCredits,
-                    settledAt = "2026-12-10T00:00:00.000Z",
-                    breakdown = emptyList(),
-                ),
-        )
-
     private companion object {
         const val SAMPLE_RUN_ID = "4c4f797d-fe54-46b2-bf18-3e997647f7d0"
-        const val SAMPLE_TEXT = "The release checklist is ready."
     }
 }

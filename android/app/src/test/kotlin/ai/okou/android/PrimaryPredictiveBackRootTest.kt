@@ -7,21 +7,7 @@ import android.view.KeyEvent
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.test.SemanticsNodeInteraction
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertTextContains
-import androidx.compose.ui.test.captureToImage
-import androidx.compose.ui.test.hasClickAction
-import androidx.compose.ui.test.hasContentDescription
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.isDisplayed
-import androidx.compose.ui.test.onRoot
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performFirstLinkClick
-import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performSemanticsAction
-import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.width
 import java.util.concurrent.CopyOnWriteArrayList
@@ -502,8 +488,7 @@ internal class PrimaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture() 
         val back = startBack()
         text("Personal chat").performClick()
         awaitText("Launch checklist")
-        desc("Chat actions").performClick()
-        text("Find messages").performClick()
+        clickThrough(desc("Chat actions"), text("Find messages"))
         tag("conversation_find_query").performTextReplacement("checklist")
         waitExists(hasFindMatchCount(1))
         node(hasText("Launch checklist", substring = true) and hasClickAction()).performClick()

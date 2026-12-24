@@ -4,11 +4,7 @@ import ai.okou.android.BuildConfig
 import ai.okou.android.CHAT_IN_PROJECT
 import java.util.UUID
 import okhttp3.HttpUrl.Companion.toHttpUrl
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotEquals
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 
 internal class ConversationLinksTest : ConversationLinkFixture() {

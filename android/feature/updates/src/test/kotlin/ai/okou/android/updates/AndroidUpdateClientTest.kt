@@ -4,6 +4,7 @@ import ai.okou.android.api.ApiClient
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.WorkspaceTokenProvider
 import ai.okou.android.api.expectFailure
+import ai.okou.android.enqueueBody
 import ai.okou.android.requireRequest
 import android.content.Context
 import android.content.pm.PackageInfo
@@ -57,16 +58,11 @@ class AndroidUpdateClientTest {
         withUpdateServer { server, directory ->
             val notes = "\uD83D\uDE80".repeat(8_000)
             val release = updateRelease().copy(notes = notes)
-            server.enqueue(
-                MockResponse().setBody(Json.encodeToString(UpdateInfo(null, release))),
-            )
-            server.enqueue(
-                MockResponse()
-                    .setBody(
-                        Json.encodeToString(
-                            UpdateInfo(null, release.copy(notes = notes + "!")),
-                        ),
-                    ),
+            server.enqueueBody(Json.encodeToString(UpdateInfo(null, release)))
+            server.enqueueBody(
+                Json.encodeToString(
+                    UpdateInfo(null, release.copy(notes = notes + "!")),
+                ),
             )
             updateClient(server, directory).use { updater ->
                 assertEquals(notes, updater.check().release.notes)
@@ -86,7 +82,7 @@ class AndroidUpdateClientTest {
         withUpdateServer { server, directory ->
             val info = UpdateInfo(null, updateRelease())
             server.enqueue(MockResponse().setResponseCode(429).setHeader("Retry-After", "1"))
-            server.enqueue(MockResponse().setBody(Json.encodeToString(info)))
+            server.enqueueBody(Json.encodeToString(info))
             val client = updateClient(server, directory)
             AppUpdates(
                     client,
@@ -136,9 +132,7 @@ class AndroidUpdateClientTest {
     private suspend fun assertDownloadFailure(response: MockResponse) {
         withUpdateServer { server, directory ->
             val release = releaseOn(server)
-            server.enqueue(
-                MockResponse().setBody(Json.encodeToString(UpdateInfo(null, release))),
-            )
+            server.enqueueBody(Json.encodeToString(UpdateInfo(null, release)))
             server.enqueue(response)
             val client = updateClient(server, directory, useServerArtifacts = true)
             AppUpdates(client, FileUpdateStore(directory), "0.12.0", 35, Dispatchers.Default).use {
@@ -173,9 +167,7 @@ class AndroidUpdateClientTest {
                             """{"error":{"code":"ANDROID_UPDATE_REQUIRED","message":"Update"},"minimumSupportedVersion":"0.13.0"}""",
                         ),
                 )
-                server.enqueue(
-                    MockResponse().setBody(Json.encodeToString(UpdateInfo("0.13.0", release))),
-                )
+                server.enqueueBody(Json.encodeToString(UpdateInfo("0.13.0", release)))
                 val requirements = mutableListOf<String?>()
                 ApiClient(
                         server.url("/"),
@@ -330,7 +322,7 @@ class AndroidUpdateClientTest {
         val interrupted = installer.stage(context.packageName)
         withUpdateServer { server, directory ->
             val release = releaseOn(server)
-            server.enqueue(MockResponse().setBody("partial"))
+            server.enqueueBody("partial")
             updateClient(server, directory, useServerArtifacts = true).use { updater ->
                 updater.initialize(null)
                 assertNotNull(installer.getSessionInfo(interrupted))

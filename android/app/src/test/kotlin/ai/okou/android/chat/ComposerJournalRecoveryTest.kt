@@ -611,8 +611,7 @@ internal class ComposerDraftReadTest : ComposerJournalTestFixture() {
         val model = f.openSynced()
         val newer = plan(CHAT_PROJECT)
         f.api.drafts[path] = newer
-        val draft = f.refreshDuringSend(model, readFirst = true)
-        assertEquals(newer, draft.draftDocument())
+        assertEquals(newer, f.refreshDuringSend(model, readFirst = true).draftDocument())
         assertTrue(f.api.requests.none { it.method == "PUT" || it.method == "PATCH" })
     }
 
@@ -621,8 +620,7 @@ internal class ComposerDraftReadTest : ComposerJournalTestFixture() {
         f.api.drafts[path] = plainDraftDocument("Original")
         val model = f.openSynced()
         f.api.drafts[path] = plainDraftDocument("From Web")
-        val draft = f.refreshDuringSend(model, readFirst = false)
-        assertEquals("From Web", draft.text)
+        assertEquals("From Web", f.refreshDuringSend(model, readFirst = false).text)
         assertTrue(f.api.requests.none { it.method == "PUT" || it.method == "PATCH" })
     }
 
@@ -715,8 +713,7 @@ internal class ComposerDraftReadTest : ComposerJournalTestFixture() {
         model.uiState.first {
             it.draft(target)?.dirty == false && it.entry(target).text == "Local edit"
         }
-        val draft = f.refreshDuringSend(model, readFirst = true)
-        assertFalse(draft.hasContent)
+        assertFalse(f.refreshDuringSend(model, readFirst = true).hasContent)
         val writes = f.api.requests.filter { it.method == "PATCH" }.map { it.jsonBody() }
         assertEquals(2, writes.size)
         assertEquals("Local edit", writes.first().plainText())
@@ -995,8 +992,7 @@ internal class ComposerDraftDeliveryTest : ComposerJournalTestFixture() {
         val (model, eventId) = rejectOriginal(f)
         model.open(target)
         model.uiState.first { it.entry(target).text == "Original" }
-        val state = f.acceptRetry(model, eventId)
-        assertEquals("", state.entry(target).text)
+        assertEquals("", f.acceptRetry(model, eventId).entry(target).text)
         assertSignedDraftReset(f)
     }
 
@@ -1018,8 +1014,7 @@ internal class ComposerDraftDeliveryTest : ComposerJournalTestFixture() {
         val (model, eventId) = rejectOriginal(f)
         model.edit(target, "Local follow-up")
         model.uiState.first { it.draft(target)?.needsSave == false }
-        val state = f.acceptRetry(model, eventId)
-        assertEquals("Local follow-up", state.entry(target).text)
+        assertEquals("Local follow-up", f.acceptRetry(model, eventId).entry(target).text)
         val write = f.api.requests.single { it.method == "PUT" }.jsonBody()
         assertEquals(JsonPrimitive(false), write["sent"])
         assertEquals("Local follow-up", write.plainText())

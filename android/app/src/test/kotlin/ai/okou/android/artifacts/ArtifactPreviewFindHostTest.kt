@@ -30,18 +30,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.test.ExperimentalTestApi
-import androidx.compose.ui.test.SemanticsNodeInteraction
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.hasContentDescription
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onFirst
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performTextInput
-import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.test.swipeLeft
+import androidx.compose.ui.test.*
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
@@ -427,7 +416,7 @@ internal class ArtifactPreviewFindHostTest : ArtifactPreviewUiFixture() {
     fun localPdfWithoutSearchFeatureHidesFindInOverflowMenu() {
         attachRobolectricDisplay(compose.activity)
         val pdfFile = temporary.newFile("old-api.pdf").apply { writeText("%PDF-1.7") }
-        val handle = FakePdfDocumentHandle(Uri.fromFile(pdfFile), pageCount = 2)
+        val handle = FakePdfDocumentHandle(Uri.fromFile(pdfFile))
         val item = localItem("pdf-1", LocalFilePreviewKind.Pdf, pdfFile, "application/pdf")
         compose.setOkouContent {
             CompositionLocalProvider(

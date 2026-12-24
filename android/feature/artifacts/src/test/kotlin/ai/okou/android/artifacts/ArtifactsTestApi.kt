@@ -2,12 +2,12 @@ package ai.okou.android.artifacts
 
 import ai.okou.android.FixtureHttpsServer
 import ai.okou.android.MemorySnapshotClock
-import ai.okou.android.api.ApiTransport
 import ai.okou.android.api.SignedTransferClient
-import ai.okou.android.api.WorkspaceTokenProvider
 import ai.okou.android.cancelAndJoinFixtureJobs
 import ai.okou.android.chat.ConversationCodeSource
 import ai.okou.android.chat.ConversationCodeTarget
+import ai.okou.android.jsonResponse
+import ai.okou.android.testApiTransport
 import android.graphics.Bitmap
 import android.view.View
 import android.view.ViewGroup
@@ -62,9 +62,6 @@ private const val TEST_WEB_ORIGIN = "https://app.okou.ai"
 
 internal fun TemporaryFolder.tempPdf(name: String, content: String = "%PDF-1.7"): File =
     newFile(name).apply { writeText(content) }
-
-internal fun artifactJsonResponse(body: String): MockResponse =
-    MockResponse().setHeader("Content-Type", "application/json").setBody(body)
 
 internal fun singleArtifactCatalogJson(id: String): String =
     """{"artifacts":[{"id":"$id","title":"Artifact $id","kind":"file","createdAt":"2026-04-01T12:00:00.000Z","updatedAt":"2026-04-01T12:00:00.000Z","thumbnail":null}],"nextCursor":null}"""
@@ -153,7 +150,7 @@ internal fun siteUrlResponse(
     publicSlug: String = "fixture",
     effectiveUrl: String = "https://launch.example.com/",
 ) =
-    artifactJsonResponse(
+    jsonResponse(
         """{"siteId":"$siteId","publicSlug":"$publicSlug","url":"https://$publicSlug.okou.app/","isActive":true,"effectiveUrl":"$effectiveUrl"}""",
     )
 
@@ -161,7 +158,7 @@ internal fun pngResponse(bytes: ByteArray): MockResponse =
     MockResponse().setHeader("Content-Type", "image/png").setBody(Buffer().write(bytes))
 
 internal fun fileUrlResponse(url: String, downloadUrl: String = url): MockResponse =
-    artifactJsonResponse(
+    jsonResponse(
         """{"url":"$url","expiresAt":"2027-01-01T00:00:00.000Z","downloadUrl":"$downloadUrl","publicUrl":null,"previewImageUrl":null}""",
     )
 
@@ -172,7 +169,7 @@ internal fun sitePreviewResponse(
 ): MockResponse {
     val exp = expiresAt?.let { """"$it"""" } ?: "null"
     val preview = previewImageUrl?.let { """"$it"""" } ?: "null"
-    return artifactJsonResponse("""{"url":"$url","expiresAt":$exp,"previewImageUrl":$preview}""")
+    return jsonResponse("""{"url":"$url","expiresAt":$exp,"previewImageUrl":$preview}""")
 }
 
 internal fun websiteDetail(
@@ -186,7 +183,7 @@ internal fun websiteDetail(
 ): MockResponse {
     val source = sourceChatId?.let { """"$it"""" } ?: "null"
     val thumb = thumbnailUrl?.let { """{"url":"$it"}""" } ?: "null"
-    return artifactJsonResponse(
+    return jsonResponse(
         """{"id":"$id","title":"$title","kind":"$kind","createdAt":"2026-04-01T12:00:00.000Z","updatedAt":"2026-04-01T12:00:00.000Z","thumbnail":$thumb,"sourceChatThreadId":$source,"site":{"id":"$id","slug":"$slug","publicSlug":"$slug","url":"$siteUrl","deploymentVersion":1,"entrypoint":"index.html","spaFallback":false}}""",
     )
 }
@@ -219,7 +216,7 @@ private fun visibilityPolicy(
 ): MockResponse {
     val share = if (audience == "private") "null" else "\"$shareAddress\""
     val grant = role?.let { ""","audienceRole":"$it"""" }.orEmpty()
-    return artifactJsonResponse(
+    return jsonResponse(
         """{"artifactId":"$id","kind":"$kind","visibility":"$audience"$grant,"ownerUrl":"$ownerUrl","shareUrl":$share,"shortUrl":$share,"organization":{"id":"$organizationId","name":"Launch team"}}""",
     )
 }
@@ -243,12 +240,12 @@ internal class ArtifactsTestApi(webOrigin: String = TEST_WEB_ORIGIN) : Closeable
                     val path = request.requestUrl?.encodedPath.orEmpty()
                     return when {
                         path == "/api/artifacts/catalog" ->
-                            artifactJsonResponse("""{"artifacts":[],"nextCursor":null}""")
+                            jsonResponse("""{"artifacts":[],"nextCursor":null}""")
                         path.startsWith("/api/chat-threads/") &&
                             (path.endsWith("/relations/children") ||
                                 path.endsWith("/relations/communications")) ->
-                            artifactJsonResponse("""{"items":[]}""")
-                        path == "/api/workflows" -> artifactJsonResponse("[]")
+                            jsonResponse("""{"items":[]}""")
+                        path == "/api/workflows" -> jsonResponse("[]")
                         else -> MockResponse().setResponseCode(404)
                     }
                 }
@@ -257,19 +254,13 @@ internal class ArtifactsTestApi(webOrigin: String = TEST_WEB_ORIGIN) : Closeable
     }
 
     private val transport =
-        ApiTransport(
-            server.url("/"),
-            WorkspaceTokenProvider {
-                // A held server response alone cannot tell whether the client cancelled the read.
-                currentCoroutineContext().job.invokeOnCompletion { cause ->
-                    if (cause is CancellationException) cancelledRequests.trySend(Unit)
-                }
-                "fixture-token"
-            },
-            version = "1.2.3",
-            onUpdateRequired = {},
-            allowLoopbackCleartext = true,
-        )
+        server.testApiTransport("1.2.3") {
+            // A held server response alone cannot tell whether the client cancelled the read.
+            currentCoroutineContext().job.invokeOnCompletion { cause ->
+                if (cause is CancellationException) cancelledRequests.trySend(Unit)
+            }
+            "fixture-token"
+        }
     private val crossDomain = transport.createService<ArtifactsTestCrossDomainApi>()
     private val workspaceResources =
         object : ArtifactWorkspaceResources {

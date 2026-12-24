@@ -460,11 +460,9 @@ class McpElicitationCodecTest {
             )
         assertTrue(ordinary.payload.isChatQuestion)
 
-        val fieldless = elicitationFixtureRequest()
-        assertFalse(fieldless.payload.isChatQuestion)
+        assertFalse(elicitationFixtureRequest().payload.isChatQuestion)
 
-        val member = memberConfirmationFixtureRequest()
-        assertFalse(member.payload.isChatQuestion)
+        assertFalse(memberConfirmationFixtureRequest().payload.isChatQuestion)
 
         val gmailApproval =
             requestFromPayload(
@@ -631,11 +629,9 @@ class McpElicitationCodecTest {
                 keyword = keyword,
             )
 
-        val keywordHits = find("Staging")
-        assertEquals(ElicitationTestId, keywordHits.single().id)
+        assertEquals(ElicitationTestId, find("Staging").single().id)
 
-        val promptPreview = find("")
-        assertTrue(promptPreview.single().text.contains("Target environment"))
+        assertTrue(find("").single().text.contains("Target environment"))
     }
 
     @Test

@@ -728,8 +728,7 @@ internal class StartedLifecycleSideEffectsTest : ActivityFileFixture() {
             showDialog = false
         }
         lifecycle.pauseAndWait()
-        action.assertDoesNotExist()
-        popup.assertDoesNotExist()
+        assertMissing(action, popup)
         lifecycle.onIdleThenResume {
             assertTrue(testPopupWindows().isEmpty())
             showMenu = false

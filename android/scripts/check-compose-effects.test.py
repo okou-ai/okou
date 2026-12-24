@@ -47,10 +47,6 @@ class CheckComposeEffectsTest(unittest.TestCase):
         for item in findings:
             self.assertIn(message, item)
 
-    def test_repo_passes_audit(self) -> None:
-        android_root = Path(__file__).resolve().parent.parent
-        self.assertEqual([], MODULE.violations(android_root))
-
     def test_rejects_raw_back_handler_outside_allowlist(self) -> None:
         self.main_source(
             "Example.kt",

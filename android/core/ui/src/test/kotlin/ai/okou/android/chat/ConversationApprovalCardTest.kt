@@ -1,20 +1,12 @@
 package ai.okou.android.chat
 
-import ai.okou.android.OkouTheme
 import ai.okou.android.core.ui.R
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.test.assert
-import androidx.compose.ui.test.assertHasClickAction
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -30,22 +22,20 @@ class ConversationApprovalCardTest {
     @Test
     fun theCardOnlySummarizesAndItsSheetHoldsTheDecision() {
         var answers = 0
-        compose.setContent {
-            OkouTheme(dark = false) {
-                ConversationApprovalCard(
-                    title = "Cloud Browser",
-                    icon = R.drawable.okou_ic_language,
-                    status = "Review",
-                    subtitle = "Check the booking page",
-                    testTag = "request",
-                ) { close ->
-                    ConversationApprovalSheet(
-                        "Cloud Browser",
-                        onDismiss = close,
-                        footer = { ConversationApprovalDone { answers++ } },
-                    ) {
-                        ConversationApprovalText("Check the booking page before paying")
-                    }
+        compose.setOkouContent {
+            ConversationApprovalCard(
+                title = "Cloud Browser",
+                icon = R.drawable.okou_ic_language,
+                status = "Review",
+                subtitle = "Check the booking page",
+                testTag = "request",
+            ) { close ->
+                ConversationApprovalSheet(
+                    "Cloud Browser",
+                    onDismiss = close,
+                    footer = { ConversationApprovalDone { answers++ } },
+                ) {
+                    ConversationApprovalText("Check the booking page before paying")
                 }
             }
         }
@@ -71,17 +61,15 @@ class ConversationApprovalCardTest {
     fun aRequestThatCannotOpenIsNotATarget() {
         var enabled by mutableStateOf(false)
         var opened = 0
-        compose.setContent {
-            OkouTheme(dark = false) {
-                ConversationApprovalCard(
-                    title = "Form",
-                    icon = R.drawable.okou_ic_description,
-                    status = "Checking request…",
-                    testTag = "request",
-                    enabled = enabled,
-                    onOpen = { opened++ },
-                )
-            }
+        compose.setOkouContent {
+            ConversationApprovalCard(
+                title = "Form",
+                icon = R.drawable.okou_ic_description,
+                status = "Checking request…",
+                testTag = "request",
+                enabled = enabled,
+                onOpen = { opened++ },
+            )
         }
         val card = compose.onNodeWithTag("request")
         card.performClick()

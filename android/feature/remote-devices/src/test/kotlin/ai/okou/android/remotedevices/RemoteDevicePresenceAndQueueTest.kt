@@ -7,10 +7,7 @@ import kotlin.time.Duration.Companion.minutes
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.runCurrent
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -18,7 +15,7 @@ internal class RemoteDevicePresenceAndQueueTest : RemoteDeviceDirectoryFixture()
     @Test
     fun ownedDevicesAreProbedWhileSharedWithMeDevicesAreNeverProbed() = runHarness { h ->
         val mine = ownedDevice(id = "dev-mine", hostIds = listOf("host-mine"))
-        val shared = sharedDevice(id = "dev-shared")
+        val shared = sharedDevice()
         openWith(h, mine, shared)
 
         assertEquals(listOf("host-mine"), h.service.hostCalls)
@@ -31,7 +28,7 @@ internal class RemoteDevicePresenceAndQueueTest : RemoteDeviceDirectoryFixture()
 
     @Test
     fun isolatedHost503FailureDegradesSingleHostWithoutFailingDirectory() = runHarness { h ->
-        val healthy = ownedDevice(id = "dev-1", hostIds = listOf("host-ok"))
+        val healthy = ownedDevice(hostIds = listOf("host-ok"))
         val broken = ownedDevice(id = "dev-2", hostIds = listOf("host-503"))
         h.service.hostStatusHandler = { hostId ->
             if (hostId == "host-503") throw httpError(503, message = "Host offline")
@@ -149,7 +146,7 @@ internal class RemoteDevicePresenceAndQueueTest : RemoteDeviceDirectoryFixture()
     @Test
     fun catalogSectionsFilterByScopeAndSearchDisplayOrConnectionNames() {
         val mine =
-            ownedDevice(id = "dev-1", displayName = "Mac Studio", hostIds = listOf("h-1"))
+            ownedDevice(hostIds = listOf("h-1"))
                 .copy(
                     connections =
                         listOf(
@@ -186,7 +183,7 @@ internal class RemoteDevicePresenceAndQueueTest : RemoteDeviceDirectoryFixture()
 
     @Test
     fun cancelledProbeAndStalePresenceReprobeOnAllSearchDetailSelection() = runHarness { h ->
-        val first = ownedDevice(id = "dev-1", hostIds = listOf("host-1"))
+        val first = ownedDevice()
         val other = ownedDevice(id = "dev-2", hostIds = listOf("host-2"))
         val firstProbeGate = CompletableDeferred<RemoteDeviceHostPresence>()
         h.service.hostStatusHandler = { hostId ->

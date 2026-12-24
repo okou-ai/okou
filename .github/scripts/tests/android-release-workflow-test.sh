@@ -1911,39 +1911,23 @@ assert palette['run'].splitlines() == [
 for step in (module_test_step, palette, lint_step):
     assert step['working-directory'] == 'android'
     assert 'if' not in step and 'continue-on-error' not in step
-core_count_step, = (step for step in module_test_steps if step.get('name') == 'Check core and feature JVM test class size')
-assert core_count_step['run'] == (
-    'python3 android/scripts/check-jvm-test-counts.py '
-    'android/core/api/build/test-results/test '
-    'android/core/api-artifacts/build/test-results/test '
-    'android/core/api-banking/build/test-results/test '
-    'android/core/api-browser/build/test-results/test '
-    'android/core/api-common/build/test-results/test '
-    'android/core/api-connectors/build/test-results/test '
-    'android/core/api-mail/build/test-results/test '
-    'android/core/api-push/build/test-results/test '
-    'android/core/api-remote-devices/build/test-results/test '
-    'android/core/api-settings/build/test-results/test '
-    'android/core/api-workflows/build/test-results/test '
-    'android/core/auth/build/test-results/testDebugUnitTest '
-    'android/core/chat/build/test-results/test '
-    'android/core/markdown/build/test-results/testDebugUnitTest '
-    'android/core/media/build/test-results/testDebugUnitTest '
-    'android/core/network/build/test-results/test '
-    'android/core/push/build/test-results/testDebugUnitTest '
-    'android/core/realtime/build/test-results/testDebugUnitTest '
-    'android/core/ui/build/test-results/testDebugUnitTest '
-    'android/feature/artifacts/build/test-results/testDebugUnitTest '
-    'android/feature/banking/build/test-results/testDebugUnitTest '
-    'android/feature/browser/build/test-results/testDebugUnitTest '
-    'android/feature/connectors/build/test-results/testDebugUnitTest '
-    'android/feature/mail/build/test-results/testDebugUnitTest '
-    'android/feature/play-updates/build/test-results/testDebugUnitTest '
-    'android/feature/remote-devices/build/test-results/testDebugUnitTest '
-    'android/feature/settings/build/test-results/testDebugUnitTest '
-    'android/feature/updates/build/test-results/testDebugUnitTest '
-    'android/feature/workflows/build/test-results/testDebugUnitTest'
-)
+# Drive build, lint and report expectations from the modules that own the tests.
+module_tests = []
+module_lint = []
+report_dirs = []
+for layer in ('core', 'feature'):
+    for build_file in sorted((root / 'android' / layer).glob('*/build.gradle.kts')):
+        module = build_file.parent
+        path = f':{layer}:{module.name}'
+        library = 'libs.plugins.android.library' in build_file.read_text()
+        if library:
+            module_lint.append(f'{path}:lintDebug')
+        if (module / 'src/test').is_dir():
+            task = 'testDebugUnitTest' if library else 'test'
+            module_tests.append(f'{path}:{task}')
+            report_dirs.append(f'android/{layer}/{module.name}/build/test-results/{task}')
+core_count_step, = (step for step in module_test_steps if 'check-jvm-test-counts.py' in step.get('run', ''))
+assert shlex.split(core_count_step['run']) == ['python3', 'android/scripts/check-jvm-test-counts.py', *report_dirs]
 assert module_test_steps.index(module_test_step) < module_test_steps.index(core_count_step)
 device_steps = android['instrumentation']['steps']
 device_step, = (step for step in device_steps if step.get('name') == 'Run Debug device test shard')
@@ -1975,120 +1959,41 @@ assert 'retrace-failure' not in android['ci-gate-android']['needs']
 download, = (step for step in retrace['steps'] if step.get('uses', '').startswith('actions/download-artifact@'))
 assert download['with']['artifact-ids'] == '${{ needs.release-smoke.outputs.retrace-artifact-id }}'
 
-# Run the real workflow command and APK builder. Neither tool can finish until
-# both have started. A surviving child would also keep the output pipe open.
-for failure, expected in [
-    ('gradlew', 41), ('sdkmanager', 42), ('cancel', 143), ('cancel-restore', 143),
-    ('image-once', 143), ('image-always', 1), ('license', 1),
-]:
+# Both release and instrumentation run Gradle concurrently with SDK staging.
+# Neither tool can finish until both have started. A surviving child would keep the pipe open.
+def check_parallel_build(step, failure, expected):
+    instrumentation = step is device_step
     with tempfile.TemporaryDirectory() as temp:
         work = Path(temp)
         sdk = work / 'sdk'
-        for filename in ('android/scripts/test-release.sh', 'android/scripts/version-code.sh',
-                         '.github/scripts/artifacts/build-okou-android-apk.sh'):
-            (work / filename).parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(root / filename, work / filename)
-        (work / 'android/version.txt').write_text('1.2.3')
-        (work / 'android/scripts/release_avd.py').write_text(
-            'import os, pathlib, subprocess\n'
-            'pathlib.Path(os.environ["FIXTURE"], "restore.ready").touch()\n'
-            'subprocess.run(["sleep", "30"], check=True)\n')
-        git(work, 'init', '-q')
-        git(work, '-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.com',
-            '-c', 'commit.gpgsign=false', 'commit', '--allow-empty', '-qm', 'fixture')
-        (work / 'keytool').symlink_to('/bin/true')
         (sdk / 'licenses').mkdir(parents=True)
         (sdk / 'platform-tools').mkdir()
-        for tool in (work / 'android/gradlew', sdk / 'cmdline-tools/17093898/bin/sdkmanager'):
-            tool.parent.mkdir(parents=True, exist_ok=True)
-            tool.write_text('''#!/usr/bin/env bash
-set -eu
-name=$(basename "$0")
-if [[ $name == sdkmanager ]]; then
-  test "$ANDROID_HOME" != "$FIXTURE/sdk"
-  test "$ANDROID_SDK_ROOT" = "$ANDROID_HOME"
-  test "$1" = "--sdk_root=$ANDROID_HOME"
-  test "$2" = emulator
-  test "$3" = 'system-images;android-35;google_apis;x86_64'
-  echo "$ANDROID_HOME" > "$FIXTURE/device-sdk"
-  code=42
-else
-  test "$ANDROID_HOME" = "$FIXTURE/sdk"
-  code=41
-fi
-if [[ -e $FIXTURE/$name.ready ]]; then
-  [[ $name == sdkmanager && $FAILURE == image-* && ! -e $ANDROID_HOME/x86_64-35_r09.zip ]] || exit 43
-  if [[ $FAILURE == image-once ]]; then exit 0; fi
-  mkdir "$FIXTURE/exhausted" || exit 43
-fi
-touch "$FIXTURE/$name.ready"
-until [[ -e $FIXTURE/gradlew.ready && -e $FIXTURE/sdkmanager.ready ]]; do sleep 0.01; done
-if [[ $FAILURE == "$name" ]]; then exit "$code"; fi
-if [[ $name == sdkmanager && $FAILURE == license ]]; then
-  echo 'Warning: License for package Android Emulator not accepted.' >&2
-  exit 1
-fi
-if [[ $name == sdkmanager && $FAILURE == image-* ]]; then
-  echo partial > "$ANDROID_HOME/x86_64-35_r09.zip"
-  echo 'Warning: An error occurred while preparing SDK package Google APIs System Image: Error on ZipFile unknown archive.' >&2
-  exit 1
-fi
-if [[ $FAILURE == cancel-restore && $name == sdkmanager ]]; then exit 0; fi
-exec sleep 30
-''')
-            tool.chmod(0o755)
-        env = dict(os.environ, PATH=f"{work}:{os.environ['PATH']}", ANDROID_HOME=str(sdk),
-                   ANDROID_SDK_ROOT=str(sdk), FIXTURE=str(work), FAILURE=failure,
-                   GITHUB_OUTPUT=str(work / 'output'), OKOU_AVD_ROOT=str(work / 'device'))
-        with subprocess.Popen(['bash', '-ec', smoke['run']], cwd=work, env=env,
-                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True) as process:
-            try:
-                if failure.startswith('cancel') or failure == 'image-once':
-                    deadline = time.monotonic() + 5
-                    # Recovery must reach snapshot restore while the original build is still running.
-                    ready = 'sdkmanager' if failure == 'cancel' else 'restore'
-                    while not all((work / f'{name}.ready').exists() for name in ('gradlew', ready)):
-                        assert process.poll() is None and time.monotonic() < deadline, failure
-                        time.sleep(0.01)
-                    process.terminate()
-                output, _ = process.communicate(timeout=5)
-                assert process.returncode == expected, output
-                if failure == 'image-always':
-                    assert (work / 'exhausted').exists(), output
-            finally:
-                if process.poll() is None:
-                    process.terminate()
-        assert not Path((work / 'device-sdk').read_text().strip()).exists()
-        assert not (work / 'device').exists()
-        assert not (work / 'output').exists()
-
-# Exercise the parallel instrumentation wrapper: process-group termination,
-# retry on unreadable emulator and system image archives, warm-daemon reuse, SDK promotion,
-# and failure propagation across all three shards.
-for failure, expected in [
-    ('gradlew', 41), ('sdkmanager', 42), ('cancel', 143), ('cancel-restore', 143),
-    ('image-once', 143), ('image-always', 1), ('emulator-always', 1), ('license', 1),
-]:
-    with tempfile.TemporaryDirectory() as temp:
-        work = Path(temp)
-        sdk = work / 'sdk'
-        for filename in ('android/scripts/test-instrumentation.sh', 'android/scripts/run-native-tests.py'):
+        if instrumentation:
+            files = ('android/scripts/test-instrumentation.sh', 'android/scripts/run-native-tests.py')
+            (sdk / 'platform-tools/adb').symlink_to('/bin/true')
+        else:
+            files = ('android/scripts/test-release.sh', 'android/scripts/version-code.sh',
+                     '.github/scripts/artifacts/build-okou-android-apk.sh')
+            git(work, 'init', '-q')
+            git(work, '-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.com',
+                '-c', 'commit.gpgsign=false', 'commit', '--allow-empty', '-qm', 'fixture')
+            (work / 'keytool').symlink_to('/bin/true')
+        for filename in files:
             (work / filename).parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(root / filename, work / filename)
+        if not instrumentation:
+            (work / 'android/version.txt').write_text('1.2.3')
         (work / 'android/scripts/release_avd.py').write_text(
             'import os, pathlib, subprocess, sys\n'
-            'assert sys.argv[1:] == ["--restore-gmd"], sys.argv\n'
+            'if os.environ["FIXTURE_IMAGE"] == "default": assert sys.argv[1:] == ["--restore-gmd"], sys.argv\n'
             'pathlib.Path(os.environ["FIXTURE"], "restore.ready").touch()\n'
             'subprocess.run(["sleep", "30"], check=True)\n')
-        (sdk / 'licenses').mkdir(parents=True)
-        (sdk / 'platform-tools').mkdir()
-        (sdk / 'platform-tools/adb').symlink_to('/bin/true')
         for tool in (work / 'android/gradlew', sdk / 'cmdline-tools/17093898/bin/sdkmanager'):
             tool.parent.mkdir(parents=True, exist_ok=True)
             tool.write_text('''#!/usr/bin/env bash
 set -eu
 name=$(basename "$0")
-if [[ $name == gradlew && "${1:-}" == --stop ]]; then
+if [[ $FIXTURE_IMAGE == default && $name == gradlew && "${1:-}" == --stop ]]; then
   touch "$FIXTURE/daemon.stopped"
   exit 0
 fi
@@ -2097,7 +2002,7 @@ if [[ $name == sdkmanager ]]; then
   test "$ANDROID_SDK_ROOT" = "$ANDROID_HOME"
   test "$1" = "--sdk_root=$ANDROID_HOME"
   test "$2" = emulator
-  test "$3" = 'system-images;android-35;default;x86_64'
+  test "$3" = "system-images;android-35;$FIXTURE_IMAGE;x86_64"
   echo "$ANDROID_HOME" > "$FIXTURE/device-sdk"
   code=42
 else
@@ -2119,7 +2024,9 @@ if [[ $name == sdkmanager && $FAILURE == license ]]; then
 fi
 if [[ $name == sdkmanager && $FAILURE == image-* ]]; then
   echo partial > "$ANDROID_HOME/x86_64-35_r09.zip"
-  echo 'Warning: An error occurred while preparing SDK package Android System Image: Error on ZipFile unknown archive.' >&2
+  label=Android
+  if [[ $FIXTURE_IMAGE == google_apis ]]; then label="Google APIs"; fi
+  echo "Warning: An error occurred while preparing SDK package $label System Image: Error on ZipFile unknown archive." >&2
   exit 1
 fi
 if [[ $name == sdkmanager && $FAILURE == emulator-always ]]; then
@@ -2132,13 +2039,16 @@ exec sleep 30
             tool.chmod(0o755)
         env = dict(os.environ, PATH=f"{work}:{os.environ['PATH']}", ANDROID_HOME=str(sdk),
                    ANDROID_SDK_ROOT=str(sdk), FIXTURE=str(work), FAILURE=failure,
-                   SHARD_INDEX='0', SHARD_COUNT='3',
+                   FIXTURE_IMAGE='default' if instrumentation else 'google_apis',
                    GITHUB_OUTPUT=str(work / 'output'), OKOU_AVD_ROOT=str(work / 'device'))
-        with subprocess.Popen(['bash', '-ec', device_step['run']], cwd=work, env=env,
+        if instrumentation:
+            env.update(SHARD_INDEX='0', SHARD_COUNT='3')
+        with subprocess.Popen(['bash', '-ec', step['run']], cwd=work, env=env,
                               stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True) as process:
             try:
                 if failure.startswith('cancel') or failure == 'image-once':
                     deadline = time.monotonic() + 5
+                    # Image recovery must reach restore while the build is still running.
                     ready = 'sdkmanager' if failure == 'cancel' else 'restore'
                     while not all((work / f'{name}.ready').exists() for name in ('gradlew', ready)):
                         assert process.poll() is None and time.monotonic() < deadline, failure
@@ -2151,11 +2061,22 @@ exec sleep 30
             finally:
                 if process.poll() is None:
                     process.terminate()
-        assert (work / 'daemon.stopped').exists(), failure
+        if instrumentation:
+            assert (work / 'daemon.stopped').exists(), failure
         assert not Path((work / 'device-sdk').read_text().strip()).exists()
         assert not (work / 'device').exists()
         assert not (work / 'output').exists()
 
+failures = [
+    ('gradlew', 41), ('sdkmanager', 42), ('cancel', 143), ('cancel-restore', 143),
+    ('image-once', 143), ('image-always', 1), ('license', 1),
+]
+for step in (smoke, device_step):
+    for failure, expected in failures:
+        check_parallel_build(step, failure, expected)
+check_parallel_build(device_step, 'emulator-always', 1)
+
+# Warm-daemon reuse, SDK promotion and failure propagation across all three shards.
 for shard in range(3):
     for phase2_exit in (7, 0):
         with tempfile.TemporaryDirectory() as temp:
@@ -2332,27 +2253,7 @@ fi
         ], result.stdout
     env['PATH'] = str(work) + os.pathsep + env['PATH']
     script_checks = ['scripts/gradle.test.py', 'scripts/generate-open-source-licenses.test.py']
-    module_test_tasks = [
-        'spotlessCheck', ':checks:test', ':core:api:test', ':core:api-artifacts:test',
-        ':core:api-banking:test', ':core:api-browser:test', ':core:api-common:test',
-        ':core:api-connectors:test', ':core:api-mail:test', ':core:api-push:test',
-        ':core:api-remote-devices:test', ':core:api-settings:test', ':core:api-workflows:test',
-        ':core:auth:testDebugUnitTest', ':core:chat:test', ':core:markdown:testDebugUnitTest',
-        ':core:media:testDebugUnitTest', ':core:network:test', ':core:push:testDebugUnitTest',
-        ':core:realtime:testDebugUnitTest', ':core:ui:testDebugUnitTest',
-        ':feature:artifacts:testDebugUnitTest', ':feature:banking:testDebugUnitTest',
-        ':feature:browser:testDebugUnitTest', ':feature:connectors:testDebugUnitTest',
-        ':feature:mail:testDebugUnitTest', ':feature:play-updates:testDebugUnitTest', ':feature:remote-devices:testDebugUnitTest',
-        ':feature:settings:testDebugUnitTest', ':feature:updates:testDebugUnitTest',
-        ':feature:workflows:testDebugUnitTest',
-    ]
-    module_lint = [
-        ':core:auth:lintDebug', ':core:database:lintDebug', ':core:markdown:lintDebug',
-        ':core:media:lintDebug', ':core:push:lintDebug', ':core:realtime:lintDebug', ':core:ui:lintDebug',
-        ':feature:artifacts:lintDebug', ':feature:banking:lintDebug', ':feature:browser:lintDebug',
-        ':feature:connectors:lintDebug', ':feature:mail:lintDebug', ':feature:play-updates:lintDebug', ':feature:remote-devices:lintDebug',
-        ':feature:settings:lintDebug', ':feature:updates:lintDebug', ':feature:workflows:lintDebug',
-    ]
+    module_test_tasks = ['spotlessCheck', ':checks:test', *module_tests]
     ci_env = env | android_env | dict(GITHUB_EVENT_NAME='push', GITHUB_REF='refs/heads/main', GRADLE_EXIT='7')
     for step, expected in [
         (module_test_step, module_test_tasks),

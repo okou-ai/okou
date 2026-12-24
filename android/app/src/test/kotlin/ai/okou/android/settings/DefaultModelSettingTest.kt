@@ -32,27 +32,8 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.test.SemanticsMatcher
-import androidx.compose.ui.test.assert
-import androidx.compose.ui.test.assertHasNoClickAction
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsEnabled
-import androidx.compose.ui.test.assertIsFocused
-import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.assertIsNotSelected
-import androidx.compose.ui.test.assertIsOff
-import androidx.compose.ui.test.assertIsOn
-import androidx.compose.ui.test.assertTextContains
-import androidx.compose.ui.test.assertTextEquals
-import androidx.compose.ui.test.hasAnyAncestor
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.isPopup
-import androidx.compose.ui.test.isSelectable
-import androidx.compose.ui.test.isToggleable
+import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.unit.dp
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -226,8 +207,7 @@ internal class DefaultModelSettingTest : ComposeRuleFixture {
                 entry.focus().assertIsFocused().press(Key.Enter)
                 val row = tag("chat-model-list")
                 row.assertIsFocused().assertTextContains("gpt-test").performClick()
-                val auto = selectable("Okou")
-                auto.assertIsNotSelected().assertIsFocused().performClick()
+                selectable("Okou").assertIsNotSelected().assertIsFocused().performClick()
                 awaitSave(1, "Auto preference is confirmed")
                 assertEquals(JsonNull, fixture.writes.single()["selectedModel"])
                 assertEquals(JsonNull, fixture.writes.single()["serviceTier"])
@@ -585,21 +565,6 @@ internal class DefaultModelSettingTest : ComposeRuleFixture {
             dismiss = {},
         )
     }
-
-    private fun testChoice(
-        id: String = "gpt",
-        label: String = "GPT 6.2 Sol",
-        efforts: List<ModelEffort> = listOf(ModelEffort.MEDIUM, ModelEffort.HIGH),
-        defaultEffort: ModelEffort = efforts.first(),
-    ) =
-        DefaultModelChoice(
-            id,
-            label,
-            canSelect = true,
-            efforts = efforts,
-            defaultEffort = defaultEffort,
-            fastMultiplier = null,
-        )
 
     private fun str(@StringRes id: Int) = compose.activity.getString(id)
 

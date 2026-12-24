@@ -651,8 +651,7 @@ internal class PersonalInstructionsModelTest : PersonalInstructionsModelTestFixt
             live.editNow("Next accepted draft")
             assertEquals("Next accepted draft", first.state.content)
             assertNoDraft()
-            val replacement = openModel(clearPrevious = true)
-            assertEquals("Next accepted draft", replacement.state.content)
+            assertEquals("Next accepted draft", openModel(clearPrevious = true).state.content)
         }
     }
 

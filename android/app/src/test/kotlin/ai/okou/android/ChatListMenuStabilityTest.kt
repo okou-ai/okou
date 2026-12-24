@@ -42,18 +42,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.test.SemanticsNodeInteraction
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsFocused
-import androidx.compose.ui.test.click
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performScrollToIndex
-import androidx.compose.ui.test.performScrollToKey
-import androidx.compose.ui.test.performSemanticsAction
-import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.test.swipe
+import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
@@ -349,7 +338,7 @@ internal class ChatListSwipeMotionTest : ChatListInteractionFixture() {
     fun declinedArchiveSlidesBackFromTheReleasePosition() {
         val state = mutableStateOf(projectList(chat(MENU_CHAT_A, "Chat")))
         val opened = mutableListOf<String>()
-        setChatListContent(state, performRowAction = { _, _ -> false }, open = { opened += it.id })
+        setChatListContent(state, open = { opened += it.id })
         val row = chatNode(MENU_CHAT_A)
         val start = row.bounds().left
         compose.runWithManualClock {
@@ -1071,8 +1060,7 @@ internal class ChatListMenuStabilityTest : ChatListInteractionFixture() {
                         )
                     EditorPanel(page, dismiss = {}, back = {})
                 }
-                val last = text("Shipped").assertIsDisplayed().assertIsFocused()
-                last.press(Key.DirectionUp)
+                text("Shipped").assertIsDisplayed().assertIsFocused().press(Key.DirectionUp)
                 text("Watching").assertIsDisplayed().assertIsFocused().press(Key.Enter)
                 assertEquals("👀", chosen)
             }

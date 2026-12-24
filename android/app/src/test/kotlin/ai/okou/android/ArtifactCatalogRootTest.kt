@@ -45,38 +45,8 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
-import androidx.compose.ui.test.ComposeUiTestConfig
-import androidx.compose.ui.test.SemanticsMatcher
-import androidx.compose.ui.test.SemanticsNodeInteraction
-import androidx.compose.ui.test.assert
-import androidx.compose.ui.test.assertHasNoClickAction
-import androidx.compose.ui.test.assertHeightIsAtLeast
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsEnabled
-import androidx.compose.ui.test.assertIsFocused
-import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.assertIsNotFocused
-import androidx.compose.ui.test.assertIsSelected
-import androidx.compose.ui.test.assertTextContains
-import androidx.compose.ui.test.assertTextEquals
-import androidx.compose.ui.test.captureToImage
-import androidx.compose.ui.test.doubleClick
-import androidx.compose.ui.test.hasAnyAncestor
-import androidx.compose.ui.test.hasAnyDescendant
-import androidx.compose.ui.test.hasClickAction
-import androidx.compose.ui.test.hasContentDescription
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.isFocused
-import androidx.compose.ui.test.isPopup
+import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performScrollToKey
-import androidx.compose.ui.test.performScrollToNode
-import androidx.compose.ui.test.performSemanticsAction
-import androidx.compose.ui.test.performTextReplacement
-import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -1934,9 +1904,7 @@ internal class ArtifactCatalogAccessRootTest : ArtifactCatalogRootTestFixture() 
                 assertFalse(hasSkeletons())
             }
         awaitText(REFRESH_FAILURE)
-        text(empty).assertIsDisplayed()
-        art.assertIsDisplayed()
-        tag("artifact_refresh_feedback").assertIsDisplayed()
+        assertDisplayed(text(empty), art, tag("artifact_refresh_feedback"))
         app.fixture.commandResponse = respond
         resumeArtifactRoute()
         awaitText(fixture.summary.title)
@@ -2365,8 +2333,7 @@ internal class ArtifactCatalogRootTest : ArtifactCatalogRootTestFixture() {
             }
             waitTextGone("Today")
             val yesterday = text("Yesterday").bounds()
-            val row = text(fixture.checklist.title).bounds()
-            assertTrue(row.top >= yesterday.bottom)
+            assertTrue(text(fixture.checklist.title).bounds().top >= yesterday.bottom)
             assertEquals(requests, fixture.catalogQueries.size)
         } finally {
             TimeZone.setDefault(original)
@@ -2856,8 +2823,7 @@ internal class ArtifactPreviewRootTest : ArtifactCatalogRootTestFixture() {
     private fun SemanticsNodeInteraction.waitAction(
         label: String,
         present: Boolean = true,
-        timeout: Long = 5_000,
-    ) = compose.waitUntil(timeout) { hasAction(label) == present }
+    ) = compose.waitUntil(5_000) { hasAction(label) == present }
 
     @Test
     fun signedFile401LeavesTheWorkspaceOpenAndCanonicalCatalog401RetiresIt() {
@@ -3821,8 +3787,7 @@ internal class ArtifactPresentationRootTest : ArtifactCatalogRootTestFixture() {
             assertEquals(bounds, tag("artifact_website_cover").bounds())
             release.countDown()
             awaitText("Source unavailable")
-            browser.assertDoesNotExist()
-            tag("artifact_website_cover").assertDoesNotExist()
+            assertMissing(browser, tag("artifact_website_cover"))
             tag("artifact_preview_title").assertIsDisplayed()
             desc("Back").focus().assertIsFocused()
         }

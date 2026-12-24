@@ -1,7 +1,6 @@
 package ai.okou.android.chat
 
 import ai.okou.android.CHAT_EVENT
-import ai.okou.android.CHAT_PERSONAL
 import ai.okou.android.CHAT_PROJECT
 import ai.okou.android.HISTORY_RUN
 import ai.okou.android.api.MaxChatAttachmentBytes
@@ -260,7 +259,7 @@ internal class ChatCameraCaptureModelTest : ChatComposerModelTestFixture() {
         check { service, store, create ->
             service.enableAttachments()
             val composer = openIdle(create, existing)
-            val thread = testConfirmedChat(id = CHAT_PERSONAL, title = "Planning")
+            val thread = testConfirmedChat(title = "Planning")
             val reply =
                 testReply("Original output", id = CHAT_EVENT, runId = HISTORY_RUN, sourceSeqId = 3)
             assertTrue(composer.startFork(thread, reply))

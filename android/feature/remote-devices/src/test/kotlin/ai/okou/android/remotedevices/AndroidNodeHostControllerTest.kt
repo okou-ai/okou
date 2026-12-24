@@ -2,17 +2,17 @@ package ai.okou.android.remotedevices
 
 import ai.okou.android.SuspendGate
 import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.ApiTransport
 import ai.okou.android.api.OkouJson
 import ai.okou.android.api.RequiredUpdate
-import ai.okou.android.api.WorkspaceTokenProvider
 import ai.okou.android.api.expectFailure
 import ai.okou.android.api.generated.remotedevices.NodeHostRealtimeToken
 import ai.okou.android.api.generated.remotedevices.NodeHostV3Access
 import ai.okou.android.api.generated.remotedevices.NodeHostV3AccessMembersItem
 import ai.okou.android.api.httpError
 import ai.okou.android.api.scopeHash
+import ai.okou.android.enqueueBody
 import ai.okou.android.requireRequest
+import ai.okou.android.testApiTransport
 import java.io.File
 import java.io.IOException
 import java.util.UUID
@@ -790,10 +790,8 @@ class AndroidNodeHostControllerTest {
         val apiA = workspaceApi("host-ws-a", "a")
         val apiB = workspaceApi("host-ws-b", "b")
         val apiOtherUser = workspaceApi("host-user-2", "u2")
-        val (controllerA, _, _) =
-            newController(api = apiA, dir = sharedDir, userId = "user-1", workspaceId = "org-a")
-        val (controllerB, _, _) =
-            newController(api = apiB, dir = sharedDir, userId = "user-1", workspaceId = "org-b")
+        val (controllerA, _, _) = newController(api = apiA, dir = sharedDir, workspaceId = "org-a")
+        val (controllerB, _, _) = newController(api = apiB, dir = sharedDir, workspaceId = "org-b")
         val (controllerOtherUser, _, _) =
             newController(
                 api = apiOtherUser,
@@ -827,7 +825,7 @@ class AndroidNodeHostControllerTest {
         // disk, deletes it on the server, and leaves user-2/org-a untouched.
         val coldApiB = FakeHostApi()
         val (coldControllerB, _, _) =
-            newController(api = coldApiB, dir = sharedDir, userId = "user-1", workspaceId = "org-b")
+            newController(api = coldApiB, dir = sharedDir, workspaceId = "org-b")
         settleAfter { coldControllerB.unlink() }
         assertEquals(listOf("host-ws-b"), coldApiB.deleteCalls)
         assertEquals(AndroidNodeHostStatus.Idle, coldControllerB.state.value.status)
@@ -1221,43 +1219,22 @@ class AndroidNodeHostControllerTest {
             // Exercise all CanonicalAndroidNodeHostApi routes against MockWebServer.
             MockWebServer().use { server ->
                 val hostId = "11111111-1111-4111-8111-111111111111"
-                server.enqueue(
-                    MockResponse()
-                        .setBody("""{"keys":[{"kid":"k1","publicKey":"${"B".repeat(43)}"}]}"""),
+                server.enqueueBody(
+                    """{"keys":[{"kid":"k1","publicKey":"${"B".repeat(43)}"}]}""",
+                    """{"hostId":"$hostId","connectionGeneration":1,"rendezvous":false,"v3Channel":"ch-1","irohRelays":["https://relay.example"],"irohRelayToken":"okr1.abc"}""",
                 )
-                server.enqueue(
-                    MockResponse()
-                        .setBody(
-                            """{"hostId":"$hostId","connectionGeneration":1,"rendezvous":false,"v3Channel":"ch-1","irohRelays":["https://relay.example"],"irohRelayToken":"okr1.abc"}""",
-                        ),
+                server.enqueueBody(
+                    """{"ok":true,"hostId":"$hostId","irohRelays":["https://relay.example"],"irohRelayToken":"okr1.def"}""",
+                    """{"keyName":"app.key","ttl":3600000,"timestamp":1766412345678,"capability":"{}","clientId":"$hostId","nonce":"n1","mac":"m1"}""",
                 )
-                server.enqueue(
-                    MockResponse()
-                        .setBody(
-                            """{"ok":true,"hostId":"$hostId","irohRelays":["https://relay.example"],"irohRelayToken":"okr1.def"}""",
-                        ),
+                server.enqueueBody(
+                    """{"control":2,"network":1,"generation":3,"members":[{"memberId":"u1","control":1,"network":0}]}""",
+                    """{"ok":true,"hostId":"$hostId"}""",
                 )
-                server.enqueue(
-                    MockResponse()
-                        .setBody(
-                            """{"keyName":"app.key","ttl":3600000,"timestamp":1766412345678,"capability":"{}","clientId":"$hostId","nonce":"n1","mac":"m1"}""",
-                        ),
-                )
-                server.enqueue(
-                    MockResponse()
-                        .setBody(
-                            """{"control":2,"network":1,"generation":3,"members":[{"memberId":"u1","control":1,"network":0}]}""",
-                        ),
-                )
-                server.enqueue(MockResponse().setBody("""{"ok":true,"hostId":"$hostId"}"""))
                 server.enqueue(MockResponse().setResponseCode(204))
 
-                ApiTransport(
-                        origin = server.url("/"),
-                        tokens = WorkspaceTokenProvider { "tok" },
-                        version = "0.197.1",
-                        allowLoopbackCleartext = true,
-                    )
+                server
+                    .testApiTransport("0.197.1") { "tok" }
                     .use { transport ->
                         val api = CanonicalAndroidNodeHostApi(transport)
                         val transportReg =

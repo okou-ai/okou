@@ -33,19 +33,7 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.test.SemanticsNodeInteraction
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsEnabled
-import androidx.compose.ui.test.assertIsFocused
-import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.assertIsNotFocused
-import androidx.compose.ui.test.assertIsSelected
-import androidx.compose.ui.test.click
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.test.swipeLeft
-import androidx.compose.ui.test.swipeRight
+import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -59,10 +47,7 @@ import kotlin.math.abs
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.junit.After
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.annotation.Config
 
@@ -166,8 +151,7 @@ internal class ArtifactMediaControlsRootTest : ContentComposeFixture() {
 
         val player = playAndAwaitPlayer(players)
 
-        tag("artifact_media_speed").performClick()
-        text("0.75x").performClick()
+        clickThrough(tag("artifact_media_speed"), text("0.75x"))
         desc(string(MediaR.string.artifact_mute)).performClick()
 
         compose.runOnIdle {
@@ -363,8 +347,7 @@ internal class ArtifactMediaControlsRootTest : ContentComposeFixture() {
 
         // Play video, set 1.25x and muted, then swipe to audio page.
         val firstVideoPlayer = playAndAwaitPlayer(players)
-        tag("artifact_media_speed").performClick()
-        text("1.25x").performClick()
+        clickThrough(tag("artifact_media_speed"), text("1.25x"))
         desc(string(MediaR.string.artifact_mute)).performClick()
         compose.runOnIdle { firstVideoPlayer.seekTo(4_000L) }
 
@@ -405,8 +388,7 @@ internal class ArtifactMediaControlsRootTest : ContentComposeFixture() {
 
         val player = playAndAwaitPlayer(players)
 
-        tag("artifact_media_speed").performClick()
-        text("1.5x").performClick()
+        clickThrough(tag("artifact_media_speed"), text("1.5x"))
         desc(string(MediaR.string.artifact_mute)).performClick()
         compose.runOnIdle {
             player.seekTo(3_000L)

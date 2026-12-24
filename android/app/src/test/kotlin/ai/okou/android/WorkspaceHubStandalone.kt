@@ -545,7 +545,6 @@ internal fun WorkspaceHubStandalone(
                     searchState,
                     searchInputFocus,
                     onClose = { guardConnectorEdit {} },
-                    enabled = true,
                 )
                 WorkspaceHubPane(
                     listState = listState,
@@ -738,8 +737,6 @@ internal fun WorkspaceHubStandalone(
                                 onViewConnection = null,
                                 connectionReturn = null,
                                 onConnectionFocusRestored = {},
-                                pendingDiscardAction = null,
-                                onClearPendingDiscard = {},
                                 handleSystemBack = workflowHandlesBack,
                             )
                         }

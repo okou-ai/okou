@@ -710,7 +710,7 @@ internal class ChatListUnreadModelTest : ChatListTestFixture() {
             setup = {
                 statusRead = {
                     readbackGate?.await()
-                    if (serverUnread) unreadIndicators(CHAT_PERSONAL) else EmptyIndicators
+                    if (serverUnread) unreadIndicators() else EmptyIndicators
                 }
                 detailRead = { ThreadDetail(if (serverUnread) null else CHAT_DATE) }
                 readWrite = { _, _ -> throw nextFailure }

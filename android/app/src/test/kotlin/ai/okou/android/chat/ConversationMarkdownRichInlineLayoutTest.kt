@@ -40,24 +40,7 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.test.SemanticsMatcher
-import androidx.compose.ui.test.SemanticsNodeInteraction
-import androidx.compose.ui.test.assertHeightIsEqualTo
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsNotFocused
-import androidx.compose.ui.test.assertTextEquals
-import androidx.compose.ui.test.assertWidthIsEqualTo
-import androidx.compose.ui.test.captureToImage
-import androidx.compose.ui.test.getUnclippedBoundsInRoot
-import androidx.compose.ui.test.hasClickAction
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.isFocused
-import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performFirstLinkClick
-import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.*
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontStyle
@@ -70,10 +53,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.test.core.app.ApplicationProvider
 import java.util.Locale
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
@@ -124,7 +104,7 @@ internal class ConversationMarkdownRichInlineLayoutTest : ActivityComposeFixture
         val source =
             "At [**<time datetime=\"2026-02-02T18:30:00Z\">Schedule</time>**](https://example.org)"
         var format by mutableStateOf(MarkdownTimeFormat(Locale.US, "UTC", "HH:mm"))
-        setLightContent {
+        compose.setOkouContent {
             CompositionLocalProvider(LocalMarkdownTimeFormat provides format) {
                 Reply(source, links = linkActions { opened += it })
             }
@@ -144,7 +124,7 @@ internal class ConversationMarkdownRichInlineLayoutTest : ActivityComposeFixture
         prepareTestApplicationPermissions(context)
         val source = "At <time datetime=\"2026-02-02T18:30:00Z\">Schedule</time>"
         checkTimestampRefresh(context) {
-            setLightContent {
+            compose.setOkouContent {
                 CompositionLocalProvider(
                     LocalMarkdownTimeFormat provides rememberMarkdownTimeFormat(),
                 ) {
@@ -228,7 +208,9 @@ internal class ConversationMarkdownRichInlineLayoutTest : ActivityComposeFixture
         val web = "https://example.org"
         val fallback = "https://example.net"
         var source by mutableStateOf("Open $web<br")
-        setLightContent { Reply(source, links = linkActions { opened += it }, streaming = true) }
+        compose.setOkouContent {
+            Reply(source, links = linkActions { opened += it }, streaming = true)
+        }
         text("Open $web<br").assertNoLinks()
         source =
             "Open $web<br>Next line.\n\n" +
@@ -258,16 +240,11 @@ internal class ConversationMarkdownRichInlineLayoutTest : ActivityComposeFixture
         val openedArtifacts = mutableListOf<String>()
         val openedLinks = mutableListOf<ConversationLink>()
         var source by mutableStateOf("$artifact<br")
-        setLightContent {
+        compose.setOkouContent {
             HistoryMarkdown(
                 source,
                 MaterialTheme.typography.bodyLarge,
-                artifacts =
-                    ChatArtifactActions(
-                        open = { link, _ -> openedArtifacts += link },
-                        restoreKey = null,
-                        restored = {},
-                    ),
+                artifacts = testArtifactActions { link, _ -> openedArtifacts += link },
                 messageId = "reply",
                 artifactTurnKey = "reply",
                 links = linkActions { openedLinks += it },
@@ -533,7 +510,7 @@ internal class ConversationMarkdownRichInlineLayoutTest : ActivityComposeFixture
         var opened: String? = null
         showTable(
             "| Fig | Notes |\n| --- | --- |\n| [Map]($image) | Follow the route past the station |",
-            ChatArtifactActions({ link, _ -> opened = link }, null, {}),
+            testArtifactActions { link, _ -> opened = link },
         )
         compose
             .onNodeWithContentDescription("Preview Map", substring = true)
@@ -570,7 +547,7 @@ internal class ConversationMarkdownRichInlineLayoutTest : ActivityComposeFixture
         links: ConversationLinkActions? = null,
     ) {
         val copy = ConversationCopyActions { notices.add(it) }
-        setLightContent {
+        compose.setOkouContent {
             CompositionLocalProvider(LocalConversationCopy provides copy) {
                 HistoryMarkdown(
                     source,
@@ -584,24 +561,19 @@ internal class ConversationMarkdownRichInlineLayoutTest : ActivityComposeFixture
         }
     }
 
-    private fun setLightContent(content: @Composable () -> Unit) = compose.setOkouContent {
-        content()
-    }
-
     private fun setReply(
         source: String,
         onOpen: ((ConversationLink) -> Unit)? = null,
         streaming: Boolean = false,
-    ) = setLightContent { Reply(source, links = onOpen?.let(::linkActions), streaming = streaming) }
+    ) = compose.setOkouContent {
+        Reply(source, links = onOpen?.let(::linkActions), streaming = streaming)
+    }
 
     private fun ConversationLink.webUrl() = (this as ConversationLink.Web).url.toString()
 
-    private fun linkActions(onOpen: (ConversationLink) -> Unit) =
-        ConversationLinkActions(
-            open = { link, _ -> onOpen(link) },
-            restoreKey = null,
-            restored = {},
-        )
+    private fun linkActions(onOpen: (ConversationLink) -> Unit) = testLinkActions { link, _ ->
+        onOpen(link)
+    }
 
     @Composable
     private fun Reply(

@@ -10,9 +10,9 @@ import ai.okou.android.auth.WorkspaceChooser
 import ai.okou.android.auth.WorkspaceHeaderLabel
 import ai.okou.android.auth.WorkspaceLogo
 import ai.okou.android.auth.WorkspaceMembership
-import ai.okou.android.chat.ChatArtifactActions
 import ai.okou.android.chat.MessageArtifactCard
 import ai.okou.android.chat.ReplyArtifact
+import ai.okou.android.chat.testArtifactActions
 import ai.okou.android.connectors.ConnectorAccountPolicyRow
 import ai.okou.android.connectors.ConnectorMemberPolicy
 import ai.okou.android.core.ui.R as UiR
@@ -63,24 +63,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.test.SemanticsMatcher
-import androidx.compose.ui.test.SemanticsNodeInteraction
-import androidx.compose.ui.test.assert
-import androidx.compose.ui.test.assertHasClickAction
-import androidx.compose.ui.test.assertHeightIsAtLeast
-import androidx.compose.ui.test.assertHeightIsEqualTo
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsFocused
-import androidx.compose.ui.test.assertIsSelected
-import androidx.compose.ui.test.assertTextContains
-import androidx.compose.ui.test.assertWidthIsEqualTo
-import androidx.compose.ui.test.captureToImage
-import androidx.compose.ui.test.hasClickAction
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.performScrollToNode
-import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.test.swipeLeft
+import androidx.compose.ui.test.*
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -504,12 +487,7 @@ internal class AdaptivePanelAndIconBaselineTest : ActivityComposeFixture() {
                     MessageArtifactCard(
                         ReplyArtifact("/artifacts/report.md", artifactTitle.value),
                         turnKey = "turn-1",
-                        actions =
-                            ChatArtifactActions(
-                                open = { _, _ -> },
-                                restoreKey = null,
-                                restored = {},
-                            ),
+                        actions = testArtifactActions(),
                     )
                 }
             }

@@ -12,6 +12,7 @@ import ai.okou.android.FixtureConnectorIcon
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.WorkspaceTokenProvider
 import ai.okou.android.api.httpError
+import ai.okou.android.enqueueJson
 import ai.okou.android.jsonResponse
 import ai.okou.android.requireRequest
 import ai.okou.android.withMockApiTransport
@@ -167,15 +168,9 @@ class ConnectorServiceTest {
         var reverifyCalls = 0
         withMockApiTransport(tokens = { "workspace-token" }, version = "1.0.0") { server, transport
             ->
-            server.enqueue(
-                jsonResponse(
-                    """{"connectionId":"$CONNECTOR_CALENDAR_PRIMARY","allowed":false,"enabled":false,"expiresAt":null}""",
-                ),
-            )
-            server.enqueue(
-                jsonResponse(
-                    """{"target":{"kind":"builtin","connectorSlug":"$CONNECTOR_CALENDAR"},"grants":[{"permission":"calendar:write","action":"deny","expiresAt":null}]}""",
-                ),
+            server.enqueueJson(
+                """{"connectionId":"$CONNECTOR_CALENDAR_PRIMARY","allowed":false,"enabled":false,"expiresAt":null}""",
+                """{"target":{"kind":"builtin","connectorSlug":"$CONNECTOR_CALENDAR"},"grants":[{"permission":"calendar:write","action":"deny","expiresAt":null}]}""",
             )
             val service =
                 ConnectorService(transport) {
@@ -398,13 +393,11 @@ class ConnectorServiceTest {
         val unauthorized = """{"error":{"code":"UNAUTHORIZED","message":"Unauthorized"}}"""
         withMockApiTransport(tokens = tokens, version = "1.0.0") { server, transport ->
             server.enqueue(jsonResponse(unauthorized).setResponseCode(401))
-            server.enqueue(
-                jsonResponse(
-                    """{"payload":$providerPayload,"source":"provider","token":"$confirmationToken"}""",
-                ),
+            server.enqueueJson(
+                """{"payload":$providerPayload,"source":"provider","token":"$confirmationToken"}""",
             )
             server.enqueue(jsonResponse(unauthorized).setResponseCode(401))
-            server.enqueue(jsonResponse("""{"message":"Unexpected replay","refused":true}"""))
+            server.enqueueJson("""{"message":"Unexpected replay","refused":true}""")
 
             val service = ConnectorService(transport) {}.memberConfirmations
             val form =
@@ -441,13 +434,9 @@ class ConnectorServiceTest {
     @Test
     fun blankTokenOrCallbackMessageIsIncompatible() = runTest {
         withMockApiTransport(tokens = { "session" }, version = "1.0.0") { server, transport ->
-            server.enqueue(
-                jsonResponse("""{"payload":$providerPayload,"source":"provider","token":" "}"""),
-            )
-            server.enqueue(
-                jsonResponse(
-                    """{"payload":$providerPayload,"callback":{"message":" ","refused":true}}""",
-                ),
+            server.enqueueJson(
+                """{"payload":$providerPayload,"source":"provider","token":" "}""",
+                """{"payload":$providerPayload,"callback":{"message":" ","refused":true}}""",
             )
             val service = ConnectorService(transport) {}.memberConfirmations
             repeat(2) {
@@ -511,7 +500,7 @@ class ConnectorServiceTest {
     ) = runBlocking {
         withMockApiTransport(tokens = { "workspace-token" }, version = "1.0.0") { server, transport
             ->
-            bodies.forEach { server.enqueue(jsonResponse(it)) }
+            bodies.forEach { server.enqueueJson(it) }
             block(server, ConnectorService(transport) {}.conversation)
         }
     }

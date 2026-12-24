@@ -31,7 +31,7 @@ import org.robolectric.annotation.Config
 @Config(sdk = [35])
 internal class ChatRecompositionTest : ContentComposeFixture() {
 
-    private val chat = testConfirmedChat(id = CHAT_PERSONAL, title = "Created chat")
+    private val chat = testConfirmedChat(title = "Created chat")
 
     @Test
     fun streamingTextReusesDayLabelsUntilTheDisplayedMessagesOrCalendarChange() {
@@ -593,8 +593,7 @@ internal class ChatRecompositionTest : ContentComposeFixture() {
     @Test
     fun inboxKeepsGroupsWhileUnreadFilterFollowsEffectiveMembership() {
         val timestamp = "2026-11-13T00:00:00Z"
-        val thread =
-            testConfirmedChat(id = "chat", title = "Chat", sortAt = timestamp, pinnedAt = timestamp)
+        val thread = testConfirmedChat(id = "chat", sortAt = timestamp, pinnedAt = timestamp)
         val state = mutableStateOf(ChatListUiState(threads = listOf(thread)))
         lateinit var renderedGroups: List<ChatListGroup>
         compose.setContent {

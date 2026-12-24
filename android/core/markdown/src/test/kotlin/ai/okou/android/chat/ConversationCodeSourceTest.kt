@@ -7,6 +7,7 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import build.raft.mermaid.core.MermaidParseResult
 import build.raft.mermaid.core.MermaidParser
@@ -24,13 +25,12 @@ import build.raft.mermaid.layout.simple.FixedWidthTextMeasurer
 import java.util.Locale
 import kotlinx.coroutines.test.runTest
 import org.jsoup.Jsoup
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 
 class ConversationCodeSourceTest {
+    private fun AnnotatedString.tokens() = spanStyles.map { text.substring(it.start, it.end) }
+
     @Test
     fun indentedBlocksPreserveContentAndRealSeparatorsAfterRemovingContainers() {
         val markdown = "- Output\n\n  >     value\r\n  >\r\n  >       nested\r  >     last"
@@ -159,16 +159,12 @@ class ConversationCodeSourceTest {
         val sql = codeHighlight("select '--from' -- limit", "sql", colors, colors.surface)
         assertEquals(
             listOf("select", "'--from'", "-- limit"),
-            sql.spanStyles.map {
-                sql.text.substring(it.start, it.end)
-            },
+            sql.tokens(),
         )
         val diff = codeHighlight("@@ range\n unchanged\n-old\n+new", "diff", colors, colors.surface)
         assertEquals(
             listOf("@@ range", "-old", "+new"),
-            diff.spanStyles.map {
-                diff.text.substring(it.start, it.end)
-            },
+            diff.tokens(),
         )
         assertEquals(3, diff.spanStyles.map { it.item.color }.distinct().size)
     }
@@ -324,28 +320,33 @@ class ConversationCodeSourceTest {
         assertEquals(iniSample, ini.text)
         val iniTokens =
             ini.spanStyles.associate { ini.text.substring(it.start, it.end) to it.item.color }
-        assertTrue(iniTokens.containsKey("; semicolon comment"))
-        assertTrue(iniTokens.containsKey("[service]"))
-        assertTrue(iniTokens.containsKey("app.port"))
-        assertTrue(iniTokens.containsKey("8080"))
-        assertTrue(iniTokens.containsKey("url"))
+        for (key in
+            listOf(
+                "; semicolon comment",
+                "[service]",
+                "app.port",
+                "8080",
+                "url",
+                "enabled",
+                "true",
+                "# inline",
+            )) {
+            assertTrue(key, iniTokens.containsKey(key))
+        }
         assertFalse(iniTokens.containsKey("https"))
-        assertTrue(iniTokens.containsKey("enabled"))
-        assertTrue(iniTokens.containsKey("true"))
-        assertTrue(iniTokens.containsKey("# inline"))
 
         val dockerSample = "from alpine:3.20\nWORKDIR /app\n# note"
         val docker = codeHighlight(dockerSample, "dockerfile", colors, colors.surfaceContainerLow)
         assertEquals(
             listOf("from", "3.20", "WORKDIR", "# note"),
-            docker.spanStyles.map { docker.text.substring(it.start, it.end) },
+            docker.tokens(),
         )
 
         val makeSample = ".PHONY: build\napp.o: app.c\nCC := clang\n\t\$CC main.c # build"
         val make = codeHighlight(makeSample, "makefile", colors, colors.surfaceContainerLow)
         assertEquals(
             listOf(".PHONY", "app.o", "CC", "\$CC", "# build"),
-            make.spanStyles.map { make.text.substring(it.start, it.end) },
+            make.tokens(),
         )
 
         assertEquals("INI", codeLanguageName("ini"))
@@ -373,13 +374,13 @@ class ConversationCodeSourceTest {
                 )
             assertEquals(
                 listOf("WORKDIR", "ENTRYPOINT", "\"/bin/app\""),
-                trDocker.spanStyles.map { trDocker.text.substring(it.start, it.end) },
+                trDocker.tokens(),
             )
             val trSql =
                 codeHighlight("SELECT DISTINCT id FROM t LIMIT 5", "SQL", colors, colors.surface)
             assertEquals(
                 listOf("SELECT", "DISTINCT", "FROM", "LIMIT", "5"),
-                trSql.spanStyles.map { trSql.text.substring(it.start, it.end) },
+                trSql.tokens(),
             )
         } finally {
             Locale.setDefault(previousLocale)
@@ -452,8 +453,7 @@ class ConversationCodeSourceTest {
 
     @Test
     fun rejectsUnsupportedMalformedOversizedAndUnstableSources() {
-        val unsupported = "journey\n section Launch\n  Prepare: 5: Team"
-        assertRejectedAfterUpstreamAdmission(unsupported)
+        assertRejectedAfterUpstreamAdmission("journey\n section Launch\n  Prepare: 5: Team")
         assertNull(parseConversationMermaid("classDiagram\n class {"))
         val flowchart = conversationMermaidExamples.getValue("flowchart")
         assertNull(parseConversationMermaid(flowchart + "\n%% " + "a".repeat(50_000)))

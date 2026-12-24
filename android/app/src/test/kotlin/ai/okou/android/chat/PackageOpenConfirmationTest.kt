@@ -51,15 +51,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
-import androidx.compose.ui.test.SemanticsMatcher
-import androidx.compose.ui.test.assert
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsEnabled
-import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.hasContentDescription
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.*
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import androidx.pdf.PdfPasswordException
@@ -306,7 +298,6 @@ internal class PackageOpenConfirmationTest : ActivityFileFixture() {
         val actions =
             ChatArtifactActions(
                 threadId = "thread-1",
-                images = null,
                 open = { _, _ -> error("Expected sequence visit") },
                 openPreview = { visit, _ -> openedVisit = visit },
                 restoreKey = null,

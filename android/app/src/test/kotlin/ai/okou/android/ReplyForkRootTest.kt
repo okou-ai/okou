@@ -4,21 +4,7 @@ import ai.okou.android.chat.ComposerJournalStore
 import ai.okou.android.chat.DraftInput
 import ai.okou.android.chat.encodeVoiceWav
 import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.test.SemanticsMatcher
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.assertTextContains
-import androidx.compose.ui.test.hasAnyAncestor
-import androidx.compose.ui.test.hasAnyDescendant
-import androidx.compose.ui.test.hasContentDescription
-import androidx.compose.ui.test.hasSetTextAction
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.isDialog
-import androidx.compose.ui.test.isEnabled
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performSemanticsAction
-import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.*
 import java.util.concurrent.CountDownLatch
 import kotlin.coroutines.EmptyCoroutineContext
 import kotlinx.coroutines.Dispatchers
@@ -79,8 +65,7 @@ internal class ReplyForkRootTest : MainActivityFixture() {
         val settings = text("Settings").assertIsDisplayed()
         val back = PredictiveBackGesture(compose)
         back.assertSlides(settings)
-        desc("Copy reply", useUnmergedTree = true).assertExists()
-        unmergedNode(fork).assertExists()
+        assertExists(desc("Copy reply", useUnmergedTree = true), unmergedNode(fork))
         node(fork).assertDoesNotExist()
         unmergedNode(actions).assertExists()
         node(actions).assertDoesNotExist()
@@ -118,8 +103,7 @@ internal class ReplyForkRootTest : MainActivityFixture() {
         awaitLabel("Personal chat").performClick()
         val fork = hasContentDescription("More reply actions")
         waitExists(fork)
-        node(fork).performClick()
-        text("Fork from here").performClick()
+        clickThrough(node(fork), text("Fork from here"))
         assertDisplayed("Fork chat")
         acceptUploads()
         compose.runOnIdle {
@@ -147,8 +131,7 @@ internal class ReplyForkRootTest : MainActivityFixture() {
         waitExists(fork)
         val card = hasTestTag("chat_input_card")
         val sourceBounds = node(card).bounds()
-        node(fork).performClick()
-        text("Fork from here").performClick()
+        clickThrough(node(fork), text("Fork from here"))
         val sheet = hasAnyAncestor(isDialog())
         assertDisplayed(text("Fork chat"), node(hasText("Forked from Personal chat") and sheet))
         val forkBounds = node(card and sheet).bounds()
@@ -214,10 +197,8 @@ internal class ReplyForkRootTest : MainActivityFixture() {
             advanceAndSettle(32)
             // Keep top-bar chrome and reply fork action visually intact during exit,
             // while removing them from merged semantics so the exiting page stays inert.
-            unmergedNode(actions).assertExists()
-            unmergedNode(fork).assertExists()
-            node(actions).assertDoesNotExist()
-            node(fork).assertDoesNotExist()
+            assertExists(unmergedNode(actions), unmergedNode(fork))
+            assertMissing(node(actions), node(fork))
             advanceAndSettle(300)
         }
         tag("chat_list").assertIsDisplayed()
@@ -230,8 +211,7 @@ internal class ReplyForkRootTest : MainActivityFixture() {
         awaitLabel("Personal chat").performClick()
         val fork = hasContentDescription("More reply actions")
         waitExists(fork)
-        node(fork).performClick()
-        text("Fork from here").performClick()
+        clickThrough(node(fork), text("Fork from here"))
 
         val sheet = hasAnyAncestor(isDialog())
         val editor = hasTestTag("message_input") and hasSetTextAction() and sheet
@@ -245,14 +225,5 @@ internal class ReplyForkRootTest : MainActivityFixture() {
         waitGone(popup)
         assertDisplayed("Fork chat")
         node(editor).assertTextContains("@")
-    }
-
-    private fun openPersonalChatWithFork(openFork: Boolean = false): SemanticsMatcher {
-        app.readDrafts.countDown()
-        awaitLabel("Personal chat").performClick()
-        val fork = hasContentDescription("Fork from here")
-        waitExists(fork)
-        if (openFork) node(fork).performClick()
-        return fork
     }
 }

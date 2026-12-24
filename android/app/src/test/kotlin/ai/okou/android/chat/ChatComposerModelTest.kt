@@ -917,8 +917,7 @@ internal class ChatComposerModelTest : ChatComposerModelTestFixture() {
             service.drafts[existingRemote] = plainDraftDocument("Current Web draft")
             val old = ComposerJournal(entries = mapOf(existing.key to ComposerEntry(text = "Old")))
             store.persist(identity, old).await()
-            val model = openModel(create, settle = true)
-            assertEquals("Current Web draft", model.entry().text)
+            assertEquals("Current Web draft", openModel(create, settle = true).entry().text)
             assertEquals("Old", store.journal().legacyDrafts.getValue(existing.key))
             assertTrue(service.saves.isEmpty())
         }
@@ -2515,8 +2514,7 @@ internal class ChatComposerFirstInputModelTest : ChatComposerModelTestFixture() 
             assertEquals(intent, store.journal().awaitingProjectChildren)
             assertTrue(store.journal(replacementIdentity).awaitingProjectChildren.isEmpty())
 
-            val reopened = openModel(create, homeTarget, replace = true)
-            reopened.acknowledgeProjectChildren(intent)
+            openModel(create, homeTarget, replace = true).acknowledgeProjectChildren(intent)
             assertTrue(store.journal().awaitingProjectChildren.isEmpty())
         }
 

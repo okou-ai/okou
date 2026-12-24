@@ -4,7 +4,6 @@ import ai.okou.android.ActivityFileFixture
 import ai.okou.android.CHAT_PERSONAL
 import ai.okou.android.ChatListApiFixture
 import ai.okou.android.LocalDestinationInteractive
-import ai.okou.android.OkouTheme
 import ai.okou.android.artifacts.ArtifactCatalogModel
 import ai.okou.android.artifacts.InlineArtifactImages
 import ai.okou.android.artifacts.InlineImageRequest
@@ -17,6 +16,7 @@ import ai.okou.android.designsystem.foundations.OkouControl
 import ai.okou.android.jsonResponse
 import ai.okou.android.releaseLatches
 import ai.okou.android.setOkouContent
+import ai.okou.android.setSystemThemedContent
 import ai.okou.android.stateDesc
 import ai.okou.android.testPngBytes
 import ai.okou.android.withKeyboardInput
@@ -40,24 +40,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.test.ExperimentalTestApi
-import androidx.compose.ui.test.SemanticsMatcher
-import androidx.compose.ui.test.SemanticsNodeInteraction
-import androidx.compose.ui.test.assert
-import androidx.compose.ui.test.assertCountEquals
-import androidx.compose.ui.test.assertHeightIsEqualTo
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsFocused
-import androidx.compose.ui.test.assertIsNotFocused
-import androidx.compose.ui.test.assertWidthIsEqualTo
-import androidx.compose.ui.test.captureToImage
-import androidx.compose.ui.test.getUnclippedBoundsInRoot
-import androidx.compose.ui.test.hasContentDescription
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.onAllNodesWithTag
-import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.dp
 import coil3.BitmapImage
 import coil3.DrawableImage
@@ -555,8 +538,8 @@ internal class AnimatedImageBadgeTest : ActivityFileFixture() {
             ConversationMessage(
                 HistoryMessage("message", null, HistoryRole.User, listOf(image.historyBlock())),
             )
-        compose.setContent {
-            OkouTheme { Box(Modifier.width(width.value)) { ConversationMessageRow(entry) } }
+        compose.setSystemThemedContent {
+            Box(Modifier.width(width.value)) { ConversationMessageRow(entry) }
         }
         val attachment = desc(image.filename)
         val group = tag("chat-message-attachments")

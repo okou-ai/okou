@@ -9,6 +9,7 @@ import ai.okou.android.TestOkouApplication
 import ai.okou.android.artifacts.ArtifactCatalogModel
 import ai.okou.android.artifacts.InlineImageRequest
 import ai.okou.android.artifacts.InlineImageStatus
+import ai.okou.android.setSystemThemedContent
 import ai.okou.android.testPngBytes
 import ai.okou.android.withViewModel
 import androidx.compose.foundation.layout.Column
@@ -197,26 +198,24 @@ internal class ConversationMediaGalleryTest : ActivityComposeFixture() {
             "gallery",
             { ArtifactCatalogModel(api.service.artifacts) { throw it } },
         ) { catalog ->
-            compose.setContent {
-                OkouTheme {
-                    Column(Modifier.width(width())) {
-                        HistoryMarkdown(
-                            source = source(),
-                            style = MaterialTheme.typography.bodyLarge,
-                            artifacts =
-                                ChatArtifactActions(
-                                    open = { _, _ -> },
-                                    restoreKey = null,
-                                    restored = {},
-                                    images = catalog.inlineImages,
-                                    threadId = CHAT_PERSONAL,
-                                    mediaGalleryEnabled = true,
-                                ),
-                            messageId = "gallery",
-                            artifactTurnKey = "gallery",
-                            links = ConversationLinkActions({ _, _ -> }, null, {}),
-                        )
-                    }
+            compose.setSystemThemedContent {
+                Column(Modifier.width(width())) {
+                    HistoryMarkdown(
+                        source = source(),
+                        style = MaterialTheme.typography.bodyLarge,
+                        artifacts =
+                            ChatArtifactActions(
+                                open = { _, _ -> },
+                                restoreKey = null,
+                                restored = {},
+                                images = catalog.inlineImages,
+                                threadId = CHAT_PERSONAL,
+                                mediaGalleryEnabled = true,
+                            ),
+                        messageId = "gallery",
+                        artifactTurnKey = "gallery",
+                        links = testLinkActions(),
+                    )
                 }
             }
             verify()

@@ -82,10 +82,8 @@ internal class WorkspaceNavigationInvariantsTest {
     fun closingFindDirectlyFromMatchOrClearingCyclicLinksSnapsInPlace() {
         assertNull(workspaceDetailTransition(findMatchMain, baseMain, WorkspacePageDirection.Pop))
         assertNull(workspaceDetailTransition(findMatchMain, baseMain, null))
-        val cyclicTop =
-            detailRoute(mainPage(chatA), linkDepth = 2, linkGeneration = 0)
-                .copy(stackOccurrence = 1)
-        val clearedSameChat = detailRoute(mainPage(chatA), linkDepth = 0, linkGeneration = 1)
+        val cyclicTop = detailRoute(mainPage(chatA), linkDepth = 2).copy(stackOccurrence = 1)
+        val clearedSameChat = detailRoute(mainPage(chatA), linkGeneration = 1)
         assertNull(
             workspaceDetailTransition(cyclicTop, clearedSameChat, WorkspacePageDirection.Pop),
         )
@@ -299,9 +297,8 @@ internal class WorkspaceNavigationInvariantsTest {
                 threadId = chatA.id,
                 source = ConversationLinkSource("link-1", null),
             )
-        val linkedStack = detailStackForLinks(chatB, listOf(retA), linkGeneration = 0)
-        val peerSelectedStack =
-            listOf(detailRoute(mainPage(chatA), linkDepth = 0, linkGeneration = 1))
+        val linkedStack = detailStackForLinks(chatB, listOf(retA))
+        val peerSelectedStack = listOf(detailRoute(mainPage(chatA), linkGeneration = 1))
         val stackDirection =
             resolveStackDirection(
                 linkedStack.map(WorkspaceDetailRoute::key),

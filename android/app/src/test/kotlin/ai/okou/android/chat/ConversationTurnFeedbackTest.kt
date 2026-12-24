@@ -10,6 +10,7 @@ import ai.okou.android.OkouColorPalette
 import ai.okou.android.OkouTheme
 import ai.okou.android.RecoveryApiFixture
 import ai.okou.android.WorkspaceFeedbackHost
+import ai.okou.android.assertExists
 import ai.okou.android.assertMissing
 import ai.okou.android.bounds
 import ai.okou.android.containsColor
@@ -54,16 +55,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalResources
-import androidx.compose.ui.test.assertContentDescriptionEquals
-import androidx.compose.ui.test.assertHasNoClickAction
-import androidx.compose.ui.test.assertHeightIsEqualTo
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsEnabled
-import androidx.compose.ui.test.captureToImage
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.*
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
@@ -244,8 +236,7 @@ internal class ConversationTurnFeedbackTest : ActivityComposeFixture() {
         show(history(historyEventWire(type = "run.cancelled", payload = "null")))
         header.assertExists()
         val stopped = tag("conversation_stopped").assertIsDisplayed().bounds()
-        card.assertDoesNotExist()
-        summary.assertDoesNotExist()
+        assertMissing(card, summary)
         assertEquals(8.dp, stopped.top - header.bounds().bottom)
         // The paused card starts on the avatar's edge, not on the reply text's.
         assertEquals(header.bounds().left, stopped.left)
@@ -405,8 +396,7 @@ internal class ConversationTurnFeedbackTest : ActivityComposeFixture() {
         val earlierReply = tag("message_first")
         earlierReply.assertDoesNotExist()
         summary.performClick()
-        earlierReply.assertExists()
-        tag("message_latest").assertExists()
+        assertExists(earlierReply, tag("message_latest"))
         summary.performClick()
         earlierReply.assertDoesNotExist()
         show(ReplyPhase.Completed, duration = 83_500, steps = 2)
@@ -699,8 +689,7 @@ internal class ConversationTurnFeedbackTest : ActivityComposeFixture() {
     fun completionEndsEightDpUnderItsFinishMark() {
         compose.setOkouContent { ConversationCompletionRow(null, phraseSeed = 0) }
         val mark = tag("conversation_finish_mark").bounds()
-        val footer = tag(ConversationCompletionKey).bounds()
-        assertEquals(8.dp, footer.bottom - mark.bottom)
+        assertEquals(8.dp, tag(ConversationCompletionKey).bounds().bottom - mark.bottom)
     }
 
     @Test

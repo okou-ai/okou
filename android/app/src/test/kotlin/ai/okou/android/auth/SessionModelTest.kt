@@ -579,7 +579,7 @@ class SessionWorkspaceSendTest : SessionModelTestFixture() {
         check(workspaceFactory = factory) { session, _ ->
             runCurrent()
             val history = session.readyWorkspace().history
-            history.open(testConfirmedChat(id = CHAT_PERSONAL))
+            history.open(testConfirmedChat())
             history.uiState.first {
                 it.phase == HistoryPhase.Ready && it.detailPhase == ChatReadPhase.Ready
             }
@@ -1019,7 +1019,7 @@ class SessionWorkspaceIntegrationTest : SessionModelTestFixture() {
 
         override suspend fun remoteDeviceDirectory() =
             RemoteDeviceDirectorySnapshot(
-                listOf(RemoteDeviceDirectoryEntry(deviceId, "Desktop", accessAllowed, null)),
+                listOf(RemoteDeviceDirectoryEntry(deviceId, "Desktop", accessAllowed)),
             )
 
         override suspend fun hostPresence(hostId: String) = error("Unexpected host $hostId")
@@ -1031,7 +1031,7 @@ class SessionWorkspaceIntegrationTest : SessionModelTestFixture() {
             grants += deviceId
             beforeGrantResponse()
             accessAllowed = true
-            return ApprovedRemoteDevice(deviceId, "Desktop", true, null)
+            return ApprovedRemoteDevice(deviceId, "Desktop", true)
         }
 
         override suspend fun approveRemoteDeviceService(
@@ -1479,7 +1479,7 @@ class SessionWorkspaceIntegrationTest : SessionModelTestFixture() {
     @Test
     fun sessionModelSignOutFencesDeleteBeforeAuthSignOutAndDoesNotTrapOfflineUsers() {
         val events = mutableListOf<String>()
-        val auth = TestAuthentication(testAuthenticationState("user-a", "sess-a", "org-a"))
+        val auth = TestAuthentication(testAuthenticationState("user-a", "sess-a"))
         val service = RecordingPushService()
         val foreground = PushForegroundTracker()
         lateinit var store: AndroidPushStore
@@ -1602,7 +1602,7 @@ class SessionWorkspaceIntegrationTest : SessionModelTestFixture() {
 
             // A workspace stuck in SessionStage.Unavailable must not suppress foreground banners.
             auth.refreshAction = { throw ApiFailure.IncompatibleResponse() }
-            step { auth.state.value = testAuthenticationState("user-c", "sess-c", "org-a") }
+            step { auth.state.value = testAuthenticationState("user-c", "sess-c") }
             assertEquals(SessionStage.Unavailable, model.uiState.value.stage)
             assertFalse(foreground.shouldSuppress("user-c", "org-a"))
         }
@@ -1727,7 +1727,7 @@ class SessionEntryModelTest : SessionModelTestFixture() {
 
     @Test
     fun sameWorkspaceNotificationTapClearsWhenWorkspaceStartupBecomesUnavailable() {
-        val auth = TestAuthentication(testAuthenticationState("user-a", "session-a", "org-a"))
+        val auth = TestAuthentication(testAuthenticationState("user-a", "session-a"))
         auth.refreshAction = { throw IOException("offline") }
         val taps = NotificationTapInbox().apply { submit(notificationTap(workspaceId = "org-a")) }
         check(auth, notificationTaps = taps) { model, _ ->
@@ -1977,7 +1977,7 @@ class SessionEntryModelTest : SessionModelTestFixture() {
             auth.selectAction = { _, _ -> selections++ }
             step { model.chooseWorkspace("org-a") }
             assertEquals(Stage.LoadingWorkspace, model.stage)
-            step { auth.state.value = testAuthenticationState(workspace = "org-a") }
+            step { auth.state.value = testAuthenticationState() }
             assertEquals(Stage.LoadingWorkspace, model.stage)
             assertNull(model.state.opening)
             open(allowFirstRead)
@@ -2059,7 +2059,7 @@ class SessionEntryModelTest : SessionModelTestFixture() {
             step { auth.state.value = inactiveAuthState() }
             assertEquals(Stage.SignIn, model.stage)
             assertNull(model.notificationSwitchFailureId.value)
-            step { auth.state.value = testAuthenticationState(workspace = "org-a") }
+            step { auth.state.value = testAuthenticationState() }
             assertUnauthorizedTap("tap-unauthorized-3")
             failOrganization = true
             step { auth.setAccess(memberAccess()) }

@@ -27,35 +27,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.platform.InterceptPlatformTextInput
 import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.test.SemanticsMatcher
-import androidx.compose.ui.test.SemanticsNodeInteraction
-import androidx.compose.ui.test.assert
-import androidx.compose.ui.test.assertHeightIsEqualTo
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsEnabled
-import androidx.compose.ui.test.assertIsFocused
-import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.assertIsSelected
-import androidx.compose.ui.test.assertTextContains
-import androidx.compose.ui.test.assertTextEquals
-import androidx.compose.ui.test.assertTouchHeightIsEqualTo
-import androidx.compose.ui.test.assertTouchWidthIsEqualTo
-import androidx.compose.ui.test.assertWidthIsEqualTo
-import androidx.compose.ui.test.click
-import androidx.compose.ui.test.getUnclippedBoundsInRoot
-import androidx.compose.ui.test.hasAnyAncestor
-import androidx.compose.ui.test.hasClickAction
-import androidx.compose.ui.test.hasContentDescription
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.isPopup
+import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.StateRestorationTester
-import androidx.compose.ui.test.onAllNodesWithTag
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performSemanticsAction
-import androidx.compose.ui.test.performTextReplacement
-import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.core.view.allViews
@@ -70,10 +43,7 @@ import java.util.Date
 import java.util.Locale
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
@@ -260,6 +230,15 @@ internal class ColdStartArtifactPreviewTest : ActivityComposeFixture() {
         }
     }
 
+    private fun assertLoadingThenRecovery(loading: SemanticsNodeInteraction, fail: () -> Unit) {
+        loading.assertDoesNotExist()
+        advance(ContentReadFeedbackDelayMillis + 48)
+        loading.assertIsDisplayed()
+        compose.runOnIdle(fail)
+        assertDisplayed("Workspace recovery")
+        loading.assertDoesNotExist()
+    }
+
     @Test
     fun restoredConnectorDetailShowsBackAndLoadingBeforeWorkspaceAccess() {
         var failed by mutableStateOf(false)
@@ -277,13 +256,7 @@ internal class ColdStartArtifactPreviewTest : ActivityComposeFixture() {
         val back = desc("Back")
         back.assertIsDisplayed().assertIsEnabled()
         val loading = desc("Loading connectors…")
-        loading.assertDoesNotExist()
-        advance(ContentReadFeedbackDelayMillis + 48)
-        loading.assertIsDisplayed()
-
-        compose.runOnIdle { failed = true }
-        assertDisplayed("Workspace recovery")
-        loading.assertDoesNotExist()
+        assertLoadingThenRecovery(loading) { failed = true }
         back.performClick()
         compose.runOnIdle { assertTrue(closed) }
     }
@@ -305,13 +278,7 @@ internal class ColdStartArtifactPreviewTest : ActivityComposeFixture() {
         val use = tag("workflow_use")
         use.assertIsDisplayed().assertIsNotEnabled()
         val loading = tag("workflow_loading")
-        loading.assertDoesNotExist()
-        advance(ContentReadFeedbackDelayMillis + 48)
-        loading.assertIsDisplayed()
-
-        compose.runOnIdle { failed = true }
-        assertDisplayed("Workspace recovery")
-        loading.assertDoesNotExist()
+        assertLoadingThenRecovery(loading) { failed = true }
         use.assertIsNotEnabled()
         back.performClick()
         tag("workflow_directory").assertIsDisplayed()
@@ -338,18 +305,10 @@ internal class ColdStartArtifactPreviewTest : ActivityComposeFixture() {
         assertEquals(1, nodeCount(hasText("Workspace recovery")))
         tag("artifact_preview_loading").assertDoesNotExist()
 
-        listOf(
-                "search_type_Artifacts",
-                "search_type_Workflows",
-                "search_type_Connectors",
-            )
-            .forEach { tabTag ->
-                tag(tabTag).performScrollTo().performClick()
-                assertEquals(
-                    1,
-                    nodeCount(hasText("Workspace recovery")),
-                )
-            }
+        for (tab in listOf("Artifacts", "Workflows", "Connectors")) {
+            tag("search_type_$tab").performScrollTo().performClick()
+            assertEquals(1, nodeCount(hasText("Workspace recovery")))
+        }
     }
 
     @Test
@@ -581,8 +540,7 @@ internal class ColdStartArtifactPreviewTest : ActivityComposeFixture() {
                         )
                     }
                 }
-                tag("artifact_type_filter").performClick()
-                text("Files").performClick()
+                clickThrough(tag("artifact_type_filter"), text("Files"))
                 val title = openedTitle(fixture)
                 tag("chat_search_query").performTextReplacement(title)
                 val artifact = hasTestTag("artifact_row") and hasText(title)
@@ -740,8 +698,7 @@ internal class ColdStartArtifactPreviewTest : ActivityComposeFixture() {
         setSearchContent(this) {
             WorkspaceHubStandalone(initialType = WorkspaceSearchType.Artifacts, artifacts = model)
         }
-        tag("artifact_type_filter").performClick()
-        text(filter).performClick()
+        clickThrough(tag("artifact_type_filter"), text(filter))
         waitSearchText(title)
         val query = tag("chat_search_query")
         query.performTouchInput { click() }.assertIsFocused()

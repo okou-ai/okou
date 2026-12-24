@@ -87,65 +87,58 @@ class GradleWrapperTest(unittest.TestCase):
         self.fake_bin = self.workspace / "bin"
         self.fake_bin.mkdir()
 
-    def base_env(self, *, use_fake_bin: bool = False, extra: dict[str, str] | None = None) -> dict[str, str]:
+    def write_stub(self, name: str, body: str) -> None:
+        stub = self.fake_bin / name
+        stub.write_text(f"#!/usr/bin/env bash\n{body}\n")
+        stub.chmod(0o755)
+
+    def darwin(self, mem_bytes: int) -> None:
+        self.write_stub("uname", "echo Darwin")
+        self.write_stub("sysctl", f'[[ "$1" == "-n" && "$2" == "hw.memsize" ]] || exit 1\necho {mem_bytes}')
+
+    def run_wrapper(self, *args: str, **extra: str) -> subprocess.CompletedProcess[str]:
         env = dict(os.environ)
         for key in ("GRADLE_OPTS", "JAVA_OPTS", "OKOU_ANDROID_GRADLE_HEAP", "ANDROID_HOME"):
             env.pop(key, None)
-        if use_fake_bin:
-            env["PATH"] = f"{self.fake_bin}{os.pathsep}{env.get('PATH', '')}"
-        if extra:
-            env.update(extra)
-        return env
-
-    def write_stub(self, name: str, body: str) -> None:
-        stub = self.fake_bin / name
-        stub.write_text(body)
-        stub.chmod(0o755)
-
-    def run_wrapper(
-        self,
-        args: list[str],
-        *,
-        cwd: Path | None = None,
-        use_fake_bin: bool = False,
-        extra_env: dict[str, str] | None = None,
-    ) -> subprocess.CompletedProcess[str]:
+        env["PATH"] = f"{self.fake_bin}{os.pathsep}{env.get('PATH', '')}"
         return subprocess.run(
             ["bash", str(self.script), *args],
-            cwd=cwd or self.workspace,
-            env=self.base_env(use_fake_bin=use_fake_bin, extra=extra_env),
-            text=True,
-            capture_output=True,
+            cwd=self.workspace, env=env | extra, text=True, capture_output=True,
         )
 
-    def parse_output(self, stdout: str) -> tuple[str, str, list[str]]:
-        lines = stdout.splitlines()
-        pwd = lines[0].removeprefix("PWD=")
-        android_home = lines[1].removeprefix("ANDROID_HOME=")
-        args = [line.removeprefix("ARG=") for line in lines[2:]]
-        return pwd, android_home, args
+    def invocation(self, *args: str, **env: str) -> tuple[Path, str, list[str]]:
+        result = self.run_wrapper(*args, **env)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        pwd, home, *arguments = result.stdout.splitlines()
+        return (
+            Path(pwd.removeprefix("PWD=")).resolve(),
+            home.removeprefix("ANDROID_HOME="),
+            [line.removeprefix("ARG=") for line in arguments],
+        )
+
+    def assert_heap(self, heap: str, task: str = "spotlessCheck", **env: str) -> None:
+        _, _, args = self.invocation(task, **env)
+        self.assertEqual(args, [f"-Dorg.gradle.jvmargs=-Xmx{heap} -Dfile.encoding=UTF-8", task])
+
+    def assert_rejected(self, *messages: str) -> None:
+        result = self.run_wrapper("spotlessCheck")
+        self.assertEqual(result.returncode, 2)
+        for message in messages:
+            self.assertIn(message, result.stderr)
 
     @unittest.skipUnless(platform.system() == "Linux", "Linux host memory detection check")
     def test_linux_host_detection_matches_effective_memory_and_reuses_daemon(self):
         expected = expected_linux_heap()
         xdg_home = str(self.workspace / "xdg-data")
-        result = self.run_wrapper(
-            [":app:lintDebug"],
-            cwd=self.workspace,
-            extra_env={"XDG_DATA_HOME": xdg_home},
-        )
-        self.assertEqual(result.returncode, 0, result.stderr)
-        pwd, android_home, args = self.parse_output(result.stdout)
-        self.assertEqual(Path(pwd).resolve(), self.android.resolve())
+        pwd, android_home, args = self.invocation(":app:lintDebug", XDG_DATA_HOME=xdg_home)
+        self.assertEqual(pwd, self.android.resolve())
         self.assertEqual(android_home, f"{xdg_home}/android-sdk")
         self.assertEqual(
             args,
             [f"-Dorg.gradle.jvmargs=-Xmx{expected} -Dfile.encoding=UTF-8", ":app:lintDebug"],
         )
-        self.assertNotIn("--no-daemon", args)
 
     def test_memory_tier_boundaries_via_darwin_sysctl(self):
-        self.write_stub("uname", "#!/usr/bin/env bash\nprintf 'Darwin\\n'\n")
         cases = [
             (4 * GIB, "2304m"),
             (6 * GIB - 1, "2304m"),
@@ -157,93 +150,48 @@ class GradleWrapperTest(unittest.TestCase):
         ]
         for mem_bytes, expected_heap in cases:
             with self.subTest(mem_bytes=mem_bytes, expected_heap=expected_heap):
-                self.write_stub(
-                    "sysctl",
-                    f"#!/usr/bin/env bash\n"
-                    f'if [[ "$1" == "-n" && "$2" == "hw.memsize" ]]; then\n'
-                    f"  printf '%s\\n' '{mem_bytes}'\n"
-                    f"  exit 0\n"
-                    f"fi\n"
-                    f"exit 1\n",
-                )
-                result = self.run_wrapper(["spotlessCheck"], use_fake_bin=True)
-                self.assertEqual(result.returncode, 0, result.stderr)
-                _, _, args = self.parse_output(result.stdout)
-                self.assertEqual(
-                    args,
-                    [f"-Dorg.gradle.jvmargs=-Xmx{expected_heap} -Dfile.encoding=UTF-8", "spotlessCheck"],
-                )
+                self.darwin(mem_bytes)
+                self.assert_heap(expected_heap)
 
     def test_darwin_sysctl_failure_and_non_numeric_output_fail_fast(self):
-        self.write_stub("uname", "#!/usr/bin/env bash\nprintf 'Darwin\\n'\n")
-        self.write_stub("sysctl", "#!/usr/bin/env bash\nexit 1\n")
-        failed = self.run_wrapper(["spotlessCheck"], use_fake_bin=True)
-        self.assertEqual(failed.returncode, 2)
-        self.assertIn("sysctl -n hw.memsize", failed.stderr)
-
-        self.write_stub("sysctl", "#!/usr/bin/env bash\nprintf 'unknown\\n'\n")
-        invalid = self.run_wrapper(["spotlessCheck"], use_fake_bin=True)
-        self.assertEqual(invalid.returncode, 2)
-        self.assertIn("Cannot parse macOS memory size", invalid.stderr)
+        self.write_stub("uname", "echo Darwin")
+        self.write_stub("sysctl", "exit 1")
+        self.assert_rejected("sysctl -n hw.memsize")
+        self.write_stub("sysctl", "echo unknown")
+        self.assert_rejected("Cannot parse macOS memory size")
 
     def test_unsupported_os_fails_fast(self):
-        self.write_stub("uname", "#!/usr/bin/env bash\nprintf 'MINGW64_NT-10.0\\n'\n")
-        result = self.run_wrapper(["spotlessCheck"], use_fake_bin=True)
-        self.assertEqual(result.returncode, 2)
-        self.assertIn("Unsupported OS", result.stderr)
-        self.assertIn("./gradlew", result.stderr)
+        self.write_stub("uname", "echo MINGW64_NT-10.0")
+        self.assert_rejected("Unsupported OS", "./gradlew")
 
     def test_heap_override_valid_and_overrides_gradle_opts_and_detected_memory(self):
-        self.write_stub("uname", "#!/usr/bin/env bash\nprintf 'Darwin\\n'\n")
-        self.write_stub("sysctl", f"#!/usr/bin/env bash\nprintf '{32 * GIB}\\n'\n")
+        self.darwin(32 * GIB)
         for heap in ("2560m", "3g", "4096M"):
             with self.subTest(heap=heap):
-                result = self.run_wrapper(
-                    [":app:testDebugUnitTest"],
-                    use_fake_bin=True,
-                    extra_env={
-                        "OKOU_ANDROID_GRADLE_HEAP": heap,
-                        "GRADLE_OPTS": "-Dorg.gradle.jvmargs='-Xmx4g -Dfile.encoding=UTF-8'",
-                    },
-                )
-                self.assertEqual(result.returncode, 0, result.stderr)
-                _, _, args = self.parse_output(result.stdout)
-                self.assertEqual(
-                    args,
-                    [f"-Dorg.gradle.jvmargs=-Xmx{heap} -Dfile.encoding=UTF-8", ":app:testDebugUnitTest"],
+                self.assert_heap(
+                    heap, ":app:testDebugUnitTest", OKOU_ANDROID_GRADLE_HEAP=heap,
+                    GRADLE_OPTS="-Dorg.gradle.jvmargs='-Xmx4g -Dfile.encoding=UTF-8'",
                 )
 
     def test_invalid_or_empty_heap_override_fails_fast_even_with_cli_or_env_jvmargs(self):
         for bad in ("", "0m", "2560", "2.5g", "-1g", "bad", "2g "):
             with self.subTest(bad=bad):
                 result = self.run_wrapper(
-                    ["-Dorg.gradle.jvmargs=-Xmx3g -Dfile.encoding=UTF-8", "spotlessCheck"],
-                    extra_env={
-                        "OKOU_ANDROID_GRADLE_HEAP": bad,
-                        "GRADLE_OPTS": "-Dorg.gradle.jvmargs='-Xmx4g -Dfile.encoding=UTF-8'",
-                    },
+                    "-Dorg.gradle.jvmargs=-Xmx3g -Dfile.encoding=UTF-8", "spotlessCheck",
+                    OKOU_ANDROID_GRADLE_HEAP=bad,
+                    GRADLE_OPTS="-Dorg.gradle.jvmargs='-Xmx4g -Dfile.encoding=UTF-8'",
                 )
                 self.assertEqual(result.returncode, 2)
                 self.assertIn("Invalid OKOU_ANDROID_GRADLE_HEAP", result.stderr)
 
     def test_explicit_cli_jvmargs_wins_over_heap_env_and_detection(self):
-        self.write_stub("uname", "#!/usr/bin/env bash\nprintf 'Darwin\\n'\n")
-        self.write_stub("sysctl", f"#!/usr/bin/env bash\nprintf '{32 * GIB}\\n'\n")
-        result = self.run_wrapper(
-            ["-Dorg.gradle.jvmargs=-Xmx3584m -Dfile.encoding=UTF-8", "spotlessCheck"],
-            use_fake_bin=True,
-            extra_env={"OKOU_ANDROID_GRADLE_HEAP": "2560m"},
-        )
-        self.assertEqual(result.returncode, 0, result.stderr)
-        _, _, args = self.parse_output(result.stdout)
-        self.assertEqual(
-            args,
-            ["-Dorg.gradle.jvmargs=-Xmx3584m -Dfile.encoding=UTF-8", "spotlessCheck"],
-        )
+        self.darwin(32 * GIB)
+        override = "-Dorg.gradle.jvmargs=-Xmx3584m -Dfile.encoding=UTF-8"
+        _, _, args = self.invocation(override, "spotlessCheck", OKOU_ANDROID_GRADLE_HEAP="2560m")
+        self.assertEqual(args, [override, "spotlessCheck"])
 
     def test_gradle_opts_and_java_opts_jvmargs_preserved_without_duplicate(self):
-        self.write_stub("uname", "#!/usr/bin/env bash\nprintf 'Darwin\\n'\n")
-        self.write_stub("sysctl", f"#!/usr/bin/env bash\nprintf '{4 * GIB}\\n'\n")
+        self.darwin(4 * GIB)
         for env_key, value in (
             ("GRADLE_OPTS", "-Dorg.gradle.jvmargs='-Xmx4g -Dfile.encoding=UTF-8'"),
             (
@@ -255,13 +203,7 @@ class GradleWrapperTest(unittest.TestCase):
             ("JAVA_OPTS", '"-Dorg.gradle.jvmargs=-Xmx3g"'),
         ):
             with self.subTest(env_key=env_key, value=value):
-                result = self.run_wrapper(
-                    ["spotlessCheck"],
-                    use_fake_bin=True,
-                    extra_env={env_key: value},
-                )
-                self.assertEqual(result.returncode, 0, result.stderr)
-                _, _, args = self.parse_output(result.stdout)
+                _, _, args = self.invocation("spotlessCheck", **{env_key: value})
                 self.assertEqual(args, ["spotlessCheck"])
 
         # Unrelated properties or non-dot characters must not suppress adaptive sizing.
@@ -270,53 +212,25 @@ class GradleWrapperTest(unittest.TestCase):
             "-DorgXgradleYjvmargs=-Xmx4g",
         ):
             with self.subTest(unrelated=unrelated):
-                result = self.run_wrapper(
-                    ["spotlessCheck"],
-                    use_fake_bin=True,
-                    extra_env={"GRADLE_OPTS": unrelated},
-                )
-                self.assertEqual(result.returncode, 0, result.stderr)
-                _, _, args = self.parse_output(result.stdout)
-                self.assertEqual(
-                    args,
-                    ["-Dorg.gradle.jvmargs=-Xmx2304m -Dfile.encoding=UTF-8", "spotlessCheck"],
-                )
+                self.assert_heap("2304m", GRADLE_OPTS=unrelated)
 
     def test_explicit_no_daemon_android_home_and_zero_args(self):
-        self.write_stub("uname", "#!/usr/bin/env bash\nprintf 'Darwin\\n'\n")
-        self.write_stub("sysctl", f"#!/usr/bin/env bash\nprintf '{8 * GIB}\\n'\n")
+        self.darwin(8 * GIB)
         custom_sdk = str(self.workspace / "custom-sdk")
-        result = self.run_wrapper(
-            ["--no-daemon", ":app:lintDebug"],
-            use_fake_bin=True,
-            extra_env={"ANDROID_HOME": custom_sdk},
-        )
-        self.assertEqual(result.returncode, 0, result.stderr)
-        _, android_home, args = self.parse_output(result.stdout)
+        _, android_home, args = self.invocation("--no-daemon", ":app:lintDebug", ANDROID_HOME=custom_sdk)
         self.assertEqual(android_home, custom_sdk)
-        self.assertEqual(
-            args,
-            ["-Dorg.gradle.jvmargs=-Xmx3072m -Dfile.encoding=UTF-8", "--no-daemon", ":app:lintDebug"],
-        )
-
-        zero_args = self.run_wrapper([], use_fake_bin=True)
-        self.assertEqual(zero_args.returncode, 0, zero_args.stderr)
-        _, _, parsed = self.parse_output(zero_args.stdout)
-        self.assertEqual(parsed, ["-Dorg.gradle.jvmargs=-Xmx3072m -Dfile.encoding=UTF-8"])
+        jvm = "-Dorg.gradle.jvmargs=-Xmx3072m -Dfile.encoding=UTF-8"
+        self.assertEqual(args, [jvm, "--no-daemon", ":app:lintDebug"])
+        self.assertEqual(self.invocation()[2], [jvm])
 
     def test_low_memory_tier_matches_gradle_properties_baseline(self):
         properties_file = Path(__file__).resolve().parents[1] / "gradle.properties"
-        baseline = None
-        for line in properties_file.read_text().splitlines():
-            if line.startswith("org.gradle.jvmargs="):
-                baseline = line.removeprefix("org.gradle.jvmargs=").strip()
-                break
-        self.assertIsNotNone(baseline)
-        self.write_stub("uname", "#!/usr/bin/env bash\nprintf 'Darwin\\n'\n")
-        self.write_stub("sysctl", f"#!/usr/bin/env bash\nprintf '{4 * GIB}\\n'\n")
-        result = self.run_wrapper(["spotlessCheck"], use_fake_bin=True)
-        self.assertEqual(result.returncode, 0, result.stderr)
-        _, _, args = self.parse_output(result.stdout)
+        baseline, = (
+            line.removeprefix("org.gradle.jvmargs=").strip()
+            for line in properties_file.read_text().splitlines() if line.startswith("org.gradle.jvmargs=")
+        )
+        self.darwin(4 * GIB)
+        _, _, args = self.invocation("spotlessCheck")
         self.assertEqual(args, [f"-Dorg.gradle.jvmargs={baseline}", "spotlessCheck"])
 
 

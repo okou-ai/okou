@@ -30,10 +30,7 @@ class WorkspaceSearchCardExcerptTest {
         assertLastMatch(source, "Brief", "📋 Plan Brief Long", 8..12)
 
         val saved = recap.replace("\"title\":", "\"title\":\n    ")
-        val range = saved.match("changes")
-        val excerpt = workspaceSearchMessageExcerpt(saved, listOf(range))
-        assertEquals(listOf("changes"), excerpt.ranges.map { excerpt.text.substring(it) })
-        assertEquals(range, excerpt.sourceRange)
+        assertWorkflowMatch(saved, "changes")
     }
 
     @Test
@@ -48,10 +45,7 @@ class WorkspaceSearchCardExcerptTest {
     @Test
     fun savedTitleKeepsTheSpacingUsedByTheRecapDecoder() {
         val source = recap.replace("Morning digest", " Morning digest ")
-        val range = source.match("digest")
-        val excerpt = workspaceSearchMessageExcerpt(source, listOf(range))
-        assertEquals(listOf("digest"), excerpt.ranges.map { excerpt.text.substring(it) })
-        assertEquals(range, excerpt.sourceRange)
+        assertWorkflowMatch(source, "digest")
     }
 
     @Test
@@ -72,11 +66,8 @@ class WorkspaceSearchCardExcerptTest {
 
     @Test
     fun workflowStepsKeepTheirSourceOffsetsAndHiddenFieldsOnlyProvideContext() {
-        val range = recap.match("changes")
-        val excerpt = workspaceSearchMessageExcerpt(recap, listOf(range))
+        val excerpt = assertWorkflowMatch(recap, "changes")
         assertEquals("Morning digest daily Fetch changes Read reports", excerpt.text)
-        assertEquals(listOf("changes"), excerpt.ranges.map { excerpt.text.substring(it) })
-        assertEquals(range, excerpt.sourceRange)
 
         for (term in listOf("workflowId", "000000000801", "flowchart")) {
             assertHiddenMatch(recap, term, excerpt.text)
@@ -88,17 +79,7 @@ class WorkspaceSearchCardExcerptTest {
         val diagram = "> ~~~Mermaid example\n> flowchart LR; A[Draft]-->B\n> ~~~"
         assertHiddenMatch(diagram, "Draft", "Mermaid")
         for (prefix in listOf(diagram, card)) {
-            val source = "$prefix\n\nReview **Draft** now."
-            val ranges = Regex("Draft").findAll(source).map { it.range }.toList()
-            val excerpt = workspaceSearchMessageExcerpt(source, ranges)
-            assertEquals(
-                SearchMessageExcerpt("Review Draft now.", listOf(7..11), ranges.last()),
-                excerpt,
-            )
-            val target =
-                parseSearchMarkdown(source)
-                    .workspaceSearchReadingBlock(checkNotNull(excerpt.sourceRange))
-            assertEquals("1", target?.first)
+            assertLaterDraft(prefix)
         }
     }
 
@@ -150,12 +131,7 @@ class WorkspaceSearchCardExcerptTest {
             val excerpt =
                 workspaceSearchMessageExcerpt(source, listOf(hidden), htmlPreviewEnabled = true)
             assertEquals(SearchMessageExcerpt("Roadmap", emptyList(), hidden), excerpt)
-            assertEquals(
-                "1",
-                parseSearchMarkdown(source)
-                    .workspaceSearchReadingBlock(checkNotNull(excerpt.sourceRange))
-                    ?.first,
-            )
+            assertEquals("1", excerpt.readingBlock(source))
         }
     }
 
@@ -168,12 +144,7 @@ class WorkspaceSearchCardExcerptTest {
         val selected = listOf(matches.first(), matches.last())
         val excerpt = workspaceSearchMessageExcerpt(source, selected, htmlPreviewEnabled = true)
         assertEquals(SearchMessageExcerpt(text, listOf(11..15), matches.last()), excerpt)
-        assertEquals(
-            "0/0",
-            parseSearchMarkdown(source)
-                .workspaceSearchReadingBlock(checkNotNull(excerpt.sourceRange))
-                ?.first,
-        )
+        assertEquals("0/0", excerpt.readingBlock(source))
         for (hidden in listOf(matches.first(), source.match("amp"))) {
             assertEquals(
                 SearchMessageExcerpt(text, emptyList(), hidden),
@@ -185,19 +156,18 @@ class WorkspaceSearchCardExcerptTest {
     @Test
     fun aLaterVisibleMatchWinsOverHiddenPreviewText() {
         val preview = "```html-preview\n<details><summary>Plan</summary>Draft</details>\n```"
-        val source = "$preview\n\nReview **Draft** now."
+        assertLaterDraft(preview, htmlPreviewEnabled = true)
+    }
+
+    private fun assertLaterDraft(prefix: String, htmlPreviewEnabled: Boolean = false) {
+        val source = "$prefix\n\nReview **Draft** now."
         val matches = Regex("Draft").findAll(source).map { it.range }.toList()
-        val excerpt = workspaceSearchMessageExcerpt(source, matches, htmlPreviewEnabled = true)
+        val excerpt = workspaceSearchMessageExcerpt(source, matches, htmlPreviewEnabled)
         assertEquals(
             SearchMessageExcerpt("Review Draft now.", listOf(7..11), matches.last()),
             excerpt,
         )
-        assertEquals(
-            "1",
-            parseSearchMarkdown(source)
-                .workspaceSearchReadingBlock(checkNotNull(excerpt.sourceRange))
-                ?.first,
-        )
+        assertEquals("1", excerpt.readingBlock(source))
     }
 
     @Test
@@ -209,12 +179,7 @@ class WorkspaceSearchCardExcerptTest {
         val matches = Regex("发布").findAll(source).map { it.range }.toList()
         val excerpt = workspaceSearchMessageExcerpt(source, matches, htmlPreviewEnabled = true)
         assertEquals(SearchMessageExcerpt("📅 & 发布", listOf(5..6), matches.last()), excerpt)
-        assertEquals(
-            "1/0/0",
-            parseSearchMarkdown(source)
-                .workspaceSearchReadingBlock(checkNotNull(excerpt.sourceRange))
-                ?.first,
-        )
+        assertEquals("1/0/0", excerpt.readingBlock(source))
         assertEquals(
             SearchMessageExcerpt("Plan", emptyList(), null),
             workspaceSearchMessageExcerpt(first, emptyList(), htmlPreviewEnabled = true),
@@ -303,6 +268,14 @@ class WorkspaceSearchCardExcerptTest {
         }
     }
 
+    private fun assertWorkflowMatch(source: String, term: String): SearchMessageExcerpt {
+        val range = source.match(term)
+        val excerpt = workspaceSearchMessageExcerpt(source, listOf(range))
+        assertEquals(listOf(term), excerpt.ranges.map { excerpt.text.substring(it) })
+        assertEquals(range, excerpt.sourceRange)
+        return excerpt
+    }
+
     private fun assertHiddenMatch(source: String, term: String, expected: String) {
         val range = source.match(term)
         assertEquals(
@@ -318,6 +291,9 @@ class WorkspaceSearchCardExcerptTest {
             workspaceSearchMessageExcerpt(source, matches),
         )
     }
+
+    private fun SearchMessageExcerpt.readingBlock(source: String) =
+        parseSearchMarkdown(source).workspaceSearchReadingBlock(checkNotNull(sourceRange))?.first
 
     private fun String.match(term: String): IntRange = checkNotNull(Regex(term).find(this)).range
 }

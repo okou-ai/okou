@@ -6,6 +6,7 @@ import ai.okou.android.api.generated.CanonicalOptional
 import ai.okou.android.api.generated.settings.SettingsApi
 import ai.okou.android.api.generated.settings.dataRouterProtocolVersion
 import ai.okou.android.auth.WorkspaceIdentity
+import ai.okou.android.enqueueJson
 import ai.okou.android.errorResponse
 import ai.okou.android.instructions.InstructionsDraft
 import ai.okou.android.jsonResponse
@@ -26,10 +27,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 
 class SettingsServiceTest {
@@ -494,10 +492,6 @@ class SettingsServiceTest {
     private fun MockWebServer.assertRoutes(vararg expected: String) {
         val requests = List(requestCount) { requireRequest() }
         assertEquals(expected.toList(), requests.map { "${it.method} ${it.path}" })
-    }
-
-    private fun MockWebServer.enqueueJson(vararg bodies: String) = bodies.forEach {
-        enqueue(jsonResponse(it))
     }
 
     private fun withSettingsService(

@@ -25,7 +25,7 @@ import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 internal class ReplyForkModelTest : ChatComposerModelTestFixture() {
-    private val thread = testConfirmedChat(id = CHAT_PERSONAL, title = "Planning")
+    private val thread = testConfirmedChat(title = "Planning")
     private val reply =
         testReply("Original output", id = CHAT_EVENT, runId = HISTORY_RUN, sourceSeqId = 3)
 

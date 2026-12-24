@@ -14,45 +14,7 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.test.ComposeTimeoutException
-import androidx.compose.ui.test.SemanticsMatcher
-import androidx.compose.ui.test.SemanticsNodeInteraction
-import androidx.compose.ui.test.assert
-import androidx.compose.ui.test.assertContentDescriptionEquals
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsEnabled
-import androidx.compose.ui.test.assertIsFocused
-import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.assertIsNotFocused
-import androidx.compose.ui.test.assertIsNotSelected
-import androidx.compose.ui.test.assertIsSelected
-import androidx.compose.ui.test.assertTextContains
-import androidx.compose.ui.test.click
-import androidx.compose.ui.test.hasAnyAncestor
-import androidx.compose.ui.test.hasClickAction
-import androidx.compose.ui.test.hasContentDescription
-import androidx.compose.ui.test.hasScrollToIndexAction
-import androidx.compose.ui.test.hasSetTextAction
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.isDialog
-import androidx.compose.ui.test.isEnabled
-import androidx.compose.ui.test.isFocused
-import androidx.compose.ui.test.isPopup
-import androidx.compose.ui.test.isSelectable
-import androidx.compose.ui.test.isSelected
-import androidx.compose.ui.test.onAllNodesWithTag
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performImeAction
-import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performScrollToKey
-import androidx.compose.ui.test.performScrollToNode
-import androidx.compose.ui.test.performSemanticsAction
-import androidx.compose.ui.test.performTextInput
-import androidx.compose.ui.test.performTextInputSelection
-import androidx.compose.ui.test.performTextReplacement
-import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.test.swipeUp
+import androidx.compose.ui.test.*
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
@@ -1033,8 +995,7 @@ internal class WorkflowRootTest : WorkflowRootTestFixture() {
         save.assertIsNotEnabled()
         back()
         text(discardMessage()).assertIsDisplayed()
-        text("Discard").performClick()
-        tag("workflow_toggle_weekday").performClick()
+        clickThrough(text("Discard"), tag("workflow_toggle_weekday"))
         waitFor("Enabled")
         partialText(" · Shanghai (UTC+8)").assertIsDisplayed()
         assertTrue(app.fixture.active.get())
@@ -1596,8 +1557,7 @@ internal class WorkflowManagementRootTest : WorkflowRootTestFixture() {
         inMenu("Sharing").performClick()
         text("Workspace members can edit").performClick()
         text("Save").assertIsEnabled()
-        text("Cancel").performClick()
-        desc("Actions for Release checklist").performClick()
+        clickThrough(text("Cancel"), desc("Actions for Release checklist"))
         inMenu("Delete workflow").performClick()
         text("Delete").assertIsEnabled()
         text("Cancel").performClick()
@@ -1971,24 +1931,6 @@ internal class WorkflowRuleRootTest : WorkflowRootTestFixture() {
         waitFor("Paused")
         toggle.assertIsFocused()
         assertDisplayed("Weekdays at 10:00")
-    }
-
-    private fun pickWorkflowTime(field: SemanticsNodeInteraction, hour: Int, minute: Int) {
-        field.pressEnter()
-        for ((part, label) in
-            listOf("Select hour" to "$hour o'clock", "Select minutes" to "$minute minutes")) {
-            node(hasContentDescription(part) and hasAnyAncestor(isDialog()))
-                .performSemanticsAction(SemanticsActions.OnClick)
-            // The dial's own mark: the field above also names the picked value.
-            val mark =
-                SemanticsMatcher.expectValue(
-                    SemanticsProperties.ContentDescription,
-                    listOf(label),
-                ) and hasAnyAncestor(isDialog())
-            awaitAnyMatch(mark).performSemanticsAction(SemanticsActions.OnClick)
-        }
-        node(hasText("Select") and hasAnyAncestor(isDialog())).assertIsEnabled().performClick()
-        node(isDialog()).assertDoesNotExist()
     }
 
     @Test
@@ -2682,8 +2624,7 @@ internal class WorkflowReturnRootTest : WorkflowRootTestFixture() {
             id != null && compose.runOnIdle { chats.uiState.value.threads.any { it.id == id } }
         }
         waitExists(hasContentDescription("Chat actions") and isEnabled())
-        desc("Chat actions").performClick()
-        text("Chat resources").performClick()
+        clickThrough(desc("Chat actions"), text("Chat resources"))
         // The catalog loads independently and inserts its empty notice above the tap target.
         waitFor("No artifacts yet")
         val workflowRow =
@@ -2993,8 +2934,7 @@ internal class WorkflowSearchRootTest : WorkflowRootTestFixture() {
         openWorkflowDetail()
         useInChat()
         desc("Back").assertIsDisplayed()
-        tag("workspace_search_entry").performClick()
-        tag("search_type_Messages").performClick()
+        clickThrough(tag("workspace_search_entry"), tag("search_type_Messages"))
         tag("chat_search_query").performTextInput("Project")
         awaitAnyMatch(searchHit(reply)).performClick()
         waitForTag("conversation_find_hit")

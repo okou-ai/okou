@@ -12,6 +12,7 @@ import ai.okou.android.api.generated.ChatSnapshotVariant2
 import ai.okou.android.api.generated.Indicators
 import ai.okou.android.api.generated.IndicatorsThreadsValue
 import ai.okou.android.api.generated.ProjectArchive
+import ai.okou.android.enqueueBody
 import ai.okou.android.requireRequest
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.SerializationException
@@ -27,7 +28,6 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
-import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import org.junit.Assert.*
 import org.junit.Test
@@ -213,7 +213,7 @@ class ChatReadBindingsTest {
     @Test
     fun generatedRetrofitQueriesOmitAbsentCursorAndDecodeRootArrays() =
         fixture.withRetrofit { server, api ->
-            repeat(2) { server.enqueue(MockResponse().setBody(fixture.wire("events").toString())) }
+            repeat(2) { server.enqueueBody(fixture.wire("events").toString()) }
             assertEquals(2, api.chatEvents("Bearer fixture").body()!!.events.size)
             assertEquals("/api/chat-threads/events", server.requireRequest().path)
             api.chatEvents("Bearer fixture", querySinceSeqId = 17)

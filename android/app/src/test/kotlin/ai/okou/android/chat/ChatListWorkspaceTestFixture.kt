@@ -244,7 +244,7 @@ internal abstract class ChatListWorkspaceTestFixture : AppFilesFixture() {
 
         init {
             listRead = { page(chatEventWire(), projectMemberEvent(23, id = AltEventId)) }
-            statusRead = { unreadIndicators(CHAT_IN_PROJECT, CHAT_DATE) }
+            statusRead = { unreadIndicators(CHAT_IN_PROJECT) }
         }
 
         fun succeedRead(at: String = CHAT_DATE) {

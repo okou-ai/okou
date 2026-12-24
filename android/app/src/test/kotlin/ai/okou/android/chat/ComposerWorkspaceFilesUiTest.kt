@@ -18,18 +18,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.InterceptPlatformTextInput
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsFocused
-import androidx.compose.ui.test.assertIsNotSelected
-import androidx.compose.ui.test.assertIsSelected
-import androidx.compose.ui.test.assertTextContains
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performKeyInput
-import androidx.compose.ui.test.performTextInput
-import androidx.compose.ui.test.performTextInputSelection
-import androidx.compose.ui.test.performTextReplacement
-import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.test.*
 import androidx.compose.ui.text.TextRange
 import java.io.IOException
 import kotlinx.coroutines.CompletableDeferred
@@ -378,8 +367,7 @@ internal class ComposerWorkspaceFilesUiTest : ActivityFileFixture() {
                 textGaps = listOf(ComposerTextGap("a", "Read @src later"), ComposerTextGap("b")),
             )
         render(initial, search = { _, _ -> listOf(file, folder) }) { model ->
-            val gap = tag("composer_gap_a")
-            gap.performClick().performTextInputSelection(TextRange(9))
+            tag("composer_gap_a").performClick().performTextInputSelection(TextRange(9))
             advance(300)
             waitDesc("File, ${file.path}")
             desc("File, ${file.path}").performClick()

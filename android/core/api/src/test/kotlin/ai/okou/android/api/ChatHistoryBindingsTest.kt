@@ -17,6 +17,7 @@ import ai.okou.android.api.historyfixtures.RawHistoryRow
 import ai.okou.android.api.historyfixtures.RawHistoryRowVariant1
 import ai.okou.android.api.historyfixtures.RawHistoryRowVariant2
 import ai.okou.android.api.historyfixtures.RawHistoryRowVariant3
+import ai.okou.android.enqueueBody
 import ai.okou.android.requireRequest
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
@@ -25,7 +26,6 @@ import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.encodeToJsonElement
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
-import okhttp3.mockwebserver.MockResponse
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -180,7 +180,7 @@ class ChatHistoryBindingsTest {
     @Test
     fun generatedRetrofitUsesEscapedPathsPairedQueriesAndAnEmptyMarkReadBody() =
         fixture.withRetrofit { server, api ->
-            server.enqueue(MockResponse().setBody(fixture.wire("snapshotEmpty").toString()))
+            server.enqueueBody(fixture.wire("snapshotEmpty").toString())
             assertTrue(
                 api.historySnapshot("Bearer fixture", "thread/part ?").body()
                     is HistorySnapshotVariant1,
@@ -190,7 +190,7 @@ class ChatHistoryBindingsTest {
                 server.requireRequest().path,
             )
 
-            server.enqueue(MockResponse().setBody(fixture.wire("pageEmpty").toString()))
+            server.enqueueBody(fixture.wire("pageEmpty").toString())
             api.historyRows(
                 "Bearer fixture",
                 threadId,
@@ -202,7 +202,7 @@ class ChatHistoryBindingsTest {
                 cold.path,
             )
             assertEquals("Bearer fixture", cold.getHeader("Authorization"))
-            server.enqueue(MockResponse().setBody(fixture.wire("page").toString()))
+            server.enqueueBody(fixture.wire("page").toString())
             assertEquals(
                 5,
                 api.historyRows(
@@ -219,10 +219,10 @@ class ChatHistoryBindingsTest {
                 server.requireRequest().path,
             )
 
-            server.enqueue(MockResponse().setBody(fixture.wire("detail").toString()))
+            server.enqueueBody(fixture.wire("detail").toString())
             assertNull(api.threadDetail("Bearer fixture", threadId).body()!!.lastReadAt)
             assertEquals("/api/chat-threads/$threadId", server.requireRequest().path)
-            server.enqueue(MockResponse().setBody(fixture.wire("readState").toString()))
+            server.enqueueBody(fixture.wire("readState").toString())
             assertEquals(
                 "2026-11-13T00:00:00.000Z",
                 api.markRead("Bearer fixture", threadId).body()!!.lastReadAt,
@@ -231,7 +231,7 @@ class ChatHistoryBindingsTest {
             assertEquals(0L, read.bodySize)
 
             val beforeInvalid = server.requestCount
-            server.enqueue(MockResponse().setBody(fixture.wire("pageEmpty").toString()))
+            server.enqueueBody(fixture.wire("pageEmpty").toString())
             try {
                 api.historyRows(
                     "Bearer fixture",

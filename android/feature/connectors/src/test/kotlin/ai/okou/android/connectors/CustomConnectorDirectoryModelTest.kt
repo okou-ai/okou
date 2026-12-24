@@ -801,8 +801,7 @@ internal class CustomConnectorDirectoryModelTest : ConnectorModelTestFixture() {
                 it.customEditor == null && it.accounts.data?.isEmpty() == true
             }
             assertNull(updated.detail.data?.customDefinition?.iconDataUrl)
-            val removeWrite = fixture.customUpdateWrites.last().second
-            assertEquals(JsonNull, removeWrite["iconDataUrl"])
+            assertEquals(JsonNull, fixture.customUpdateWrites.last().second["iconDataUrl"])
         }
 
     @Test

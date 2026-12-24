@@ -25,7 +25,7 @@ internal class ComposerFeedbackOwnerTest : ChatComposerModelTestFixture() {
     private val serverTarget = ServerDraftTarget(CHAT_PERSONAL)
     private val quoteSel =
         ComposerFeedbackSelection("Original assistant", CHAT_EVENT, ComposerFeedbackRange(0, 18))
-    private val thread = testConfirmedChat(id = CHAT_PERSONAL, title = "Planning")
+    private val thread = testConfirmedChat(title = "Planning")
     private val reply =
         testReply(
             "Original assistant answer",
