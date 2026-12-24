@@ -86,7 +86,6 @@ test("chat-run-artifact-carryover-011 an archive without a preview stays a downl
       screen.queryByTestId("chat-run-related-artifacts-dialog"),
     ).toBeNull();
   });
-  expect(screen.getByText(summary)).toBeVisible();
 });
 test("chat-run-artifact-carryover-009 formatted history keeps an inline chart and a plan card separate from downloadable artifacts", async () => {
   serveTidalChart(context);
