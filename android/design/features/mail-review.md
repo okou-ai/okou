@@ -70,6 +70,21 @@ under a `Message` heading, then the attachments, and last `Open in Gmail` /
 `Open in Outlook` as an external link row. A batch lists its drafts as rows of
 one section below the `Select all ready` section.
 
+### iOS
+
+For a single Gmail draft with reviewed sending enabled, open the large sheet.
+Show the subject as a heading, group the sender and nonempty recipient lines
+above the selectable message, and use the sheet title for the draft status.
+Follow the message with the available file names and the Gmail link. Omit the
+attachment area for an empty list. Show `Attachment list unavailable.` when
+the list is unknown and `File details unavailable` for an unnamed file with
+no type.
+
+At accessibility text sizes, stack the review actions to keep both labels
+readable. The first `Send` replaces them with `Send this email?`, `Send`
+and `Cancel`. Keep the message scrollable. Cancel returns to the same draft.
+Closing the sheet or changing the reviewed draft drops the confirmation.
+
 ## Reviewed Gmail sends
 
 When reviewed Gmail sending is enabled for the workspace, confirm each selected
@@ -226,6 +241,9 @@ before taking further action.`.
 
 ## Verification
 
+- On iOS, check short and long Gmail drafts with large text, known empty,
+  named and missing attachment details. Verify that canceling leaves the
+  draft unsent and that sending requires a fresh confirmation.
 - Verify standalone and inline batch routing across enabled, disabled, failed,
   and unavailable states, plus queued/bounced card and panel summaries.
 - Verify that a timed-out draft opens from the entire header while `Try again`
