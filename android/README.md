@@ -347,7 +347,7 @@ after upgrading can start at the default position.
 
 Use JDK 21, Python 3.9+, curl and unzip on Linux/macOS. The build targets JVM 17.
 Versions are pinned in `gradle/libs.versions.toml` and
-`gradle/wrapper/gradle-wrapper.properties`: Gradle 9.9.3, Kotlin/Compose compiler
+`gradle/wrapper/gradle-wrapper.properties`: Gradle 9.9.4, Kotlin/Compose compiler
 2.5.0, AGP 9.5.3 with built-in Kotlin, Compose BOM 2026.12.00 and Clerk 1.5.3.
 Compile SDK is 37.2 and build tools are 37.0.0. The app targets API 37 and supports API 28
 (Android 9). Java 21 runs the build; app bytecode targets JVM 17.
@@ -367,7 +367,7 @@ bash android/scripts/setup-sdk.sh
 bash android/scripts/setup-sdk.sh --accept-licenses
 ```
 
-The script downloads checksum-verified command-line tools `13114758` and installs
+The script downloads checksum-verified command-line tools `17093898` and installs
 `platforms;android-37.2`, `build-tools;37.0.0`, and platform-tools. It installs no
 emulator, system image, NDK, IDE, Java, or global shell-profile changes. Set
 `ANDROID_HOME` for an existing/custom SDK; otherwise setup/check default to
@@ -387,7 +387,7 @@ targets and locked dependencies. Kotlin compilation and JVM tests do not need
 the native build.
 
 ```bash
-"$ANDROID_HOME/cmdline-tools/13114758/bin/sdkmanager" --sdk_root="$ANDROID_HOME" "ndk;$(tr -d '[:space:]' < android/ndk-version.txt)"
+"$ANDROID_HOME/cmdline-tools/17093898/bin/sdkmanager" --sdk_root="$ANDROID_HOME" "ndk;$(tr -d '[:space:]' < android/ndk-version.txt)"
 ```
 
 The computer viewer and the restricted Node host use one
@@ -867,7 +867,7 @@ To run the smoke locally on Linux x64, set up the SDK, install the emulator
 packages and run the helper from `android/`:
 
 ```bash
-"$ANDROID_HOME/cmdline-tools/13114758/bin/sdkmanager" --sdk_root="$ANDROID_HOME" \
+"$ANDROID_HOME/cmdline-tools/17093898/bin/sdkmanager" --sdk_root="$ANDROID_HOME" \
   emulator 'system-images;android-35;google_apis;x86_64'
 bash scripts/test-release.sh
 ```

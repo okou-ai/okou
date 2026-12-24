@@ -95,7 +95,7 @@ def main(apk, mapping, services=SERVICES):
             "Missing generated Retrofit service in Release mapping: " + ", ".join(missing)
         )
 
-    analyzer = Path(os.environ["ANDROID_HOME"]) / "cmdline-tools/13114758/bin/apkanalyzer"
+    analyzer = Path(os.environ["ANDROID_HOME"]) / "cmdline-tools/17093898/bin/apkanalyzer"
     for service in services:
         code = subprocess.check_output(
             [analyzer, "dex", "code", "--class", names[service], apk], text=True

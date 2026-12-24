@@ -567,7 +567,7 @@ jobs:
         run: |
           export ANDROID_HOME="$OKOU_AVD_ROOT/sdk" ANDROID_SDK_ROOT="$OKOU_AVD_ROOT/sdk"
           bash android/scripts/setup-sdk.sh --accept-licenses
-          "$ANDROID_HOME/cmdline-tools/13114758/bin/sdkmanager" --sdk_root="$ANDROID_HOME" \
+          "$ANDROID_HOME/cmdline-tools/17093898/bin/sdkmanager" --sdk_root="$ANDROID_HOME" \
             emulator 'system-images;android-35;google_apis;x86_64'
           python3 android/scripts/release-smoke.py --save-quick-boot
       - name: Publish the clean Release emulator snapshot
@@ -618,7 +618,7 @@ jobs:
           # AGP ignores ANDROID_AVD_HOME unless the directory already exists on disk.
           mkdir "$ANDROID_AVD_HOME"
           rm -rf "$ANDROID_HOME/emulator" "$ANDROID_HOME/system-images/android-35/default/x86_64"
-          "$ANDROID_HOME/cmdline-tools/13114758/bin/sdkmanager" --sdk_root="$ANDROID_HOME" \
+          "$ANDROID_HOME/cmdline-tools/17093898/bin/sdkmanager" --sdk_root="$ANDROID_HOME" \
             emulator 'system-images;android-35;default;x86_64'
           (cd android && ./gradlew :app:pixel2Api35Setup --no-daemon \
             -Pandroid.testoptions.manageddevices.emulator.gpu=swiftshader_indirect \

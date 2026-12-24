@@ -13,10 +13,10 @@ if [[ $# != 0 ]]; then
 fi
 
 sdk_root=${ANDROID_HOME:-${XDG_DATA_HOME:-$HOME/.local/share}/android-sdk}
-tools_version=13114758
-case "$(uname -s)" in
-  Linux) platform=linux; checksum=7ec965280a073311c339e571cd5de778b9975026cfcbe79f2b1cdcb1e15317ee ;;
-  Darwin) platform=mac; checksum=5673201e6f3869f418eeed3b5cb6c4be7401502bd0aae1b12a29d164d647a54e ;;
+tools_version=17093898
+case "$(uname -s):$(uname -m)" in
+  Linux:*) platform=linux; checksum=c71a5ad028f8cd0ed744b0876beb0007f93d082a7ba3e215685bb2b6420da9d3 ;;
+  Darwin:arm64) platform=mac_arm64; checksum=ad8b5eb52d4c3138caa7cc23533d6ac2fb2768276c4c2ccf903965e89a39bb9a ;;
   *) echo 'Use Android Studio SDK Manager on this platform.' >&2; exit 2 ;;
 esac
 command -v java >/dev/null

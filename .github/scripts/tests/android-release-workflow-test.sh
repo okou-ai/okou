@@ -297,7 +297,7 @@ with tempfile.TemporaryDirectory() as temp:
     sdk = work / 'sdk'
     (sdk / 'emulator').mkdir(parents=True)
     (sdk / 'emulator/stale').write_text('old')
-    sdkmanager = sdk / 'cmdline-tools/13114758/bin/sdkmanager'
+    sdkmanager = sdk / 'cmdline-tools/17093898/bin/sdkmanager'
     sdkmanager.parent.mkdir(parents=True)
     sdkmanager.write_text('''#!/usr/bin/env bash
 set -eu
@@ -1570,7 +1570,7 @@ for mode in ('restore-retry', 'no-url', 'fail-cleanup'):
         (sdk / 'platform-tools').mkdir()
         (sdk / 'emulator').mkdir(parents=True)
         (sdk / 'emulator/stale').write_text('old')
-        sdkmanager = sdk / 'cmdline-tools/13114758/bin/sdkmanager'
+        sdkmanager = sdk / 'cmdline-tools/17093898/bin/sdkmanager'
         sdkmanager.parent.mkdir(parents=True)
         sdkmanager.write_text('''#!/usr/bin/env bash
 set -eu
@@ -1743,7 +1743,7 @@ for failure, expected in [
         (work / 'keytool').symlink_to('/bin/true')
         (sdk / 'licenses').mkdir(parents=True)
         (sdk / 'platform-tools').mkdir()
-        for tool in (work / 'android/gradlew', sdk / 'cmdline-tools/13114758/bin/sdkmanager'):
+        for tool in (work / 'android/gradlew', sdk / 'cmdline-tools/17093898/bin/sdkmanager'):
             tool.parent.mkdir(parents=True, exist_ok=True)
             tool.write_text('''#!/usr/bin/env bash
 set -eu
@@ -1827,7 +1827,7 @@ for failure, expected in [
         (sdk / 'licenses').mkdir(parents=True)
         (sdk / 'platform-tools').mkdir()
         (sdk / 'platform-tools/adb').symlink_to('/bin/true')
-        for tool in (work / 'android/gradlew', sdk / 'cmdline-tools/13114758/bin/sdkmanager'):
+        for tool in (work / 'android/gradlew', sdk / 'cmdline-tools/17093898/bin/sdkmanager'):
             tool.parent.mkdir(parents=True, exist_ok=True)
             tool.write_text('''#!/usr/bin/env bash
 set -eu
@@ -1921,7 +1921,7 @@ if sys.argv[1:] == ["--check-gmd-refresh"]:
             (sdk / 'platform-tools/adb').symlink_to('/bin/true')
             (sdk / 'emulator').mkdir(parents=True)
             (sdk / 'emulator/stale-preinstalled').write_text('old')
-            sdkmanager = sdk / 'cmdline-tools/13114758/bin/sdkmanager'
+            sdkmanager = sdk / 'cmdline-tools/17093898/bin/sdkmanager'
             sdkmanager.parent.mkdir(parents=True)
             sdkmanager.write_text('''#!/usr/bin/env bash
 set -eu
