@@ -338,4 +338,18 @@ reject_queue true EVENT_NAME=workflow_dispatch PREVIEW_RESULT=success
 reject_queue true BUILD_RESULT=skipped MINI_RESULT=success
 reject_queue true NATIVE_MINI_RESULT=success LINT_RESULT=skipped PACKAGES_RESULT=skipped BUILD_RESULT=skipped
 reject_queue true IOS_NEEDED=false LINT_RESULT=skipped PACKAGES_RESULT=skipped BUILD_RESULT=skipped
+
+# Ordinary merge-group runs may bypass build-test only when lint and package tests pass and simulator producers are skipped.
+bypass=(IOS_BYPASS_BUILD_TEST=true BUILD_RESULT=skipped MINI_RESULT=skipped NATIVE_MINI_RESULT=skipped)
+queue_gate false "${bypass[@]}"
+for conflict in EVENT_NAME=pull_request EVENT_NAME=push EVENT_NAME=workflow_dispatch \
+  IOS_NEEDED=false IOS_REUSED_TESTS=verified \
+  LINT_RESULT=skipped LINT_RESULT=failure PACKAGES_RESULT=skipped PACKAGES_RESULT=failure \
+  BUILD_RESULT=success BUILD_RESULT=failure BUILD_RESULT=cancelled \
+  MINI_RESULT=success NATIVE_MINI_RESULT=success PREVIEW_RESULT=success \
+  SCRIPT_CHECKS_RESULT=failure; do
+  reject_queue false "${bypass[@]}" "$conflict"
+done
+reject_queue true "${bypass[@]}"
+reject_queue false IOS_BYPASS_BUILD_TEST=invalid
 echo "iOS CI change detection and gate tests passed."

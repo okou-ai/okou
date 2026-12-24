@@ -1080,7 +1080,7 @@ assert 'channel: ${{ vars.SLACK_RELEASE_CHANNEL_ID }}' in post['with']['payload'
 
 capture_node = capture_workflow['jobs']['android-node']
 for call, consumer, sha in [
-    (android['node'], android['release-smoke'], '${{ github.sha }}'),
+    (android['node'], android['instrumentation'], '${{ github.sha }}'),
     (release_node, job, release_checkout['with']['ref']),
     (manual_node, manual_job, '${{ github.sha }}'),
 ]:
@@ -1091,6 +1091,9 @@ for call, consumer, sha in [
         'R2_ACCESS_KEY_ID': '${{ secrets.R2_ACCESS_KEY_ID }}',
         'R2_SECRET_ACCESS_KEY': '${{ secrets.R2_SECRET_ACCESS_KEY }}',
     }
+assert android['release-smoke']['if'] == (
+    "needs.detect.outputs.needed == 'true' && needs.detect.outputs.bypass-release-smoke != 'true'"
+)
 assert capture_node['uses'] == './.github/workflows/android-node.yml'
 assert capture_node['with'] == {
     'source_sha': '${{ inputs.commit_sha }}',
@@ -2299,8 +2302,8 @@ print(os.environ['QUEUED_BRANCH'])
     failed = execute(classify, {'EVENT_NAME': 'merge_group', 'MQ_HEAD_REF': 'unexpected-ref'})
     assert failed.returncode != 0, failed.stderr
 
-    gate_env = dict(IS_RELEASE='false', DETECT='success',
-                    NEEDED='true', BUILD='success', LINT='success', JVM='success', NODE='success',
+    gate_env = dict(EVENT_NAME='pull_request', IS_RELEASE='false', DETECT='success',
+                    NEEDED='true', BYPASS_RELEASE_SMOKE='false', BUILD='success', LINT='success', JVM='success', NODE='success',
                     INSTRUMENTATION='success', RELEASE_SMOKE='success', PLAY_NEEDED='false', PLAY_BUNDLE='skipped')
     skipped = dict(BUILD='skipped', LINT='skipped', JVM='skipped', NODE='skipped',
                    INSTRUMENTATION='skipped', RELEASE_SMOKE='skipped')
@@ -2308,6 +2311,12 @@ print(os.environ['QUEUED_BRANCH'])
         ({}, True),
         (skipped | {'IS_RELEASE': 'true', 'NEEDED': '', 'PLAY_NEEDED': ''}, True),
         (skipped | {'NEEDED': 'false'}, True),
+        ({'EVENT_NAME': 'merge_group', 'BYPASS_RELEASE_SMOKE': 'true', 'RELEASE_SMOKE': 'skipped'}, True),
+        ({'EVENT_NAME': 'pull_request', 'BYPASS_RELEASE_SMOKE': 'true', 'RELEASE_SMOKE': 'skipped'}, False),
+        ({'EVENT_NAME': 'merge_group', 'BYPASS_RELEASE_SMOKE': 'true', 'RELEASE_SMOKE': 'failure'}, False),
+        ({'EVENT_NAME': 'merge_group', 'BYPASS_RELEASE_SMOKE': 'true', 'RELEASE_SMOKE': 'success'}, False),
+        ({'BYPASS_RELEASE_SMOKE': ''}, False),
+        ({'BYPASS_RELEASE_SMOKE': 'unknown'}, False),
         ({'DETECT': 'failure', 'IS_RELEASE': 'true'}, False),
         ({'IS_RELEASE': ''}, False),
         ({'IS_RELEASE': 'unknown'}, False),

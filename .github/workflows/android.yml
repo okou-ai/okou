@@ -36,6 +36,7 @@ jobs:
       needed: ${{ steps.changes.outputs.needed }}
       shallow-discovery: ${{ steps.changes.outputs.shallow-discovery }}
       play-needed: ${{ steps.changes.outputs.play-needed }}
+      bypass-release-smoke: ${{ github.event_name == 'merge_group' && steps.release.outputs.skip == 'false' && steps.changes.outputs.needed == 'true' && (vars.CI_BYPASS_ANDROID_TEST == 'true' || vars.CI_BYPASS_ANDROID_TEST == '1') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -422,7 +423,7 @@ jobs:
 
   release-smoke:
     needs: [detect, node]
-    if: needs.detect.outputs.needed == 'true'
+    if: needs.detect.outputs.needed == 'true' && needs.detect.outputs.bypass-release-smoke != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     env:
@@ -705,9 +706,11 @@ jobs:
     steps:
       - name: Validate CI results
         env:
+          EVENT_NAME: ${{ github.event_name }}
           DETECT: ${{ needs.detect.result }}
           IS_RELEASE: ${{ needs.detect.outputs.skip }}
           NEEDED: ${{ needs.detect.outputs.needed }}
+          BYPASS_RELEASE_SMOKE: ${{ needs.detect.outputs.bypass-release-smoke }}
           BUILD: ${{ needs.build.result }}
           LINT: ${{ needs.lint.result }}
           JVM: ${{ needs.build-test.result }}
@@ -729,6 +732,10 @@ jobs:
             echo 'Release-please: skipping Android validation; production builds its own APK.'
             exit 0
           fi
+          if [ "$BYPASS_RELEASE_SMOKE" != true ] && [ "$BYPASS_RELEASE_SMOKE" != false ]; then
+            echo "::error::Missing or invalid Android release-smoke bypass selection: $BYPASS_RELEASE_SMOKE"
+            exit 1
+          fi
           case "$PLAY_NEEDED:$PLAY_BUNDLE" in
             true:success|false:skipped) ;;
             *)
@@ -736,18 +743,34 @@ jobs:
               exit 1
               ;;
           esac
-          case "$NEEDED:$BUILD:$LINT:$JVM:$NODE:$INSTRUMENTATION:$RELEASE_SMOKE" in
-            true:success:success:success:success:success:success)
-              echo 'All Android jobs succeeded.'
-              ;;
-            false:skipped:skipped:skipped:skipped:skipped:skipped)
-              echo 'Android checks were not needed for these changes.'
-              ;;
-            *)
-              echo "::error::Unexpected Android CI results: needed=$NEEDED, build=$BUILD, lint=$LINT, build-test=$JVM, node=$NODE, instrumentation=$INSTRUMENTATION, release-smoke=$RELEASE_SMOKE"
+          if [ "$BYPASS_RELEASE_SMOKE" = true ]; then
+            if [ "$EVENT_NAME" != merge_group ] || [ "$NEEDED" != true ]; then
+              echo "::error::Invalid Android release-smoke bypass: event=$EVENT_NAME, needed=$NEEDED"
               exit 1
-              ;;
-          esac
+            fi
+            case "$BUILD:$LINT:$JVM:$NODE:$INSTRUMENTATION:$RELEASE_SMOKE" in
+              success:success:success:success:success:skipped)
+                echo '::warning::CI_BYPASS_ANDROID_TEST is enabled; bypassed release-smoke in merge_group.'
+                ;;
+              *)
+                echo "::error::Unexpected Android CI results with bypass: needed=$NEEDED, build=$BUILD, lint=$LINT, build-test=$JVM, node=$NODE, instrumentation=$INSTRUMENTATION, release-smoke=$RELEASE_SMOKE"
+                exit 1
+                ;;
+            esac
+          else
+            case "$NEEDED:$BUILD:$LINT:$JVM:$NODE:$INSTRUMENTATION:$RELEASE_SMOKE" in
+              true:success:success:success:success:success:success)
+                echo 'All Android jobs succeeded.'
+                ;;
+              false:skipped:skipped:skipped:skipped:skipped:skipped)
+                echo 'Android checks were not needed for these changes.'
+                ;;
+              *)
+                echo "::error::Unexpected Android CI results: needed=$NEEDED, build=$BUILD, lint=$LINT, build-test=$JVM, node=$NODE, instrumentation=$INSTRUMENTATION, release-smoke=$RELEASE_SMOKE"
+                exit 1
+                ;;
+            esac
+          fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: needs.detect.outputs.needed == 'true'
         with:
