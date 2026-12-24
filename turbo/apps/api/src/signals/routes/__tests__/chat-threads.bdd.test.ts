@@ -1,4 +1,6 @@
 import { randomUUID } from "node:crypto";
+import { createProjectOperationId } from "@okouai/core/project-operation-id";
+import { projectsContract } from "@okouai/api-contracts/contracts/projects";
 import { presentationPreferenceContextPart } from "@okouai/api-contracts/contracts/presentation-preference-context";
 import { HttpResponse, http } from "msw";
 import { server } from "../../../mocks/server";
@@ -40,6 +42,7 @@ import { describe, expect, it } from "vitest";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import { chatThreadRoutes } from "../chat-threads";
+import { projectRoutes } from "../projects";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
 import { createRunsApi } from "./helpers/api-bdd-runs";
 import { createRouteMocks } from "./helpers/route-test";
@@ -670,7 +673,7 @@ describe("CHAT-01 run state and thread read cursors", () => {
   );
 
   it(
-    "chat-threads.bdd-017 keeps an unread thread visible while another thread is active",
+    "chat-threads.bdd-017 scopes unread and active threads to the requested Project",
     { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const owner = await publicChatActor(context);
@@ -678,12 +681,49 @@ describe("CHAT-01 run state and thread read cursors", () => {
       await complete(previous);
       const running = await launch(owner, "Keep this thread active");
       const member = owner.actor;
+      const projectId = createProjectOperationId(now(), randomUUID());
+      const projects = setupApp({ context, routes: projectRoutes })(
+        projectsContract,
+      );
+      await accept(
+        projects.create({
+          headers,
+          body: {
+            id: projectId,
+            eventId: projectId,
+            name: "Launch",
+            fromThreadId: previous.threadId,
+          },
+        }),
+        [201],
+      );
       const before = await fixture.chat.listIndicators(member);
       expect(before.threads).toStrictEqual({
         [previous.threadId]: "unread",
         [running.threadId]: "active",
       });
       expect(Object.keys(before.unreadAt)).toStrictEqual([previous.threadId]);
+      const scoped = await accept(
+        threads(member).indicators({ headers, query: { projectId } }),
+        [200],
+      );
+      expect(scoped.body).toStrictEqual({
+        threads: { [previous.threadId]: "unread" },
+        unreadAt: before.unreadAt,
+        unreadComplete: true,
+      });
+      const other = await accept(
+        threads(member).indicators({
+          headers,
+          query: { projectId: randomUUID() },
+        }),
+        [200],
+      );
+      expect(other.body).toStrictEqual({
+        threads: {},
+        unreadAt: {},
+        unreadComplete: true,
+      });
     },
   );
 

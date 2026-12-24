@@ -51,23 +51,20 @@ export const persistedAttachmentSchema = object({
 export const indicatorSchema = zEnum(["active", "unread"]);
 
 /**
- * Bounded presentation indicators for the caller's threads and visible Agents
- * in the current organization, not authoritative per-Run lifecycle status.
+ * Bounded presentation indicators for the caller's threads in the current
+ * workspace, optionally restricted to one Project.
  * `active` reflects eligible pending/running Runs. `unread` reflects a Run
  * terminal marker newer than the thread's read watermark, including completed,
- * failed and cancelled outcomes; it does not establish successful completion.
- * Thread active takes precedence over unread. At the Agent level unread takes
- * precedence, so an unread Agent can still have an active thread.
+ * failed and cancelled outcomes. It does not establish successful completion.
+ * Thread active takes precedence over unread.
  *
- * Reads are non-atomic and may observe different states during Run transitions.
- * They cover up to 50 recent active threads and 50 unread threads. The opt-in
+ * Each read covers up to 50 active threads and the newest 50 eligible unread
+ * threads from the past seven days, within the requested scope. The opt-in
  * selects unread watermarks independently of the active window. A thread in
  * both windows shows activity and still has an unread watermark.
- * Unread selection examines up to 128 newest unmuted candidate threads
- * with messages after their read watermark within seven days, and terminal
- * markers within that lookback. Missing entries do not prove inactivity,
- * completion, complete output or that all messages are read. No refresh deadline
- * or eventual appearance is guaranteed for excluded entries.
+ * Missing entries do not prove inactivity, completion, complete output or
+ * that all messages are read. No refresh deadline or eventual appearance is
+ * guaranteed for excluded entries.
  *
  * To establish a known Run's outcome, inspect the known thread's public event
  * rows for its matching runId and run.completed, run.failed or run.cancelled.
@@ -80,6 +77,8 @@ export const indicatorsSchema = object({
   threads: record(uuid(), indicatorSchema),
   /** Latest unread terminal marker. With includeActiveUnread, threads can also be active. */
   unreadAt: record(uuid(), iso.datetime()),
+  /** Project queries report whether the unread window includes every eligible thread. */
+  unreadComplete: boolean().optional(),
 });
 
 export const chatThreadEventIdSchema = uuid();
