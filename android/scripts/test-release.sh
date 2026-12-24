@@ -112,6 +112,7 @@ if [[ $install_emulator_flag == true ]]; then
 
   # Job control gives each command its own process group. On failure or
   # cancellation stop the other job, including children of its shell wrapper.
+  # shellcheck disable=SC2329 # Invoked indirectly by trap EXIT.
   stop_jobs() {
     local pid
     for pid in $(jobs -pr); do
@@ -185,6 +186,7 @@ stop_process_groups() {
   done
 }
 
+# shellcheck disable=SC2329 # Invoked indirectly by trap EXIT.
 stop_post_build_jobs() {
   local pids=()
   mapfile -t pids < <(jobs -pr)
