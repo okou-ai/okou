@@ -294,7 +294,8 @@ internal class ConversationReplyAlignmentTest : ActivityComposeFixture() {
         compose.waitForIdle()
 
         val fallbackError = text("Fallback error copy").assertIsDisplayed().bounds()
-        val unsupported = text(str(R.string.history_unsupported)).assertIsDisplayed().bounds()
+        val unsupportedLabel = compose.activity.getString(R.string.history_unsupported)
+        val unsupported = text(unsupportedLabel).assertIsDisplayed().bounds()
         val earlierProse = text("Earlier step text").assertIsDisplayed().bounds()
         val systemProse = text("System notice text").assertIsDisplayed().bounds()
         val userBubble = tag("message_body_user-1").assertIsDisplayed().bounds()
