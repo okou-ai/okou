@@ -804,10 +804,10 @@ function createTabAdmission() {
 
 function createAdmissionChecks(available$: Computed<boolean>) {
   // Concurrent tab actions share admission. Restoring control cannot revive old work.
-  const tabAdmission$ = state(createTabAdmission());
+  const admissionState$ = state(createTabAdmission());
   const revokeTabAdmission$ = command(({ get, set }) => {
-    const admission = get(tabAdmission$);
-    set(tabAdmission$, createTabAdmission());
+    const admission = get(admissionState$);
+    set(admissionState$, createTabAdmission());
     admission.revoke();
   });
   const assertAvailable$ = command(({ get }, signal: AbortSignal) => {
@@ -819,7 +819,7 @@ function createAdmissionChecks(available$: Computed<boolean>) {
   const assertTabCurrent$ = command(
     ({ get, set }, admission: object, signal: AbortSignal) => {
       set(assertAvailable$, signal);
-      if (get(tabAdmission$) !== admission) {
+      if (get(admissionState$) !== admission) {
         throw cancelled();
       }
     },
@@ -827,7 +827,9 @@ function createAdmissionChecks(available$: Computed<boolean>) {
   return {
     assertAvailable$,
     assertTabCurrent$,
-    tabAdmission$,
+    tabAdmission$: computed((get) => {
+      return get(admissionState$);
+    }),
     revokeTabAdmission$,
   };
 }
@@ -4121,7 +4123,7 @@ function createReplacementCheck(
 ) {
   // A failed background lookup hides the blank. A fresh close must recheck
   // that page before deciding whether to create another one.
-  const unverifiedReplacement$ = state<string | null>(null);
+  const unverifiedState$ = state<string | null>(null);
   const lookupFailed$ = command(({ get }, id: string) => {
     const entry = get(model.inventoryState$).entries.get(id);
     return entry?.membership?.member === null;
@@ -4134,7 +4136,7 @@ function createReplacementCheck(
       signal: AbortSignal,
     ) => {
       if (set(lookupFailed$, id)) {
-        set(unverifiedReplacement$, id);
+        set(unverifiedState$, id);
         set(assertTabCurrent$, admission, signal);
         const discovery = get(get(links$).discovery$)!;
         await set(discovery.refreshTarget$, id, signal);
@@ -4146,12 +4148,17 @@ function createReplacementCheck(
           );
         }
       }
-      if (get(unverifiedReplacement$) === id) {
-        set(unverifiedReplacement$, null);
+      if (get(unverifiedState$) === id) {
+        set(unverifiedState$, null);
       }
     },
   );
-  return { unverifiedReplacement$, checkReplacement$ };
+  return {
+    unverifiedReplacement$: computed((get) => {
+      return get(unverifiedState$);
+    }),
+    checkReplacement$,
+  };
 }
 
 function createTabClosingGraph(
