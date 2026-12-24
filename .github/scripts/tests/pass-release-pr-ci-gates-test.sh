@@ -466,6 +466,16 @@ for workflow in release-please.yml release-please-refresh.yml; do
     .group == "release-please-pr-validation" and ."cancel-in-progress" == false
   ' >/dev/null || fail "release callers must serialize validation scheduling"
 done
+yq -o=json '.' "${SOURCE_REPO_ROOT}/.github/workflows/release-please-refresh.yml" | jq -e '
+  .jobs["refresh-release-pull-request"].steps as $steps |
+  ([$steps | to_entries[] | select((.value.run // "") | contains(".github/scripts/release/check-release-refresh-ready.sh")) | .key] | first) as $ready_idx |
+  ([$steps | to_entries[] | select((.value.uses // "") | startswith("okou-ai/release-please-action@")) | .key] | first) as $rp_idx |
+  (has("concurrency") | not) and
+  (.on | has("workflow_dispatch")) and
+  ($ready_idx != null and $rp_idx != null and $ready_idx < $rp_idx) and
+  (($steps[$ready_idx].if // "") | contains("workflow_dispatch")) and
+  ($steps[$rp_idx]["continue-on-error"] != true)
+' >/dev/null || fail "release-please-refresh must support fail-loud serialized workflow_dispatch with readiness guard"
 jq -e '
   .jobs["release-workspace-coverage"] as $validation |
   .jobs["action-pins"] as $pins |
