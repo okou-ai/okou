@@ -1,5 +1,5 @@
 import type { ChatEventRow } from "@okouai/api-contracts/contracts/chat-event-rows";
-import { command, computed, state, type Command, type State } from "ccstate";
+import { command, computed, state, type Command, type Computed } from "ccstate";
 import { chatEventFromRow } from "@okouai/api-contracts/contracts/chat-event-row-projection";
 import type { ClientChatEvent as ApiChatEvent } from "@okouai/api-contracts/contracts/chat-threads";
 import { captureTaskCompletedSuccessfully } from "../../lib/posthog.ts";
@@ -25,7 +25,7 @@ export type AppendOptimisticEventCommand = Command<
 
 type PersistedChatEvent = ApiChatEvent & Pick<ChatEvent, "contextType">;
 
-type PersistentChatEvents$ = State<PersistedChatEvent[]>;
+type PersistentChatEvents$ = Computed<PersistedChatEvent[]>;
 
 /**
  * Email provenance is already on raw rows, including pre-label messages.
@@ -205,9 +205,10 @@ function createResponseFeedbackHistory(
   return { newResponseRunIds$, captureLocalInputs$, captureInitialHistory$ };
 }
 
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.persistentChatEvents$
-function createChatEventBuffers(threadId: string) {
-  const persistentChatEvents$ = state<PersistedChatEvent[]>([]);
+function createChatEventBuffers(
+  threadId: string,
+  persistentChatEvents$: PersistentChatEvents$,
+) {
   const feedbackHistory = createResponseFeedbackHistory(persistentChatEvents$);
   const terminatedRunIds$ = computed((get): ReadonlySet<string> => {
     const terminated = new Set<string>();
@@ -290,7 +291,6 @@ function createChatEventBuffers(threadId: string) {
     localInputIds$,
     feedbackHistory,
     chatEvents$,
-    persistentChatEvents$,
     persistedIds$,
     terminatedRunIds$,
     hasOptimisticUserMessage$,
@@ -298,15 +298,17 @@ function createChatEventBuffers(threadId: string) {
   };
 }
 
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.persistentChatEvents$
 export function createChatEventStorageSignals({
   threadId,
 }: {
   threadId: string;
 }) {
-  const { localInputIds$, feedbackHistory, ...events } =
-    createChatEventBuffers(threadId);
-  const { persistentChatEvents$, chatEvents$ } = events;
+  const internalPersistentChatEvents$ = state<PersistedChatEvent[]>([]);
+  const persistentChatEvents$ = computed((get) => {
+    return get(internalPersistentChatEvents$);
+  });
+  const { localInputIds$, feedbackHistory, ...buffers } =
+    createChatEventBuffers(threadId, persistentChatEvents$);
   const dataKey: ChatEventDataKey = { kind: "chat-event", threadId };
   const read$ = command(
     async (
@@ -361,13 +363,13 @@ export function createChatEventStorageSignals({
           set(reloadBillingStatus$);
         }
       }
-      set(persistentChatEvents$, merged);
+      set(internalPersistentChatEvents$, merged);
       set(reconcileOptimisticChatEvents$, {
         threadId,
         serverIds,
         clearSessionOutputPreview,
       });
-      await set(notifyChatEventsChanged$, chatEvents$, signal);
+      await set(notifyChatEventsChanged$, buffers.chatEvents$, signal);
       if (!cache) {
         signal.throwIfAborted();
       }
@@ -387,7 +389,8 @@ export function createChatEventStorageSignals({
   );
 
   return {
-    ...events,
+    ...buffers,
+    persistentChatEvents$,
     newResponseRunIds$: feedbackHistory.newResponseRunIds$,
     initializeIndexedDbEvents$,
     syncRemoteEvents$,

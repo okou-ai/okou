@@ -1,4 +1,4 @@
-import { command, computed, state, type Computed } from "ccstate";
+import { command, computed, state, type Computed, type State } from "ccstate";
 import { animationFrame } from "signal-timers";
 import { flushSync } from "react-dom";
 import {
@@ -44,10 +44,13 @@ interface FoldRequest {
   readonly expanded: boolean;
 }
 
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.internalMotion$
-function createFoldDomSignals() {
-  const internalMotion$ = state<ProjectFoldMotion | null>(null);
-  const host$ = state<HTMLElement | null>(null);
+function createFoldDomSignals(
+  internalMotion$: State<ProjectFoldMotion | null>,
+) {
+  const internalHost$ = state<HTMLElement | null>(null);
+  const host$ = computed((get) => {
+    return get(internalHost$);
+  });
   const internalList$ = state<Pick<
     FoldRequest,
     "rows$" | "trailingRow"
@@ -66,13 +69,13 @@ function createFoldDomSignals() {
   });
   const cancel$ = command(({ get, set }) => {
     set(restart$);
-    if (get(internalMotion$)) {
+    if (get(motion$)) {
       set(internalMotion$, null);
     }
   });
   const hostRef$ = onRef(
     command(({ get, set }, host: HTMLElement, signal: AbortSignal) => {
-      set(host$, host);
+      set(internalHost$, host);
       // Child refs attach before the viewport ref, but DOM ancestry already exists.
       const scrollport = host.closest<HTMLElement>(
         '[data-slot="scroll-area-viewport"]',
@@ -95,7 +98,7 @@ function createFoldDomSignals() {
         () => {
           if (get(host$) === host) {
             set(cancel$);
-            set(host$, null);
+            set(internalHost$, null);
             set(internalList$, null);
           }
         },
@@ -104,7 +107,6 @@ function createFoldDomSignals() {
     }),
   );
   return {
-    internalMotion$,
     host$,
     list$,
     bindList$,
@@ -122,7 +124,7 @@ function createCaptureFoldCommand(dom: FoldDomSignals, rowHeight: number) {
       const { rows$, projectId, expanded } = request;
       const before = await get(rows$);
       signal.throwIfAborted();
-      const candidate = get(dom.internalMotion$);
+      const candidate = get(dom.motion$);
       // A source revision revokes retention; a later input cannot revive it.
       const previous = candidate?.logicalRows === before ? candidate : null;
       const header = before.find((row) => {
@@ -163,7 +165,7 @@ type FoldCapture = NonNullable<
 
 function createPrepareFoldCommand(
   viewport: FoldViewport,
-  dom: FoldDomSignals,
+  internalMotion$: State<ProjectFoldMotion | null>,
   rowHeight: number,
 ) {
   return command(
@@ -177,7 +179,7 @@ function createPrepareFoldCommand(
       const { rows$, trailingRow, projectId, expanded } = request;
       const { previous, before, host, oldBlock, fromHeight } = capture;
       // Capture the new domain projection before publishing motion.
-      set(dom.internalMotion$, null);
+      set(internalMotion$, null);
       set(expanded ? expandProject$ : collapseProject$, projectId);
       const rowSource = get(rows$);
       const logicalRows = await rowSource;
@@ -235,7 +237,7 @@ function createPrepareFoldCommand(
         range,
         running: false,
       };
-      set(dom.internalMotion$, motion);
+      set(internalMotion$, motion);
       return motion;
     },
   );
@@ -277,7 +279,10 @@ function matchesFoldDom(
   );
 }
 
-function createRunFoldCommand(dom: FoldDomSignals) {
+function createRunFoldCommand(
+  dom: FoldDomSignals,
+  internalMotion$: State<ProjectFoldMotion | null>,
+) {
   return command(
     async (
       { get, set },
@@ -287,8 +292,8 @@ function createRunFoldCommand(dom: FoldDomSignals) {
     ) => {
       let transaction = prepared;
       const release = () => {
-        if (get(dom.internalMotion$) === transaction) {
-          set(dom.internalMotion$, null);
+        if (get(dom.motion$) === transaction) {
+          set(internalMotion$, null);
         }
       };
       signal.addEventListener("abort", release, { once: true });
@@ -330,7 +335,7 @@ function createRunFoldCommand(dom: FoldDomSignals) {
       transaction = { ...transaction, running: true };
       // This continuation is async: ccstate publishes inside this boundary.
       flushSync(() => {
-        set(dom.internalMotion$, transaction);
+        set(internalMotion$, transaction);
       });
       signal.throwIfAborted();
       if (
@@ -370,10 +375,15 @@ export function createProjectFoldMotionSignals(
   viewport: FoldViewport,
   rowHeight: number,
 ) {
-  const dom = createFoldDomSignals();
+  const internalMotion$ = state<ProjectFoldMotion | null>(null);
+  const dom = createFoldDomSignals(internalMotion$);
   const capture$ = createCaptureFoldCommand(dom, rowHeight);
-  const prepare$ = createPrepareFoldCommand(viewport, dom, rowHeight);
-  const run$ = createRunFoldCommand(dom);
+  const prepare$ = createPrepareFoldCommand(
+    viewport,
+    internalMotion$,
+    rowHeight,
+  );
+  const run$ = createRunFoldCommand(dom, internalMotion$);
   const fold$ = command(
     async ({ get, set }, request: FoldRequest, owner: AbortSignal) => {
       owner.throwIfAborted();
