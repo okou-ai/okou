@@ -436,7 +436,9 @@ attachments.
   chats share six places, reserving three per type and filling unused places.
   Add up to three computers and three artifacts.
 - Offer linked computers the member can see, including shared and offline
-  computers. Offer the member’s whole artifacts from visible chats in the
+  computers. As in [computer detail](computers.md#new-chat-and-system-usage),
+  exclude phone entries and devices without a connection.
+  Offer the member’s whole artifacts from visible chats in the
   current Project. New Message uses the selected Project. Outside Projects or
   before a Project has a chat, omit artifacts. Quoting selected text from an
   artifact remains a separate action.

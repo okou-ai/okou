@@ -256,13 +256,13 @@ internal class ComposerResourceMentionRootTest : ChatComposerRootTestFixture() {
 
     @Test
     @Config(qualifiers = "en-rUS-w600dp-h180dp")
-    fun compactSearchIgnoresUnlinkedComputersAndPicksTheBoundDevice() {
+    fun compactSearchExcludesPhonesAndUnlinkedComputersAndPicksTheBoundDevice() {
         app.contextGate.countDown()
         waitExists(hasText(str(R.string.chat_new_message)))
         text(str(R.string.chat_new_message)).performClick()
         waitExists(hasTestTag("message_input") and isEnabled())
         val input = input()
-        input.performClick().performTextInput("@unlinked")
+        input.performClick().performTextInput("@spare")
         waitExists(hasText("No matching references"))
         tag("composer-mention-search").performTextReplacement("wee")
         waitExists(computer)

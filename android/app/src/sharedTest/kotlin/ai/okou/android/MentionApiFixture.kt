@@ -13,7 +13,11 @@ internal fun mentionDevices(title: String, id: String = MentionDeviceId) =
         """{"devices":[
             {"id":"$id","displayName":${JsonPrimitive(title)},"accessAllowed":false,"sharedWithMe":true,
              "accessExpiresAt":null,"connections":[{"id":"host","kind":"desktop","displayName":"Host","lastSeenAt":null}]},
-            {"id":"$CHAT_PERSONAL","displayName":"Unlinked","accessAllowed":true,"accessExpiresAt":null,"connections":[]}
+            {"id":"e4aa5c96-d748-480f-8ba1-de99778897ac","displayName":"Spare laptop",
+             "accessAllowed":true,"accessExpiresAt":null,"connections":[]},
+            {"id":"58163613-31e8-497d-a5e0-408bce1c1045","displayName":"Spare phone",
+             "accessAllowed":false,"accessExpiresAt":null,
+             "connections":[{"id":"phone","kind":"android","displayName":"Phone","lastSeenAt":null}]}
         ]}""",
     )
 

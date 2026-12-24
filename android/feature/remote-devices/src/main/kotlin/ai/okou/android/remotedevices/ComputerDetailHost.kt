@@ -327,7 +327,7 @@ fun ComputerDetailHost(
                             focus = manageFocus,
                             onNewChat =
                                 onNewChat
-                                    ?.takeIf { device.connections.isNotEmpty() }
+                                    ?.takeIf { device.isLinkedComputer }
                                     ?.let { open ->
                                         {
                                             openingChat = true

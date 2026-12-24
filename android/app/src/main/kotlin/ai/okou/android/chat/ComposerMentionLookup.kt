@@ -140,7 +140,7 @@ internal fun currentComposerMentionSource(
                 key(deviceVersion) {
                     inputs.mentionRead {
                         service.listDevices().mapNotNull {
-                            if (it.connections.isEmpty()) null
+                            if (!it.isLinkedComputer) null
                             else
                                 ComposerMentionTarget.Computer(it.id, it.displayName)
                                     .takeIf(ComposerMentionTarget::isValidMention)
