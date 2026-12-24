@@ -37,13 +37,13 @@ extension ComputerClient {
   }
 
   public func terminal(
-    _ computer: RemoteComputer,
+    _ computer: RemoteComputer, recent: [String] = [],
     network: @escaping @MainActor @Sendable (ComputerNetwork) -> Void,
     connected: @escaping @MainActor @Sendable (RemoteTerminal) throws -> Void
   ) async throws {
     try await interactive(computer, operation: .terminal, network: network) {
       channel, _, _, _, stop in
-      let terminal = await RemoteTerminal(channel: channel, disconnected: stop)
+      let terminal = await RemoteTerminal(channel: channel, recent: recent, disconnected: stop)
       try await connected(terminal)
       try await terminal.run()
     }

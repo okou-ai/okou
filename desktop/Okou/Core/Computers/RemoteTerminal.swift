@@ -2,7 +2,7 @@ import Foundation
 import Observation
 
 /// One authorized V3 stream, many persistent host PTYs. Closing this stream is
-/// a detach. Only a confirmed end request may terminate a shell.
+/// a detach. Only an explicit end request may terminate a shell.
 @MainActor @Observable
 public final class RemoteTerminal {
   public struct Grid: Equatable, Sendable {
@@ -53,6 +53,11 @@ public final class RemoteTerminal {
   public private(set) var ready = false
   public private(set) var unavailable = false
   public private(set) var busy = false
+  public private(set) var finished = false
+  public private(set) var recent: [String]
+  private enum SelectionReason { case opening, returning }
+  @ObservationIgnored private var nextSelection: SelectionReason? = .opening
+  @ObservationIgnored private var requestControl = false
   @ObservationIgnored public var display: ((Display) -> Void)?
   @ObservationIgnored public var synchronize: (@MainActor () async throws -> Void)?
   private let channel: ComputerChannel
@@ -64,7 +69,10 @@ public final class RemoteTerminal {
   @ObservationIgnored private var sending: Task<Void, Never>?
   @ObservationIgnored private var closed = false
 
-  init(channel: ComputerChannel, disconnected: @escaping @Sendable () -> Void) {
+  init(
+    channel: ComputerChannel, recent: [String] = [], disconnected: @escaping @Sendable () -> Void
+  ) {
+    self.recent = recent
     self.channel = channel
     self.disconnected = disconnected
   }
@@ -106,14 +114,14 @@ public final class RemoteTerminal {
   }
 
   public func end(_ id: String) {
-    guard current == id, !busy else { return }
+    guard current == id, controlling, !busy else { return }
     revoke()
     busy = true
     enqueue(Command(type: "end", id: id))
   }
 
   private func select(_ command: Command) {
-    guard !closed, ready, !busy else { return }
+    guard !closed, ready, !busy, !finished, nextSelection == nil else { return }
     unavailable = false
     busy = true
     selection = command
@@ -130,6 +138,7 @@ public final class RemoteTerminal {
   private func clear() {
     revoke()
     selection = nil
+    requestControl = false
     replay = nil
     grid = nil
     current = nil
@@ -148,6 +157,19 @@ public final class RemoteTerminal {
       ids = ids.filter(list.contains) + list.filter { !ids.contains($0) }
       titles = event.titles ?? [:]
       ready = true
+      recent.removeAll { !list.contains($0) }
+      // Lists are also pushed for title changes. Only opening or losing the
+      // attached shell should cause a selection, never a background update.
+      if let reason = nextSelection {
+        nextSelection = nil
+        if let id = recent.last ?? ids.first {
+          attach(id)
+        } else if reason == .opening {
+          create()
+        } else {
+          finished = true
+        }
+      }
     case "snapshot":
       guard let id = event.id, UUID(uuidString: id) != nil else {
         throw ComputerFailure.unsupported
@@ -158,6 +180,12 @@ public final class RemoteTerminal {
         if selection.type == "create" && current == id { return }
       } else if id != current || (busy && replay == nil) {
         return
+      }
+      if selection != nil {
+        if !ids.contains(id) { ids.append(id) }
+        recent.removeAll { $0 == id }
+        recent.append(id)
+        requestControl = true
       }
       revoke()
       selection = nil
@@ -185,12 +213,16 @@ public final class RemoteTerminal {
         busy = false
       }
       guard !busy else { return }
+      // Ask once after replay. Later revocations belong to another viewer.
+      let shouldTake = requestControl
+      requestControl = false
       if control {
         controlling = true
         display?(.control(true))
       } else {
         revoke()
         display?(.size(grid))
+        if shouldTake { takeControl() }
       }
     case "size":
       guard selection == nil, current != nil else { return }
@@ -198,10 +230,14 @@ public final class RemoteTerminal {
       grid = size
       if !controlling { display?(.size(size)) }
     case "detached", "ended", "unavailable":
-      if event.type == "detached" && selection != nil { return }
-      if event.type == "ended" && event.id != current { return }
-      clear()
+      if event.type != "unavailable" {
+        guard selection == nil, let current, event.type == "detached" || event.id == current
+        else { return }
+        nextSelection = .returning
+      }
       unavailable = event.type == "unavailable"
+      clear()
+      ready = false
       enqueue(Command(type: "list"))
     default: throw ComputerFailure.unsupported
     }

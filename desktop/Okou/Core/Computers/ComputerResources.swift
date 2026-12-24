@@ -23,7 +23,7 @@ public struct ComputerNetwork: Decodable, Sendable {
   public var route: String {
     guard rttMs != nil else { return "—" }
     if direct { return "Direct" }
-    return region.map { "Relay · \($0)" } ?? "Relay"
+    return region ?? "Relay"
   }
 }
 

@@ -38,9 +38,25 @@ final class TerminalConsole: NSScrollView, TerminalSurfaceGridResizeDelegate {
   @available(*, unavailable)
   required init?(coder: NSCoder) { fatalError() }
 
+  override func viewDidMoveToWindow() {
+    super.viewDidMoveToWindow()
+    if !(window?.firstResponder is NSTextView) { focus() }
+  }
+
   override func layout() {
     super.layout()
     fit()
+  }
+
+  override func performKeyEquivalent(with event: NSEvent) -> Bool {
+    guard let window, let surface, window.firstResponder === surface, window.attachedSheet == nil,
+      event.type == .keyDown, event.charactersIgnoringModifiers == "d",
+      event.modifierFlags.intersection([.shift, .control, .option, .command]) == .command
+    else { return super.performKeyEquivalent(with: event) }
+    if !event.isARepeat, wantsControl, let terminal, let current = terminal.current {
+      terminal.end(current)
+    }
+    return true
   }
 
   func focus() {
@@ -146,7 +162,7 @@ final class TerminalConsole: NSScrollView, TerminalSurfaceGridResizeDelegate {
     hostGrid = nil
     permission.withLock { $0 = UUID() }
     fit()
-    focus()
+    if !(window?.firstResponder is NSTextView) { focus() }
   }
 
   private func synchronizeOutput() async throws {

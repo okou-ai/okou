@@ -15,7 +15,7 @@ public final class ComputerInventory {
   private var reading = false
   private var checking = false
   private var query = ""
-  private var overview = false
+  private var filter: ComputerDirectory.Filter = .all
   private var rows: Set<String> = []
   private var localHost: String?
   private var client: ComputerClient?
@@ -83,20 +83,27 @@ public final class ComputerInventory {
     }
   }
 
-  public func display(query: String, overview: Bool, rows: Set<String>) {
+  public func display(query: String, filter: ComputerDirectory.Filter, rows: Set<String>) {
     self.query = query
-    self.overview = overview
+    self.filter = filter
     self.rows = rows
     updateChecks()
   }
 
   private func updateChecks() {
     guard ready, let client else { return }
-    let list = ComputerDirectory(computers, presence: presence, query: query)
-    let selected = list.selected(selection)?.id
-    // Overview counts describe all search matches, even those outside the scroll viewport.
-    let requested = list.computers.filter {
-      !$0.shared && (overview || $0.id == selected || rows.contains($0.id))
+    // Status filters need every search match, including those outside the viewport.
+    // The selected computer stays active even if a filter or search hides its row.
+    let targets: Set<String>
+    switch filter {
+    case .all: targets = rows
+    case .shared: targets = []
+    case .online, .offline, .unknown:
+      let matches = ComputerDirectory(computers, presence: presence, query: query)
+      targets = Set(matches.computers.map(\.id))
+    }
+    let requested = computers.filter {
+      !$0.shared && ($0.id == selection || targets.contains($0.id))
     }
     let ids = requested.map { $0.connection.id }
     guard ids != targetIDs else { return }
