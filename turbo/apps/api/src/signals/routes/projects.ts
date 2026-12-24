@@ -161,10 +161,6 @@ const update$ = command(async ({ get, set }, signal: AbortSignal) => {
     return unavailable;
   }
   const archiveChanged = body.data.archived !== undefined;
-  // Background devices cannot rely on the live indicator refresh.
-  if (body.data.archived) {
-    requestIO().hint(set(synchronizeUserPushBadge$, owner.userId, signal));
-  }
   await set(
     publishProjectMutation$,
     owner,
@@ -174,6 +170,10 @@ const update$ = command(async ({ get, set }, signal: AbortSignal) => {
     },
     signal,
   );
+  // Start the badge lookup after any connected host lookup has finished.
+  if (body.data.archived) {
+    requestIO().hint(set(synchronizeUserPushBadge$, owner.userId, signal));
+  }
   return { status: 200 as const, body: project };
 });
 const reorder$ = command(async ({ get, set }, signal: AbortSignal) => {

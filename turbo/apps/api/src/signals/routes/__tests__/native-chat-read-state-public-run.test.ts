@@ -514,6 +514,7 @@ test("ios-notifications-008 expires unread and badge counts after seven days wit
 });
 
 test("ios-notifications-009 clears a Project's badge on archive and counts only new replies after restore", async () => {
+  const apns = createApnsFixture(context);
   // Project archives use the database clock. Complete the first reply before it.
   mockNow(now() - 60_000);
   const { member } = await readState();
@@ -555,10 +556,12 @@ test("ios-notifications-009 clears a Project's badge on archive and counts only 
     );
   }
   await expectCounts(1);
-  const apns = createApnsFixture(context);
+  const beforeArchive = apns.requests.length;
   await setArchived(true);
+  expect(apns.requests.slice(beforeArchive).at(-1)?.payload).toStrictEqual({
+    aps: { badge: 0 },
+  });
   await expectCounts(0);
-  expect(apns.requests.at(-1)?.payload).toStrictEqual({ aps: { badge: 0 } });
 
   await setArchived(false);
   await expectCounts(0);
