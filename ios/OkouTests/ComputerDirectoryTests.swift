@@ -121,6 +121,7 @@ final class ComputerDirectoryTests: XCTestCase {
     _ = try await resources.authorize(session, request: .stream(sessionID: UUID()))
     XCTAssertEqual(try names(list), ["dev-2", "dev-4", "dev-3", "dev-11"])
     await resources.reload()
+    XCTAssertEqual(try names(list), ["dev-2", "dev-4", "dev-3", "dev-11"])
     let refreshed = try await graph.get(resources.computers).value
     XCTAssertEqual(try names(refreshed), ["dev-4", "dev-3", "dev-2", "dev-11"])
   }

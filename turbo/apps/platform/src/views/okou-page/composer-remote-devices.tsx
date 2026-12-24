@@ -15,8 +15,8 @@ import { now } from "../../lib/time.ts";
 import {
   deviceAccessAllowed,
   mountRemoteDeviceDirectory$,
-  remoteDeviceDirectory$,
 } from "../../signals/remote-devices.ts";
+import { computerPanelDevices$ } from "../../signals/remote-device-directory.ts";
 
 import { ComputerIdentity } from "./computer-identity.tsx";
 import { computers$ } from "../../signals/computer-signals.ts";
@@ -111,8 +111,8 @@ export function NodeShortcut({
 }
 export function useComposerDevices() {
   const mount = useSet(mountRemoteDeviceDirectory$);
-  const load = useLoadable(remoteDeviceDirectory$);
-  const devices = useLastResolved(remoteDeviceDirectory$);
+  const load = useLoadable(computerPanelDevices$);
+  const devices = useLastResolved(computerPanelDevices$);
   const time = now();
   const allowed = devices?.filter((device) => {
     return deviceAccessAllowed(device, time);

@@ -10,7 +10,13 @@ final class ComputerDirectoryRead {
   let mine: [ComputerRead]
   let shared: [ComputerRead]
 
-  init(devices: [ChatRemoteDevice], service: ChatRemoteDevices, tasks: LifecycleTasks) {
+  private let accessAtReadStart: Int
+
+  init(
+    devices: [ChatRemoteDevice], service: ChatRemoteDevices, tasks: LifecycleTasks,
+    accessAtReadStart: Int
+  ) {
+    self.accessAtReadStart = accessAtReadStart
     let directory = ChatComputerDirectory(devices: devices)
     self.directory = directory
     let queue = ComputerCheckQueue(service: service, tasks: tasks)
@@ -22,8 +28,9 @@ final class ComputerDirectoryRead {
     entries.sorted { left, right in
       let a = left.computer.device
       let b = right.computer.device
-      let first = recent[a.id] ?? 0
-      let second = recent[b.id] ?? 0
+      // A retained list keeps its local order until its replacement arrives.
+      let first = max(recent[a.id] ?? 0, accessAtReadStart)
+      let second = max(recent[b.id] ?? 0, accessAtReadStart)
       if first != second { return first > second }
       if a.lastAccessedAt != b.lastAccessedAt {
         return (a.lastAccessedAt ?? .distantPast) > (b.lastAccessedAt ?? .distantPast)

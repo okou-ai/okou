@@ -1292,10 +1292,10 @@ test("shared computers use personal recency, then numeric names, and promote a n
       });
   };
   const desktop = await findFastControl("link", "Desktop");
-  expect(names()).toEqual(["dev-4", "dev-3", "dev-2", "dev-11"]);
+  expect(names()).toStrictEqual(["dev-4", "dev-3", "dev-2", "dev-11"]);
   click(desktop);
   await screen.findByLabelText("Remote input");
-  expect(names()).toEqual(["dev-2", "dev-4", "dev-3", "dev-11"]);
+  expect(names()).toStrictEqual(["dev-2", "dev-4", "dev-3", "dev-11"]);
 });
 
 test("folding a desktop releases input and restores the same viewer in view-only mode", async () => {

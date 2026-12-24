@@ -3031,7 +3031,7 @@ describe("Native Computer Use session authentication", () => {
     expect((await list())?.lastAccessedAt).toBeUndefined();
     expect((await accept(terminal(), [200])).body.ticket).toBeTruthy();
     const terminalAccess = (await list())?.lastAccessedAt;
-    expect(terminalAccess).toEqual(expect.any(String));
+    expect(terminalAccess).toStrictEqual(expect.any(String));
     await accept(
       node.connectV3({
         headers,
@@ -3138,7 +3138,7 @@ describe("Native Computer Use session authentication", () => {
     // The same host has a different history for its owner.
     expect((await list())?.lastAccessedAt).toBeUndefined();
     await accept(desktop(), [200]);
-    expect((await list())?.lastAccessedAt).toEqual(expect.any(String));
+    expect((await list())?.lastAccessedAt).toStrictEqual(expect.any(String));
     await accept(ticket(), [200]);
     await accept(revoke(), [204]);
     const snapshot = await accept(

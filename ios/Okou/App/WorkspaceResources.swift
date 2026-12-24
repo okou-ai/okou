@@ -200,6 +200,7 @@ final class RemoteDeviceResources {
   let viewer = ComputerViewer()
   private(set) lazy var computers = makeComputers()
   private let accesses = CCState.State([UUID: Int]())
+  private var accessAtReadStart = 0
   let recentAccess: Computed<[UUID: Int]>
   let computerLimit: Computed<Task<Int, Error>>
   private let allowance: WorkspaceRead<Int>
@@ -247,11 +248,12 @@ final class RemoteDeviceResources {
       guard let self, !closed else { throw CancellationError() }
       let devices = try get(directory)
       let signal = options.signal
-      let task = Task { @MainActor [checks, service] in
+      let task = Task { @MainActor [checks, service, accessAtReadStart] in
         let value = try await devices.value
         try Task.checkCancellation()
         try signal.checkCancellation()
-        return ComputerDirectoryRead(devices: value, service: service, tasks: checks)
+        return ComputerDirectoryRead(
+          devices: value, service: service, tasks: checks, accessAtReadStart: accessAtReadStart)
       }
       signal.onCancel { task.cancel() }
       lifecycleTasks.track(task)
@@ -267,7 +269,7 @@ final class RemoteDeviceResources {
     guard !closed else { throw CancellationError() }
     lifecycleTasks.track(checks.close())
     checks = LifecycleTasks()
-    try graph.set(accesses, [:])
+    accessAtReadStart = try graph.get(accesses).values.max() ?? 0
     try graph.set(read.reload)
     try graph.set(allowance.reload)
   }
@@ -338,11 +340,13 @@ final class RemoteDeviceResources {
       try Task.checkCancellation()
       guard !closed else { throw CancellationError() }
       // Reorder the existing rows without invalidating their live host checks.
-      try graph.set(accesses, update: { current in
-        var next = current
-        next[session.deviceID] = (current.values.max() ?? 0) + 1
-        return next
-      })
+      try graph.set(
+        accesses,
+        update: { current in
+          var next = current
+          next[session.deviceID] = (current.values.max() ?? 0) + 1
+          return next
+        })
       return grant
     }
   }
