@@ -21,7 +21,9 @@ import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.layout.registerOnLayoutRectChanged
 import androidx.compose.ui.node.CompositionLocalConsumerModifierNode
+import androidx.compose.ui.node.DelegatableNode
 import androidx.compose.ui.node.DrawModifierNode
 import androidx.compose.ui.node.LayoutAwareModifierNode
 import androidx.compose.ui.node.ModifierNodeElement
@@ -243,6 +245,7 @@ private class OkouShimmerNode(
 
     private var originX = 0f
     private var originY = 0f
+    private var layoutRectHandle: DelegatableNode.RegistrationHandle? = null
     private var subscribedClock: OkouShimmerClock? = null
     private var fallbackJob: Job? = null
     private var localPhaseState: MutableFloatState? = null
@@ -289,10 +292,14 @@ private class OkouShimmerNode(
 
     override fun onPlaced(coordinates: LayoutCoordinates) {
         val position = coordinates.positionInRoot()
-        if (originX != position.x || originY != position.y) {
-            originX = position.x
-            originY = position.y
-            if (animate) {
+        updateOrigin(position.x, position.y)
+    }
+
+    private fun updateOrigin(x: Float, y: Float) {
+        if (originX != x || originY != y) {
+            originX = x
+            originY = y
+            if (animate && isAttached) {
                 invalidateDraw()
             }
         }
@@ -361,7 +368,19 @@ private class OkouShimmerNode(
     }
 
     private fun syncSubscription(attached: Boolean) {
-        val desiredClock = if (attached && animate) clock else null
+        val wantsTracking = attached && animate
+        if (wantsTracking) {
+            if (layoutRectHandle == null) {
+                layoutRectHandle = registerOnLayoutRectChanged(0L, 0L) { bounds ->
+                    val position = bounds.positionInRoot
+                    updateOrigin(position.x.toFloat(), position.y.toFloat())
+                }
+            }
+        } else {
+            layoutRectHandle?.unregister()
+            layoutRectHandle = null
+        }
+        val desiredClock = if (wantsTracking) clock else null
         if (subscribedClock !== desiredClock) {
             subscribedClock?.release()
             desiredClock?.acquire()
@@ -370,7 +389,7 @@ private class OkouShimmerNode(
         // Public `:core:ui` modifiers can be composed under plain `MaterialTheme` without
         // `OkouTheme` (e.g. standalone previews and media viewer tests); run a local frame loop
         // only when no shared `OkouShimmerClock` is provided.
-        val needsFallback = attached && animate && clock == null
+        val needsFallback = wantsTracking && clock == null
         if (needsFallback) {
             if (fallbackJob == null) {
                 val state = localPhaseState ?: mutableFloatStateOf(0f)

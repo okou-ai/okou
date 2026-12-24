@@ -6,11 +6,14 @@ import ai.okou.android.designsystem.components.statusandfeedback.okouShimmer
 import ai.okou.android.designsystem.foundations.OkouLightColors
 import ai.okou.android.designsystem.foundations.OkouMotion
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -18,10 +21,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
@@ -31,6 +36,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.ComposeUiTestConfig
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.unit.dp
@@ -38,6 +44,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import kotlin.math.abs
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -307,6 +314,72 @@ internal class OkouShimmerTest {
         val resizedWhite = clock.shimmerBrush(220f, Color.White)
         assertNotSame(firstWhite, resizedWhite)
         assertSame(resizedWhite, clock.shimmerBrush(220f, Color.White))
+    }
+
+    @Test
+    fun ancestorHorizontalScrollUpdatesWindowCoordinatedShimmerOrigin() {
+        val platformScale = mutableFloatStateOf(1f)
+        val scrollState = ScrollState(0)
+        var scrollToAligned by mutableStateOf(false)
+
+        compose.withManualClock {
+            compose.setContent {
+                OkouTheme(dark = false) {
+                    CompositionLocalProvider(LocalPlatformAnimationScale provides platformScale) {
+                        LaunchedEffect(scrollToAligned) {
+                            if (scrollToAligned) scrollState.scrollTo(300)
+                        }
+                        Column {
+                            OkouSkeletonBlock(
+                                Modifier.size(120.dp, 32.dp).testTag("stationary_block"),
+                            )
+                            Row(Modifier.width(400.dp).horizontalScroll(scrollState)) {
+                                Spacer(Modifier.width(300.dp))
+                                Box {
+                                    OkouSkeletonBlock(
+                                        Modifier.size(120.dp, 32.dp).testTag("scrolled_block"),
+                                    )
+                                }
+                                Spacer(Modifier.width(300.dp))
+                            }
+                        }
+                    }
+                }
+            }
+
+            stepSnapshot { scrollToAligned = true }
+            compose.drawFrame()
+
+            val stationary = compose.onNodeWithTag("stationary_block")
+            val scrolled = compose.onNodeWithTag("scrolled_block")
+            assertEquals(0.dp, scrolled.getUnclippedBoundsInRoot().left)
+
+            val stationaryShades = mutableListOf<Color>()
+            val scrolledShades = mutableListOf<Color>()
+            repeat(16) {
+                compose.mainClock.advanceTimeBy(OkouMotion.shimmerMillis / 16L)
+                stationaryShades += sampleCenter(stationary)
+                scrolledShades += sampleCenter(scrolled)
+            }
+
+            assertTrue(
+                "Stationary block did not shimmer: $stationaryShades",
+                stationaryShades.toSet().size > 1,
+            )
+            assertTrue(
+                "Scrolled block did not shimmer: $scrolledShades",
+                scrolledShades.toSet().size > 1,
+            )
+            val stationaryPeak = stationaryShades.indices.maxBy { luminance(stationaryShades[it]) }
+            val scrolledPeak = scrolledShades.indices.maxBy { luminance(scrolledShades[it]) }
+            assertTrue(
+                "Expected scrolled block (step $scrolledPeak) to stay in phase with stationary " +
+                    "block (step $stationaryPeak)",
+                abs(scrolledPeak - stationaryPeak) <= 1,
+            )
+
+            stepSnapshot { platformScale.floatValue = 0f }
+        }
     }
 
     private fun stepSnapshot(update: () -> Unit) {
