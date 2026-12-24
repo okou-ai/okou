@@ -458,14 +458,14 @@ class CacheTest(unittest.TestCase):
 
         # Job-scoped parallel restore:
         # - app-jvm-tests & module-tests get all three seeds
-        # - lint & play-bundle get dependencies-v2 + unit-test-v1 only (no Robolectric SDKs)
-        # - release-smoke & instrumentation get dependencies-v2 only
+        # - lint & release-smoke-aab get dependencies-v2 + unit-test-v1 only (no Robolectric SDKs)
+        # - release-smoke-apk & instrumentation get dependencies-v2 only
         for job, wants_unit, wants_robo in [
             ("app-jvm-tests", True, True),
             ("module-tests", True, True),
             ("lint", True, False),
-            ("play-bundle", True, False),
-            ("release-smoke", False, False),
+            ("release-smoke-aab", True, False),
+            ("release-smoke-apk", False, False),
             ("instrumentation", False, False),
         ]:
             with self.subTest(job=job):

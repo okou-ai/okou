@@ -1057,7 +1057,7 @@ published solely by `module-tests` on a successful main push (`publish-test`):
 - `android-gradle-dependencies/unit-test-v1/<os>-<arch>/<wrapper-hash>.tar.zst`:
   `caches/modules-2/files-2.1` delta for JVM unit-test, `:checks`, Spotless, and
   lint dependencies, restored in parallel on `app-jvm-tests`, `module-tests`,
-  `lint`, and `play-bundle` via non-overwriting merge. On a main refresh
+  `lint`, and `release-smoke-aab` via non-overwriting merge. On a main refresh
   `module-tests` skips unpacking the stale overlay so obsolete versions do not
   accumulate, and only publishes when `dependencies-v2` was restored and
   recorded its baseline file manifest.
