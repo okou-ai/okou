@@ -647,6 +647,8 @@ interface ControllerLinks {
   readonly dispose$: Command<void, []>;
 }
 
+type ClosingTargets = ReadonlyMap<string, ReadonlySet<string>>;
+
 // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.clientState$
 function createControllerAtoms(canvas: HTMLCanvasElement) {
   const resetOwner$ = resetSignal();
@@ -683,9 +685,7 @@ function createControllerAtoms(canvas: HTMLCanvasElement) {
   const authorityRevoked$ = state(false);
   // Keep the original left neighbors until either destruction or the close
   // reply removes the tab from discovery.
-  const closingTargets$ = state<ReadonlyMap<string, ReadonlySet<string>>>(
-    new Map(),
-  );
+  const closingTargets$ = state<ClosingTargets>(new Map());
   const creationOwner$ = state<object | null>(null);
   return {
     resetOwner$,
@@ -732,11 +732,19 @@ function createTabOpeningGraph(
   creation$: Computed<ReturnType<typeof createTabCreation> | null>,
 ) {
   const openings$ = state<ReadonlyMap<object, ReadonlySet<string>>>(new Map());
-  const canKeepWindow$ = command(({ get }, targetId: string) => {
-    return [...get(openings$).values()].every((existing) => {
-      return existing.has(targetId);
-    });
-  });
+  const hasSurvivor$ = command(
+    ({ get }, targets: readonly ViewerTarget[], closing: ClosingTargets) => {
+      const openings = [...get(openings$).values()];
+      return targets.some(({ id }) => {
+        return (
+          !closing.has(id) &&
+          openings.every((keepers) => {
+            return keepers.has(id);
+          })
+        );
+      });
+    },
+  );
   const open$ = command(async ({ get, set }, signal: AbortSignal) => {
     const opening = {};
     // Known identities predate this opening even before membership settles.
@@ -763,7 +771,7 @@ function createTabOpeningGraph(
     );
     return targetId;
   });
-  return { open$, canKeepWindow$ };
+  return { open$, hasSurvivor$ };
 }
 
 interface ControllerOwner {
@@ -4169,14 +4177,7 @@ function createTabClosingGraph(
     context,
     links$,
   );
-  const hasSurvivor$ = command(
-    ({ get, set }, targets: readonly ViewerTarget[]) => {
-      const closing = get(closingTargets$);
-      return targets.some(({ id }) => {
-        return !closing.has(id) && set(tabOpening.canKeepWindow$, id);
-      });
-    },
-  );
+  const { hasSurvivor$ } = tabOpening;
   const closeTab$ = command(
     async (
       { get, set },
@@ -4212,10 +4213,8 @@ function createTabClosingGraph(
           return target.id;
         }),
       );
-      set(
-        closingTargets$,
-        new Map(get(closingTargets$)).set(targetId, preceding),
-      );
+      const reserved = new Map(get(closingTargets$)).set(targetId, preceding);
+      set(closingTargets$, reserved);
       using _closing = {
         [Symbol.dispose]: () => {
           set(get(links$).discoveryChanged$, client.signal);
@@ -4226,24 +4225,38 @@ function createTabClosingGraph(
       };
       // Reserve the replacement before awaiting: other pending closes cannot
       // keep the assigned native window alive once their requests complete.
-      const preserveWindow = !set(hasSurvivor$, snapshot.inventory.targets);
+      const preserveWindow = !set(
+        hasSurvivor$,
+        snapshot.inventory.targets,
+        reserved,
+      );
       await set(directory.assertMember$, targetId, signal);
       if (preserveWindow) {
         const unverified = get(unverifiedReplacement$);
         if (unverified) {
           await set(checkReplacement$, unverified, admission, signal);
         }
-        if (!set(hasSurvivor$, get(model.snapshot$).inventory.targets)) {
+        if (
+          !set(
+            hasSurvivor$,
+            get(model.snapshot$).inventory.targets,
+            get(closingTargets$),
+          )
+        ) {
           set(assertTabCurrent$, admission, signal);
           const replacement = await set(tabOpening.open$, signal);
           await set(discovery.refresh$, signal);
           await set(checkReplacement$, replacement, admission, signal);
         }
         await set(directory.assertMember$, targetId, signal);
-        // The prepared tab may have left this window during the refresh.
-        if (!set(hasSurvivor$, get(model.snapshot$).inventory.targets)) {
-          throw cancelled();
-        }
+      }
+      // CDP can remove an existing survivor before native invalidation arrives.
+      // A later close of that survivor is responsible for its own replacement.
+      const excluded = preserveWindow ? get(closingTargets$) : reserved;
+      if (
+        !set(hasSurvivor$, get(model.snapshot$).inventory.targets, excluded)
+      ) {
+        throw cancelled();
       }
       set(assertTabCurrent$, admission, signal);
       const receipt = await client.request(

@@ -520,7 +520,16 @@ test("browser-automatic-recovery-105 Closing Other while hidden resumes on Notes
   visibility.changeTo("visible");
   await expectSuccessor(live, notes);
 });
-test("A paused last-tab close keeps Ledger and lets a fresh close use the prepared blank", async () => {
+function preparedBlank(live: Live) {
+  const blank = live.cdp.targets.find((target) => {
+    return target.url === "about:blank";
+  });
+  if (!blank) {
+    throw new Error("Missing prepared blank");
+  }
+  return blank;
+}
+async function resumeAfterReplacementNavigation() {
   const visibility = context.mocks.browser.visibilityState("visible");
   const live = await online([primary, foreign]);
   initSentry();
@@ -539,13 +548,36 @@ test("A paused last-tab close keeps Ledger and lets a fresh close use the prepar
   expect(
     screen.queryByText(/The browser action could not be completed/),
   ).toBeNull();
-
+  return live;
+}
+test("A paused last-tab close keeps Ledger and lets a fresh close use the prepared blank", async () => {
+  const live = await resumeAfterReplacementNavigation();
   click(screen.getByLabelText("Close Ledger"));
   await expectStreamingAt("");
   expect(live.cdp.targets).toStrictEqual([
     foreign,
     expect.objectContaining({ url: "about:blank", windowId: primary.windowId }),
   ]);
+});
+test("A fresh close keeps Ledger when CDP removes the prepared blank during the membership check", async () => {
+  const live = await resumeAfterReplacementNavigation();
+  const blank = preparedBlank(live);
+  const membership = live.cdp.holdNextMembership(primary.targetId);
+  click(screen.getByLabelText("Close Ledger"));
+  await membership.received;
+  live.cdp.event("Target.targetDestroyed", { targetId: blank.targetId });
+  await waitFor(() => {
+    expect(screen.queryByLabelText("Close New tab")).toBeNull();
+  });
+  await act(async () => {
+    await membership.release();
+  });
+  expect(screen.getByLabelText("Close Ledger")).toBeEnabled();
+  expect(live.cdp.targets).toStrictEqual([primary, foreign]);
+  live.cdp.nativeEvent("tab-removed", blank);
+  await expectStreamingAt(primary.url);
+  await write(live, "x");
+  expect(live.errors.reports).toStrictEqual([]);
 });
 async function holdReplacementCreation() {
   const live = await online([primary, foreign]);
@@ -654,12 +686,7 @@ async function holdReplacementLookup() {
   const refresh = live.cdp.holdNextNative("getWindow");
   await preparation.release();
   await refresh.received;
-  const blank = live.cdp.targets.find((target) => {
-    return target.url === "about:blank";
-  });
-  if (!blank) {
-    throw new Error("Missing prepared blank");
-  }
+  const blank = preparedBlank(live);
   const lookup = live.cdp.holdNextMembership(blank.targetId);
   await refresh.release();
   await lookup.received;
