@@ -11,6 +11,23 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.114.3](https://github.com/okou-ai/okou/compare/api-v3.114.2...api-v3.114.3) (2026-12-24)
+
+
+### Bug Fixes
+
+* **api:** match standalone cjk characters in mixed chat searches ([#59261](https://github.com/okou-ai/okou/issues/59261)) ([9454faa](https://github.com/okou-ai/okou/commit/9454faac50480079508aca8f77936a05b8ad1c05))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.109.2
+    * @okouai/core bumped to 8.1032.3
+    * @okouai/db bumped to 3.52.18
+    * @okouai/pi-agent-runtime bumped to 1.59.53
+
 ## [3.114.2](https://github.com/okou-ai/okou/compare/api-v3.114.1...api-v3.114.2) (2026-12-24)
 
 
