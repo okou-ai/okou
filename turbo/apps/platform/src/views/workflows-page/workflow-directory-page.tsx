@@ -42,7 +42,6 @@ import {
 } from "../../signals/workflows-page/workflows-signals.ts";
 import { Link } from "../router/link.tsx";
 import { emptyWorkflowImg } from "../okou-page/platform-assets.ts";
-import { CreateWorkflowDialog } from "../okou-page/workflow-automations-page.tsx";
 import { workflowTitle } from "./workflow-shared.tsx";
 import { WorkflowWebhookUpgradeDialog } from "./workflow-webhook-upgrade-dialog.tsx";
 import {
@@ -725,7 +724,6 @@ export function WorkflowDirectoryPage() {
         </PageScrollArea>
       </main>
 
-      <CreateWorkflowDialog />
       <WorkflowWebhookUpgradeDialog />
     </div>
   );

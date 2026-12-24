@@ -39,7 +39,8 @@ import {
   workflowOwnerProfileIdentity$,
 } from "../../signals/workflows-page/workflow-owner-profile.ts";
 import { i18n } from "../../i18n/index.ts";
-import { setCreateWorkflowDialogOpen$ } from "../../signals/automation-page/workflow-automation-dialog.ts";
+import { CREATE_WORKFLOW_WITH_CHAT_PROMPT } from "../../signals/chat-page/workflow-prompt-action.ts";
+import { detachedNavigateTo$ } from "../../signals/route.ts";
 import { ROUTES } from "../../signals/route-paths.ts";
 import { openSkillImportDialog$ } from "../../signals/skill-import/skill-import-dialog.ts";
 import {
@@ -525,7 +526,7 @@ export function WorkflowsHeaderActions({
   readonly onImportSkills: () => void;
 }) {
   const { t } = useTranslation();
-  const setCreateWorkflowDialogOpen = useSet(setCreateWorkflowDialogOpen$);
+  const navigateHome = useSet(detachedNavigateTo$);
 
   return (
     <div className="flex shrink-0 items-center gap-2 max-w-full flex-wrap">
@@ -547,7 +548,11 @@ export function WorkflowsHeaderActions({
         size="sm"
         className="h-9 shrink-0 gap-2 rounded-lg"
         onClick={() => {
-          setCreateWorkflowDialogOpen(true);
+          navigateHome(ROUTES.home, {
+            searchParams: new URLSearchParams({
+              prompt: CREATE_WORKFLOW_WITH_CHAT_PROMPT,
+            }),
+          });
         }}
       >
         <Plus size={14} />

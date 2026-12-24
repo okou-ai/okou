@@ -6890,9 +6890,6 @@
       "workflow": "Alur kerja",
       "workflows": "Alur kerja"
     },
-    "createDialog": {
-      "createWorkflow": "Buat alur kerja"
-    },
     "detail": {
       "access": {
         "editorHelp": "Anggota dapat mengedit konten dan file",
@@ -7021,7 +7018,6 @@
     "workspace": {
       "copyDescription": "Buat alur kerja pribadi Anda di ruang kerja ini. Hanya otomatisasi Anda yang disalin.",
       "copyExists": "Anda sudah memiliki alur kerja pribadi dengan nama ini. Buka untuk melanjutkan.",
-      "createDescription": "Buat alur kerja bersama Okou pribadi Anda di ruang kerja ini.",
       "descriptionHelp": "Beri tahu Okou kapan menggunakan alur kerja ini.",
       "makePrivateCopy": "Buat salinan pribadi",
       "openPrivateCopy": "Buka salinan pribadi",
