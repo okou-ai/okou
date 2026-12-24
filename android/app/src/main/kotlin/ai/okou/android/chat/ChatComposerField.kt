@@ -306,6 +306,18 @@ internal class ComposerTextController(
     }
 }
 
+// A project choice can change without replacing the New Chat editor or its shared draft.
+// Both the Send action and permission to skip files belong to the displayed destination.
+private data class ComposerSendContext(
+    val target: ComposerTarget,
+    val draftKey: String,
+    val projectChoice: DraftSendDestination?,
+    val contextVersion: String?,
+) {
+    fun matchesDraft(state: ComposerState): Boolean =
+        state.draftKey(target) == draftKey && state.entry(target).sendDestination == projectChoice
+}
+
 private class AttachmentSendConfirmation(
     val skip: AttachmentSkip,
     val restoreKeyboard: Boolean,
@@ -869,10 +881,10 @@ internal fun ChatComposerField(
         onBack = ::dismissSuggestions,
     )
     var returnImage by remember(target, draftKey) { mutableStateOf<String?>(null) }
+    val sendContext =
+        ComposerSendContext(target, draftKey, entry.sendDestination, sendContextVersion)
     var attachmentConfirmation by
-        remember(model, target, draftKey, sendContextVersion) {
-            mutableStateOf<AttachmentSendConfirmation?>(null)
-        }
+        remember(model, sendContext) { mutableStateOf<AttachmentSendConfirmation?>(null) }
     var restoreSendFocus by remember(model, target, draftKey) { mutableStateOf(false) }
     LaunchedEffect(dismissOverlaysToken) {
         if (dismissOverlaysToken > 0) {
@@ -899,7 +911,7 @@ internal fun ChatComposerField(
     // A retained editor can outlive its page or acquire a different draft on first send.
     // Invalidate callbacks from the previous visit even if the same page becomes active again.
     val sendVisit =
-        remember(model, target, draftKey, sendContextVersion, resumed, sendAvailable) {
+        remember(model, sendContext, resumed, sendAvailable) {
             mutableStateOf(resumed && sendAvailable)
         }
     DisposableEffect(sendVisit) { onDispose { sendVisit.value = false } }
@@ -908,7 +920,7 @@ internal fun ChatComposerField(
         if (!sendVisit.value || !isCurrentDestination()) return false
         synchronizeAll()
         val current = model.uiState.value
-        if (current.draftKey(target) != draftKey || !current.canSend(target)) return false
+        if (!sendContext.matchesDraft(current) || !current.canSend(target)) return false
         val failed = current.attachmentSkip(target)
         if (failed != skip) {
             if (askToSkip && failed != null) {
