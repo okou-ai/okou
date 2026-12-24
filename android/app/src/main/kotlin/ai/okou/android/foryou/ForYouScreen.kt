@@ -320,8 +320,6 @@ internal fun ForYouScreen(
         if (isCurrentDestination()) model.act(id, action)
     }
     val dockFocus = remember { ForYouDockFocus() }
-    var pendingOption by remember(card?.id) { mutableStateOf<String?>(null) }
-    LaunchedEffect(state.busy) { if (!state.busy) pendingOption = null }
     val direction = state.direction?.takeIf { card != null && it.cardId == card.id }
     // The input stays composed while it folds back into the dock.
     val written = direction ?: scene.closing
@@ -400,16 +398,9 @@ internal fun ForYouScreen(
                                 active = active,
                                 focusReturn = focusReturn,
                                 dockFocus = dockFocus,
-                                pendingOption = pendingOption?.takeIf { state.busy },
                                 composing = { scene.progressFor(front.id, direction) },
                                 collapse = collapse.takeIf { selected && direction != null },
-                                onAction = { action ->
-                                    if (active) {
-                                        act(front.id, action)
-                                        if (action is ForYouAction.Choose && model.state.value.busy)
-                                            pendingOption = action.option.id
-                                    }
-                                },
+                                onAction = { action -> if (active) act(front.id, action) },
                             )
                         }
                     }
@@ -958,7 +949,6 @@ private fun ForYouCardBody(
     active: Boolean,
     focusReturn: MutableState<ForYouFocusReturn?>,
     dockFocus: ForYouDockFocus,
-    pendingOption: String?,
     composing: () -> Float,
     collapse: (() -> Unit)?,
     onAction: (ForYouAction) -> Unit,
@@ -1086,9 +1076,8 @@ private fun ForYouCardBody(
                             }
                         },
                         actions = {
-                            SuggestionDirections(state, card, attemptedOption, pendingOption) {
-                                option ->
-                                if (!direction) onAction(ForYouAction.Choose(option))
+                            SuggestionDirections(state, card, attemptedOption) { action ->
+                                if (!direction) onAction(action)
                             }
                         },
                     )
@@ -1181,25 +1170,25 @@ private fun SuggestionDirections(
     state: ForYouState,
     card: ForYouCard.Suggestion,
     attemptedOption: (String) -> String?,
-    pendingOption: String?,
-    choose: (ForYouOption) -> Unit,
+    choose: (ForYouAction.Choose) -> Unit,
 ) {
     val attempt = attemptedOption(card.id)
     Column(verticalArrangement = Arrangement.spacedBy(OkouSpace.sm)) {
         for (option in card.content.options) {
             if (option.threadId in state.unavailableSources && attempt != option.id) continue
+            val action = ForYouAction.Choose(option)
             val sends = option.threadId == null
             ForYouOptionButton(
                 label = option.label,
                 description = option.description,
                 sends = sends,
-                pending = pendingOption == option.id,
+                pending = state.isPending(card.id, action),
                 enabled = !state.busy,
                 clickLabel =
                     stringResource(
                         if (sends) R.string.for_you_new_option else R.string.for_you_draft_option,
                     ),
-                onClick = { choose(option) },
+                onClick = { choose(action) },
             )
         }
     }
@@ -1268,26 +1257,21 @@ private fun AutomationActions(
     card: ForYouCard.Automation,
     onAction: (ForYouAction) -> Unit,
 ) {
-    var chosen by remember(card.id) { mutableStateOf<ForYouAction?>(null) }
-    val choose = { action: ForYouAction ->
-        chosen = action
-        onAction(action)
-    }
     FlowRow(
         horizontalArrangement = Arrangement.spacedBy(OkouSpace.sm),
         verticalArrangement = Arrangement.spacedBy(OkouSpace.sm),
     ) {
         OkouActionButton(
             label = stringResource(R.string.for_you_enable),
-            onClick = { choose(ForYouAction.EnableAutomation) },
+            onClick = { onAction(ForYouAction.EnableAutomation) },
             enabled = !state.busy,
-            pending = state.busy && chosen == ForYouAction.EnableAutomation,
+            pending = state.isPending(card.id, ForYouAction.EnableAutomation),
         )
         OkouActionButton(
             label = stringResource(R.string.for_you_dismiss),
-            onClick = { choose(ForYouAction.DismissEvent) },
+            onClick = { onAction(ForYouAction.DismissEvent) },
             enabled = !state.busy,
-            pending = state.busy && chosen == ForYouAction.DismissEvent,
+            pending = state.isPending(card.id, ForYouAction.DismissEvent),
             treatment = OkouActionTreatment.Outline,
         )
     }

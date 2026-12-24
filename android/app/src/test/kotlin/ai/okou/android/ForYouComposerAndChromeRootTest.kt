@@ -56,6 +56,54 @@ import org.robolectric.annotation.GraphicsMode
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 internal class ForYouRetainedActionRootTest : ForYouRootFixture() {
     @Test
+    fun aSecondPresetTapCannotMoveProgressFromSendToDraft() {
+        val request = LatchGate()
+        feed.composer.beforeSendReturn = { request.hold() }
+        openFeed()
+        val start = text("Start a new chat and send")
+        val draft = text("Continue in the original chat")
+        val progress = unmergedTag("for_you_option_progress")
+        releaseLatches(request.release) {
+            clickBeforeNextFrame(start.performScrollTo(), draft)
+            waitUntilMainIdle { request.started.count == 0L }
+            start.assertIsNotEnabled()
+            draft.assertIsNotEnabled()
+            val line = progress.assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+            assertTrue(start.fetchSemanticsNode().boundsInRoot.contains(line.center))
+        }
+        awaitText(NEXT_SUGGESTION_TITLE)
+        progress.assertDoesNotExist()
+        assertEquals(1, feed.consumes.size)
+        val accepted = feed.composer.inputs.values.single()
+        assertEquals(feed.composer.created.single()["clientThreadId"], accepted["threadId"])
+        assertEquals("Organize the interview notes.", accepted.string("prompt"))
+    }
+
+    @Test
+    fun aLateEnableTapCannotTakeOverDismissProgressOrItsFailure() {
+        openFeed()
+        handleLater()
+        awaitText(NEXT_SUGGESTION_TITLE)
+        handleLater()
+        awaitText(str(R.string.for_you_automation_paused))
+        val request = LatchGate()
+        feed.failDismiss = true
+        feed.beforeDismiss = { request.hold() }
+        val dismiss = text(str(R.string.for_you_dismiss))
+        val enable = text(str(R.string.for_you_enable))
+        releaseLatches(request.release) {
+            clickBeforeNextFrame(dismiss.performScrollTo(), enable)
+            waitUntilMainIdle { request.started.count == 0L }
+            dismiss.assertIsNotEnabled().assert(politeLiveRegion)
+            enable.assertIsNotEnabled().assert(politeLiveRegion.not())
+        }
+        awaitText(str(R.string.for_you_action_failed))
+        dismiss.assertIsEnabled().assert(politeLiveRegion.not())
+        enable.assertIsEnabled()
+        assertEquals(listOf(PAUSED_AUTOMATION), feed.dismissals)
+    }
+
+    @Test
     @Config(qualifiers = "en-rUS-w1200dp-h800dp")
     fun leavingForYouIgnoresTheOldPresetButAllowsANewTapOnReturn() {
         openFeed()

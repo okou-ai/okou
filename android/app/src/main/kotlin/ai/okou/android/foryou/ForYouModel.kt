@@ -57,7 +57,7 @@ internal data class ForYouState(
     val selectedId: String? = null,
     val readFailed: Boolean = false,
     val initialReadStartedAt: TimeMark? = null,
-    val busy: Boolean = false,
+    private val pendingAction: ForYouAction? = null,
     val direction: ForYouDirection? = null,
     val feedbackOpen: Boolean = false,
     val unavailableSources: Set<String> = emptySet(),
@@ -68,6 +68,12 @@ internal data class ForYouState(
 ) {
     val current: ForYouCard?
         get() = cards?.firstOrNull { it.id == selectedId }
+
+    val busy: Boolean
+        get() = pendingAction != null
+
+    fun isPending(cardId: String, action: ForYouAction) =
+        selectedId == cardId && pendingAction == action
 
     val position: Int
         get() = cards?.indexOfFirst { it.id == selectedId } ?: -1
@@ -432,7 +438,7 @@ internal constructor(
         deckDirty = deckDirty || deck?.isActive == true
         deck?.cancel()
         deck = null
-        mutable.value = state.copy(busy = true, feedbackOpen = false, notice = null)
+        mutable.value = state.copy(pendingAction = action, feedbackOpen = false, notice = null)
         val job =
             viewModelScope.launch(start = CoroutineStart.LAZY) {
                 val owner = currentCoroutineContext()[Job]
@@ -561,7 +567,7 @@ internal constructor(
                     if (actionJob === owner) {
                         actionJob = null
                         if (authorized()) {
-                            mutable.update { it.copy(busy = false) }
+                            mutable.update { it.copy(pendingAction = null) }
                             if (deckDirty) load()
                         }
                     }
@@ -747,7 +753,7 @@ internal constructor(
                     cards = null,
                     readFailed = true,
                     unreadCount = 0,
-                    busy = false,
+                    pendingAction = null,
                     notice = null,
                     refreshFailure = null,
                     openChat = null,

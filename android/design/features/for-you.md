@@ -64,6 +64,9 @@ place in the deck.
   chat` as the click label. While a choice is under way a `2dp` line runs along
   the chosen button's foot (amber when it sends, `Outline` when it drafts; still
   at `60%` under reduced motion) and the other directions fade to `50%`.
+  Progress stays on the action that started the request, even if another
+  tap arrives before the buttons appear disabled. This also applies to
+  Enable and Dismiss on automation cards.
 - **Dense text scrolls in place:** when the heading runs past the card's room it
   scrolls above the pinned directions, out to the card's edges, fading out
   (`32dp`) at whichever end more lies. When the directions would leave the
