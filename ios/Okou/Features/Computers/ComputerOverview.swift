@@ -20,7 +20,7 @@ struct ComputerOverview: View {
         let layout =
           typeSize.isAccessibilitySize
           ? AnyLayout(VStackLayout(spacing: OkouSpace.md))
-          : AnyLayout(HStackLayout(spacing: OkouSpace.md))
+          : AnyLayout(HStackLayout(alignment: .top, spacing: OkouSpace.md))
         layout {
           meter("CPU", sample.cpu, "\(sample.cores) " + computerText("cores"))
           meter(computerText("Memory"), sample.memory?.percent, capacity(sample.memory))
@@ -114,24 +114,28 @@ struct ComputerOverview: View {
   }
 
   private func rate(_ value: Double, icon: String, title: String, color: Color) -> some View {
-    HStack(spacing: OkouSpace.two) {
+    let amount = size(value)
+    return HStack(spacing: OkouSpace.two) {
       OkouIcon(icon, size: OkouIconSize.inline).foregroundStyle(color).accessibilityLabel(title)
-      Text(verbatim: size(value) + "/s")
+      Text(verbatim: "\(amount.number) \(amount.unit)/s")
     }
   }
 
   private func capacity(_ value: ComputerResources.Capacity?) -> String {
     guard let value else { return "—" }
-    return size(value.used) + " / " + size(value.total)
+    let used = size(value.used)
+    let total = size(value.total)
+    let usedLabel = used.unit == total.unit ? used.number : "\(used.number) \(used.unit)"
+    return "\(usedLabel) / \(total.number) \(total.unit)"
   }
 
-  private func size(_ bytes: Double) -> String {
+  private func size(_ bytes: Double) -> (number: String, unit: String) {
     var value = bytes
     var unit = "B"
     for next in ["KiB", "MiB", "GiB", "TiB"] where value >= 1024 {
       value /= 1024
       unit = next
     }
-    return value.formatted(.number.precision(.fractionLength(0...1))) + " " + unit
+    return (value.formatted(.number.precision(.fractionLength(0...1))), unit)
   }
 }
