@@ -216,8 +216,10 @@ private fun ChatListUiState.skillWorkspace(destination: MentionDestination): Con
 
 internal fun StateFlow<ChatListUiState>.composerSkillWorkspaces(): ComposerSkillWorkspaces =
     object : ComposerSkillWorkspaces {
-        override fun observe(destination: MentionDestination): Flow<SkillProject?> =
-            map { it.skillWorkspace(destination)?.skillProject() }.distinctUntilChanged()
+        override fun observe(destination: MentionDestination): Flow<SkillProject?> = map {
+            it.skillWorkspace(destination)?.skillProject()
+        }
+            .distinctUntilChanged()
 
         override fun current(destination: MentionDestination): SkillProject? =
             value.skillWorkspace(destination)?.skillProject()
