@@ -35,3 +35,9 @@ export const STAFF_ORG_ID_HASHES: readonly string[] =
   STAFF_ORG_ID_FINGERPRINTS.map(({ hash }) => {
     return hash;
   });
+
+/** External beta batch 1 is for feature switch defaults only. */
+export const EXTERNAL_BETA_BATCH_1_ORG_ID_HASHES: readonly string[] = [
+  "7b231c6f",
+  "2249b37c",
+];
