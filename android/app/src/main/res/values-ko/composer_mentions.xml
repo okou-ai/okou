@@ -1,9 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="composer_mention_title">채팅 또는 프로젝트 멘션</string>
-    <string name="composer_mention_search">채팅 및 프로젝트 검색</string>
-    <string name="composer_mention_empty">사용 가능한 채팅이나 프로젝트가 없습니다</string>
-    <string name="composer_mention_no_match">일치하는 채팅이나 프로젝트가 없습니다</string>
+    <string name="composer_mention_title">참조 삽입</string>
+    <string name="composer_mention_search">참조 검색</string>
+    <string name="composer_mention_empty">사용 가능한 참조 없음</string>
+    <string name="composer_mention_no_match">일치하는 참조 없음</string>
+    <string name="composer_mention_loading">참조 불러오는 중…</string>
+    <string name="composer_mention_unavailable">일부 참조를 사용할 수 없습니다</string>
+    <string name="composer_mention_resource_item">%1$s, %2$s</string>
     <string name="composer_mention_chat_item">%1$s, 채팅</string>
     <string name="composer_mention_project_item">%1$s, 프로젝트</string>
     <string name="inline_reference_chat">채팅</string>

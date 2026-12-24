@@ -15,7 +15,6 @@ import ai.okou.android.containsColor
 import ai.okou.android.copyTable
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.foundations.LocalOkouColors
-import ai.okou.android.designsystem.foundations.OkouLineHeightRatio
 import ai.okou.android.displayedBounds
 import ai.okou.android.focus
 import ai.okou.android.hasTableCopy
@@ -577,8 +576,8 @@ internal class ComposerFeedbackUiTest : TextSelectionFixture() {
             val note = tag("composer_quote_note_q")
             for ((editor, type) in listOf(gap to "Chat", note to "Project")) {
                 val layout = editor.textLayoutResult()
-                assertEquals(17.sp, layout.layoutInput.style.fontSize)
-                assertEquals((17 * OkouLineHeightRatio).sp, layout.layoutInput.style.lineHeight)
+                assertEquals(16.sp, layout.layoutInput.style.fontSize)
+                assertEquals(24.sp, layout.layoutInput.style.lineHeight)
                 assertEquals(
                     raw,
                     editor.fetchSemanticsNode().config[SemanticsProperties.InputText].text,

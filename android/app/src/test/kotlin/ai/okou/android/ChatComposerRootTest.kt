@@ -56,6 +56,7 @@ import androidx.compose.ui.test.performTextInputSelection
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.width
 import androidx.lifecycle.viewModelScope
 import androidx.test.core.app.ActivityScenario
@@ -901,7 +902,7 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
         // and room for two lines even when the draft has one.
         val surfaceChrome =
             OkouComposerSurfaceDefaults.OpenTop + OkouComposerSurfaceDefaults.OpenBottom
-        val lineHeight = with(compose.density) { OkouTypography.bodyLarge.lineHeight.toDp() }
+        val lineHeight = with(compose.density) { 24.sp.toDp() }
         input.performTextReplacement("First line")
         val single = card.bounds()
         assertEquals((lineHeight * 2 + surfaceChrome).value, (single.bottom - single.top).value, 1f)

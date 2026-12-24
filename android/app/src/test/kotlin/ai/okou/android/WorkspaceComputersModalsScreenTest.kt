@@ -27,6 +27,7 @@ import ai.okou.android.remotedevices.ActiveCloudChat
 import ai.okou.android.remotedevices.CloudComputersUsage
 import ai.okou.android.remotedevices.ComputerDetailHost
 import ai.okou.android.remotedevices.ComputersCatalogBody
+import ai.okou.android.remotedevices.RemoteDeviceConnectionInfo
 import ai.okou.android.remotedevices.RemoteDeviceDirectoryModel
 import ai.okou.android.remotedevices.RemoteDeviceDirectoryService
 import ai.okou.android.remotedevices.RemoteDeviceDirectoryUiState
@@ -246,6 +247,31 @@ internal class WorkspaceComputersModalsScreenTest : ActivityFileFixture() {
         compose.runOnIdle {
             org.junit.Assert.assertEquals(device.id to device.displayName, selected)
         }
+    }
+
+    @Test
+    fun linkedPhoneOffersManagementWithoutAComputerChatShortcut() {
+        val phone =
+            RemoteDeviceItem(
+                id = "phone",
+                displayName = "Pixel",
+                accessAllowed = false,
+                connections = listOf(RemoteDeviceConnectionInfo("host", "Pixel", null)),
+                isAndroidHost = true,
+            )
+        val model = buildModel(StubDirectoryService(listOf(phone)))
+        compose.setOkouContent {
+            WorkspaceHubStandalone(
+                initialType = WorkspaceSearchType.Computers,
+                initialComputerId = phone.id,
+                computers = model,
+                currentUserId = "user-1",
+                onNewComputerChat = { _, _ -> true },
+            )
+        }
+        tag("computer-manage").performClick()
+        assertDisplayed("Rename computer", "Delete computer")
+        text("New chat").assertDoesNotExist()
     }
 
     @Test

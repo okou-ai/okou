@@ -1,9 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="composer_mention_title">Menziona una chat o un progetto</string>
-    <string name="composer_mention_search">Cerca chat e progetti</string>
-    <string name="composer_mention_empty">Nessuna chat o progetto disponibile</string>
-    <string name="composer_mention_no_match">Nessuna chat o progetto corrispondente</string>
+    <string name="composer_mention_title">Inserisci un riferimento</string>
+    <string name="composer_mention_search">Cerca riferimenti</string>
+    <string name="composer_mention_empty">Nessun riferimento disponibile</string>
+    <string name="composer_mention_no_match">Nessun riferimento corrispondente</string>
+    <string name="composer_mention_loading">Caricamento dei riferimenti…</string>
+    <string name="composer_mention_unavailable">Alcuni riferimenti non sono disponibili</string>
+    <string name="composer_mention_resource_item">%1$s, %2$s</string>
     <string name="composer_mention_chat_item">%1$s, chat</string>
     <string name="composer_mention_project_item">%1$s, progetto</string>
     <string name="inline_reference_chat">Chat</string>

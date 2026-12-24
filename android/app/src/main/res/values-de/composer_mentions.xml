@@ -1,9 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="composer_mention_title">Chat oder Projekt erwähnen</string>
-    <string name="composer_mention_search">Chats und Projekte suchen</string>
-    <string name="composer_mention_empty">Keine Chats oder Projekte verfügbar</string>
-    <string name="composer_mention_no_match">Keine passenden Chats oder Projekte</string>
+    <string name="composer_mention_title">Verweis einfügen</string>
+    <string name="composer_mention_search">Verweise suchen</string>
+    <string name="composer_mention_empty">Keine Verweise verfügbar</string>
+    <string name="composer_mention_no_match">Keine passenden Verweise</string>
+    <string name="composer_mention_loading">Verweise werden geladen…</string>
+    <string name="composer_mention_unavailable">Einige Verweise sind nicht verfügbar</string>
+    <string name="composer_mention_resource_item">%1$s, %2$s</string>
     <string name="composer_mention_chat_item">%1$s, Chat</string>
     <string name="composer_mention_project_item">%1$s, Projekt</string>
     <string name="inline_reference_chat">Chat</string>

@@ -19,11 +19,6 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
 
-internal class ComposerMentions(
-    val current: () -> ComposerMentionSource,
-    val changes: Flow<ComposerMentionSource>,
-)
-
 internal class ComposerSendActions(
     val showOutgoingActivity: (threadId: String, sortEventId: String) -> Unit,
     val acknowledgeOutgoingActivity: (sortEventId: String?) -> Unit,

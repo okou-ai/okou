@@ -1,9 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="composer_mention_title">引用對話或專案</string>
-    <string name="composer_mention_search">搜尋對話和專案</string>
-    <string name="composer_mention_empty">沒有可引用的對話或專案</string>
-    <string name="composer_mention_no_match">沒有符合的對話或專案</string>
+    <string name="composer_mention_title">插入引用</string>
+    <string name="composer_mention_search">搜尋引用</string>
+    <string name="composer_mention_empty">沒有可用的引用</string>
+    <string name="composer_mention_no_match">沒有相符的引用</string>
+    <string name="composer_mention_loading">正在載入引用…</string>
+    <string name="composer_mention_unavailable">部分引用暫時無法使用</string>
+    <string name="composer_mention_resource_item">%1$s，%2$s</string>
     <string name="composer_mention_chat_item">%1$s，對話</string>
     <string name="composer_mention_project_item">%1$s，專案</string>
     <string name="inline_reference_chat">聊天</string>

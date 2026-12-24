@@ -67,6 +67,7 @@ import java.io.File
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -125,8 +126,12 @@ internal fun withDraftComposer(
                     mentionSource =
                         workspaceFiles?.let {
                             ComposerMentions(
-                                { ComposerMentionSource() },
-                                kotlinx.coroutines.flow.emptyFlow(),
+                                chats = MutableStateFlow(ChatListUiState()),
+                                computers = null,
+                                artifacts = fixture.service.artifacts,
+                                invalidations = it.changes,
+                                authorized = it.authorized,
+                                sessionFailure = it.onFailure,
                             )
                         },
                     workspaceFiles = workspaceFiles,

@@ -540,10 +540,10 @@ internal fun ChatComposerField(
         destination
             ?.takeIf { it.isProject }
             ?.let { stringResource(R.string.composer_project_destination, label, it.name) } ?: label
-    val textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.onSurface)
+    val textStyle = MaterialTheme.typography.userMessageBody.copy(color = colors.onSurface)
     val activeEffectiveMentions = activeController.liveMentions(activeMentions)
     val committedMentionsState = rememberUpdatedState(mentions)
-    val lineHeight = with(LocalDensity.current) { textStyle.lineHeight.toDp() }
+    val lineHeight = LocalDensity.current.messageLineHeight(textStyle)
     val textPadding =
         when {
             compactForIme -> 2.dp
@@ -759,18 +759,15 @@ internal fun ChatComposerField(
         }
         current.insertWorkflow(item.name, token)
     }
-    fun chooseMention(item: ComposerMentionTarget, token: MentionToken, paths: WorkspaceMentions) =
+    fun chooseMention(item: ComposerMentionTarget, token: MentionToken) =
         editFromPicker { current ->
-            if (
-                current.mentionToken() != token ||
-                    (item is ComposerMentionTarget.WorkspaceFile && !paths.current())
-            )
-                null
+            if (current.mentionToken() != token) null
             else current.content.insertMention(token, item)
         }
     val workspaceProject = entry.workspaceProject(target)
+    val mentionDestination = entry.mentionDestination(target)
     val mentionQuery = mentionToken?.query.orEmpty()
-    val mentionSource =
+    val mentionChoices =
         if (mentionOpen) {
             // An IME can mark a committed word again without changing the token.
             val pathQuery =
@@ -781,24 +778,23 @@ internal fun ChatComposerField(
                         composing,
                     )
                 }
-            currentComposerMentionSource(model)
-                .copy(
-                    workspace =
-                        workspaceMentions(
-                            activeController,
-                            workspaceProject,
-                            mentionToken.range.start,
-                            pathQuery,
-                        ),
+            val paths =
+                workspaceMentions(
+                    activeController,
+                    workspaceProject,
+                    mentionToken.range.start,
+                    pathQuery,
                 )
+            currentComposerMentionSource(activeController, mentionDestination, mentionQuery, paths)
         } else null
+    val mentionSource = mentionChoices?.source
     val mentionCandidates =
         remember(mentionSource, mentionQuery) {
             mentionSource?.candidates(mentionQuery).orEmpty()
         }
     val mentionPosition = if (mentionOpen) remember { LazyListState() } else null
     var highlightedMention by
-        remember(activeController, mentionToken, workspaceProject) {
+        remember(activeController, mentionToken, workspaceProject, mentionDestination) {
             mutableStateOf<ComposerMentionTarget?>(null, referentialEqualityPolicy())
         }
     // A reconnect can return the same path from a different computer.
@@ -1393,7 +1389,7 @@ internal fun ChatComposerField(
                         dismissSuggestions()
                         return true
                     }
-                    if (mentionOpen && mentionPosition != null) {
+                    if (mentionOpen && mentionPosition != null && mentionChoices != null) {
                         val index = mentionCandidates.indexOfFirst {
                             it.target == activeMention()
                         }
@@ -1401,11 +1397,8 @@ internal fun ChatComposerField(
                             Key.Enter,
                             Key.NumPadEnter -> {
                                 val item = mentionCandidates.getOrNull(index) ?: return false
-                                chooseMention(
-                                    item.target,
-                                    mentionToken,
-                                    checkNotNull(mentionSource).workspace,
-                                )
+                                if (mentionChoices.accepts(item.target))
+                                    chooseMention(item.target, mentionToken)
                             }
                             Key.DirectionDown,
                             Key.DirectionUp -> {
@@ -1868,11 +1861,9 @@ internal fun ChatComposerField(
                                         focusableRows = false,
                                         interactive = interactive,
                                     ) {
-                                        chooseMention(
-                                            it,
-                                            suggestion.token,
-                                            suggestion.source.workspace,
-                                        )
+                                        if (mentionChoices != null && mentionChoices.accepts(it)) {
+                                            chooseMention(it, suggestion.token)
+                                        }
                                     }
                             }
                         }
@@ -1925,10 +1916,11 @@ internal fun ChatComposerField(
                     ComposerMentionPickerContent(
                         activeController,
                         workspaceProject,
+                        mentionDestination,
                         mentionVisit.token,
                         picker,
-                    ) { item, paths ->
-                        chooseMention(item, mentionVisit.token, paths)
+                    ) { item ->
+                        chooseMention(item, mentionVisit.token)
                         closePicker()
                     }
                 }
