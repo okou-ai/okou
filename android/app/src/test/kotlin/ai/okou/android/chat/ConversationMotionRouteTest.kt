@@ -434,8 +434,18 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
             val artifacts = ChatArtifactActions({ _, _ -> }, null, {}, images, CHAT_PERSONAL)
             val items =
                 listOf(
-                    MarkdownMediaItem("/artifacts/aaaaaaaaaa.png", "First", "first"),
-                    MarkdownMediaItem("/artifacts/bbbbbbbbbb.png", "Second", "second"),
+                    MarkdownMediaItem(
+                        "/artifacts/aaaaaaaaaa.png",
+                        "First",
+                        "first",
+                        imageRatio = 1.0,
+                    ),
+                    MarkdownMediaItem(
+                        "/artifacts/bbbbbbbbbb.png",
+                        "Second",
+                        "second",
+                        imageRatio = 1.0,
+                    ),
                 )
             val platformScale = mutableFloatStateOf(1f)
             var multiple by mutableStateOf(false)

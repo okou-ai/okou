@@ -9,6 +9,7 @@ import ai.okou.android.artifacts.ArtifactPreviewVisit
 import ai.okou.android.artifacts.ArtifactProblem
 import ai.okou.android.artifacts.InlineArtifactImages
 import ai.okou.android.artifacts.ViewerCountMode
+import ai.okou.android.artifacts.externalMediaPreviewId
 import ai.okou.android.withKeyboardInput
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -84,7 +85,8 @@ internal class ReplyPreviewTest : ActivityComposeFixture() {
 
             node(hasContentDescription("Replay") and isNotSelected()).performClick()
             awaitMatch(hasContentDescription("Replay") and preview).performClick()
-            val (visit, key) = awaitVisit(pages, 0)
+            // The explicit preview uses the external media ID. The table link retains its URL.
+            val (visit, key) = awaitVisit(listOf(externalMediaPreviewId(clip), image), 0)
             assertEquals(ViewerCountMode.AccessibilityOnly, visit.countMode)
             assertEquals("Replay", visit.entries.first().description)
             assertTrue(visit.consumeInitialAutoPlay(0))
