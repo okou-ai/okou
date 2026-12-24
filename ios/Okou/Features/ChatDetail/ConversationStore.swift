@@ -62,7 +62,7 @@ final class ConversationStore {
       await refresh()
     }, didFail: didFail)
   lazy var attachmentViewer = MessageAttachmentStore(
-    commands: commands, graph: graph, didFail: didFail)
+    commands: commands, artifacts: artifacts, didFail: didFail)
   lazy var artifacts = MessageArtifactStore(
     service: commands.artifacts, webURL: webURL, markdown: messageMarkdown,
     graph: graph, didFail: didFail)

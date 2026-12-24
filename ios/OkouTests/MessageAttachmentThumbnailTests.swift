@@ -31,7 +31,10 @@ final class MessageAttachmentThumbnailTests: XCTestCase {
           """)
     }
     let viewer = makeViewer(fixture)
-    defer { viewer.close() }
+    defer {
+      viewer.close()
+      viewer.artifacts.close()
+    }
     let image = ChatMessageAttachment(id: "image", filename: "image.png", contentType: "image/png")
     let thumbnail = try await readThumbnail(image, viewer: viewer)
     XCTAssertNotNil(thumbnail)
@@ -62,8 +65,7 @@ final class MessageAttachmentThumbnailTests: XCTestCase {
   private func makeViewer(_ fixture: ChatHTTPFixture) -> MessageAttachmentStore {
     let commands = ChatCommands(client: fixture.client, sync: ChatSync(client: fixture.client))
     addTeardownBlock { commands.closeFileCache() }
-    return MessageAttachmentStore(
-      commands: commands, graph: makeTestWorkspaceGraph(), didFail: { _ in })
+    return fixture.attachmentViewer(commands: commands)
   }
 
   private func imageData(color: UIColor = .systemTeal) -> Data {

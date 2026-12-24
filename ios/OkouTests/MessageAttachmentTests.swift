@@ -62,9 +62,11 @@ final class MessageAttachmentTests: XCTestCase {
     }
     let commands = ChatCommands(client: fixture.client, sync: ChatSync(client: fixture.client))
     defer { commands.closeFileCache() }
-    let viewer = MessageAttachmentStore(
-      commands: commands, graph: makeTestWorkspaceGraph(), didFail: { _ in })
-    defer { viewer.close() }
+    let viewer = fixture.attachmentViewer(commands: commands)
+    defer {
+      viewer.close()
+      viewer.artifacts.close()
+    }
     viewer.open(.init(id: "old", filename: "old.txt", contentType: "text/plain"))
     let old = try XCTUnwrap(viewer.preview)
     let original = try own(old.store.get(old.file))
@@ -96,6 +98,15 @@ final class MessageAttachmentTests: XCTestCase {
     } catch {
       XCTAssertTrue(error is CancellationError || (error as? URLError)?.code == .cancelled)
     }
+  }
+}
+
+extension ChatHTTPFixture {
+  @MainActor func attachmentViewer(commands: ChatCommands) -> MessageAttachmentStore {
+    let artifacts = MessageArtifactStore(
+      service: commands.artifacts, webURL: baseURL, markdown: MessageMarkdownCache(baseURL: baseURL),
+      graph: makeTestWorkspaceGraph(), didFail: { _ in })
+    return MessageAttachmentStore(commands: commands, artifacts: artifacts, didFail: { _ in })
   }
 }
 

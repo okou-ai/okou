@@ -33,6 +33,10 @@ struct MessageAttachmentsView: View {
 
 extension ChatMessageAttachment {
   var isStackImage: Bool { !isVoiceRecording && contentType.lowercased().hasPrefix("image/") }
+
+  var previewArtifact: ChatArtifact {
+    ChatArtifact(source: .file(id), filename: filename, contentType: contentType, size: size)
+  }
 }
 
 private struct MessageAttachmentRows: View {
@@ -131,15 +135,8 @@ private struct MessageAttachmentContent: View {
     attachment.isStackImage || attachment.contentType.hasPrefix("video/")
   }
 
-  /// The attachment in a result's terms, so a file reads the same whether the user or Okou
-  /// added it ("Slides · PPTX · 2 MB").
-  private var result: ChatArtifact {
-    ChatArtifact(
-      source: .file(attachment.id), filename: attachment.filename,
-      contentType: attachment.contentType, size: attachment.size)
-  }
-
   var body: some View {
+    let result = attachment.previewArtifact
     // The same shapes as a result in the transcript: a picture is a fixed tile, a file is the
     // result card's header.
     Button {
