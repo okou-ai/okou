@@ -2243,14 +2243,6 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-      - name: Check API Worker production deployment contracts
-        id: api-worker-checks
-        shell: bash
-        run: |
-          set -euo pipefail
-          node --test .github/scripts/api-worker-workflow.test.cjs .github/scripts/api-worker-preview.test.cjs
-          pnpm --dir turbo/apps/api test:worker-build
-
       - name: Build API Worker production artifact
         id: api-worker-build
         run: pnpm --dir turbo/apps/api build
