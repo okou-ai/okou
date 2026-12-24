@@ -1,20 +1,17 @@
 package ai.okou.android
 
-import ai.okou.android.designsystem.components.statusandfeedback.okouShimmer
+import ai.okou.android.designsystem.components.statusandfeedback.okouSkeletonSurface
 import ai.okou.android.designsystem.foundations.LocalOkouColors
 import ai.okou.android.designsystem.foundations.OkouControl
 import ai.okou.android.designsystem.foundations.OkouRadius
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.unit.Dp
@@ -27,12 +24,11 @@ import androidx.compose.ui.unit.TextUnit
  */
 @Composable
 fun OkouSkeletonBlock(modifier: Modifier, cornerRadius: Dp = OkouRadius.small) {
-    val shape = RoundedCornerShape(cornerRadius)
     Box(
-        modifier
-            .clip(shape)
-            .background(LocalOkouColors.current.tokens.skeleton, shape)
-            .okouShimmer(),
+        modifier.okouSkeletonSurface(
+            fill = LocalOkouColors.current.tokens.skeleton,
+            cornerRadius = cornerRadius,
+        ),
     )
 }
 

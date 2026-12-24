@@ -1,6 +1,9 @@
 package ai.okou.android
 
 import ai.okou.android.core.ui.R
+import ai.okou.android.designsystem.components.statusandfeedback.LocalOkouShimmerClock
+import ai.okou.android.designsystem.components.statusandfeedback.OkouShimmerClock
+import ai.okou.android.designsystem.components.statusandfeedback.OkouShimmerClockDriver
 import ai.okou.android.designsystem.foundations.LocalOkouColors
 import ai.okou.android.designsystem.foundations.OkouShapes
 import ai.okou.android.designsystem.foundations.okouCallout
@@ -184,6 +187,7 @@ fun OkouTheme(
     content: @Composable () -> Unit,
 ) {
     val colors = remember(dark, palette) { resolvePalette(palette, dark) }
+    val shimmerClock = remember { OkouShimmerClock() }
     MaterialTheme(
         colorScheme = colors,
         motionScheme = MotionScheme.standard(),
@@ -194,7 +198,9 @@ fun OkouTheme(
                 LocalOkouDarkMode provides dark,
                 LocalOkouColors provides okouColors(dark),
                 LocalPlatformAnimationScale provides rememberPlatformAnimationScale(),
+                LocalOkouShimmerClock provides shimmerClock,
             ) {
+                OkouShimmerClockDriver(shimmerClock)
                 WithButtonFocusOutline(colors.onSurface, content = content)
             }
         },

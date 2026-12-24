@@ -1,0 +1,327 @@
+package ai.okou.android
+
+import ai.okou.android.designsystem.components.statusandfeedback.LocalOkouShimmerClock
+import ai.okou.android.designsystem.components.statusandfeedback.OkouShimmerClock
+import ai.okou.android.designsystem.components.statusandfeedback.okouShimmer
+import ai.okou.android.designsystem.foundations.OkouLightColors
+import ai.okou.android.designsystem.foundations.OkouMotion
+import androidx.activity.ComponentActivity
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.lightColorScheme
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.ComposeUiTestConfig
+import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.LifecycleRegistry
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNotSame
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp-mdpi")
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+internal class OkouShimmerTest {
+    private val motion = TestMotionDurationScale()
+    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>(ComposeUiTestConfig(motion))
+
+    @Test
+    fun sharedClockTracksSubscribersPausesBelowStartedAndAvoidsRecomposition() {
+        val owner = MutableLifecycleOwner()
+        val platformScale = mutableFloatStateOf(1f)
+        var count by mutableIntStateOf(0)
+        var capturedClock: OkouShimmerClock? = null
+        var blockCompositions = 0
+
+        compose.runOnUiThread { owner.registry.currentState = Lifecycle.State.RESUMED }
+        compose.setContent {
+            CompositionLocalProvider(LocalLifecycleOwner provides owner) {
+                OkouTheme(dark = false) {
+                    capturedClock = LocalOkouShimmerClock.current
+                    CompositionLocalProvider(LocalPlatformAnimationScale provides platformScale) {
+                        Column {
+                            repeat(count) { index ->
+                                SideEffect { blockCompositions++ }
+                                OkouSkeletonBlock(
+                                    Modifier.width(120.dp).height(16.dp).testTag("block_$index"),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        compose.waitForIdle()
+        val clock = requireNotNull(capturedClock)
+        assertEquals(0, clock.subscriberCount)
+        assertFalse(clock.active.value)
+
+        compose.withManualClock {
+            count = 3
+            compose.mainClock.advanceTimeByFrame()
+            assertEquals(3, clock.subscriberCount)
+            assertTrue(clock.active.value)
+
+            val compositionsBeforeTicks = blockCompositions
+            val startPhase = clock.phaseState.floatValue
+            compose.mainClock.advanceTimeBy(OkouMotion.shimmerMillis / 4L)
+            assertNotEquals(startPhase, clock.phaseState.floatValue)
+            assertEquals(compositionsBeforeTicks, blockCompositions)
+
+            compose.runOnUiThread { owner.registry.currentState = Lifecycle.State.CREATED }
+            compose.mainClock.advanceTimeByFrame()
+            val pausedPhase = clock.phaseState.floatValue
+            compose.mainClock.advanceTimeBy(OkouMotion.shimmerMillis / 4L)
+            assertEquals(pausedPhase, clock.phaseState.floatValue)
+
+            compose.runOnUiThread { owner.registry.currentState = Lifecycle.State.STARTED }
+            compose.mainClock.advanceTimeBy(OkouMotion.shimmerMillis / 4L)
+            assertNotEquals(pausedPhase, clock.phaseState.floatValue)
+
+            count = 1
+            compose.mainClock.advanceTimeByFrame()
+            assertEquals(1, clock.subscriberCount)
+            assertTrue(clock.active.value)
+
+            count = 0
+            compose.mainClock.advanceTimeByFrame()
+            assertEquals(0, clock.subscriberCount)
+            assertFalse(clock.active.value)
+            assertEquals(0f, clock.phaseState.floatValue)
+        }
+        compose.waitForIdle()
+    }
+
+    @Test
+    fun reducedMotionStopsFrameLoopSettlesIdleAndRendersStaticBlocks() {
+        val platformScale = mutableFloatStateOf(0f)
+        var capturedClock: OkouShimmerClock? = null
+
+        compose.setContent {
+            OkouTheme(dark = false) {
+                capturedClock = LocalOkouShimmerClock.current
+                CompositionLocalProvider(LocalPlatformAnimationScale provides platformScale) {
+                    Column {
+                        repeat(3) { index ->
+                            OkouSkeletonBlock(
+                                Modifier.width(160.dp).height(32.dp).testTag("skeleton_$index"),
+                            )
+                        }
+                        Box(
+                            Modifier.size(160.dp, 32.dp)
+                                .background(OkouLightColors.fillHover)
+                                .okouShimmer(OkouLightColors.tokens.background)
+                                .testTag("modifier_shimmer"),
+                        )
+                    }
+                }
+            }
+        }
+
+        // Settling idle under autoAdvance proves no infinite frame loop is active.
+        compose.waitForIdle()
+        val clock = requireNotNull(capturedClock)
+        assertEquals(0, clock.subscriberCount)
+        assertFalse(clock.active.value)
+
+        val expectedSkeleton = OkouLightColors.tokens.skeleton
+        val block = compose.onNodeWithTag("skeleton_0")
+        assertEquals(expectedSkeleton, sampleCenter(block))
+        compose.mainClock.advanceTimeBy(800L)
+        assertEquals(expectedSkeleton, sampleCenter(block))
+        compose.mainClock.advanceTimeBy(2_000L)
+        assertEquals(expectedSkeleton, sampleCenter(block))
+
+        // MotionDurationScale == 0f also suppresses shimmer when platform scale is 1f.
+        motion.state.floatValue = 0f
+        platformScale.floatValue = 1f
+        compose.waitForIdle()
+        assertEquals(0, clock.subscriberCount)
+        assertFalse(clock.active.value)
+        assertEquals(expectedSkeleton, sampleCenter(block))
+
+        // Dynamic toggle to animated motion subscribes all blocks and sweeps; toggling back stops.
+        compose.withManualClock {
+            motion.state.floatValue = 1f
+            compose.mainClock.advanceTimeByFrame()
+            assertEquals(4, clock.subscriberCount)
+            assertTrue(clock.active.value)
+
+            val shades =
+                List(8) {
+                    compose.mainClock.advanceTimeBy(OkouMotion.shimmerMillis / 8L)
+                    sampleCenter(block)
+                }
+            assertTrue("Expected shimmer to vary across frames: $shades", shades.toSet().size > 1)
+
+            platformScale.floatValue = 0f
+            compose.mainClock.advanceTimeByFrame()
+            assertEquals(0, clock.subscriberCount)
+            assertFalse(clock.active.value)
+            assertEquals(expectedSkeleton, sampleCenter(block))
+        }
+        compose.waitForIdle()
+    }
+
+    @Test
+    fun windowCoordinatedSweepStaysClippedInsideRoundedCorners() {
+        val backdrop = Color(0xFF102030)
+        val platformScale = mutableFloatStateOf(1f)
+
+        compose.withManualClock {
+            compose.setContent {
+                OkouTheme(dark = false) {
+                    CompositionLocalProvider(LocalPlatformAnimationScale provides platformScale) {
+                        Surface(color = backdrop) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(40.dp)) {
+                                OkouSkeletonBlock(
+                                    Modifier.size(160.dp, 48.dp).testTag("left_block"),
+                                    cornerRadius = 16.dp,
+                                )
+                                OkouSkeletonBlock(
+                                    Modifier.size(160.dp, 48.dp).testTag("right_block"),
+                                    cornerRadius = 16.dp,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            val left = compose.onNodeWithTag("left_block")
+            val right = compose.onNodeWithTag("right_block")
+            val leftShades = mutableListOf<Color>()
+            val rightShades = mutableListOf<Color>()
+
+            repeat(16) {
+                compose.mainClock.advanceTimeBy(OkouMotion.shimmerMillis / 16L)
+                val leftPixels = left.captureToImage().toPixelMap()
+                val rightPixels = right.captureToImage().toPixelMap()
+                assertEquals(
+                    "Rounded corner exterior must stay clean without a clip layer",
+                    backdrop,
+                    leftPixels[0, 0],
+                )
+                leftShades += leftPixels[leftPixels.width / 2, leftPixels.height / 2]
+                rightShades += rightPixels[rightPixels.width / 2, rightPixels.height / 2]
+            }
+
+            assertTrue("Left block did not shimmer: $leftShades", leftShades.toSet().size > 1)
+            assertTrue("Right block did not shimmer: $rightShades", rightShades.toSet().size > 1)
+            val leftPeak = leftShades.indices.maxBy { luminance(leftShades[it]) }
+            val rightPeak = rightShades.indices.maxBy { luminance(rightShades[it]) }
+            assertTrue(
+                "Expected left block (step $leftPeak) to peak before right block (step $rightPeak)",
+                rightPeak > leftPeak,
+            )
+
+            platformScale.floatValue = 0f
+            compose.mainClock.advanceTimeByFrame()
+        }
+    }
+
+    @Test
+    fun standaloneMaterialThemeWithoutOkouThemeShimmersAndStopsUnderReducedMotion() {
+        val platformScale = mutableFloatStateOf(1f)
+        var capturedClock: OkouShimmerClock? = OkouShimmerClock()
+
+        compose.withManualClock {
+            compose.setContent {
+                MaterialTheme(colorScheme = lightColorScheme()) {
+                    capturedClock = LocalOkouShimmerClock.current
+                    CompositionLocalProvider(LocalPlatformAnimationScale provides platformScale) {
+                        Box(
+                            Modifier.size(160.dp, 48.dp)
+                                .background(OkouLightColors.fillHover)
+                                .okouShimmer(OkouLightColors.tokens.background)
+                                .testTag("standalone"),
+                        )
+                    }
+                }
+            }
+
+            assertNull(capturedClock)
+            val node = compose.onNodeWithTag("standalone")
+            val shades =
+                List(8) {
+                    compose.mainClock.advanceTimeBy(OkouMotion.shimmerMillis / 8L)
+                    sampleCenter(node)
+                }
+            assertTrue("Standalone okouShimmer did not animate: $shades", shades.toSet().size > 1)
+
+            platformScale.floatValue = 0f
+            compose.mainClock.advanceTimeByFrame()
+            assertEquals(OkouLightColors.fillHover, sampleCenter(node))
+            compose.mainClock.advanceTimeBy(800L)
+            assertEquals(OkouLightColors.fillHover, sampleCenter(node))
+        }
+        compose.waitForIdle()
+    }
+
+    @Test
+    fun shimmerClockCachesBrushesPerGroundAndInvalidatesOnBandChange() {
+        val clock = OkouShimmerClock()
+        val warmGround = Color(0xFFF5F0E6)
+        val firstWhite = clock.shimmerBrush(160f, Color.White)
+        assertNotNull(firstWhite)
+        assertSame(firstWhite, clock.shimmerBrush(160f, Color.White))
+
+        val firstWarm = clock.shimmerBrush(160f, warmGround)
+        assertNotSame(firstWhite, firstWarm)
+        assertSame(firstWhite, clock.shimmerBrush(160f, Color.White))
+        assertSame(firstWarm, clock.shimmerBrush(160f, warmGround))
+
+        val resizedWhite = clock.shimmerBrush(220f, Color.White)
+        assertNotSame(firstWhite, resizedWhite)
+        assertSame(resizedWhite, clock.shimmerBrush(220f, Color.White))
+    }
+
+    private fun sampleCenter(node: SemanticsNodeInteraction): Color {
+        val pixels = node.captureToImage().toPixelMap()
+        return pixels[pixels.width / 2, pixels.height / 2]
+    }
+
+    private fun luminance(color: Color): Float = color.red + color.green + color.blue
+
+    private class MutableLifecycleOwner : LifecycleOwner {
+        val registry = LifecycleRegistry(this)
+
+        override val lifecycle: Lifecycle
+            get() = registry
+    }
+}
