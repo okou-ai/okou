@@ -976,6 +976,7 @@ internal fun TestChatListScreen(
         cachedRowsOpen = false,
         startupPending = false,
         startupRecovery = null,
+        ground = { Color.White },
         forYou = forYou,
         expandProjects = expandProjects,
         feedback = {},

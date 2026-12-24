@@ -69,15 +69,15 @@ private fun DrawScope.drawScrollEdge(ground: Color, hidden: Int, edge: Float, in
 
 /**
  * iOS's bars over a page: a list passes behind the floating controls instead of ending at their
- * edge, and dissolves into the [ground] on the way. It is laid out [ScrollUnderBar] past its place
- * at each end that has a bar.
+ * edge, and dissolves into the [ground], read as it draws, on the way. It is laid out
+ * [ScrollUnderBar] past its place at each end that has a bar.
  *
  * A bar of 64 dp or more stands over the top, with a title [title] high in its middle; the rows are
  * gone where that text ends. A composer or another opaque control stands under the foot. [above]
  * and [below] are the pixels of content past each bar: at rest nothing clear of a bar is veiled.
  */
 fun Modifier.underFloatingBars(
-    ground: Color,
+    ground: () -> Color,
     title: Dp? = null,
     above: () -> Int = { Int.MAX_VALUE },
     below: (() -> Int)? = null,
@@ -95,12 +95,12 @@ fun Modifier.underFloatingBars(
             if (title != null) {
                 val clear = minOf(title / 2, OkouSpace.xxl).toPx()
                 val reach = under.toPx() + above().coerceIn(0, ScrollEdgeDepth.roundToPx())
-                drawSoftFade(ground, 0f, reach, solid = clear)
+                drawSoftFade(ground(), 0f, reach, solid = clear)
             }
             if (below != null) {
                 val shown = (below() / ScrollEdgeDepth.toPx()).coerceIn(0f, 1f)
                 val reach = (under + ScrollEdgeDepth).toPx()
-                drawSoftFade(ground, size.height, size.height - reach, shown = shown)
+                drawSoftFade(ground(), size.height, size.height - reach, shown = shown)
             }
         }
 }

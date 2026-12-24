@@ -1264,6 +1264,7 @@ internal fun ConversationRoute(
                                     visibleTimeline,
                                     rememberLocalActivityDates(),
                                 )
+                            val pageGround = MaterialTheme.colorScheme.background
                             LazyColumn(
                                 contentWidth
                                     .fillMaxSize()
@@ -1281,7 +1282,7 @@ internal fun ConversationRoute(
                                         else Modifier,
                                     )
                                     .underFloatingBars(
-                                        MaterialTheme.colorScheme.background,
+                                        { pageGround },
                                         title = titleHeight,
                                         below =
                                             if (underComposer) ({ position.scrolledFromEnd() })

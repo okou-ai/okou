@@ -130,7 +130,7 @@ class GroupedGroundTest {
                     Modifier.size(100.dp, 104.dp)
                         .testTag("rows")
                         .underFloatingBars(
-                            Color.White,
+                            { Color.White },
                             title = 24.dp,
                             above = {
                                 if (list.firstVisibleItemIndex > 0) Int.MAX_VALUE

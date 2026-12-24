@@ -272,6 +272,7 @@ internal fun ChatListScreen(
     cachedRowsOpen: Boolean,
     startupPending: Boolean,
     startupRecovery: @Composable (() -> Unit)?,
+    ground: () -> Color,
     openProjectCreation: (() -> Unit)? = null,
     retryLoad: () -> Unit = {},
     forYou: ForYouEntry? = null,
@@ -786,7 +787,7 @@ internal fun ChatListScreen(
                 .semantics { contentDescription = listLabel }
                 // iOS blurs rows away under the header's glass; here they dissolve behind it.
                 .underFloatingBars(
-                    LocalOkouColors.current.tokens.sidebar,
+                    ground,
                     title =
                         with(LocalDensity.current) {
                             MaterialTheme.typography.titleMedium.lineHeight.toDp()

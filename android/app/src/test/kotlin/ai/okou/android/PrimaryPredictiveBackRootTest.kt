@@ -124,11 +124,21 @@ internal class PrimaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture() 
             dragging.width < expanded.width,
         )
         val preview = compose.onRoot().captureToImage().toPixelMap()
+        val shownInk = titleYs.flatMap { y -> titleXs.map { x -> preview[x, y].luminance() } }
+        assertEquals("Home chat title faded or gone", titleInk, shownInk.min(), 0.12f)
         assertEquals(
             "Home chat title during the drag",
             titleInk,
             preview[inkX, inkY].luminance(),
             0.12f,
+        )
+        // Rows pass behind the header on the page's own ground, whichever that is by now.
+        val betweenControls = 230
+        val page = preview[betweenControls, titleYs.last]
+        assertEquals(
+            "Header rows off the page's ground",
+            emptyList<Int>(),
+            (0 until 64).filter { y -> preview[betweenControls, y] != page },
         )
         back.cancel()
         query.assertTextContains("personal")

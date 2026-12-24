@@ -27,6 +27,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.structuralEqualityPolicy
 import androidx.compose.ui.Modifier
@@ -203,11 +204,13 @@ internal fun WorkspaceListPaneHost(
     // The inbox stands on the sidebar's ground, as on iOS; search keeps the page's own. Only the
     // step between the two animates, so a light or dark switch changes the ground with its text.
     val searchGround by animateFloatAsState(if (listSearch) 1f else 0f, label = "Inbox ground")
-    val ground =
-        lerp(
-            LocalOkouColors.current.tokens.sidebar,
-            MaterialTheme.colorScheme.background,
-            searchGround,
+    val ground by
+        rememberUpdatedState(
+            lerp(
+                LocalOkouColors.current.tokens.sidebar,
+                MaterialTheme.colorScheme.background,
+                searchGround,
+            ),
         )
     WorkspaceSearchPane(
         transition = transition,
@@ -374,6 +377,7 @@ internal fun WorkspaceListPaneHost(
                 forYouVisible = frame.forYouVisible,
                 shareEpoch = chrome.shareEpoch,
                 startupRecovery = startupRecovery,
+                ground = { ground },
                 snackbar = models.snackbar,
                 onOpenChat = actions::openListChat,
                 onOpenProvisionalChat = actions::openProvisionalChat,
