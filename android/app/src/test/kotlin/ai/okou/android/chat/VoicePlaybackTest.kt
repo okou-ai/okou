@@ -10,6 +10,7 @@ import ai.okou.android.TestOkouApplication
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.httpStatusResponse
 import ai.okou.android.jsonResponse
+import android.os.Looper
 import androidx.annotation.StringRes
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
@@ -34,6 +35,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ApplicationProvider
 import java.io.File
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CompletableDeferred
@@ -43,6 +45,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
@@ -382,6 +385,29 @@ internal class VoicePlaybackTest : ActivityComposeFixture() {
             waitUntil { playback.isInactive() }
             assertTrue(failures.isEmpty())
             assertIdleWithoutPlayError()
+        }
+    }
+
+    @Test
+    fun pollingAdvancesElapsedOnStepIntervalAndSeeksReflectImmediately() {
+        players.defaultDurationMs = 10_000L
+        withMessage(listOf(first), localSeconds = 10) {
+            play().performClick()
+            awaitPlaying(first)
+            clip("0:00").assertIsDisplayed()
+
+            // Simulate continuous playback without emitting a player event: advancing a single
+            // animation frame must not poll position, while the 50 ms step handler picks it up.
+            compose.runOnIdle { checkNotNull(players.current).advancePosition(2_100L) }
+            advanceFrame()
+            clip("0:00").assertIsDisplayed()
+
+            shadowOf(Looper.getMainLooper()).idleFor(50, TimeUnit.MILLISECONDS)
+            clip("0:02").assertIsDisplayed()
+
+            // An explicit seek fires Player.Listener.onEvents and reflects immediately.
+            compose.runOnIdle { checkNotNull(players.current).seekTo(4_200L) }
+            clip("0:04").assertIsDisplayed()
         }
     }
 }

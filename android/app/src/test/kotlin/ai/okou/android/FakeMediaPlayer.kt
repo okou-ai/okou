@@ -147,7 +147,7 @@ internal class FakeMediaPlayer(
             .setPlaybackParameters(playbackParametersValue)
             .setVolume(volumeValue)
             .setUnmuteVolume(unmuteVolumeValue)
-            .setContentPositionMs(PositionSupplier.getConstant(positionMsValue))
+            .setContentPositionMs(PositionSupplier { positionMsValue })
             .setPlayerError(errorValue)
             .setVideoSize(
                 if (video && playbackStateValue == Player.STATE_READY) VideoSize(1280, 720)
@@ -234,6 +234,10 @@ internal class FakeMediaPlayer(
             onRelease()
         }
         return Futures.immediateVoidFuture()
+    }
+
+    fun advancePosition(positionMs: Long) {
+        this.positionMsValue = positionMs.coerceAtLeast(0L)
     }
 
     fun emitReady(durationMs: Long = this.durationMsValue) {
