@@ -287,7 +287,7 @@ test("onboarding-recommendations-002 (1/2) returns the completed recommendation 
 });
 
 async function readGeneratedRecommendation(fields: Record<string, unknown>) {
-  const { started } = await runGmailWithFailingGithubRecommendation({
+  const { admin, started } = await runGmailWithFailingGithubRecommendation({
     fields,
     forYou: card,
   });
@@ -296,7 +296,7 @@ async function readGeneratedRecommendation(fields: Record<string, unknown>) {
     recommendations.get({ headers: authHeaders(), params: { jobId } }),
     [200],
   );
-  return { jobId, body: read.body };
+  return { admin, jobId, body: read.body };
 }
 
 test("preserves a workflow exactly at the recommendation field limits", async () => {
@@ -346,6 +346,21 @@ test("shows a preview of the task when the model omits usable display text", asy
       prompt,
     },
   });
+});
+
+test("a task without an outcome keeps its title and delivers the complementary card on completion", async () => {
+  const { admin, jobId, body } = await readGeneratedRecommendation({
+    outcome: "   ",
+  });
+  const { kind, title, prompt } = expectedRecommendation();
+  expect(body).toStrictEqual({
+    jobId,
+    status: "completed",
+    recommendation: { kind, title, prompt },
+  });
+  await expect(finish(admin, jobId)).resolves.toMatchObject([
+    { type: "suggestion", content: { title: card.title } },
+  ]);
 });
 
 test.each([
