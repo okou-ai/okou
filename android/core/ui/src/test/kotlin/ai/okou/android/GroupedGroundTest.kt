@@ -296,10 +296,11 @@ class GroupedGroundTest {
             assertSameShaders(initialEdges, saturatedEdges)
             assertSameShaders(initialFloating, saturatedFloating)
 
-            val (resizedEdges, resizedFloating) = captureShaders {
-                height = 96.dp
-                recompositionTick = 1
-            }
+            val (resizedEdges, resizedFloating) =
+                captureShaders {
+                    height = 96.dp
+                    recompositionTick = 1
+                }
             assertSameShaders(initialEdges, resizedEdges)
             assertSameShaders(initialFloating, resizedFloating)
 
