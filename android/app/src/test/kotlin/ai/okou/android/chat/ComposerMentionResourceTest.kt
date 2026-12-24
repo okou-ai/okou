@@ -192,11 +192,7 @@ internal class ComposerMentionResourceTest {
             assertNull(directory.currentCatalog(secondDest.copy(unavailable = true)).project)
 
             // Unrelated chat-list state updates must not emit duplicate mention snapshots.
-            listState.value =
-                listState.value.copy(
-                    readPhase = ChatReadPhase.Ready,
-                    listPhase = ChatReadPhase.Ready,
-                )
+            listState.value = listState.value.copy(filter = ChatListFilter.Archived)
             assertEquals(1, observed.size)
 
             // Hiding the only visible member clears the derived project anchor immediately.

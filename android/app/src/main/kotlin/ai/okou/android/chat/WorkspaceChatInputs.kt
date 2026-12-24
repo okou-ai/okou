@@ -306,10 +306,7 @@ internal fun composerWorkspaceFiles(
             val host = project.connectionId
             val root = project.path
             if (
-                project.id == projectId &&
-                    project.archived != true &&
-                    host != null &&
-                    root != null
+                project.id == projectId && project.archived != true && host != null && root != null
             ) {
                 ComposerWorkspaceFolder(host, root)
             } else null

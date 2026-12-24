@@ -153,8 +153,9 @@ internal class ComposerBoundaryIsolationTest : ChatComposerModelTestFixture() {
                     dispatcher,
                 )
             val owner = ViewModelStore()
-            val composerHistory =
-                history?.let { flow -> ComposerHistory(current = { flow.value }, updates = flow) }
+            val composerHistory = history?.let { flow ->
+                ComposerHistory(current = { flow.value }, updates = flow)
+            }
             val model = owner.testModel {
                 ChatComposerModel(
                     service = service,
