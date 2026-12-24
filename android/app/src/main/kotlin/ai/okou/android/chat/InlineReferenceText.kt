@@ -1,5 +1,7 @@
 package ai.okou.android.chat
 
+import ai.okou.android.LaunchedWhenInteractive
+import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.LocalOkouDarkMode
 import ai.okou.android.R
 import ai.okou.android.core.ui.R as UiR
@@ -7,19 +9,26 @@ import android.content.ClipData
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.text.selection.LocalTextSelectionColors
 import androidx.compose.foundation.text.selection.SelectionState
 import androidx.compose.foundation.text.selection.TextSelectionColors
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -29,21 +38,30 @@ import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.painter.Painter
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.Clipboard
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalInputModeManager
+import androidx.compose.ui.platform.LocalViewConfiguration
+import androidx.compose.ui.platform.ViewConfiguration
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.text
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -154,6 +172,12 @@ private fun TextLayoutResult.referenceBounds(
     return buildList {
         for (line in getLineForOffset(range.start)..getLineForOffset(range.end - 1)) {
             val from = maxOf(range.start, getLineStart(line))
+            // A message's trailing thin space can wrap alone before the next word.
+            if (
+                from == range.end - 1 &&
+                    layoutInput.text.hasStringAnnotations(Decoration, from, range.end)
+            )
+                break
             val to = minOf(range.end, getLineEnd(line, visibleEnd = true))
             var left = Float.POSITIVE_INFINITY
             var right = Float.NEGATIVE_INFINITY
@@ -256,76 +280,191 @@ internal fun Modifier.referenceDecoration(
     }
 }
 
-/**
- * The words as typed, with addresses that open, and the chats and projects they name opening what
- * they name (iOS `UserMessageInlineText`). Without [links] the text is only read.
- */
+/** The visible text and its readable counterpart share the same per-occurrence actions. */
 @Composable
 internal fun InlineUserText(
     run: List<HistoryBlock>,
     style: TextStyle,
     foreground: Color,
     forShare: Boolean,
-    key: String,
-    links: ConversationLinkActions?,
+    navigation: UserMessageLinks?,
+    runStart: Int,
 ) {
     val colors = MaterialTheme.colorScheme
     val marks = referenceMarks(run.mapNotNull { it.inlineReference?.kind })
-    val emphasis = colors.referenceStyle
-    val readable =
-        remember(run, marks, forShare) {
-            buildString {
-                for (part in run) {
+    val interactive = LocalDestinationInteractive.current
+    val targets = run.indices.map { navigation?.get(runStart + it).orEmpty() }
+    val hasUrls = targets.any { group -> group.any { it is UserMessageLink.Url } }
+    val active by rememberUpdatedState(navigation.takeIf { interactive })
+    val currentTargets by rememberUpdatedState(targets)
+    val (visual, readable) =
+        remember(run, marks, forShare, colors, foreground, targets) {
+            val readable = AnnotatedString.Builder()
+            val focus = SpanStyle(background = colors.onSurface.copy(alpha = .16f))
+            val urlFocus = focus.copy(color = foreground)
+            val prose = SpanStyle(color = foreground)
+            val visual = buildAnnotatedString {
+                for ((index, part) in run.withIndex()) {
                     val kind = part.inlineReference?.kind
-                    if (kind == null) append(part.text)
-                    else {
-                        append(marks.getValue(kind).type)
-                        append(' ')
-                        append(if (forShare) part.title else part.referenceLabel())
-                    }
-                }
-            }
-        }
-    val visual =
-        remember(run, marks, forShare, emphasis) {
-            buildAnnotatedString {
-                for (part in run) {
-                    val kind = part.inlineReference?.kind
-                    if (kind == null) {
-                        appendTyped(part.text)
-                        continue
-                    }
                     val start = length
-                    val name = if (forShare) part.title.orEmpty() else part.referenceLabel()
-                    val mark = marks.getValue(kind)
-                    val display = mark.display(name)
-                    append(display)
-                    addStyle(emphasis, start, length)
-                    part.referencePath()?.let {
-                        addStringAnnotation(ConversationLinkAnnotation, it, start, length)
+                    val spokenStart = readable.length
+                    val links = targets[index]
+                    if (kind == null) {
+                        append(part.text)
+                        readable.append(part.text)
+                    } else {
+                        val name = if (forShare) part.title.orEmpty() else part.referenceLabel()
+                        val mark = marks.getValue(kind)
+                        readable.append(mark.type)
+                        readable.append(' ')
+                        readable.append(name)
+                        val display = mark.display(name)
+                        append(display)
+                        addStyle(colors.referenceStyle, start, length)
+                        addStringAnnotation(Decoration, "", start, start + mark.prefix.length)
+                        var original = 0
+                        for (i in mark.prefix.length until display.length) {
+                            if (original < name.length && display[i] == name[original]) original++
+                            else addStringAnnotation(Decoration, "", start + i, start + i + 1)
+                        }
                     }
-                    addStringAnnotation(Decoration, "", start, start + mark.prefix.length)
-                    var original = 0
-                    for (i in mark.prefix.length until display.length) {
-                        if (original < name.length && display[i] == name[original]) original++
-                        else addStringAnnotation(Decoration, "", start + i, start + i + 1)
+                    // Keep the annotated string stable during selection. Compose clears the
+                    // selection if it changes. Only URLs inherit the paragraph's dynamic ink.
+                    var plainStart = start
+                    for (target in links) {
+                        val annotation =
+                            LinkAnnotation.Clickable(
+                                target.key,
+                                TextLinkStyles(
+                                    focusedStyle =
+                                        if (target is UserMessageLink.Url) urlFocus else focus,
+                                ),
+                            ) {
+                                if (target in currentTargets.getOrNull(index).orEmpty())
+                                    active?.open(target)
+                            }
+                        when (target) {
+                            is UserMessageLink.Reference -> {
+                                addLink(
+                                    annotation,
+                                    start + ReferenceStart.length,
+                                    length - ReferenceEnd.length,
+                                )
+                                readable.addLink(annotation, spokenStart, readable.length)
+                            }
+                            is UserMessageLink.Url -> {
+                                if (plainStart < start + target.start)
+                                    addStyle(prose, plainStart, start + target.start)
+                                plainStart = start + target.end
+                                addLink(annotation, start + target.start, start + target.end)
+                                readable.addLink(
+                                    annotation,
+                                    spokenStart + target.start,
+                                    spokenStart + target.end,
+                                )
+                            }
+                        }
                     }
+                    if (hasUrls && kind == null && plainStart < length)
+                        addStyle(prose, plainStart, length)
                 }
             }
+            visual to readable.toAnnotatedString()
         }
     var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
-    WithReferenceSelectionColors(marks.isNotEmpty()) {
-        ConversationLinkText(
-            visual,
-            style.copy(color = foreground),
-            key,
-            links,
-            Modifier.semantics { text = AnnotatedString(readable) }
-                .referenceDecoration(marks.values, colors) { layout },
-            chatIcon = false,
-            onTextLayout = { layout = it },
-        )
+    val modifier =
+        Modifier.semantics { text = readable }.referenceDecoration(marks.values, colors) { layout }
+    WithReferenceSelectionColors(marks.isNotEmpty() || hasUrls) {
+        if (navigation == null || targets.all { it.isEmpty() }) {
+            Text(
+                visual,
+                modifier,
+                style = style,
+                color = foreground,
+                onTextLayout = { layout = it },
+            )
+            return@WithReferenceSelectionColors
+        }
+        val focus = remember { FocusRequester() }
+        val input = LocalInputModeManager.current
+        val manager = LocalFocusManager.current
+        val restore = navigation.actions.links.restoreKey
+        if (restore != null) {
+            LaunchedWhenInteractive(restore, targets) {
+                val index = targets.flatten().indexOfFirst { it.key == restore }
+                if (index < 0) return@LaunchedWhenInteractive
+                if (input.inputMode == InputMode.Keyboard && focus.requestFocus()) {
+                    for (step in 0 until index) {
+                        if (!manager.moveFocus(FocusDirection.Next)) break
+                    }
+                }
+                navigation.actions.links.restored()
+            }
+        }
+        // Compose's link children consume down before SelectionContainer can start a
+        // long press. Keep native keyboard targets and TalkBack's readable links.
+        val touch = input.inputMode == InputMode.Touch
+        val selectable =
+            if (touch)
+                remember(visual) {
+                    visual.flatMapAnnotations {
+                        if (it.item is LinkAnnotation) emptyList() else listOf(it)
+                    }
+                }
+            else visual
+        val interaction =
+            if (touch) modifier.userLinkTaps(visual) { layout }
+            else
+                modifier.conversationLinkFocus(focus, interactive, style, colors.onSurface) {
+                    layout
+                }
+        // An expanded link hit box can cover a word on the previous or following line.
+        val config = LocalViewConfiguration.current
+        val inlineConfig =
+            remember(config) {
+                object : ViewConfiguration by config {
+                    override val minimumTouchTargetSize = DpSize.Zero
+                }
+            }
+        CompositionLocalProvider(LocalViewConfiguration provides inlineConfig) {
+            Text(
+                selectable,
+                interaction,
+                style = style,
+                color = if (hasUrls && !navigation.selecting) colors.tertiary else foreground,
+                onTextLayout = { layout = it },
+            )
+        }
     }
+}
+
+private fun Modifier.userLinkTaps(visual: AnnotatedString, layout: () -> TextLayoutResult?) =
+    pointerInput(visual) {
+        awaitEachGesture {
+            val down = awaitFirstDown()
+            val measured = layout() ?: return@awaitEachGesture
+            val link = measured.linkAt(visual, down.position) ?: return@awaitEachGesture
+            val up = waitForUpOrCancellation() ?: return@awaitEachGesture
+            if (
+                up.uptimeMillis - down.uptimeMillis < viewConfiguration.longPressTimeoutMillis &&
+                    (up.position - down.position).getDistance() <= viewConfiguration.touchSlop &&
+                    measured.linkAt(visual, up.position) == link
+            ) {
+                up.consume()
+                link.linkInteractionListener?.onClick(link)
+            }
+        }
+    }
+
+// The nearest caret may be on either side of a glyph, or in whitespace after a wrap.
+private fun TextLayoutResult.linkAt(visual: AnnotatedString, position: Offset): LinkAnnotation? {
+    val caret = getOffsetForPosition(position)
+    for (offset in caret - 1..caret) {
+        if (offset in visual.indices && position in getBoundingBox(offset)) {
+            return visual.getLinkAnnotations(offset, offset + 1).firstOrNull()?.item
+        }
+    }
+    return null
 }
 
 // Copy uses the selected subsequences, including partial selections across quotes. Only

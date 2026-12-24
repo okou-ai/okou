@@ -2421,6 +2421,34 @@ internal class ChatListRootTest : ChatListRootTestFixture() {
 internal class ChatConversationLinkRootTest : ChatListRootTestFixture() {
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun userChatReferenceReturnsToTheDraftAndLinkAfterBack() = withKeyboardMode { app ->
+        app.fixture.setChatHistory(
+            historyEventWire(
+                CHAT_EVENT,
+                1,
+                type = "input.prompt",
+                run = HISTORY_RUN,
+                payload =
+                    """{"userMessage":{"version":1,"parts":[{"type":"text","text":"See "},{"type":"chat_thread","threadId":"$CHAT_IN_PROJECT","titleSnapshot":"Planning"}]}}""",
+            ),
+        )
+        startPersonalChat()
+        val link = awaitInlineLink("Chat Planning")
+        val editor = messageInput()
+        editor.performTextInput("Keep my draft")
+        val paragraph = text("See Chat Planning")
+        val before = paragraph.bounds()
+        link.focusAndPress(Key.Enter)
+        waitExists(hasText("Project chat") and !inTag("chat_list"))
+        clickBack()
+        waitAnyText("Keep my draft")
+        editor.assertTextContains("Keep my draft")
+        assertEquals(before, paragraph.bounds())
+        link.assertIsFocused()
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun unavailableLinkTemporarilyReplacesConversationUndo() {
         val fixture = chatApp.fixture
         fixture.historyReply =

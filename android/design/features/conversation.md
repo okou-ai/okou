@@ -111,7 +111,9 @@ no transcript notice.
   choices, never private instructions or an older automatic report default.
   Omit the entire row when there are no explicit choices.
 - **[Inline references](../shared/foundations.md#inline-references):** Keep
-  adjacent prose and references in a single selectable paragraph. Show the
+  adjacent prose and references in a single selectable paragraph. Use
+  `bodyLarge` at `16/24sp` for the sent sentence, type and name, including
+  notes below quotes. The default inline symbol stays `18dp`. Show the
   literal snapshot even for URL- or Markdown-like names. Distinguish `Chat`
   (`chat_bubble`), `Project` (`folder`), `Computer` (`computer`, including the
   selected browser profile names), `Artifact` (`description`), `Template`
@@ -123,8 +125,14 @@ no transcript notice.
   Match the editor’s `PrimaryContainer` fill and `OnPrimaryContainer` symbol and text.
   Leave line spacing and adjacent prose clear when a long label wraps. Keep
   the editor’s normal line breaking so a short label can move with its symbol.
-  Keep references read-only and visible on their own. Keep originating turns
-  in the source row. Show unsupported or malformed parts as `bodySmall`
+  A reference can stand alone. In the message and the user's note, tap a
+  linked type or name to open that exact item, even among repeated names.
+  Chats and artifacts open in the conversation's native navigation. Projects
+  and computers open their signed-in pages. Opening a computer never starts
+  a remote session or selects a browser profile. Back returns to the reading
+  position with the draft intact. Keep the snapshot readable when the item
+  is unavailable. Leave templates, paths, skills and typed lookalikes as text.
+  Keep originating turns in the source row. Show unsupported or malformed parts as `bodySmall`
   `OnSurfaceVariant` placeholders.
 - **Voice message parts:** Make a voice-only bubble one play/pause button
   with one ripple and TalkBack action. The row owns the bubble padding
@@ -626,8 +634,9 @@ the full-page empty state when no rules deliver here.
 
 - Compare ordinary and referenced lines, repeated names, mixed scripts,
   long paths and notes under selection and Find across workspace palettes
-  in light and dark modes. Check TalkBack labels, copy and sharing, including
-  at narrow widths and large fonts.
+  in light and dark modes. Check TalkBack link actions, copy, Back and
+  read-only sharing at narrow widths and large fonts. Tap next to a wrapped
+  link and long-press its name to check that neither opens the target.
 - Check sent voice playback from the time and icon, pause, resume, delayed
   buffering, failure, clip advancement and replay. Verify mixed text stays
   selectable, sharing stays read-only and the row fits in both themes at `320dp`

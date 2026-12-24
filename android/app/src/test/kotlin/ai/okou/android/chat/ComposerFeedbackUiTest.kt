@@ -523,15 +523,37 @@ internal class ComposerFeedbackUiTest : TextSelectionFixture() {
                         "Weekly 周报",
                         inlineReference = HistoryInlineReference.Chat(CHAT_PERSONAL),
                     ),
-                    HistoryBlock(HistoryBlockKind.Text, " before launch."),
+                    HistoryBlock(HistoryBlockKind.Text, " before launch at https://okou.ai."),
                 ),
             )
-        val (provider, items) = openReplyMenu(message, "Check Chat Weekly 周报 before launch.")
+        val opened = mutableListOf<ConversationLink>()
+        val actions =
+            UserMessageActions(
+                ConversationActionContext(CHAT_PERSONAL),
+                ConversationLinkActions({ link, _ -> opened += link }, null, {}),
+                artifacts = null,
+            ) {
+                true
+            }
+        val provider =
+            renderWithContextMenu(testInputModeManager({ InputMode.Touch })) {
+                ConversationMessageRow(ConversationMessage(message), userActions = actions)
+            }
+        val paragraph = text("Check Chat Weekly 周报 before launch at https://okou.ai.")
+        val linkColor = resolvePalette(OkouColorPalette.DEFAULT, dark = false).tertiary
+        assertTrue(paragraph.captureToImage().toPixelMap().containsColor(linkColor, .06f))
+        val layout = paragraph.textLayoutResult()
+        val point = layout.getBoundingBox(layout.layoutInput.text.text.indexOf("Weekly")).center
+        paragraph.performTouchInput { longClick(point) }
+        waitMainIdle(5_000) { provider.dataProvider != null }
+        assertTrue(opened.isEmpty())
+        val items = readMenuItems(provider)
         assertNativeOnlyMenu(items)
         val (_, expanded) = selectAll(provider, items, TextContextMenuKeys.SelectAllKey)
+        assertFalse(paragraph.captureToImage().toPixelMap().containsColor(linkColor, .06f))
         resetClipboard()
         invokeMenuItem(provider, expanded.item(TextContextMenuKeys.CopyKey))
-        assertEquals("Check Weekly 周报 before launch.", awaitClipboardUpdate())
+        assertEquals("Check Weekly 周报 before launch at https://okou.ai.", awaitClipboardUpdate())
     }
 
     @Test

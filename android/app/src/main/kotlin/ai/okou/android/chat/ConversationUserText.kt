@@ -1,55 +1,67 @@
 package ai.okou.android.chat
 
-import androidx.compose.ui.text.AnnotatedString
+import org.commonmark.node.AbstractVisitor
+import org.commonmark.node.CustomNode
+import org.commonmark.node.Link
 
-/** Text the user typed, with its web addresses marked as links. */
-internal fun AnnotatedString.Builder.appendTyped(text: String) {
-    val start = length
-    append(text)
-    for (address in text.webAddresses()) {
-        addStringAnnotation(
-            ConversationLinkAnnotation,
-            text.substring(address),
-            start + address.first,
-            start + address.last + 1,
-        )
+// Match UserMessageBlocks' visible indices, including the note's position in a quote group.
+internal fun HistoryMessage.userMessageLinks(
+    context: ConversationActionContext,
+): Map<String, List<UserMessageLink>> = buildMap {
+    fun collect(blocks: List<HistoryBlock>, prefix: String) {
+        var index = 0
+        for (block in blocks) {
+            if (block.kind == HistoryBlockKind.Attachment) continue
+            val key = "$prefix/${index++}"
+            when {
+                block.inlineReference != null ->
+                    put(key, listOf(UserMessageLink.Reference(key, block.inlineReference)))
+                block.kind == HistoryBlockKind.Text -> {
+                    val urls = userMessageUrls(block.text, key, context)
+                    if (urls.isNotEmpty()) put(key, urls)
+                }
+                block.feedback != null -> collect(block.feedback.note, key)
+            }
+        }
     }
+    collect(blocks, "$id/user")
 }
 
-// A typed address is linked only when it names its scheme and does not continue a word.
-private val WebAddress =
-    Regex(
-        """(?<![A-Za-z0-9])https?://[^\s<>"“”「」『』《》（）【】，。；：！？、]+""",
-        RegexOption.IGNORE_CASE,
-    )
-private const val TrailingPunctuation = ".,;:!?'\"*_~"
+// Keep positions in the literal source. Markdown rendering would change both selection and copy.
+internal fun userMessageUrls(
+    text: String,
+    key: String,
+    context: ConversationActionContext,
+): List<UserMessageLink.Url> {
+    if (!mayContainUrlCandidate(text)) return emptyList()
+    val result = mutableListOf<UserMessageLink.Url>()
+    parseConversationMarkdownWithLinks(text, allowUrlAfterIdeograph = true)
+        .accept(
+            object : AbstractVisitor() {
+                private fun add(start: Int, label: String, destination: String) {
+                    if (!text.startsWith(label, start)) return
+                    if (
+                        classifyConversationActionUrl(destination, context)
+                            is ConversationActionBlock.Unavailable
+                    )
+                        return
+                    val link = conversationLink(destination) ?: return
+                    result += UserMessageLink.Url("$key/$start", start, start + label.length, link)
+                }
 
-private fun String.webAddresses(): List<IntRange> =
-    WebAddress.findAll(this)
-        .mapNotNull { match ->
-            var address = match.value
-            while (address.endsWithPunctuation()) address = address.dropLast(1)
-            val first = match.range.first
-            (first until first + address.length).takeIf { conversationLink(address) != null }
-        }
-        .toList()
+                override fun visit(node: CustomNode) {
+                    if (node !is BareConversationLink) return visitChildren(node)
+                    val span = node.sourceSpans.singleOrNull() ?: return
+                    add(span.inputIndex, node.raw, node.destination)
+                }
 
-private fun String.endsWithPunctuation(): Boolean =
-    when (val last = lastOrNull()) {
-        null -> false
-        ')' -> unpaired('(', last)
-        ']' -> unpaired('[', last)
-        '}' -> unpaired('{', last)
-        else -> last in TrailingPunctuation
-    }
-
-private fun String.unpaired(open: Char, close: Char): Boolean =
-    count { it == close } > count { it == open }
-
-internal fun HistoryBlock.referencePath(): String? =
-    when (val reference = inlineReference) {
-        is HistoryInlineReference.Chat -> "/chats/${reference.threadId}"
-        is HistoryInlineReference.Project -> "/projects/${reference.projectId}"
-        // Other references open nothing on Android yet, so they stay plain text.
-        else -> null
-    }
+                override fun visit(link: Link) {
+                    val span = link.sourceSpans.singleOrNull() ?: return
+                    if (text.startsWith("<${link.destination}>", span.inputIndex)) {
+                        add(span.inputIndex + 1, link.destination, link.destination)
+                    }
+                }
+            },
+        )
+    return result
+}

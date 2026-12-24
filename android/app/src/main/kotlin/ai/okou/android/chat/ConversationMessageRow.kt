@@ -100,6 +100,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.filterNotNull
@@ -145,6 +146,7 @@ internal fun ConversationMessageRow(
     entry: ConversationMessage,
     artifactActions: ChatArtifactActions? = null,
     retryRejectedSend: (() -> Unit)? = null,
+    userActions: UserMessageActions? = null,
     findHighlight: ConversationFindHighlight? = null,
     links: ConversationLinkActions? = null,
     code: ConversationCodeActions? = null,
@@ -174,7 +176,7 @@ internal fun ConversationMessageRow(
                 ) {
                     message.trigger?.let { ConversationTriggerSource(message.id, it.origin, links) }
                     if (message.trigger != null && message.blocks.isEmpty()) return@Column
-                    OutgoingMessageBubble(entry, artifactActions, findHighlight, links)
+                    OutgoingMessageBubble(entry, artifactActions, findHighlight, userActions)
                     if (message.rejected) DeliveryFailure(retryRejectedSend)
                 }
             }
@@ -317,7 +319,7 @@ private fun OutgoingMessageBubble(
     entry: ConversationMessage,
     artifactActions: ChatArtifactActions?,
     findHighlight: ConversationFindHighlight?,
-    links: ConversationLinkActions?,
+    userActions: UserMessageActions?,
 ) {
     val message = entry.message
     val attachments = message.blocks.mapNotNull { it.attachment }
@@ -389,7 +391,12 @@ private fun OutgoingMessageBubble(
                         verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
                         if (message.blocks.any { it.kind != HistoryBlockKind.Attachment })
-                            MessageBody(message, findHighlight = findHighlight, links = links)
+                            MessageBody(
+                                message,
+                                findHighlight = findHighlight,
+                                links = userActions?.links,
+                                userActions = userActions,
+                            )
                         message.visualization?.let {
                             Text(
                                 it.summary(),
@@ -406,8 +413,7 @@ private fun OutgoingMessageBubble(
         }
         if (showsSending) {
             // iOS keeps the sending mark 8dp before the bubble, on its first line.
-            val lineHeight =
-                with(LocalDensity.current) { MaterialTheme.typography.bodyLarge.lineHeight.toDp() }
+            val lineHeight = with(LocalDensity.current) { UserMessageLineHeight.toDp() }
             SendingIndicator(
                 Modifier.align(Alignment.TopStart)
                     .offset(
@@ -425,6 +431,7 @@ private fun replyBlockSpacing(betweenCards: Boolean) =
     if (betweenCards) MarkdownCardSpacing else MarkdownBlockSpacing
 
 internal val UserBubbleInset = 14.dp
+private val UserMessageLineHeight = 24.sp
 private val DeliveryIndicatorSize = 16.dp
 // iOS draws Okou's avatar alone on the line above the reply, 8dp over its text; the avatar names
 // the speaker, so no name label sits beside it.
@@ -597,6 +604,7 @@ private fun MessageBody(
     beforeParsedLayout: (() -> Unit)? = null,
     code: ConversationCodeActions? = null,
     fillBubbleWidth: Boolean = false,
+    userActions: UserMessageActions? = null,
     actionContext: ConversationActionContext? = null,
     optionsText: OptionsText? = null,
     onQuoteSelection: ((ComposerFeedbackSelection) -> Boolean)? = null,
@@ -611,6 +619,19 @@ private fun MessageBody(
     val sourceFocus = artifactActions?.restoreKey ?: links?.restoreKey
     val imageRestore = imageFocusReply(sourceFocus) == message.id
     val linkRestore = markdownLinkFocusReply(links?.restoreKey) == message.id
+    val selectionState = remember(message.id) { SelectionState() }
+    val userProse = message.role == HistoryRole.User && message.trigger?.singleLine != true
+    val userLinks =
+        userActions
+            ?.takeIf { userProse }
+            ?.let { host ->
+                val candidates =
+                    remember(message.id, message.blocks, host.context) {
+                        message.userMessageLinks(host.context)
+                    }
+                candidates.mapValues { (_, targets) -> targets.filter(host::canOpen) }
+            }
+            .orEmpty()
     val codeRestore = code?.returning?.takeIf { it.target.messageId == message.id }
     val replyFocus = remember { FocusRequester() }
     val keyboardMode = LocalInputModeManager.current.inputMode == InputMode.Keyboard
@@ -635,7 +656,9 @@ private fun MessageBody(
         }
     }
     if (linkRestore) {
-        LaunchedEffect(links?.restoreKey, message.blocks) {
+        LaunchedEffect(links?.restoreKey, message.blocks, userLinks) {
+            if (userLinks.values.any { group -> group.any { it.key == links?.restoreKey } })
+                return@LaunchedEffect
             val section =
                 links
                     ?.restoreKey
@@ -732,6 +755,8 @@ private fun MessageBody(
         when {
             earlierReply -> typography.bodyMedium.copy(color = colors.onSurfaceVariant)
             compact -> typography.bodyMedium
+            userProse ->
+                typography.bodyLarge.copy(fontSize = 16.sp, lineHeight = UserMessageLineHeight)
             else -> typography.bodyLarge
         }
     val multiQuoteSizing =
@@ -772,8 +797,10 @@ private fun MessageBody(
                     mutedForeground = mutedForeground,
                     quoteBorderColor = quoteBorderColor,
                     trigger = message.trigger,
-                    links = links,
-                    linkKey = message.id,
+                    links =
+                        userActions?.let {
+                            UserMessageLinks(it, userLinks, selectionState, "${message.id}/user")
+                        },
                 )
             } else {
                 for ((index, block) in (markdown?.blocks ?: message.blocks).withIndex()) {
@@ -836,7 +863,6 @@ private fun MessageBody(
     val selectableReply = message.canQuoteSelection()
     val canQuote = onQuoteSelection != null && selectableReply
     val canFork = onForkSelection != null && selectableReply && message.canFork()
-    val selectionState = remember(message.id) { SelectionState() }
     val context = LocalContext.current
     val inputModeManager = LocalInputModeManager.current
     val selectAllLabel =
@@ -895,8 +921,7 @@ internal fun UserMessageBlocks(
     quoteBorderColor: Color,
     trigger: HistoryTrigger?,
     forShare: Boolean = false,
-    links: ConversationLinkActions? = null,
-    linkKey: String = "",
+    links: UserMessageLinks? = null,
 ) {
     // Attachments render together in ChatMessageAttachments below the text body, so omit them here
     // to match Web's bodyParts grouping across inline runs and consecutive feedback quotes.
@@ -938,7 +963,7 @@ internal fun UserMessageBlocks(
                     mutedForeground = mutedForeground,
                     borderColor = quoteBorderColor,
                     links = links,
-                    linkKey = "$linkKey/quote-$index",
+                    groupStart = index,
                 )
                 index = next
             }
@@ -970,8 +995,14 @@ internal fun UserMessageBlocks(
                         foreground,
                         wrap = forShare,
                     )
+                } else if (
+                    run.size == 1 &&
+                        run.single().kind == HistoryBlockKind.Text &&
+                        links?.get(index).isNullOrEmpty()
+                ) {
+                    Text(run.single().text, style = style, color = foreground)
                 } else {
-                    InlineUserText(run, style, foreground, forShare, "$linkKey/user-$index", links)
+                    InlineUserText(run, style, foreground, forShare, links, index)
                 }
                 index = next
             }
@@ -998,12 +1029,12 @@ internal fun UserMessageBlocks(
 private fun UserFeedbackGroup(
     items: List<HistoryFeedback>,
     forShare: Boolean,
+    links: UserMessageLinks?,
+    groupStart: Int,
     bodyStyle: TextStyle,
     foreground: Color,
     mutedForeground: Color,
     borderColor: Color,
-    links: ConversationLinkActions?,
-    linkKey: String,
 ) {
     val first = items.first()
     val heading =
@@ -1049,8 +1080,7 @@ private fun UserFeedbackGroup(
                         quoteBorderColor = borderColor,
                         trigger = null,
                         forShare = forShare,
-                        links = links,
-                        linkKey = "$linkKey-$index",
+                        links = links?.note(groupStart + index),
                     )
                 }
             }

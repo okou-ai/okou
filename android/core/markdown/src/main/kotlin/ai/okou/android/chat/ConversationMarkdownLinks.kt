@@ -34,6 +34,7 @@ internal class ConversationMarkdownLinks(
     private val source: String,
     private val relativePrefixes: List<String> = emptyList(),
     private val completeRelativePaths: List<String> = emptyList(),
+    private val allowUrlAfterIdeograph: Boolean,
     readMarkdown: () -> Node,
 ) : InlineContentParserFactory {
     // Only consult the ordinary parse for ambiguous Markdown inside a bare URL.
@@ -108,7 +109,15 @@ internal class ConversationMarkdownLinks(
                 ?: return ParsedInline.none()
         val prefixEnd = scanner.position()
         scanner.setPosition(start)
-        val openingEmphasis = readLeadingEmphasis(scanner, start) ?: return ParsedInline.none()
+        // Typed user prose can put an explicit web address directly after a Han character.
+        val openingEmphasis =
+            if (
+                allowUrlAfterIdeograph &&
+                    scanner.peek().lowercaseChar() == 'h' &&
+                    Character.isIdeographic(scanner.peekPreviousCodePoint())
+            )
+                ""
+            else readLeadingEmphasis(scanner, start) ?: return ParsedInline.none()
         scanner.setPosition(prefixEnd)
 
         if (prefix != UrlPrefix.Complete) {

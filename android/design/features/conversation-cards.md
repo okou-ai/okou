@@ -9,6 +9,16 @@ paths outside code blocks and inline code spans, respecting CJK/Unicode
 delimiters and trimming trailing prose punctuation without stripping signature
 characters.
 
+In user messages and notes below quotes, link bare addresses in place.
+Keep the original prose and punctuation visible. A saved reference name
+that looks like a URL or Markdown remains a literal label. Only its
+[bound item](conversation.md#structured-feedback-and-inline-references)
+can open. Keep the saved reference's colors and weight. A focused URL
+uses the surrounding text color inside the focus outline. While text is
+selected, use that color for URLs in the message so they stay readable
+on the selection fill. Keep quoted excerpts, invalid actions, share
+selection and snapshot previews free of these links. Long press selects text.
+
 - **Streaming bare URLs:** Hold a bare URL at the active stream tail as plain
   text until a clear boundary arrives (whitespace, unmatched closing delimiter,
   table pipe, supported inline HTML tag, or finalized persistence) while
