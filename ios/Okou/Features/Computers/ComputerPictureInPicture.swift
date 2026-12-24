@@ -7,6 +7,8 @@ import SwiftUI
 @MainActor @Observable
 final class ComputerViewer {
   var current: ComputerStream?
+  // Session identifiers are scoped to this workspace and connection, never persisted.
+  @ObservationIgnored var recentTerminals: [UUID: String] = [:]
   private weak var restored: UIViewController?
 
   var floating: ComputerStream? {

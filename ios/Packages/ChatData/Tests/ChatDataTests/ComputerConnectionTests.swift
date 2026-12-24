@@ -249,3 +249,34 @@ private let allowance = ChatHTTPResponse(
       ["service": "forward", "action": "ask"]
     ])
 }
+
+@Test func computerOverviewRequiresCapabilityAndNeverRequestsAnInteractiveGrant() async throws {
+  let calls = Mutex(0)
+  let fixture = ChatHTTPFixture.api { request in
+    let url = try #require(request.url)
+    #expect(url.path == "/api/node-tunnel/v3/connect")
+    #expect(url.query == "service=control")
+    let body = try #require(
+      JSONSerialization.jsonObject(with: chatRequestBody(request)) as? [String: Any])
+    #expect(body["connectionId"] as? String == hostID)
+    #expect(body["services"] as? [String] == ["svc:resources"])
+    calls.withLock { $0 += 1 }
+    return ChatHTTPResponse(
+      body: """
+        {"service":"control","ticket":"resources","ticketExp":2000000000,
+        "target":{"nodeId":"\(hostID)","endpointId":"\(String(repeating: "a", count: 64))",
+        "relayUrls":[],"directAddrs":["192.0.2.1:4433"]}}
+        """)
+  }
+  let service = ChatRemoteDevices(client: fixture.client)
+  let shared = try computerDevice(options: #","sharedWithMe":true,"supportsResources":true"#)
+  _ = try await service.openResources(ChatComputer(device: shared))
+  let unsupported = try computerDevice(options: #","sharedWithMe":true"#)
+  let unknown = try computerDevice(options: #","supportsResources":true"#)
+  for device in [unsupported, unknown] {
+    await #expect(throws: APIClientError.self) {
+      _ = try await service.openResources(ChatComputer(device: device))
+    }
+  }
+  #expect(calls.withLock { $0 } == 1)
+}

@@ -3,14 +3,6 @@ import ChatData
 import SwiftUI
 import UIKit
 
-extension ComputerDisplays.Monitor {
-  fileprivate var title: String { computerText("Display") + " \(id)" }
-  fileprivate var label: String {
-    let marker = primary ? " · " + computerText("Primary") : ""
-    return title + marker + " · \(width) × \(height)"
-  }
-}
-
 struct ComputerSessionView: View {
   let resources: RemoteDeviceResources
   let selection: ComputerSelection
@@ -24,7 +16,9 @@ struct ComputerSessionView: View {
   private var showsKeyboard: Bool { mode == .desktop && keyboard && sessionState.canType }
   private var zoom: Bool { stream.zoomed }
   @State private var sessions = false
-  @State private var resume = ""
+  @State private var controls = false
+  @State private var folded = false
+  @State private var shortcuts: ComputerKeyInput?
   @State private var end: String?
   @State private var orientationFailed = false
 
@@ -39,7 +33,9 @@ struct ComputerSessionView: View {
     if let existing, selection.matches(existing) {
       _stream = State(initialValue: existing)
     } else {
-      _stream = State(initialValue: ComputerStream(resources: resources, selection: selection))
+      _stream = State(
+        initialValue: ComputerStream(
+          resources: resources, selection: selection, watching: selection.watching))
     }
   }
 
@@ -47,6 +43,69 @@ struct ComputerSessionView: View {
 
   var body: some View {
     @Bindable var pip = stream.pip
+    viewer
+      // Each native surface follows its keyboard layout guide. Keep the outer stack still.
+      .ignoresSafeArea(.keyboard, edges: .bottom)
+      .background {
+        if showsKeyboard, let desktop = stream.desktop {
+          ComputerKeyboard(stream: stream, desktop: desktop, close: hideKeyboard)
+            .id(stream.id)
+            .allowsHitTesting(false)
+        }
+      }
+      .disabled(pip.starting)
+      .preferredColorScheme(.dark)
+      .foregroundStyle(OkouColor.foreground)
+      .background(OkouColor.background.ignoresSafeArea())
+      .sheet(isPresented: $sessions) { terminalSessions }
+      .alert(
+        computerText("End this terminal for everyone?"),
+        isPresented: Binding(
+          get: { end != nil }, set: { if !$0 { end = nil } }
+        )
+      ) {
+        Button("Cancel", role: .cancel) {}
+        Button(computerText("End terminal"), role: .destructive) {
+          if let end { input.send("end", end) }
+        }
+      } message: {
+        Text(
+          computerText("Running commands will stop. Closing the viewer keeps the terminal running.")
+        )
+      }
+      .alert(computerText("Couldn’t rotate the display."), isPresented: $orientationFailed) {}
+      .alert(computerText("Couldn’t start Picture in Picture."), isPresented: $pip.failed) {}
+      .onAppear { stream.pip.appeared() }
+      .task(id: stream.id) {
+        if stream.mode == .desktop { await stream.performance.observe() }
+      }
+      .onDisappear {
+        dismissTools()
+        if sessionState.failure != nil, !stream.pip.retainsViewer { stream.close() }
+      }
+      .onChange(of: stream.pip.isFloating) { _, floating in
+        if floating { dismiss() }
+      }
+      .onChange(of: sessionState) { _, value in
+        if !value.canType { hideKeys() }
+        if value.failure != nil { controls = false }
+      }
+      .onChange(of: stream.displays?.epoch) { _, _ in
+        hideKeys()
+      }
+      .onChange(of: mode) { _, _ in reconnect() }
+      // A restored UIHostingController does not inherit the SwiftUI scene's
+      // environment. Both presentation paths use the same app lifecycle event.
+      .onReceive(
+        NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)
+      ) { _ in
+        dismissTools()
+        stream.suspend()
+      }
+      .privacySensitive()
+  }
+
+  private var viewer: some View {
     GeometryReader { proxy in
       let wide = proxy.size.width > proxy.size.height && mode == .desktop
       VStack(spacing: OkouSpace.sm) {
@@ -63,82 +122,74 @@ struct ComputerSessionView: View {
           if mode == .terminal { terminalBanner }
         }
         screen
-        if mode == .desktop && !wide && sessionState.failure == nil {
-          desktopTools
+          .overlay {
+            if controls && !wide { dismissLayer }
+          }
+        if mode == .desktop, sessionState.failure == nil {
+          if let shortcuts, sessionState.canType {
+            ComputerKeys(
+              keys: shortcuts, close: hideKeys, showPanel: { _ in }, openKeyboard: showKeyboard
+            )
+            .frame(maxWidth: OkouControl.readableWidth)
+          }
+          if !wide {
+            if controls {
+              panel.frame(height: min(proxy.size.height * 0.52, 378))
+                .padding(.horizontal, OkouSpace.sm)
+            } else {
+              desktopTools
+            }
+          }
         }
       }
       .overlay(alignment: .topTrailing) {
         if wide {
-          HStack(spacing: OkouSpace.xs) {
-            displayMenu
-            if stream.hasVideo && sessionState.failure == nil {
-              pointerMode
-              icon("keyboard", computerText("Keyboard")) { keyboard.toggle() }
-                .disabled(!sessionState.canType)
-              icon(controlSymbol, controlTitle, action: toggleControl)
+          if controls {
+            ZStack(alignment: .trailing) {
+              dismissLayer
+              panel.frame(
+                width: min(proxy.size.width * 0.6, 312), height: min(proxy.size.height, 372)
+              )
+              .padding(.trailing, OkouSpace.sm)
             }
-            pictureButton
-            icon("maximize-2", computerText("Portrait")) { rotate(false) }
-            icon("x", computerText("Close")) { dismiss() }
+          } else {
+            floatingTools
           }
-          .background(.regularMaterial, in: Capsule())
         }
       }
     }
-    // Each native surface follows its keyboard layout guide. Keep the outer stack still.
-    .ignoresSafeArea(.keyboard, edges: .bottom)
-    .background {
-      if showsKeyboard, let desktop = stream.desktop {
-        ComputerKeyboard(stream: stream, desktop: desktop, close: hideKeyboard)
-          .id(stream.id)
-          .allowsHitTesting(false)
+  }
+
+  private var dismissLayer: some View {
+    Color.clear.contentShape(Rectangle()).onTapGesture { controls = false }
+      .accessibilityHidden(true)
+  }
+
+  private var panel: some View {
+    ComputerControlCenter(
+      stream: stream, close: { controls = false }, shortcuts: showShortcuts,
+      reconnect: { reconnect(quality: $0) })
+  }
+
+  private var floatingTools: some View {
+    HStack(spacing: 0) {
+      icon(
+        folded ? "chevron-left" : "chevron-right",
+        folded ? computerText("Show controls") : computerText("Hide controls")
+      ) { folded.toggle() }
+      if !folded {
+        if stream.hasVideo && sessionState.failure == nil {
+          pointerMode
+          keyboardButton(wide: true)
+          icon(controlSymbol, controlTitle, action: toggleControl)
+        }
+        centerButton
+        pictureButton
+        icon("maximize-2", computerText("Portrait")) { rotate(false) }
+        icon("x", computerText("Close")) { dismiss() }
       }
     }
-    .disabled(pip.starting)
-    .preferredColorScheme(.dark)
-    .foregroundStyle(OkouColor.foreground)
-    .background(OkouColor.background.ignoresSafeArea())
-    .sheet(isPresented: $sessions) { terminalSessions }
-    .alert(
-      computerText("End this terminal for everyone?"),
-      isPresented: Binding(
-        get: { end != nil }, set: { if !$0 { end = nil } }
-      )
-    ) {
-      Button("Cancel", role: .cancel) {}
-      Button(computerText("End terminal"), role: .destructive) {
-        if let end { input.send("end", end) }
-      }
-    } message: {
-      Text(
-        computerText("Running commands will stop. Closing the viewer keeps the terminal running."))
-    }
-    .alert(computerText("Couldn’t rotate the display."), isPresented: $orientationFailed) {}
-    .alert(computerText("Couldn’t start Picture in Picture."), isPresented: $pip.failed) {}
-    .onAppear { stream.pip.appeared() }
-    .onDisappear {
-      if sessionState.failure != nil, !stream.pip.retainsViewer { stream.close() }
-    }
-    .onChange(of: stream.pip.isFloating) { _, floating in
-      if floating { dismiss() }
-    }
-    .onChange(of: sessionState) { _, value in
-      if !value.canType { keyboard = false }
-      if !value.current.isEmpty { resume = value.current }
-    }
-    .onChange(of: stream.displays?.epoch) { _, _ in
-      keyboard = false
-    }
-    .onChange(of: mode) { _, _ in reconnect() }
-    // A restored UIHostingController does not inherit the SwiftUI scene's
-    // environment. Both presentation paths use the same app lifecycle event.
-    .onReceive(
-      NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)
-    ) { _ in
-      keyboard = false
-      stream.suspend()
-    }
-    .privacySensitive()
+    .background(.regularMaterial, in: Capsule())
   }
 
   private var header: some View {
@@ -156,9 +207,9 @@ struct ComputerSessionView: View {
         Text(status).okouSectionNote()
       }
       Spacer(minLength: 0)
-      displayMenu
       if mode == .desktop, stream.hasVideo, sessionState.failure == nil { pointerMode }
       pictureButton
+      centerButton
       if mode == .terminal, sessionState.phase == "ready" {
         Button {
           input.send("list")
@@ -176,53 +227,38 @@ struct ComputerSessionView: View {
     .padding(.horizontal, OkouSpace.md)
   }
 
-  @ViewBuilder private var displayMenu: some View {
-    if mode == .desktop, sessionState.failure == nil, let catalog = stream.displays,
-      catalog.showChoices
-    {
-      let selected = stream.selectedDisplay
-      Menu {
-        ForEach(catalog.displays) { display in
-          Button {
-            keyboard = false
-            stream.selectDisplay(display.id)
-          } label: {
-            Label {
-              Text(verbatim: display.label)
-            } icon: {
-              if display.id == selected?.id { OkouIcon("check", size: OkouIconSize.menu) }
-            }
-          }
-        }
-      } label: {
-        HStack(spacing: OkouSpace.xs) {
-          Text(verbatim: selected?.title ?? computerText("Displays")).lineLimit(1)
-          OkouIcon("chevron-down", size: OkouIconSize.inline)
-        }
-        .font(.okou(.subheadline))
-        .frame(minHeight: OkouControl.minimumTarget)
-        .padding(.horizontal, OkouSpace.xs)
+  @ViewBuilder private var centerButton: some View {
+    if mode == .desktop, sessionState.failure == nil, stream.hasVideo || stream.displays != nil {
+      icon("sliders-horizontal", computerText("Control Center")) {
+        hideKeys()
+        stream.panning = false
+        stream.viewport?.cancelGestures()
+        controls.toggle()
       }
-      .accessibilityLabel(computerText("Displays"))
-      .accessibilityValue(selected?.label ?? "")
-      .accessibilityIdentifier("computer-display-menu")
+      .accessibilityIdentifier("computer-controls")
     }
   }
 
   private var pointerMode: some View {
     Button {
-      trackpad.toggle()
+      if stream.panning { stream.panning = false } else { trackpad.toggle() }
     } label: {
-      Image(systemName: trackpad ? "cursorarrow" : "hand.tap")
+      Image(systemName: stream.panning ? "hand.raised.fill" : trackpad ? "cursorarrow" : "hand.tap")
         .font(.system(size: OkouIconSize.toolbar))
-        .foregroundStyle(trackpad ? OkouColor.foreground : OkouColor.primary)
+        .foregroundStyle(trackpad && !stream.panning ? OkouColor.foreground : OkouColor.primary)
         .frame(width: OkouControl.minimumTarget, height: OkouControl.minimumTarget)
         .contentShape(Rectangle())
     }
     .buttonStyle(.plain)
-    .accessibilityLabel(trackpad ? computerText("Trackpad") : computerText("Direct touch"))
+    .accessibilityLabel(
+      stream.panning
+        ? computerText("Stop panning")
+        : trackpad ? computerText("Trackpad") : computerText("Direct touch")
+    )
     .accessibilityHint(
-      trackpad ? computerText("Switch to direct touch") : computerText("Switch to trackpad")
+      stream.panning
+        ? ""
+        : trackpad ? computerText("Switch to direct touch") : computerText("Switch to trackpad")
     )
     .accessibilityIdentifier("computer-pointer-mode")
     .disabled(!sessionState.canType)
@@ -231,7 +267,7 @@ struct ComputerSessionView: View {
   @ViewBuilder private var pictureButton: some View {
     if mode == .desktop, stream.hasVideo, sessionState.failure == nil, stream.pip.available {
       Button {
-        keyboard = false
+        dismissTools()
         stream.pip.start(stream)
       } label: {
         Image(uiImage: AVPictureInPictureController.pictureInPictureButtonStartImage)
@@ -291,13 +327,38 @@ struct ComputerSessionView: View {
       tool(zoom ? "zoom-out" : "zoom-in", zoom ? computerText("Fit") : computerText("Zoom")) {
         input.send("zoom")
       }
-      tool("keyboard", computerText("Keyboard")) { keyboard.toggle() }.disabled(
-        !sessionState.canType)
+      keyboardButton(wide: false)
       tool("maximize-2", computerText("Landscape")) { rotate(true) }
       tool(controlSymbol, controlTitle, action: toggleControl)
     }
     .disabled(sessionState.phase == "connecting" || !stream.hasVideo)
     .padding(.horizontal, OkouSpace.md)
+  }
+
+  private func keyboardButton(wide: Bool) -> some View {
+    VStack(spacing: OkouSpace.xs) {
+      OkouIcon("keyboard", size: OkouIconSize.standard)
+      if !wide { Text(computerText("Keyboard")).font(.okou(.caption)) }
+    }
+    .frame(
+      maxWidth: wide ? OkouControl.minimumTarget : .infinity, minHeight: OkouControl.minimumTarget
+    )
+    .contentShape(Rectangle())
+    .gesture(
+      LongPressGesture().exclusively(before: TapGesture()).onEnded { result in
+        switch result {
+        case .first: showShortcuts()
+        case .second: showKeyboard()
+        }
+      }
+    )
+    .accessibilityElement(children: .ignore)
+    .accessibilityAddTraits(.isButton)
+    .accessibilityLabel(computerText("Keyboard"))
+    .accessibilityHint(computerText("Touch and hold for shortcuts"))
+    .accessibilityAction { showKeyboard() }
+    .accessibilityAction(named: Text(computerText("Shortcuts"))) { showShortcuts() }
+    .disabled(!sessionState.canType)
   }
 
   @ViewBuilder private var terminalBanner: some View {
@@ -376,20 +437,47 @@ struct ComputerSessionView: View {
 
   private func hideKeyboard() { keyboard = false }
 
+  private func hideKeys() {
+    shortcuts?.close()
+    shortcuts = nil
+    keyboard = false
+  }
+
+  private func dismissTools() {
+    controls = false
+    stream.panning = false
+    hideKeys()
+  }
+
+  private func showShortcuts() {
+    guard let desktop = stream.desktop, desktop.controlling, stream.hasVideo else { return }
+    let showing = shortcuts != nil
+    dismissTools()
+    if !showing { shortcuts = ComputerKeyInput(stream: stream, desktop: desktop) }
+  }
+
+  private func showKeyboard() {
+    guard sessionState.canType else { return }
+    let showing = keyboard
+    dismissTools()
+    keyboard = !showing
+  }
+
   private func toggleControl() {
+    dismissTools()
     input.send("control")
   }
 
-  private func reconnect() {
-    keyboard = false
+  private func reconnect(quality: DesktopQuality? = nil) {
+    dismissTools()
     stream.close()
     stream = ComputerStream(
       resources: resources, selection: ComputerSelection(computer: computer, mode: mode),
-      watching: true, resume: resume)
+      watching: true, quality: quality ?? stream.quality)
   }
 
   private func rotate(_ landscape: Bool) {
-    keyboard = false
+    dismissTools()
     input.rotate(landscape: landscape) { orientationFailed = true }
   }
 }

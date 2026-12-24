@@ -255,6 +255,7 @@ extension ChatComputer {
 struct ComputerSelection: Identifiable {
   let computer: ChatComputer
   let mode: ChatComputer.Mode
+  var watching = false
   var id: UUID { computer.id }
 
   @MainActor func matches(_ stream: ComputerStream) -> Bool {

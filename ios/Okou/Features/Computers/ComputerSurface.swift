@@ -131,6 +131,7 @@ private final class ComputerTerminalContainer: UIView {
   private let terminal: ComputerTerminal
   private let tools = UIStackView()
   private let keyboard = UIButton(type: .system)
+  private let interrupt = UIButton(type: .system)
   private var canType = false
   private lazy var restingEdge = tools.bottomAnchor.constraint(equalTo: bottomAnchor)
 
@@ -143,6 +144,8 @@ private final class ComputerTerminalContainer: UIView {
     configure(keyboard, title: computerText("Keyboard")) { input.send("keyboard") }
     tools.addArrangedSubview(create)
     tools.addArrangedSubview(UIView())
+    configure(interrupt, title: "Ctrl+C") { input.send("interrupt") }
+    tools.addArrangedSubview(interrupt)
     tools.addArrangedSubview(keyboard)
     tools.spacing = OkouSpace.sm
     terminal.translatesAutoresizingMaskIntoConstraints = false
@@ -176,6 +179,7 @@ private final class ComputerTerminalContainer: UIView {
   func update(_ frame: ComputerFrame) {
     tools.isHidden = frame.phase != "ready"
     canType = frame.canType
+    interrupt.isHidden = !canType
     keyboard.isHidden = !canType || !restingEdge.isActive
   }
 
@@ -221,7 +225,12 @@ final class ComputerStream: Identifiable {
   var hasVideo: Bool { desktop?.hasVideo == true }
   var displays: ComputerDisplays? { desktop?.displays }
   var selectedDisplay: ComputerDisplays.Monitor? { desktop?.selected }
-  var zoomed = false
+  let quality: DesktopQuality
+  let performance = DesktopPerformance()
+  private(set) var clipboard: ComputerClipboard?
+  var scale: CGFloat = 1
+  var zoomed: Bool { scale > 1 }
+  var panning = false
   private var decoder = ComputerVideoDecoder()
   private let resume: String
   private let watching: Bool
@@ -235,12 +244,13 @@ final class ComputerStream: Identifiable {
 
   init(
     resources: RemoteDeviceResources, selection: ComputerSelection,
-    watching: Bool = false, resume: String = ""
+    watching: Bool = false, quality: DesktopQuality = .fullHD
   ) {
     self.resources = resources
     self.selection = selection
     self.watching = watching
-    self.resume = resume
+    self.quality = quality
+    resume = selection.computer.connection.flatMap { resources.viewer.recentTerminals[$0.id] } ?? ""
   }
 
   func attach(orientation: ComputerOrientation?) -> UIView {
@@ -280,6 +290,10 @@ final class ComputerStream: Identifiable {
   func update(_ value: ComputerFrame) {
     guard !closed else { return }
     frame = value
+    if mode == .terminal, !value.current.isEmpty, let session {
+      resources?.viewer.recentTerminals[session.connectionID] = value.current
+    }
+    if !value.canType { clipboard?.close() }
     if value.failure != nil { close() }
   }
 
@@ -335,7 +349,7 @@ final class ComputerStream: Identifiable {
           authorize: { id in
             try await self.authorize(in: view, request: .stream(sessionID: id))
           },
-          viewer: viewer())
+          viewer: viewer(), quality: quality)
         try await tunnel.run()
         throw ComputerConnectionFailure.disconnected
       } catch {
@@ -353,8 +367,8 @@ final class ComputerStream: Identifiable {
       display: { format, data, key in
         try await self.display(format, data: data, key: key)
       },
-      connected: { format, channel in
-        try await self.enable(format, write: channel.write)
+      connected: { format, channel, link in
+        try await self.enable(format, write: channel.write, link: link)
       },
       configure: { try await self.configure($0) })
   }
@@ -375,6 +389,7 @@ final class ComputerStream: Identifiable {
   }
 
   func didEnqueuePicture() {
+    performance.enqueue()
     guard !hasVideo, let desktop, let viewport else { return }
     let control = frame.phase == "connecting" ? !watching : frame.canType
     guard desktop.present(control: control) else { return }
@@ -383,7 +398,8 @@ final class ComputerStream: Identifiable {
   }
 
   private func enable(
-    _ format: DesktopFormat, write: @escaping @Sendable (Data) async throws -> Void
+    _ format: DesktopFormat, write: @escaping @Sendable (Data) async throws -> Void,
+    link: DesktopLink? = nil
   ) throws -> ComputerDesktopInput {
     try Task.checkCancellation()
     guard let viewport, isActive(viewport) else { throw CancellationError() }
@@ -391,6 +407,8 @@ final class ComputerStream: Identifiable {
       format: format, watching: true, write: write,
       disconnected: { [weak self] in self?.update(ComputerFrame(phase: "disconnected")) })
     self.desktop = desktop
+    performance.path = link?.path
+    if let connect = link?.clipboard { clipboard = ComputerClipboard(connect: connect) }
     return desktop
   }
 
@@ -398,13 +416,23 @@ final class ComputerStream: Identifiable {
     guard !closed, let viewport, isActive(viewport), !pip.starting, !pip.retainsViewer,
       desktop?.select(id) == true
     else { return }
+    clipboard?.close()
     viewport.resetDisplay()
+    #if DEBUG || STAGING
+      if ComputerPicturePreview.enabled, let displays {
+        do {
+          _ = try configure(
+            ComputerPicturePreview.displays(id: id, selection: displays.selection + 1))
+        } catch { fail(error) }
+      }
+    #endif
   }
 
   private func configure(_ next: ComputerDisplays) throws -> ComputerDesktopInput.DisplayChange {
     guard !closed, let desktop else { throw CancellationError() }
     let change = try desktop.configure(next)
     if change != .unchanged {
+      clipboard?.close()
       viewport?.resetDisplay()
       decoder = ComputerVideoDecoder()
     }
@@ -416,6 +444,11 @@ final class ComputerStream: Identifiable {
       let format = DesktopFormat(width: 112, height: 64, codec: 1, pixelScroll: true)
       guard let viewport else { throw CancellationError() }
       _ = try enable(format, write: ComputerPicturePreview.input(on: viewport))
+      if ComputerPicturePreview.enabled {
+        _ = try configure(ComputerPicturePreview.displays(id: 1, selection: 0))
+        performance.path = { ComputerPath(direct: true, milliseconds: 22) }
+        clipboard = ComputerClipboard { ComputerClipboardPreview().pipe }
+      }
       while !closed {
         for frame in ComputerPicturePreview.frames {
           try Task.checkCancellation()
@@ -491,6 +524,9 @@ final class ComputerStream: Identifiable {
     opening?.cancel()
     opening = nil
     pip.close()
+    clipboard?.close()
+    clipboard = nil
+    performance.path = nil
     desktop?.close()
     desktop = nil
     viewport?.clear()
