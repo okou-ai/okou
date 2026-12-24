@@ -990,6 +990,100 @@ class R2CiCacheTest(unittest.TestCase):
             link.parent.mkdir(parents=True)
             link.symlink_to(secret)
 
+            # KMP Android artifacts cache under Gradle Module Metadata `name` (e.g. coil.aar)
+            # while Maven requests use `url` (e.g. coil-android-3.6.3.aar).
+            aar_bytes = b"kmp-coil-android-aar-bytes" * 40
+            coil_ver = f21 / "io.coil-kt.coil3/coil-android/3.6.3"
+            (coil_ver / "aaa111").mkdir(parents=True)
+            (coil_ver / "bbb222").mkdir(parents=True)
+            (coil_ver / "aaa111/coil.aar").write_bytes(aar_bytes)
+            (coil_ver / "bbb222/coil-android-3.6.3.module").write_text(
+                json.dumps(
+                    {
+                        "formatVersion": "1.1",
+                        "variants": [
+                            {
+                                "name": "androidApiElements-published",
+                                "files": [{"name": "coil.aar", "url": "coil-android-3.6.3.aar"}],
+                            },
+                            {
+                                "name": "androidRuntimeElements-published",
+                                "files": [{"name": "coil.aar", "url": "coil-android-3.6.3.aar"}],
+                            },
+                        ],
+                    }
+                ),
+                encoding="utf-8",
+            )
+
+            # Ambiguous, unsafe, symlinked, corrupt, and oversized .module mappings must not serve locally.
+            bad_mod_cases = (
+                ("conflict", [{"name": "a.aar", "url": "conflict-1.0.aar"}], [{"name": "b.aar", "url": "conflict-1.0.aar"}]),
+                ("traversal", [{"name": "../secret.txt", "url": "traversal-1.0.aar"}], []),
+                ("nested", [{"name": "sub/nested.aar", "url": "nested-1.0.aar"}], []),
+            )
+            for art, f1, f2 in bad_mod_cases:
+                vdir = f21 / "org.example" / art / "1.0"
+                (vdir / "1111").mkdir(parents=True)
+                (vdir / "1111/a.aar").write_bytes(b"a")
+                (vdir / "1111/b.aar").write_bytes(b"b")
+                (vdir / "2222").mkdir(parents=True)
+                (vdir / "2222" / f"{art}-1.0.module").write_text(
+                    json.dumps({"variants": [{"files": f1}, {"files": f2}]}), encoding="utf-8"
+                )
+            mod_link = f21 / "org.example/modlink/1.0"
+            (mod_link / "1111").mkdir(parents=True)
+            (mod_link / "1111/modlink.aar").symlink_to(secret)
+            (mod_link / "2222").mkdir(parents=True)
+            (mod_link / "2222/modlink-1.0.module").write_text(
+                json.dumps({"variants": [{"files": [{"name": "modlink.aar", "url": "modlink-1.0.aar"}]}]}),
+                encoding="utf-8",
+            )
+            mod_corrupt = f21 / "org.example/corruptmod/1.0"
+            (mod_corrupt / "1111").mkdir(parents=True)
+            (mod_corrupt / "1111/corruptmod.aar").write_bytes(b"x")
+            (mod_corrupt / "2222").mkdir(parents=True)
+            (mod_corrupt / "2222/corruptmod-1.0.module").write_text("{not-json", encoding="utf-8")
+
+            mod_dup_meta = f21 / "org.example/dupmeta/1.0"
+            (mod_dup_meta / "1111").mkdir(parents=True)
+            (mod_dup_meta / "1111/dupmeta.aar").write_bytes(b"x")
+            for hdir in ("2222", "3333"):
+                (mod_dup_meta / hdir).mkdir(parents=True)
+                (mod_dup_meta / hdir / "dupmeta-1.0.module").write_text(
+                    json.dumps({"variants": [{"files": [{"name": "dupmeta.aar", "url": "dupmeta-1.0.aar"}]}]}),
+                    encoding="utf-8",
+                )
+
+            mod_dup_target = f21 / "org.example/duptarget/1.0"
+            for hdir in ("1111", "2222"):
+                (mod_dup_target / hdir).mkdir(parents=True)
+                (mod_dup_target / hdir / "duptarget.aar").write_bytes(b"x")
+            (mod_dup_target / "3333").mkdir(parents=True)
+            (mod_dup_target / "3333/duptarget-1.0.module").write_text(
+                json.dumps({"variants": [{"files": [{"name": "duptarget.aar", "url": "duptarget-1.0.aar"}]}]}),
+                encoding="utf-8",
+            )
+
+            mod_huge = f21 / "org.example/hugemod/1.0"
+            (mod_huge / "1111").mkdir(parents=True)
+            (mod_huge / "1111/hugemod.aar").write_bytes(b"x")
+            (mod_huge / "2222").mkdir(parents=True)
+            pad = " " * (MOD.MAX_MODULE_METADATA_BYTES + 16)
+            (mod_huge / "2222/hugemod-1.0.module").write_text(
+                '{"variants":[{"files":[{"name":"hugemod.aar","url":"hugemod-1.0.aar"}]}]}' + pad,
+                encoding="utf-8",
+            )
+
+            # Direct ambiguous files must not fall back to .module lookup.
+            (f21 / "org.example/dup/1.0/3333").mkdir(parents=True)
+            (f21 / "org.example/dup/1.0/3333/dup-alias.jar").write_bytes(b"alias")
+            (f21 / "org.example/dup/1.0/4444").mkdir(parents=True)
+            (f21 / "org.example/dup/1.0/4444/dup-1.0.module").write_text(
+                json.dumps({"variants": [{"files": [{"name": "dup-alias.jar", "url": "dup-1.0.jar"}]}]}),
+                encoding="utf-8",
+            )
+
             with self.proxy(
                 self.client, token, gradle_user_home=ghome, maven_upstreams=(upstream_url,)
             ) as (proxy, port, _):
@@ -1024,12 +1118,47 @@ class R2CiCacheTest(unittest.TestCase):
                         f"{base}/demo-1.0.pom.md5",
                         expected=b"1cc2f4587cb4ddf49a1284cdb0b2c530",
                     )
+
+                    # KMP -android.aar HEAD, GET, and checksums serve locally via .module url->name lookup.
+                    coil_base = f"/{token}/maven-central/io/coil-kt/coil3/coil-android/3.6.3"
+                    conn.request("HEAD", f"{coil_base}/coil-android-3.6.3.aar")
+                    cr = conn.getresponse()
+                    self.assertEqual(cr.status, 200)
+                    self.assertEqual(cr.getheader("Content-Length"), str(len(aar_bytes)))
+                    self.assertEqual(cr.read(), b"")
+                    self.assert_request(
+                        conn,
+                        200,
+                        "GET",
+                        f"{coil_base}/coil-android-3.6.3.aar.sha1",
+                        expected=b"60569c50a26ac62e7fe52fbad3142e5f2616d55c",
+                    )
+                    self.assert_request(
+                        conn, 200, "GET", f"{coil_base}/coil-android-3.6.3.aar", expected=aar_bytes
+                    )
                     self.assertEqual(len(self.mock_r2.requests), 0)
                     self.assertEqual(len(upstream.requests), 0)
 
-                    # Symlinked and ambiguous local artifacts fall through (404 when absent upstream).
-                    self.assert_request(conn, 404, "GET", f"/{token}/maven-central/org/example/link/1.0/link-1.0.jar")
-                    self.assert_request(conn, 404, "GET", f"/{token}/maven-central/org/example/dup/1.0/dup-1.0.jar")
+                    # Symlinked, ambiguous, and unsafe .module local artifacts fall through (404 when absent upstream).
+                    for miss in (
+                        "org/example/link/1.0/link-1.0.jar",
+                        "org/example/dup/1.0/dup-1.0.jar",
+                        "org/example/conflict/1.0/conflict-1.0.aar",
+                        "org/example/traversal/1.0/traversal-1.0.aar",
+                        "org/example/nested/1.0/nested-1.0.aar",
+                        "org/example/modlink/1.0/modlink-1.0.aar",
+                        "org/example/corruptmod/1.0/corruptmod-1.0.aar",
+                        "org/example/dupmeta/1.0/dupmeta-1.0.aar",
+                        "org/example/duptarget/1.0/duptarget-1.0.aar",
+                        "org/example/hugemod/1.0/hugemod-1.0.aar",
+                    ):
+                        self.assert_request(conn, 404, "GET", f"/{token}/maven-central/{miss}")
+                        conn.request("HEAD", f"/{token}/maven-central/{miss}")
+                        hr = conn.getresponse()
+                        hr.read()
+                        self.assertEqual(hr.status, 404, miss)
+                    # HEAD probes never issue R2 HeadObject requests.
+                    self.assertEqual([req for req in self.mock_r2.requests if req[0] == "HEAD"], [])
 
                     # Path traversal, empty segments, and query strings are rejected without hitting R2/upstream.
                     r2_before = len(self.mock_r2.requests)
@@ -1045,7 +1174,7 @@ class R2CiCacheTest(unittest.TestCase):
                     self.assertEqual(len(upstream.requests), up_before)
 
                 stats = proxy.snapshot_stats()
-                self.assertEqual(stats["maven_local_hits"], 6)
+                self.assertEqual(stats["maven_local_hits"], 9)
                 self.assertEqual(stats["maven_r2_hits"], 0)
                 self.assertEqual(stats["maven_upstream_hits"], 0)
 
@@ -1065,16 +1194,22 @@ class R2CiCacheTest(unittest.TestCase):
                     self.assertEqual(self.mock_r2.objects[r2_key], payload)
                     self.assertEqual(len(upstream.requests), 1)
 
-                    # Warm GET and HEAD serve from R2 with zero upstream traffic and reuse pooled R2 socket.
+                    # Warm GET serves from R2 with zero upstream traffic and reuses pooled R2 socket.
                     conns_before = self.mock_r2.accepted_connections
                     self.assert_request(conn, 200, "GET", f"/{token}/maven-central/{rel}", expected=payload)
+                    self.assertEqual(len(upstream.requests), 1)
+                    self.assertEqual(self.mock_r2.accepted_connections, conns_before)
+
+                    # Local-miss HEAD bypasses R2 (never issues HeadObject) and hits upstream directly.
+                    r2_before_head = len(self.mock_r2.requests)
                     conn.request("HEAD", f"/{token}/maven-central/{rel}")
                     hr = conn.getresponse()
                     self.assertEqual(hr.status, 200)
                     self.assertEqual(hr.getheader("Content-Length"), str(len(payload)))
                     self.assertEqual(hr.read(), b"")
-                    self.assertEqual(len(upstream.requests), 1)
-                    self.assertEqual(self.mock_r2.accepted_connections, conns_before)
+                    self.assertEqual(len(self.mock_r2.requests), r2_before_head)
+                    self.assertEqual(len(upstream.requests), 2)
+                    self.assertEqual(upstream.requests[-1], ("HEAD", f"/{rel}"))
 
                     # Client PUT to maven-central is forbidden (405, never writes to R2).
                     conn.request("PUT", f"/{token}/maven-central/{rel}", body=b"evil", headers={"Content-Length": "4"})
@@ -1126,10 +1261,10 @@ class R2CiCacheTest(unittest.TestCase):
                     self.assertIn(b"405", resp)
 
                 stats = proxy.snapshot_stats()
-                self.assertEqual(stats["maven_upstream_hits"], 2)
+                self.assertEqual(stats["maven_upstream_hits"], 3)
                 self.assertEqual(stats["maven_puts"], 1)
                 self.assertEqual(stats["maven_already_cached"], 1)
-                self.assertEqual(stats["maven_r2_hits"], 2)
+                self.assertEqual(stats["maven_r2_hits"], 1)
                 self.assertEqual(stats["maven_bytes_written"], len(payload))
                 self.assertEqual(stats["maven_bytes_read"], 2 * len(payload) + len(race_bytes))
 
@@ -1164,12 +1299,14 @@ class R2CiCacheTest(unittest.TestCase):
                 maven_upstreams=(primary_url, secondary_url),
             ) as (proxy, port, _):
                 with closing(http.client.HTTPConnection("127.0.0.1", port, timeout=5)) as conn:
-                    # HEAD falls back on primary 429 -> secondary 200 without caching.
+                    # HEAD falls back on primary 429 -> secondary 200 without hitting R2 or caching.
+                    r2_before_head = len(self.mock_r2.requests)
                     conn.request("HEAD", f"/{token}/maven-central/{rel_429}")
                     hr = conn.getresponse()
                     self.assertEqual(hr.status, 200)
                     self.assertEqual(hr.getheader("Content-Length"), str(len(jar_bytes)))
                     hr.read()
+                    self.assertEqual(len(self.mock_r2.requests), r2_before_head)
 
                     # GET falls back on primary 429 -> secondary 200 and caches in R2.
                     self.assert_request(conn, 200, "GET", f"/{token}/maven-central/{rel_429}", expected=jar_bytes)
