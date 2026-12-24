@@ -64,7 +64,8 @@ final class MessageArtifactResourceTests: XCTestCase {
       ![Story](</artifacts/image00005.png> "1080x1920") · ![Long](</artifacts/image00006.png> "1080x15040")
       """)
     XCTAssertEqual(rows.map { $0.items.count }, [2, 1, 1, 1, 1])
-    XCTAssertEqual(rows.compactMap(\.ratio), [16.0 / 9, 0.75, 1179.0 / 2556, 9.0 / 16, 9.0 / 20])
+    let expectedRatios: [CGFloat] = [16.0 / 9, 0.75, 1179.0 / 2556, 9.0 / 16, 9.0 / 20]
+    XCTAssertEqual(rows.compactMap(\.ratio), expectedRatios)
   }
 
   func testOnlySizedImagesDetermineTheTenPercentGalleryBoundary() async throws {
