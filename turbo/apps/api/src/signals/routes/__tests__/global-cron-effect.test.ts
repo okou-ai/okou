@@ -5266,7 +5266,7 @@ describe("Morning Brief dispatch", () => {
         }),
         [204],
       );
-      const title = String.raw`项目 "Updated" \ 🌏`;
+      const title = '\uFEFF项目 "Updated" \\ 🌏';
       await chats.renameThread(actor, added.id, title);
       await chats.requestSetThreadArchived(actor, added.id, true, [204]);
       await expect(compact()).resolves.toMatchObject({ scopes: 0 });
