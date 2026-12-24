@@ -396,7 +396,6 @@ function createThreadPanelPreviewSignals(
   };
 }
 
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.previewSession$
 function createThreadTool(threadId: string) {
   const previewSession$ = state<ThreadPanelArtifactSource | null>(null);
   const tool$ = computed((get): ThreadPanelTarget | null => {
@@ -432,7 +431,12 @@ function createThreadTool(threadId: string) {
       }
     }
   });
-  return { tool$, previewSession$ };
+  const selectPreview$ = command(
+    ({ set }, target: ThreadPanelTarget | null) => {
+      set(previewSession$, target?.type === "artifact" ? target.source : null);
+    },
+  );
+  return { tool$, selectPreview$ };
 }
 
 export function createThreadPanelSignals(
@@ -440,7 +444,7 @@ export function createThreadPanelSignals(
   artifactCatalog: ArtifactCatalogViewSignals,
   artifactDetails: ReturnType<typeof createMessageArtifactDetails>,
 ): ThreadPanelSignals {
-  const { tool$, previewSession$ } = createThreadTool(threadId);
+  const { tool$, selectPreview$ } = createThreadTool(threadId);
   const readCatalogOwner$ = command(({ get }) => {
     const target = get(tool$);
     return target?.type === "artifact" && target.source.kind === "catalog"
@@ -467,7 +471,7 @@ export function createThreadPanelSignals(
       }
       set(imageCanvas.reset$);
 
-      set(previewSession$, target.type === "artifact" ? target.source : null);
+      set(selectPreview$, target);
       detach(
         set(refreshWorkspaceLayout$, get(pageSignal$)),
         Reason.DomCallback,
@@ -492,7 +496,7 @@ export function createThreadPanelSignals(
 
   const dismiss$ = command(({ get, set }) => {
     set(resetPanelSessionSignal$);
-    set(previewSession$, null);
+    set(selectPreview$, null);
     set(internalFullscreen$, false);
     set(automationEditor.setEditingAutomation$, null);
     set(imageCanvas.reset$);

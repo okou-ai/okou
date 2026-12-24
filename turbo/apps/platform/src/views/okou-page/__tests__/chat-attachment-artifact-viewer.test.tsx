@@ -14,7 +14,13 @@ import {
 } from "./chat-attachment-test-helpers.ts";
 import { createHash } from "node:crypto";
 import { test, expect } from "vitest";
-import { screen, within, waitFor, fireEvent } from "@testing-library/react";
+import {
+  act,
+  screen,
+  within,
+  waitFor,
+  fireEvent,
+} from "@testing-library/react";
 import { HttpResponse } from "msw";
 import { unzipSync, strFromU8 } from "fflate";
 import { hostContract } from "@okouai/api-contracts/contracts/host";
@@ -38,6 +44,7 @@ import {
   conversation,
   serveReference,
   serveUploaded,
+  uploadedArtifact,
 } from "./attachment-preview-boundaries.ts";
 const context = testContext();
 const site = "https://launch-site.okou.app/";
@@ -123,6 +130,89 @@ test("chat-attachment-artifact-viewer-001 reopening the private text requests a 
   click(open);
   const again = await screen.findByTestId("artifact-sidebar");
   await within(again).findByText("Renewed content");
+});
+
+test("closing an unavailable attachment lets the same chat retry it", async () => {
+  const file = attachment("retry.txt", "text/plain");
+  serveUploaded(context, [file]);
+  context.mocks.http.get(file.url.split("?")[0], () => {
+    return HttpResponse.text("Recovered notes");
+  });
+  mockAttachmentChat(context, { chatEvents: [userRow(fileParts([file]))] });
+  let available = false;
+  mockMessageArtifactDetails(context, () => {
+    return available ? [uploadedArtifact(file)] : [];
+  });
+  await setupPage({
+    context,
+    path: "/chats/" + ATTACHMENT_THREAD_ID,
+    host: "app.okou.ai",
+  });
+  const open = await findAction("button", "Open text preview for retry.txt");
+  click(open);
+  const unavailable = await screen.findByTestId(
+    "thread-sidebar-artifact-unavailable",
+  );
+  expect(unavailable).toHaveTextContent(
+    "This artifact is no longer available.",
+  );
+  click(await findAction("button", "Close artifact", unavailable));
+  await waitFor(() => {
+    expect(unavailable).not.toBeInTheDocument();
+  });
+  available = true;
+  click(open);
+  const preview = await screen.findByTestId("artifact-sidebar");
+  await within(preview).findByText("Recovered notes");
+});
+
+test("a late attachment failure cannot replace a newer preview in the same chat", async () => {
+  const slow = attachment("earlier.txt", "text/plain");
+  const next = attachment("later.txt", "text/plain");
+  serveUploaded(context, [slow, next]);
+  context.mocks.http.get(next.url.split("?")[0], () => {
+    return HttpResponse.text("Latest notes");
+  });
+  mockAttachmentChat(context, {
+    chatEvents: [userRow(fileParts([slow, next]))],
+  });
+  const started = context.mocks.deferred<void>();
+  const release = context.mocks.deferred<void>();
+  const returned = context.mocks.deferred<void>();
+  mockMessageArtifactDetails(context, async (url) => {
+    if (url.includes(slow.id)) {
+      started.resolve();
+      await release.promise;
+      returned.resolve();
+      return [];
+    }
+    return [uploadedArtifact(next)];
+  });
+  await setupPage({
+    context,
+    path: "/chats/" + ATTACHMENT_THREAD_ID,
+    host: "app.okou.ai",
+  });
+  const earlier = await findAction(
+    "button",
+    "Open text preview for earlier.txt",
+  );
+  const later = await findAction("button", "Open text preview for later.txt");
+  click(earlier);
+  await started.promise;
+  click(later);
+  const preview = await screen.findByTestId("artifact-sidebar");
+  await within(preview).findByText("Latest notes");
+  await act(async () => {
+    release.resolve();
+    await returned.promise;
+  });
+  expect(screen.getByTestId("artifact-sidebar")).toHaveTextContent(
+    "Latest notes",
+  );
+  expect(
+    screen.queryByTestId("thread-sidebar-artifact-unavailable"),
+  ).toBeNull();
 });
 
 test("a free workspace can download a ZIP uploaded in chat", async () => {
