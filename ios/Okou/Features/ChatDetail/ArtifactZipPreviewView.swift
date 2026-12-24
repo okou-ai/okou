@@ -36,15 +36,23 @@ struct ArtifactZipArchiveView: View {
         }
       }
       .okouGroupedBackground()
+      .scrollDismissesKeyboard(.immediately)
       .overlay {
         if files.isEmpty {
           OkouEmptyState("No results", icon: "search", description: Text("Try another search."))
         }
       }
-      .searchable(
-        text: $query, placement: .navigationBarDrawer(displayMode: .always),
-        prompt: Text("Search files and folders", tableName: "ZipPreview")
-      )
+      // Keep the filter in the list's layout so pushing an entry never hides the sheet toolbar.
+      .safeAreaBar(edge: .top, spacing: 0) {
+        OkouSearchBar {
+          OkouSearchField(
+            text: $query,
+            prompt: LocalizedStringResource("Search files and folders", table: "ZipPreview"),
+            placement: .inline)
+        }
+        .padding(.horizontal, OkouSpace.lg)
+        .padding(.vertical, OkouSpace.sm)
+      }
       .accessibilityIdentifier("artifact-zip-list")
     }
   }
