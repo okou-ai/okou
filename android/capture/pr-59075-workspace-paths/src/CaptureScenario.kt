@@ -225,6 +225,9 @@ class CaptureScenario {
                     }
                     checkNotNull(device.waitObject(editText(true).textContains("brief.md"))).click()
                     awaitIme(scenario, true)
+                    // Clear the transient touch handle from the next line of the note.
+                    check(device.pressKeyCode(KeyEvent.KEYCODE_MOVE_END, KeyEvent.META_CTRL_ON))
+                    awaitIme(scenario, true)
                     checkNotNull(device.waitObject(send))
                     snap("note")
                 }
