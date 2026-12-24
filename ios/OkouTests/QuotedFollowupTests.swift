@@ -16,7 +16,9 @@ final class QuotedFollowupTests: XCTestCase {
     let commit = "ec1d71f8efbfafff8a876b59dbafec43beadb02b"
     let message = output("Orders `\(first)` and `\(second)` in `\(commit)`")
     let content = await cache.content(for: message.text)
-    let visible = String(content.characters)
+    let parser = PreparedMessageParser(content: content, drawsInlineCode: true)
+    let rendered = try parser.attributedString(for: message.text)
+    let visible = String(rendered.characters)
     XCTAssertEqual(visible, "Orders \(first) and \(second) in \(commit)")
 
     let selection = try XCTUnwrap(
