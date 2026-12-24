@@ -72,8 +72,7 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     maintainer: "ethan@okou.ai",
     description:
       "Collapse and restore the workspace panel with Command or Ctrl + Shift + B.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+    enabled: true,
   },
   [FeatureSwitchKey.KeepPanelOnNavigation]: {
     maintainer: "ethan@okou.ai",
@@ -206,11 +205,7 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     maintainer: "ethan@okou.ai",
     description:
       "Show third-party logos on replies and model names beside the timer during and after each run.",
-    enabled: false,
-    enabledOrgIdHashes: [
-      ...STAFF_ORG_ID_HASHES,
-      ...EXTERNAL_BETA_BATCH_1_ORG_ID_HASHES,
-    ],
+    enabled: true,
   },
   [FeatureSwitchKey.ChatReplyNameLine]: {
     maintainer: "tongx@okou.ai",
