@@ -425,5 +425,52 @@ gate(android, 'ci-gate-android', other_release, True)
 for target in ['', 'unknown', 'true']:
     gate(android, 'ci-gate-android', other_release | {'needs.detect.outputs.android-release': target}, False)
 
+# ci-gate-android and ci-gate-ios steps follow CI_BYPASS_ANDROID_TEST / CI_BYPASS_IOS_TEST
+# via continue-on-error on non-release runs (including pull_request) while keeping releases
+# and failed detect hard-gated.
+android_validate = next(s for s in android_gate['steps'] if s.get('name') == 'Validate CI results')
+android_download = next(s for s in android_gate['steps'] if s.get('name') == 'Download Debug device shard results')
+android_coverage = next(s for s in android_gate['steps'] if s.get('name') == 'Verify complete Debug device coverage')
+assert android_validate.get('id') == 'validate'
+assert android_download.get('id') == 'download'
+for step in [android_validate, android_download, android_coverage]:
+    for detect_result in ['success', 'failure']:
+        for release_flag in ['', 'false', 'true']:
+            for bypass_flag in ['true', '1', 'false', '']:
+                inputs = {
+                    'needs.detect.result': detect_result,
+                    'needs.detect.outputs.android-release': release_flag,
+                    'vars.CI_BYPASS_ANDROID_TEST': bypass_flag,
+                }
+                expected_coe = (
+                    detect_result == 'success'
+                    and release_flag != 'true'
+                    and bypass_flag in ('true', '1')
+                )
+                assert condition({'if': step['continue-on-error']}, inputs) == expected_coe, (step['name'], inputs)
+for step in android_gate['steps'][1:]:
+    assert "steps.validate.outcome == 'success'" in step['if'], step
+
+ios = workflow('ios')
+ios_gate = ios['ci-gate-ios']
+ios_validate = next(s for s in ios_gate['steps'] if s.get('name') == 'Validate iOS check results')
+ios_receipt = next(s for s in ios_gate['steps'] if s.get('name') == 'Record ordinary queue test evidence')
+assert ios_validate.get('id') == 'validate'
+assert "steps.validate.outcome == 'success'" in ios_receipt['if']
+for detect_result in ['success', 'failure']:
+    for release_flag in ['false', 'true', '']:
+        for bypass_flag in ['true', '1', 'false', '']:
+            inputs = {
+                'needs.detect.result': detect_result,
+                'needs.detect.outputs.release': release_flag,
+                'vars.CI_BYPASS_IOS_TEST': bypass_flag,
+            }
+            expected_coe = (
+                detect_result == 'success'
+                and release_flag == 'false'
+                and bypass_flag in ('true', '1')
+            )
+            assert condition({'if': ios_validate['continue-on-error']}, inputs) == expected_coe, inputs
+
 print('native-only workflow selection and gates: ok')
 PY
