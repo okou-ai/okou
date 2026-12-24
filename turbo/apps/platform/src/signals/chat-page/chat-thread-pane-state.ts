@@ -17,19 +17,23 @@ export type ChatThreadPaneState =
 const internalLeftPane$ = state<ChatThreadPaneState>(null);
 const internalRightPane$ = state<ChatThreadPaneState>(null);
 
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.thread.responseFeedback.draft$
 export const currentLeftPane$ = computed((get): ChatThreadPaneState => {
   return get(internalLeftPane$);
 });
 
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.thread.responseFeedback.draft$
 export const currentRightPane$ = computed((get): ChatThreadPaneState => {
   return get(internalRightPane$);
 });
 
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.responseFeedback.draft$
 export const currentLeftThread$ = computed((get): ChatPanelSignals | null => {
   const pane = get(internalLeftPane$);
   return pane?.kind === "thread" ? pane.thread : null;
 });
 
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.responseFeedback.draft$
 export const currentRightThread$ = computed((get): ChatPanelSignals | null => {
   const pane = get(internalRightPane$);
   return pane?.kind === "thread" ? pane.thread : null;

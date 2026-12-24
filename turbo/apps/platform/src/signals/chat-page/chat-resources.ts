@@ -67,6 +67,7 @@ export const copyChatResourceArtifact$ = command(
   },
 );
 
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.catalog.copyId$
 export function createChatResourceSignals(
   catalog: ReturnType<typeof createThreadResourceCatalog>,
   initialEventsReady$: Computed<boolean>,

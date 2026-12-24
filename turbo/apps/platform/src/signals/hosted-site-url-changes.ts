@@ -3,6 +3,7 @@ import { pageVersion$ } from "./page-signal.ts";
 
 // Confirmed renames belong to the current page, so all open preview surfaces
 // update together without retaining a cross-page URL cache.
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return
 const changesState$ = computed((get) => {
   get(pageVersion$);
   return state<Readonly<Record<string, string>>>({});

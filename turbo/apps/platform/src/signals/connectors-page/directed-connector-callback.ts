@@ -13,6 +13,7 @@ interface CallbackAttempt {
   readonly completed: boolean;
 }
 
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return
 const pageCallbackAttempt$ = computed((get) => {
   get(pageVersion$);
   return state<CallbackAttempt | null>(null);

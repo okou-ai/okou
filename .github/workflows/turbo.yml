@@ -571,7 +571,7 @@ jobs:
           ref: ${{ github.sha }}
           fetch-depth: 2
       - uses: ./.github/actions/toolchain-init
-      - name: Check reduction-only database and API inventories
+      - name: Check reduction-only database, API and Platform inventories
         working-directory: turbo
         shell: bash
         env:
@@ -599,6 +599,14 @@ jobs:
           pnpm lint:transactions "$base"
           pnpm lint:storage "$base"
           pnpm lint:wait-until "$base"
+          # The first merge introduces both the rule and the dated inventory.
+          if git cat-file -e "$base:turbo/packages/eslint-rules/src/ccstate/state-return.ts" 2>/dev/null; then
+            git diff --no-renames --unified=0 "$base" HEAD -- apps/platform/src apps/api/src |
+              awk '/^\+[[:space:]]*\/\/ ccstate\/no-state-return legacy / {
+                print "Do not add ccstate/no-state-return legacy markers. Keep writable State private."
+                failed = 1
+              } END { exit failed }'
+          fi
 
   lint-style:
     needs: [detect-turbo-ts-checks]
@@ -1312,6 +1320,9 @@ jobs:
       - name: Test database transaction policy
         working-directory: turbo
         run: pnpm -F @okouai/eslint-rules exec vitest run src/api/__tests__/no-db-transaction.test.ts src/api/__tests__/db-transaction-policy.test.ts --maxWorkers=1
+      - name: Test ccstate return policy
+        working-directory: turbo
+        run: pnpm -F @okouai/eslint-rules exec vitest run src/ccstate/__tests__/no-state-return.test.ts --maxWorkers=1
       - name: Test API waitUntil policy
         working-directory: turbo
         run: pnpm -F @okouai/eslint-rules exec vitest run src/api/__tests__/no-wait-until.test.ts src/api/__tests__/wait-until-policy.test.ts --maxWorkers=1

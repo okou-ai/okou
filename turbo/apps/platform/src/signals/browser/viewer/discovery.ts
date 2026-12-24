@@ -30,6 +30,7 @@ interface DiscoveryOptions {
 
 type RefreshScope = "all" | "members";
 
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.dirty$
 function createDiscoveryState(model: DiscoveryModel) {
   const dirty$ = state<ReadonlySet<string>>(new Set());
   const fullWanted$ = state(false);

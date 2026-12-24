@@ -55,6 +55,7 @@ function recordPendingChoice<T>(
   );
 }
 
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.pendingVisibility$
 function createSiteVisibilitySignals(
   site$: Computed<Promise<SiteUrl | null>>,
   knownArtifactId?: string,
@@ -182,6 +183,7 @@ function createSiteUrlCheck(validation$: State<Validation>) {
   );
 }
 
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.draft$
 function createSiteUrlEditorSignals(
   details$: Computed<Promise<SiteUrl | null>>,
   saved$: State<SiteUrl | null>,
@@ -284,6 +286,7 @@ function createSiteUrlEditorSignals(
   };
 }
 
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.saved$
 function createSiteUrlSignals(sourceUrl: string) {
   const saved$ = state<SiteUrl | null>(null);
   const currentUrl$ = computed((get) => {
@@ -322,6 +325,7 @@ function createSiteUrlSignals(sourceUrl: string) {
   return { saved$, details$, copyUrl$ };
 }
 
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.visibility.pendingVisibility$
 function createSiteSharingSettings(
   details$: Computed<Promise<SiteUrl | null>>,
   knownArtifactId?: string,
@@ -410,6 +414,7 @@ function createHostedSiteSaveCommand(args: {
   );
 }
 
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.pendingVisibility$
 function createHostedSiteShareSession(sourceUrl: string, artifactId?: string) {
   const signal$ = state<AbortSignal | null>(null);
   const {
@@ -513,11 +518,13 @@ export type HostedSiteShareSession = ReturnType<
   typeof createHostedSiteShareSession
 >;
 
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.session$.result.pendingVisibility$
 function createHostedSiteShareScope() {
   const source$ = state<{
     readonly url: string;
     readonly artifactId?: string;
   } | null>(null);
+  // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.pendingVisibility$
   const session$ = computed((get) => {
     const source = get(source$);
     return source
@@ -567,6 +574,7 @@ const scopes = Object.freeze({
   sidebar: createHostedSiteShareScope(),
   "hover-card": createHostedSiteShareScope(),
 });
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.session$.result.pendingVisibility$
 export function getHostedSiteShareScope(surface: keyof typeof scopes) {
   return scopes[surface];
 }

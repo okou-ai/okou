@@ -386,6 +386,7 @@ function isSelectionInteractionTarget(target: EventTarget | null): boolean {
   );
 }
 
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.internalSelection$
 function createSelectionState(threadId: string, artifactOnly = false) {
   const internalSelection$ = state<CapturedFeedbackSelection | null>(null);
   const pendingCopyCount$ = state(0);
@@ -527,6 +528,7 @@ function createStartFeedback(
  * Builds the composer a forward is written in. The thread graph supplies it at
  * construction because that composer is itself built from the thread graph.
  */
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.prepare$.result.composer.create.imageSize$
 export type ChatForwardComposerFactory = (
   target: ChatForwardTarget,
   forward: ChatForwardContext,
@@ -568,6 +570,7 @@ function showForkSent(): void {
   );
 }
 
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.prepareRequest$.result<Promise>.composer.create.imageSize$
 function createForwardState(
   closeSelection$: Command<void, []>,
   createComposer: ChatForwardComposerFactory,
@@ -582,6 +585,7 @@ function createForwardState(
       })
     | null
   >(null);
+  // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.prepare$.result.composer.create.imageSize$
   const preparation$ = computed((get) => {
     const request = get(request$);
     return request
@@ -600,6 +604,7 @@ function createForwardState(
   const forwardTarget$ = computed((get) => {
     return get(request$)?.target ?? null;
   });
+  // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return<Promise>.composer.create.imageSize$
   const forwardComposer$ = computed((get) => {
     return get(preparationResult$);
   });
@@ -614,6 +619,7 @@ function createForwardState(
     showForkSent();
   });
   const prepareRequest$ = command(
+    // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return<Promise>.composer.create.imageSize$
     async (
       { get, set },
       request: ForwardComposerRequest,
@@ -925,6 +931,7 @@ function createListenersRef({
   );
 }
 
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.forwardComposer$.result<Promise>.composer.create.imageSize$
 export function createChatThreadFeedbackSignals(
   threadId: string,
   feedback: ComposerFeedbackSignals,

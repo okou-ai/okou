@@ -70,6 +70,7 @@ function isKeyboardScrollAllowedTarget(
   );
 }
 
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.responseFeedback.draft$
 function resolveKeyboardScrollThread(
   leftThread: ChatPanelSignals | null,
   rightThread: ChatPanelSignals | null,
@@ -84,6 +85,7 @@ function resolveKeyboardScrollThread(
   return leftThread;
 }
 
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.responseFeedback.draft$
 function containingChatThread(
   target: EventTarget | null,
   leftThread: ChatPanelSignals | null,
@@ -139,6 +141,7 @@ interface ChatPageShortcutActions {
 
 interface ChatPageShortcutSetup {
   doc: Document;
+  // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.responseFeedback.draft$
   focusedThread: () => ChatPanelSignals | null;
   navigateFocusedThread: (direction: "prev" | "next") => void | Promise<void>;
 }
@@ -364,6 +367,7 @@ export const setChatKeyboardScrollRoot$ = onRef(
     let activeThreadId: string | null = null;
     const doc = el.ownerDocument;
 
+    // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.responseFeedback.draft$
     const containingThread = (target: EventTarget | null) => {
       return containingChatThread(
         target,
@@ -377,6 +381,7 @@ export const setChatKeyboardScrollRoot$ = onRef(
     const markActiveThread = (event: Event) => {
       activeThreadId = containingThread(event.target)?.threadId ?? null;
     };
+    // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.responseFeedback.draft$
     const focusedThread = () => {
       return containingThread(doc.activeElement) ?? get(currentLeftThread$);
     };

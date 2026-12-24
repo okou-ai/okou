@@ -1173,6 +1173,7 @@ function createDraftThreadIdentitySignals() {
   return { reserveThreadIdentity$, confirmThreadIdentity$ };
 }
 
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.internalVoiceClipIds$
 function createDraftVoiceClipSignals() {
   const internalVoiceClipIds$ = state<readonly string[]>([]);
   const voiceClipIds$ = computed((get) => {
@@ -1205,6 +1206,7 @@ function createDraftVoiceClipSignals() {
   };
 }
 
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.internalAttachments$
 function createDraftAttachmentSignals() {
   const internalAttachments$ = state<ChatAttachment[]>([]);
   const attachments$ = computed((get) => {

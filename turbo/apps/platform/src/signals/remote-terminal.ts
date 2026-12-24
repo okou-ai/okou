@@ -404,6 +404,7 @@ async function runView(
   }
 }
 
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.view$
 function createTerminalState() {
   const view$ = state<View>(initial());
   const terminalView$ = computed((get) => {

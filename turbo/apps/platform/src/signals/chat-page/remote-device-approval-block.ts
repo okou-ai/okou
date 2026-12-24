@@ -145,6 +145,7 @@ type ApprovalAttempt =
   | { readonly step: "save"; readonly revision: number }
   | { readonly step: "continuation" };
 
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.attempt$
 function createApprovalProgress(
   action: RemoteDeviceApprovalDescriptor,
   receipts$: CardInputReceipts,
@@ -226,6 +227,7 @@ function createApprovalProgress(
   };
 }
 
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.duration$
 function createRemoteDeviceApprovalSignals(
   action: RemoteDeviceApprovalDescriptor,
   receipts$: CardInputReceipts,
@@ -335,6 +337,7 @@ export type RemoteDeviceApprovalSignals = ReturnType<
   typeof createRemoteDeviceApprovalSignals
 >;
 
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.register$.result.duration$
 export function createRemoteDeviceApprovalRegistry(
   receipts$: CardInputReceipts,
 ) {
@@ -342,6 +345,7 @@ export function createRemoteDeviceApprovalRegistry(
     (action: RemoteDeviceApprovalDescriptor) => {
       return action.originalUrl;
     },
+    // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.duration$
     (action) => {
       return createRemoteDeviceApprovalSignals(action, receipts$);
     },
@@ -365,6 +369,7 @@ export const remoteDeviceApprovalLink$ = computed((get) => {
 });
 
 const linkSignals$ = state<RemoteDeviceApprovalSignals | null>(null);
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.duration$
 export const remoteDeviceApprovalLinkSignals$ = computed((get) => {
   return get(linkSignals$);
 });

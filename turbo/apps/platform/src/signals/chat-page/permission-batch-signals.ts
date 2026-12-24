@@ -75,6 +75,7 @@ function createBatchResources(descriptor: PermissionBatchActionDescriptor) {
 }
 type BatchResources = ReturnType<typeof createBatchResources>;
 
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.expiresIn$
 function createBatchState(descriptor: PermissionBatchActionDescriptor) {
   const expiresIn$ = state<UserPermissionGrantExpiresIn>(
     descriptor.expiresIn ?? DEFAULT_USER_PERMISSION_GRANT_EXPIRES_IN,
@@ -266,6 +267,7 @@ function createBatchSaveCommand(
 }
 
 /** Constructed by the thread registry or route graph, never during React render. */
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.expiresIn$
 export function createPermissionBatchSignals(
   descriptor: PermissionBatchActionDescriptor,
 ) {
@@ -311,6 +313,7 @@ export type PermissionBatchSignals = ReturnType<
   typeof createPermissionBatchSignals
 >;
 
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.register$.result.expiresIn$
 export function createPermissionBatchCardSignalsRegistry(
   receipts$: CardInputReceipts,
 ) {
@@ -321,6 +324,7 @@ export function createPermissionBatchCardSignalsRegistry(
         permissionBatchActionResourceKey(descriptor)
       );
     },
+    // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.expiresIn$
     (descriptor) => {
       return createPermissionBatchSignals(
         withCardReceipt(descriptor, receipts$),

@@ -102,6 +102,7 @@ function hasPendingReceipts(
 }
 
 /** Private semantic queue state; no native effects or captured accessors. */
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.jobs$
 function createQueueOwnership(
   lifecycle: InputLifecycle,
   isCurrent$: Computed<boolean>,

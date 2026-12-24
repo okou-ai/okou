@@ -280,6 +280,7 @@ interface SelectedSessionHost {
 }
 
 /** Published attachment identity is stable even while initialization is pending. */
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.failure$
 function createSelectedSession(
   attached: AttachedSelection,
   authority: SessionAuthority,
@@ -646,6 +647,7 @@ interface ControllerLinks {
   readonly dispose$: Command<void, []>;
 }
 
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.clientState$
 function createControllerAtoms(canvas: HTMLCanvasElement) {
   const resetOwner$ = resetSignal();
   const resetSelection$ = resetSignal();
@@ -774,6 +776,7 @@ interface ControllerOwner {
   readonly frameCleared$: Command<void, []>;
 }
 
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.clientState$
 function createControllerState(
   model: ViewerSignals,
   connection: BrowserConnection,
@@ -1311,6 +1314,7 @@ function createCaptureRecoveryGraph(
   return { captureFailed$ };
 }
 
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.selectedSession$.result.failure$
 function createSelectedSessionsGraph(
   context: ControllerContext<
     | "attachedState$"
@@ -1363,6 +1367,7 @@ function createSelectedSessionsGraph(
       set(get(links$).scheduleCapture$);
     },
   );
+  // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.failure$
   const selectedSession$: Computed<SelectedSession | null> = computed((get) => {
     const attached = get(attachedState$);
     const directory = get(directory$);
@@ -4344,6 +4349,7 @@ function createImageRetryGraph(
   >,
 ): Pick<ControllerLinks, "retryImage$"> {
   const { model, selectedOwner$, framesState$, assertAvailable$ } = context;
+  // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.selected.failure$
   const retryStartingGraph$ = computed((get) => {
     const selected = get(get(links$).selectedSession$);
     const image = get(model.imageRecovery$);
@@ -4645,6 +4651,7 @@ function createVisibilitySettingsGraph(
   const authorized$ = computed((get) => {
     return get(authority$) && !get(authorityRevoked$);
   });
+  // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.failure$
   const retainable$ = computed((get): SelectedSession | null => {
     const selected = get(get(links$).selectedSession$);
     return selected &&
@@ -4772,6 +4779,7 @@ function createAuthoritySettingsGraph(
     nativeHost,
     wake$,
   } = context;
+  // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.failure$
   const retainableSession$ = computed((get): SelectedSession | null => {
     const selected = get(get(links$).selectedSession$);
     return selected &&
@@ -5083,6 +5091,7 @@ export function createBrowserController(
   owner: ControllerOwner,
 ) {
   const context = createControllerState(model, connection, canvas, owner);
+  // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.selectedSession$.result.failure$
   const links$: Computed<ControllerLinks> = computed(() => {
     return graph;
   });

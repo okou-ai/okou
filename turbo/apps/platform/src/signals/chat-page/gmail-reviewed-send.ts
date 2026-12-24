@@ -171,6 +171,7 @@ function createReviewEvents(
   return { submit$, reconcileReview$ };
 }
 
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.approval$.result.workspaceApproval.selection$
 export function createGmailReview(mailDraftId: string) {
   const pending$ = state<GmailReview | null>(null);
   const active$ = state<ReviewOperation | null>(null);
@@ -282,6 +283,7 @@ export function createGmailReview(mailDraftId: string) {
   return {
     write$,
     review$,
+    // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.workspaceApproval.selection$
     approval$: computed((get) => {
       return get(pending$);
     }),

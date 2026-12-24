@@ -6,6 +6,7 @@ import {
 import { state } from "ccstate";
 
 // Never infer grants from the tool name or cache choices from earlier calls.
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.selection$
 export function createWorkspaceApproval(payload: McpElicitationPayload) {
   const persistentScopes = new Set([
     "ALLOW_RESOURCE_ALWAYS",

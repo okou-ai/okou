@@ -17,6 +17,7 @@ type TeamsConnectionState = Pick<
 
 // Works can paint the last successful status on return. Keep the underlying
 // request page-scoped so OAuth and onboarding still await a fresh response.
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return
 const teamsSnapshot$ = computed((get) => {
   get(authenticatedSessionKey$);
   return state<TeamsConnectStatus | null>(null);
@@ -30,6 +31,7 @@ export const lastTeamsStatus$ = computed((get) => {
 // request promise in this graph gives views a loadable without retaining a
 // previous actor's result. Requests inherit their caller's route lifetime;
 // actor guards reject replaced sessions, and only the latest refresh publishes.
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.request$
 function createTeamsStatus(owner: string | null) {
   const request$ = state<Promise<TeamsConnectStatus>>(NEVER_RESOLVED_PROMISE);
   const previous$ = state<TeamsConnectionState | null>(null);
@@ -104,6 +106,7 @@ export const teamsClient$ = computed(async (get) => {
   };
 });
 
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.request$
 const teamsStatus$ = computed((get) => {
   const owner = get(authenticatedSessionKey$);
   get(pageVersion$);

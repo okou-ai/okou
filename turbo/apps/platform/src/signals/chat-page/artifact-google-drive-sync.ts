@@ -164,6 +164,7 @@ function withDriveOperation(
   return new Map(operations).set(key, accounts);
 }
 
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return
 const pageGoogleDriveOperations$ = computed((get) => {
   get(pageVersion$);
   return state<GoogleDriveArtifactOperations>(new Map());

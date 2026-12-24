@@ -20,6 +20,7 @@ import { GoogleApprovalActions } from "./google-approval.tsx";
 
 // Gmail may ask to read the draft before asking to send it. A custom
 // question must keep its original labels and policy wording.
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.choices.selection$
 function reviewPrompt(
   choices: WorkspaceApproval,
   t: TFunction<"common">,

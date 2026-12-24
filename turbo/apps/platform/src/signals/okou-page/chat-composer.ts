@@ -84,6 +84,7 @@ function createTemplatePreviewReturnFocusSignals() {
 type TemplatePreviewKind =
   "image" | "presentation" | "document" | "website" | "custom";
 
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.imagePreview$
 function createTemplatePreviewSignals(
   presentation: ReturnType<typeof createPresentationTemplatePreviewSignals>,
   document: ReturnType<typeof createDocumentTemplateSignals>,
@@ -217,6 +218,7 @@ function createPresentationTemplateThemeSignals() {
   };
 }
 
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.addMenu.splitMenuRow$
 export function createComposerUiSignals() {
   const internalAddMenuRestoreFocus$ = state(true);
   const splitMenuRow$ = state<HTMLDivElement | null>(null);

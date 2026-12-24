@@ -5,6 +5,7 @@ import { command, computed, state, type Computed } from "ccstate";
  * and activity only settle by ID. Keep the original writes (and their
  * confirmation promises) until the source commits its catch-up.
  */
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.edits$
 export function createOptimisticEdits<T extends { readonly id: string }>(
   persistedIds$: Computed<ReadonlySet<string>>,
   field: (edit: T) => string | null,
