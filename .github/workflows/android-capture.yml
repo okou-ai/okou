@@ -215,8 +215,11 @@ jobs:
           fi
           if [[ ! "$driver" =~ ^[0-9a-f]{40}$ ]] || ! timeout 10s gh api -H 'Accept: application/vnd.github.raw+json' \
             "repos/$GITHUB_REPOSITORY/contents/android/scripts/r2-ci-cache.py?ref=$driver" \
-            > "$RUNNER_TEMP/r2-ci-cache.py" || [[ ! -s "$RUNNER_TEMP/r2-ci-cache.py" ]]; then
-            rm -f "$RUNNER_TEMP/r2-ci-cache.py"
+            > "$RUNNER_TEMP/r2-ci-cache.py" || [[ ! -s "$RUNNER_TEMP/r2-ci-cache.py" ]] || \
+            ! timeout 10s gh api -H 'Accept: application/vnd.github.raw+json' \
+            "repos/$GITHUB_REPOSITORY/contents/.github/scripts/r2_cache_core.py?ref=$driver" \
+            > "$RUNNER_TEMP/r2_cache_core.py" || [[ ! -s "$RUNNER_TEMP/r2_cache_core.py" ]]; then
+            rm -f "$RUNNER_TEMP/r2-ci-cache.py" "$RUNNER_TEMP/r2_cache_core.py"
             echo "::warning::Unable to fetch the Android build cache helper"
             exit 0
           fi

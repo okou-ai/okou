@@ -64,6 +64,7 @@ class ChangeSelectionTest(unittest.TestCase):
                 ".github/workflows/release-please.yml",
                 ".github/scripts/checks/semgrep-results.py",
                 ".github/scripts/release/publish-android-update.py",
+                ".github/actions/setup-r2-sccache/r2-sccache-proxy.py",
                 "docs/testing.md",
             ):
                 with self.subTest(excluded=path):
@@ -89,6 +90,7 @@ class ChangeSelectionTest(unittest.TestCase):
                 ".github/scripts/artifacts/build-okou-android-aab.sh",
                 ".github/scripts/artifacts/sign-okou-android-aab.sh",
                 ".github/scripts/download-verified.sh",
+                ".github/scripts/r2_cache_core.py",
                 ".github/scripts/checks/android_launcher.py",
                 "android/app/src/play/kotlin/AppUpdateHost.kt",
                 "android/app/src/testPlay/kotlin/PlayConversationTest.kt",

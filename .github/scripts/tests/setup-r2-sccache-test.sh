@@ -195,6 +195,7 @@ assert result.returncode != 0 and (directory / "started").exists()
 assert output.read_text() == ""
 PY
 
+python3 -I -W error "${REPO_ROOT}/.github/scripts/tests/r2-cache-core.test.py"
 python3 -I -W error "${REPO_ROOT}/.github/actions/setup-r2-sccache/r2-sccache-proxy.test.py"
 
 echo "setup-r2-sccache-test: ok"
