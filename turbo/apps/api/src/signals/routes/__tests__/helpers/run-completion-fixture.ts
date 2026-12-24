@@ -10,6 +10,8 @@ import {
   webhookClerkContract,
   webhookCompleteContract,
 } from "@okouai/api-contracts/contracts/webhooks";
+import { userPreferencesContract } from "@okouai/api-contracts/contracts/user-preferences";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { HttpResponse, http } from "msw";
 import { randomUUID } from "node:crypto";
 import { gunzipSync } from "node:zlib";
@@ -30,6 +32,7 @@ import { chatEventsRoutes } from "../../chat-events";
 import { meModelProvidersUpsertRoutes } from "../../me-model-providers-upsert";
 import { runnersRoutes } from "../../runners";
 import { runsCancelRoutes } from "../../runs-cancel";
+import { userPreferencesRoutes } from "../../user-preferences";
 import { webhooksAgentCompleteRoutes } from "../../webhooks-agent-complete";
 import { webhooksClerkRoutes } from "../../webhooks-clerk";
 import { createBddApi, type ApiTestUser } from "./api-bdd";
@@ -37,6 +40,7 @@ import { mockClaudeCodeTokenEndpoint } from "./api-bdd-auth-device";
 import { createChatCallbacksApi } from "./api-bdd-chat-callbacks";
 import { createRunsApi } from "./api-bdd-runs";
 import { mockClerkUsers } from "./clerk-users";
+import { updateFeatureSwitchesForUser } from "./feature-switches";
 import { createRouteMocks } from "./route-test";
 
 export function createRunCompletionFixture(context: TestContext) {
@@ -92,6 +96,33 @@ export function createRunCompletionFixture(context: TestContext) {
     context,
     routes: webhooksAgentCompleteRoutes,
   })(webhookCompleteContract);
+
+  const userPreferencesApi = setupApp({
+    context,
+    routes: userPreferencesRoutes,
+  })(userPreferencesContract);
+
+  async function setDebugSwitch(actor: ApiTestUser, enabled: boolean) {
+    if (!actor.orgId) {
+      throw new Error("Expected a workspace actor");
+    }
+    await updateFeatureSwitchesForUser(
+      context,
+      { userId: actor.userId, orgId: actor.orgId, orgRole: actor.orgRole },
+      { [FeatureSwitchKey.OkouDebug]: enabled },
+    );
+  }
+
+  async function enableDebugRun(actor: ApiTestUser) {
+    await setDebugSwitch(actor, true);
+    await accept(
+      userPreferencesApi.update({
+        headers: SESSION_HEADERS,
+        body: { debugRunDuration: "5min" },
+      }),
+      [200],
+    );
+  }
 
   const runContextRecords = array(
     looseObject({ runId: string(), recordType: string().optional() }),
@@ -533,6 +564,9 @@ export function createRunCompletionFixture(context: TestContext) {
     runsCancelApi,
     webhooksAgentCompleteApi,
     captureRunContextIngest,
+    userPreferencesApi,
+    setDebugSwitch,
+    enableDebugRun,
     officialRunnerHeaders,
     sandboxHeaders,
     signIn,

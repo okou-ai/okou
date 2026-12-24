@@ -1852,14 +1852,6 @@ internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
             models.computers?.select(device.id)
         }
     }
-
-    fun manageCloudComputersLimit(): Boolean =
-        openWebLink(
-            platform.context,
-            BuildConfig.WEB_ORIGIN.toHttpUrl().newBuilder().addPathSegment("computers").build(),
-            platform.authenticatedWebOpener,
-            platform.strings.cloudComputersTitle,
-        )
 }
 
 internal fun conversationBrowserSessionUrl(

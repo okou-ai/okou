@@ -16,6 +16,7 @@ import android.content.res.Configuration
 import android.graphics.Point
 import android.graphics.Rect
 import android.os.Build
+import android.util.Log
 import android.view.KeyEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.activity.ComponentActivity
@@ -823,6 +824,9 @@ internal fun runNativeCase(
     val failures = mutableListOf<Throwable>()
     val scope = NativeCaseScope(instrumentation, resolvedDevice, failures)
     try {
+        if (InstrumentationRegistry.getArguments().containsKey("okouCaptureRunId")) {
+            resolvedDevice.dismissSystemUiAnrForCapture()
+        }
         scope.block()
     } catch (error: Throwable) {
         failures += error
@@ -831,6 +835,22 @@ internal fun runNativeCase(
         scope.runCleanups()
     }
     MultipleFailureException.assertEmpty(failures)
+}
+
+private fun UiDevice.dismissSystemUiAnrForCapture() {
+    // Android also owns app ANR dialogs. Match the title and action in one focused window.
+    val window = findWindow(By.Window.pkg("android").focused(true)) ?: return
+    val title = By.res("android", "alertTitle").text("System UI isn't responding")
+    if (!window.hasObject(title)) return
+
+    val wait = By.res("android", "aerr_wait").enabled(true).clickable(true)
+    val button =
+        checkNotNull(window.findObjects(wait).singleOrNull()) {
+            "Expected one enabled Wait button in the System UI ANR dialog"
+        }
+    button.click()
+    check(waitGone(title)) { "System UI ANR dialog remained after tapping Wait" }
+    Log.i("OkouCapture", "Dismissed the System UI ANR dialog with Wait")
 }
 
 internal fun Context.pkgSelector(): BySelector = By.pkg(packageName)

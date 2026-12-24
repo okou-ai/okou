@@ -14,6 +14,35 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1357.0](https://github.com/okou-ai/okou/compare/app-v0.1356.0...app-v0.1357.0) (2026-12-24)
+
+
+### Features
+
+* **app:** move christmas studio entry to centered top pill ([#59182](https://github.com/okou-ai/okou/issues/59182)) ([e2015b5](https://github.com/okou-ai/okou/commit/e2015b5f7c7bb639c773d2d796d563614e22db85))
+* **app:** show model logos beside reply timers and keep the Okou portrait ([#59222](https://github.com/okou-ai/okou/issues/59222)) ([59c8ad3](https://github.com/okou-ai/okou/commit/59c8ad378f60fecdecb542bb7b01e3a664d62e14))
+
+
+### Bug Fixes
+
+* **app:** keep the right panel width stable when switching tools ([#59221](https://github.com/okou-ai/okou/issues/59221)) ([5e8d3c0](https://github.com/okou-ai/okou/commit/5e8d3c04f765dab9a5f6f50951a8b91f26d53fb3))
+* **app:** wrap git and markdown patches with pierre diffs ([#59092](https://github.com/okou-ai/okou/issues/59092)) ([8fce3c6](https://github.com/okou-ai/okou/commit/8fce3c68e9a25b9ebcb6ff74954dc6d867f2a1fa))
+* **chat:** fit gallery previews to images and group similar heights ([#59157](https://github.com/okou-ai/okou/issues/59157)) ([4fb3e38](https://github.com/okou-ai/okou/commit/4fb3e38c1bdf2cd4bbde781689a8fb27ca857e2c))
+
+
+### Refactoring
+
+* **platform:** keep image model upgrade state private to each picker ([#59239](https://github.com/okou-ai/okou/issues/59239)) ([ec1d71f](https://github.com/okou-ai/okou/commit/ec1d71f8efbfafff8a876b59dbafec43beadb02b)) [#59208](https://github.com/okou-ai/okou/issues/59208)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.109.0
+    * @okouai/core bumped to 8.1032.1
+    * @okouai/ui bumped to 1.34.7
+
 ## [0.1356.0](https://github.com/okou-ai/okou/compare/app-v0.1355.0...app-v0.1356.0) (2026-12-24)
 
 

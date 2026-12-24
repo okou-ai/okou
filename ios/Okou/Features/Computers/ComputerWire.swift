@@ -1,5 +1,23 @@
 import Foundation
 
+enum DesktopQuality: UInt8, CaseIterable, Sendable {
+  case fullHD = 1
+  case quadHD
+  case ultraHD
+
+  var height: Int {
+    switch self {
+    case .fullHD: 1080
+    case .quadHD: 1440
+    case .ultraHD: 2160
+    }
+  }
+
+  func accepts(width: Int, height: Int) -> Bool {
+    (1...self.height).contains(height) && (1...(self.height * 16 / 9)).contains(width)
+  }
+}
+
 enum ComputerConnectionFailure: Error {
   case denied, unsupported, disconnected, invalidVideo
 }
@@ -56,7 +74,7 @@ struct ComputerDisplays: Sendable, Equatable {
     (16...(16 + 64 * 9)).contains(size) && (size - 16) % 9 == 0
   }
 
-  init(_ data: Data) throws {
+  init(_ data: Data, quality: DesktopQuality = .fullHD) throws {
     guard Self.validLength(data.count) else { throw ComputerConnectionFailure.invalidVideo }
     var rest = data
     func read(_ count: Int) -> Int {
@@ -82,7 +100,7 @@ struct ComputerDisplays: Sendable, Equatable {
     let valid =
       active == 0
       ? width == 0 && height == 0
-      : ids.contains(active) && (1...1920).contains(width) && (1...1080).contains(height)
+      : ids.contains(active) && quality.accepts(width: width, height: height)
     guard epoch > 0, valid else { throw ComputerConnectionFailure.invalidVideo }
     displays = entries
   }
@@ -129,7 +147,11 @@ struct ComputerChannel: Sendable {
 
   enum Operation: String { case desktop, terminal }
 
-  func open(_ grant: Data, operation: Operation, displaySwitch: Bool = false) async throws {
+  @discardableResult
+  func open(
+    _ grant: Data, operation: Operation, displaySwitch: Bool = false,
+    quality: DesktopQuality = .fullHD
+  ) async throws -> UUID {
     struct Grant: Decodable {
       let id: UUID
       let ticket: String
@@ -143,12 +165,32 @@ struct ComputerChannel: Sendable {
     guard !grant.ticket.isEmpty else { throw ComputerConnectionFailure.denied }
     let request = Request(operation: operation.rawValue, authorization: ["ticket": grant.ticket])
     _ = try await exchange(request, expecting: "opened")
-    guard operation == .desktop else { return }
+    guard operation == .desktop else { return grant.id }
     guard try await read(4) == Data("OKS2".utf8) else {
       throw ComputerConnectionFailure.unsupported
     }
-    // H.264 and HEVC, embedded cursor, 1080p capture ceiling.
-    try await write(Data([displaySwitch ? 0x2b : 0x0b]))
+    let capabilities: UInt8 = (displaySwitch ? 0x23 : 0x03) | (quality.rawValue << 3)
+    try await write(Data([capabilities]))
+    return grant.id
+  }
+
+  func openClipboard(desktop: UUID) async throws {
+    struct Request: Encodable {
+      let target = "svc:control"
+      let operation = "desktop"
+      let authorization: [String: String]
+    }
+    let request = Request(authorization: ["desktop": desktop.uuidString.lowercased()])
+    _ = try await exchange(request, expecting: "opened")
+  }
+
+  func openResources() async throws {
+    _ = try await exchange(
+      ["target": "svc:control", "operation": "resources"], expecting: "opened")
+    let request =
+      "GET /v1/resources HTTP/1.1\r\nHost: okou-node\r\n"
+      + "Connection: close\r\nAccept: text/event-stream\r\n\r\n"
+    try await write(Data(request.utf8))
   }
 
   func openFileSearch() async throws {
@@ -208,7 +250,7 @@ struct ComputerChannel: Sendable {
   @discardableResult
   func receivePicture(
     first: Bool,
-    displaySwitch: Bool = false,
+    displaySwitch: Bool = false, quality: DesktopQuality = .fullHD,
     display: @Sendable (Data, Bool) async throws -> Void,
     acknowledge: @Sendable () async throws -> Void
   ) async throws -> ComputerDisplays? {
@@ -223,7 +265,7 @@ struct ComputerChannel: Sendable {
       case 3 where (1...65_536).contains(length):
         _ = try await read(length)
       case 4 where displaySwitch && ComputerDisplays.validLength(length):
-        return try await ComputerDisplays(read(length))
+        return try await ComputerDisplays(read(length), quality: quality)
       case 1, 2:
         let key = header[0] == 1
         guard !first || key, (1...16 * 1024 * 1024).contains(length) else {

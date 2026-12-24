@@ -69,6 +69,7 @@ import {
 } from "../okou-page/attachment-preview.tsx";
 import { ChatThreadLinkChip } from "./chat-thread-link-chip.tsx";
 import { CodeBlockCopyButton } from "./code-block-copy-button.tsx";
+import { PatchPreview } from "./patch-preview.tsx";
 import { MarkdownCodeBlock } from "./markdown-code-block.tsx";
 import { MarkdownColorPreview } from "./markdown-color-preview.tsx";
 import { MarkdownTable } from "./markdown-table.tsx";
@@ -985,6 +986,10 @@ function MarkdownDivRenderer(props: MarkdownDivProps) {
 }
 
 function MarkdownPreRenderer(props: MarkdownPreProps) {
+  const patchSignals = props.node?.data?.patchSignals;
+  if (patchSignals) {
+    return <PatchPreview signals={patchSignals} />;
+  }
   return <MarkdownCodeBlock {...omitMarkdownNodeProp(props)} />;
 }
 

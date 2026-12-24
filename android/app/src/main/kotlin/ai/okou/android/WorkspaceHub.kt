@@ -145,7 +145,7 @@ internal fun WorkspaceHubPane(
     onSelectComputersScope: (ComputersDirectoryScope) -> Unit = {},
     onSelectComputerItem: (RemoteDeviceItem) -> Unit = {},
     onOpenCloudActiveChat: (ConfirmedChat) -> Unit = onOpenChat,
-    onManageCloudLimit: () -> Boolean = { false },
+    onManageCloudLimit: (() -> Boolean)? = null,
 ) {
     val remote = workspaceSearch?.results?.collectAsStateWithLifecycle()?.value
     val keyword = searchState.keyword

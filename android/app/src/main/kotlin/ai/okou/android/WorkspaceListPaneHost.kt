@@ -4,6 +4,7 @@ import ai.okou.android.auth.AccountAvatar
 import ai.okou.android.auth.LocalWorkspaceAccount
 import ai.okou.android.chat.SidebarPageEdge
 import ai.okou.android.chat.WorkspaceHubSearchField
+import ai.okou.android.chat.financialActions
 import ai.okou.android.connectors.ConnectorPermissionSave
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.components.actions.OkouFloatingControlDefaults
@@ -354,7 +355,7 @@ internal fun WorkspaceListPaneHost(
                 onSelectComputersScope = actions::selectComputersScope,
                 onSelectComputerItem = actions::selectComputerItem,
                 onOpenCloudActiveChat = actions::openCloudActiveChat,
-                onManageCloudLimit = actions::manageCloudComputersLimit,
+                onManageCloudLimit = financialActions?.manageCloudLimit(state.platform),
             )
         } else {
             WorkspaceChatListPane(

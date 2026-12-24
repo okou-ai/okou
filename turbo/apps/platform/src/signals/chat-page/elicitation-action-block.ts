@@ -612,7 +612,6 @@ export function createElicitationActionSignals(
       return confirmation;
     },
   );
-  // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.workspaceApproval.selection$
   function memberForm(confirmation: ToolConfirmation | null): FormResult {
     return (
       confirmation &&
@@ -650,7 +649,6 @@ export function createElicitationActionSignals(
       return false;
     },
   );
-  // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return<Promise>.workspaceApproval.selection$
   const read$ = command(async ({ set }, signal: AbortSignal) => {
     return memberForm(await set(readConfirmation$, signal));
   });
@@ -672,7 +670,6 @@ export function createElicitationActionSignals(
     providerMetadata$,
     questionDescriptor:
       !member && isChatQuestion(payload) ? descriptor : undefined,
-    // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.workspaceApproval.selection$
     form$: computed((get) => {
       return get(formState$);
     }),
@@ -805,7 +802,6 @@ function createReceiptSignal(
   });
 }
 
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.workspaceApproval.selection$
 function createElicitationFormSignals(
   descriptor: ElicitationForm,
   answeredInTranscript$: Computed<boolean>,

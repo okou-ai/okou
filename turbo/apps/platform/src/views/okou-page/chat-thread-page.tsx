@@ -2469,7 +2469,6 @@ function ActiveRunModelNotice({
   return <RunSectionDividerRow label={label} announce />;
 }
 
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.hiddenEvents[].userMessageRenderDocument.voicePlayer.elapsed$
 function createRunWorkSectionControl(
   section: RunWorkSection | null,
   runId: string | undefined,

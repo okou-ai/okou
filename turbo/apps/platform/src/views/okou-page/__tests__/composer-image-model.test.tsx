@@ -180,6 +180,15 @@ async function selectImageModelDuringSave(outcome: "saved" | "rejected") {
   return { prompt, chat, release };
 }
 
+async function openToolsModelPicker() {
+  click(await findFastControl("button", "Test User"));
+  const menu = await screen.findByRole("menu");
+  click(within(menu).getByText("Settings"));
+  const settings = await screen.findByRole("dialog");
+  click(await findFastControl("button", "Tools", settings));
+  return within(settings).findByRole("combobox", { name: "Model" });
+}
+
 test("Sending captures the selected image model before the default preference saves", async () => {
   const { chat, prompt, release } = await selectImageModelDuringSave("saved");
   click(await findFastControl("button", "Send"));
@@ -190,14 +199,9 @@ test("Sending captures the selected image model before the default preference sa
     );
   });
   release.resolve();
-  click(await findFastControl("button", "Test User"));
-  const menu = await screen.findByRole("menu");
-  click(within(menu).getByText("Settings"));
-  const settings = await screen.findByRole("dialog");
-  click(await findFastControl("button", "Tools", settings));
-  await expect(
-    within(settings).findByRole("combobox", { name: "Model" }),
-  ).resolves.toHaveTextContent("Qwen Image 3");
+  await expect(openToolsModelPicker()).resolves.toHaveTextContent(
+    "Qwen Image 3",
+  );
 });
 
 test("A rejected preference save keeps the selected image model for the run", async () => {
@@ -315,7 +319,7 @@ test("A stale preference refresh cannot replace a confirmed image selection", as
   });
 });
 
-async function clickRestrictedImageModel(role: "admin" | "member") {
+async function openFreeImageComposer(role: "admin" | "member") {
   context.mocks.data.org({
     id: "org_default",
     name: "Default Org",
@@ -324,12 +328,12 @@ async function clickRestrictedImageModel(role: "admin" | "member") {
   createTemplateGalleryHelpers(context).mockTemplateChat({
     tier: "limited-free-1",
   });
-  await setupPage({
-    context,
-    path: "/",
-  });
+  await openHome();
   click(await findFastControl("button", "Image"));
-  const picker = await imageModelPicker();
+  return imageModelPicker();
+}
+
+async function clickRestrictedImageModel(picker: HTMLElement) {
   await waitFor(() => {
     expect(picker).toBeEnabled();
   });
@@ -338,18 +342,19 @@ async function clickRestrictedImageModel(role: "admin" | "member") {
     name: /GPT Image 2\.6 Sunburst/u,
   });
   await userEvent.click(within(restricted).getByText("Pro"));
-  return picker;
 }
 
 test("A free admin can open Billing Plans directly from the composer", async () => {
-  await clickRestrictedImageModel("admin");
+  const picker = await openFreeImageComposer("admin");
+  await clickRestrictedImageModel(picker);
   await expect(
     screen.findByRole("dialog", { name: "Choose a plan" }),
   ).resolves.toBeVisible();
 });
 
 test("A free member can open the existing upgrade dialog from an image model without selecting it", async () => {
-  const picker = await clickRestrictedImageModel("member");
+  const picker = await openFreeImageComposer("member");
+  await clickRestrictedImageModel(picker);
   const upgrade = await screen.findByRole("dialog", { name: "Upgrade to Pro" });
   click(await findFastControl("button", "Close", upgrade));
   await waitFor(() => {
@@ -360,4 +365,26 @@ test("A free member can open the existing upgrade dialog from an image model wit
   await expect(
     screen.findByRole("option", { name: /GPT Image 2\.6 Sunburst/u }),
   ).resolves.toBeVisible();
+});
+
+test("A member can reopen the image upgrade dialog in Tools without also opening it in the composer", async () => {
+  const composer = await openFreeImageComposer("member");
+  const tools = await openToolsModelPicker();
+  expect(composer).toBeInTheDocument();
+
+  await clickRestrictedImageModel(tools);
+  const upgrade = await screen.findByRole("dialog", { name: "Upgrade to Pro" });
+  expect(screen.getAllByText("Upgrade to Pro")).toHaveLength(1);
+
+  click(await findFastControl("button", "Close", upgrade));
+  await waitFor(() => {
+    expect(tools).toHaveFocus();
+  });
+  expect(tools).toHaveTextContent("Nano Banana 3");
+  expect(composer).toHaveTextContent("Nano Banana 3");
+
+  await clickRestrictedImageModel(tools);
+  await expect(
+    screen.findByRole("dialog", { name: "Upgrade to Pro" }),
+  ).resolves.toBeInTheDocument();
 });

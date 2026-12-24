@@ -12,12 +12,8 @@ import ai.okou.android.artifacts.parseMessageArtifact
 import ai.okou.android.designsystem.components.content.OkouPlayMark
 import ai.okou.android.designsystem.foundations.OkouMotion
 import ai.okou.android.designsystem.foundations.OkouRadius
-import ai.okou.android.designsystem.foundations.OkouSpace
 import ai.okou.android.rememberReducedMotion
 import ai.okou.android.retainLivePageContent
-import android.graphics.Bitmap
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.updateTransition
 import androidx.compose.foundation.Image
@@ -59,16 +55,25 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import kotlinx.coroutines.flow.scan
 import kotlinx.coroutines.launch
+
+private val previewSize = Regex("""([1-9]\d{0,6})x([1-9]\d{0,6})""")
+
+private fun imageRatio(title: String?): Double? {
+    val size = title?.let { previewSize.matchEntire(it) } ?: return null
+    val (width, height) = size.destructured
+    return width.toDouble() / height.toDouble()
+}
+
+private val MarkdownMediaItem.frameRatio: Double?
+    get() = imageRatio?.coerceIn(9.0 / 16, 8.0)
 
 private fun MarkdownInsert.mediaItem(prefix: String, path: String): MarkdownMediaItem? {
     val focus = viewerFocusKey(prefix, path)
     return when (this) {
         is MarkdownInsert.Image ->
             if (source != null && outerLink == null)
-                MarkdownMediaItem(checkNotNull(source), description, focus)
+                MarkdownMediaItem(checkNotNull(source), description, focus, imageRatio(title))
             else null
         is MarkdownInsert.Card -> {
             val kind = parseMessageArtifact(link)?.kind
@@ -139,43 +144,27 @@ internal fun List<MarkdownBlock>.replyMediaSpans(
     return result
 }
 
-/** iOS `MediaRow`: neighbours of one shape share a frame, [ratio] being the first one measured. */
-internal data class GalleryRow(val items: List<MarkdownMediaItem>, val ratio: Float?)
-
-/**
- * iOS `mediaRows`: a picture whose shape is over 10% from any other in the row starts a new one, so
- * no frame leaves wide bars around it. An unmeasured picture stays in place until it is read.
- */
-internal fun galleryRows(
-    items: List<MarkdownMediaItem>,
-    ratios: Map<String, Float>,
-): List<GalleryRow> {
-    val rows = mutableListOf<GalleryRow>()
-    var narrowest = Float.POSITIVE_INFINITY
-    var widest = 0f
+// Use only dimensions in the reply. A late bitmap must never split a mounted
+// pager or displace the reader. Unsized replies keep their original pager.
+private fun mediaRows(items: List<MarkdownMediaItem>): List<List<MarkdownMediaItem>> {
+    // Allow for rounding both aspect ratios at the inclusive 10% boundary.
+    val maximumHeightRatio = 1.1 + 2 * Math.ulp(1.0)
+    val rows = mutableListOf<MutableList<MarkdownMediaItem>>()
+    var narrowest = 0.0
+    var widest = 0.0
     for (item in items) {
-        val ratio = ratios[item.source]
-        if (ratio != null) {
-            narrowest = minOf(narrowest, ratio)
-            widest = maxOf(widest, ratio)
+        val ratio = item.frameRatio ?: 0.0
+        narrowest = minOf(narrowest, ratio)
+        widest = maxOf(widest, ratio)
+        if (rows.isEmpty() || widest > narrowest * maximumHeightRatio) {
+            rows.add(mutableListOf())
+            narrowest = ratio
+            widest = ratio
         }
-        val last = rows.lastOrNull()
-        if (last == null || widest * 10 > narrowest * 11) {
-            rows.add(GalleryRow(listOf(item), ratio))
-            narrowest = ratio ?: Float.POSITIVE_INFINITY
-            widest = ratio ?: 0f
-        } else rows[rows.lastIndex] = GalleryRow(last.items + item, last.ratio ?: ratio)
+        rows.last().add(item)
     }
     return rows
 }
-
-/** The frame before its first picture is measured, and the tallest one, as on iOS. */
-private const val GalleryRestingRatio = 16f / 9
-private const val GalleryTallestRatio = 9f / 16
-
-/** A picture taller than the tallest frame fills it from the top; every other one fits whole. */
-internal val Bitmap.isTallerThanGallery: Boolean
-    get() = width * 16 < height * 9
 
 @Composable
 internal fun ConversationMediaGallery(
@@ -183,20 +172,10 @@ internal fun ConversationMediaGallery(
     artifacts: ChatArtifactActions,
     links: ConversationLinkActions?,
 ) {
-    val images = checkNotNull(artifacts.images)
-    val threadId = artifacts.threadId
-    // A picture's first measurement stands, so its sharper read cannot move the reply again.
-    val ratios by
-        remember(images, threadId) {
-                images.observeRatios(threadId).scan(images.ratios(threadId)) { kept, read ->
-                    read + kept
-                }
-            }
-            .collectAsStateWithLifecycle(remember(images, threadId) { images.ratios(threadId) })
-    Column(verticalArrangement = Arrangement.spacedBy(OkouSpace.md)) {
-        for (row in remember(items, ratios) { galleryRows(items, ratios) }) {
-            key(threadId, row.items.first().focusKey) {
-                GalleryPager(row.items, row.ratio, artifacts, links)
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        for (row in remember(items) { mediaRows(items) }) {
+            key(artifacts.threadId, row.first().focusKey) {
+                GalleryPager(row, artifacts, links)
             }
         }
     }
@@ -205,7 +184,6 @@ internal fun ConversationMediaGallery(
 @Composable
 private fun GalleryPager(
     items: List<MarkdownMediaItem>,
-    measuredRatio: Float?,
     artifacts: ChatArtifactActions,
     links: ConversationLinkActions?,
 ) {
@@ -217,15 +195,14 @@ private fun GalleryPager(
     }
     val current = pager.settledPage.coerceIn(items.indices)
     val interactive = LocalDestinationInteractive.current
-    val reducedMotion = rememberReducedMotion()
-    // Only the first measurement resizes the frame. Paging leaves it as it is.
-    val ratio by
-        animateFloatAsState(
-            maxOf(measuredRatio ?: GalleryRestingRatio, GalleryTallestRatio),
-            animationSpec = if (reducedMotion) snap() else OkouMotion.transition(),
-            label = "Gallery frame",
-        )
-    Column(Modifier.widthIn(max = 480.dp)) {
+    val ratio = items.maxOf { it.frameRatio ?: 1.0 }.toFloat()
+    val width =
+        when {
+            ratio >= 2f -> Modifier
+            ratio < 1.01f && items.first().frameRatio != null -> Modifier.widthIn(max = 400.dp)
+            else -> Modifier.widthIn(max = 480.dp)
+        }
+    Column(width) {
         HorizontalPager(
             state = pager,
             modifier = Modifier.aspectRatio(ratio),
@@ -244,6 +221,7 @@ private fun GalleryPager(
                     links,
                     null,
                     gallery = true,
+                    imageRatio = entry.imageRatio?.toFloat(),
                     placeholder = small?.bitmap,
                 )
             } else {
@@ -268,6 +246,7 @@ private fun GalleryPager(
         ) {
             val (entries, selected) = retainLivePageContent(showStrip, items to current)
             val scope = rememberCoroutineScope()
+            val reducedMotion = rememberReducedMotion()
             GalleryStrip(entries, selected, artifacts, reducedMotion) { index ->
                 scope.launch {
                     if (reducedMotion) pager.scrollToPage(index)
@@ -318,12 +297,12 @@ private fun GalleryStrip(
             var visible by remember { mutableStateOf(false) }
             val state = galleryThumbnailState(entry, artifacts, fetch = visible)
             val label = inlineMediaDescription(entry.label, entry.source, state?.grant)
-            val shape = RoundedCornerShape(OkouRadius.small + OkouSpace.xs)
+            val shape = RoundedCornerShape(OkouRadius.control)
             val border =
                 if (current == index)
                     Modifier.border(
                         2.dp,
-                        MaterialTheme.colorScheme.tertiary,
+                        MaterialTheme.colorScheme.primary,
                         shape,
                     )
                 else Modifier
@@ -359,7 +338,7 @@ private fun galleryThumbnailState(
 ): InlineImageState? {
     val request =
         remember(artifacts.threadId, entry.source) {
-            InlineImageRequest(artifacts.threadId, entry.source, 128, height = 128)
+            InlineImageRequest(artifacts.threadId, entry.source, 128, height = 2048)
         }
     return checkNotNull(artifacts.images).visibleImageState(request, fetch)
 }
@@ -368,13 +347,12 @@ private fun galleryThumbnailState(
 private fun GalleryThumbnail(state: InlineImageState?, crop: Boolean = false) {
     val bitmap = state?.bitmap
     if (bitmap != null) {
-        val fill = crop || bitmap.isTallerThanGallery
         Image(
             remember(bitmap) { bitmap.asImageBitmap() },
             null,
             Modifier.fillMaxSize(),
-            contentScale = if (fill) ContentScale.Crop else ContentScale.Fit,
-            alignment = if (fill) Alignment.TopCenter else Alignment.Center,
+            contentScale = if (crop) ContentScale.Crop else ContentScale.Fit,
+            alignment = if (crop) Alignment.TopCenter else Alignment.Center,
         )
     }
     if (state?.grant?.isVideo == true) OkouPlayMark(diameter = 28.dp)

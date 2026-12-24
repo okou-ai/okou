@@ -309,8 +309,8 @@ actor AttachmentFileImporter {
     }
   }
 
-  func thumbnail(_ url: URL, maximumPixelSize: Int = 160) -> Data? {
-    Self.makeThumbnail(url, maximumPixelSize: maximumPixelSize)
+  func thumbnail(_ url: URL, maximumPixelSize: Int = 160, maximumWidth: Int? = nil) -> Data? {
+    Self.makeThumbnail(url, maximumPixelSize: maximumPixelSize, maximumWidth: maximumWidth)
   }
 
   /// Keep full-resolution bitmap decoding bounded for the native image view.
@@ -342,13 +342,29 @@ actor AttachmentFileImporter {
     return representation.uiImage.jpegData(compressionQuality: 0.85)
   }
 
-  private nonisolated static func makeThumbnail(_ url: URL, maximumPixelSize: Int) -> Data? {
-    guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+  private nonisolated static func makeThumbnail(
+    _ url: URL, maximumPixelSize: Int, maximumWidth: Int? = nil
+  ) -> Data? {
+    guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
+    // ImageIO limits the longer side. A narrow strip preview needs its full
+    // width even when the source is a long page.
+    var pixels = maximumPixelSize
+    if let maximumWidth,
+      let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+      let width = properties[kCGImagePropertyPixelWidth] as? Int,
+      let height = properties[kCGImagePropertyPixelHeight] as? Int,
+      width > 0, height > 0
+    {
+      let rotated = (properties[kCGImagePropertyOrientation] as? Int ?? 1) >= 5
+      let ratio = rotated ? Double(width) / Double(height) : Double(height) / Double(width)
+      pixels = Int(min(Double(maximumPixelSize), Double(maximumWidth) * max(1, ratio)).rounded(.up))
+    }
+    guard
       let image = CGImageSourceCreateThumbnailAtIndex(
         source, 0,
         [
           kCGImageSourceCreateThumbnailFromImageAlways: true,
-          kCGImageSourceThumbnailMaxPixelSize: maximumPixelSize,
+          kCGImageSourceThumbnailMaxPixelSize: pixels,
           kCGImageSourceCreateThumbnailWithTransform: true,
           kCGImageSourceShouldCacheImmediately: true
         ] as CFDictionary)

@@ -11,6 +11,28 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.114.1](https://github.com/okou-ai/okou/compare/api-v3.114.0...api-v3.114.1) (2026-12-24)
+
+
+### Bug Fixes
+
+* **mcp:** stream initial chat thread snapshots and encode replies in batches ([#59180](https://github.com/okou-ai/okou/issues/59180)) ([fc5f0de](https://github.com/okou-ai/okou/commit/fc5f0ded8258036cd863a9b84ee7db4025492362))
+
+
+### Refactoring
+
+* **db:** prepare subscription usage for codex account emails ([#59226](https://github.com/okou-ai/okou/issues/59226)) ([5d6481c](https://github.com/okou-ai/okou/commit/5d6481cbdbd42a1205871ac03c00243e30f56f97))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.109.0
+    * @okouai/core bumped to 8.1032.1
+    * @okouai/db bumped to 3.52.16
+    * @okouai/pi-agent-runtime bumped to 1.59.51
+
 ## [3.114.0](https://github.com/okou-ai/okou/compare/api-v3.113.0...api-v3.114.0) (2026-12-24)
 
 

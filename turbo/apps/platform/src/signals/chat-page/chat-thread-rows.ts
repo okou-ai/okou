@@ -99,7 +99,6 @@ function buildChatThreadRowDrafts(
   let latestAssistant: ChatEventGroup | undefined;
   let previousBubble = false;
   const stackOnPrevious: boolean[] = [];
-  // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return[].userMessageRenderDocument.voicePlayer.elapsed$
   const timelineEvents = groups.flatMap((group) => {
     stackOnPrevious.push(previousBubble);
     if (group.role === "user") {
@@ -202,7 +201,6 @@ function reconcileMap<T>(
   return previous;
 }
 
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return<ReadonlyMap>.userMessageRenderDocument.voicePlayer.elapsed$
 function rowEventsById(
   models: readonly ChatThreadRowModel[],
 ): ReadonlyMap<string, EnrichedChatEvent> {
@@ -218,7 +216,6 @@ function rowEventsById(
   return events;
 }
 
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.userMessageRenderDocument.voicePlayer.elapsed$
 function reuseEvent(
   previousEvents: ReadonlyMap<string, EnrichedChatEvent>,
   event: EnrichedChatEvent,
@@ -235,7 +232,6 @@ function reconcileGroup(
   next: ChatEventGroup,
   previousEvents: ReadonlyMap<string, EnrichedChatEvent>,
 ): ChatEventGroup {
-  // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.userMessageRenderDocument.voicePlayer.elapsed$
   const events = next.events.map((event) => {
     return reuseEvent(previousEvents, event);
   });
@@ -248,7 +244,6 @@ function reconcileGroup(
     : candidate;
 }
 
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.hiddenEvents[].userMessageRenderDocument.voicePlayer.elapsed$
 function reconcileRunWorkSection(
   previous: RunWorkSection | null | undefined,
   next: RunWorkSection | null,
@@ -257,7 +252,6 @@ function reconcileRunWorkSection(
   if (next === null) {
     return null;
   }
-  // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.userMessageRenderDocument.voicePlayer.elapsed$
   const hiddenEvents = next.hiddenEvents.map((event) => {
     return reuseEvent(previousEvents, event);
   });

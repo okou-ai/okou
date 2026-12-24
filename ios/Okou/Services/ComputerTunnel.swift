@@ -8,11 +8,13 @@ struct ComputerTunnel: Sendable {
   let version: String
   let authorize: @Sendable (UUID) async throws -> Data
   let viewer: Viewer
+  let quality: DesktopQuality
 
   enum Viewer: Sendable {
     case desktop(
       display: @Sendable (DesktopFormat, Data, Bool) async throws -> Void,
-      connected: @Sendable (DesktopFormat, ComputerChannel) async throws -> ComputerDesktopInput,
+      connected:
+        @Sendable (DesktopFormat, ComputerChannel, DesktopLink) async throws -> ComputerDesktopInput,
       configure: @Sendable (ComputerDisplays) async throws -> ComputerDesktopInput.DisplayChange)
     case terminal(@Sendable (ComputerChannel) async throws -> Void)
 
@@ -85,23 +87,27 @@ struct ComputerTunnel: Sendable {
     let grant = try await authorize(welcome.sessionId)
     try Task.checkCancellation()
     let switching = welcome.screenFeatures?.contains("displaySwitch") == true
-    let channel = try await Self.handshake(abort: close) {
+    let (channel, grantID) = try await Self.handshake(abort: close) {
       let channel = try await ComputerChannel(connection.openBi())
-      try await channel.open(grant, operation: viewer.operation, displaySwitch: switching)
-      return channel
+      let id = try await channel.open(
+        grant, operation: viewer.operation, displaySwitch: switching, quality: quality)
+      return (channel, id)
     }
     switch viewer {
     case .terminal(let connected):
       try await connected(channel)
     case .desktop(let display, let connected, let configure):
       let format = try await startVideo(channel, welcome: welcome, close: close)
-      let desktop = try await connected(format, channel)
+      let link = DesktopLink(
+        connection: connection, grant: grantID,
+        clipboard: welcome.screenFeatures?.contains("clipboard") == true)
+      let desktop = try await connected(format, channel, link)
       var needsCatalog = switching
       var first = true
       while true {
         let read: @Sendable () async throws -> ComputerDisplays? = { [first, needsCatalog] in
           try await channel.receivePicture(
-            first: first, displaySwitch: switching,
+            first: first, displaySwitch: switching, quality: quality,
             display: { bytes, key in
               guard !needsCatalog else { throw ComputerConnectionFailure.invalidVideo }
               try await display(format, bytes, key)
@@ -145,6 +151,9 @@ struct ComputerTunnel: Sendable {
       throw ComputerConnectionFailure.invalidVideo
     }
     try Task.checkCancellation()
+    guard quality.accepts(width: format.width, height: format.height) else {
+      throw ComputerConnectionFailure.invalidVideo
+    }
     return format
   }
 
@@ -186,5 +195,70 @@ extension ComputerChannel {
         try Task.checkCancellation()
         try await sender.writeAll(buf: data)
       })
+  }
+}
+
+struct ComputerPath: Sendable {
+  let direct: Bool
+  let milliseconds: UInt64
+
+  static func current(_ connection: IrohLib.Connection) -> Self? {
+    guard let path = connection.paths().first(where: \.isSelected), path.isIp || path.isRelay else {
+      return nil
+    }
+    return Self(direct: path.isIp, milliseconds: path.rttMs)
+  }
+}
+
+struct DesktopLink: Sendable {
+  let path: @Sendable () -> ComputerPath?
+  let clipboard: (@Sendable () async throws -> ComputerClipboard.Pipe)?
+
+  init(connection: IrohLib.Connection, grant: UUID, clipboard: Bool) {
+    path = { ComputerPath.current(connection) }
+    guard clipboard else {
+      self.clipboard = nil
+      return
+    }
+    self.clipboard = {
+      try Task.checkCancellation()
+      let stream = try await connection.openBi()
+      let channel = ComputerChannel(stream)
+      return ComputerClipboard.Pipe(
+        channel: channel,
+        authorize: { try await channel.openClipboard(desktop: grant) },
+        stop: {
+          try? await stream.send().reset(errorCode: 0)
+          try? await stream.recv().stop(errorCode: 0)
+        })
+    }
+  }
+}
+
+extension ComputerTunnel {
+  static func monitor(
+    _ offer: ComputerOffer, version: String,
+    receive: @escaping @MainActor @Sendable (ComputerResources, ComputerPath?) -> Void
+  ) async throws {
+    try await withConnection(offer) { connection, close in
+      let (control, receiver) = try await handshake(abort: close) {
+        let control = try await ComputerChannel(connection.openBi())
+        _ = try await control.hello(offer, version: version, interactive: false)
+        let stream = try await connection.openBi()
+        try await ComputerChannel(stream).openResources()
+        try await stream.send().finish()
+        return (control, stream.recv())
+      }
+      defer { withExtendedLifetime(control) {} }
+      var parser = ResourceStream()
+      while !Task.isCancelled {
+        let chunk = try await handshake(abort: close) { try await receiver.read(sizeLimit: 65_536) }
+        guard !chunk.isEmpty else { throw ComputerConnectionFailure.disconnected }
+        for sample in try parser.consume(chunk) {
+          try Task.checkCancellation()
+          await receive(sample, ComputerPath.current(connection))
+        }
+      }
+    }
   }
 }

@@ -25,7 +25,6 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.height
 import okhttp3.mockwebserver.MockResponse
 import okio.Buffer
 import org.junit.Assert.assertEquals
@@ -40,66 +39,53 @@ import org.robolectric.annotation.Config
     application = TestOkouApplication::class,
 )
 internal class ConversationMediaGalleryTest : ActivityComposeFixture() {
-    @Test fun firstPictureLoadsFirst() = verifyDelayedPreviews(earlierFirst = true)
+    @Test fun landscapeLoadsFirst() = verifyDelayedPreviews(landscapeFirst = true)
 
-    @Test fun secondPictureLoadsFirst() = verifyDelayedPreviews(earlierFirst = false)
+    @Test fun squareLoadsFirst() = verifyDelayedPreviews(landscapeFirst = false)
 
-    // Both frames fit on the screen, as they would in the scrolling transcript.
-    @Config(qualifiers = "en-rUS-w320dp-h960dp-mdpi")
     @Test
-    fun aMeasuredPictureTakesItsOwnShapeAndAnUnlikeNeighbourItsOwnFrame() {
+    fun sizedPreviewsReserveSeparateRowsBeforeAnyBitmapArrives() {
         ChatListApiFixture().use { api ->
-            val fixture = InlineImageFixture(api).apply { install(earlier = false) }
-            val sizes =
-                mapOf(
-                    fixture.readyReference to (90 to 120),
-                    fixture.earlierReference to (50 to 200),
-                )
-            for ((name, size) in sizes) api.interceptCommandPath("/inline-thumbnail/$name") {
-                MockResponse()
-                    .setHeader("Content-Type", "image/png")
-                    .setBody(Buffer().write(testPngBytes(size.first, size.second)))
-            }
-            var source by mutableStateOf("![Portrait](/artifacts/${fixture.readyReference})")
+            api.interceptCommand { MockResponse().setResponseCode(404) }
+            val source =
+                """
+                ![Train](</artifacts/aaaaaaaaaa.png> "1600x900") · ![Lake](</artifacts/bbbbbbbbbb.png> "800x450")
+
+                ![Letter](</artifacts/cccccccccc.png> "900x1200")
+                """
+                    .trimIndent()
             withGallery(api, { source }) {
-                fun height(label: String) =
-                    node(
-                            hasContentDescription(label) and
-                                SemanticsMatcher.keyNotDefined(SemanticsProperties.Selected),
-                        )
-                        .getUnclippedBoundsInRoot()
-                        .height
-                compose.waitUntil(5_000) { height("Portrait") == 320.dp }
-                compose.runOnIdle { source += " ![Tall](/artifacts/${fixture.earlierReference})" }
-                waitExists(
-                    hasContentDescription("Tall") and
-                        SemanticsMatcher.keyNotDefined(SemanticsProperties.Selected),
-                    5_000,
-                )
-                // The tallest frame is 9:16, and a frame of one picture has no thumbnails.
-                compose.waitUntil(5_000) { height("Tall") in 426.dp..427.dp }
-                assertEquals(320.dp, height("Portrait"))
-                desc("Media thumbnails", substring = true).assertDoesNotExist()
+                waitDesc("Media thumbnails, 1 of 2")
+                val frame = SemanticsMatcher.keyNotDefined(SemanticsProperties.Selected)
+                node(hasContentDescription("Train") and frame).assertHeightIsEqualTo(135.dp)
+                desc("Letter").assertHeightIsEqualTo(320.dp)
+                node(hasContentDescription("Lake") and isNotSelected()).performClick()
+                waitDesc("Media thumbnails, 2 of 2")
+                node(hasContentDescription("Lake") and frame).assertHeightIsEqualTo(135.dp)
+                desc("Letter").assertHeightIsEqualTo(320.dp)
             }
         }
     }
 
     @Test
-    fun rowsCompareTheirWholeRangeOfShapes() {
-        fun rows(vararg ratios: Float?) =
-            galleryRows(
-                    ratios.indices.map { MarkdownMediaItem("$it", "$it", "$it") },
-                    ratios.withIndex().mapNotNull { (i, r) -> r?.let { "$i" to it } }.toMap(),
-                )
-                .map { row -> row.items.map { it.source.toInt() } to row.ratio }
-
-        assertEquals(listOf(listOf(0, 1) to null), rows(null, null))
-        assertEquals(listOf(listOf(0, 1) to 1.5f), rows(null, 1.5f))
-        // Each step is under 10%, but the third is not within 10% of the first.
-        assertEquals(
-            listOf(listOf(0, 1) to 1f, listOf(2, 3) to 1.16f),
-            rows(1f, 1.08f, 1.16f, null),
-        )
+    fun aTenPercentHeightDifferenceStaysTogetherButOneMorePixelSplitsTheRow() {
+        ChatListApiFixture().use { api ->
+            api.interceptCommand { MockResponse().setResponseCode(404) }
+            val source =
+                """
+                ![First](/artifacts/aaaaaaaaaa.png "480x700")
+                ![Second](/artifacts/bbbbbbbbbb.png "480x770")
+                ![Third](/artifacts/cccccccccc.png "480x771")
+                """
+                    .trimIndent()
+            withGallery(api, { source }, width = { 144.dp }) {
+                waitDesc("Media thumbnails, 1 of 2")
+                node(hasContentDescription("First") and isSelected()).assertIsDisplayed()
+                node(hasContentDescription("Second") and isNotSelected()).performClick()
+                waitDesc("Media thumbnails, 2 of 2")
+                desc("Third").assertIsDisplayed()
+            }
+        }
     }
 
     @Test
@@ -212,13 +198,13 @@ internal class ConversationMediaGalleryTest : ActivityComposeFixture() {
         }
     }
 
-    private fun verifyDelayedPreviews(earlierFirst: Boolean) {
+    private fun verifyDelayedPreviews(landscapeFirst: Boolean) {
         ChatListApiFixture().use { api ->
             val fixture = InlineImageFixture(api).apply { install(earlier = false) }
-            val first = "/artifacts/${fixture.readyReference}"
-            val second = "/artifacts/${fixture.earlierReference}"
-            val firstGate = TestGate()
-            val secondGate = TestGate()
+            val landscape = "/artifacts/${fixture.readyReference}"
+            val square = "/artifacts/${fixture.earlierReference}"
+            val wideGate = TestGate()
+            val squareGate = TestGate()
             fun delay(source: String, gate: TestGate, bytes: ByteArray) {
                 api.interceptCommandPath("/inline-thumbnail/${source.substringAfterLast('/')}") {
                     gate.hold()
@@ -227,8 +213,8 @@ internal class ConversationMediaGalleryTest : ActivityComposeFixture() {
                         .setBody(Buffer().write(bytes))
                 }
             }
-            delay(first, firstGate, testPngBytes(160, 90))
-            delay(second, secondGate, testPngBytes(320, 180))
+            delay(landscape, wideGate, testPngBytes(160, 90))
+            delay(square, squareGate, testPngBytes(100, 100))
             compose.withViewModel(
                 "gallery",
                 { ArtifactCatalogModel(api.service.artifacts) { throw it } },
@@ -247,7 +233,7 @@ internal class ConversationMediaGalleryTest : ActivityComposeFixture() {
                                 Spacer(Modifier.height(240.dp))
                                 HistoryMarkdown(
                                     source =
-                                        "![First]($first) ![Second]($second)\n\nReading anchor",
+                                        "![Wide]($landscape) ![Square]($square)\n\nReading anchor",
                                     style = MaterialTheme.typography.bodyLarge,
                                     artifacts =
                                         ChatArtifactActions(
@@ -270,7 +256,7 @@ internal class ConversationMediaGalleryTest : ActivityComposeFixture() {
                         text("Reading anchor").performScrollTo().fetchSemanticsNode().boundsInRoot
                     val page = SemanticsMatcher.keyNotDefined(SemanticsProperties.Selected)
                     val frame =
-                        node(hasContentDescription("First") and page).getUnclippedBoundsInRoot()
+                        node(hasContentDescription("Wide") and page).getUnclippedBoundsInRoot()
                     fun assertStable(label: String) {
                         assertEquals(
                             anchor,
@@ -283,37 +269,39 @@ internal class ConversationMediaGalleryTest : ActivityComposeFixture() {
                         node(hasContentDescription(label) and isSelected()).assertIsDisplayed()
                     }
                     restoration.emulateSavedInstanceStateRestore()
-                    assertStable("First")
+                    assertStable("Wide")
                     fun release(source: String, gate: TestGate) {
                         gate.open()
                         waitIdle(5_000) {
                             catalog.inlineImages.thumbnail(CHAT_PERSONAL, source) != null
                         }
                     }
-                    if (earlierFirst) release(first, firstGate) else release(second, secondGate)
-                    assertStable("First")
-                    desc("Second").performClick()
+                    if (landscapeFirst) release(landscape, wideGate)
+                    else release(square, squareGate)
+                    assertStable("Wide")
+                    desc("Square").performClick()
                     waitDesc("Media thumbnails, 2 of 2")
-                    assertStable("Second")
-                    if (earlierFirst) release(second, secondGate) else release(first, firstGate)
+                    assertStable("Square")
+                    if (landscapeFirst) release(square, squareGate)
+                    else release(landscape, wideGate)
                     val ready =
-                        hasContentDescription("Second") and
+                        hasContentDescription("Square") and
                             page and
                             hasClickAction() and
                             SemanticsMatcher.keyNotDefined(SemanticsProperties.StateDescription)
                     waitExists(ready, 5_000)
-                    assertStable("Second")
+                    assertStable("Square")
                     node(ready).performClick()
                     val (link, key) = checkNotNull(opened)
-                    assertEquals(second, link)
-                    desc("First").performClick()
+                    assertEquals(square, link)
+                    desc("Wide").performClick()
                     waitDesc("Media thumbnails, 1 of 2")
                     compose.runOnIdle { restore = key }
                     waitDesc("Media thumbnails, 2 of 2")
-                    assertStable("Second")
+                    assertStable("Square")
                 } finally {
-                    firstGate.open()
-                    secondGate.open()
+                    wideGate.open()
+                    squareGate.open()
                 }
             }
         }

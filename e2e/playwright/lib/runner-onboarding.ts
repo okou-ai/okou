@@ -26,6 +26,25 @@ export async function completeRunnerOnboarding(
   }
 }
 
+/** The route checks need the completion snapshot. Only a Clerk session can opt in. */
+export async function enableRunnerDebugCapture(
+  options: RunnerOnboardingOptions,
+): Promise<void> {
+  await requestRunnerApi(options, "/api/feature-switches", {
+    switches: { _debug: true },
+  });
+  const result = await requestRunnerApi(options, "/api/user-preferences", {
+    debugRunDuration: "1h",
+  });
+  if (
+    !isObject(result) ||
+    typeof result.debugRunUntil !== "string" ||
+    !(Date.parse(result.debugRunUntil) > Date.now())
+  ) {
+    throw new Error("Runner debug capture did not return an active window");
+  }
+}
+
 export async function createRunnerCheckout(
   options: RunnerOnboardingOptions & {
     readonly appUrl: string;

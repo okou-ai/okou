@@ -45,8 +45,7 @@
     "peak": "峰值 {{rate}}",
     "plan": {
       "inProgress": "进行中",
-      "pending": "待执行",
-      "title": "执行计划"
+      "pending": "待执行"
     },
     "rate": "{{rate}} t/s",
     "secondsAgo": "30 秒前",
@@ -62,7 +61,6 @@
       "running": "运行中",
       "search": "搜索中",
       "thinking": "思考中",
-      "title": "子 Agent",
       "tool": "调用工具",
       "writing": "撰写中"
     },
@@ -1985,6 +1983,7 @@
       "open": "打开此网站",
       "reference": "参考《{{title}}》制作网站（{{url}}）。",
       "request": "你的需求",
+      "summary": "圣诞贺卡与网页",
       "title": "圣诞创作工厂",
       "together": {
         "description": "在雪地写下留言，和朋友一起点亮圣诞树。",

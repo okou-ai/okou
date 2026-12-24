@@ -6,7 +6,7 @@ import androidx.annotation.StringRes
 
 internal data class AssistantRunFailureCopy(
     @get:StringRes val title: Int,
-    @get:StringRes val description: Int,
+    @get:StringRes val description: Int?,
 )
 
 /** Every known case needs copy; only missing or future wire tokens normalize to unknown. */
@@ -146,7 +146,8 @@ internal fun assistantRunFailureCopy(reason: String?): AssistantRunFailureCopy =
         KnownRunFailureReason.INSUFFICIENT_CREDITS ->
             AssistantRunFailureCopy(
                 R.string.run_failure_insufficient_credits_title,
-                R.string.run_failure_insufficient_credits_description,
+                if (financialActions != null) R.string.run_failure_insufficient_credits_description
+                else null,
             )
         KnownRunFailureReason.ACCOUNT_VERIFICATION_REQUIRED ->
             AssistantRunFailureCopy(

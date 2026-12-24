@@ -124,16 +124,19 @@ class ConversationActionCardsTest {
                             { throw it },
                             scope = scope,
                         ),
-                    conversationHandoffs =
-                        ConversationHandoffModel(
-                            read = {
-                                handoffReads++
-                                HandoffResult(HandoffStatus.Open)
-                            },
-                            composer = TestChatComposerService(),
-                            onAccepted = {},
-                            onFailure = { throw it },
-                            scope = scope,
+                    financialCards =
+                        ApkFinancialCards(
+                            conversationHandoffs =
+                                ConversationHandoffModel(
+                                    read = {
+                                        handoffReads++
+                                        HandoffResult(HandoffStatus.Open)
+                                    },
+                                    composer = TestChatComposerService(),
+                                    onAccepted = {},
+                                    onFailure = { throw it },
+                                    scope = scope,
+                                ),
                         ),
                     mailDrafts = mailDraftModel(mailService, switches, scope),
                 )
@@ -145,7 +148,7 @@ class ConversationActionCardsTest {
             .activate(ConversationWorkspaceRequest.Reset("account-1", "op-1"))
         checkNotNull(cards.browserAuthorizations)
             .activate(BrowserAuthorizationTarget("browser-token", threadId, null))
-        checkNotNull(cards.conversationHandoffs)
+        checkNotNull(cards.apkFinancialCards?.conversationHandoffs)
             .activate(
                 ConversationHandoff.Spend(
                     "https://app.link.com/activity/approve/example?signature=a%2Bb_",
@@ -855,10 +858,14 @@ class ConversationActionCardsTest {
                     harness
                         .cards(key = "banking") { scope ->
                             ConversationActionCardStores(
-                                bankingActions = api.actionModel(scope, history),
+                                financialCards =
+                                    ApkFinancialCards(
+                                        bankingActions = api.actionModel(scope, history),
+                                    ),
                             )
                         }
-                        .bankingActions,
+                        .apkFinancialCards
+                        ?.bankingActions,
                 )
             val keyA = BankingCardKey.forCard(bankingRequest, "msg-a", bankingBlock.originalUrl)
             val keyB = BankingCardKey.forCard(bankingRequest, "msg-b", bankingBlock.originalUrl)

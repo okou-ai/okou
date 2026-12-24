@@ -7,6 +7,7 @@ import ai.okou.android.artifacts.ArtifactProblem
 import ai.okou.android.artifacts.VideoViewerPage
 import ai.okou.android.artifacts.ViewerMediaSource
 import ai.okou.android.artifacts.ViewerPagingFocus
+import ai.okou.android.chat.ApkFinancialCards
 import ai.okou.android.chat.BankingApiFixture
 import ai.okou.android.chat.BankingCardKey
 import ai.okou.android.chat.BankingConversationCard
@@ -16,6 +17,7 @@ import ai.okou.android.chat.ConversationRoute
 import ai.okou.android.chat.HistoryEvent
 import ai.okou.android.chat.HistoryPhase
 import ai.okou.android.chat.LocalConversationActionCards
+import ai.okou.android.chat.apkFinancialCards
 import ai.okou.android.chat.bankingBlock
 import ai.okou.android.chat.bankingRequest
 import ai.okou.android.chat.bankingStatusFixture
@@ -510,12 +512,13 @@ internal class OkouLiveTransitionEffectsTest : OkouLiveTransitionFixture() {
                 val cards = compose.runOnUiThread {
                     ConversationActionCards.forTesting { scope ->
                             ConversationActionCardStores(
-                                bankingActions = api.actionModel(scope),
+                                financialCards =
+                                    ApkFinancialCards(bankingActions = api.actionModel(scope)),
                             )
                         }
                         .also { store.put("cards", it) }
                 }
-                val model = checkNotNull(cards.bankingActions)
+                val model = checkNotNull(cards.apkFinancialCards?.bankingActions)
                 val cardKey =
                     BankingCardKey.forCard(bankingRequest, "message", bankingBlock.originalUrl)
                 var interactive by mutableStateOf(false)

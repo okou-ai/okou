@@ -8,7 +8,7 @@ shared components live in
 (package `ai.okou.android.designsystem`).
 
 Normative product principles, UX behavior, visual overrides, copy, and screen contracts
-live in the [Android design specification](../../android/design/README.md). This guide
+live in the [Mobile design specification](../../mobile/design/README.md). This guide
 maps the executable tokens, asset pipelines, Compose components, platform-native
 boundaries, and Debug Catalog that implement that specification. Web owns shared brand
 and color definitions; Android and iOS stay consistent on mobile product design,
@@ -61,7 +61,7 @@ feature patterns—matching the source folders and Debug Catalog pages:
 | Product brand assets                    | Approved Okou mark, launcher icon, and workspace textures                                                                                                                         | Entry screens, launcher, `WorkspaceLogo`                                                                                                          |
 | Common components                       | Shared mobile component semantics aligned across `designsystem/components/<group>/` and `ios/Okou/DesignSystem/Components/<Group>/`                                               | `designsystem/components/<group>/`; legacy `core/ui` root composables delegate to them                                                            |
 | Catalog                                 | Parallel Debug Catalog structure (`app/src/debug/.../catalog/` and `ios/Okou/DesignSystem/Catalog/`)                                                                              | `app/src/debug/kotlin/ai/okou/android/designsystem/catalog/`                                                                                      |
-| Product UI & interaction contract       | [`android/design/`](../../android/design/README.md)                                                                                                                               | Owning features (`app/`, `feature/*`)                                                                                                             |
+| Product UI & interaction contract       | [`mobile/design/`](../../mobile/design/README.md) (remaining chapters migrating from `android/design/`)                                                                           | Owning features (`app/`, `feature/*`)                                                                                                             |
 
 `OkouTheme` (`core/ui`, `OkouTheme.kt`) wires these layers together: it resolves the
 Material `ColorScheme` for the active palette and appearance, installs `OkouShapes`, the
@@ -76,7 +76,7 @@ Lucide pipeline is for product interface icons only.
 
 ## Principles
 
-Product trade-offs are governed by [Design principles](../../android/design/principles.md).
+Product trade-offs are governed by [Mobile design principles](../../mobile/design/principles.md).
 In implementation, four engineering rules apply across `core/ui` and feature screens:
 
 1. **Keep mobile design and copy consistent across Android and iOS** without treating
@@ -472,7 +472,7 @@ adb shell am start -n ai.okou.android.debug/ai.okou.android.MainActivity --ez ok
    `sync-design-assets.py` (keeping version, integrity, stroke, and intrinsic size aligned
    with Web and iOS).
 5. Update the normative specification chapter and its `## Verification` list in
-   `android/design/` (and register any visual override in
+   [the mobile design specification](../../mobile/design/README.md) (and register any visual override in
    [Foundations](../../android/design/shared/foundations.md)) in the same PR.
 6. Verify light/dark, 200 % font scale, RTL, reduced motion, and TalkBack per
    [Android testing](android-testing.md).

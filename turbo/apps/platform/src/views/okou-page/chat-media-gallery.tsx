@@ -1,13 +1,14 @@
 import { useGet, useLastResolved, useLoadable, useSet } from "ccstate-react";
 import { Expand, ImageOff, Loader2, Play } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { cn, ScrollArea, ScrollBar, ToggleButton } from "@okouai/ui";
+import { cn, ScrollArea, ToggleButton } from "@okouai/ui";
 import { attachmentThumbnailUrl } from "../../signals/attachment-resource-url.ts";
 import type { ArtifactSignals } from "../../signals/chat-page/artifact-card-signals.ts";
-import type {
-  ChatMedia,
-  ChatMediaGallery,
-  ChatMediaRow,
+import {
+  galleryFrameRatio,
+  type ChatMedia,
+  type ChatMediaGallery,
+  type ChatMediaRow,
 } from "../../signals/chat-page/chat-media-gallery.ts";
 import { openAttachmentLightbox$ } from "../../signals/okou-page/attachment-chips.ts";
 import { openMarkdownArtifact$ } from "../../signals/okou-page/markdown-artifact-preview.ts";
@@ -15,13 +16,21 @@ import { pageSignal$ } from "../../signals/page-signal.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 import { shouldUseNativeAnchorNavigation } from "./attachment-preview.tsx";
 import { attachmentFilenameFromUrl } from "./attachment-url.ts";
-import { ChatCard } from "./components/chat-card.tsx";
 
-const thumbnailSize = { width: 128, height: 128 } as const;
+// Keep the top crop sharp on tall pages. The strip and the uncropped swipe
+// preview share one width-limited image, capped at the delivery size limit.
+const thumbnailSize = { width: 128, height: 2048 } as const;
 
-const frameSize = { width: 1080, height: 2160 } as const;
+function frameSize({ ratio }: ChatMedia) {
+  // A height-limited rendition of a long page can be narrower than the
+  // viewport. Request by width, targeting at most 8192 rows for the page.
+  if (ratio && ratio < 640 / 2048) {
+    return { width: Math.max(1, Math.min(640, Math.floor(8192 * ratio))) };
+  }
+  return { width: 1080, height: 2160 };
+}
 
-function resized(url: string, size: { width: number; height: number }) {
+function resized(url: string, size: { width: number; height?: number }) {
   return attachmentThumbnailUrl({ url, contentType: undefined }, size);
 }
 
@@ -94,14 +103,19 @@ function GalleryImage({
   selection,
   src,
   placeholder,
+  crop,
 }: {
   item: ChatMedia;
   selection: ChatMediaRow["selection"];
   src: string;
   placeholder?: string;
+  crop: boolean;
 }) {
   const setDisplay = useSet(selection.setDisplay$);
-  const galleryImageClass = "block size-full object-contain";
+  const galleryImageClass = cn(
+    "block size-full",
+    crop ? "object-cover object-top" : "object-contain",
+  );
   return (
     <>
       {placeholder && (
@@ -111,7 +125,7 @@ function GalleryImage({
           aria-hidden="true"
           loading="lazy"
           draggable={false}
-          className={cn(galleryImageClass, "bg-muted")}
+          className={galleryImageClass}
         />
       )}
       <img
@@ -119,8 +133,16 @@ function GalleryImage({
         alt={item.label}
         loading="lazy"
         draggable={false}
-        onLoad={() => {
-          setDisplay({ url: item.url, status: "ready" });
+        onLoad={({ currentTarget }) => {
+          const { naturalWidth, naturalHeight } = currentTarget;
+          setDisplay({
+            url: item.url,
+            status: "ready",
+            ratio:
+              naturalWidth > 0 && naturalHeight > 0
+                ? naturalWidth / naturalHeight
+                : undefined,
+          });
         }}
         onError={() => {
           setDisplay({ url: item.url, status: "failed" });
@@ -146,6 +168,25 @@ function galleryImageInput(item: ChatMedia) {
   };
 }
 
+// Only the inner link follows the decoded image. A legacy image or an edited
+// file can have a different actual size from its reserved slide.
+function imageLayout(
+  item: ChatMedia,
+  display: { url: string; ratio?: number } | undefined,
+  failed: boolean,
+) {
+  const ratio =
+    (display?.url === item.url ? display.ratio : undefined) ?? item.ratio;
+  if (!ratio || failed) {
+    return { crop: false };
+  }
+  const fit = Math.max(9 / 16, ratio);
+  return {
+    crop: ratio < 9 / 16,
+    style: { maxWidth: `${fit * 100}cqh`, maxHeight: `${100 / fit}cqw` },
+  };
+}
+
 function MediaFrame({
   item,
   selection,
@@ -166,6 +207,7 @@ function MediaFrame({
   const display = useGet(selection.display$);
   const failed =
     unavailable || (display?.url === item.url && display.status === "failed");
+  const { crop, style } = imageLayout(item, display, failed);
   // A new full-size request may take much longer than a swipe. Keep the
   // already requested strip image in flow until the new image has dimensions.
   const placeholder =
@@ -191,8 +233,9 @@ function MediaFrame({
         "group/media block",
         item.kind === "video" && src && !failed
           ? "absolute top-2 right-2"
-          : "size-full",
+          : "absolute inset-0 m-auto size-full overflow-hidden rounded-[var(--okou-chat-card-radius)]",
       )}
+      style={style}
       onClick={(event) => {
         if (shouldUseNativeAnchorNavigation(event)) {
           return;
@@ -226,6 +269,7 @@ function MediaFrame({
               selection={selection}
               src={src}
               placeholder={placeholder}
+              crop={crop}
             />
           )}
           <span
@@ -278,7 +322,7 @@ function ArtifactFrame({
   const src =
     source.state === "hasData"
       ? item.kind === "image"
-        ? attachmentThumbnailUrl(source.data, frameSize)
+        ? attachmentThumbnailUrl(source.data, frameSize(item))
         : source.data.url
       : undefined;
   return (
@@ -321,7 +365,7 @@ function GalleryFrame({
     <MediaFrame
       item={item}
       selection={selection}
-      src={image ? resized(item.url, frameSize) : item.url}
+      src={image ? resized(item.url, frameSize(item)) : item.url}
       thumbnail={
         image && hasStrip ? resized(item.url, thumbnailSize) : undefined
       }
@@ -363,7 +407,7 @@ function GallerySlides({ gallery }: { gallery: ChatMediaRow }) {
             inert={!active}
             aria-hidden={!active}
             className={cn(
-              "absolute inset-0",
+              "absolute inset-0 [container-type:size]",
               !active && !neighbour && "invisible",
               !drag && "motion-safe:duration-250 motion-safe:ease-out",
               !drag &&
@@ -401,12 +445,18 @@ function GalleryViewport({ gallery }: { gallery: ChatMediaRow }) {
     return null;
   }
   const multiple = items.length > 1;
-  // Reserve the same frame for the whole sequence, including while loading.
-  const videoFirst = items[0]?.kind === "video";
+  // The widest member determines the common height. Switching slides only
+  // changes the width of the image inside it, never the transcript height.
+  const ratio = items.reduce((widest, media) => {
+    return media.ratio
+      ? Math.max(widest, galleryFrameRatio(media.ratio))
+      : widest;
+  }, 0);
   return (
     <div
       className={cn(
-        "min-w-0 @[34rem]:flex-1 @[34rem]:max-w-[30rem]",
+        "w-full min-w-0 @[34rem]:flex-1",
+        ratio && ratio < 1.01 ? "max-w-[25rem]" : ratio < 2 && "max-w-[30rem]",
         multiple && item.kind === "image" && "touch-pan-y touch-pinch-zoom",
       )}
       onTouchStart={(event) => {
@@ -454,14 +504,14 @@ function GalleryViewport({ gallery }: { gallery: ChatMediaRow }) {
         }
       }}
     >
-      <ChatCard
-        className={cn(
-          "relative w-full overflow-hidden",
-          videoFirst ? "aspect-video" : "aspect-square",
-        )}
+      <div
+        className="relative w-full overflow-hidden rounded-[var(--okou-chat-card-radius)]"
+        style={{
+          aspectRatio: ratio || (items[0]?.kind === "video" ? 16 / 9 : 1),
+        }}
       >
         <GallerySlides gallery={gallery} />
-      </ChatCard>
+      </div>
     </div>
   );
 }
@@ -483,7 +533,7 @@ export function ChatMediaGalleryView({
   const select = useSet(selection.select$);
   return (
     <div data-markdown-ui className="@container my-3">
-      <div className="flex max-w-[34.5rem] flex-col gap-2 @[34rem]:flex-row @[34rem]:gap-3">
+      <div className="flex flex-col gap-2 @[34rem]:flex-row @[34rem]:gap-3">
         <GalleryViewport gallery={row} />
         {items.length > 1 && (
           <ScrollArea.Root className="min-w-0 @[34rem]:w-15">
@@ -537,7 +587,7 @@ export function ChatMediaGalleryView({
                       className={cn(
                         "relative size-12 shrink-0 overflow-hidden border-(length:--border-width-emphasis) bg-muted p-0 hover:opacity-90 @[34rem]:size-13",
                         index === position
-                          ? "border-link dark:border-link"
+                          ? "border-primary dark:border-primary"
                           : "border-transparent",
                       )}
                     >
@@ -547,8 +597,6 @@ export function ChatMediaGalleryView({
                 })}
               </ScrollArea.Content>
             </ScrollArea.Viewport>
-            <ScrollBar orientation="horizontal" />
-            <ScrollBar />
           </ScrollArea.Root>
         )}
       </div>

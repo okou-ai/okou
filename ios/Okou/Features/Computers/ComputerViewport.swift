@@ -151,6 +151,12 @@ private final class DesktopTap: UITapGestureRecognizer {
 /// leave the video at its previous size until the next touch or rotation.
 final class DesktopCanvas: UIView {
   let video = AVSampleBufferDisplayLayer()
+  let navigator = ComputerNavigator(frame: .zero)
+  var sample: CMSampleBuffer? {
+    didSet {
+      if let sample, !navigator.isHidden { navigator.show(sample) }
+    }
+  }
   private let ring = CALayer()
   var pointer: CGPoint? { didSet { setNeedsLayout() } }
   var dimensions = CGSize.zero { didSet { setNeedsLayout() } }
@@ -159,7 +165,6 @@ final class DesktopCanvas: UIView {
 
   override init(frame: CGRect) {
     super.init(frame: frame)
-    isUserInteractionEnabled = false
     video.videoGravity = .resizeAspect
     layer.addSublayer(video)
     clipsToBounds = true
@@ -173,6 +178,7 @@ final class DesktopCanvas: UIView {
     ring.shadowRadius = OkouSpace.one
     ring.shadowOffset = .zero
     layer.addSublayer(ring)
+    addSubview(navigator)
   }
 
   required init?(coder: NSCoder) { nil }
@@ -197,6 +203,9 @@ final class DesktopCanvas: UIView {
     if let pointer {
       ring.position = picture.location(of: picture.visiblePointer(pointer, in: bounds))
     }
+    let wasHidden = navigator.isHidden
+    navigator.update(picture, in: bounds)
+    if wasHidden, !navigator.isHidden, let sample { navigator.show(sample) }
     CATransaction.commit()
   }
 }
@@ -232,6 +241,10 @@ final class ComputerViewport: UIView, UIGestureRecognizerDelegate {
       canvas.trailingAnchor.constraint(equalTo: trailingAnchor),
       keyboardEdge, restingEdge
     ])
+    canvas.navigator.centerOn = { [weak self] target in
+      guard let self, self.stream?.acceptsInput == true else { return }
+      self.apply(self.canvas.geometry.centered(on: target, in: self.canvas.bounds))
+    }
     installGestures()
   }
 
@@ -262,16 +275,23 @@ final class ComputerViewport: UIView, UIGestureRecognizerDelegate {
     let wheel = UIPanGestureRecognizer(target: self, action: #selector(scroll))
     wheel.minimumNumberOfTouches = 2
     wheel.maximumNumberOfTouches = 2
-    wheel.delegate = self
     addGestureRecognizer(wheel)
     addGestureRecognizer(UIPinchGestureRecognizer(target: self, action: #selector(pinch)))
+    for gesture in gestureRecognizers ?? [] { gesture.delegate = self }
+  }
+
+  func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch)
+    -> Bool
+  {
+    touch.view?.isDescendant(of: canvas.navigator) != true
   }
 
   func gestureRecognizer(
     _ gestureRecognizer: UIGestureRecognizer,
     shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer
   ) -> Bool {
-    otherGestureRecognizer is UIPinchGestureRecognizer && otherGestureRecognizer.view === self
+    (gestureRecognizer as? UIPanGestureRecognizer)?.minimumNumberOfTouches == 2
+      && otherGestureRecognizer is UIPinchGestureRecognizer && otherGestureRecognizer.view === self
   }
 
   required init?(coder: NSCoder) { nil }
@@ -297,7 +317,9 @@ final class ComputerViewport: UIView, UIGestureRecognizerDelegate {
     }
     if renderer.isReadyForMoreMediaData {
       stopWaiting()
-      renderer.enqueue(try latest.sample())
+      let sample = try latest.sample()
+      renderer.enqueue(sample)
+      canvas.sample = sample
       // Keep input off until the renderer accepts a picture from this display.
       stream?.didEnqueuePicture()
     } else if !waiting {
@@ -333,6 +355,8 @@ final class ComputerViewport: UIView, UIGestureRecognizerDelegate {
   func resetDisplay() {
     stopWaiting()
     latest = nil
+    canvas.sample = nil
+    canvas.navigator.clear()
     input = nil
     canvas.dimensions = .zero
     fit()
@@ -353,7 +377,8 @@ final class ComputerViewport: UIView, UIGestureRecognizerDelegate {
   func fit() {
     cancelGestures()
     canvas.scale = 1
-    stream?.zoomed = false
+    stream?.scale = 1
+    stream?.panning = false
   }
 
   func toggleZoom() {
@@ -364,7 +389,35 @@ final class ComputerViewport: UIView, UIGestureRecognizerDelegate {
     guard let input else { return }
     canvas.anchor = input.position
     canvas.scale = 2
-    stream?.zoomed = true
+    stream?.scale = 2
+  }
+
+  func zoom(to scale: CGFloat) {
+    guard scale > 1 else {
+      fit()
+      return
+    }
+    let geometry = canvas.geometry
+    let center = CGPoint(x: canvas.bounds.midX, y: canvas.bounds.midY)
+    guard let point = geometry.point(center, clamp: true) else { return }
+    apply(geometry.placing(point, at: center, magnification: scale / geometry.scale))
+  }
+
+  func togglePanning() {
+    guard let stream else { return }
+    cancelGestures()
+    if canvas.scale == 1 { zoom(to: 2) }
+    stream.panning.toggle()
+  }
+
+  private func pan(_ delta: CGPoint) {
+    let geometry = canvas.geometry
+    guard
+      let point = geometry.point(
+        CGPoint(
+          x: canvas.bounds.midX - delta.x, y: canvas.bounds.midY - delta.y), clamp: true)
+    else { return }
+    apply(geometry.centered(on: point, in: canvas.bounds))
   }
 
   private func alignPointer(_ input: ComputerDesktopInput) {
@@ -401,11 +454,12 @@ final class ComputerViewport: UIView, UIGestureRecognizerDelegate {
   private func apply(_ next: DesktopGeometry) {
     canvas.scale = next.scale
     canvas.anchor = next.anchor
-    stream?.zoomed = next.scale > 1
+    stream?.scale = next.scale
+    if next.scale == 1 { stream?.panning = false }
   }
 
   private var activeInput: ComputerDesktopInput? {
-    guard stream?.acceptsInput == true, let input, input.controlling
+    guard stream?.acceptsInput == true, stream?.panning != true, let input, input.controlling
     else { return nil }
     return input
   }
@@ -424,6 +478,14 @@ final class ComputerViewport: UIView, UIGestureRecognizerDelegate {
   }
 
   @objc private func dragPointer(_ gesture: UIGestureRecognizer) {
+    if stream?.panning == true || input?.controlling == false {
+      guard stream?.acceptsInput == true, let drag = gesture as? UIPanGestureRecognizer,
+        drag.state != .cancelled, canvas.scale > 1
+      else { return }
+      pan(drag.translation(in: self))
+      drag.setTranslation(.zero, in: self)
+      return
+    }
     if trackpad, let pan = gesture as? UIPanGestureRecognizer {
       guard pan.state != .cancelled else { return }
       move(pan.translation(in: self))
@@ -467,6 +529,11 @@ final class ComputerViewport: UIView, UIGestureRecognizerDelegate {
       let motion = twoFinger.scroll(
         gesture.state, at: gesture.location(in: self), translation: gesture.translation(in: self))
     else { return }
+    if stream?.panning == true || !input.controlling {
+      gesture.setTranslation(.zero, in: self)
+      if canvas.scale > 1 { pan(motion.delta) }
+      return
+    }
     if let start = motion.start {
       if trackpad {
         alignPointer(input)
@@ -475,19 +542,11 @@ final class ComputerViewport: UIView, UIGestureRecognizerDelegate {
           twoFinger = .idle
           return
         }
-        if input.controlling { input.move(to: point) }
+        input.move(to: point)
       }
     }
     let delta = motion.delta
     gesture.setTranslation(.zero, in: self)
-    if input.controlling {
-      input.scroll(CGSize(width: -delta.x, height: -delta.y))
-    } else if canvas.scale > 1 {
-      let picture = canvas.geometry
-      let center = CGPoint(x: picture.fitted.midX, y: picture.fitted.midY)
-      guard let point = picture.point(center) else { return }
-      let moved = CGPoint(x: center.x + delta.x, y: center.y + delta.y)
-      apply(picture.placing(point, at: moved, magnification: 1))
-    }
+    input.scroll(CGSize(width: -delta.x, height: -delta.y))
   }
 }

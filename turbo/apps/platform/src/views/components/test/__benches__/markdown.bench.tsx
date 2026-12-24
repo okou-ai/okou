@@ -14,11 +14,6 @@ import {
   createImageLoadSignals,
   embedImageLoadSignals,
 } from "../../../../signals/image-load.ts";
-import { openDiagramLightbox$ } from "../../../../signals/okou-page/attachment-chips.ts";
-import {
-  createMermaidDiagramRegistry,
-  embedMermaidSignals,
-} from "../../../../signals/mermaid-diagram.ts";
 import { testContext } from "../../../../signals/__tests__/test-helpers.ts";
 import { PageLifetime } from "../../../router.tsx";
 import { Markdown, MarkdownEventBody } from "../../rich-markdown.tsx";
@@ -40,10 +35,6 @@ beforeEach(async () => {
   await setupPage({ context, path: "/" });
   cleanup();
 });
-
-// Match the chat parse pass: registration only returns signals to embed;
-// prewarming or a visible diagram starts layout by reading its computed.
-const mermaidDiagrams = createMermaidDiagramRegistry(openDiagramLightbox$);
 
 function progressMessage(index: number): string {
   return [
@@ -115,7 +106,6 @@ const THREAD_TAIL = THREAD.slice(-10);
 /** What the ensure command does per event: parse + embed prepared signals. */
 function prepareTree(source: string): Root {
   const tree = parseMarkdownTree(source, { mermaid: true });
-  embedMermaidSignals(tree, mermaidDiagrams.register);
   embedImageLoadSignals(tree, createImageLoadSignals);
   return tree;
 }
@@ -236,7 +226,6 @@ function ensurePass(
     const tree = parseMarkdownTree(plan.treeSource, {
       mermaid: true,
     });
-    embedMermaidSignals(tree, mermaidDiagrams.register);
     embedImageLoadSignals(tree, createImageLoadSignals);
     next ??= new Map(cache);
     next.set(event.id, { content: plan.content, tree });

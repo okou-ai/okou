@@ -4,7 +4,7 @@ Native Kotlin/Jetpack Compose client shell inside the Okou monorepo. Open this
 directory in Android Studio, or use the checked-in Gradle Wrapper. No pnpm,
 database, API service, account credentials, or local Web server is needed.
 
-The [Android design specification](design/README.md) defines intended product
+The [Mobile design specification](../mobile/design/README.md) defines intended product
 behavior, native components, and acceptance scenarios. This README describes
 the current implementation and how to build, test, and release it.
 
@@ -1153,8 +1153,16 @@ enabled. Running `:app:bundlePlay` also runs `:app:checkPlayBundleSplits`
 against the finished bundle's `BundleConfig.pb`.
 
 Android CI runs `play-bundle` in parallel with `release-smoke` after the native
-libraries are ready on build configuration changes, update-related changes
-and manual runs.
+libraries are ready on build configuration changes, update and financial
+action changes, and manual runs. This job also runs `:app:testPlayUnitTest`.
+The Play tests use `app/src/testPlay` independently of the APK application fixture.
+
+Debug and release add `app/src/apk` for Kotlin sources and resources. They
+include native plan and wallet cards and depend on `:feature:banking`. Play
+keeps these agent URLs as ordinary links and leaves the banking modules out
+of its runtime graph. Both channels use the same URL safety checks, balance
+and usage views. The Play build omits system purchase advice and the cloud
+limit management action.
 
 Play uses `:feature:play-updates` with Google's in-app update API for flexible
 downloads and immediate required updates. The store listing remains available

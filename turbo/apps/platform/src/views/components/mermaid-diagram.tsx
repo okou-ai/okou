@@ -1,5 +1,4 @@
-import { useLoadable, useSet } from "ccstate-react";
-import { Loader2 } from "lucide-react";
+import { useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 
 import type {
@@ -44,17 +43,10 @@ function DiagramImage({ image }: { image: MermaidDiagramImage }) {
 }
 
 /**
- * Renders a ```mermaid fenced block as a diagram from its signals.
+ * Renders a ```mermaid fenced block from signals prepared ahead of render.
  *
- * A fence has exactly two presentations: a diagram when the mermaid parser
- * accepts the source, and an ordinary code block when it does not — the same
- * `pre`/`code` shape any other fence renders as, copy button included. That
- * block carries no `language-` class: the one the Markdown pipeline puts on a
- * fence is Prism's highlighting hook, and Prism has no mermaid grammar, so the
- * class selects nothing here or there. While the diagram is rendering, a box
- * whose size is reserved up front holds its place, so the render cannot move
- * the thread under a reader. The SVG is letterboxed inside that box and opens
- * at full size in the lightbox.
+ * A fence has exactly two presentations: a rendered diagram when the mermaid
+ * parser accepted the source, and an ordinary code block when it did not.
  */
 export function MermaidDiagramView({
   signals,
@@ -64,53 +56,30 @@ export function MermaidDiagramView({
   const { t } = useTranslation();
   const openPreview = useSet(signals.openPreview$);
   const viewSignal = useViewSignal();
-  const loadable = useLoadable(signals.diagram$);
-  const image = loadable.state === "hasData" ? loadable.data : null;
-  const expandLabel = t(($) => {
-    return $.shared.mermaid.expand;
-  });
+  const { image } = signals;
 
-  if (loadable.state !== "loading" && image === null) {
+  if (image === null) {
     return <MermaidCodeBlock signals={signals} />;
   }
 
   return (
-    <div
-      className="mb-4"
-      data-mermaid-status={image ? "rendered" : "rendering"}
-    >
+    <div className="mb-4" data-mermaid-status="rendered">
       <button
         type="button"
-        // The box is reserved at this size before the render starts, so every
-        // diagram in a thread is the same height and none of them changes the
-        // height of the message it sits in once it appears. Below the max width
-        // the box keeps its ratio as the column narrows.
-        //
         // `border-[1px]` names the width on purpose: this edge is a 1px
         // line, and the shared `border` hairline token is 0.5px.
-        className="relative block w-full max-w-[420px] aspect-4/3 my-1 p-2 border-[1px] border-[hsl(var(--foreground)/0.1)] rounded-lg bg-[hsl(var(--muted)/0.3)] overflow-hidden cursor-zoom-in disabled:cursor-default"
-        disabled={image === null}
-        aria-label={expandLabel}
+        className="relative block w-full max-w-[420px] aspect-4/3 my-1 p-2 border-[1px] border-[hsl(var(--foreground)/0.1)] rounded-lg bg-[hsl(var(--muted)/0.3)] overflow-hidden cursor-zoom-in"
+        aria-label={t(($) => {
+          return $.shared.mermaid.expand;
+        })}
         data-slot="mermaid-diagram-trigger"
         onClick={(event) => {
-          if (image === null) {
-            return;
-          }
           // File metadata lets each preview surface present the diagram as
           // diagram.svg with download support.
           openPreview(image.file, event.currentTarget, viewSignal);
         }}
       >
-        {image ? (
-          <DiagramImage image={image} />
-        ) : (
-          <span
-            className="absolute inset-2 flex items-center justify-center text-muted-foreground"
-            aria-hidden="true"
-          >
-            <Loader2 size={18} className="animate-spin" />
-          </span>
-        )}
+        <DiagramImage image={image} />
       </button>
       {signals.showSource && (
         <details data-slot="mermaid-diagram-source">

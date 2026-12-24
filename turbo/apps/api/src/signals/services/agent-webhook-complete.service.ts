@@ -615,7 +615,6 @@ const expireCommittedRunTimeBudget$ = command(
 );
 
 function recordWebhookCompletionSnapshot(
-  input: CompleteAgentRunInput,
   commit: CompletionCommit,
   startedAt: Date | null,
 ): void {
@@ -625,6 +624,9 @@ function recordWebhookCompletionSnapshot(
   const { run } = commit;
   recordRunCompletionSnapshot(
     {
+      debugRun:
+        run.launchSnapshot?.schemaVersion === 5 &&
+        run.launchSnapshot.debugRun === true,
       runId: run.id,
       userId: run.userId,
       orgId: run.orgId,
@@ -787,7 +789,7 @@ export function createAgentRunCompletion(runId: string, userId: string) {
           row.outputResult ?? undefined,
           releasedSlots,
         );
-        recordWebhookCompletionSnapshot(input, committed, row.run.startedAt);
+        recordWebhookCompletionSnapshot(committed, row.run.startedAt);
         if (row.progressEventId) {
           requestIO().join(
             set(publishGetStartedTaskRefresh$, row.progressEventId, signal),

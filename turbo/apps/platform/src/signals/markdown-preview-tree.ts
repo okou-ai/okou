@@ -14,6 +14,10 @@ import {
   embedMermaidSignals,
   type MermaidDiagramPreviewCommand,
 } from "./mermaid-diagram.ts";
+import {
+  createPatchPreviewRegistry,
+  embedPatchPreviews,
+} from "./patch-preview.ts";
 import type { TextPreviewComputed } from "./text-preview.ts";
 import {
   createAttachmentPreviewSignals,
@@ -61,7 +65,11 @@ export function createMarkdownPreviewTree(
     const diagrams = createMermaidDiagramRegistry(openDiagram$, {
       showSource: true,
     });
-    embedMermaidSignals(tree, diagrams.register);
+    const patches = createPatchPreviewRegistry();
+    await Promise.all([
+      embedMermaidSignals(tree, diagrams.prepare),
+      embedPatchPreviews(tree, patches.prepare),
+    ]);
     const images = new Map<string, AttachmentPreviewSignals>();
     visit(tree, "element", (node) => {
       const source = node.tagName === "img" ? node.properties.src : undefined;

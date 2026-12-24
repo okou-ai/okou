@@ -394,6 +394,10 @@ details in place when returning to the chat. Every action is a neutral
 `OutlinedButton` (`8dp` wrapping gaps), in the order `Switch model`, `Retry` or
 `Continue`, then the usage reset.
 
+On Google Play, an insufficient-credit failure shows the reason and keeps
+read-only balance access. Omit purchase instructions and checkout addresses
+from system errors, including past failures. Keep agent replies intact.
+
 | Confirmed failure                                      | Guidance and available actions                                                                                                                                                              |
 | ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Execution timeout / Reply length limit                 | Explain limit; keep produced content and offer `Continue`.                                                                                                                                  |

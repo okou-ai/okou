@@ -116,8 +116,10 @@ computers of the unfiltered `Computers` tab when the search query is empty: a
 Material filled card at the large (`20dp`) radius in `CardFill`, `16dp` padding:
 
 - **Header:** `Okou Cloud Computers` with supporting explanation
-  `Each running chat uses one cloud computer from your workspace.` Workspace
-  admins on finite-limit plans see a trailing `Manage limit` `TextButton` with
+  `Each running chat uses one cloud computer from your workspace.` Google Play
+  installs show the same usage information without a management action. In the
+  website APK and debug builds, workspace admins on finite-limit plans see a
+  trailing `Manage limit` `TextButton` with
   `arrow-up-right` (hidden while failed or when workspace concurrency is
   unlimited) opening the workspace Computers web page via [Authenticated
   first-party in-app

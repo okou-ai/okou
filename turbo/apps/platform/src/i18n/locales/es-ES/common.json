@@ -46,8 +46,7 @@
     "peak": "Pico {{rate}}",
     "plan": {
       "inProgress": "En curso",
-      "pending": "Pendiente",
-      "title": "Plan"
+      "pending": "Pendiente"
     },
     "rate": "{{rate}} t/s",
     "secondsAgo": "Hace 30 s",
@@ -63,7 +62,6 @@
       "running": "En curso",
       "search": "Buscando",
       "thinking": "Pensando",
-      "title": "Subagentes",
       "tool": "Usando una herramienta",
       "writing": "Escribiendo"
     },
@@ -2007,6 +2005,7 @@
       "open": "Abrir sitio web",
       "reference": "Crea un sitio web basado en {{title}} ({{url}}).",
       "request": "Tu petición",
+      "summary": "Tarjetas y sitios navideños",
       "title": "Taller de Navidad",
       "together": {
         "description": "Escribid en la nieve y encended el árbol juntos.",

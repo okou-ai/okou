@@ -51,6 +51,11 @@ public struct ChatComputer: Sendable, Identifiable, Equatable {
   public var canOpenDesktop: Bool {
     reachable && supports(.desktop)
   }
+  public var supportsResources: Bool {
+    !isAndroid && connection != nil && device.supportsTunnelV3 == true
+      && device.serviceSessions == true && device.supportsResources == true
+  }
+
   public var canOpenTerminal: Bool {
     reachable && supports(.terminal)
   }
@@ -138,12 +143,23 @@ extension ChatRemoteDevices {
     return try await openControl(connectionID)
   }
 
-  private func openControl(_ connectionID: UUID) async throws -> Data {
+  /// A device overview is read-only. It never needs a grant for a desktop or a shell.
+  public func openResources(_ computer: ChatComputer) async throws -> Data {
+    guard computer.reachable, computer.supportsResources, let connection = computer.connection
+    else {
+      throw APIClientError.invalidURL
+    }
+    return try await openControl(connection.id, services: ["svc:resources"])
+  }
+
+  private func openControl(
+    _ connectionID: UUID, services: [String] = ["svc:meta", "svc:fs", "svc:resources"]
+  ) async throws -> Data {
     struct Open: Encodable {
       let connectionId: String
-      let services = ["svc:meta", "svc:fs", "svc:resources"]
+      let services: [String]
     }
-    let body = Open(connectionId: connectionID.uuidString.lowercased())
+    let body = Open(connectionId: connectionID.uuidString.lowercased(), services: services)
     return try await client.data(
       "/api/node-tunnel/v3/connect", method: "POST",
       query: [URLQueryItem(name: "service", value: "control")],

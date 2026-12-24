@@ -8,7 +8,7 @@ visual tokens, signature surfaces, and shipped copy, while each platform owns it
 native capabilities and system mechanics (for example, Liquid Glass and HIG controls on
 iOS; Material 3 system chrome, opaque flat surfaces, and predictive Back on Android; see
 the [Android Design System](../android/android-design-system.md) and
-[Android design specification](../../android/design/README.md)). A component uses
+[Mobile design specification](../../mobile/design/README.md)). A component uses
 semantic roles rather than choosing palette stops independently in each screen.
 
 ## How the system is organised
@@ -52,28 +52,27 @@ reference their semantic name through the shared layer.
 
 ## Principles
 
-Okou is warm, clear, and capable across Web, iOS, and Android. Preserve the shared
-Amber/Ink action pair, Geist typography, Lucide artwork with native optical weight,
-wordmark, and default assistant artwork. Quiet neutral surfaces let work and agent
-identity lead; amber identifies a primary commitment rather than decorating every
-control. Do not substitute a competitor's primary palette, typeface, illustrations, or
-brand motion.
+Product trade-offs, brand visual identity, and mobile parity rules are governed
+by [Mobile design principles](../../mobile/design/principles.md). In
+implementation, four engineering rules apply across `ios/Okou/DesignSystem/`
+and feature screens:
 
-Keep product design, page hierarchy, and shipped copy consistent across iOS and Android
-without treating either client as a copy of the other. Platform-specific capabilities
-belong only on the platform that provides them: iOS uses native Liquid Glass, `.soft`
-scroll-edge blur, and HIG system chrome where appropriate, while Android uses Material 3
-system chrome and opaque flat tonal surfaces without replicating iOS-only materials.
-
-Interaction conventions are references, not visual templates. Use a bottom
-composer and predictable navigation; group related tools behind one entry and
-keep the send/stop action immediately available. These principles are informed
-by [ChatGPT's conversation flow](https://mobbin.com/flows/8fb44197-0185-4f58-8f73-9ac86fc3d378),
-[Claude's model and tool flows](https://mobbin.com/apps/claude-ios-d4f0ada4-3325-4c8e-9c3e-1115dbd469c9/754cdd57-a1c5-4553-b8fa-1c3c4eba8b2e/flows),
-[Manus's task flows](https://mobbin.com/apps/manus-ios-5a1953a4-1dcd-4a22-a486-612735a15ef7/5aff77ed-6c06-428d-baf7-0e2c303374ca/flows),
-[Perplexity's search and chat flows](https://mobbin.com/apps/perplexity-ios-87417f94-f7ac-487f-a94e-8e4472612f1e/8b7c170f-2328-5cfc-b048-ee0c4b8b6171/flows),
-and [Apple's material guidance](https://developer.apple.com/design/human-interface-guidelines/materials).
-Competitor screenshots do not establish exact point sizes or opacity values.
+1. **Keep mobile design and copy consistent across iOS and Android** without
+   treating either client as a subordinate copy. Shared information
+   architecture, visual tokens, signature surfaces, and shipped copy stay
+   aligned.
+2. **Use Apple HIG system chrome and iOS-native materials where they fit**:
+   Liquid Glass, `.soft` scroll-edge blur, native navigation bars, sheets,
+   menus, gestures, haptics, Dynamic Type, and VoiceOver semantics belong on
+   iOS without forcing Android to replicate Apple materials.
+3. **Keep signature surfaces on shared Okou tokens**: composer, bubbles and
+   Markdown, chips, floating controls, inset grouped rows, chat rows, empty
+   states, banners, cards, avatars, and logo tiles use Geist/Geist Mono,
+   Lucide icons with native optical weight, and Okou color roles.
+4. **Let quiet neutral surfaces lead**: reserve the shared Amber/Ink action
+   pair for primary commitments rather than decorating every control, and keep
+   Okou's palette, typeface, artwork, and brand motion consistent across
+   screens.
 
 ## Foundations
 
@@ -288,8 +287,8 @@ appearance. A 24-unit SVG viewBox is a drawing coordinate system, not a required
   Content passes plainly under the composer, the sidebar footer and other floating
   controls, which carry their own glass. Where a custom bar's text sits over scrolling text
   at the top, the edge must hide it:
-  - The chat transcript uses the system's `.soft` top edge, the progressive blur ChatGPT
-    and Manus draw: strongest at the screen's edge, clearing toward the content, with no
+  - The chat transcript uses the system's `.soft` top edge, a progressive blur:
+    strongest at the screen's edge, clearing toward the content, with no
     colour of its own. Its reach follows the safe area. The header and composer heights are
     `contentInset`s, so the top edge blurs only the status bar band and text under the
     header's glass controls stays sharp. Putting the header in the safe area (as the
@@ -298,8 +297,8 @@ appearance. A 24-unit SVG viewBox is a drawing coordinate system, not a required
   - Never draw an edge blur by hand. A `UIVisualEffectView` has one radius for the whole
     band, so masking it to fade reads as a hard, opaque strip, and every blur style tints
     a dark page grey. Only the system edge effect blurs progressively.
-  - The sidebar's top is the system's `.soft` edge under its header bar, as Slack draws
-    it: rows blur away under the glass buttons. The workspace name would sit over chat
+  - The sidebar's top is the system's `.soft` edge under its header bar:
+    rows blur away under the glass buttons. The workspace name would sit over chat
     titles there, so it fades out (`OkouMotion.transition`) as soon as rows scroll under
     the bar and comes back at the top. Its bottom edge is hidden like the rest, so rows
     pass plainly under the footer.
@@ -455,7 +454,7 @@ Reusable views, grouped by what they do. Each group is a folder in
     so no title stands over an empty one.
     The field and the filter row sit on a solid page-coloured header (`.hard` top scroll
     edge, the filter row in a `safeAreaBar` with the page colour), so results end cleanly
-    under it instead of blurring through, as ChatGPT, Claude and Perplexity draw search.
+    under it instead of blurring through.
     Section titles are the first row of their section, not pinned `header:`s, so they
     scroll away with their rows instead of sitting over them.
     Under the field is the web's filter row (`ThreeColumnSearchDialog`) as `OkouChip`s on
@@ -468,8 +467,7 @@ Reusable views, grouped by what they do. Each group is a folder in
 
 ### Status and feedback
 
-Measured against ChatGPT, Claude, Manus, Gemini, Perplexity and Grok on iOS (November
-2026): problems are quiet, degraded service is described as status, a confirmation is a
+Problems are quiet, degraded service is described as status, a confirmation is a
 single floating line, and colour is a small accent for status only.
 
 - **Empty, failed and unavailable screens** use `OkouEmptyState`: a 24 pt muted glyph on a
@@ -817,8 +815,8 @@ feature; the catalog shows each one.
 - **Chat header** has no title: the menu glass circle on the left, the chat's "…" menu on
   the right, over a soft blur. The selected row in the sidebar says which chat
   is open. The "…" menu is titled with the chat and starts with Pin chat.
-- **The model control is an icon in the open composer**, before the mic, as ChatGPT
-  places its own and Web's narrow composer draws it. `ChatModelPickerButton` draws an
+- **The model control is an icon in the open composer**, before the mic,
+  matching Web's narrow composer. `ChatModelPickerButton` draws an
   `OkouComposerModelMark` with Web's mapping: Okou's mark for Auto and built-in models, the
   Anthropic or OpenAI mark for a model with an enabled route through that subscription, and
   Lucide `cpu` for a model the catalog does not name. The model's name, thinking effort and
@@ -830,7 +828,7 @@ feature; the catalog shows each one.
   chat's. The composer presents the model sheet, and keeps itself open under it,
   so the sheet survives the keyboard going down and the keyboard comes back after it. The
   composer's only leading control is `+`, which opens **Add to
-  chat** (`ComposerAddSheet`, after Manus and Claude): a sideways strip of 88 pt tiles —
+  chat** (`ComposerAddSheet`): a sideways strip of 88 pt tiles —
   `OkouActionTile` Camera, then the latest 24 photos and videos as `OkouMediaThumbnail`s once
   the reader lets Okou see the library. Videos show a still frame with the duration in
   the bottom trailing corner. Pick items with `OkouSelectionMark` (an open
@@ -840,8 +838,8 @@ feature; the catalog shows each one.
   uncertain) and Clear draft. A connector uncertainty badge stays on `+`; opening the
   sheet never enables service access. The camera, pickers and connectors open once the
   sheet has gone.
-- **The model sheet** (`ChatModelPickerView`) follows ChatGPT's Configure sheet as a short
-  form, the way Calendar's new event drills into Repeat and Alert:
+- **The model sheet** (`ChatModelPickerView`) is a short form that drills into
+  the model list:
   - the form: one card with Model (the drafted model's name, which opens the model list),
     then Thinking effort and Speed (Standard or Fast) as value menus, Fast's cost heading its
     menu since a menu shows one line per option; Set as default for new chats (a new chat
@@ -923,7 +921,7 @@ feature; the catalog shows each one.
   VoiceOver's escape gesture returns to the chat. The switcher is the workspace's
   logo as a glass button (`OkouWorkspaceGlassLogo`: the logo round at 28 pt,
   `OkouAvatarSize.glassControl`, so it sits concentric in the circle), with the workspace
-  name beside it and no arrow, as in Slack. The switcher opens the system menu with every workspace's
+  name beside it and no arrow. The switcher opens the system menu with every workspace's
   logo beside its name and the system check on the current one, as the web's switcher
   lists them; a menu draws images, not views, so `OkouWorkspaceMenuLogos` draws each
   tile once (28 pt, `OkouAvatarSize.menu`) with the logo's own rounded corners. A thumb-reach bottom bar: the account's own photo
@@ -1071,9 +1069,8 @@ feature; the catalog shows each one.
   Destructive session actions stay apart from preferences. The account photo and
   the workspace mark are one size (`OkouAvatarSize.account`, 40 pt, the height of the
   account row's two lines), and the workspace card's rows share that slot so their text
-  starts with the account name. The version is a row in Support, as in ChatGPT and
-  Apple's Settings; no app logo at the foot (none of ChatGPT, Claude, Perplexity or
-  Gemini shows one).
+  starts with the account name. The version is a row in Support, with no app logo at
+  the foot.
 
 ### Subscriptions and usage
 

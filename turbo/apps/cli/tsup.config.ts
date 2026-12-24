@@ -5,6 +5,7 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { build, defineConfig } from "tsup";
+import { cliBuildIdentity } from "./scripts/cli-build-identity.mjs";
 
 const pkg = JSON.parse(readFileSync("./package.json", "utf-8")) as {
   version: string;
@@ -86,6 +87,9 @@ export default defineConfig({
   // Inject version and default Sentry DSN from package.json/env at build time
   define: {
     __CLI_VERSION__: JSON.stringify(pkg.version),
+    __PI_SDK_VERSION__: JSON.stringify(
+      cliBuildIdentity(new URL("./", import.meta.url), pkg.version).piSdk,
+    ),
     __DEFAULT_SENTRY_DSN__: JSON.stringify(
       process.env.DEFAULT_SENTRY_DSN ?? "",
     ),

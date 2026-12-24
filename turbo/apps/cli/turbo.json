@@ -5,6 +5,7 @@
       "passThroughEnv": [
         "OKOU_RUN_ACTIVITY",
         "OKOU_ACTIVITY_SNAPSHOT",
+        "OKOU_HARNESS_VERSION",
         "OKOU_PI_SESSION_ID",
         "OKOU_PI_MODEL_CONFIG",
         "OKOU_PI_LAUNCH_PAYLOAD_FILE",

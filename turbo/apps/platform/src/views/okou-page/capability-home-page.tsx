@@ -55,30 +55,19 @@ const CAPABILITY_CARD =
 
 function CapabilityCopy({
   title,
-  action,
   description,
   className,
 }: {
   readonly title: string;
-  readonly action?: ReactNode;
   readonly description: string;
   /** The copy column's width, which stops short of the card's drawing. */
   readonly className: string;
 }) {
   return (
-    <div
-      className={cn(
-        "relative flex flex-col items-start",
-        action ? "pointer-events-none z-[4]" : "z-[2]",
-        className,
-      )}
-    >
-      <div className="flex max-w-full flex-wrap items-center gap-x-3 gap-y-1">
-        <h2 className="text-lg font-medium leading-7 tracking-tight whitespace-nowrap text-foreground">
-          {title}
-        </h2>
-        {action}
-      </div>
+    <div className={cn("relative z-[2] flex flex-col items-start", className)}>
+      <h2 className="text-lg font-medium leading-7 tracking-tight whitespace-nowrap text-foreground">
+        {title}
+      </h2>
       {/* Balanced, so a description that wraps never leaves one word alone
           on its last line ("share.", "topics"). */}
       <span className="mt-0.5 text-sm leading-5 text-balance text-muted-foreground">
@@ -275,11 +264,9 @@ function WorkflowCapabilityCard({
 function CapabilityCards({
   signals,
   templatePages,
-  holidayTemplates,
 }: {
   readonly signals: ComposerSignals;
   readonly templatePages: boolean;
-  readonly holidayTemplates: boolean;
 }) {
   const { t } = useTranslation();
   const createTitle = t(($) => {
@@ -322,9 +309,6 @@ function CapabilityCards({
         <CapabilityArt card="create" />
         <CapabilityCopy
           title={createTitle}
-          action={
-            holidayTemplates && <HolidayTemplateEntry signals={signals} />
-          }
           description={t(($) => {
             return $.chat.capabilityHome.create.description;
           })}
@@ -380,6 +364,73 @@ const TEMPLATE_PAGE_MAIN = cn(
   "[--template-page-gutter:max(1rem,calc((100%_-_900px)_/_2))]",
   "sm:[--template-page-gutter:max(1.5rem,calc((100%_-_900px)_/_2))]",
 );
+
+function homeContainerClassName({
+  hasHeading,
+  holidayPage,
+  open,
+  holidayTemplates,
+}: {
+  readonly hasHeading: boolean;
+  readonly holidayPage: boolean;
+  readonly open: boolean;
+  readonly holidayTemplates: boolean;
+}): string {
+  if (!hasHeading || holidayPage) {
+    return "flex flex-col";
+  }
+  if (open) {
+    return "grid grid-rows-[minmax(0,2fr)_auto_minmax(0,3fr)_auto]";
+  }
+  if (holidayTemplates) {
+    return "grid grid-rows-[auto_minmax(0,2fr)_auto_minmax(0,3fr)]";
+  }
+  return "grid grid-rows-[minmax(0,2fr)_auto_minmax(0,3fr)]";
+}
+
+function CapabilityHomeOverview({
+  signals,
+  heading,
+  templatePages,
+  holidayTemplates,
+}: {
+  readonly signals: ComposerSignals;
+  readonly heading?: ReactNode;
+  readonly templatePages: boolean;
+  readonly holidayTemplates: boolean;
+}) {
+  const cardsRowClass =
+    heading === undefined
+      ? "mt-auto mb-1"
+      : holidayTemplates
+        ? "row-start-3"
+        : "row-start-2";
+  return (
+    <>
+      {holidayTemplates && (
+        <div
+          className={cn(
+            "flex justify-center pb-6",
+            heading !== undefined && "row-start-1",
+          )}
+        >
+          <HolidayTemplateEntry signals={signals} />
+        </div>
+      )}
+      <div
+        className={cn("flex min-w-0 shrink-0 flex-col gap-5", cardsRowClass)}
+      >
+        {heading !== undefined && (
+          // A waiting suggestion speaks in the greeting's own line, so
+          // showing it never pushes the cards or the composer down.
+          <div className={cn(GREETING_ROW, "items-center")}>{heading}</div>
+        )}
+        <CapabilityCards signals={signals} templatePages={templatePages} />
+        <CapabilityHomeCompliance />
+      </div>
+    </>
+  );
+}
 
 /**
  * Shared discovery and template surface; the host owns its composer, header
@@ -447,34 +498,23 @@ export function CapabilityHomeContent({
       <div
         className={cn(
           "@container mx-auto w-full max-w-[900px] flex-1",
-          heading === undefined || holidayPage
-            ? "flex flex-col"
-            : open
-              ? "grid grid-rows-[minmax(0,2fr)_auto_minmax(0,3fr)_auto]"
-              : "grid grid-rows-[minmax(0,2fr)_auto_minmax(0,3fr)]",
+          homeContainerClassName({
+            hasHeading: heading !== undefined,
+            holidayPage,
+            open,
+            holidayTemplates,
+          }),
         )}
       >
         {holidayPage ? (
           <HolidayTemplatePage signals={signals} closeButton={closeButton} />
         ) : selected === null ? (
-          <div
-            className={cn(
-              "flex min-w-0 shrink-0 flex-col gap-5",
-              heading === undefined ? "mt-auto mb-1" : "row-start-2",
-            )}
-          >
-            {heading !== undefined && (
-              // A waiting suggestion speaks in the greeting's own line, so
-              // showing it never pushes the cards or the composer down.
-              <div className={cn(GREETING_ROW, "items-center")}>{heading}</div>
-            )}
-            <CapabilityCards
-              signals={signals}
-              templatePages={templatePages}
-              holidayTemplates={holidayTemplates}
-            />
-            <CapabilityHomeCompliance />
-          </div>
+          <CapabilityHomeOverview
+            signals={signals}
+            heading={heading}
+            templatePages={templatePages}
+            holidayTemplates={holidayTemplates}
+          />
         ) : (
           <>
             {heading !== undefined && (

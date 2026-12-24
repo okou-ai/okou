@@ -16,8 +16,6 @@ import {
   webhookStoragesCommitContract,
   webhookStoragesPrepareContract,
 } from "@okouai/api-contracts/contracts/webhooks";
-import { userPreferencesContract } from "@okouai/api-contracts/contracts/user-preferences";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { describe, expect, it } from "vitest";
 import type { infer as zInfer } from "zod";
 import { accept, testContext } from "../../../__tests__/test-context";
@@ -31,7 +29,6 @@ import { now, nowDate, withMockNowForTest } from "../../../lib/time";
 import { joinAll } from "../../utils";
 import { chatThreadRoutes } from "../chat-threads";
 import { cliAuthRoutes } from "../cli-auth";
-import { userPreferencesRoutes } from "../user-preferences";
 import { runnersRoutes } from "../runners";
 import { runnersStartupRoutes } from "../runners-startup";
 import { webhooksAgentEventsRoutes } from "../webhooks-agent-events";
@@ -39,9 +36,7 @@ import { webhooksAgentHealthUsageRoutes } from "../webhooks-agent-health-usage";
 import { webhooksAgentStorageRoutes } from "../webhooks-agent-storage";
 import { storageTextFile } from "./helpers/api-bdd-storage-files";
 import { readProjectedChatEvents } from "./helpers/chat-event-test-reader";
-import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { memoryArchive } from "./helpers/public-runner-memory";
-import type { ApiTestUser } from "./helpers/api-bdd";
 import { createRunCompletionFixture } from "./helpers/run-completion-fixture";
 
 const context = testContext();
@@ -53,6 +48,9 @@ const {
   runsCancelApi,
   webhooksAgentCompleteApi,
   captureRunContextIngest,
+  userPreferencesApi,
+  setDebugSwitch,
+  enableDebugRun,
   officialRunnerHeaders,
   sandboxHeaders,
   signIn,
@@ -61,22 +59,6 @@ const {
   provisionOrg,
   setupNativeRunMember,
 } = createRunCompletionFixture(context);
-const userPreferencesApi = setupApp({
-  context,
-  routes: userPreferencesRoutes,
-})(userPreferencesContract);
-
-async function setDebugSwitch(actor: ApiTestUser, enabled: boolean) {
-  if (!actor.orgId) {
-    throw new Error("Expected a workspace actor");
-  }
-  await updateFeatureSwitchesForUser(
-    context,
-    { userId: actor.userId, orgId: actor.orgId, orgRole: actor.orgRole },
-    { [FeatureSwitchKey.OkouDebug]: enabled },
-  );
-}
-
 const chatThreadEventsApi = setupApp({
   context,
   routes: chatThreadRoutes,
@@ -483,6 +465,7 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
     { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const setup = await setupNativeRunMember();
+      await enableDebugRun(setup.actor);
       const ingest = captureRunContextIngest();
       const first = await setup.launchChatRun({
         prompt: "Initialized run that later times out",
@@ -624,6 +607,7 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
     { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const setup = await setupNativeRunMember();
+      await enableDebugRun(setup.actor);
       const ingest = captureRunContextIngest({ rejectCompletion: true });
       const launched = await setup.launchChatRun({
         prompt: "Long task to cancel",
@@ -695,7 +679,7 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
           startedAt: expect.any(String),
         },
       ]);
-      expect(ingest.context(launched.runId)).toStrictEqual([]);
+      expect(ingest.context(launched.runId)).toHaveLength(1);
     },
   );
 
@@ -705,6 +689,7 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
     async () => {
       const setup = await setupNativeRunMember();
       const objects = installInMemoryStorageObjects();
+      await enableDebugRun(setup.actor);
       const ingest = captureRunContextIngest();
 
       const launched = await setup.launchChatRun({
@@ -859,7 +844,7 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
           startedAt: expect.any(String),
         },
       ]);
-      expect(ingest.context(launched.runId)).toStrictEqual([]);
+      expect(ingest.context(launched.runId)).toHaveLength(1);
       const runAfterLateFailure = await setup.readRunOutcome(
         launched.threadId,
         launched.runId,
@@ -879,8 +864,27 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
       [400],
     );
     await setDebugSwitch(setup.actor, true);
+    const ingest = captureRunContextIngest();
     const launched = await setup.launchChatRun({ prompt: "Check diagnostics" });
     expect(launched.execution.debugRun).toBeFalsy();
+    await accept(
+      userPreferencesApi.update({
+        headers: SESSION_HEADERS,
+        body: { debugRunDuration: "1min" },
+      }),
+      [200],
+    );
+    const completed = await accept(
+      webhooksAgentCompleteApi.complete({
+        headers: sandboxHeaders(launched.execution.sandboxToken),
+        body: { runId: launched.runId, exitCode: 0, completion: {} },
+      }),
+      [200],
+    );
+    launched.trackedEntry.done = true;
+    expect(completed.body.status).toBe("completed");
+    expect(ingest.context(launched.runId)).toStrictEqual([]);
+    expect(ingest.completions(launched.runId)).toStrictEqual([]);
   });
 
   it("stops logging at the exact deadline even when Debug stays visible", async () => {
@@ -899,10 +903,14 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
     expect(saved.body.debugRunUntil).toBe(
       new Date(start + 60_000).toISOString(),
     );
+    const ingest = captureRunContextIngest();
     const launched = await withMockNowForTest(start + 60_000, () => {
       return setup.launchChatRun({ prompt: "Check expiry" });
     });
     expect(launched.execution.debugRun).toBeFalsy();
+    expect((await setup.cancelRun(launched.runId)).status).toBe("cancelled");
+    expect(ingest.context(launched.runId)).toStrictEqual([]);
+    expect(ingest.completions(launched.runId)).toStrictEqual([]);
   });
 
   it(
@@ -910,14 +918,7 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
     { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const setup = await setupNativeRunMember();
-      await setDebugSwitch(setup.actor, true);
-      await accept(
-        userPreferencesApi.update({
-          headers: SESSION_HEADERS,
-          body: { debugRunDuration: "5min" },
-        }),
-        [200],
-      );
+      await enableDebugRun(setup.actor);
       await setDebugSwitch(setup.actor, false);
       const launched = await setup.launchChatRun({
         prompt: "Write memory",

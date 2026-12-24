@@ -541,6 +541,7 @@ it("streams Antigravity live subagents only to opted-in viewers and rejects malf
     }) + "\n",
   );
 
+  vi.stubEnv("OKOU_HARNESS_VERSION", "invalid");
   const context = acpContextService(
     input,
     () => {
@@ -569,6 +570,9 @@ it("streams Antigravity live subagents only to opted-in viewers and rejects malf
     () => {
       return enabled;
     },
+    () => {
+      return true;
+    },
   );
 
   try {
@@ -580,6 +584,7 @@ it("streams Antigravity live subagents only to opted-in viewers and rejects malf
 
     const legacy = await read();
     expect(legacy.context).toEqual(frame);
+    expect(legacy.harness).toBeUndefined();
     expect(legacy.subagents).toBeUndefined();
 
     enabled = true;
@@ -612,10 +617,68 @@ it("streams Antigravity live subagents only to opted-in viewers and rejects malf
   }
 });
 
+it.each([
+  ["claude-code", "2.1.357"],
+  ["codex", "0.180.0"],
+  ["antigravity", "1.6.2"],
+  ["pi", "1.2.3+okou.0123456789ab"],
+] as const)(
+  "reports the active %s build before the first context sample",
+  async (framework, version) => {
+    const node = await agentContextFixture();
+    vi.stubEnv("OKOU_TOKEN", node.env.OKOU_TOKEN);
+    vi.stubEnv("OKOU_HARNESS_VERSION", framework === "pi" ? "9.9.9" : version);
+    const lifetime = new AbortController();
+    function source() {
+      switch (framework) {
+        case "pi":
+          return piContextService(() => {
+            return undefined;
+          });
+        case "antigravity":
+          return acpContextService(
+            new PassThrough(),
+            () => {},
+            lifetime.signal,
+          );
+        default:
+          return contextService(
+            tmpdir(),
+            randomUUID(),
+            framework === "claude-code",
+          );
+      }
+    }
+    const context = source();
+    const publishing = publishSandbox(
+      { ports: [], context, log: console.error, ready: () => {} },
+      lifetime.signal,
+    );
+    try {
+      await node.register();
+      const stats = node.connect("V");
+      const activity = node.connect("TV");
+      for (const viewer of [stats, activity]) {
+        const frame = await viewer.next();
+        expect(liveRunDiagnosticsSchema.parse(frame).harness).toEqual({
+          framework,
+          version,
+        });
+        expect(frame).not.toHaveProperty("cliVersion");
+        expect(runDiagnosticsSchema.safeParse(frame).success).toBe(false);
+      }
+    } finally {
+      lifetime.abort();
+      await publishing;
+    }
+  },
+);
+
 it("submits only the latest raw evidence on subscribe and reconnect", async () => {
   const node = await agentContextFixture();
   vi.stubEnv("OKOU_TOKEN", node.env.OKOU_TOKEN);
   vi.stubEnv("OKOU_RUN_ACTIVITY", "1");
+  vi.stubEnv("OKOU_HARNESS_VERSION", "1.6.2");
   const input = new PassThrough();
   const lifetime = new AbortController();
   const context = acpContextService(
@@ -664,6 +727,7 @@ it("submits only the latest raw evidence on subscribe and reconnect", async () =
     const frame = update(1);
     const initial = await popover.next();
     expect(initial.context).toStrictEqual(frame);
+    expect(initial.harness).toBeUndefined();
     expect(requests).toEqual([]);
     const posted = once(updates, "post");
     const viewer = node.connect("T");
@@ -678,6 +742,13 @@ it("submits only the latest raw evidence on subscribe and reconnect", async () =
     const nextFrame = await viewer.next();
     expect(nextFrame.context).toEqual(inBetween);
     expect(nextFrame.panel).toBeUndefined();
+    expect(nextFrame.harness).toBeUndefined();
+    // Node can forward the version selector in a separate socket write.
+    viewer.socket.write("V");
+    expect(await viewer.next()).toMatchObject({
+      context: inBetween,
+      harness: { framework: "antigravity", version: "1.6.2" },
+    });
     expect(requests).toHaveLength(1);
     const closed = once(viewer.socket, "close");
     viewer.socket.end();

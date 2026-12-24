@@ -1,14 +1,6 @@
-import {
-  Circle,
-  CircleCheck,
-  CircleDot,
-  CircleStop,
-  CircleAlert,
-} from "lucide-react";
-import type {
-  LiveRunDiagnostics,
-  RunActivity,
-} from "@okouai/api-contracts/validators/run-diagnostics";
+import { CircleCheck, CircleDot, CircleStop, CircleAlert } from "lucide-react";
+import { getFrameworkDisplayName } from "@okouai/core/frameworks";
+import type { LiveRunDiagnostics } from "@okouai/api-contracts/validators/run-diagnostics";
 import {
   Button,
   cn,
@@ -17,7 +9,7 @@ import {
   PopoverContent,
   Skeleton,
 } from "@okouai/ui";
-import { useGet, useSet, useLastResolved } from "ccstate-react";
+import { useGet, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import type { ReactNode } from "react";
 import type { ChatPanelSignals } from "../../signals/chat-page/chat-panel-signals.ts";
@@ -172,76 +164,6 @@ function UsageSkeleton() {
   );
 }
 
-function Plan({ tasks }: { tasks: RunActivity["panel"]["tasks"] }) {
-  const { t } = useTranslation();
-  const format = useGet(numberFormat$);
-  const completed = tasks.filter(({ status }) => {
-    return status === "completed";
-  }).length;
-  // Codex supplies text and status only. Repeated steps need distinct keys.
-  const labels = {
-    completed: t(($) => {
-      return $.activity.statuses.completed;
-    }),
-    inProgress: t(($) => {
-      return $.agentContext.plan.inProgress;
-    }),
-    failed: t(($) => {
-      return $.agentContext.subagents.failed;
-    }),
-    pending: t(($) => {
-      return $.agentContext.plan.pending;
-    }),
-  };
-  return (
-    <section className="space-y-2">
-      <div className="flex items-baseline justify-between gap-2">
-        <h3 className="font-medium">
-          {t(($) => {
-            return $.agentContext.plan.title;
-          })}
-        </h3>
-        <span className="text-xs text-muted-foreground">
-          {format.format(completed)} / {format.format(tasks.length)}
-        </span>
-      </div>
-      <ol className="space-y-1.5">
-        {tasks.map(({ id, label, status }) => {
-          const Icon = {
-            completed: CircleCheck,
-            inProgress: CircleDot,
-            failed: CircleAlert,
-            pending: Circle,
-          }[status];
-          return (
-            <li
-              key={id}
-              className={cn(
-                "flex items-start gap-2",
-                status === "inProgress"
-                  ? "font-medium"
-                  : "text-muted-foreground",
-              )}
-            >
-              <Icon
-                aria-hidden="true"
-                className={cn(
-                  "mt-0.5 size-4 shrink-0",
-                  status === "inProgress" && "text-primary",
-                )}
-              />
-              <span className="min-w-0 wrap-anywhere">
-                <span className="sr-only">{labels[status]} </span>
-                <bdi>{label}</bdi>
-              </span>
-            </li>
-          );
-        })}
-      </ol>
-    </section>
-  );
-}
-
 export function Subagents({
   agents,
   title,
@@ -328,25 +250,21 @@ function LiveUsage({
 }: {
   activity: ChatPanelSignals["agentActivity"];
 }) {
-  const { t } = useTranslation();
-  const tasks = useLastResolved(activity.plan$);
   const usage = useGet(activity.usage$);
-  const subagents = useGet(activity.subagents$);
-  if (!usage && !tasks?.length && !subagents?.length) {
-    return <UsageSkeleton />;
-  }
+  const harness = useGet(activity.harness$);
   return (
-    <div className="divide-y *:py-3 *:first:pt-0 *:last:pb-0">
-      {tasks?.length ? <Plan tasks={tasks} /> : null}
-      {subagents?.length ? (
-        <Subagents
-          agents={subagents}
-          title={t(($) => {
-            return $.agentContext.subagents.title;
-          })}
-        />
+    <div className="space-y-1.5">
+      {usage ? <UsageRows {...usage} /> : <UsageSkeleton />}
+      {harness ? (
+        <div className="flex justify-between gap-2">
+          <span className="text-muted-foreground">
+            {harness.framework === "pi"
+              ? "Pi"
+              : getFrameworkDisplayName(harness.framework)}
+          </span>
+          <bdi className="min-w-0 wrap-anywhere">{harness.version}</bdi>
+        </div>
       ) : null}
-      {usage ? <UsageRows {...usage} /> : null}
     </div>
   );
 }
@@ -392,7 +310,7 @@ export function ThinkingUsageRow({
         align="start"
         side="bottom"
         sideOffset={8}
-        className="max-h-[var(--available-height)] max-w-[var(--available-width)] has-[section]:w-80 overflow-y-auto p-3 text-sm tabular-nums"
+        className="max-h-[var(--available-height)] max-w-[var(--available-width)] w-80 overflow-y-auto p-3 text-sm tabular-nums"
       >
         <h2 className="mb-2 text-sm font-semibold">{title}</h2>
         <LiveUsage activity={activity} />

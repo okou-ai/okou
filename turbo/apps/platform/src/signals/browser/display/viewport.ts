@@ -1,4 +1,4 @@
-import { command, computed, state } from "ccstate";
+import { command, computed, state, type State } from "ccstate";
 import type { Protocol } from "devtools-protocol";
 import { createDeferredPromise, type DeferredPromise } from "../../utils.ts";
 import { CdpFault, isRecord } from "../cdp/errors.ts";
@@ -154,43 +154,20 @@ function inconsistent(
   );
 }
 
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.revisionState$
-function createViewportState() {
-  const revisionState$ = state(0);
-  const timestamp$ = state(-Infinity);
-  const captureAfter$ = state(-Infinity);
-  const presentationSuspended$ = state(false);
-  const nativeCapture$ = state<NativeCapture>({ timestamp: -Infinity });
-  const painted$ = state<FrameGeometry | null>(null);
-  const decoded$ = state<FrameGeometry | null>(null);
-  const native$ = state<NativeState>({
-    kind: "pending",
-    observation: { device: null },
-  });
-  const adaptation$ = state<Adaptation>({ kind: "native", scale: 1 });
-  const transform$ = state<DisplayTransform | null>(null);
-  const waiters$ = state<ReadonlySet<FrameWaiter>>(new Set());
-  const capture$ = state<Viewport>({
-    width: maximumFrameDimension,
-    height: maximumFrameDimension,
-  });
-  return {
-    revisionState$,
-    timestamp$,
-    captureAfter$,
-    presentationSuspended$,
-    nativeCapture$,
-    painted$,
-    decoded$,
-    native$,
-    adaptation$,
-    transform$,
-    waiters$,
-    capture$,
-  };
+interface ViewportState {
+  readonly revisionState$: State<number>;
+  readonly timestamp$: State<number>;
+  readonly captureAfter$: State<number>;
+  readonly presentationSuspended$: State<boolean>;
+  readonly nativeCapture$: State<NativeCapture>;
+  readonly painted$: State<FrameGeometry | null>;
+  readonly decoded$: State<FrameGeometry | null>;
+  readonly native$: State<NativeState>;
+  readonly adaptation$: State<Adaptation>;
+  readonly transform$: State<DisplayTransform | null>;
+  readonly waiters$: State<ReadonlySet<FrameWaiter>>;
+  readonly capture$: State<Viewport>;
 }
-
-type ViewportState = ReturnType<typeof createViewportState>;
 
 function createViewportSelectors(context: ViewportState) {
   const {
@@ -823,7 +800,23 @@ function createViewportFramePainting(
 
 /** One selected session's acknowledged adaptation, calibration and painted facts. */
 export function createDisplayViewport() {
-  const nodes = createViewportState();
+  const nodes: ViewportState = {
+    revisionState$: state(0),
+    timestamp$: state(-Infinity),
+    captureAfter$: state(-Infinity),
+    presentationSuspended$: state(false),
+    nativeCapture$: state({ timestamp: -Infinity }),
+    painted$: state(null),
+    decoded$: state(null),
+    native$: state({ kind: "pending", observation: { device: null } }),
+    adaptation$: state({ kind: "native", scale: 1 }),
+    transform$: state(null),
+    waiters$: state(new Set<FrameWaiter>()),
+    capture$: state({
+      width: maximumFrameDimension,
+      height: maximumFrameDimension,
+    }),
+  };
   const selectors = createViewportSelectors(nodes);
   const notifications = createViewportNotifications(nodes);
   const invalidation = createViewportInvalidation({
