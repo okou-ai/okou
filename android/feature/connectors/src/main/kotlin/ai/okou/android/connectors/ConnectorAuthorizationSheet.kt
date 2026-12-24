@@ -20,6 +20,7 @@ import ai.okou.android.SettingsSheetDescription
 import ai.okou.android.SettingsSheetFeedback
 import ai.okou.android.SettingsSheetFeedbackPlacement
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.currentSettingsSheetBodyHeight
 import ai.okou.android.designsystem.components.listsandrows.OkouCheckRow
 import ai.okou.android.designsystem.components.listsandrows.OkouListDefaults
 import ai.okou.android.feature.connectors.R
@@ -37,6 +38,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.text.input.InputTransformation
 import androidx.compose.foundation.text.input.TextFieldState
@@ -56,6 +59,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -749,10 +753,21 @@ private fun ConnectorMethodFields(
                             else R.string.connector_field_optional,
                         )
                     val example = field.placeholder
+                    val reveal = remember { BringIntoViewRequester() }
+                    var focused by remember { mutableStateOf(false) }
+                    if (focused) {
+                        // The IME can leave the caret visible but clip the field at the pinned
+                        // footer.
+                        LaunchedEffect(currentSettingsSheetBodyHeight()) { reveal.bringIntoView() }
+                    }
                     ConnectorInput(
                         field.label,
                         fields.getValue(field.id),
                         readOnly = !enabled,
+                        modifier =
+                            Modifier.bringIntoViewRequester(reveal).onFocusChanged {
+                                focused = it.hasFocus
+                            },
                         secret = field.inputType == ConnectorManualFieldInputType.Password,
                         placeholder =
                             if (example.isNullOrBlank()) hint

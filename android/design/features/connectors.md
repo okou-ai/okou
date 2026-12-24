@@ -179,6 +179,7 @@ method. Custom connectors use the same panel for `Custom OAuth app`,
 
 For built-in methods that collect credentials, show the labeled fields first.
 Empty fields show `Required` or `Optional` alongside any provider example.
+Keep the focused field in view above the actions when the keyboard opens.
 Place the numbered guide in a collapsed `Setup instructions` row below the
 fields. Keep edits when toggling it, and start collapsed on a different method.
 Methods without manual fields show their guidance directly. Preserve step
