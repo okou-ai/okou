@@ -34,14 +34,13 @@ export const sessionStatusSchema = zEnum([
 ]);
 export type SessionStatus = Infer<typeof sessionStatusSchema>;
 
-export const hookInstallStatusSchema = zEnum([
+const hookInstallStatusSchema = zEnum([
   "ready",
   "missing",
   "outdated",
   "untrusted",
   "cli_not_found",
 ]);
-export type HookInstallStatus = Infer<typeof hookInstallStatusSchema>;
 
 const hooksHealthSchema = object({
   claude: hookInstallStatusSchema,
@@ -67,7 +66,6 @@ const subagentSchema = object({
   status: sessionStatusSchema,
   startedAtMs: number(),
 });
-export type SubagentInfo = Infer<typeof subagentSchema>;
 
 const sessionSnapshotSchema = object({
   key: string(),
@@ -89,7 +87,6 @@ const approvalResolutionSchema = object({
   outcome: zEnum(["allowed", "denied", "terminal", "timeout"]),
   atMs: number(),
 });
-export type ApprovalResolution = Infer<typeof approvalResolutionSchema>;
 
 const cwdSummarySchema = object({
   cwd: string(),
@@ -97,7 +94,6 @@ const cwdSummarySchema = object({
   running: number().int().nonnegative(),
   total: number().int().nonnegative(),
 });
-export type CwdAgentSummary = Infer<typeof cwdSummarySchema>;
 
 const summarySnapshotSchema = object({
   revision: number().int().nonnegative(),
@@ -417,7 +413,6 @@ export interface PanelSessionProvider {
 
 const panelAgentState$ = state<LocalAgentPanelState>({ kind: "connecting" });
 const panelProvider$ = state<PanelSessionProvider | null>(null);
-const localResolutionNotice$ = state<ApprovalResolution | null>(null);
 const expandedApprovalId$ = state<string | null>(null);
 const denyDraft$ = state<{
   readonly approvalId: string;
@@ -501,17 +496,6 @@ const syncApprovalCountdown$ = command(
   },
 );
 
-export const localAgentResolutionNotice$ = computed((get) => {
-  const panel = get(panelAgentState$);
-  const serverNotice =
-    panel.kind === "ready" ? (panel.snapshot.lastResolution ?? null) : null;
-  const localNotice = get(localResolutionNotice$);
-  if (serverNotice && localNotice) {
-    return serverNotice.atMs >= localNotice.atMs ? serverNotice : localNotice;
-  }
-  return serverNotice ?? localNotice;
-});
-
 const readPanelLocalAgent$ = command(
   async (
     { set },
@@ -555,7 +539,6 @@ export const setupLocalAgentPanel$ = command(
   ({ get, set }, provider: PanelSessionProvider, signal: AbortSignal) => {
     set(panelProvider$, provider);
     set(panelAgentState$, { kind: "connecting" });
-    set(localResolutionNotice$, null);
     set(expandedApprovalId$, null);
     set(denyDraft$, null);
     setLoop(
@@ -571,7 +554,6 @@ export const setupLocalAgentPanel$ = command(
         if (get(panelProvider$) === provider) {
           set(panelProvider$, null);
           set(panelAgentState$, { kind: "connecting" });
-          set(localResolutionNotice$, null);
           set(expandedApprovalId$, null);
           set(denyDraft$, null);
           set(syncApprovalCountdown$, false, signal);
@@ -587,7 +569,6 @@ export const resolveLocalApproval$ = command(
     { get, set },
     params: {
       readonly approvalId: string;
-      readonly harness: Harness;
       readonly decision: "allow" | "deny";
       readonly reason?: string;
     },
@@ -622,23 +603,11 @@ export const resolveLocalApproval$ = command(
     if (status === 200) {
       set(expandedApprovalId$, null);
       set(denyDraft$, null);
-      set(localResolutionNotice$, {
-        approvalId: params.approvalId,
-        harness: params.harness,
-        outcome: params.decision === "allow" ? "allowed" : "denied",
-        atMs: now(),
-      });
       return { kind: "resolved" };
     }
     if (status === 409) {
       set(expandedApprovalId$, null);
       set(denyDraft$, null);
-      set(localResolutionNotice$, {
-        approvalId: params.approvalId,
-        harness: params.harness,
-        outcome: "terminal",
-        atMs: now(),
-      });
       return { kind: "already_resolved" };
     }
     return status === 404 ? { kind: "not_found" } : { kind: "offline" };

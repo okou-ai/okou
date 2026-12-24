@@ -208,7 +208,6 @@ function ApprovalActions({
                   resolveApproval(
                     {
                       approvalId: approval.id,
-                      harness: approval.harness,
                       decision: "deny",
                       reason: reasonText,
                     },
@@ -234,7 +233,6 @@ function ApprovalActions({
               resolveApproval(
                 {
                   approvalId: approval.id,
-                  harness: approval.harness,
                   decision: "allow",
                 },
                 signal,
@@ -257,7 +255,6 @@ function ApprovalActions({
               resolveApproval(
                 {
                   approvalId: approval.id,
-                  harness: approval.harness,
                   decision: "deny",
                   reason: reasonOpen ? reasonText : undefined,
                 },
@@ -358,7 +355,7 @@ function ApprovalCard({
           onClick={() => {
             toggleExpanded(approval.id);
           }}
-          className="mt-2 block w-full cursor-pointer rounded-xl border border-border bg-background px-2.5 py-2 text-left font-mono text-xs text-foreground transition-colors hover:bg-state-hover"
+          className="mt-2 block w-full rounded-xl border border-border bg-background px-2.5 py-2 text-left font-mono text-xs text-foreground transition-colors hover:bg-state-hover"
         >
           <span
             className={
