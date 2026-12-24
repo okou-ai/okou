@@ -1,5 +1,12 @@
 # Changelog
 
+## [11.62.7](https://github.com/okou-ai/okou/compare/cli-v11.62.6...cli-v11.62.7) (2026-12-24)
+
+
+### Bug Fixes
+
+* omit sender attribution in integration dms to yourself ([#59093](https://github.com/okou-ai/okou/issues/59093)) ([123dd51](https://github.com/okou-ai/okou/commit/123dd51325caea8d4ea9d0ff7c803c348781c4de))
+
 ## [11.62.6](https://github.com/okou-ai/okou/compare/cli-v11.62.5...cli-v11.62.6) (2026-12-24)
 
 
