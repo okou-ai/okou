@@ -370,7 +370,12 @@ def _open_http_connection(
     ssl_context: ssl.SSLContext | None,
 ) -> http.client.HTTPConnection:
     if scheme == "https":
-        return http.client.HTTPSConnection(host, port=port, timeout=timeout, context=ssl_context)
+        if ssl_context is None:
+            raise ValueError("HTTPS connection requires an explicit SSLContext")
+        # Python 3.11+ with explicit ssl.create_default_context() verifies certificates and hostnames.
+        return http.client.HTTPSConnection(  # nosemgrep: python.lang.security.audit.httpsconnection-detected.httpsconnection-detected
+            host, port=port, timeout=timeout, context=ssl_context
+        )
     return http.client.HTTPConnection(host, port=port, timeout=timeout)
 
 
@@ -943,29 +948,6 @@ class SccacheSeedStore:
                     self._refresh_status = "skipped_empty"
                 return
 
-            if state in ("missing", "corrupt", "oversized"):
-                should_refresh = True
-            elif state == "ready" and archive is not None:
-                age_stale = (
-                    archive.last_modified is None
-                    or (self._now_fn() - archive.last_modified) >= self.max_age
-                )
-                covered = sum(1 for key in observed if key in archive.entries)
-                coverage = covered / len(observed)
-                should_refresh = age_stale or coverage < self.min_coverage
-            else:
-                should_refresh = False
-
-            if not should_refresh:
-                with self._lock:
-                    self._refresh_status = "skipped_fresh"
-                return
-
-            staging_fd: int | None = None
-            if staging_file is not None:
-                staging_file.flush()
-                staging_fd = staging_file.fileno()
-
             candidates: list[tuple[int, str, str]] = []
             for key in observed:
                 if archive is not None and key in archive.entries:
@@ -983,26 +965,56 @@ class SccacheSeedStore:
                 return
 
             candidates.sort(key=lambda item: (item[0], item[1]))
-            out_file = tempfile.TemporaryFile()
+            selected: list[tuple[int, str, str]] = []
+            local_bytes = 0
             cd_bytes = 0
+            for size, key, source in candidates:
+                key_len = len(key.encode("utf-8"))
+                entry_local = ZIP_LOCAL_HEADER_BYTES + key_len + size
+                entry_cd = ZIP_CENTRAL_HEADER_BYTES + key_len
+                if (
+                    local_bytes + entry_local + cd_bytes + entry_cd + ZIP_EOCD_MARGIN_BYTES
+                    > self.max_archive_bytes
+                ):
+                    continue
+                selected.append((size, key, source))
+                local_bytes += entry_local
+                cd_bytes += entry_cd
+
+            if not selected:
+                with self._lock:
+                    self._refresh_status = "skipped_empty"
+                return
+
+            if state in ("missing", "corrupt", "oversized"):
+                should_refresh = True
+            elif state == "ready" and archive is not None:
+                age_stale = (
+                    archive.last_modified is None
+                    or (self._now_fn() - archive.last_modified) >= self.max_age
+                )
+                covered = sum(1 for _, key, _ in selected if key in archive.entries)
+                coverage = covered / len(selected)
+                should_refresh = age_stale or coverage < self.min_coverage
+            else:
+                should_refresh = False
+
+            if not should_refresh:
+                with self._lock:
+                    self._refresh_status = "skipped_fresh"
+                return
+
+            staging_fd: int | None = None
+            if staging_file is not None:
+                staging_file.flush()
+                staging_fd = staging_file.fileno()
+
+            out_file = tempfile.TemporaryFile()
             written = 0
             with zipfile.ZipFile(
                 out_file, mode="w", compression=zipfile.ZIP_STORED, allowZip64=True
             ) as zf:
-                for size, key, source in candidates:
-                    key_len = len(key.encode("utf-8"))
-                    projected = (
-                        out_file.tell()
-                        + ZIP_LOCAL_HEADER_BYTES
-                        + key_len
-                        + size
-                        + cd_bytes
-                        + ZIP_CENTRAL_HEADER_BYTES
-                        + key_len
-                        + ZIP_EOCD_MARGIN_BYTES
-                    )
-                    if projected > self.max_archive_bytes:
-                        continue
+                for size, key, source in selected:
                     data: bytes | None = None
                     if source == "archive" and archive is not None:
                         read_res = archive.read_entry(key)
@@ -1021,7 +1033,6 @@ class SccacheSeedStore:
                     zinfo = zipfile.ZipInfo(filename=key, date_time=ZIP_FIXED_DATE_TIME)
                     zinfo.compress_type = zipfile.ZIP_STORED
                     zf.writestr(zinfo, data, compress_type=zipfile.ZIP_STORED)
-                    cd_bytes += ZIP_CENTRAL_HEADER_BYTES + key_len
                     written += 1
 
             out_file.flush()

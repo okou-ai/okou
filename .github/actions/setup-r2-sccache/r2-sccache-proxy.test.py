@@ -613,6 +613,80 @@ class ProxyTestCase(unittest.TestCase):
         self.assertEqual(st, 200)
         self.assertEqual(json.loads(raw)["seed_refresh"], "published")
 
+    def test_capacity_capped_seed_skips_noop_reupload_and_refreshes_on_packable_drift(self) -> None:
+        seed_key = "runner-sccache/seed-v1/x86_64/check.zip"
+        # Smallest two entries (100 B each) fit in max_archive_bytes=1200; the two 400 B entries do not.
+        small_keys = [make_key("cap-small-1"), make_key("cap-small-2")]
+        overflow_keys = [make_key("cap-overflow-1"), make_key("cap-overflow-2")]
+        for key in small_keys:
+            self.r2.set_object(f"runner-sccache/x86_64/{key}", b"s" * 100)
+        for key in overflow_keys:
+            self.r2.set_object(f"runner-sccache/x86_64/{key}", b"o" * 400)
+
+        # 1. Bootstrap publishes only the two smallest entries under the 1200 B archive budget.
+        srv_boot = self.start_server(
+            architecture="x86_64",
+            family="check",
+            writer=True,
+            max_entry_bytes=512,
+            max_archive_bytes=1200,
+        )
+        self.wait_seed_state(srv_boot, "missing")
+        for key in small_keys + overflow_keys:
+            st, _, _ = self.proxy_request(srv_boot, "GET", f"/{CACHE_TOKEN}/runner-sccache/x86_64/{key}")
+            self.assertEqual(st, 200)
+        st, _, raw = self.proxy_request(
+            srv_boot, "POST", f"/_control/{CONTROL_TOKEN}/shutdown?publish_seed=1"
+        )
+        self.assertEqual(st, 200)
+        self.assertEqual(json.loads(raw)["seed_refresh"], "published")
+        with zipfile.ZipFile(io.BytesIO(self.r2.objects[seed_key]), "r") as zf:
+            self.assertEqual(set(zf.namelist()), set(small_keys))
+
+        # 2. Re-running with the exact same working set (2/4 raw observed, 2/2 packable) must skip refresh.
+        srv_same = self.start_server(
+            architecture="x86_64",
+            family="check",
+            writer=True,
+            max_entry_bytes=512,
+            max_archive_bytes=1200,
+        )
+        self.wait_seed_state(srv_same, "ready")
+        for key in small_keys + overflow_keys:
+            st, _, _ = self.proxy_request(srv_same, "GET", f"/{CACHE_TOKEN}/runner-sccache/x86_64/{key}")
+            self.assertEqual(st, 200)
+        puts_before = self.r2.request_count("PUT", f"/{BUCKET}/{seed_key}")
+        st, _, raw = self.proxy_request(
+            srv_same, "POST", f"/_control/{CONTROL_TOKEN}/shutdown?publish_seed=1"
+        )
+        self.assertEqual(st, 200)
+        self.assertEqual(json.loads(raw)["seed_refresh"], "skipped_fresh")
+        self.assertEqual(self.r2.request_count("PUT", f"/{BUCKET}/{seed_key}"), puts_before)
+
+        # 3. A new smaller entry displacing one of the two packable slots drops packable coverage to 50% -> refresh.
+        k_tiny_new = make_key("cap-tiny-new")
+        self.r2.set_object(f"runner-sccache/x86_64/{k_tiny_new}", b"t" * 50)
+        srv_displaced = self.start_server(
+            architecture="x86_64",
+            family="check",
+            writer=True,
+            max_entry_bytes=512,
+            max_archive_bytes=1200,
+        )
+        self.wait_seed_state(srv_displaced, "ready")
+        for key in [k_tiny_new, small_keys[0], overflow_keys[0]]:
+            st, _, _ = self.proxy_request(
+                srv_displaced, "GET", f"/{CACHE_TOKEN}/runner-sccache/x86_64/{key}"
+            )
+            self.assertEqual(st, 200)
+        st, _, raw = self.proxy_request(
+            srv_displaced, "POST", f"/_control/{CONTROL_TOKEN}/shutdown?publish_seed=1"
+        )
+        self.assertEqual(st, 200)
+        self.assertEqual(json.loads(raw)["seed_refresh"], "published")
+        with zipfile.ZipFile(io.BytesIO(self.r2.objects[seed_key]), "r") as zf:
+            self.assertEqual(set(zf.namelist()), {k_tiny_new, small_keys[0]})
+
     def test_is_seed_writer_authorization_matrix(self) -> None:
         base_env = {
             "GITHUB_EVENT_NAME": "push",

@@ -83,7 +83,7 @@ runs:
           cleanup_proxy() {
             if [[ "$configure_succeeded" != "true" && -f "$PROXY_CONTROL_FILE" ]]; then
               SCCACHE_CONF="$SCCACHE_CONF_PATH" sccache --stop-server >/dev/null 2>&1 || true
-              python3 -I "$PROXY_SCRIPT" stop --control-file "$PROXY_CONTROL_FILE" >/dev/null 2>&1 || true
+              JOB_STATUS="" python3 -I "$PROXY_SCRIPT" stop --control-file "$PROXY_CONTROL_FILE" >/dev/null 2>&1 || true
             fi
           }
           trap cleanup_proxy EXIT
