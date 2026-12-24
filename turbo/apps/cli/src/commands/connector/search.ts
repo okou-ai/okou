@@ -5,9 +5,11 @@ import {
   searchConnectors,
   listConnectedConnectors,
 } from "../../lib/api/domains/connectors";
+import { workspaceMcpOnly } from "../../lib/okou-env";
 import { withErrorHandler } from "../../lib/command/with-error-handler";
 import { getPlatformOrigin } from "../../lib/platform-url";
 import { padEndAnsi, stripAnsi } from "./connected-as";
+import { gmailMcpGuidance } from "./gmail-guidance";
 import {
   connectorHasSavedAccounts,
   connectorDiscoveryJson,
@@ -75,10 +77,11 @@ function renderRunAvailabilityCell(lookup: RunConnectorAccountLookup): string {
 
 interface SearchMatches {
   readonly total: number;
+  readonly gmailMcpOnly: boolean;
   readonly results: readonly {
     readonly connector: ConnectorDiscoveryDefinition;
     readonly score: number;
-    readonly skillCommand?: string;
+    readonly skillAvailable: boolean;
   }[];
 }
 
@@ -89,7 +92,10 @@ async function searchDefinitions(
   if (limit !== undefined && limit > CONNECTOR_SEARCH_LIMIT) {
     throw new Error(`--limit cannot exceed ${CONNECTOR_SEARCH_LIMIT}.`);
   }
-  const { connectors, total } = await searchConnectors(keyword, limit);
+  const { connectors, total, gmailMcpOnly } = await searchConnectors(
+    keyword,
+    limit,
+  );
   const results = connectors.map(
     ({ slug, label, custom, score, skillAvailable }) => {
       const connector: ConnectorDiscoveryDefinition = custom
@@ -101,20 +107,17 @@ async function searchDefinitions(
             integrationManaged: custom.integrationManaged,
           }
         : { kind: "catalog", slug, label };
-      return {
-        connector,
-        score,
-        skillCommand: skillAvailable
-          ? `okou connector skill ${slug}`
-          : undefined,
-      };
+      return { connector, score, skillAvailable };
     },
   );
-  return { results, total };
+  return { results, total, gmailMcpOnly: gmailMcpOnly || workspaceMcpOnly() };
 }
 
-function printSearchResults(args: {
+async function printSearchResults(args: {
   readonly matches: SearchMatches;
+  readonly runAccount?: (
+    connector: ConnectorDiscoveryDefinition,
+  ) => RunConnectorAccountLookup;
   readonly keyword: string;
   readonly limit: number | undefined;
   readonly json: boolean | undefined;
@@ -129,26 +132,62 @@ function printSearchResults(args: {
     connector: ConnectorDiscoveryDefinition,
   ) => ConnectorSearchAction | null;
   readonly origin: string;
-  readonly runBound: boolean;
   readonly callbackPrompt: string | undefined;
-}): void {
-  const { results, total } = args.matches;
+}): Promise<void> {
+  const { total, gmailMcpOnly } = args.matches;
+  const runBound = args.runAccount !== undefined;
 
-  if (args.callbackPrompt !== undefined && results.length !== 1) {
+  if (args.callbackPrompt !== undefined && args.matches.results.length !== 1) {
     throw new Error(
       "--callback-prompt requires a single connector match. Narrow the search to the intended connector with --limit 1.",
     );
   }
 
-  if (args.json) {
-    const actions = results.flatMap((result) => {
-      const action = args.connectionAction(result.connector);
-      return action ? [action] : [];
+  const gmailMcp =
+    gmailMcpOnly &&
+    args.matches.results.find(({ connector }) => {
+      return (
+        connector.kind === "catalog" && connector.slug === "google-gmail-mcp"
+      );
     });
+  const mcpGuidance = gmailMcp
+    ? await gmailMcpGuidance(args.runAccount?.(gmailMcp.connector))
+    : undefined;
+  const results = args.matches.results.map(
+    ({ connector, score, skillAvailable }) => {
+      const ordinaryGmail =
+        gmailMcpOnly &&
+        connector.kind === "catalog" &&
+        connector.slug === "gmail";
+      const mcp =
+        gmailMcp && connector === gmailMcp.connector ? mcpGuidance : undefined;
+      const hasSkill =
+        !ordinaryGmail && (mcp ? mcp.status === "ready" : skillAvailable);
+      return {
+        connector,
+        score,
+        skillCommand: hasSkill
+          ? `okou connector skill ${connector.slug}`
+          : undefined,
+        guidance: ordinaryGmail
+          ? "The gmail connector supports workflow triggers and user-approved attachment access. " +
+            (gmailMcp
+              ? "Use google-gmail-mcp for agent tasks."
+              : "The official google-gmail-mcp connector is unavailable in these results. Stop if MCP access is missing.")
+          : mcp?.guidance,
+        unavailable: mcp?.status === "unavailable",
+        action: ordinaryGmail ? null : args.connectionAction(connector),
+      };
+    },
+  );
+  const actions = results.flatMap(({ action }) => {
+    return action ? [action] : [];
+  });
+  if (args.json) {
     console.log(
       JSON.stringify(
         {
-          context: args.runBound ? "run" : "current",
+          context: runBound ? "run" : "current",
           query: { keyword: args.keyword, limit: args.limit ?? null },
           total,
           exactMatch:
@@ -156,8 +195,10 @@ function printSearchResults(args: {
           connectors: results.map((result) => {
             return {
               ...args.jsonConnector(result.connector),
+              ...(result.unavailable ? { availableForRun: false } : {}),
               score: result.score,
               skillCommand: result.skillCommand,
+              guidance: result.guidance,
             };
           }),
           actions: connectorSearchActionLinks({
@@ -190,7 +231,9 @@ function printSearchResults(args: {
 
   const connectorSlugHeader = "SLUG";
   const availabilityCells = results.map((result) => {
-    return args.renderAvailability(result.connector);
+    return result.unavailable
+      ? chalk.dim("no (MCP unavailable)")
+      : args.renderAvailability(result.connector);
   });
   const accountCells = results.map((result) => {
     return args.renderAccount(result.connector);
@@ -231,6 +274,9 @@ function printSearchResults(args: {
     console.log(parts.join("  "));
   }
 
+  for (const { guidance } of results) {
+    if (guidance) console.log(guidance);
+  }
   const skills = results.flatMap(({ skillCommand }) => {
     return skillCommand ? [skillCommand] : [];
   });
@@ -242,12 +288,9 @@ function printSearchResults(args: {
   }
 
   printConnectorSearchGuidance({
-    actions: results.flatMap((result) => {
-      const action = args.connectionAction(result.connector);
-      return action ? [action] : [];
-    }),
+    actions,
     origin: args.origin,
-    runBound: args.runBound,
+    runBound,
     callbackPrompt: args.callbackPrompt,
   });
 }
@@ -326,8 +369,9 @@ Examples
             }
             return lookup;
           };
-          printSearchResults({
+          await printSearchResults({
             matches,
+            runAccount: runAccountForConnector,
             keyword: trimmed,
             limit: options.limit,
             json: options.json,
@@ -369,13 +413,12 @@ Examples
               );
             },
             origin,
-            runBound: true,
             callbackPrompt: options.callbackPrompt,
           });
           return;
         }
 
-        printSearchResults({
+        await printSearchResults({
           matches,
           keyword: trimmed,
           limit: options.limit,
@@ -400,7 +443,6 @@ Examples
             return currentConnectorSearchAction(connector, directory);
           },
           origin,
-          runBound: false,
           callbackPrompt: options.callbackPrompt,
         });
       },
