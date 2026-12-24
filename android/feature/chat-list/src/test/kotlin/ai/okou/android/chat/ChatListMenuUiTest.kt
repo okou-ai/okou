@@ -310,19 +310,20 @@ internal class ChatListMenuUiTest : ComposeRuleFixture {
 
     @Test
     @Config(qualifiers = "en-rUS-w480dp-h260dp")
-    fun shortProjectDialogKeepsItsTitleAndCanSubmitAtLargeTextSize() = withFontScale(2f) {
-        val editor = ProjectCreationEditor(restoreFocus = false)
-        var submitted: String? = null
-        compose.setContent {
-            OkouTheme {
-                CreateProjectDialog(editor, null, create = { submitted = it }, dismiss = {})
+    fun shortProjectDialogKeepsItsTitleAndCanSubmitAtLargeTextSize() =
+        withFontScale(2f) {
+            val editor = ProjectCreationEditor(restoreFocus = false)
+            var submitted: String? = null
+            compose.setContent {
+                OkouTheme {
+                    CreateProjectDialog(editor, null, create = { submitted = it }, dismiss = {})
+                }
             }
+            text("New project").assertIsDisplayed()
+            desc("Project name").performTextReplacement("Field notes")
+            text("Create").performScrollTo().assertIsDisplayed().performClick()
+            compose.runOnIdle { assertEquals("Field notes", submitted) }
         }
-        text("New project").assertIsDisplayed()
-        desc("Project name").performTextReplacement("Field notes")
-        text("Create").performScrollTo().assertIsDisplayed().performClick()
-        compose.runOnIdle { assertEquals("Field notes", submitted) }
-    }
 
     @Test
     fun projectDeleteDialogHostDisablesWhileBusyAndClosesWhenHidden() {
@@ -439,7 +440,9 @@ internal class ChatListMenuUiTest : ComposeRuleFixture {
     private fun dialogText(label: String) = node(hasText(label) and hasAnyAncestor(isDialog()))
 
     private fun SemanticsNodeInteraction.press(key: Key): SemanticsNodeInteraction =
-        performKeyInput { pressKey(key) }
+        performKeyInput {
+            pressKey(key)
+        }
 
     private fun SemanticsNodeInteraction.assertRadioButton(selected: Boolean) =
         assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.RadioButton)).let {
@@ -463,10 +466,11 @@ internal class ChatListMenuUiTest : ComposeRuleFixture {
         )
     }
 
-    private fun withKeyboardInput(block: () -> Unit) = withTouchMode(false) {
-        compose.activityRule.scenario.recreate()
-        block()
-    }
+    private fun withKeyboardInput(block: () -> Unit) =
+        withTouchMode(false) {
+            compose.activityRule.scenario.recreate()
+            block()
+        }
 
     private fun withFontScale(scale: Float, block: () -> Unit) {
         val previous = RuntimeEnvironment.getFontScale()
