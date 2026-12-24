@@ -60,13 +60,13 @@ internal class VoicePlaybackTest : ActivityComposeFixture() {
 
     private fun play() = desc(R.string.voice_play)
 
+    private fun clipMatcher(text: String) =
+        SemanticsMatcher("state contains '$text'") {
+            it.config.getOrNull(SemanticsProperties.StateDescription)?.contains(text) == true
+        }
+
     /** The pill whose state, after its time, says [text]. */
-    private fun clip(text: String) =
-        node(
-            SemanticsMatcher("state contains '$text'") {
-                it.config.getOrNull(SemanticsProperties.StateDescription)?.contains(text) == true
-            },
-        )
+    private fun clip(text: String) = node(clipMatcher(text))
 
     private fun voiceLoading() =
         hasContentDescription(compose.activity.getString(R.string.voice_loading))
@@ -396,14 +396,32 @@ internal class VoicePlaybackTest : ActivityComposeFixture() {
             awaitPlaying(first)
             clip("0:00").assertIsDisplayed()
 
-            // Simulate continuous playback without emitting a player event: advancing a single
-            // animation frame must not poll position, while the 50 ms step handler picks it up.
-            compose.runOnIdle { checkNotNull(players.current).advancePosition(2_100L) }
-            advanceFrame()
-            clip("0:00").assertIsDisplayed()
+            val looper = shadowOf(Looper.getMainLooper())
+            compose.mainClock.autoAdvance = false
+            try {
+                // Step in 5 ms increments to align to a fresh 50 ms handler tick.
+                compose.runOnIdle { checkNotNull(players.current).advancePosition(1_100L) }
+                val oneSecond = clipMatcher("0:01")
+                repeat(12) {
+                    if (!hasAny(oneSecond)) {
+                        looper.idleFor(5, TimeUnit.MILLISECONDS)
+                        compose.waitForIdle()
+                    }
+                }
+                clip("0:01").assertIsDisplayed()
 
-            shadowOf(Looper.getMainLooper()).idleFor(50, TimeUnit.MILLISECONDS)
-            clip("0:02").assertIsDisplayed()
+                // Simulate continuous playback without emitting a player event: advancing a single
+                // animation frame must not poll position, while the 50 ms step handler picks it up.
+                compose.runOnIdle { checkNotNull(players.current).advancePosition(2_100L) }
+                advanceFrame()
+                clip("0:01").assertIsDisplayed()
+
+                looper.idleFor(50, TimeUnit.MILLISECONDS)
+                compose.waitForIdle()
+                clip("0:02").assertIsDisplayed()
+            } finally {
+                compose.mainClock.autoAdvance = true
+            }
 
             // An explicit seek fires Player.Listener.onEvents and reflects immediately.
             compose.runOnIdle { checkNotNull(players.current).seekTo(4_200L) }
@@ -413,11 +431,11 @@ internal class VoicePlaybackTest : ActivityComposeFixture() {
             compose.runOnIdle {
                 val player = checkNotNull(players.current)
                 player.emitBuffering()
-                shadowOf(Looper.getMainLooper()).idleFor(50, TimeUnit.MILLISECONDS)
+                looper.idleFor(50, TimeUnit.MILLISECONDS)
                 player.emitReady(10_000L)
                 player.advancePosition(6_300L)
             }
-            shadowOf(Looper.getMainLooper()).idleFor(50, TimeUnit.MILLISECONDS)
+            looper.idleFor(50, TimeUnit.MILLISECONDS)
             clip("0:06").assertIsDisplayed()
         }
     }
