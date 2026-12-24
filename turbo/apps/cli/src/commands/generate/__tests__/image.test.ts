@@ -293,6 +293,8 @@ describe("okou generate image command", () => {
     expect(stdout).toContain("creates two user-facing references");
     expect(stdout).toContain("prefer previewMarkdownBlock");
     expect(stdout).toContain("inlineMarkdownLink with descriptive labels");
+    expect(stdout).toContain("image_grid WxH");
+    expect(stdout).toContain('![Short title](<url> "image_list WxH")');
   });
 
   it.each([

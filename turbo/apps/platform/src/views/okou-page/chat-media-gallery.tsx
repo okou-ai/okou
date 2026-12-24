@@ -21,7 +21,10 @@ import { attachmentFilenameFromUrl } from "./attachment-url.ts";
 // The strip also supplies a placeholder while an image is still in flight.
 const thumbnailSize = { width: 128, height: 2048 } as const;
 
-function frameSize({ ratio }: ChatMedia) {
+function frameSize({ ratio, layout }: ChatMedia) {
+  if (layout) {
+    return { width: layout === "image_list" ? 324 : 640, height: 1024 };
+  }
   // A height-limited rendition of a long page can be narrower than the
   // viewport. Request by width, targeting at most 8192 rows for the page.
   if (ratio && ratio < 640 / 2048) {
@@ -114,7 +117,11 @@ function GalleryImage({
   const setDisplay = useSet(selection.setDisplay$);
   const galleryImageClass = cn(
     "block size-full",
-    crop ? "object-cover object-top" : "object-contain object-left",
+    item.layout
+      ? "object-contain"
+      : crop
+        ? "object-cover object-top"
+        : "object-contain object-left",
   );
   return (
     <>
@@ -233,7 +240,7 @@ function MediaFrame({
           ? "absolute top-2 right-2"
           : "absolute inset-y-0 left-0 my-auto size-full overflow-hidden rounded-[var(--okou-chat-card-radius)]",
       )}
-      style={style}
+      style={item.layout ? undefined : style}
       onClick={(event) => {
         if (shouldUseNativeAnchorNavigation(event)) {
           return;
@@ -267,7 +274,7 @@ function MediaFrame({
               selection={selection}
               src={src}
               placeholder={placeholder}
-              crop={crop}
+              crop={crop && !item.layout}
             />
           )}
           <span
@@ -518,6 +525,52 @@ function GalleryViewport({ gallery }: { gallery: ChatMediaRow }) {
   );
 }
 
+function ImageCollection({ gallery }: { gallery: ChatMediaGallery }) {
+  const list = gallery.items[0]?.layout === "image_list";
+  return (
+    <div data-markdown-ui className="@container my-3">
+      <div
+        className={cn(
+          list
+            ? "divide-y divide-border"
+            : "grid grid-cols-2 gap-2 @[26rem]:grid-cols-3 @[40rem]:grid-cols-4",
+        )}
+      >
+        {gallery.items.map((item) => {
+          const frame = (
+            <div
+              className={cn(
+                "relative aspect-square min-w-0 overflow-hidden rounded-[var(--okou-chat-card-radius)] bg-muted/40 [container-type:size]",
+                list && "w-1/3 max-w-27 shrink-0",
+              )}
+            >
+              <GalleryFrame
+                item={item}
+                selection={gallery.selection}
+                hasStrip={false}
+              />
+            </div>
+          );
+          return list ? (
+            <div
+              key={JSON.stringify([item.url, item.label, item.caption])}
+              className="flex items-start gap-3 py-4 first:pt-0 last:pb-0"
+            >
+              {frame}
+              <div className="min-w-0 wrap-anywhere">
+                <strong className="block">{item.label}</strong>
+                <div className="mt-1">{item.caption}</div>
+              </div>
+            </div>
+          ) : (
+            <div key={item.url}>{frame}</div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
 export function ChatMediaGalleryView({
   gallery,
 }: {
@@ -534,6 +587,9 @@ export function ChatMediaGalleryView({
   const row = { ...gallery, index };
   const select = useSet(selection.select$);
   const measureThumbnail = useSet(selection.measureThumbnail$);
+  if (items[0]?.layout) {
+    return <ImageCollection gallery={gallery} />;
+  }
   return (
     <div data-markdown-ui className="@container my-3">
       <div className="flex flex-col gap-2 @[34rem]:flex-row @[34rem]:gap-3">

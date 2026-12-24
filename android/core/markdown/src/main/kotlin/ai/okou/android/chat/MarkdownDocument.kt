@@ -917,12 +917,23 @@ private fun Paragraph.standaloneParagraphDestination(requireUrlTerminator: Boole
         else -> null
     }
 
-private fun Node.isPreviewParagraph(): Boolean =
-    this is Paragraph &&
-        parent is Document &&
-        children().all {
-            it is Image || it is SoftLineBreak || (it is MarkdownText && it.literal.isBlank())
-        }
+private fun Node.isPreviewParagraph(): Boolean {
+    if (this !is Paragraph || parent !is Document) return false
+    val image = firstChild as? Image
+    val caption = image?.next as? MarkdownText
+    if (
+        image != null &&
+            image.title.imageLayout() == MarkdownImageLayout.List &&
+            caption != null &&
+            caption.next == null &&
+            caption.literal.isNotBlank() &&
+            image.imageDescription().isNotBlank()
+    )
+        return true
+    return children().all {
+        it is Image || it is SoftLineBreak || (it is MarkdownText && it.literal.isBlank())
+    }
+}
 
 private fun Node.children(): Sequence<Node> = generateSequence(firstChild) { it.next }
 
@@ -1039,6 +1050,7 @@ private fun renderMarkdownNode(
 ): AnnotatedString = buildAnnotatedString {
     val builder = this
     val copyHooks = copyTracker?.hooks
+    val inlineMediaLinks = parseHooks?.inlineMediaLinks == true
     node.accept(
         object : AbstractVisitor() {
             private val listNumbers = mutableMapOf<OrderedList, Int>()
@@ -1099,7 +1111,7 @@ private fun renderMarkdownNode(
                     val artifact = parseHooks?.parseArtifact?.invoke(destination)
                     if (
                         artifact != null &&
-                            !(parseHooks.inlineMediaLinks && artifact.isMedia) &&
+                            !(inlineMediaLinks && artifact.isMedia) &&
                             seenArtifacts.add(artifact.identityKey)
                     ) {
                         append(artifact.defaultTitle)
@@ -1340,7 +1352,7 @@ private fun renderMarkdownNode(
                     if (action == null && seenArtifacts != null) {
                         parseHooks?.parseArtifact?.invoke(node.destination)?.takeIf {
                             (!imageArtifactCardsOnly || it.isImage) &&
-                                !(parseHooks.inlineMediaLinks && it.isMedia)
+                                !(inlineMediaLinks && it.isMedia)
                         }
                     } else null
                 val readOnlyArtifact =

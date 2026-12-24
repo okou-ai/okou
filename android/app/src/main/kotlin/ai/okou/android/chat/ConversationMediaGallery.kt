@@ -19,6 +19,8 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -32,7 +34,9 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -58,7 +62,10 @@ import kotlinx.coroutines.launch
 private val previewSize = Regex("""([1-9]\d{0,6})x([1-9]\d{0,6})""")
 
 private fun imageRatio(title: String?): Double? {
-    val size = title?.let { previewSize.matchEntire(it) } ?: return null
+    val value =
+        if (title.imageLayout() == MarkdownImageLayout.Gallery) title
+        else title?.substringAfter(' ')
+    val size = value?.let { previewSize.matchEntire(it) } ?: return null
     val (width, height) = size.destructured
     return width.toDouble() / height.toDouble()
 }
@@ -78,10 +85,12 @@ internal fun List<MarkdownBlock>.replyMediaSpans(
     val seen = mutableSetOf<String>()
     forEachIndexed { index, block ->
         val content = (block as? MarkdownBlock.Paragraph)?.takeIf { it.heading == 0 }?.content
-        if (content == null || !content.isPreviewParagraph()) {
+        val layout = content?.previewLayout()
+        if (content == null || layout == null) {
             active = null
             return@forEachIndexed
         }
+        if (active?.firstOrNull()?.layout != layout) active = null
         val path = index.toString()
         val items = active ?: mutableListOf<MarkdownMediaItem>().also { seen.clear() }
         val span =
@@ -94,13 +103,17 @@ internal fun List<MarkdownBlock>.replyMediaSpans(
         active = items
         for (image in content.images) {
             val source = checkNotNull(image.source)
-            if (seen.add(source)) {
+            if (layout == MarkdownImageLayout.List || seen.add(source)) {
                 items.add(
                     MarkdownMediaItem(
                         source,
                         image.description,
                         image.viewerFocusKey(prefix, path),
                         imageRatio(image.title),
+                        layout,
+                        if (layout == MarkdownImageLayout.List)
+                            content.text.text.substring(image.end).trim()
+                        else null,
                     ),
                 )
             }
@@ -109,8 +122,8 @@ internal fun List<MarkdownBlock>.replyMediaSpans(
     return result
 }
 
-private fun MarkdownContent.isPreviewParagraph(): Boolean {
-    if (images.isEmpty() || cards.isNotEmpty() || actions.isNotEmpty()) return false
+private fun MarkdownContent.previewLayout(): MarkdownImageLayout? {
+    if (images.isEmpty() || cards.isNotEmpty() || actions.isNotEmpty()) return null
     var offset = 0
     for (image in images) {
         if (
@@ -118,10 +131,27 @@ private fun MarkdownContent.isPreviewParagraph(): Boolean {
                 image.source == null ||
                 !text.text.substring(offset, image.start).isBlank()
         )
-            return false
+            return null
         offset = image.end
     }
-    return text.text.substring(offset).isBlank()
+    // Only the parser's marked image plus one plain caption can reach here
+    // with trailing text. Rich captions and list items stay in the text flow.
+    if (text.text.substring(offset).isNotBlank()) {
+        val image = images.singleOrNull() ?: return null
+        return MarkdownImageLayout.List.takeIf {
+            image.title.imageLayout() == it &&
+                image.description.isNotBlank() &&
+                !isKnownInlineVideoSource(checkNotNull(image.source))
+        }
+    }
+    return if (
+        images.all {
+            it.title.imageLayout() == MarkdownImageLayout.Grid &&
+                !isKnownInlineVideoSource(checkNotNull(it.source))
+        }
+    )
+        MarkdownImageLayout.Grid
+    else MarkdownImageLayout.Gallery
 }
 
 // Use only dimensions in the reply. A late bitmap must never split a mounted
@@ -153,10 +183,67 @@ internal fun ConversationMediaGallery(
     links: ConversationLinkActions?,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        for (row in remember(items) { mediaRows(items) }) {
-            key(artifacts.threadId, row.first().focusKey) {
-                GalleryPager(row, artifacts, links)
+        when (items.firstOrNull()?.layout) {
+            MarkdownImageLayout.List -> {
+                for ((index, item) in items.withIndex()) {
+                    if (index > 0) HorizontalDivider()
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        CollectionTile(item, artifacts, links, Modifier.size(108.dp))
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(item.label, style = MaterialTheme.typography.titleMedium)
+                            Text(item.caption.orEmpty(), style = MaterialTheme.typography.bodyLarge)
+                        }
+                    }
+                }
             }
+            MarkdownImageLayout.Grid -> {
+                val columns = items.size.coerceAtMost(3)
+                for (row in items.chunked(columns)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        for (item in row) CollectionTile(
+                            item,
+                            artifacts,
+                            links,
+                            Modifier.weight(1f),
+                        )
+                        repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
+                    }
+                }
+            }
+            else ->
+                for (row in remember(items) { mediaRows(items) }) {
+                    key(artifacts.threadId, row.first().focusKey) {
+                        GalleryPager(row, artifacts, links)
+                    }
+                }
+        }
+    }
+}
+
+@Composable
+private fun CollectionTile(
+    item: MarkdownMediaItem,
+    artifacts: ChatArtifactActions,
+    links: ConversationLinkActions?,
+    modifier: Modifier,
+) {
+    key(artifacts.threadId, item.focusKey) {
+        var visible by remember { mutableStateOf(false) }
+        Box(
+            modifier.aspectRatio(1f).onVisibilityChanged(minFractionVisible = 0.01f) {
+                visible = it
+            },
+        ) {
+            ConversationInlineImage(
+                item.label,
+                item.source,
+                null,
+                item.focusKey,
+                artifacts,
+                links,
+                null,
+                page = InlineGalleryPage(visible, true, null, null, item.layout),
+            )
         }
     }
 }

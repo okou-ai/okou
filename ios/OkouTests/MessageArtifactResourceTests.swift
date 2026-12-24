@@ -54,6 +54,25 @@ final class MessageArtifactResourceTests: XCTestCase {
     return rows
   }
 
+  func testExplicitImageLayoutsKeepTitlesAndOnlyConsumePlainDescriptions() async throws {
+    let rows = try await galleryRows(
+      """
+      ![Train](</artifacts/image00001.png> "image_list 640x640") An express service.
+
+      ![Lake](</artifacts/image00002.png> "image_grid")
+
+      ![Letter](</artifacts/image00003.png> "image_grid")
+
+      ![Report](/artifacts/image00004.png "image_list") See [details](https://example.org).
+
+      ![Last](/artifacts/image00005.png "image_grid_bad")
+      """)
+    XCTAssertEqual(rows.map { $0.items.map(\.label) }, [["Train"], ["Lake", "Letter"], ["Last"]])
+    XCTAssertEqual(rows.first?.items.first?.caption, "An express service.")
+    XCTAssertEqual(rows.first?.items.first?.ratio, 1)
+    XCTAssertEqual(rows.flatMap { $0.items.map(\.grid) }, [false, true, true, false])
+  }
+
   func testGalleryUsesPreviewDimensionsBeforeLoadingAnyImage() async throws {
     let rows = try await galleryRows(
       """

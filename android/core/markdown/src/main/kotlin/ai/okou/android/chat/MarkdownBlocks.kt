@@ -165,11 +165,28 @@ data class MarkdownMediaSpan(
     val items: List<MarkdownMediaItem>,
 )
 
+enum class MarkdownImageLayout {
+    Gallery,
+    Grid,
+    List,
+}
+
+private val layoutTitle = Regex("""(image_list|image_grid)(?: [1-9]\d{0,6}x[1-9]\d{0,6})?""")
+
+fun String?.imageLayout(): MarkdownImageLayout =
+    when (this?.let { layoutTitle.matchEntire(it) }?.groupValues?.get(1)) {
+        "image_list" -> MarkdownImageLayout.List
+        "image_grid" -> MarkdownImageLayout.Grid
+        else -> MarkdownImageLayout.Gallery
+    }
+
 data class MarkdownMediaItem(
     val source: String,
     val label: String,
     val focusKey: String,
     val imageRatio: Double? = null,
+    val layout: MarkdownImageLayout = MarkdownImageLayout.Gallery,
+    val caption: String? = null,
 )
 
 class MarkdownEmbedSlots(

@@ -13,6 +13,8 @@ interface MediaSource {
   readonly label: string;
   readonly card?: Artifact;
   readonly poster?: string;
+  readonly layout?: "image_list" | "image_grid";
+  readonly caption?: string;
 }
 
 interface Display {
@@ -270,6 +272,30 @@ function inlineReferences(node: Element) {
 function previewItems(node: Element) {
   const children = node.tagName === "p" ? node.children : [node];
   const previews: { node: Element; item: MediaSource }[] = [];
+  // An illustrated row has exactly one marked preview and a plain-text
+  // description. Never consume links or rich text as a caption.
+  const [first, description] = children;
+  if (
+    children.length === 2 &&
+    first?.type === "element" &&
+    first.data?.imageLayout === "image_list" &&
+    description?.type === "text" &&
+    description.value.trim()
+  ) {
+    const item = mediaItem(first);
+    if (item?.kind === "image" && labelOf(first).trim()) {
+      return [
+        {
+          node: first,
+          item: {
+            ...item,
+            layout: first.data.imageLayout,
+            caption: description.value.trim(),
+          },
+        },
+      ];
+    }
+  }
   for (const child of children) {
     if (whitespace(child)) {
       continue;
@@ -281,7 +307,12 @@ function previewItems(node: Element) {
     if (!item) {
       return [];
     }
-    previews.push({ node: child, item });
+    const grid =
+      item.kind === "image" && child.data?.imageLayout === "image_grid";
+    previews.push({
+      node: child,
+      item: grid ? { ...item, layout: "image_grid" } : item,
+    });
   }
   return previews;
 }
@@ -314,13 +345,18 @@ export function createChatMediaGalleries(threadId: string) {
         continue;
       }
       for (const { node: part, item } of previews) {
-        if (seen.has(item.url)) {
+        if (items[0]?.layout !== item.layout) {
+          active = undefined;
+          seen.clear();
+        }
+        if (item.layout !== "image_list" && seen.has(item.url)) {
           active?.children.push(part);
           continue;
         }
         // Compare the whole run, not just the previous pair. Untitled
         // legacy media share a stable frame even as thumbnails arrive.
-        const ratio = item.ratio ? galleryFrameRatio(item.ratio) : 0;
+        const ratio =
+          item.ratio && !item.layout ? galleryFrameRatio(item.ratio) : 0;
         narrowest = Math.min(narrowest, ratio);
         widest = Math.max(widest, ratio);
         if (!active || widest > narrowest * maximumHeightRatio) {

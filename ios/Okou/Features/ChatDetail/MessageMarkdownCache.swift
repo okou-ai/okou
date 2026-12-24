@@ -192,7 +192,7 @@ private actor MarkdownWorker {
         else { continue }
         content[run.range].imageURL = url
       }
-      MessageImageRatio.apply(to: &content, source: text, baseURL: baseURL)
+      MessageImageHint.apply(to: &content, source: text, baseURL: baseURL)
     }
     if tracksTimes { content = MessageTime.recognizingElements(in: content, source: text) }
     if !tracksVisuals { content.markdownSourcePosition = nil }

@@ -7,6 +7,7 @@ import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import {
   findAction,
   getAction,
+  queryAction,
 } from "./connector-integrations-test-helpers.ts";
 import { completedMarkdownReply } from "./markdown-page-test-helpers.ts";
 
@@ -50,7 +51,7 @@ test("nine numbered references stay inline, even when the gallery is enabled", a
     "1 · 2 · 3 · 4 · 5 · 6 · 7 · 8 · 9",
   );
   expect(getAction("link", "9")).toHaveAttribute("href", prefix + "9.png");
-  expect(screen.queryByRole("button", { name: "1 / 9 · 1" })).toBeNull();
+  expect(queryAction("button", "1 / 9 · 1")).toBeNull();
 });
 
 test("prose, headings and linked images separate standalone preview runs", async () => {
@@ -492,4 +493,44 @@ test("ordinary titles and invalid sizes never split a legacy gallery", async () 
   await expect(
     screen.findByRole("img", { name: "Three" }),
   ).resolves.toBeVisible();
+});
+
+test("marked rows show the image beside its own title and description", async () => {
+  await reply(
+    [
+      `![Style](<${prefix}style.png> "image_list 600x600") Use soft light.`,
+      `![Shape](<${prefix}shape.png> "image_list") Keep a clear outline.`,
+      `![Evidence](<${prefix}e.png> "image_list") See [details](${prefix}notes.pdf)`,
+    ].join("\n\n"),
+  );
+  const first = await screen.findByRole("img", { name: "Style" });
+  expect(first.closest("a")).toHaveAttribute("href", prefix + "style.png");
+  expect(screen.getByText("Style")).toAppearBefore(
+    screen.getByText("Use soft light."),
+  );
+  expect(screen.getByText("Use soft light.")).toAppearBefore(
+    screen.getByText("Shape"),
+  );
+  expect(screen.getByText("Keep a clear outline.")).toBeVisible();
+  expect(getAction("link", "details")).toHaveAttribute(
+    "href",
+    prefix + "notes.pdf",
+  );
+  expect(getAction("link", "Evidence")).toBeVisible();
+});
+
+test("comparison grids show all sizes together and stop before a normal gallery", async () => {
+  await reply(
+    [
+      `![Tall](${prefix}tall.png "image_grid 100x200")`,
+      `![Wide](${prefix}wide.png "image_grid 500x200")`,
+      `![Square](${prefix}square.png "image_grid")`,
+      `![A](${prefix}a.png)`,
+      `![B](${prefix}b.png)`,
+    ].join("\n\n"),
+  );
+  for (const label of ["Tall", "Wide", "Square"]) {
+    await screen.findByRole("img", { name: label });
+  }
+  expect(getAction("button", "1 / 2 · A")).toBeVisible();
 });

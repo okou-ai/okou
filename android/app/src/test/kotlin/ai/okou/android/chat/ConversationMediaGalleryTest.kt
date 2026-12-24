@@ -41,6 +41,33 @@ import org.robolectric.annotation.Config
     application = TestOkouApplication::class,
 )
 internal class ConversationMediaGalleryTest : ActivityComposeFixture() {
+    @Test
+    fun markedIllustrationsKeepDescriptionsAndGridTilesOpenIndependently() {
+        ChatListApiFixture().use { api ->
+            api.interceptCommand { MockResponse().setResponseCode(404) }
+            val source =
+                """
+                ![Train](</artifacts/aaaaaaaaaa.png> "image_list 640x640") An express service.
+
+                ![Lake](</artifacts/bbbbbbbbbb.png> "image_grid")
+
+                ![Letter](</artifacts/cccccccccc.png> "image_grid 900x1200")
+
+                ![Report](/artifacts/dddddddddd.png "image_list") See [details](https://example.org).
+                """
+                    .trimIndent()
+            withGallery(api, { source }) {
+                text("Train").assertIsDisplayed()
+                text("An express service.").assertIsDisplayed()
+                desc("Train").assertHeightIsEqualTo(108.dp)
+                desc("Lake").assertIsDisplayed()
+                desc("Letter").assertIsDisplayed()
+                text("Report See details.").assertIsDisplayed()
+                desc("Media thumbnails", substring = true).assertDoesNotExist()
+            }
+        }
+    }
+
     @Test fun landscapeLoadsFirst() = verifyDelayedPreviews(landscapeFirst = true)
 
     @Test fun squareLoadsFirst() = verifyDelayedPreviews(landscapeFirst = false)
