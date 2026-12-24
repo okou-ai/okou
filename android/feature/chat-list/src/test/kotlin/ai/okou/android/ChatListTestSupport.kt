@@ -147,6 +147,8 @@ internal interface ComposeRuleFixture {
         compose.waitForIdle()
     }
 
+    fun <T> onIdle(block: () -> T): T = compose.runOnIdle(block)
+
     fun updateAndSettle(action: () -> Unit) {
         compose.runOnIdle(action)
         compose.waitForIdle()

@@ -238,4 +238,13 @@ class ChatReplayTest {
                 .exceptionOrNull()
             assertTrue(error is ApiFailure.Http && error.status == 410)
         }
+
+    @Test
+    fun waveRowsTrailByTwoHundredMillisecondsAndWrapEveryTwelveRows() {
+        val time = 1_200_000_000L
+        assertEquals(runningWavePhase(time, 0), runningWavePhase(time + 200_000_000L, 1), 0f)
+        assertEquals(runningWavePhase(time, 0), runningWavePhase(time, 12), 0f)
+        assertEquals(runningWavePhase(time, 0), runningWavePhase(time + 2_400_000_000L, 0), 0f)
+        assertEquals(11f / 12f, runningWavePhase(0, 1), 0.00001f)
+    }
 }
