@@ -1,5 +1,6 @@
 package ai.okou.android.chat
 
+import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.R
 import ai.okou.android.designsystem.foundations.OkouAvatarSize
 import ai.okou.android.rememberReducedMotion
@@ -61,6 +62,7 @@ internal const val AvatarFrameIntervalNanos = 33_000_000L
 internal class ReplyAvatarPlayback(
     private val isScrolling: () -> Boolean = { false },
     private val isReducedMotion: () -> Boolean = { false },
+    private val isInteractive: () -> Boolean = { true },
 ) {
     private val visibleHosts = HashSet<Any>(2)
     private var hasVisibleHost by mutableStateOf(false)
@@ -83,7 +85,7 @@ internal class ReplyAvatarPlayback(
         snapshotFlow {
             when {
                 isReducedMotion() -> PlaybackMode.ReducedMotion
-                hasVisibleHost && !isScrolling() -> PlaybackMode.Playing
+                hasVisibleHost && isInteractive() && !isScrolling() -> PlaybackMode.Playing
                 else -> PlaybackMode.Paused
             }
         }
@@ -129,11 +131,13 @@ internal fun rememberReplyAvatarPlayback(
     scrollState: ScrollableState? = null,
 ): ReplyAvatarPlayback {
     val reducedMotion = rememberUpdatedState(rememberReducedMotion())
+    val interactive = rememberUpdatedState(LocalDestinationInteractive.current)
     val playback =
         remember(scrollState) {
             ReplyAvatarPlayback(
                 isScrolling = { scrollState?.isScrollInProgress == true },
                 isReducedMotion = { reducedMotion.value },
+                isInteractive = { interactive.value },
             )
         }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -168,7 +172,8 @@ internal fun ConversationReplyAvatar(
  * iOS `OkouAvatar`: Okou over the brand tile, in a square with corners at 30 % of its size. The
  * artwork overhangs the square, so the collar is cut at the bottom edge and the bun stays inside
  * the top one. It holds [still] unless a [playback] runs, which pauses while off screen, scrolling,
- * or stopped. Leave [contentDescription] out where the text beside it already names Okou.
+ * back-stacked, or stopped. Leave [contentDescription] out where the text beside it already names
+ * Okou.
  */
 @Composable
 internal fun OkouAvatar(

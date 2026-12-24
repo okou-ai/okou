@@ -18,6 +18,7 @@ import androidx.activity.ComponentActivity
 import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.*
@@ -305,10 +306,12 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
     fun replyAvatarPlaybackThrottlesTo30FpsAndPausesOnScrollOffscreenLifecycleAndReducedMotion() {
         val scrolling = mutableStateOf(false)
         val reduced = mutableStateOf(false)
+        val interactive = mutableStateOf(true)
         val showPrimary = mutableStateOf(true)
         val showReplacement = mutableStateOf(false)
         lateinit var lifecycle: TestLifecycleOwner
         lateinit var playback: ReplyAvatarPlayback
+        lateinit var greetingPlayback: ReplyAvatarPlayback
         compose.runWithManualClock {
             compose.setOkouContent {
                 lifecycle = remember { TestLifecycleOwner(Lifecycle.State.STARTED) }
@@ -318,20 +321,27 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
                         isReducedMotion = { reduced.value },
                     )
                 }
-                CompositionLocalProvider(LocalLifecycleOwner provides lifecycle) {
+                CompositionLocalProvider(
+                    LocalLifecycleOwner provides lifecycle,
+                    LocalDestinationInteractive provides interactive.value,
+                ) {
+                    greetingPlayback = rememberReplyAvatarPlayback()
                     LaunchedEffect(playback, lifecycle) {
                         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
                             playback.playWhileVisible()
                         }
                     }
-                    if (showPrimary.value) {
-                        OkouAvatar(
-                            ReplyAvatarSize,
-                            Modifier.testTag("avatar_primary"),
-                            playback = playback,
-                        )
+                    Column {
+                        OkouAvatar(ReplyAvatarSize, playback = greetingPlayback)
+                        if (showPrimary.value) {
+                            OkouAvatar(
+                                ReplyAvatarSize,
+                                Modifier.testTag("avatar_primary"),
+                                playback = playback,
+                            )
+                        }
+                        if (showReplacement.value) OkouAvatar(ReplyAvatarSize, playback = playback)
                     }
-                    if (showReplacement.value) OkouAvatar(ReplyAvatarSize, playback = playback)
                 }
             }
 
@@ -340,7 +350,9 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
                 nextFrameAndSettle()
             }
 
-            compose.mainClock.advanceTimeUntil(500) { playback.elapsedNanos > 0L }
+            compose.mainClock.advanceTimeUntil(500) {
+                playback.elapsedNanos > 0L && greetingPlayback.elapsedNanos > 0L
+            }
             val baseline = playback.elapsedNanos
             // 16ms and 32ms remain below the 33ms (~30fps) throttle interval.
             advanceAndSettle(16)
@@ -394,6 +406,16 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
             updateState { showPrimary.value = true }
             advanceAndSettle(100)
             assertTrue(playback.elapsedNanos > pausedOffscreen)
+
+            // Back-stacked NavDisplay underlays pause even while lifecycle remains STARTED.
+            updateState { interactive.value = false }
+            val pausedUnderlay = greetingPlayback.elapsedNanos
+            assertTrue(pausedUnderlay > 0L)
+            advanceAndSettle(1_000)
+            assertEquals(pausedUnderlay, greetingPlayback.elapsedNanos)
+            updateState { interactive.value = true }
+            advanceAndSettle(100)
+            assertTrue(greetingPlayback.elapsedNanos > pausedUnderlay)
 
             // Reduced motion resets playback to the rest pose and stops ticking.
             updateState { reduced.value = true }
