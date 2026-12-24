@@ -1442,7 +1442,7 @@ describe("node tunnel routes", () => {
       items: [{ clientId: owner.userId }],
     });
 
-    // Grant fs only: svc:fs succeeds, but svc:local-agent is denied (requires exec).
+    // Granting fs alone does not grant Control: svc:local-agent is denied.
     createRouteMocks(context).clerk.session(owner.userId, owner.orgId);
     await accept(
       remoteDevicesApi.setServiceAccess({
@@ -1452,15 +1452,7 @@ describe("node tunnel routes", () => {
       }),
       [204],
     );
-    await accept(
-      nodeTunnelApi.connectV3({
-        headers: agentHeaders,
-        query: { service: "control" },
-        body: { connectionId: host.hostId, services: ["svc:fs"] },
-      }),
-      [200],
-    );
-    await accept(
+    const fsOnlyDenied = await accept(
       nodeTunnelApi.connectV3({
         headers: agentHeaders,
         query: { service: "control" },
@@ -1468,8 +1460,9 @@ describe("node tunnel routes", () => {
       }),
       [403],
     );
+    expect(fsOnlyDenied.body.error.code).toBe("REMOTE_DEVICE_ACCESS_REQUIRED");
 
-    // Grant exec: svc:local-agent is now authorized.
+    // Grant exec to complete Control access: svc:local-agent is now authorized.
     createRouteMocks(context).clerk.session(owner.userId, owner.orgId);
     await accept(
       remoteDevicesApi.setServiceAccess({
@@ -1490,5 +1483,25 @@ describe("node tunnel routes", () => {
     expect(decodeSegment(execTicket.body.ticket.split(".")[1])).toMatchObject({
       operations: expect.arrayContaining(["local-agent"]),
     });
+
+    // Revoking exec immediately blocks svc:local-agent even while fs remains allowed.
+    createRouteMocks(context).clerk.session(owner.userId, owner.orgId);
+    await accept(
+      remoteDevicesApi.setServiceAccess({
+        headers,
+        params: { deviceId: host.hostId },
+        body: { service: "exec", action: "deny" },
+      }),
+      [204],
+    );
+    const execRevoked = await accept(
+      nodeTunnelApi.connectV3({
+        headers: agentHeaders,
+        query: { service: "control" },
+        body: { connectionId: host.hostId, services: ["svc:local-agent"] },
+      }),
+      [403],
+    );
+    expect(execRevoked.body.error.code).toBe("REMOTE_DEVICE_ACCESS_REQUIRED");
   });
 });
