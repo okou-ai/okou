@@ -258,12 +258,19 @@ class GroupedGroundTest {
                 }
             }
 
-            fun captureShaders(): Pair<List<AndroidShader>, List<AndroidShader>> {
-                compose.waitForIdle()
-                edgeShaders.clear()
-                floatingShaders.clear()
+            fun captureShaders(
+                update: (() -> Unit)? = null,
+            ): Pair<List<AndroidShader>, List<AndroidShader>> {
+                if (update != null) {
+                    compose.waitForIdle()
+                    edgeShaders.clear()
+                    floatingShaders.clear()
+                    compose.runOnIdle(update)
+                }
                 compose.onNodeWithTag("root").captureToImage()
-                return edgeShaders.toList() to floatingShaders.toList()
+                assertTrue(edgeShaders.isNotEmpty() && edgeShaders.size % 2 == 0)
+                assertTrue(floatingShaders.isNotEmpty() && floatingShaders.size % 4 == 0)
+                return edgeShaders.takeLast(2) to floatingShaders.takeLast(4)
             }
 
             fun assertSameShaders(expected: List<AndroidShader>, actual: List<AndroidShader>) {
@@ -281,26 +288,22 @@ class GroupedGroundTest {
             assertSame(initialFloating[2], initialFloating[3])
             assertNotSame(initialFloating[0], initialFloating[2])
 
-            compose.runOnIdle { offset = 8 }
-            val (midEdges, midFloating) = captureShaders()
+            val (midEdges, midFloating) = captureShaders { offset = 8 }
             assertSameShaders(initialEdges, midEdges)
             assertSameShaders(initialFloating, midFloating)
 
-            compose.runOnIdle { offset = 40 }
-            val (saturatedEdges, saturatedFloating) = captureShaders()
+            val (saturatedEdges, saturatedFloating) = captureShaders { offset = 40 }
             assertSameShaders(initialEdges, saturatedEdges)
             assertSameShaders(initialFloating, saturatedFloating)
 
-            compose.runOnIdle {
+            val (resizedEdges, resizedFloating) = captureShaders {
                 height = 96.dp
                 recompositionTick = 1
             }
-            val (resizedEdges, resizedFloating) = captureShaders()
             assertSameShaders(initialEdges, resizedEdges)
             assertSameShaders(initialFloating, resizedFloating)
 
-            compose.runOnIdle { ground = Color.Red }
-            val (recoloredEdges, recoloredFloating) = captureShaders()
+            val (recoloredEdges, recoloredFloating) = captureShaders { ground = Color.Red }
             assertEquals(2, recoloredEdges.size)
             assertNotSame(initialEdges[0], recoloredEdges[0])
             assertNotSame(initialEdges[1], recoloredEdges[1])

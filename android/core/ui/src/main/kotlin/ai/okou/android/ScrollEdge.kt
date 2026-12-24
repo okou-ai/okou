@@ -149,10 +149,7 @@ private class ScrollEdgeNode(
     private fun resolveBrush(ground: Color, top: Boolean, depth: Float): ShaderBrush {
         val existing = cachedBrush
         if (
-            existing != null &&
-                cachedGround == ground &&
-                cachedTop == top &&
-                cachedDepth == depth
+            existing != null && cachedGround == ground && cachedTop == top && cachedDepth == depth
         ) {
             return existing
         }
@@ -324,10 +321,7 @@ private class UnderFloatingBarsFadeNode(
     private fun resolveTopBrush(ground: Color, clear: Float, maxReach: Float): ShaderBrush {
         val existing = topBrush
         if (
-            existing != null &&
-                topGround == ground &&
-                topClear == clear &&
-                topMaxReach == maxReach
+            existing != null && topGround == ground && topClear == clear && topMaxReach == maxReach
         ) {
             return existing
         }
