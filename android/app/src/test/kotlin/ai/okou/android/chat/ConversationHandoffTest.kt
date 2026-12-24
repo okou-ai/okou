@@ -90,20 +90,24 @@ class ConversationHandoffTest {
             key = "handoffs",
             build = { scope ->
                 ConversationActionCardStores(
-                    conversationHandoffs =
-                        ConversationHandoffModel(
-                            { read(it) },
-                            composer,
-                            onAccepted,
-                            { throw it },
-                            onPlanChanged,
-                            scope,
-                            history,
+                    financialCards =
+                        ApkFinancialCards(
+                            conversationHandoffs =
+                                ConversationHandoffModel(
+                                    { read(it) },
+                                    composer,
+                                    onAccepted,
+                                    { throw it },
+                                    onPlanChanged,
+                                    scope,
+                                    history,
+                                ),
                         ),
                 )
             },
         ) { cards ->
-            Env(this, checkNotNull(cards.conversationHandoffs), history, sent).block()
+            Env(this, checkNotNull(cards.apkFinancialCards?.conversationHandoffs), history, sent)
+                .block()
             if (onSend == null) assertTrue("Unexpected sendInput: $sent", sent.isEmpty())
         }
     }
@@ -112,8 +116,7 @@ class ConversationHandoffTest {
     fun classifiesOnlyTheTrustedFamiliesAndPreservesSignedLinks() {
         val context = ConversationActionContext(thread)
         fun request(url: String) =
-            (classifyConversationActionUrl(url, context) as? ConversationActionBlock.Handoff)
-                ?.request
+            (classifyConversationActionUrl(url, context) as? HandoffAction)?.request
 
         assertEquals(spendReq, request(spend))
         assertEquals(consentReq, request(consent))

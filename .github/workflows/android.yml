@@ -541,7 +541,7 @@ jobs:
         env:
           ORG_GRADLE_PROJECT_okouNodeJniDir: ${{ runner.temp }}/node-jni
           GRADLE_OPTS: *r8-gradle-opts
-        run: bash .github/scripts/artifacts/build-okou-android-aab.sh
+        run: bash .github/scripts/artifacts/build-okou-android-aab.sh :app:testPlayUnitTest
       - *report-r2-gradle-cache
 
   # Refresh only from a clean main runner that never installs the app. Cache

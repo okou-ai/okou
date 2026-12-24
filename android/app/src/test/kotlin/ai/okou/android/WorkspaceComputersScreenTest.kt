@@ -202,6 +202,7 @@ internal class WorkspaceComputersScreenTest : ActivityComposeFixture() {
         initialComputerId: String? = null,
         computerLimit: () -> Int? = { null },
         isWorkspaceAdmin: Boolean = false,
+        onManageCloudLimit: (() -> Boolean)? = { false },
         actionsEnabled: () -> Boolean = { true },
         startupRecovery: (@Composable () -> Unit)? = null,
         fontScale: Float? = null,
@@ -216,6 +217,7 @@ internal class WorkspaceComputersScreenTest : ActivityComposeFixture() {
                     currentUserId = "user-1",
                     computerLimit = computerLimit(),
                     isWorkspaceAdmin = isWorkspaceAdmin,
+                    onManageCloudLimit = onManageCloudLimit,
                     actionsEnabled = actionsEnabled(),
                     startupRecovery = startupRecovery,
                 )
@@ -519,6 +521,24 @@ internal class WorkspaceComputersScreenTest : ActivityComposeFixture() {
         tag("computer-update-button").assertDoesNotExist()
         tag("computer-sharing-row").assertDoesNotExist()
         tag("computer-manage").assertDoesNotExist()
+    }
+
+    @Test
+    fun adminWithoutLimitActionCanStillSeeTheFiniteCloudQuota() {
+        mountHub(
+            computers =
+                buildModel(
+                    screenDirectoryService(
+                        usage = CloudComputersUsage(limit = 4, active = 4, available = 0),
+                    ),
+                ),
+            isWorkspaceAdmin = true,
+            onManageCloudLimit = null,
+        )
+        compose.waitForIdle()
+        tag("cloud-computers-section").assertIsDisplayed()
+        tag("cloud-busy-callout").assertIsDisplayed()
+        tag("cloud-manage-limit").assertDoesNotExist()
     }
 
     @Test

@@ -209,7 +209,7 @@ internal class ConversationUrlScannerTest : ConversationLinkFixture() {
                     "https://app.okou.ai",
                     "https://api.okou.ai",
                 )
-            assertEquals(url, ConversationActionBlock.Handoff(url, plan), actual)
+            assertEquals(url, HandoffAction(url, plan), actual)
         }
 
         val upgrade = "/?settings=billing&billingView=plans"
