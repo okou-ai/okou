@@ -69,6 +69,7 @@ function traceWorkerQuery(
   });
 }
 
+// (no-op API preview marker refreshed at 2026-12-24T18:01:55+08:00)
 // Share the compiled router across the isolate. Resolve the root signal only
 // for each request.
 const app = createProductionApp(() => {
