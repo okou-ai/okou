@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.284.18](https://github.com/okou-ai/okou/compare/runner-rs-v0.284.17...runner-rs-v0.284.18) (2026-12-24)
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
 ## [0.284.17](https://github.com/okou-ai/okou/compare/runner-rs-v0.284.16...runner-rs-v0.284.17) (2026-12-24)
 
 ### Release Dependencies

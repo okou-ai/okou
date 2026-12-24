@@ -1,5 +1,22 @@
 # Changelog
 
+## [11.62.15](https://github.com/okou-ai/okou/compare/cli-v11.62.14...cli-v11.62.15) (2026-12-24)
+
+
+### Bug Fixes
+
+* **cli:** list the current chat's exact gmail mcp sender ([#59278](https://github.com/okou-ai/okou/issues/59278)) ([37bc853](https://github.com/okou-ai/okou/commit/37bc853dd9ab8a8fbe5926398c5c250fba28011b))
+* **cli:** prefer official gmail mcp tools in connector discovery ([#59287](https://github.com/okou-ai/okou/issues/59287)) ([a6d5a17](https://github.com/okou-ai/okou/commit/a6d5a1712db87758ece862a649ccf21149e39d1a))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 3.109.4
+    * @okouai/core bumped to 8.1032.5
+    * @okouai/pi-agent-runtime bumped to 1.59.55
+
 ## [11.62.14](https://github.com/okou-ai/okou/compare/cli-v11.62.13...cli-v11.62.14) (2026-12-24)
 
 

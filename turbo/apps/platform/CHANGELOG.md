@@ -14,6 +14,23 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1357.4](https://github.com/okou-ai/okou/compare/app-v0.1357.3...app-v0.1357.4) (2026-12-24)
+
+
+### Bug Fixes
+
+* **app:** clarify which gmail inbox a workflow will watch ([#59290](https://github.com/okou-ai/okou/issues/59290)) ([fa334a6](https://github.com/okou-ai/okou/commit/fa334a6aea6f9c8cc19d09226733b84de63b6964))
+* **mail:** distinguish empty and unknown gmail attachments per message ([#59281](https://github.com/okou-ai/okou/issues/59281)) ([1b0156e](https://github.com/okou-ai/okou/commit/1b0156e63732eb1a75e6af0a49bdfd84ae02ef4f))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.109.4
+    * @okouai/core bumped to 8.1032.5
+    * @okouai/ui bumped to 1.34.11
+
 ## [0.1357.3](https://github.com/okou-ai/okou/compare/app-v0.1357.2...app-v0.1357.3) (2026-12-24)
 
 
