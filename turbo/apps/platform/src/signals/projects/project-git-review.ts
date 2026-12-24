@@ -6,7 +6,7 @@ import { command, computed, state } from "ccstate";
 import { createCodeBlockTree } from "../../lib/markdown/pipeline.ts";
 import { preparePatchPreview } from "../patch-preview.ts";
 import { object, string } from "zod";
-import { resetSignal } from "../utils.ts";
+import { createDemandReader, resetSignal } from "../utils.ts";
 
 export type ChangeKind = "staged" | "unstaged" | "untracked";
 export interface FileChoice {
@@ -35,8 +35,12 @@ export const gitSelection$ = computed((get): FileChoice | null => {
 
 // The command owns cancellation. Only a rendered detail reads the file.
 const resetFile$ = resetSignal();
-type ReadFile = (reader: Reader, path: string) => Promise<unknown>;
-const readFile$ = state<ReadFile | null>(null);
+const openFileReader$ = createDemandReader(
+  async ({ reader, path }: { reader: Reader; path: string }, signal) => {
+    return await reader.fileRequest(path, signal);
+  },
+);
+const readFile$ = state<ReturnType<typeof openFileReader$.write> | null>(null);
 export const syncGitDetail$ = command(({ get, set }, parent: AbortSignal) => {
   if (
     get(panelSearchParams$).get("pnl_type") !== "git" ||
@@ -47,11 +51,7 @@ export const syncGitDetail$ = command(({ get, set }, parent: AbortSignal) => {
     return;
   }
   const signal = set(resetFile$, parent);
-  set(readFile$, () => {
-    return (reader: Reader, path: string) => {
-      return reader.fileRequest(path, signal);
-    };
-  });
+  set(readFile$, set(openFileReader$, signal));
 });
 
 export const selectGitFile$ = command(
@@ -88,7 +88,7 @@ export const gitDetail$ = computed(async (get) => {
   });
   const path =
     "/v1/fs/git/" + (choice.raw ? "file" : "diff") + "?" + query.toString();
-  const result = await read(reader, path);
+  const result = await read.request({ reader, path });
   if (result === null) {
     return null;
   }

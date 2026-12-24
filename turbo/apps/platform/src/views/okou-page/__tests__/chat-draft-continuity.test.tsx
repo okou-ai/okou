@@ -86,6 +86,53 @@ test("chat-continuity-drafts-004 returning from a neighboring chat restores the 
   });
 });
 
+test("Switching chats cancels a pending draft and returning reads a fresh copy", async () => {
+  const first = continuityThread(765, 1, "Pending agenda");
+  const next = continuityThread(765, 2, "New notes");
+  const workspace = installContinuityWorkspace(context, {
+    caseId: 765,
+    threads: [first, next],
+  });
+  const started = context.mocks.deferred<AbortSignal>();
+  context.mocks.api(
+    chatThreadDraftContract.get,
+    ({ params, request, respond, never }) => {
+      if (params.id === first.id && !started.settled()) {
+        started.resolve(request.signal);
+        return never();
+      }
+      return respond(
+        200,
+        textContinuityDraft(
+          params.id === first.id ? "Updated agenda" : "Other notes",
+        ),
+      );
+    },
+  );
+  const page = await startPage({
+    context,
+    path: "/chats/" + first.id,
+    ...workspace.pageOptions,
+    featureSwitches: { [FeatureSwitchKey.RealtimeDrafts]: false },
+  });
+  await page.content;
+  const request = await started.promise;
+  expect(request.aborted).toBeFalsy();
+  click(continuitySidebarLink(next.id));
+  await waitFor(() => {
+    expect(screen.getByRole("textbox", { name: "Message" })).toHaveTextContent(
+      "Other notes",
+    );
+  });
+  expect(request.aborted).toBeTruthy();
+  click(continuitySidebarLink(first.id));
+  await waitFor(() => {
+    expect(screen.getByRole("textbox", { name: "Message" })).toHaveTextContent(
+      "Updated agenda",
+    );
+  });
+});
+
 test("Editing a side chat leaves the main chat's pending draft save intact", async () => {
   const main = continuityThread(766, 1, "Agenda");
   const side = continuityThread(766, 2, "Minutes");

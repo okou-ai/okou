@@ -1,10 +1,6 @@
 import type { ChatThreadDraft } from "@okouai/api-contracts/contracts/chat-threads";
-import { composerDraftSchema } from "@okouai/api-contracts/validators/chat-threads";
-import { command, computed, state, type Command } from "ccstate";
+import { command, state, type Command } from "ccstate";
 import { currentOrgInfo$, currentUserInfo$ } from "../auth.ts";
-import { composerDraftContract } from "@okouai/api-contracts/client/composer-draft";
-import { accept } from "../../lib/accept.ts";
-import { apiClient$ } from "../api-client.ts";
 import { withCleanup } from "../utils.ts";
 import {
   createDraftSignals,
@@ -34,7 +30,7 @@ export function createWorkspaceDraftSignals(): WorkspaceDraftEntry {
   const draft = createDraftSignals();
   const sync = createDraftSync(draft, null);
   const load$ = sync.withRealtime(
-    createWorkspaceDraftLoad(draft, sync.queueDraftSync$),
+    createWorkspaceDraftLoad(draft, sync.queueDraftSync$, sync.readInitial$),
   );
   return { draft, load$, ...sync };
 }
@@ -101,20 +97,12 @@ function createWorkspaceDraftHandoffSync(
 function createWorkspaceDraftLoad(
   draft: DraftSignals,
   queueDraftSync$: WorkspaceDraftEntry["queueDraftSync$"],
+  readInitial$: Command<Promise<ChatThreadDraft | null>, [AbortSignal]>,
 ) {
   const finishHandoff$ = createWorkspaceDraftHandoffSync(
     draft,
     queueDraftSync$,
   );
-  const revision$ = state(0);
-  const serverDraft$ = computed(async (get) => {
-    get(revision$);
-    const result = await accept(
-      get(apiClient$)(composerDraftContract).get(),
-      [200],
-    );
-    return userMessageDraftState(composerDraftSchema.parse(result.body));
-  });
   const load$ = command(
     async (
       { get, set },
@@ -137,18 +125,8 @@ function createWorkspaceDraftLoad(
         return;
       }
 
-      signal.addEventListener(
-        "abort",
-        () => {
-          set(revision$, (revision) => {
-            return revision + 1;
-          });
-        },
-        { once: true },
-      );
-      const restoredDraft = initial
-        ? userMessageDraftState(initial)
-        : await get(serverDraft$);
+      const remote = initial ?? (await set(readInitial$, signal));
+      const restoredDraft = remote ? userMessageDraftState(remote) : null;
       signal.throwIfAborted();
 
       if (get(draft.composerDraftHandoff$)) {

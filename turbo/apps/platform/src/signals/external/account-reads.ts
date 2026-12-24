@@ -1,6 +1,21 @@
-import { command, computed, state, type Command } from "ccstate";
+import {
+  command,
+  computed,
+  state,
+  type Command,
+  type Computed,
+  type State,
+} from "ccstate";
 import { rootSignal$ } from "../root-signal.ts";
-import { createDeferredPromise, type DeferredPromise } from "../utils.ts";
+import { accept } from "../../lib/accept.ts";
+import { apiClient$, type ApiClientFactory } from "../api-client.ts";
+import { readEndedWithExpiredSession } from "../api-client-base.ts";
+import { clerkResourceVersion$ } from "../auth.ts";
+import {
+  createDemandReader,
+  createDeferredPromise,
+  type DeferredPromise,
+} from "../utils.ts";
 
 interface AccountRead<T> {
   readonly demand: DeferredPromise<void>;
@@ -54,4 +69,35 @@ export function createAccountRead<T>(
     return outcome.value;
   });
   return { prepare$, data$ };
+}
+
+// An expired response alone opts into the next Clerk resource update. Ordinary
+// profile refreshes must not evict successful reads or reset composer choices.
+export function createSessionRead<
+  T extends { status: number; headers: Headers; body: unknown },
+>(
+  load: (client: ApiClientFactory, signal: AbortSignal) => Promise<T>,
+  revision$: Computed<number> | State<number>,
+) {
+  const open$ = createDemandReader(load);
+  const reader$ = state<ReturnType<typeof open$.write> | null>(null);
+  const setup$ = command(({ set }, signal: AbortSignal) => {
+    set(reader$, set(open$, signal));
+  });
+  const data$ = computed(
+    async (get): Promise<Extract<T, { status: 200 }>["body"]> => {
+      get(revision$);
+      const reader = get(reader$);
+      if (!reader) {
+        throw new Error("Session reads require application bootstrap");
+      }
+      const request = reader.request(get(apiClient$));
+      if (await readEndedWithExpiredSession(request)) {
+        get(clerkResourceVersion$);
+      }
+      const result = await accept(request, [200]);
+      return result.body;
+    },
+  );
+  return { setup$, data$ };
 }
