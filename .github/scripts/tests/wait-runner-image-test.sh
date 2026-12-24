@@ -68,7 +68,7 @@ respond_error() {
 }
 
 if [ "$1" = "api" ]; then
-  [[ "$*" == *' --include' ]] || exit 1
+  [[ "$*" == *' --include' ]] || [[ "$2" == *'/actions/runs/'*'/jobs'* ]] || exit 1
   case "${FAKE_MODE:-artifact}" in
     primary)
       if [ "$now" -lt 1007 ]; then
@@ -105,6 +105,15 @@ if [ "$1" = "api" ]; then
       if [ "$now" -lt 1060 ]; then respond_error 502 '' 'Bad gateway'; fi
       ;;
   esac
+
+  if [[ "$2" == *'/actions/runs/'*'/jobs'* ]]; then
+    if [ "${FAKE_JOB_LOOKUP:-ok}" = "fail" ]; then
+      printf '{"message":"unavailable"}\n' >&2
+      exit 1
+    fi
+    printf '{"jobs":[{"id":901,"name":"Runner image (arm64) / Build runner image (arm64)","html_url":"https://github.com/example/runner-images/actions/runs/42/job/901"},{"id":902,"name":"Runner image (x86_64) / Build runner image (x86_64)","html_url":"https://github.com/example/runner-images/actions/runs/42/job/902"}]}\n'
+    exit 0
+  fi
 
   if [[ "$2" == *'/actions/workflows/'* ]]; then
     if [[ "${FAKE_MODE:-artifact}" == workflow-rate* ]] && [ "$now" -lt 1007 ]; then
@@ -219,6 +228,7 @@ if grep -q -- '/actions/workflows/' "${TMPDIR}/gh-args.log"; then
 fi
 grep -q -- 'run download 42 -n runner-image-manifest-aarch64-unknown-linux-musl-build-sha-pr-123' "${TMPDIR}/gh-args.log" || fail "expected artifact name to include target and HEAD_SHA"
 grep -qxF 'producer-run-id=42' <<<"$out" || fail "expected producer-run-id output"
+grep -qxF 'producer-run-url=https://github.com/example/runner-images/actions/runs/42' <<<"$out" || fail "expected artifact-first producer-run-url output"
 grep -qxF 'bin-dir=/var/lib/vm0-runner/bin/pr-123' <<<"$out" || fail "expected manifest outputs"
 
 : > "${TMPDIR}/gh-args.log"
@@ -363,5 +373,64 @@ grep -q 'workflow completed with conclusion=failure' "${TMPDIR}/case.err" || fai
 
 expect_failure HEAD_SHA=wrong-sha EXPECTED_ARTIFACT_NAME=runner-image-manifest-aarch64-unknown-linux-musl-wrong-sha-pr-123
 grep -q 'headSha mismatch' "${TMPDIR}/case.err" || fail "expected exact manifest identity validation"
+
+cat > "${TMPDIR}/bin/sudo" <<'BASH'
+#!/usr/bin/env bash
+exec "$@"
+BASH
+cat > "${TMPDIR}/bin/ssh" <<'BASH'
+#!/usr/bin/env bash
+set -euo pipefail
+if [ "${FAKE_SSH_FAIL:-0}" = "1" ]; then
+  echo "ssh: connection closed" >&2
+  exit 255
+fi
+remote=$1
+shift
+[ "$remote" = "ci@dev-1" ] || exit 1
+[ "$1" = "bash" ] && [ "$2" = "-s" ] && [ "$3" = "--" ] || exit 1
+shift 3
+script_body=$(cat)
+script_body=${script_body//\/var\/lib\/vm0-runner/${FAKE_HOST_ROOT}\/var\/lib\/vm0-runner}
+bash -s -- "$@" <<<"$script_body"
+BASH
+chmod +x "${TMPDIR}/bin/sudo" "${TMPDIR}/bin/ssh"
+
+HOST_ROOT="${TMPDIR}/host-dev-1"
+IMAGE_DIR="${HOST_ROOT}/var/lib/vm0-runner/images/rootfs-1"
+SNAP_DIR="${IMAGE_DIR}/snapshots/snapshot-1"
+mkdir -p "$SNAP_DIR"
+
+# Missing host image files fail without emitting manifest outputs and surface
+# exact producer and consumer rerun commands.
+expect_failure FAKE_HOST_ROOT="$HOST_ROOT" SELECTED_HOST=dev-1 METAL_USER=ci GITHUB_RUN_ID=888
+grep -Fq '::error title=Missing runner image files on host::' "${TMPDIR}/case.err" || fail "expected missing host image annotation"
+grep -Fq 'gh run rerun --job 901 --repo example/runner-images' "${TMPDIR}/case.err" || fail "expected targeted producer job rerun command"
+grep -Fq 'gh run rerun 42 --repo example/runner-images' "${TMPDIR}/case.err" || fail "expected full producer run rerun command"
+grep -Fq 'gh run rerun 888 --failed --repo example/runner-images' "${TMPDIR}/case.err" || fail "expected consumer failed-job rerun command"
+
+# Transport errors during host inspection must not be misclassified as missing image files.
+expect_failure FAKE_HOST_ROOT="$HOST_ROOT" FAKE_SSH_FAIL=1 SELECTED_HOST=dev-1 METAL_USER=ci GITHUB_RUN_ID=888
+grep -Fq 'failed to inspect runner image files on dev-1' "${TMPDIR}/case.err" || fail "expected SSH inspection failure message"
+if grep -Fq 'Missing runner image files on host' "${TMPDIR}/case.err"; then
+  fail "SSH inspection failure must not report missing host image files"
+fi
+
+# Restoring the missing host image files allows the consumer retry to succeed.
+touch "${IMAGE_DIR}/rootfs.ext4" \
+  "${SNAP_DIR}/.snapshot-complete" \
+  "${SNAP_DIR}/snapshot.bin" \
+  "${SNAP_DIR}/memory.bin" \
+  "${SNAP_DIR}/cow.img" \
+  "${SNAP_DIR}/cow.img.bitmap"
+expect_success FAKE_HOST_ROOT="$HOST_ROOT" SELECTED_HOST=dev-1 METAL_USER=ci GITHUB_RUN_ID=888
+grep -qxF 'selected-rootfs-hash=rootfs-1' "${TMPDIR}/case.out" || fail "expected restored host check to emit selected-rootfs-hash"
+grep -qxF 'selected-snapshot-hash=snapshot-1' "${TMPDIR}/case.out" || fail "expected restored host check to emit selected-snapshot-hash"
+
+# A partial snapshot (missing memory.bin) is still rejected before outputs are emitted.
+rm -f "${SNAP_DIR}/memory.bin"
+expect_failure FAKE_HOST_ROOT="$HOST_ROOT" FAKE_JOB_LOOKUP=fail SELECTED_HOST=dev-1 METAL_USER=ci GITHUB_RUN_ID=888
+grep -Fq 'snapshot memory (' "${TMPDIR}/case.err" || fail "expected missing snapshot memory diagnostic"
+grep -Fq 'Run URL:  https://github.com/example/runner-images/actions/runs/42' "${TMPDIR}/case.err" || fail "expected producer run URL fallback when job lookup fails"
 
 echo "wait-runner-image-test: ok"
