@@ -313,7 +313,9 @@ function createMembershipReads(
         .filter(([, entry]) => {
           // Create/remove cannot move a surviving foreign page into this window.
           // Moves/replacements and cold or failed discovery always recheck all.
-          return scope === "all" || entry.membership?.member !== false;
+          return (
+            entry && (scope === "all" || entry.membership?.member !== false)
+          );
         })
         .map(([id]) => {
           return id;
@@ -560,7 +562,12 @@ function createDiscoveryTargets(
 ) {
   const { active$, dirty$, validating$, fullWanted$ } = nodes;
   const removed$ = command(
-    ({ get, set }, id: string, signal: AbortSignal): void => {
+    (
+      { get, set },
+      id: string,
+      type: "closed" | "retired",
+      signal: AbortSignal,
+    ): void => {
       signal.throwIfAborted();
       if (!get(active$)) {
         return;
@@ -568,13 +575,19 @@ function createDiscoveryTargets(
       const dirty = new Set(get(dirty$));
       dirty.delete(id);
       set(dirty$, dirty);
-      set(lifecycle.commit$, { type: "retired", id }, signal);
+      set(lifecycle.commit$, { type, id }, signal);
     },
   );
+  const isClosed$ = command(({ get }, id: string) => {
+    return get(active$) && get(model.inventoryState$).entries.get(id) === null;
+  });
   const beginCreation$ = command(
     ({ get, set }, id: string): TargetObservation => {
       if (!get(active$)) {
         throw new CdpFault("tab", "The tab action is no longer current.");
+      }
+      if (set(isClosed$, id)) {
+        throw new DOMException("The browser target was removed.", "AbortError");
       }
       const inventory = set(model.inventory$, { type: "begin-creation", id });
       return {
@@ -622,14 +635,14 @@ function createDiscoveryTargets(
       }
     },
   );
-  return { removed$, beginCreation$, created$, creationMembership$ };
+  return { removed$, isClosed$, beginCreation$, created$, creationMembership$ };
 }
 
 function createDiscoveryEvents(
   nodes: DiscoveryState,
   model: DiscoveryModel,
   lifecycle: DiscoveryLifecycle,
-  removed$: Command<void, [string, AbortSignal]>,
+  removed$: ReturnType<typeof createDiscoveryTargets>["removed$"],
   drain$: Command<Promise<void>, [AbortSignal]>,
 ) {
   const { active$, dirty$ } = nodes;
@@ -662,15 +675,18 @@ function createDiscoveryEvents(
       const target =
         event.method === "Target.targetDestroyed" ? null : pageTarget(info);
       const inventory = get(model.inventoryState$);
-      const present = inventory.entries.has(id);
+      const entry = inventory.entries.get(id);
+      if (entry === null && event.method !== "Target.targetDestroyed") {
+        return;
+      }
       if (!target) {
-        if (!present && !inventory.round) {
+        if (entry === undefined && !inventory.round) {
           return;
         }
-        set(removed$, id, signal);
+        set(removed$, id, "retired", signal);
       } else {
         set(lifecycle.commit$, { type: "metadata", target }, signal);
-        if (!present) {
+        if (!entry) {
           await set(refreshTarget$, id, signal);
         }
       }
@@ -767,7 +783,7 @@ export function createTargetDiscovery(
   // A foreground lookup must not hide the tab (and its error) on failure.
   const renewMember$ = command(
     ({ get, set }, targetId: string, signal: AbortSignal) => {
-      if (!get(model.inventoryState$).entries.has(targetId)) {
+      if (!get(model.inventoryState$).entries.get(targetId)) {
         throw new DOMException("The browser target was removed.", "AbortError");
       }
       return set(

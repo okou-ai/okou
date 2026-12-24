@@ -30,6 +30,7 @@ interface CreationOptions {
   readonly windowId: number;
   readonly admission: { onRevoked(listener: () => void): () => void };
   readonly assertCurrent$: Command<void, [object, AbortSignal]>;
+  readonly isClosed$: Command<boolean, [string]>;
   readonly assertMember$: Command<Promise<void>, [string, AbortSignal]>;
 }
 interface CreationResources extends CreationOptions {
@@ -47,7 +48,8 @@ function creationAttempt(signal: AbortSignal) {
   const changed = createDeferredPromise<void>(signal);
   return {
     marker: `about:blank#okou-create-${token}`,
-    candidates: new Set<string>(),
+    destroyed: false,
+    ambiguous: false,
     movedTabs: new Set<number>(),
     wake() {
       if (!changed.settled()) {
@@ -87,8 +89,11 @@ function inspectMarker(attempt: CreationAttempt, info: unknown): void {
     typeof info.targetId === "string" &&
     info.targetId
   ) {
-    if (attempt.candidates.size < 2) {
-      attempt.candidates.add(info.targetId);
+    // Remember the candidate immediately. It can close before native create replies.
+    if (!attempt.targetId) {
+      attempt.targetId = info.targetId;
+    } else if (attempt.targetId !== info.targetId) {
+      attempt.ambiguous = true;
     }
     attempt.wake();
   }
@@ -104,7 +109,7 @@ function observeTarget(attempt: CreationAttempt, event: CdpEvent): void {
       event.method === "Target.targetDestroyed" &&
       event.params.targetId === attempt.targetId
     ) {
-      attempt.pageChanged = true;
+      attempt.destroyed = true;
     }
     if (
       !attempt.preparing &&
@@ -162,6 +167,13 @@ function observeNative(attempt: CreationAttempt, event: NativeEvent): void {
 }
 
 function createCreationEvidence(resources: CreationResources) {
+  const retired$ = command(({ set }, attempt: CreationAttempt) => {
+    return (
+      !attempt.ambiguous &&
+      !!attempt.targetId &&
+      (attempt.destroyed || set(resources.isClosed$, attempt.targetId))
+    );
+  });
   const check$ = command(
     (
       { set },
@@ -172,11 +184,14 @@ function createCreationEvidence(resources: CreationResources) {
       set(resources.assertCurrent$, resources.admission, signal);
       resources.native.signal.throwIfAborted();
       resources.client.signal.throwIfAborted();
-      if (attempt.candidates.size > 1) {
+      if (attempt.ambiguous) {
         throw new CdpFault(
           "tab",
           "The new tab could not be identified unambiguously.",
         );
+      }
+      if (set(retired$, attempt)) {
+        throw new DOMException("The browser target was removed.", "AbortError");
       }
       if (
         lostNativeOwnership(attempt) ||
@@ -220,7 +235,7 @@ function createCreationEvidence(resources: CreationResources) {
       };
     },
   );
-  return { check$, detach$, watch$ };
+  return { check$, detach$, watch$, retired$ };
 }
 type CreationEvidence = ReturnType<typeof createCreationEvidence>;
 
@@ -393,7 +408,7 @@ function createNativeCreation(
       ) {
         throw new CdpFault("tab", "The native new-tab receipt is invalid.");
       }
-      if (!attempt.candidates.size) {
+      if (!attempt.targetId) {
         const targets = await client.request(
           "Target.getTargets",
           undefined,
@@ -412,14 +427,13 @@ function createNativeCreation(
         throw notification.reason;
       }
       set(check$, attempt, undefined, signal);
-      const [id] = attempt.candidates;
-      if (attempt.candidates.size !== 1 || !id) {
+      const id = attempt.targetId;
+      if (!id) {
         throw new CdpFault(
           "tab",
           "The new tab could not be identified unambiguously.",
         );
       }
-      attempt.targetId = id;
       const prepared = await set(prepare$, attempt, signal);
       await set(resources.assertMember$, id, signal);
       set(check$, attempt, prepared, signal);
@@ -428,18 +442,21 @@ function createNativeCreation(
   );
 }
 
-function createCreationCleanup(resources: CreationResources) {
+function createCreationCleanup(
+  resources: CreationResources,
+  evidence: CreationEvidence,
+) {
   // The final signal is the ORIGINAL native resource lifetime, not admission.
   return command(
     async (
-      _context,
+      { set },
       attempt: CreationAttempt,
       signal: AbortSignal,
     ): Promise<void> => {
       const { native } = resources;
       signal.throwIfAborted();
       const receipt = attempt.receipt;
-      if (!receipt) {
+      if (!receipt || set(evidence.retired$, attempt)) {
         return;
       }
       const observation = await native.call(
@@ -451,6 +468,7 @@ function createCreationCleanup(resources: CreationResources) {
       if (
         attempt.tabSequence <= observation.startedSequence &&
         !attempt.pageChanged &&
+        !set(evidence.retired$, attempt) &&
         ownsMarker(attempt, observation.value) &&
         !lostNativeOwnership(attempt)
       ) {
@@ -470,7 +488,7 @@ export function createTabCreation(client: CdpClient, options: CreationOptions) {
   const verify$ = createCreationVerification(resources, evidence);
   const prepare$ = createCreationPreparation(resources, evidence, verify$);
   const create$ = createNativeCreation(resources, evidence, prepare$);
-  const cleanup$ = createCreationCleanup(resources);
+  const cleanup$ = createCreationCleanup(resources, evidence);
   const open$ = command(
     async ({ set }, signal: AbortSignal): Promise<string> => {
       const { native } = resources;
@@ -497,7 +515,7 @@ export function createTabCreation(client: CdpClient, options: CreationOptions) {
       signal.throwIfAborted();
       if (created.status === "rejected") {
         // A rejected request skips the normal ownership check after the await.
-        set(resources.assertCurrent$, resources.admission, signal);
+        set(evidence.check$, attempt, undefined, signal);
         throw created.reason;
       }
       established = true;

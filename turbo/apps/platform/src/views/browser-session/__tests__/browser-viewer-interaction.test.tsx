@@ -1025,6 +1025,112 @@ test("A failed window recheck after another tab opens leaves Other open and repo
   expect(remote.targets).toContainEqual({ ...sibling, windowId: 0 });
   expect(errors.reports).toMatchObject([{ type: "exception" }]);
 });
+test("A late title update cannot make a closed tab keep the window open", async () => {
+  const remote = await localPair();
+  const notes = { ...sibling, windowId: 0 };
+  remote.acknowledgeNextCloseBeforeDestruction();
+  click(screen.getByLabelText("Close Other"));
+  await waitFor(() => {
+    expect(screen.queryByLabelText("Close Other")).toBeNull();
+  });
+  await act(() => {
+    remote.event("Target.targetInfoChanged", {
+      targetInfo: { ...notes, type: "page", title: "Closing" },
+    });
+  });
+  click(screen.getByLabelText("Close Example"));
+  await waitFor(() => {
+    expect(screen.queryByLabelText("Close Example")).toBeNull();
+  });
+  await act(() => {
+    remote.event("Target.targetDestroyed", { targetId: notes.targetId });
+    remote.nativeEvent("tab-removed", notes);
+  });
+  expect(remote.targets).toStrictEqual([
+    expect.objectContaining({ windowId: 0, url: "about:blank" }),
+  ]);
+  await expectStreamingAt("");
+  await sendTo(remote, created(remote).targetId, "survivor");
+});
+test.each(["before", "after"])(
+  "Closing a new tab with destruction %s its native receipt leaves Example usable",
+  async (order) => {
+    const errors = context.mocks.sentry();
+    const remote = await localPair();
+    initSentry();
+    const creation = await startCreation(remote);
+    const blank = created(remote);
+    if (order === "after") {
+      remote.acknowledgeNextCloseBeforeDestruction();
+    }
+    click(await screen.findByLabelText("Close New tab"));
+    await waitFor(() => {
+      expect(screen.queryByLabelText("Close New tab")).toBeNull();
+    });
+    await act(async () => {
+      await creation.release();
+    });
+    selected("Example");
+    expect(screen.queryByLabelText("Close New tab")).toBeNull();
+    // Acknowledgement alone must not trigger a second close during cleanup.
+    expect(remote.targets.includes(blank)).toBe(order === "after");
+    if (order === "after") {
+      await act(() => {
+        remote.event("Target.targetDestroyed", { targetId: blank.targetId });
+        remote.nativeEvent("tab-removed", blank);
+      });
+    }
+    await expectStreamingAt(home);
+    await sendTo(remote, "main", "after close");
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(errors.reports).toStrictEqual([]);
+  },
+);
+test("Closing a tab discovered by lookup during preparation leaves Example usable", async () => {
+  const errors = context.mocks.sentry();
+  const { cdp, openPage } = arrangeNativePage(
+    context,
+    { targets: [primary, sibling], announceNewTargets: false },
+    0,
+  );
+  await openPage();
+  await expectStreamingAt(home);
+  initSentry();
+  const navigation = cdp.holdNext("Page.navigate");
+  click(newTabButton());
+  await navigation.received;
+  click(await screen.findByLabelText("Close New tab"));
+  await waitFor(() => {
+    expect(cdp.targets).toStrictEqual([primary, sibling]);
+  });
+  await act(async () => {
+    await navigation.release();
+  });
+  await expectStreamingAt(home);
+  await sendTo(cdp, "main", "after close");
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(errors.reports).toStrictEqual([]);
+});
+test("A late close rejection after target destruction leaves Example usable", async () => {
+  const errors = context.mocks.sentry();
+  const remote = await localPair();
+  initSentry();
+  remote.failNext("Target.closeTarget", "No target with given id found");
+  const close = remote.holdNext("Target.closeTarget", "notes");
+  click(screen.getByLabelText("Close Other"));
+  await close.received;
+  await act(() => {
+    remote.event("Target.targetDestroyed", { targetId: "notes" });
+    remote.nativeEvent("tab-removed", { ...sibling, windowId: 0 });
+  });
+  await act(async () => {
+    await close.release();
+  });
+  await expectStreamingAt(home);
+  expect(screen.queryByLabelText("Close Other")).toBeNull();
+  await sendTo(remote, "main", "after removal");
+  expect(errors.reports).toStrictEqual([]);
+});
 test("Delayed removals of two closed neighbors cannot interrupt closing Example", async () => {
   const { errors, remote, notes, third } = await openThreeTabs();
   for (const page of [third, notes]) {
@@ -1104,6 +1210,20 @@ test("A late New tab failure leaves the user's choice of Other intact", async ()
   expect(
     screen.queryByText(/The browser action could not be completed/),
   ).toBeNull();
+  expect(errors.reports).toStrictEqual([]);
+});
+test("Closing a new tab before its final target lookup fails keeps Example usable", async () => {
+  const { remote, info, errors } = await holdNewTabInfo();
+  click(screen.getByLabelText("Close New tab"));
+  await waitFor(() => {
+    expect(screen.queryByLabelText("Close New tab")).toBeNull();
+  });
+  await act(async () => {
+    await info.reject("No target with given id found");
+  });
+  await expectStreamingAt(home);
+  await sendTo(remote, "main", "after close");
+  expect(screen.queryByRole("alert")).toBeNull();
   expect(errors.reports).toStrictEqual([]);
 });
 test("A current New tab failure reports the error and keeps the prepared blank", async () => {

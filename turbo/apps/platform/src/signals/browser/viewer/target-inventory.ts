@@ -37,7 +37,8 @@ export interface TargetObservation {
 export interface TargetInventory {
   readonly sequence: number;
   readonly epoch: number;
-  readonly entries: ReadonlyMap<string, InventoryEntry>;
+  /** Null reserves a confirmed close until CDP delivers targetDestroyed. */
+  readonly entries: ReadonlyMap<string, InventoryEntry | null>;
   readonly round: InventoryRound | null;
   /** Publication proof; round identity separately fences asynchronous observations. */
   readonly coverage: "pending" | "partial" | "complete";
@@ -58,7 +59,7 @@ export type InventoryEvent =
       readonly type: "metadata";
       readonly target: ViewerTarget;
     }
-  | { readonly type: "retired"; readonly id: string }
+  | { readonly type: "closed" | "retired"; readonly id: string }
   | {
       readonly type: "begin-creation";
       readonly id: string;
@@ -117,7 +118,7 @@ export function inventorySnapshot(state: TargetInventory): {
   const tabKeys: string[] = [];
   let unproved = false;
   for (const [id, entry] of state.entries) {
-    if (!entry.target) {
+    if (!entry?.target) {
       continue;
     }
     if (!entry.membership) {
@@ -156,10 +157,10 @@ function journal(state: TargetInventory, id: string): InventoryRound | null {
   return { ...round, changed: new Set(round.changed).add(id), changedBytes };
 }
 
-function bounded(entries: ReadonlyMap<string, InventoryEntry>): void {
+function bounded(entries: TargetInventory["entries"]): void {
   let bytes = 0;
   for (const [id, entry] of entries) {
-    bytes += 256 + (id.length + (entry.target?.title.length ?? 0)) * 2;
+    bytes += 256 + (id.length + (entry?.target?.title.length ?? 0)) * 2;
     if (bytes > inventoryBudgetBytes) {
       throw new CdpFault(
         "protocol",
@@ -209,9 +210,14 @@ export function transitionInventory(
     case "begin-creation": {
       return beginCreation(state, event);
     }
+    case "closed":
     case "retired": {
       const entries = new Map(state.entries);
-      entries.delete(event.id);
+      if (event.type === "closed") {
+        entries.set(event.id, null);
+      } else {
+        entries.delete(event.id);
+      }
       return {
         ...state,
         sequence: order,
@@ -305,7 +311,7 @@ function listInventory(
   let sequence = order;
   for (const target of event.targets) {
     const previous = entries.get(target.id);
-    if (!previous && changed.has(target.id)) {
+    if (previous === null || (!previous && changed.has(target.id))) {
       continue;
     }
     entries.set(target.id, {
@@ -376,7 +382,7 @@ function updateInventoryMembership(
 }
 
 function removeMissingInventory(
-  entries: Map<string, InventoryEntry>,
+  entries: Map<string, InventoryEntry | null>,
   ids: ReadonlySet<string>,
   round: InventoryRound,
 ): void {
@@ -385,8 +391,9 @@ function removeMissingInventory(
     if (
       !ids.has(id) &&
       !changed.has(id) &&
-      entry.metadataOrder <= round.order &&
-      (entry.membership?.order ?? 0) <= round.order
+      (!entry ||
+        (entry.metadataOrder <= round.order &&
+          (entry.membership?.order ?? 0) <= round.order))
     ) {
       entries.delete(id);
     }

@@ -39,6 +39,7 @@ interface TabContext {
 }
 
 interface TabClose {
+  readonly generation: number;
   // Keep the original neighbors until destruction or a successful close reply.
   readonly preceding: ReadonlySet<string>;
   readonly phase: "checking" | "protecting" | "sent";
@@ -215,20 +216,28 @@ function createTabPublication(context: TabActions) {
       const client = get(clientState$)!;
       const discovery = get(get(links$).discovery$)!;
       const observation = set(discovery.beginCreation$, createdId);
-      const reply = await client.request(
-        "Target.getTargetInfo",
-        { targetId: createdId },
-        undefined,
-        undefined,
-        signal,
-      );
+      const [reply] = await Promise.allSettled([
+        client.request(
+          "Target.getTargetInfo",
+          { targetId: createdId },
+          undefined,
+          undefined,
+          signal,
+        ),
+      ]);
       signal.throwIfAborted();
       assertCurrent();
-      const created = pageTarget(reply.targetInfo);
+      if (set(discovery.creationMembership$, observation) === "retired") {
+        throw cancelled();
+      }
+      if (reply.status === "rejected") {
+        throw reply.reason;
+      }
+      const created = pageTarget(reply.value.targetInfo);
       if (
         !created ||
         created.id !== createdId ||
-        reply.targetInfo.url !== "about:blank"
+        reply.value.targetInfo.url !== "about:blank"
       ) {
         throw new CdpFault(
           "tab",
@@ -442,32 +451,36 @@ function createCloseDispatch(context: TabActions) {
         closingTargets$,
         new Map(closing).set(targetId, { ...close, phase: "sent" }),
       );
-      const receipt = await client.request(
-        "Target.closeTarget",
-        { targetId },
-        undefined,
-        undefined,
-        signal,
-      );
-      if (!receipt.success) {
+      const [receipt] = await Promise.allSettled([
+        client.request(
+          "Target.closeTarget",
+          { targetId },
+          undefined,
+          undefined,
+          signal,
+        ),
+      ]);
+      signal.throwIfAborted();
+      // Destruction can settle the close before either wire reply.
+      if (
+        get(model.inventoryState$).entries.get(targetId)?.generation !==
+        close.generation
+      ) {
+        set(assertAvailable$, signal);
+        return;
+      }
+      if (receipt.status === "rejected") {
+        throw receipt.reason;
+      }
+      if (!receipt.value.success) {
         throw new CdpFault("tab", "The browser did not close the tab.");
       }
       // Like targetDestroyed, a confirmed close updates discovery even while paused.
       set(targetRevision$, (value) => {
         return value + 1;
       });
-      set(discovery.removed$, targetId, client.signal);
+      set(discovery.removed$, targetId, "closed", client.signal);
       set(assertAvailable$, signal);
-      if (
-        get(model.snapshot$).inventory.targets.some((target) => {
-          return target.id === targetId;
-        })
-      ) {
-        throw new CdpFault(
-          "tab",
-          "The closed tab inventory could not be confirmed.",
-        );
-      }
     },
   );
 }
@@ -537,6 +550,7 @@ function createTabClosingGraph(context: TabActions) {
           throw cancelled();
         }
         const close: TabClose = {
+          generation: target.generation,
           preceding: predecessorsBeforeClose(get(model.targets$), targetId),
           phase: hasSurvivor ? "checking" : "protecting",
         };
@@ -550,7 +564,7 @@ function createTabClosingGraph(context: TabActions) {
         [Symbol.dispose]: () => {
           // A refresh can defer the removal event. Resolve its neighbor while
           // the close still owns the order. On refusal, first restore input.
-          const removed = !get(model.inventoryState$).entries.has(targetId);
+          const removed = !get(model.inventoryState$).entries.get(targetId);
           const changed$ = get(links$).discoveryChanged$;
           if (removed) {
             set(changed$, client.signal);
@@ -634,6 +648,7 @@ export function createTabLifecycle(
           native,
           windowId,
           admission: get(admissionState$),
+          isClosed$: discovery.isClosed$,
           assertCurrent$: assertTabCurrent$,
           assertMember$: discovery.assertTabMember$,
         })
