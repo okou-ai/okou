@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 
 import { accept, testContext } from "../../../__tests__/test-context";
 import { TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__tests__/test-timeouts";
+import { captureAblyPublications } from "./helpers/ably-publications";
 import { createRunEstimatesFixture } from "./helpers/run-estimates-fixture";
 
 describe("chat thread run estimates", () => {
@@ -24,12 +25,23 @@ describe("chat thread run estimates", () => {
       });
       const actor = await autoActor();
       await enableEstimates(actor);
+      const publications = captureAblyPublications(context);
 
       const prompt =
         "对比三家光伏企业近三年的年报，写成 10-13 页 PPT，生成一张配图。";
       const run = await fixture.sendChatRun(actor, { prompt, model: null });
 
       expect(prompts).toStrictEqual([prompt]);
+      expect(
+        publications.filter(({ name }) => {
+          return name.startsWith("chatThreadEstimatesChanged:");
+        }),
+      ).toStrictEqual([
+        {
+          channel: `user-org:${actor.userId}:${actor.orgId}:member`,
+          name: `chatThreadEstimatesChanged:${run.threadId}`,
+        },
+      ]);
       const owned = await accept(
         readEstimates(actor, run.threadId, [run.runId]),
         [200],

@@ -24,6 +24,7 @@ import { env } from "../../lib/env";
 import { logger } from "../../lib/log";
 import { now, nowDate } from "../../lib/time";
 import { writeDb$ } from "../external/db";
+import { publishUserExportChanged$ } from "../external/realtime";
 import {
   abortMultipartS3Upload,
   deleteS3Objects,
@@ -353,9 +354,13 @@ export const cleanupExpiredExportJobs$ = command(
           lt(exportJobs.createdAt, stuckCutoffTime),
           isNull(exportJobs.executionMode),
         ),
-      );
+      )
+      .returning({ userId: exportJobs.userId });
     signal.throwIfAborted();
-    exportJobsStuck = failedStuckJobs.rowCount ?? 0;
+    exportJobsStuck = failedStuckJobs.length;
+    for (const job of failedStuckJobs) {
+      await set(publishUserExportChanged$, job.userId);
+    }
 
     if (exportJobsStuck > 0) {
       L.debug("Failed stuck export jobs", { count: exportJobsStuck });
