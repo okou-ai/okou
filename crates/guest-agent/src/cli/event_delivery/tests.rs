@@ -160,6 +160,51 @@ fn assert_failed_batch(report: &EventDeliveryReport, acknowledged: Option<u32>) 
 }
 
 #[tokio::test]
+async fn singleton_event_starts_batch_without_collection_delay() {
+    let server = MockServer::start_async().await;
+    let delivered = server
+        .mock_async(|when, then| {
+            when.method(POST)
+                .path("/api/webhooks/run/events")
+                .json_body_includes(r#"{"events":[{"sequenceNumber":1}]}"#);
+            then.status(200);
+        })
+        .await;
+    let runtime = start(&server);
+
+    time::pause();
+    let admitted_at = Instant::now();
+    send(&runtime, 1);
+    tokio::task::yield_now().await;
+    let elapsed = admitted_at.elapsed();
+    let started_singleton = {
+        let progress = progress_guard(&runtime.progress);
+        progress.active_batch.as_ref().is_some_and(|batch| {
+            batch.first_sequence == 1 && batch.last_sequence == 1 && batch.sequences.len() == 1
+        }) || progress.total_batches == 1
+    };
+    time::resume();
+
+    assert_eq!(
+        elapsed,
+        Duration::ZERO,
+        "singleton admission must not elapse a collection timer"
+    );
+    assert!(
+        started_singleton,
+        "singleton event must start batch delivery immediately without waiting for more events or closure"
+    );
+
+    let report = time::timeout(IO_TIMEOUT, runtime.finish())
+        .await
+        .expect("singleton delivery should finish promptly")
+        .unwrap();
+    assert_eq!(report.last_acknowledged_sequence, Some(1));
+    assert!(report.diagnostic.is_none());
+    delivered.assert_calls_async(1).await;
+}
+
+#[tokio::test]
 async fn finish_wakes_failed_batch_backoff_without_advancing_time() {
     let server = MockServer::start_async().await;
     let failed = server.mock(|when, then| {

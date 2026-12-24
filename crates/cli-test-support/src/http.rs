@@ -7,7 +7,7 @@ use std::sync::{
 use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
-use tokio::sync::{mpsc, oneshot};
+use tokio::sync::{mpsc, oneshot, watch};
 use tokio::task::JoinSet;
 use tokio_util::task::AbortOnDropHandle;
 
@@ -165,6 +165,7 @@ pub struct ControlledHttpServer {
     pub base_url: String,
     requests: Arc<AtomicUsize>,
     completed_responses: Arc<AtomicUsize>,
+    completed_responses_rx: watch::Receiver<usize>,
     recorded_requests: Option<Arc<Mutex<Vec<RecordedRequest>>>>,
     request_rx: mpsc::UnboundedReceiver<ControlledRequest>,
 }
@@ -198,6 +199,7 @@ impl ControlledHttpServer {
         let task_requests = Arc::clone(&requests);
         let completed_responses = Arc::new(AtomicUsize::new(0));
         let task_completed_responses = Arc::clone(&completed_responses);
+        let (completed_responses_tx, completed_responses_rx) = watch::channel(0usize);
         let recorded_requests = record_requests.then(|| Arc::new(Mutex::new(Vec::new())));
         let task_recorded_requests = recorded_requests.clone();
         let (request_tx, request_rx) = mpsc::unbounded_channel();
@@ -210,6 +212,7 @@ impl ControlledHttpServer {
                         let connection_tx = request_tx.clone();
                         let connection_requests = Arc::clone(&task_requests);
                         let connection_completed_responses = Arc::clone(&task_completed_responses);
+                        let connection_completed_tx = completed_responses_tx.clone();
                         let connection_recorded_requests = task_recorded_requests.clone();
                         connections.spawn(async move {
                             let Ok(request) = read_http_request(&mut socket).await else {
@@ -239,6 +242,7 @@ impl ControlledHttpServer {
                             };
                             let _ = write_http_response(&mut socket, status).await;
                             connection_completed_responses.fetch_add(1, Ordering::SeqCst);
+                            connection_completed_tx.send_modify(|count| *count += 1);
                         });
                     }
                     _ = connections.join_next(), if !connections.is_empty() => {}
@@ -250,6 +254,7 @@ impl ControlledHttpServer {
             base_url: format!("http://{addr}"),
             requests,
             completed_responses,
+            completed_responses_rx,
             recorded_requests,
             request_rx,
             _handle: AbortOnDropHandle::new(handle),
@@ -269,6 +274,28 @@ impl ControlledHttpServer {
 
     pub fn completed_response_count(&self) -> usize {
         self.completed_responses.load(Ordering::SeqCst)
+    }
+
+    pub async fn wait_for_completed_responses(
+        &mut self,
+        expected: usize,
+        timeout: Duration,
+    ) -> Result<(), String> {
+        let completed_responses = Arc::clone(&self.completed_responses);
+        tokio::time::timeout(
+            timeout,
+            self.completed_responses_rx
+                .wait_for(|count| *count >= expected),
+        )
+        .await
+        .map_err(|_| {
+            format!(
+                "controlled HTTP server completed {} responses within {timeout:?}, expected at least {expected}",
+                completed_responses.load(Ordering::SeqCst)
+            )
+        })?
+        .map(|_| ())
+        .map_err(|_| "controlled HTTP server stopped before completing expected responses".to_string())
     }
 
     pub fn requests(&self) -> Result<Vec<RecordedRequest>, String> {

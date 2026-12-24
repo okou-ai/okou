@@ -216,8 +216,8 @@ impl Harness {
     }
 }
 
-// Poll explicitly so waiting for external I/O never auto-advances a retry
-// timer. The wall-clock bound detects missing handshakes without changing time.
+// Poll explicitly to consume the acknowledged lease return and verify the
+// retry timer boundary without changing virtual time.
 async fn poll_once<F: Future>(mut future: Pin<&mut F>) -> Poll<F::Output> {
     poll_fn(|cx| Poll::Ready(future.as_mut().poll(cx))).await
 }
@@ -226,89 +226,61 @@ async fn next_verification<F: Future>(
     mut create: Pin<&mut F>,
     verifications: &mut mpsc::UnboundedReceiver<Verification>,
 ) -> Verification {
-    let started = Instant::now();
-    loop {
-        assert!(poll_once(create.as_mut()).await.is_pending());
-        if let Ok(verification) = verifications.try_recv() {
-            return verification;
-        }
-        assert!(
-            started.elapsed() < Duration::from_secs(5),
-            "verification did not start"
-        );
-        tokio::task::yield_now().await;
+    tokio::select! {
+        biased;
+        _ = &mut create => panic!("create finished before verification started"),
+        verification = verifications.recv() => verification.expect("verification channel closed"),
     }
 }
 
 async fn read_from_dispatch(kernel: &ControlledKernel, index: u32) {
-    let mut read = std::pin::pin!(async {
-        let peers: Vec<_> = kernel
-            .attempts
-            .lock()
-            .unwrap()
-            .iter()
-            .find(|a| a.index == index)
-            .unwrap()
-            .peers
-            .iter()
-            .map(|peer| peer.try_clone().unwrap())
-            .collect();
-        assert_eq!(peers.len(), NUM_CONNECTIONS);
-        for peer in peers {
-            let mut peer = UnixStream::from_std(peer).unwrap();
-            let request = NbdRequest {
-                command: Command::Read,
-                handle: 42,
-                offset: 0,
-                length: 1,
-            };
-            peer.write_all(&protocol::serialize_request(&request))
-                .await
-                .unwrap();
-            let mut reply = [0; protocol::REPLY_HEADER_SIZE];
-            peer.read_exact(&mut reply).await.unwrap();
-            assert_eq!(
-                reply,
-                protocol::serialize_reply(&NbdReply {
-                    error: 0,
-                    handle: 42
-                })
-            );
-            assert_eq!(peer.read_u8().await.unwrap(), 0x5a);
-        }
-    });
-    complete(read.as_mut()).await;
-}
-
-async fn complete<F: Future>(mut future: Pin<&mut F>) -> F::Output {
-    let started = Instant::now();
-    loop {
-        if let Poll::Ready(result) = poll_once(future.as_mut()).await {
-            return result;
-        }
-        assert!(
-            started.elapsed() < Duration::from_secs(5),
-            "operation did not finish"
+    let peers: Vec<_> = kernel
+        .attempts
+        .lock()
+        .unwrap()
+        .iter()
+        .find(|a| a.index == index)
+        .unwrap()
+        .peers
+        .iter()
+        .map(|peer| peer.try_clone().unwrap())
+        .collect();
+    assert_eq!(peers.len(), NUM_CONNECTIONS);
+    for peer in peers {
+        let mut peer = UnixStream::from_std(peer).unwrap();
+        let request = NbdRequest {
+            command: Command::Read,
+            handle: 42,
+            offset: 0,
+            length: 1,
+        };
+        peer.write_all(&protocol::serialize_request(&request))
+            .await
+            .unwrap();
+        let mut reply = [0; protocol::REPLY_HEADER_SIZE];
+        peer.read_exact(&mut reply).await.unwrap();
+        assert_eq!(
+            reply,
+            protocol::serialize_reply(&NbdReply {
+                error: 0,
+                handle: 42
+            })
         );
-        tokio::task::yield_now().await;
+        assert_eq!(peer.read_u8().await.unwrap(), 0x5a);
     }
 }
 
 async fn assert_retry_delay<F: Future>(mut create: Pin<&mut F>, harness: &Harness, failed: &[u32]) {
-    let started = Instant::now();
-    loop {
-        assert!(poll_once(create.as_mut()).await.is_pending());
-        if harness.pool.snapshot().await.cooldown.len() == failed.len() {
-            // Consume the acknowledged lease return and enter the retry sleep.
-            assert!(poll_once(create.as_mut()).await.is_pending());
-            break;
+    let mut snapshots = harness.pool.subscribe_snapshots();
+    tokio::select! {
+        biased;
+        _ = &mut create => panic!("create finished during retry cleanup"),
+        ready = snapshots.wait_for(|snapshot| snapshot.cooldown.len() == failed.len()) => {
+            ready.expect("device pool actor stopped during cleanup");
         }
-        assert!(
-            started.elapsed() < Duration::from_secs(5),
-            "cleanup did not finish"
-        );
-        tokio::task::yield_now().await;
     }
+    // Consume the acknowledged lease return and enter the retry sleep.
+    assert!(poll_once(create.as_mut()).await.is_pending());
     harness.assert_pool(failed, None).await;
     {
         let attempts = harness.kernel.attempts.lock().unwrap();
@@ -363,7 +335,7 @@ async fn size_retry_transfers_only_the_successful_attempt() {
         .await;
     read_from_dispatch(&harness.kernel, second.index).await;
     second.respond.send(true).unwrap();
-    let (device, lease) = complete(create.as_mut()).await.unwrap();
+    let (device, lease) = create.await.unwrap();
     let mut device = TestDevice(device);
     assert_eq!(lease.index(), second.index);
     assert_eq!(device.0.device_index(), second.index);
@@ -430,7 +402,7 @@ async fn size_retry_exhaustion_cleans_all_attempts_without_a_final_delay() {
                     assert_retry_delay(create.as_mut(), &harness, &failed).await;
                 }
             }
-            let result = complete(create.as_mut()).await;
+            let result = create.await;
             let Err(error::NbdCowError::Io(error)) = result else {
                 panic!("expected terminal size verification error");
             };
