@@ -39,7 +39,6 @@ import ai.okou.android.chat.ConversationShareVisit
 import ai.okou.android.chat.ConversationStopNotice
 import ai.okou.android.chat.ConversationToolbarActions
 import ai.okou.android.chat.ConversationToolbarActionsButton
-import ai.okou.android.chat.ConversationTopEdge
 import ai.okou.android.chat.ConversationUiState as HistoryConversationUiState
 import ai.okou.android.chat.HistoryInlineReference
 import ai.okou.android.chat.HistoryPhase
@@ -108,6 +107,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -116,6 +116,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
@@ -599,8 +600,7 @@ internal fun WorkspaceDetailBarHost(
                 if (forYouScene != null && !sharing) Modifier.forYouBarGround(forYouScene)
                 else Modifier,
             containerColor =
-                if (forYouScene != null && !sharing) Color.Transparent
-                else MaterialTheme.colorScheme.background,
+                if (sharing) MaterialTheme.colorScheme.background else Color.Transparent,
             windowInsets = PageBarInsets,
             actions =
                 if (sharing) ({ if (visit != null) ConversationShareSelectAll(visit) })
@@ -947,10 +947,9 @@ internal fun ColumnScope.WorkspaceMainDetailHost(
                 noBackTitleStartInset = if (listWidth == 344) 40.dp else 32.dp,
                 modifier =
                     if (forYouScene != null) Modifier.forYouBarGround(forYouScene) else Modifier,
-                containerColor =
-                    if (page.target == WorkspaceTarget.ForYou) Color.Transparent
-                    else MaterialTheme.colorScheme.background,
+                containerColor = Color.Transparent,
                 windowInsets = PageBarInsets,
+                floatingBack = true,
                 actions =
                     if (pageChrome.queueCount > 0 || pageChrome.hasToolbarActions) {
                         {
@@ -966,8 +965,16 @@ internal fun ColumnScope.WorkspaceMainDetailHost(
         }
     }
     val safeInsets = WindowInsets.safeDrawing
+    val titleHeight =
+        with(LocalDensity.current) {
+            detailBarMetrics.conversationTitleStyle.lineHeight.toDp() +
+                if (pageChrome.projectSubtitle == null) 0.dp
+                else MaterialTheme.typography.bodySmall.lineHeight.toDp()
+        }
     Column(
-        Modifier.fillMaxWidth()
+        // The bar floats over the page, which runs on behind it.
+        Modifier.zIndex(-1f)
+            .fillMaxWidth()
             .weight(1f)
             .then( // The bar's own color already fills the status bar.
                 if (showsBar) Modifier.consumeWindowInsets(safeInsets.only(WindowInsetsSides.Top))
@@ -1046,6 +1053,7 @@ internal fun ColumnScope.WorkspaceMainDetailHost(
                 frame = frame,
                 pageContext = pageContext,
                 onFollowup = { followup = it },
+                titleHeight = titleHeight.takeIf { showsBar },
                 modifier = Modifier.fillMaxWidth().weight(1f),
             )
             if (pageReplyShare != null) {
@@ -1114,6 +1122,7 @@ private fun WorkspaceConversationTranscriptHost(
     frame: WorkspaceFrameSnapshot,
     pageContext: WorkspaceMainPageContext,
     onFollowup: (String) -> Unit,
+    titleHeight: Dp?,
     modifier: Modifier = Modifier,
 ) {
     val models = frame.models
@@ -1264,6 +1273,8 @@ private fun WorkspaceConversationTranscriptHost(
                     queuePosition = queue.position,
                     dismissQueue = queue::dismiss,
                     overlayDismissEpoch = frame.deepLinkEpoch,
+                    titleHeight = titleHeight,
+                    underComposer = hasComposer && pageContext.pageShareVisit == null,
                     codeReading = frame.codeReading.takeIf { chatTarget != null },
                     readVisit = session.conversationReadVisit.takeIf { currentMain },
                     modelOptions =
@@ -1440,7 +1451,6 @@ private fun WorkspaceConversationTranscriptHost(
                 )
             }
         }
-        if (threadId != null) ConversationTopEdge(Modifier.align(Alignment.TopCenter))
     }
 }
 
@@ -1486,7 +1496,9 @@ private fun WorkspaceConversationBottomBar(
                 ChatComposerField(
                     composer,
                     composerTarget,
-                    modifier = Modifier.widthIn(max = ConversationContentMaxWidth),
+                    // The transcript runs on behind the composer, which keeps its own touches.
+                    modifier =
+                        Modifier.widthIn(max = ConversationContentMaxWidth).pointerInput(Unit) {},
                     followup = followup,
                     onFollowupInserted = onFollowupInserted,
                     conversationLink = LocalConversationComposerLink.current,

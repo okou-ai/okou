@@ -283,9 +283,12 @@ Product icons are Lucide, the set Web and iOS use.
 - **Sheets and dialogs** are Material's, opaque at every height, and keep Material's
   elevation as floating layers; there is no partial-detent glass to correct.
 - **Edges under bars.** Android has no progressive edge blur and Okou draws none. Bars are
-  opaque and page-colored, or the page shows between floating controls; under the chat
-  header the transcript fades into the page over 16 dp, where iOS draws its soft scroll
-  edge.
+  opaque and page-colored, or the page shows between floating controls. Under floating
+  controls (the chat list's header, the chat's header and its composer) a list runs on for
+  32 dp behind them and dissolves into the ground on a smooth curve (`underFloatingBars`),
+  gone where the bar's title ends: iOS's soft scroll edge without the blur. Settings and a
+  sheet's body end at their bar, and fade over 16 dp there (`topScrollEdge`). A sheet's body
+  stops above its margin and the gesture bar, so `bottomScrollEdge` fades its foot too.
 
 ## Components
 
@@ -314,7 +317,9 @@ counterpart and its numbers; this section says what each one is for.
   edge or shadow, and the `state-pressed` layer under Material's ripple while the control
   gives to 95 % (still under reduced motion). Disabled keeps the fill and draws the content
   at 38 %. `Modifier.okouFloatingContainer()` is the same container for a mark that takes no
-  touches of its own (the switcher's logo circle, a badge on a photo). A bar button in a top
+  touches of its own (the switcher's logo circle, a badge on a photo). `OkouFloatingGroup`
+  draws it once behind related controls (the inbox's list menu and its way back to the
+  chat), whose `grouped` surfaces show only their own press. A bar button in a top
   app bar stays a plain `IconButton`.
 - **Close** is `OkouCloseButton` (iOS `OkouCloseButton` / `OkouCloseToolbarItem`): Lucide
   `x` at 20 dp in ink on Material's 48 dp `IconButton`, named Close, at the trailing end of a
@@ -695,8 +700,8 @@ the specification chapter linked from each pattern is the contract.
 ### Chat
 
 - **Chat header**: a floating round Back (`arrow-left`) at the start and the chat's floating
-  `⋮` menu at the end, with no divider under the bar; the transcript fades into the page over
-  16 dp as it passes under them. The title (`titleMedium`), with the Project's name under it,
+  `⋮` menu at the end, with no divider under the bar; the transcript passes behind them and
+  dissolves there. The title (`titleMedium`), with the Project's name under it,
   stays between them, 12 dp after Back; the model stands in the composer, as on iOS. Share
   mode keeps a plain bar with ✕ and a divider.
   ([Conversation](../../android/design/features/conversation.md#transcript-and-app-bar))

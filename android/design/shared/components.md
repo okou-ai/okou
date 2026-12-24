@@ -148,7 +148,9 @@ Controls that float over content, where iOS draws glass, are one opaque, flat
 surface: a `48dp` circle (a capsule when it carries a label) in the tonal
 `FloatingControl` fill (between `gray-200` and `gray-300` in light, `gray-300`
 in dark), with no edge and no shadow, even over scrolling content; a `20dp`
-`OnSurface` glyph; and circular ripple and focus state layers. There is no blur
+`OnSurface` glyph; and circular ripple and focus state layers. Related controls
+share one capsule (`OkouFloatingGroup`), each keeping its own `48dp` target and
+press. There is no blur
 or veiled variant: an opaque surface reads over a photo too.
 
 The step in tone shows the shape, never a line: outlined controls read as a
@@ -271,7 +273,9 @@ the aligned edge so resting text stays flush with surrounding prose or bubbles.
     `gray-400`, `8dp` above and below, Material's `48dp` touch area) when drag
     dismissal is allowed,
     `16dp` side and `22dp` bottom padding + system insets, handoff from
-    scrolled body to sheet drag.
+    scrolled body to sheet drag. A body that scrolls fades into the ground over
+    `16dp` at each end that hides more (`topScrollEdge`, `bottomScrollEdge`);
+    under a compact-height app bar only its foot does.
   - _Wide regular-height windows:_ Centered dialog (`28dp` corners, `460dp` max
     width, no drag handle, `16dp` side and `22dp` bottom padding).
   - _Compact height (`< 480dp` pre-IME, any width):_ Full-window square-corner

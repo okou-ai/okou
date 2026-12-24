@@ -21,8 +21,9 @@ the open chat's own tools—`Find messages`, `Chat resources`, `Automations` and
 WebView](../shared/layout-and-navigation.md#authenticated-first-party-in-app-webview)
 or Custom Tabs fallback—then `Archive`). Back
 and `⋮` stand on the page's `20dp` side margin, and the title starts `12dp`
-after Back. Transcript text passing under the bar fades into the page over
-`16dp`, where iOS draws its soft scroll edge; there is no blur.
+after Back. The bar has no ground of its own: the transcript runs on behind it
+and behind the composer, as on iOS, and [dissolves there](../shared/layout-and-navigation.md#app-bars). Share mode's bars are
+opaque.
 
 - **Title typography:** Use `titleMedium` (iOS Headline, `17/22sp` SemiBold,
   `0sp` tracking) for the single-line chat title and `bodySmall`
@@ -239,8 +240,9 @@ summary stays in place; it snaps at reduced motion.
 ### Reading jump
 
 Show at most one floating pill `4dp` above the transcript bottom (`8dp` above
-any Snackbar; centered normally, `12dp` from end in compact height; `24dp`
-bottom transcript fade when content extends below):
+any Snackbar; centered normally, `12dp` from end in compact height). Without a
+composer to run behind, the transcript ends in a `24dp` fade when content
+extends below:
 
 | Priority         | Condition                                              | Action                                  |
 | ---------------- | ------------------------------------------------------ | --------------------------------------- |

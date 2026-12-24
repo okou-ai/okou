@@ -128,16 +128,21 @@ Personal Instructions, and workflow editors.
   breaks and `·`, `•`, `|`, `、` can separate items. Prose and other actions end
   the group. Show each source once per group. Images wrapped in links keep
   their own tile and destination. Use individual tiles outside galleries.
-- **Gallery layout.** Give each group one square frame up to `480dp` wide,
-  starting with the first item. Fit the entire image or video poster in the
-  center, allowing space around it. Use a small preview when available while
-  the selected image loads. A single item has no thumbnail row or extra space.
-  When a second distinct item joins the group, add one `56dp` row `8dp` below
-  the frame. Later appends, loads, failures and page changes keep the frame,
-  row and surrounding text in place.
+- **Gallery layout.** As iOS, give a picture a frame of its own shape, up to
+  `480dp` wide: `16:9` until its first preview is read, then its ratio, resized
+  once over `250ms` (at once under reduced motion). The tallest frame is
+  `9:16`, which a taller picture fills from its top; every other image or video
+  poster fits whole. Neighbours whose shapes are all within 10% share one frame
+  and page in it; an unlike one starts a frame of its own `12dp` below, so none
+  has wide bars around it. Use a small preview when available while the selected
+  image loads. A single item has no thumbnail row or extra space. When a second
+  item joins a frame, add one `56dp` row `8dp` below it. Later appends of the
+  same shape, sharper reads, failures and page changes keep the frame, row and
+  surrounding text in place.
 - **Gallery interaction.** For multiple items, swipe the main preview or tap
   a thumbnail. Keep the horizontal thumbnail row visible across the full frame
-  width. Use a `2dp` Primary border to mark the selected item. Keep the entire
+  width. Mark the selected item with a `2dp` border in the link blue
+  (`Tertiary`), `4dp` outside its picture. Keep the entire
   preview clear of navigation controls and omit visible page counters.
   Use `56dp` buttons with `48dp` cropped previews and `4dp` gaps. Scroll the
   selected thumbnail fully into view when the page or available width changes.
@@ -285,8 +290,9 @@ contrast).
   loading/unavailable states, and instant Play launch into the video viewer.
 - Compare headings, quotes, rules, tables, inline code chips and code block
   headers with iOS side by side in light and dark.
-- Verify mixed media stay grouped and nearby text stays in place as previews
-  arrive out of order, items stream in and pages change. Check both strip
+- Verify like shapes stay grouped, unlike ones part, and nearby text moves only
+  when a frame first takes its picture's shape, as previews arrive out of order,
+  items stream in and pages change. Check both strip
   fades, rapid toggles, reduced motion, selection, viewer order and return
   focus. Verify that page positions are accessible without visible counters
   in the gallery and its viewer. Check individual tiles with galleries disabled.

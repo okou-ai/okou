@@ -42,6 +42,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layoutId
 import androidx.compose.ui.platform.LocalDensity
@@ -188,7 +189,12 @@ fun WorkspaceDetailTopBar(
     actions: (@Composable RowScope.() -> Unit)? = null,
 ) {
     Column(
-        modifier.fillMaxWidth().background(containerColor).windowInsetsPadding(windowInsets),
+        modifier
+            .fillMaxWidth()
+            .background(containerColor)
+            // A chat runs on behind its floating bar, which keeps its own touches.
+            .then(if (floatingBack) Modifier.pointerInput(Unit) {} else Modifier)
+            .windowInsetsPadding(windowInsets),
     ) {
         Layout(
             modifier = Modifier.fillMaxWidth(),

@@ -1229,7 +1229,7 @@ internal class ChatListMenuStabilityTest : ChatListInteractionFixture() {
                 )
             }
         }
-        // Settings lives on the account avatar now; the header keeps one round list menu.
+        // Settings lives on the account avatar now; the header keeps one list menu.
         val filter = tag("chat_list_filter")
         val markAllRead = text("Mark all as read")
 

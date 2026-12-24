@@ -57,6 +57,8 @@ internal fun WorkspaceToolbarActionsHost(state: WorkspaceState, frame: Workspace
                 namePresentation?.let { names ->
                     { restoreFocus -> names.openProjectCreation(restoreFocus) }
                 },
+            // Beside its list, the chat is already in view.
+            returnToChat = state.actions::returnToChat.takeIf { frame.listWidth == null },
         )
     }
     if (namePresentation?.restoreCreationFocus == true) {

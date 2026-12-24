@@ -92,6 +92,9 @@ import kotlinx.coroutines.flow.first
 // whole picture fitted on the neutral hover ground.
 private val imageCorner = OkouRadius.chat
 
+/** iOS `galleryFrame`: the longest side a gallery page reads, so a tall picture stays sharp. */
+private const val GalleryFramePixels = 2048
+
 @Composable
 internal fun InlineArtifactImages.visibleImageState(
     request: InlineImageRequest,
@@ -137,7 +140,7 @@ internal fun ConversationInlineImage(
                         artifacts.threadId,
                         source,
                         width,
-                        height = if (gallery) width else null,
+                        height = if (gallery) GalleryFramePixels else null,
                     )
                 }
             var visible by remember { mutableStateOf(false) }
@@ -307,11 +310,13 @@ internal fun ConversationInlineImage(
             contentAlignment = Alignment.Center,
         ) {
             if (bitmap != null) {
+                val crop = gallery && bitmap.isTallerThanGallery
                 Image(
                     remember(bitmap) { bitmap.asImageBitmap() },
                     contentDescription = null,
                     modifier = Modifier.fillMaxSize().graphicsLayer { alpha = imageOpacity },
-                    contentScale = ContentScale.Fit,
+                    contentScale = if (crop) ContentScale.Crop else ContentScale.Fit,
+                    alignment = if (crop) Alignment.TopCenter else Alignment.Center,
                 )
                 if (playableVideo) {
                     OkouPlayMark(Modifier.testTag("inline_video_play_badge"))

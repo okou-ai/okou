@@ -57,6 +57,8 @@ data class InlineImageState(
     val bitmap: Bitmap? = null,
     val newlyLoaded: Boolean = false,
     val isAnimated: Boolean = false,
+    /** Width over height, kept after the cache drops the [bitmap]. */
+    val ratio: Float? = bitmap?.let { it.width.toFloat() / it.height },
 )
 
 /** The catalog owns reference metadata on Main. Coil owns the retained image bytes. */
@@ -361,6 +363,18 @@ class InlineArtifactImages(
 
     fun isKnownVideo(threadId: String, source: String): Boolean =
         knownVisualKind(source, threadId) == ArtifactKind.Video
+
+    /** The shape of every picture this chat has loaded, by source. */
+    fun ratios(threadId: String): Map<String, Float> =
+        entries.entries
+            .filter { it.key.threadId == threadId }
+            .mapNotNull { (request, slot) ->
+                slot.value?.state?.ratio?.let { request.source to it }
+            }
+            .toMap()
+
+    fun observeRatios(threadId: String) =
+        entryChanges.map { ratios(threadId) }.distinctUntilChanged()
 
     fun names(threadId: String) =
         entryChanges.map { authorizedNames(threadId) }.distinctUntilChanged()

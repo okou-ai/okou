@@ -42,14 +42,20 @@ panes).
   adjacent toolbar actions. Floating controls in the Inbox header and bottom
   bar stand `8–12dp` apart.
 - **Inbox header:** Home has no `TopAppBar`. Its header row keeps the same
-  height and padding but holds only the workspace switcher at the start and the
-  floating list menu at the end; Settings and search sit in the thumb-reach
-  bottom bar ([Inbox](../features/inbox.md#home-toolbar)).
+  height and padding but holds only the workspace switcher at the start and one
+  floating capsule at the end, the list menu and the way back to the chat;
+  Settings and search sit in the thumb-reach bottom bar ([Inbox](../features/inbox.md#home-toolbar)).
 - **Conversation:** Back and the `⋮` overflow are
   [floating controls](components.md#floating-controls) over the transcript,
   with no divider under the bar; the title stays between them for now, because
   the model picker opens from it. Share mode keeps a plain bar with Close and a
   divider ([Conversation](../features/conversation.md#transcript-and-app-bar)).
+- **Behind floating bars:** The Inbox header, the chat header and the composer
+  have no ground of their own. The list runs on for `32dp` behind them and
+  dissolves into the page's ground on a smooth curve (`underFloatingBars`): full
+  where the bar's title ends, clear `16dp` past the bar. At rest its ends stand
+  clear of the bar. This stands in for iOS's soft scroll edge, without a blur;
+  the platform could draw one from Android 12 on, but not below it.
 - **Grouped pages:** Settings' top bar takes the `GroupedBackground` page
   ground and draws no divider.
 

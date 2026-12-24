@@ -813,7 +813,7 @@ internal class BareUrlMarkdownLayoutTest : ActivityComposeFixture() {
                 fun anchor() = text("Continue reading").getUnclippedBoundsInRoot()
                 val single = anchor()
                 val frame = desc("First").getUnclippedBoundsInRoot()
-                assertEquals(frame.width, frame.height)
+                assertEquals(135.dp, frame.height)
                 desc("Media thumbnails", substring = true).assertDoesNotExist()
 
                 compose.runOnIdle { reply += " · ![Second](/artifacts/bbbbbbbbbb.png)" }

@@ -13,6 +13,7 @@
     <string name="chat_mark_all_read">すべて既読にする</string>
     <string name="chat_mark_all_read_failed">チャットを既読にできませんでした。</string>
     <string name="chat_filter">フィルター</string>
+    <string name="chat_return">チャットに戻る</string>
     <string name="chat_unread">未読</string>
     <string name="chat_has_draft">下書きあり</string>
     <string name="chat_archived">アーカイブ済み</string>

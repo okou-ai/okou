@@ -12,6 +12,7 @@ import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.components.content.OkouActionTile
 import ai.okou.android.designsystem.components.listsandrows.OkouActionRow
 import ai.okou.android.designsystem.components.listsandrows.OkouListDefaults
+import ai.okou.android.designsystem.components.listsandrows.OkouRowIcon
 import ai.okou.android.designsystem.components.listsandrows.OkouValueRow
 import ai.okou.android.designsystem.components.navigationandsearch.OkouSheetDefaults
 import ai.okou.android.designsystem.foundations.OkouIconSize
@@ -24,6 +25,7 @@ import ai.okou.android.settings.ModelPickerPage
 import ai.okou.android.state.ComposerOptionsPage
 import ai.okou.android.state.ComposerOptionsPresentation
 import ai.okou.android.state.rememberSettingsChoiceFocus
+import androidx.annotation.DrawableRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -336,6 +338,7 @@ internal fun ChatConnectorOptionsButton(
                             { ->
                                 ComposerPageRow(
                                     stringResource(R.string.visualization_title),
+                                    UiR.drawable.okou_ic_bar_chart,
                                     summary.orEmpty(),
                                     Modifier,
                                     enabled = visualizationEnabled,
@@ -358,6 +361,7 @@ internal fun ChatConnectorOptionsButton(
                                 // composer's own control.
                                 ComposerPageRow(
                                     stringResource(R.string.chat_options_model),
+                                    UiR.drawable.okou_ic_cpu,
                                     if (catalogUnavailable)
                                         stringResource(UiR.string.chat_list_first_load_failed)
                                     else
@@ -582,6 +586,7 @@ private fun ComposerAddDivider(visible: Boolean) {
 @Composable
 private fun ComposerPageRow(
     title: String,
+    @DrawableRes icon: Int,
     value: String,
     modifier: Modifier,
     enabled: Boolean,
@@ -601,6 +606,7 @@ private fun ComposerPageRow(
         title = title,
         value = value,
         modifier = modifier.onGloballyPositioned { positioned = true }.focusRequester(focus),
+        leading = { OkouRowIcon(icon) },
         onClick = onOpen,
         enabled = enabled,
     )

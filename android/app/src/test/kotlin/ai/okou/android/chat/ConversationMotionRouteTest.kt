@@ -441,10 +441,10 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
             var multiple by mutableStateOf(false)
             compose.setOkouContent {
                 CompositionLocalProvider(LocalPlatformAnimationScale provides platformScale) {
-                    // Let the outer box take the window constraints. Capture exactly the square
-                    // and the row's space even when there is only one image.
+                    // Let the outer box take the window constraints. Capture exactly the resting
+                    // 16:9 frame and the row's space even when there is only one image.
                     Box(Modifier.background(Color.White)) {
-                        Box(Modifier.width(240.dp).height(304.dp).testTag("gallery")) {
+                        Box(Modifier.width(240.dp).height(199.dp).testTag("gallery")) {
                             ConversationMediaGallery(
                                 if (multiple) items else items.take(1),
                                 artifacts,
@@ -463,7 +463,8 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
             )
             fun stripPixels(): IntArray {
                 val pixels = tag("gallery").captureToImage().toPixelMap()
-                return pixels.buffer.copyOfRange(pixels.width * pixels.width, pixels.buffer.size)
+                val frame = pixels.width * (pixels.width * 9 / 16)
+                return pixels.buffer.copyOfRange(frame, pixels.buffer.size)
             }
             fun toggle() {
                 compose.runOnIdle { multiple = !multiple }
