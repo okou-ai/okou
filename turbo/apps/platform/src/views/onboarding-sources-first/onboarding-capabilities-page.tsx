@@ -135,7 +135,7 @@ function OnboardingCapabilitiesContent() {
       primaryLabel={t(($) => {
         return $.onboarding.sourcesFirst.common.continue;
       })}
-      primaryBusy={pending || eligibility.state === "loading"}
+      primaryBusy={pending}
       onPrimary={eligible ? open : flow.goNext}
       onBack={flow.goBack}
     >

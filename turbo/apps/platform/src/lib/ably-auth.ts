@@ -1,26 +1,12 @@
-import type {
-  InitClientArgs,
-  InitClientReturn,
-} from "@okouai/api-contracts/client/types";
 import type { AuthOptions } from "ably";
-import type { platformRealtimeTokenContract } from "@okouai/api-contracts/contracts/realtime";
-import {
-  detach,
-  Reason,
-  requestWithDeadline,
-  throwIfAbort,
-} from "../signals/utils.ts";
-import { accept } from "./accept.ts";
-
-type RealtimeTokenClient = InitClientReturn<
-  typeof platformRealtimeTokenContract,
-  InitClientArgs
->;
+import { detach, Reason, throwIfAbort } from "../signals/utils.ts";
+import { monotonicNow } from "./time.ts";
 
 type AuthCallback = NonNullable<AuthOptions["authCallback"]>;
 
-// Match Ably's realtimeRequestTimeout so a stalled request cannot block retries.
-const AUTH_REQUEST_TIMEOUT_MS = 10_000;
+// Ably expires its callback after realtimeRequestTimeout (10s by default).
+// Its next attempt must not join a token read that outlived that callback.
+const TOKEN_SHARE_WINDOW_MS = 10_000;
 
 /**
  * The first token can come from app-worker's one-shot prefetch. Later
@@ -29,35 +15,23 @@ const AUTH_REQUEST_TIMEOUT_MS = 10_000;
  * pending promise before it has attached its rejection handler.
  */
 export function createAblyAuthCallback(
-  createClient: () => RealtimeTokenClient,
+  fetchToken: () => Promise<string>,
   rootSignal: AbortSignal,
 ): AuthCallback {
-  let pending: Promise<string> | undefined;
-
-  async function fetchToken(signal: AbortSignal): Promise<string> {
-    const res = await accept(
-      createClient().get({ fetchOptions: { signal } }),
-      [200],
-      signal,
-    );
-    signal.throwIfAborted();
-    return res.body.token;
-  }
+  let pending: { token: Promise<string>; shareUntil: number } | undefined;
 
   async function authenticate(callback: Parameters<AuthCallback>[1]) {
     rootSignal.throwIfAborted();
-    if (!pending) {
-      // Clerk's getToken cannot be cancelled. Settle all waiters at the same
-      // deadline even if the underlying session read is still pending.
-      pending = requestWithDeadline(
-        fetchToken,
-        AUTH_REQUEST_TIMEOUT_MS,
-        rootSignal,
-      );
+    const now = monotonicNow();
+    if (!pending || now >= pending.shareUntil) {
+      pending = {
+        token: fetchToken(),
+        shareUntil: now + TOKEN_SHARE_WINDOW_MS,
+      };
     }
 
     const request = pending;
-    const [result] = await Promise.allSettled([request]);
+    const [result] = await Promise.allSettled([request.token]);
     if (pending === request) {
       pending = undefined;
     }

@@ -13,6 +13,7 @@ import { queryBootstrapSkeleton } from "../../../test/bootstrap-skeleton.ts";
 import { mockMonotonicNow, mockNow } from "../../../lib/time.ts";
 import {
   chatEventRowsResponse,
+  createTestRuntime,
   testContext,
 } from "../../../signals/__tests__/test-helpers.ts";
 import {
@@ -487,38 +488,37 @@ test("An Ably reconnect during renewal shares a transport failure and a fresh to
   await expect(screen.findByText("Back online")).resolves.toBeInTheDocument();
 });
 
-test("Overlapping Ably renewals time out together and the next renewal gets a fresh token", async () => {
+test("Ably can retry after its callback expires while the token read is still pending", async () => {
   mockMonotonicNow(0, context.signal);
   const workspace = fixture();
-  const stalled = context.mocks.deferred<void>();
+  const stalled = context.mocks.deferred<AbortSignal>();
   const freshJwt = "mock-ably-jwt.after-timeout.sig";
   let renewing = false;
-  context.mocks.api(platformRealtimeTokenContract.get, ({ respond, never }) => {
-    if (!renewing) {
-      return respond(200, { token: "mock-ably-jwt.initial.sig" });
-    }
-    if (!stalled.settled()) {
-      stalled.resolve();
-      return never();
-    }
-    return respond(200, { token: freshJwt });
-  });
+  context.mocks.api(
+    platformRealtimeTokenContract.get,
+    ({ respond, never, request }) => {
+      if (!renewing) {
+        return respond(200, { token: "mock-ably-jwt.initial.sig" });
+      }
+      if (!stalled.settled()) {
+        stalled.resolve(request.signal);
+        return never();
+      }
+      return respond(200, { token: freshJwt });
+    },
+  );
 
   await setupPage({ context, ...workspace.pageOptions, path: "/" });
   expect(screen.getByText("Launch")).toBeInTheDocument();
 
   renewing = true;
-  const renewal = context.mocks.ably.triggerReauth(context.signal);
-  await stalled.promise;
-  mockMonotonicNow(9999, context.signal);
-  const reconnect = context.mocks.ably.triggerReauth(context.signal);
-  const result = Promise.allSettled([renewal, reconnect]);
+  // Ably stops listening for this callback without cancelling our HTTP read.
+  const attempt = createTestRuntime(context);
+  const renewal = context.mocks.ably.triggerReauth(attempt.signal);
+  const previous = await stalled.promise;
   mockMonotonicNow(10_000, context.signal);
-  await expect(result).resolves.toMatchObject([
-    { status: "rejected", reason: { message: "signal timed out" } },
-    { status: "rejected", reason: { message: "signal timed out" } },
-  ]);
-  await expect(context.mocks.ably.triggerReauth(context.signal)).resolves.toBe(
-    freshJwt,
-  );
+  attempt.dispose();
+  await expect(renewal).rejects.toMatchObject({ name: "AbortError" });
+  await expect(context.mocks.ably.triggerReauth()).resolves.toBe(freshJwt);
+  expect(previous.aborted).toBeTruthy();
 });
