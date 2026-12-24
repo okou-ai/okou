@@ -143,6 +143,17 @@ final class MailDraftBatchHTTPFixture: Sendable {
             : try Self.failure(
               draft.readStatus, code: draft.readStatus == 409 ? "GMAIL_DRAFT_READ_TIMEOUT" : nil)
         }
+        if draft.provider == "outlook",
+          matchesChatRequest(request, method: "DELETE", path: Self.path(id))
+        {
+          guard draft.status == "draft", chatRequestBody(request).isEmpty else {
+            throw URLError(.unsupportedURL)
+          }
+          value.requests.append(request)
+          draft.status = "deleted"
+          value.drafts[id] = draft
+          return ChatHTTPResponse(status: 204, body: "")
+        }
         let trash = matchesChatRequest(
           request, method: "POST", path: Self.path(id) + "/trash-reviewed")
         let read = matchesChatRequest(

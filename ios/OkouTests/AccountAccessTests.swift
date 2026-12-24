@@ -83,6 +83,8 @@ final class AccountAccessTests: XCTestCase {
     server.state.withLock { $0.hasPermissions = false }
     let root = await settings(server)
     XCTAssertEqual(root.connectors.count, 1)
+    XCTAssertEqual(
+      root.connectors.flatMap { root.snapshot.reconnectAccountIDs(for: $0) }, [API.siblingID])
     XCTAssertFalse(root.canConfigurePermissions(slug: "slack"))
   }
 

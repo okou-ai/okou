@@ -38,7 +38,22 @@ final class ConversationHandoffTests: XCTestCase {
   }
 
   private func share(_ links: Links) async -> ConversationSharing {
-    let chat = History(count: 4, additional: { try links.handle($0) }).conversation()
+    // A prompt with no run is still queued, so the sharing picker cannot select it.
+    let turns = (1...4).map { index in
+      let isPrompt = index.isMultiple(of: 2) == false
+      let kind = isPrompt ? "input.prompt" : "output.message"
+      let payload =
+        isPrompt
+        ? #"{"userMessage":{"version":1,"parts":[{"type":"text","text":"Question \#(index)"}]}}"#
+        : #"{"content":"Answer \#(index)"}"#
+      let runID = History.id(100 + (index - 1) / 2)
+      return """
+        {"id":"\(History.id(index))","seqId":\(index),"chatThreadId":"\(History.threadID)",
+          "runId":"\(runID)","eventType":"\(kind)","createdAt":"2026-10-20T10:00:0\(index)Z",
+          "payload":\(payload)}
+        """
+    }
+    let chat = History(rows: turns, additional: { try links.handle($0) }).conversation()
     addTeardownBlock { @MainActor in chat.close() }
     await chat.refresh()
     chat.startSharing()
@@ -48,8 +63,10 @@ final class ConversationHandoffTests: XCTestCase {
   func testPrivateShareKeepsReadingOrderAndOmitsUnselectedReplies() async throws {
     let server = Links()
     let sheet = await share(server)
+    XCTAssertEqual(sheet.groups.count, 4)
     sheet.toggle(try XCTUnwrap(sheet.groups.last))
     sheet.toggle(try XCTUnwrap(sheet.groups.first))
+    XCTAssertEqual(sheet.selectedIDs, [History.id(1), History.id(4)])
     sheet.audience = .private
     await sheet.create()?.value
     let body = try XCTUnwrap(server.writes.withLock { $0.first })
@@ -139,6 +156,10 @@ final class ConversationHandoffTests: XCTestCase {
     let created = try JSONDecoder().decode(
       ForkFixture.Create.self, from: XCTUnwrap(writes.creations.first))
     XCTAssertEqual(created.projectId, project)
+    XCTAssertEqual(app.selectedConversation?.thread.id, History.threadID)
+    let open = try XCTUnwrap(app.threadFeedback)
+    XCTAssertEqual(open.threadID, created.clientThreadId)
+    await app.navigationActions.performThreadFeedback(open.id)
     XCTAssertEqual(app.selectedConversation?.thread.id, created.clientThreadId)
     let messages = try writes.messages.map { try JSONDecoder().decode(MessageJSON.self, from: $0) }
     XCTAssertEqual(messages.count, 2)

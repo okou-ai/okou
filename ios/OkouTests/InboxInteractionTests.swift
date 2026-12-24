@@ -150,13 +150,17 @@ final class InboxInteractionTests: XCTestCase {
     original.draft = "come back"
     let done = await app.setArchived(id, archived: true, leaveDetail: true)
     XCTAssertTrue(done)
-    XCTAssertNil(app.selectedThreadID)
+    XCTAssertTrue(app.sidebarInteraction.isOpen)
+    XCTAssertEqual(app.selectedThreadID, id)
+    XCTAssertEqual(app.list.threads.first { $0.id == id }?.isArchived, true)
     let undo = try XCTUnwrap(app.threadFeedback)
     await app.navigationActions.performThreadFeedback(undo.id)
     XCTAssertEqual(
       service.writes.filter { $0.action.contains("archive") }.map(\.action),
       ["archive", "unarchive"])
     XCTAssertEqual(app.selectedThreadID, id)
+    XCTAssertTrue(app.sidebarInteraction.showsChat)
+    XCTAssertEqual(app.list.threads.first { $0.id == id }?.isArchived, false)
     XCTAssertEqual(app.selectedConversation?.draft, "come back")
   }
 
@@ -178,9 +182,13 @@ final class InboxInteractionTests: XCTestCase {
     let app = await service.open()
     defer { app.close() }
     await app.setMuted(id, muted: false)
+    XCTAssertEqual(service.writes.map(\.action), ["mark-read", "unmute"])
+    XCTAssertTrue(service.state.value.withLock { !$0.unread && !$0.muted })
+    // A reply arriving after unmute must not be acknowledged by Undo.
+    service.state.value.withLock { $0.unread = true }
     let undo = try XCTUnwrap(app.threadFeedback)
     await app.navigationActions.performThreadFeedback(undo.id)
-    XCTAssertEqual(service.writes.map(\.action), ["unmute", "mute"])
+    XCTAssertEqual(service.writes.map(\.action), ["mark-read", "unmute", "mute"])
     XCTAssertTrue(service.state.value.withLock { $0.unread && $0.muted })
   }
 
@@ -210,7 +218,7 @@ final class InboxInteractionTests: XCTestCase {
     XCTAssertNil(app.conversation(for: id))
   }
 
-  func testFailedProjectMoveRestoresThePreviousFolderAndCanBeRetried() async throws {
+  func testUnconfirmedMoveStaysInTheChosenFolderAndRetriesTheSameMove() async throws {
     let service = ThreadActionsFixture()
     let app = await service.open()
     defer { app.close() }
@@ -221,9 +229,12 @@ final class InboxInteractionTests: XCTestCase {
     service.reject("project")
     let moved = await app.moveToProject(id, projectID: project)
     XCTAssertFalse(moved)
-    XCTAssertEqual(app.list.threads.first { $0.id == id }?.projectId, before.projectId)
+    XCTAssertNotEqual(before.projectId, project)
+    XCTAssertEqual(app.list.threads.first { $0.id == id }?.projectId, project)
     let problem = try XCTUnwrap(app.threadFeedback)
+    XCTAssertEqual(problem.threadID, id)
     await app.navigationActions.performThreadFeedback(problem.id)
+    try service.assertRetried("project")
     XCTAssertEqual(app.list.threads.first { $0.id == id }?.projectId, project)
   }
 

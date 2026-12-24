@@ -122,7 +122,7 @@ final class MailReviewDecisionTests: XCTestCase {
 
   func testConfirmedBatchRejectionAllowsTheUserToCorrectAndResubmit() async throws {
     let fixture = Mail()
-    fixture.state.withLock { $0.batchSendErrorOnce = 409 }
+    fixture.state.withLock { $0.batchSendErrorOnce = 400 }
     let batch = try mailReview(fixture).batch
     await batch.load()
     await batch.send(ids: [ids[1]])
@@ -151,6 +151,10 @@ final class MailReviewDecisionTests: XCTestCase {
     let batch = try mailReview(service).batch
     await batch.load()
     await batch.discard(id: ids[3])
+    let discards = service.state.withLock {
+      $0.requests.filter { $0.httpMethod == "DELETE" }.compactMap { $0.url?.path }
+    }
+    XCTAssertEqual(discards, [Mail.path(ids[3])])
     XCTAssertEqual(service.state.withLock { $0.drafts[ids[3]]?.status }, "deleted")
     XCTAssertTrue(service.batchSendPayloads.isEmpty)
     XCTAssertEqual(batch.readyIDs, Array(ids.prefix(3)))
