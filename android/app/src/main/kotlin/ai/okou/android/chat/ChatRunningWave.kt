@@ -1,5 +1,6 @@
 package ai.okou.android.chat
 
+import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.designsystem.components.statusandfeedback.drawOkouRunningIndicator
 import ai.okou.android.designsystem.foundations.LocalOkouColors
 import ai.okou.android.designsystem.foundations.OkouIconSize
@@ -53,6 +54,12 @@ internal class ConversationRunningMarkPaths {
     val matrix: Matrix = Matrix()
 }
 
+private enum class RunningWaveMode {
+    Playing,
+    Paused,
+    Static,
+}
+
 @Composable
 internal fun rememberRunningWaveFrame(
     listState: LazyListState,
@@ -61,24 +68,36 @@ internal fun rememberRunningWaveFrame(
     val frame = remember { mutableLongStateOf(STATIC_RUNNING_FRAME) }
     val keys = rememberUpdatedState(runningKeys)
     val reducedMotion = rememberUpdatedState(rememberReducedMotion())
+    val interactive = rememberUpdatedState(LocalDestinationInteractive.current)
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(listState, lifecycle) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            snapshotFlow {
-                val active = keys.value
-                !reducedMotion.value &&
-                    active.isNotEmpty() &&
-                    listState.layoutInfo.visibleItemsInfo.any { it.key in active }
-            }
-                .collectLatest { animate ->
-                    if (animate) {
-                        try {
-                            while (true) withInfiniteAnimationFrameNanos { frame.longValue = it }
-                        } finally {
-                            frame.longValue = STATIC_RUNNING_FRAME
-                        }
+            try {
+                snapshotFlow {
+                    val active = keys.value
+                    when {
+                        reducedMotion.value ||
+                            active.isEmpty() ||
+                            listState.layoutInfo.visibleItemsInfo.none { it.key in active } ->
+                            RunningWaveMode.Static
+                        !interactive.value -> RunningWaveMode.Paused
+                        else -> RunningWaveMode.Playing
                     }
                 }
+                    .collectLatest { mode ->
+                        when (mode) {
+                            RunningWaveMode.Static -> frame.longValue = STATIC_RUNNING_FRAME
+                            RunningWaveMode.Paused -> Unit
+                            RunningWaveMode.Playing -> {
+                                while (true) {
+                                    withInfiniteAnimationFrameNanos { frame.longValue = it }
+                                }
+                            }
+                        }
+                    }
+            } finally {
+                frame.longValue = STATIC_RUNNING_FRAME
+            }
         }
     }
     return frame

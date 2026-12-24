@@ -1,12 +1,13 @@
 import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { Button, cn, Input, Skeleton } from "@okouai/ui";
-import { useGet, useSet } from "ccstate-react";
+import { useGet, useLastLoadable, useSet } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import {
   Bot,
   Copy,
   MonitorOff,
   RefreshCw,
+  Settings,
   Terminal,
   Wrench,
 } from "lucide-react";
@@ -14,7 +15,8 @@ import { useTranslation } from "react-i18next";
 
 import { detach, Reason } from "../../signals/utils.ts";
 import {
-  hasAnyReadyHook,
+  classifyHooksSetup,
+  connectionHostKindById$,
   localAgentCountdownNow$,
   localAgentPanelState$,
   localAgentSummaries$,
@@ -26,12 +28,16 @@ import {
   toggleApprovalExpanded$,
   toggleDenyReason$,
   type Harness,
+  type HooksSetupState,
+  type LocalAgentHostKind,
   type LocalAgentSession,
   type PendingApproval,
   type SessionStatus,
 } from "../../signals/projects/project-local-agent.ts";
 
-const HOOKS_FIX_COMMAND = "okou-node doctor --fix";
+const STANDALONE_HOOKS_FIX_COMMAND = "okou-node doctor --fix";
+const DESKTOP_HOOKS_FIX_COMMAND =
+  "/Applications/Okou.app/Contents/Helpers/okou-node doctor --fix";
 
 function useHarnessLabel(harness: Harness): string {
   const { t } = useTranslation();
@@ -468,10 +474,139 @@ function LoadingAgents() {
   );
 }
 
-export function LocalAgentListView() {
+function CopyableCommand({ command }: { command: string }) {
+  const { t } = useTranslation();
+  return (
+    <div className="flex max-w-full items-center gap-1.5 rounded-xl border border-border bg-gray-50 py-1.5 pl-3 pr-1.5 font-mono text-xs text-foreground dark:bg-muted/40">
+      <Terminal
+        aria-hidden
+        className="size-3.5 shrink-0 text-muted-foreground"
+      />
+      <span className="min-w-0 truncate" title={command}>
+        {command}
+      </span>
+      <Button
+        type="button"
+        variant="quiet"
+        size="icon-2xs"
+        showTooltip
+        aria-label={t(($) => {
+          return $.projectGit.copyCommand;
+        })}
+        onClick={() => {
+          detach(navigator.clipboard.writeText(command), Reason.DomCallback);
+        }}
+      >
+        <Copy className="size-3.5" />
+      </Button>
+    </div>
+  );
+}
+
+function HooksSetupEmptyState({
+  setupState,
+  hostKind,
+}: {
+  setupState: Exclude<HooksSetupState, "ready">;
+  hostKind: LocalAgentHostKind;
+}) {
+  const { t } = useTranslation();
+
+  if (setupState === "no_cli") {
+    return (
+      <div
+        role="status"
+        className="m-auto flex max-w-xs flex-col items-center gap-2 px-6 pb-12 text-center text-sm"
+      >
+        <Bot aria-hidden className="size-6 text-muted-foreground" />
+        <p className="font-medium">
+          {t(($) => {
+            return $.projectGit.agentsNoCli;
+          })}
+        </p>
+        <p className="text-[13px] leading-5 text-muted-foreground">
+          {t(($) => {
+            return $.projectGit.agentsNoCliHint;
+          })}
+        </p>
+      </div>
+    );
+  }
+
+  if (hostKind === "desktop") {
+    const outdated = setupState === "outdated";
+    return (
+      <div
+        role="status"
+        className="m-auto flex max-w-xs flex-col items-center gap-2.5 px-6 pb-12 text-center text-sm"
+      >
+        <Settings aria-hidden className="size-6 text-muted-foreground" />
+        <p className="font-medium">
+          {outdated
+            ? t(($) => {
+                return $.projectGit.desktopAgentsOutdated;
+              })
+            : t(($) => {
+                return $.projectGit.desktopAgentsNotEnabled;
+              })}
+        </p>
+        <p className="text-[13px] leading-5 text-muted-foreground">
+          {outdated
+            ? t(($) => {
+                return $.projectGit.desktopAgentsUpdateHint;
+              })
+            : t(($) => {
+                return $.projectGit.desktopAgentsEnableHint;
+              })}
+        </p>
+        <details className="mt-1 w-full text-xs text-muted-foreground">
+          <summary className="cursor-default select-none hover:text-foreground">
+            {t(($) => {
+              return $.projectGit.desktopTerminalFallback;
+            })}
+          </summary>
+          <div className="mt-2 flex justify-center">
+            <CopyableCommand command={DESKTOP_HOOKS_FIX_COMMAND} />
+          </div>
+        </details>
+      </div>
+    );
+  }
+
+  const standaloneTitle =
+    setupState === "outdated"
+      ? t(($) => {
+          return $.projectGit.hooksOutdated;
+        })
+      : setupState === "untrusted"
+        ? t(($) => {
+            return $.projectGit.hooksUntrusted;
+          })
+        : t(($) => {
+            return $.projectGit.hooksMissing;
+          });
+
+  return (
+    <div
+      role="status"
+      className="m-auto flex max-w-xs flex-col items-center gap-3 px-6 pb-12 text-center text-sm"
+    >
+      <Wrench aria-hidden className="size-6 text-muted-foreground" />
+      <p className="font-medium">{standaloneTitle}</p>
+      <CopyableCommand command={STANDALONE_HOOKS_FIX_COMMAND} />
+    </div>
+  );
+}
+
+export function LocalAgentListView({
+  connectionId,
+}: {
+  connectionId: string | null | undefined;
+}) {
   const { t } = useTranslation();
   const panelState = useGet(localAgentPanelState$);
   const currentMs = useGet(localAgentCountdownNow$);
+  const hostKinds = useLastLoadable(connectionHostKindById$);
 
   if (panelState.kind === "connecting") {
     return <LoadingAgents />;
@@ -512,43 +647,17 @@ export function LocalAgentListView() {
   const { sessions, hooks } = panelState.snapshot;
 
   if (sessions.length === 0) {
-    if (!hasAnyReadyHook(hooks)) {
+    const setupState = classifyHooksSetup(hooks);
+    if (setupState !== "ready") {
+      if (setupState !== "no_cli" && hostKinds.state === "loading") {
+        return <LoadingAgents />;
+      }
+      const hostKind: LocalAgentHostKind =
+        hostKinds.state === "hasData" && connectionId
+          ? (hostKinds.data.get(connectionId) ?? "standalone")
+          : "standalone";
       return (
-        <div
-          role="status"
-          className="m-auto flex flex-col items-center gap-3 px-6 pb-12 text-center text-sm"
-        >
-          <Wrench aria-hidden className="size-6 text-muted-foreground" />
-          <p className="font-medium">
-            {t(($) => {
-              return $.projectGit.hooksMissing;
-            })}
-          </p>
-          <div className="flex items-center gap-1.5 rounded-xl border border-border bg-gray-50 py-1.5 pl-3 pr-1.5 font-mono text-xs text-foreground dark:bg-muted/40">
-            <Terminal
-              aria-hidden
-              className="size-3.5 shrink-0 text-muted-foreground"
-            />
-            <span>{HOOKS_FIX_COMMAND}</span>
-            <Button
-              type="button"
-              variant="quiet"
-              size="icon-2xs"
-              showTooltip
-              aria-label={t(($) => {
-                return $.projectGit.copyCommand;
-              })}
-              onClick={() => {
-                detach(
-                  navigator.clipboard.writeText(HOOKS_FIX_COMMAND),
-                  Reason.DomCallback,
-                );
-              }}
-            >
-              <Copy className="size-3.5" />
-            </Button>
-          </div>
-        </div>
+        <HooksSetupEmptyState setupState={setupState} hostKind={hostKind} />
       );
     }
     return (

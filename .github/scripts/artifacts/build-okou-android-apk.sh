@@ -43,6 +43,7 @@ fi
 "$tools/zipalign" -f -P 16 4 "$unsigned" "$work/aligned.apk"
 "$tools/zipalign" -c -P 16 4 "$work/aligned.apk"
 python3 scripts/check-release-node.py "$work/aligned.apk"
+python3 scripts/check-release-dex.py "$work/aligned.apk" "$mapping"
 mkdir -p "$output"
 # Refuse to overwrite a caller's existing output.
 (

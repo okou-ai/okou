@@ -1,7 +1,6 @@
 package ai.okou.android.chat
 
 import ai.okou.android.*
-import ai.okou.android.remotedevices.ChromeProfile
 import android.content.ActivityNotFoundException
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -344,7 +343,7 @@ internal class ConversationShareMessageTest : ContentComposeFixture() {
                         HistoryInlineReference.Computer(
                             CHAT_PERSONAL,
                             listOf(
-                                ChromeProfile(CHAT_PERSONAL, "Private profile"),
+                                ComputerChromeProfile(CHAT_PERSONAL, "Private profile"),
                             ),
                         ),
                     ),

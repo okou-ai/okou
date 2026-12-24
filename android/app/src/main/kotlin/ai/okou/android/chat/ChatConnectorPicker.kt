@@ -200,7 +200,7 @@ internal fun ChatConnectorOptionsButton(
     var profileRequest by
         remember(composer, target, editorBlockId) { mutableStateOf<ChromeProfileRequest?>(null) }
     var returnToComputer by remember { mutableStateOf<ComposerInlineMention?>(null) }
-    val computers = chromeProfileMentions(composer.mentionSource, optionsInput)
+    val computers = chromeProfileMentions(composer.mentionSource?.chromeProfiles, optionsInput)
     val request = profileRequest
     val profiles = request?.let {
         chromeProfileResult(composer, target, editorBlockId, optionsInput, it)

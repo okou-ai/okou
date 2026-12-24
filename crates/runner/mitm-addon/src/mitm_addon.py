@@ -2350,19 +2350,16 @@ def _finish_error_handling(flow: http.HTTPFlow, *, latency_ms: int) -> None:
     run_id = flow_metadata.run_id(flow.metadata)
     network_log_path = flow_metadata.network_log_path(flow.metadata)
     proxy_log_path = flow_metadata.proxy_log_path(flow.metadata)
-    original_url = flow.metadata[metadata_keys.ORIGINAL_URL]
-    firewall_action = flow_metadata.firewall_action(flow.metadata)
-    error_msg = project_connection_error_for_log(flow.error.msg if flow.error else "unknown error")
-
     request_size = http_network_log.request_size(flow)
     response_size = response_streaming.streamed_response_size(flow) or 0
     run_usage.observe_traffic(flow.metadata, request_size, response_size, latency_ms)
+    error_msg = project_connection_error_for_log(flow.error.msg if flow.error else "unknown error")
     if network_log_path:
         # [NETWORK_LOG_FIELDS] — HTTP error fields.
         http_network_log.write_entry(
             flow,
             log_path=network_log_path,
-            action=firewall_action,
+            action=flow_metadata.firewall_action(flow.metadata),
             status_code=original_status or 0,
             latency_ms=latency_ms,
             request_size=request_size,
@@ -2385,7 +2382,9 @@ def _finish_error_handling(flow: http.HTTPFlow, *, latency_ms: int) -> None:
     if response_streaming.finalize_interrupted_connector_response_state(flow):
         usage.report_connector_usage(flow, run_id)
 
-    url_projection = project_url_for_proxy_log(original_url)
+    if not proxy_log_path:
+        return
+    url_projection = project_url_for_proxy_log(flow.metadata[metadata_keys.ORIGINAL_URL])
     log_proxy_entry(
         proxy_log_path,
         "warn",

@@ -286,4 +286,75 @@ class ChatRunningWaveComposeTest {
             assertEquals(STATIC_RUNNING_FRAME, sample())
         }
     }
+
+    @Test
+    fun sharedFramePausesWhenDestinationIsNotInteractiveAndResumesOnReturn() {
+        compose.runWithManualClock {
+            var interactive by mutableStateOf(true)
+            lateinit var frame: LongState
+            compose.setContent {
+                val lifecycle = remember { TestLifecycleOwner(Lifecycle.State.STARTED) }
+                CompositionLocalProvider(
+                    LocalLifecycleOwner provides lifecycle,
+                    LocalDestinationInteractive provides interactive,
+                ) {
+                    val list = rememberLazyListState()
+                    frame = rememberRunningWaveFrame(list, setOf("running"))
+                    LazyColumn(Modifier.height(52.dp).testTag("list"), state = list) {
+                        item(key = "running") { Spacer(Modifier.height(52.dp)) }
+                    }
+                }
+            }
+
+            fun sample(): Long {
+                compose.waitForIdle()
+                compose.mainClock.advanceTimeBy(80)
+                return compose.runOnIdle { frame.longValue }
+            }
+
+            fun nextFrame(): Long {
+                compose.mainClock.advanceTimeByFrame()
+                return compose.runOnIdle { frame.longValue }
+            }
+
+            val activeFrame = sample()
+            assertTrue(
+                "expected active frame while interactive, got $activeFrame",
+                activeFrame >= 0,
+            )
+
+            // Every vsync advances the shared clock without a frame-rate cap.
+            val firstFrame = nextFrame()
+            assertTrue(
+                "expected frame 1 to advance: $activeFrame -> $firstFrame",
+                firstFrame > activeFrame,
+            )
+            val secondFrame = nextFrame()
+            assertTrue(
+                "expected frame 2 to advance: $firstFrame -> $secondFrame",
+                secondFrame > firstFrame,
+            )
+
+            // Losing interactivity (back-stacked underlay) pauses the clock without snapping to
+            // static mid-transition once the recomposition frame applies the change.
+            compose.runOnIdle { Snapshot.withMutableSnapshot { interactive = false } }
+            val pausedFrame = nextFrame()
+            assertTrue(
+                "expected paused frame >= active ($secondFrame), got $pausedFrame",
+                pausedFrame >= secondFrame,
+            )
+            assertEquals(pausedFrame, sample())
+            assertEquals(pausedFrame, sample())
+
+            // Returning to foreground resumes advancing immediately.
+            compose.runOnIdle { Snapshot.withMutableSnapshot { interactive = true } }
+            assertTrue(sample() > pausedFrame)
+
+            // Reduced motion still resets to static even while paused on a back-stacked underlay.
+            compose.runOnIdle { Snapshot.withMutableSnapshot { interactive = false } }
+            nextFrame()
+            compose.runOnIdle { Snapshot.withMutableSnapshot { scale.floatValue = 0f } }
+            assertEquals(STATIC_RUNNING_FRAME, sample())
+        }
+    }
 }

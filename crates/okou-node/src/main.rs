@@ -131,6 +131,12 @@ enum Command {
         #[arg(long)]
         fix: bool,
     },
+    /// Inspect, install, or remove local coding agent hooks
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    Hooks {
+        #[command(subcommand)]
+        action: HooksAction,
+    },
     /// Internal hook relay invoked by local coding agents (Claude Code, Codex, Antigravity)
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     #[command(hide = true)]
@@ -150,6 +156,29 @@ enum Command {
     },
     /// Revoke this host's credential on the server and clear local configuration
     Logout,
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[derive(Debug, Subcommand)]
+enum HooksAction {
+    /// Inspect local coding agent hook installation status
+    Status {
+        /// Emit status as JSON
+        #[arg(long)]
+        json: bool,
+    },
+    /// Install or update global hooks for detected coding agents
+    Install {
+        /// Emit result as JSON
+        #[arg(long)]
+        json: bool,
+    },
+    /// Remove Okou hooks from local coding agent configurations
+    Uninstall {
+        /// Emit result as JSON
+        #[arg(long)]
+        json: bool,
+    },
 }
 
 fn main() -> ExitCode {
@@ -305,6 +334,10 @@ async fn dispatch(command: Command) -> Result<ExitCode, String> {
                     ExitCode::from(2)
                 }
             });
+        }
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        Command::Hooks { action } => {
+            return run_hooks_command(action).await;
         }
         #[cfg(any(target_os = "linux", target_os = "macos"))]
         Command::HookRelay { harness, event } => {
@@ -877,4 +910,84 @@ async fn run_logout() -> Result<(), String> {
     cfg.save(&path).map_err(|err| err.to_string())?;
     println!("Cleared saved credentials in {}", path.display());
     Ok(())
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+fn print_hooks_health(health: &okou_node::local_agent::HooksHealth) {
+    use okou_node::local_agent::HookInstallStatus;
+    for (name, status) in [
+        ("Claude Code", health.claude),
+        ("Codex CLI", health.codex),
+        ("Antigravity", health.antigravity),
+    ] {
+        let label = match status {
+            HookInstallStatus::Ready => "ready",
+            HookInstallStatus::Missing => "missing",
+            HookInstallStatus::Outdated => "outdated",
+            HookInstallStatus::Untrusted => "untrusted",
+            HookInstallStatus::CliNotFound => "not installed",
+        };
+        println!("{name:14} {label}");
+    }
+}
+
+/// Desktop shows this error to the user, so one broken config must not look like
+/// success even when the other agents were updated.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+fn fail_on_hook_problems(report: &okou_node::local_agent::hooks::HookReport) -> Result<(), String> {
+    if report.problems.is_empty() {
+        return Ok(());
+    }
+    let problems: Vec<&str> = report.problems.iter().map(|(_, p)| p.as_str()).collect();
+    Err(problems.join("\n"))
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+async fn run_hooks_command(action: HooksAction) -> Result<ExitCode, String> {
+    use okou_node::local_agent::{HookInstallStatus, hooks};
+
+    let home = okou_node::config::home_dir().map_err(|err| err.to_string())?;
+    match action {
+        HooksAction::Status { json } => {
+            let report = hooks::inspect_hooks(&home).await;
+            if json {
+                let encoded =
+                    serde_json::to_string(&report.health).map_err(|err| err.to_string())?;
+                println!("{encoded}");
+            } else {
+                print_hooks_health(&report.health);
+                for (_, problem) in &report.problems {
+                    println!("{problem}");
+                }
+            }
+        }
+        HooksAction::Install { json } => {
+            let report = hooks::install_hooks(&home).await;
+            fail_on_hook_problems(&report)?;
+            if json {
+                let payload = serde_json::json!({
+                    "health": report.health,
+                    "codexNeedsManualTrust": report.health.codex == HookInstallStatus::Untrusted,
+                });
+                println!("{payload}");
+            } else {
+                for (_, note) in &report.notes {
+                    println!("{note}");
+                }
+                print_hooks_health(&report.health);
+            }
+        }
+        HooksAction::Uninstall { json } => {
+            let report = hooks::uninstall_hooks(&home).await;
+            fail_on_hook_problems(&report)?;
+            if json {
+                let encoded =
+                    serde_json::to_string(&report.health).map_err(|err| err.to_string())?;
+                println!("{encoded}");
+            } else {
+                print_hooks_health(&report.health);
+            }
+        }
+    }
+    Ok(ExitCode::SUCCESS)
 }

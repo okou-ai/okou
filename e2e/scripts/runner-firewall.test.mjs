@@ -92,6 +92,31 @@ function assertEdgeQuery(result, dataset, maxTime) {
   assert.ok(apl.includes(`['${dataset}']`));
 }
 
+test("ordinary runs reject network details and unreadable telemetry", () => {
+  const check = (reply) =>
+    runWithAxiom([reply], "runner_e2e_assert_no_network_logs", "run-id");
+  assertEdgeQuery(
+    check({ status: { rowsMatched: 0 } }),
+    "vm0-sandbox-telemetry-network-dev",
+    "10",
+  );
+
+  const leaked = check(batch({ url: "private-path" }));
+  assert.equal(leaked.status, 1);
+  assert.equal(leaked.stdout, "");
+  assert.match(leaked.stderr, /Unexpected network details/);
+
+  for (const result of [
+    check({ status: { isPartial: true }, matches: [] }),
+    check("private-invalid-json"),
+    check("timeout"),
+  ]) {
+    assert.equal(result.status, 1);
+    assert.equal(result.stdout, "");
+    assert.match(result.stderr, /Network telemetry read failed/);
+  }
+});
+
 test("completion and network evidence use uncached legacy queries on Axiom Edge", () => {
   const completion = runWithAxiom(
     [batch({ status: "completed" })],

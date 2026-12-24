@@ -676,6 +676,7 @@ test("browser-viewer-interaction-019 Concurrent closes leave one usable blank in
   ]);
 });
 test("browser-viewer-interaction-042 A late Other attachment cannot enable the disconnected viewer", async () => {
+  const advance = browserRecoveryClock(context.signal);
   const trace = context.mocks.sentry();
   const reopened = context.mocks.deferred<void>();
   let closing = false;
@@ -719,6 +720,7 @@ test("browser-viewer-interaction-042 A late Other attachment cannot enable the d
       }),
     }),
   );
+  advance(1000);
   await reopened.promise;
   await attachment.release();
   await userEvent.type(input(), "x");
@@ -737,6 +739,7 @@ test("browser-viewer-interaction-048 The moved target survives a rejected create
   selected("Example");
 });
 test("browser-viewer-interaction-030 Recovery retries the first image on the original blank target", async () => {
+  const advance = browserRecoveryClock(context.signal);
   const remote = await openWindow();
   const creation = await startCreation(remote);
   const blank = created(remote);
@@ -747,6 +750,7 @@ test("browser-viewer-interaction-030 Recovery retries the first image on the ori
   first.release("!bad");
   const retry = remote.holdTargetFrames(blank.targetId);
   await screen.findByText("Reconnecting…");
+  advance(1000);
   await retry.received;
   expect(input()).toBeDisabled();
   retry.release();
@@ -1384,6 +1388,7 @@ test("browser-viewer-interaction-078 A late failure restores Example without dis
   expect(field()).toHaveValue("chosen.example/draft");
 });
 test("browser-viewer-interaction-084 Resuming after a rejected stop requires a fresh picture", async () => {
+  const advance = browserRecoveryClock(context.signal);
   const visibility = context.mocks.browser.visibilityState("visible");
   const remote = await openWindow();
   remote.failNext("Page.stopScreencast", "Stop failed");
@@ -1394,6 +1399,7 @@ test("browser-viewer-interaction-084 Resuming after a rejected stop requires a f
   visibility.changeTo("visible");
   await stop.release();
   await screen.findByText("Reconnecting…");
+  advance(1000);
   await image.received;
   expect(input()).toBeDisabled();
   image.release();
@@ -1431,6 +1437,7 @@ test("browser-viewer-interaction-099 Resume preserves the preview through fresh 
 });
 
 test("browser-viewer-interaction-075 Image retry waits for input and capture shutdown", async () => {
+  const advance = browserRecoveryClock(context.signal);
   const remote = await openWindow();
   const original = remote.holdNext("Input.insertText");
   await userEvent.click(input());
@@ -1445,6 +1452,7 @@ test("browser-viewer-interaction-075 Image retry waits for input and capture shu
   expect(input()).toBeDisabled();
   const next = remote.holdTargetFrames("main");
   await cleanup.release();
+  advance(1000);
   await next.received;
   expect(input()).toBeDisabled();
   next.release();
@@ -1468,6 +1476,9 @@ test("browser-viewer-interaction-087 Navigation completion permits PNG after its
   await choosePng();
   await failure.received;
   await failure.release();
+  await waitFor(() => {
+    expect(input()).toBeDisabled();
+  });
   const png = remote.holdTargetFrames("main");
   remote.event(
     "Page.frameStoppedLoading",
@@ -1481,11 +1492,13 @@ test("browser-viewer-interaction-087 Navigation completion permits PNG after its
   await expectStreamingAt(home);
 });
 test("browser-viewer-interaction-096 A resumed owner accepts input after interrupted recovery preparation", async () => {
+  const advance = browserRecoveryClock(context.signal);
   const visibility = context.mocks.browser.visibilityState("visible");
   const remote = await openWindow();
   const prep = remote.holdNextMembership("main");
   remote.frame("!broken", remote.pageSession("main"));
   await screen.findByText("Reconnecting…");
+  advance(1000);
   await prep.received;
   visibility.changeTo("hidden");
   await waitFor(() => {
@@ -1767,6 +1780,7 @@ async function separateImages(remote: Remote) {
   expect(remote.activeConnections()).toBe(2);
 }
 test("browser-viewer-interaction-125 The recovered frames connection keeps Other's input on its new session", async () => {
+  const advance = browserRecoveryClock(context.signal);
   const remote = await localPair();
   await separateImages(remote);
   const obsolete = remote.holdNextMembership("notes");
@@ -1776,6 +1790,7 @@ test("browser-viewer-interaction-125 The recovered frames connection keeps Other
   remote.disconnect({ code: 1006 }, 1);
   await screen.findByText("Reconnecting…");
   expect(input()).toBeDisabled();
+  advance(1000);
   await next.received;
   next.release();
   await expectStreamingAt(other);

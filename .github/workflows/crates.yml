@@ -1163,6 +1163,7 @@ jobs:
           JOB_REF: ${{ needs.detect.outputs.runner-image-job-ref }}
           # Target-specific manifests only contain hosts for that architecture group.
           METAL_HOSTS: ${{ steps.selected-host.outputs.hosts }}
+          METAL_USER: ${{ vars.AWS_METAL_RUNNER_USER }}
           SELECTED_HOST: ${{ steps.selected-host.outputs.host }}
           TARGET: ${{ steps.selected-host.outputs.target }}
           PROFILE: vm0/default

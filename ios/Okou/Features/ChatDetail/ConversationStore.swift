@@ -62,7 +62,7 @@ final class ConversationStore {
       await refresh()
     }, didFail: didFail)
   lazy var attachmentViewer = MessageAttachmentStore(
-    commands: commands, graph: graph, didFail: didFail)
+    commands: commands, artifacts: artifacts, didFail: didFail)
   lazy var artifacts = MessageArtifactStore(
     service: commands.artifacts, webURL: webURL, markdown: messageMarkdown,
     graph: graph, didFail: didFail)
@@ -81,6 +81,7 @@ final class ConversationStore {
   var history: ChatHistory? { projection.history }
 
   private func confirmHistory(_ history: ChatHistory, questions: ConversationQuestions) {
+    composer.confirmSubmission(in: history.persistedEventIDs)
     projection.confirmHistory(history, questions: questions)
     approvals.reconcileElicitationDrafts()
     reconcileActivitySummary()
@@ -271,11 +272,13 @@ final class ConversationStore {
       for index in restored.indices { restored[index].needsRetry = true }
       projection.replacePending(restored)
       // Recovery inputs do not consume the composer; two absent documents are not an identity.
-      if pending.contains(where: {
-        $0.document != nil
-          && $0.document?.trimmingWhitespace()
-            == composer.value.draftUserMessage?.trimmingWhitespace()
-      }) {
+      if !composer.hasLiveDraft,
+        pending.contains(where: {
+          $0.document != nil
+            && $0.document?.trimmingWhitespace()
+              == composer.value.draftUserMessage?.trimmingWhitespace()
+        })
+      {
         composer.clear()
       }
       reconcileProjection()
@@ -338,11 +341,9 @@ final class ConversationStore {
     message.computerAccess = initialComputerAccess
     pending.append(message)
     reconcileProjection()
-    let source = sourceDraft ?? composer
-    source.beginDraftSubmission()
-    composer.clear()
-    composer.requestSync()
-    await submit(message, source: source)
+    composer.clear(submitting: sourceDraft == nil ? message.id : nil)
+    if !composer.hasLiveDraft || sourceDraft != nil { composer.requestSync() }
+    await submit(message, source: sourceDraft)
   }
 
   func retry(_ message: PendingMessage) async {
@@ -373,6 +374,7 @@ final class ConversationStore {
           clientEventID: message.id, computerAccess: message.computerAccess)
         try Task.checkCancellation()
         guard !closed else { return false }
+        composer.confirmSubmission(in: [message.id])
         if let index = pending.firstIndex(where: { $0.id == message.id }) {
           pending[index].needsRetry = false
         }

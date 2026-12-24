@@ -75,19 +75,16 @@ export function ComposerChoiceChip({
       onClick={onRemove}
     >
       {/*
-        Both glyphs share one box and cross-fade, so the chip's width does not
+        Both glyphs share one box and swap in place, so the chip's width does not
         change between rest and hover.
       */}
       <span className="relative inline-flex size-4 shrink-0 items-center justify-center text-muted-foreground">
-        <span
-          className="flex transition-opacity group-hover:opacity-0"
-          aria-hidden
-        >
+        <span className="flex group-hover:opacity-0" aria-hidden>
           {icon}
         </span>
         <X
           size={16}
-          className="absolute opacity-0 transition-opacity group-hover:opacity-100"
+          className="absolute opacity-0 group-hover:opacity-100"
           aria-hidden
         />
       </span>

@@ -81,6 +81,7 @@ start_python_check scripts/gradle.test.py
 start_python_check scripts/r2-ci-cache.test.py
 start_python_check scripts/release-signing.test.py
 start_python_check scripts/release-diagnostics.test.py
+start_python_check scripts/check-release-dex.test.py
 start_python_check scripts/retrace-release.test.py
 start_python_check scripts/version-code.test.py
 start_python_check scripts/check-auth-manifest.test.py

@@ -4,12 +4,23 @@ set -euo pipefail
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 lock_script="${repo_root}/.github/scripts/runner/with-runner-lifecycle-lock.sh"
 tmp_dir=$(mktemp -d)
+test_owner_pid=$$
 owner_pid=""
+declare -a burst_pids=()
 cleanup() {
+  if [ "$BASHPID" != "$test_owner_pid" ]; then
+    trap - EXIT
+    return 0
+  fi
+  local pid
   if [ -n "$owner_pid" ]; then
     kill "$owner_pid" 2>/dev/null || true
     wait "$owner_pid" 2>/dev/null || true
   fi
+  for pid in "${burst_pids[@]}"; do
+    kill "$pid" 2>/dev/null || true
+    wait "$pid" 2>/dev/null || true
+  done
   rm -rf "$tmp_dir"
 }
 trap cleanup EXIT
@@ -37,7 +48,9 @@ if [ "$1" = -n ]; then
   exec sh -c "$query"
 fi
 
-if [ "$MOCK_MODE" = acquire-error ]; then
+host=${1#*@}
+if [ "$MOCK_MODE" = acquire-error ] ||
+  { [ "$MOCK_MODE" = acquire-error-second-host ] && [ "$host" = metal-b.example.test ]; }; then
   printf '%09000d\n' 0 >&2
   printf '::error::CF_ACCESS_CLIENT_SECRET=test-secret Authorization: Bearer test-bearer\n' >&2
   exit 255
@@ -86,7 +99,7 @@ case "$MOCK_MODE" in
     exec {input_fd}>&-
     wait "$remote_pid"
     ;;
-  normal) exec bash -c "$local_command" ;;
+  normal|acquire-error-second-host) exec bash -c "$local_command" ;;
   *) exit 2 ;;
 esac
 SH
@@ -102,6 +115,16 @@ wait "$!"
 printf 'completed\n' >"${MOCK_ROOT}/command-completed"
 SH
 chmod +x "${tmp_dir}/bin/ssh" "${tmp_dir}/bin/protected-command"
+
+assert_acquire_error_diagnostics() {
+  local host=$1 err_file=$2 ready_file=$3 max_bytes=$4
+  grep -Fq "namespace=pr-42 host=${host} phase=acquire local_exit=255 remote_release=unconfirmed" \
+    "$err_file" || fail "acquisition did not preserve the SSH status"
+  [ ! -e "$ready_file" ] || fail "command ran without a lock"
+  ! grep -Eq 'test-secret|test-bearer|::error::' "$err_file" || fail "unsafe diagnostics"
+  grep -Fq 'CF_ACCESS_CLIENT_SECRET=[redacted]' "$err_file" || fail "missing sanitized evidence"
+  [ "$(wc -c <"$err_file")" -lt "$max_bytes" ] || fail "unbounded holder diagnostics"
+}
 
 export PATH="${tmp_dir}/bin:$PATH"
 export JOB_REF=pr-42 METAL_HOSTS=metal.example.test METAL_USER=runner
@@ -134,12 +157,7 @@ for scenario in acquire-error release-error lost-release-ack wrong-receipt lost-
   }
   case "$scenario" in
     acquire-error)
-      grep -q 'namespace=pr-42 host=metal.example.test phase=acquire local_exit=255 remote_release=unconfirmed' \
-        "${MOCK_ROOT}/err" || fail "acquisition did not preserve the SSH status"
-      [ ! -e "${MOCK_ROOT}/command-ready" ] || fail "command ran without a lock"
-      ! grep -Eq 'test-secret|test-bearer|::error::' "${MOCK_ROOT}/err" || fail "unsafe diagnostics"
-      grep -Fq 'CF_ACCESS_CLIENT_SECRET=[redacted]' "${MOCK_ROOT}/err" || fail "missing sanitized evidence"
-      [ "$(wc -c <"${MOCK_ROOT}/err")" -lt 8700 ] || fail "unbounded holder diagnostics"
+      assert_acquire_error_diagnostics metal.example.test "${MOCK_ROOT}/err" "${MOCK_ROOT}/command-ready" 8700
       ;;
     release-error)
       grep -q 'phase=release local_exit=255 remote_release=confirmed' "${MOCK_ROOT}/err" ||
@@ -184,6 +202,44 @@ for scenario in acquire-error release-error lost-release-ack wrong-receipt lost-
   esac
   flock --exclusive --nonblock "${MOCK_ROOT}/holder.lock" true || fail "${scenario}: lock leaked"
 done
+
+# Multi-host partial acquisition failure must preserve the failing host's
+# sanitized diagnostics while still releasing the already-acquired host cleanly.
+MOCK_ROOT="${tmp_dir}/multi-host-acquire-error"
+MOCK_MODE=acquire-error-second-host
+mkdir -p "$MOCK_ROOT"
+status=0
+METAL_HOSTS=metal-a.example.test,metal-b.example.test \
+  timeout 15 "$lock_script" touch "${MOCK_ROOT}/command-ready" \
+  >"${MOCK_ROOT}/out" 2>"${MOCK_ROOT}/err" || status=$?
+[ "$status" -eq 1 ] || fail "multi-host acquire failure: expected exit 1, got ${status}"
+assert_acquire_error_diagnostics metal-b.example.test "${MOCK_ROOT}/err" "${MOCK_ROOT}/command-ready" 9400
+grep -Fq 'namespace=pr-42 host=metal-a.example.test phase=acquire local_exit=0 remote_release=confirmed' \
+  "${MOCK_ROOT}/err" || fail "multi-host acquire failure did not confirm release of earlier host"
+flock --exclusive --nonblock "${MOCK_ROOT}/holder.lock" true ||
+  fail "multi-host acquire failure leaked the earlier host lock"
+
+# Concurrent fast acquisition failures under scheduling contention must neither
+# lose state_dir diagnostics to a subshell EXIT trap nor stall waiting on the
+# readiness reader after SIGTERM.
+for burst_index in {1..16}; do
+  burst_root="${tmp_dir}/acquire-error-burst-${burst_index}"
+  mkdir -p "$burst_root"
+  (
+    MOCK_ROOT=$burst_root
+    MOCK_MODE=acquire-error
+    status=0
+    timeout 15 "$lock_script" touch "${MOCK_ROOT}/command-ready" \
+      >"${MOCK_ROOT}/out" 2>"${MOCK_ROOT}/err" || status=$?
+    [ "$status" -eq 1 ] || fail "concurrent acquire-error ${burst_index}: expected exit 1, got ${status}"
+    assert_acquire_error_diagnostics metal.example.test "${MOCK_ROOT}/err" "${MOCK_ROOT}/command-ready" 8700
+  ) &
+  burst_pids+=("$!")
+done
+for pid in "${burst_pids[@]}"; do
+  wait "$pid" || fail "concurrent acquire-error burst failed"
+done
+burst_pids=()
 
 # Cancellation preserves the caller's signal exit while releasing real locks
 # and stopping the protected command's process group.

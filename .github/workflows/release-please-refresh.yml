@@ -6,6 +6,7 @@ env:
 on:
   push:
     branches: ["main"]
+  workflow_dispatch:
 
 permissions:
   actions: write
@@ -14,22 +15,16 @@ permissions:
   issues: write
   checks: write
 
-# Only the newest main state is worth publishing to the release pull request, so
-# an in-flight refresh is cancelled by a newer push.
-concurrency:
-  group: release-please-pull-request
-  cancel-in-progress: true
-
 jobs:
   refresh-release-pull-request:
     concurrency:
       group: release-please-pr-validation
       cancel-in-progress: false
-    # Release commits are refreshed by release-please.yml instead, because that
-    # workflow creates the tags before it regenerates the pull request. Doing it
-    # here first would rebuild the pull request from a baseline whose releases do
-    # not exist yet and bump every just-released component a second time.
-    if: "${{ !startsWith(github.event.head_commit.message, 'chore: release') }}"
+    # Transitional push runs skip release commits because release-please.yml
+    # creates tags before regenerating the pull request. Explicit
+    # workflow_dispatch runs require refs/heads/main and verify below that no
+    # merged release PR is still untagged before invoking release-please.
+    if: "${{ (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') || (github.event_name == 'push' && !startsWith(github.event.head_commit.message, 'chore: release')) }}"
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -38,15 +33,18 @@ jobs:
           ref: main
           filter: blob:none
 
-      # Refreshing the release pull request is best effort. release-please force
-      # updates the release branch, and GitHub rejects that update while the
-      # release pull request is held by the merge queue. release-please also
-      # recomputes the pull request from scratch on every run, so a rejected
-      # refresh self-heals on the next push to main or on the release-please.yml
-      # refresh that follows the merge. Failing the job would only produce red
-      # runs that nobody acts on.
+      - name: Verify no untagged merged release PR is pending
+        if: ${{ github.event_name == 'workflow_dispatch' }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: bash .github/scripts/release/check-release-refresh-ready.sh
+
+      # On transitional push runs, refreshing the release pull request is best
+      # effort because GitHub rejects force-pushes while the release PR is held
+      # by the merge queue. Explicit workflow_dispatch runs fail loudly so
+      # callers do not mistake a failed refresh for an up-to-date PR.
       - id: release-please
-        continue-on-error: true
+        continue-on-error: ${{ github.event_name == 'push' }}
         uses: okou-ai/release-please-action@9d88edc37d41b22dcc46ab3fb56f19aec0e8b3d2 # v5.0.0-okou
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
@@ -55,7 +53,7 @@ jobs:
           skip-github-release: true
 
       - name: Report a refresh that did not land
-        if: ${{ steps.release-please.outcome == 'failure' }}
+        if: ${{ github.event_name == 'push' && steps.release-please.outcome == 'failure' }}
         run: |
           echo "::warning::release-please could not refresh the release pull request; the next push to main rebuilds it from scratch."
 

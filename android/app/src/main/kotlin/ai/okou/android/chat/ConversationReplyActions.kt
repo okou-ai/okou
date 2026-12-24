@@ -131,22 +131,26 @@ internal data class ResolvedTurnActions(
     val waitingForUsage: Boolean
         get() = usageRunId != null && usageResult == null
 
-    val isVisible: Boolean
+    val hasNonUsageActions: Boolean
         get() =
             activeDebugRunId != null ||
                 activeCopyReply != null ||
                 shareReplyId != null ||
                 forkMessage != null ||
-                feedback != null ||
-                credits != null ||
-                waitingForUsage
+                feedback != null
+
+    val isVisible: Boolean
+        get() = hasNonUsageActions || credits != null || waitingForUsage
+
+    fun withUsage(usageResult: RunUsageResult?): ResolvedTurnActions =
+        if (this.usageResult == usageResult) this else copy(usageResult = usageResult)
 }
 
 internal fun resolveTurnActions(
     row: ConversationTimelineRow,
     transcript: HistoryTranscript?,
     usageAnchors: Map<Any, String>,
-    usageResults: Map<String, RunUsageResult>,
+    usageResults: Map<String, RunUsageResult> = emptyMap(),
     debugRunLinksEnabled: Boolean,
     shareSelectionActive: Boolean,
     canShareReply: Boolean,
@@ -419,7 +423,8 @@ internal fun ConversationReplyActions(
             } else if (usageRunId != null) {
                 // Compose scales line height relative to the font size at large font scales.
                 // Measure a digit and round the padding separately, as the button does.
-                val measurer = rememberTextMeasurer(cacheSize = 1)
+                val measurer =
+                    LocalMarkdownTextMeasurer.current ?: rememberTextMeasurer(cacheSize = 1)
                 val digit = measurer.measure("0", usageTextStyle, maxLines = 1)
                 val lineHeight = with(LocalDensity.current) { digit.size.height.toDp() }
                 Spacer(

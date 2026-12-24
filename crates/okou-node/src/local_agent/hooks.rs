@@ -6,6 +6,7 @@ use std::fs;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
+use std::sync::Arc;
 use std::time::Duration;
 
 use serde_json::{Map, Value, json};
@@ -14,7 +15,7 @@ use tokio::process::Command;
 use tokio::time::timeout;
 
 use super::{
-    BLOCKING_HOLD_BUDGET_SECS, HOOK_TIMEOUT_SECS, Harness, HookInstallStatus, HooksHealth,
+    BLOCKING_HOLD_BUDGET_SECS, HOOK_TIMEOUT_SECS, Harness, HookInstallStatus, HooksHealth, Hub,
 };
 
 const OKOU_HOOK_MARKER: &str = "okou-node hook-relay";
@@ -134,6 +135,14 @@ impl Inspection {
 
 pub async fn inspect_hooks(home: &Path) -> HookReport {
     report(&HookPaths::from_env(home), Vec::new(), false).await
+}
+
+/// Publish the current hook status in the background: it queries the Codex CLI,
+/// which must not delay the node coming online or handling control messages.
+pub fn refresh_health(hub: Arc<Hub>, home: PathBuf) {
+    tokio::spawn(async move {
+        hub.set_hooks_health(inspect_hooks(&home).await.health);
+    });
 }
 
 /// Install hooks for every detected CLI. A config file that cannot be read or

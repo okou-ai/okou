@@ -2,7 +2,7 @@ package ai.okou.android
 
 import ai.okou.android.auth.WorkspaceSession
 import ai.okou.android.chat.ChromeProfileDiscovery
-import ai.okou.android.remotedevices.ChromeProfile
+import ai.okou.android.chat.ComputerChromeProfile
 import ai.okou.android.settings.EnabledFeatureSwitches
 import kotlinx.serialization.json.JsonPrimitive
 
@@ -14,11 +14,12 @@ internal const val MentionDevicesPath = "/api/remote-devices/directory"
 
 internal class ChromeMentionFixture(fixture: ComposerApiFixture) :
     WorkspaceSession by fixture.service {
-    val work = ChromeProfile("11223300-0000-4000-8000-000000000001", "Work")
-    val second = ChromeProfile("44556600-0000-4000-8000-000000000002", "Work")
+    val work = ComputerChromeProfile("11223300-0000-4000-8000-000000000001", "Work")
+    val second = ComputerChromeProfile("44556600-0000-4000-8000-000000000002", "Work")
     var allowed = true
     var enabled = true
-    var discover: suspend () -> List<ChromeProfile> = { listOf(work, second) }
+    var switchReads = 0
+    var discover: suspend () -> List<ComputerChromeProfile> = { listOf(work, second) }
     val hosts = mutableListOf<String>()
 
     init {
@@ -33,8 +34,10 @@ internal class ChromeMentionFixture(fixture: ComposerApiFixture) :
         }
     }
 
-    override suspend fun featureSwitches() =
-        EnabledFeatureSwitches(if (enabled) listOf("okouChromeExtension") else emptyList())
+    override suspend fun featureSwitches(): EnabledFeatureSwitches {
+        switchReads++
+        return EnabledFeatureSwitches(if (enabled) listOf("okouChromeExtension") else emptyList())
+    }
 
     override val chromeProfileDiscovery = ChromeProfileDiscovery { host, checkOwner ->
         checkOwner()

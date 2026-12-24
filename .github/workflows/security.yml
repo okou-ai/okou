@@ -350,10 +350,10 @@ jobs:
             .github/scripts/runner/cloudflare-ssh-setup.sh \
             .github/scripts/download-verified.sh \
             .github/scripts/neon-preview-branch.sh \
+            .github/scripts/release/check-release-refresh-ready.sh \
             .github/scripts/release/pass-release-pr-ci-gates.sh \
             .github/scripts/release/publish-okou-app-assets.sh \
             .github/scripts/release/publish-okou-node-r2.sh \
-            .github/scripts/runner/reconcile-and-start-runner-groups.sh \
             .github/actions/report-memory-peak/report.sh \
             .github/scripts/report-sccache-stats.sh \
             .github/scripts/release/resolve-desktop-version-change.sh \
@@ -374,6 +374,7 @@ jobs:
             .github/scripts/tests/wait-runner-image-cancellation-test.sh \
             .github/scripts/tests/check-release-please-component-releases-test.sh \
             .github/scripts/tests/check-release-please-workspace-coverage-test.sh \
+            .github/scripts/tests/check-release-refresh-ready-test.sh \
             .github/scripts/tests/check-workflow-shell-compatibility-test.sh \
             .github/scripts/tests/check-pr-ci-capacity-test.sh \
             .github/scripts/tests/ci-source-revision-workflow-test.sh \
@@ -446,7 +447,11 @@ jobs:
           shellcheck -x -P .github/scripts:.github/scripts/runner .github/scripts/runner/runner-image-architecture.sh .github/scripts/tests/runner-image-architecture-test.sh
           shellcheck -x -P .github/scripts:.github/scripts/runner .github/scripts/runner/prepare-runner-image.sh .github/scripts/tests/prepare-runner-image-test.sh
           shellcheck -x -P .github/scripts/runner .github/scripts/runner/prune-runner-idle.sh .github/scripts/runner/reconcile-runner-binary-groups.sh
-          shellcheck -x -P .github/scripts/runner .github/scripts/runner/wait-runner-image.sh
+          shellcheck -x -P .github/scripts/runner \
+            .github/scripts/runner/runner-image-host-check.sh \
+            .github/scripts/runner/wait-runner-image.sh \
+            .github/scripts/runner/wait-runner-image-groups.sh \
+            .github/scripts/runner/reconcile-and-start-runner-groups.sh
           shellcheck -x -P .github/scripts/runner .github/scripts/runner/runner-image-context.sh .github/scripts/tests/runner-image-context-test.sh
           shellcheck -x -P .github/scripts/runner .github/scripts/tests/runner-release-staging-ansible-test.sh
           shellcheck -x -P crates/runner/tests/behavior/exec crates/runner/tests/behavior/exec/*.sh
@@ -454,8 +459,8 @@ jobs:
           # sh default used by container jobs.
           .github/scripts/checks/check-workflow-shell-compatibility.sh
 
-      - name: Test local setup and cloudflared provisioning scripts
-        run: node --test scripts/prepare.node-test.mjs scripts/cloudflared-ssh.node-test.mjs
+      - name: Test local setup, cloudflared provisioning and review prompt scripts
+        run: node --test scripts/prepare.node-test.mjs scripts/cloudflared-ssh.node-test.mjs scripts/review-prompts.node-test.mjs
 
       - name: Test owned Runner memory calibration collector
         run: python3 .github/scripts/tests/runner-memory-calibrate-test.py

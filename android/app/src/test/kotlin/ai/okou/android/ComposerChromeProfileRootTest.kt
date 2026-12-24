@@ -1,7 +1,6 @@
 package ai.okou.android
 
 import ai.okou.android.chat.*
-import ai.okou.android.remotedevices.ChromeProfile
 import androidx.compose.ui.test.*
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.awaitCancellation
@@ -42,7 +41,7 @@ internal class ComposerChromeProfileRootTest : ChatComposerRootTestFixture() {
     private val target = ComposerTarget(CHAT_PERSONAL)
     private val computer = ComposerMentionTarget.Computer(MentionDeviceId, "Mac")
 
-    private fun start(saved: List<ChromeProfile>) {
+    private fun start(saved: List<ComputerChromeProfile>) {
         app.sendGate.countDown()
         val profiles =
             if (saved.isEmpty()) "" else ""","chromeProfiles":${Json.encodeToJsonElement(saved)}"""
@@ -72,7 +71,7 @@ internal class ComposerChromeProfileRootTest : ChatComposerRootTestFixture() {
 
     @Test
     fun applyingByIdKeepsAnUnavailableSavedProfileAndChangesOnlyTheBinding() {
-        val saved = ChromeProfile(CHAT_EVENT, "Travel")
+        val saved = ComputerChromeProfile(CHAT_EVENT, "Travel")
         start(listOf(saved))
         input().assertTextContains("Travel", substring = true)
         openProfiles()
@@ -105,10 +104,9 @@ internal class ComposerChromeProfileRootTest : ChatComposerRootTestFixture() {
     fun disabledSwitchKeepsTheComputerUsableWithoutListingProfiles() {
         chrome.enabled = false
         start(emptyList())
-        val source = checkNotNull(checkNotNull(editor).mentionSource?.chrome)
-        compose.runOnIdle { source.switches.markDisabled("okouChromeExtension") }
         tag("chat-options-button").performClick()
         waitExists(hasTestTag("connector-sheet"))
+        awaitConversation { chrome.switchReads > 0 }
         text("Chrome profiles").assertDoesNotExist()
         assertTrue(chrome.hosts.isEmpty())
         assertEquals(computer, checkNotNull(editor).uiState.value.mentions(target).single().target)

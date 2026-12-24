@@ -78,7 +78,7 @@ function renameAudit() {
     action: "device.renamed",
     deviceId: computerUseHosts.id,
     connectionId: computerUseHosts.id,
-    connectionKind: "desktop",
+    connectionKind: computerUseHosts.hostKind,
     details: auditDetailsSql({
       displayName: computerUseHosts.displayName,
       allowed: computerUseHosts.accessAllowed,
@@ -493,8 +493,6 @@ const deleteDevice$ = command(async ({ get, set }, signal: AbortSignal) => {
       supportedCapabilities: computerUseHosts.supportedCapabilities,
       generation: computerUseHosts.connectionGeneration,
       auditEventId: remoteConnectionAuditSql(
-        computerUseHosts,
-        "desktop",
         "connection.node_removed",
         eq(computerUseHosts.hostKind, "standalone"),
       ).as("audit_event_id"),

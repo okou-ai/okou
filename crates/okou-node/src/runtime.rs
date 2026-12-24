@@ -129,12 +129,10 @@ pub async fn run_node_service(
     };
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     let _local_agent = {
-        let hub = node.local_agent.clone();
-        let home = options.home_dir.clone();
-        // Queries the Codex CLI, so it must not delay the node coming online.
-        tokio::spawn(async move {
-            hub.set_hooks_health(crate::local_agent::hooks::inspect_hooks(&home).await.health);
-        });
+        crate::local_agent::hooks::refresh_health(
+            node.local_agent.clone(),
+            options.home_dir.clone(),
+        );
         match crate::local_agent::server::listen(&options.config_path, node.local_agent.clone()) {
             Ok(task) => Some(tokio_util::task::AbortOnDropHandle::new(task)),
             Err(err) => {

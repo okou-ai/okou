@@ -726,12 +726,18 @@ internal fun HistoryMarkdownBlocks(
             )
         }
     val highlights =
-        MarkdownHighlightSlots(
-            isHighlighted = { path -> path == hit && highlight?.target?.highlighted == true },
-            applyModifier = { base, path, padding ->
-                base.conversationFindHighlight(highlight.takeIf { path == hit }, padding)
-            },
-        )
+        if (hit == null) NoOpMarkdownHighlightSlots
+        else
+            remember(hit, highlight) {
+                MarkdownHighlightSlots(
+                    isHighlighted = { path ->
+                        path == hit && highlight?.target?.highlighted == true
+                    },
+                    applyModifier = { base, path, padding ->
+                        base.conversationFindHighlight(highlight.takeIf { path == hit }, padding)
+                    },
+                )
+            }
     val wholeHighlightPadding =
         if (
             wholeHighlight != null &&

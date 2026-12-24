@@ -2912,7 +2912,6 @@ interface ChatThreadComposerContext {
   readonly onOptimisticSend?: (submission: ComposerSubmission) => void;
 }
 
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.create.imageSize$
 function createChatThreadComposerSignals(
   options: CreateChatThreadComposerSignalsOptions,
 ): ComposerSignals {
@@ -2970,7 +2969,6 @@ export const resumeThreadDraftHandoff$ = command(
   },
 );
 
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.create.imageSize$
 function createThreadComposerSignalsWithContext(
   threadId: string,
   chatEvents: ChatEventSignals,
@@ -3029,7 +3027,6 @@ function createThreadComposerSignalsWithContext(
 /**
  * Forks a passage into a new Chat with the default executor.
  */
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.prepare$.result.composer.create.imageSize$
 const createChatForwardComposerSignals: ChatForwardComposerFactory = (
   target: ChatForwardTarget,
   forward: ChatForwardContext,
@@ -3042,7 +3039,6 @@ const createChatForwardComposerSignals: ChatForwardComposerFactory = (
     projectId,
   );
   const prepare$ = command(
-    // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.composer.create.imageSize$
     ({ set }, signal: AbortSignal): ChatForwardComposerState => {
       signal.throwIfAborted();
       set(composer.setup$, signal);
@@ -3060,7 +3056,6 @@ const createChatForwardComposerSignals: ChatForwardComposerFactory = (
  * catches up the thread's events so the member can join running work there,
  * and it leaves that thread's saved draft untouched.
  */
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.composer.create.imageSize$
 export function createInPlaceThreadComposerSignals(
   threadId: string,
   onOptimisticSend: (submission: ComposerSubmission) => void,
@@ -3107,7 +3102,6 @@ function publicChatThreadScrollSignals(scroll: ChatThreadScrollSignals) {
   };
 }
 
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.responseFeedback.draft$
 export function createChatPanelSignals(
   threadId: string,
   draft: DraftSignals,
