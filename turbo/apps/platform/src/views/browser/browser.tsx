@@ -1133,11 +1133,9 @@ function BrowserTabPicker({
 
 function BrowserNewTabButton({
   signals,
-  creating,
   onCreate,
 }: {
   readonly signals: BrowserSignals;
-  readonly creating: boolean;
   readonly onCreate: () => Promise<string>;
 }) {
   const { t } = useTranslation();
@@ -1149,7 +1147,7 @@ function BrowserNewTabButton({
       aria-label={t(($) => {
         return $.browserViewer.newTab;
       })}
-      disabled={!canCreateTab || creating}
+      disabled={!canCreateTab}
       className="size-8"
       onClick={() => {
         detach(onCreate(), Reason.DomCallback);
@@ -1164,14 +1162,12 @@ function BrowserTabs({
   signals,
   actions,
   selecting,
-  creating,
   onSelect,
   onCreate,
 }: {
   readonly signals: BrowserSignals;
   readonly actions: ReactNode;
   readonly selecting: boolean;
-  readonly creating: boolean;
   readonly onSelect: (tabId: string) => Promise<void>;
   readonly onCreate: () => Promise<string>;
 }) {
@@ -1233,11 +1229,7 @@ function BrowserTabs({
           />
         )}
       </div>
-      <BrowserNewTabButton
-        signals={signals}
-        creating={creating}
-        onCreate={onCreate}
-      />
+      <BrowserNewTabButton signals={signals} onCreate={onCreate} />
       {actions && (
         <div ref={actionsRef} className="flex shrink-0 items-center gap-1">
           {actions}
@@ -1314,12 +1306,10 @@ export function BrowserLoadingStatus({
 function BrowserRecoveryActions({
   signals,
   recovery,
-  creating,
   onCreate,
 }: {
   readonly signals: BrowserSignals;
   readonly recovery: ReturnType<typeof useBrowserRecovery>;
-  readonly creating: boolean;
   readonly onCreate: () => Promise<string>;
 }) {
   const { t } = useTranslation();
@@ -1379,7 +1369,7 @@ function BrowserRecoveryActions({
         <Button
           type="button"
           size="sm"
-          disabled={!controls.canCreate || creating}
+          disabled={!controls.canCreate}
           onClick={() => {
             detach(onCreate(), Reason.DomCallback);
           }}
@@ -1420,12 +1410,10 @@ function useBrowserStatusText(signals: BrowserSignals, recovering: boolean) {
 
 function BrowserStatus({
   signals,
-  creating,
   contentVisible,
   onCreate,
 }: {
   readonly signals: BrowserSignals;
-  readonly creating: boolean;
   readonly contentVisible: boolean;
   readonly onCreate: () => Promise<string>;
 }) {
@@ -1458,7 +1446,6 @@ function BrowserStatus({
         <BrowserRecoveryActions
           signals={signals}
           recovery={recovery}
-          creating={creating}
           onCreate={onCreate}
         />
       )}
@@ -1585,7 +1572,6 @@ function BrowserContent({
   signals,
   selectedTabId,
   operations,
-  creating,
   onCreate,
   presence,
   placeholder,
@@ -1595,7 +1581,6 @@ function BrowserContent({
   readonly operations: readonly (
     Loadable<unknown> | { readonly state: "idle" }
   )[];
-  readonly creating: boolean;
   readonly onCreate: () => Promise<string>;
   readonly presence: ReactNode;
   readonly placeholder?: ReactNode;
@@ -1649,7 +1634,6 @@ function BrowserContent({
       {placeholder ?? (
         <BrowserStatus
           signals={signals}
-          creating={creating}
           contentVisible={contentVisible}
           onCreate={onCreate}
         />
@@ -1684,7 +1668,6 @@ export function Browser({
   const viewSignal = useViewSignal();
   const rootRef = useSet(signals.refs.root$);
   const [selectOperation, selectTab] = useLoadableSet(signals.selectTab$);
-  // Both New tab entry points share one request owner to prevent duplicate creation.
   const [createOperation, createTab] = useLoadableSet(signals.createTab$);
   return (
     <Tabs
@@ -1706,7 +1689,6 @@ export function Browser({
         signals={signals}
         actions={actions}
         selecting={selectOperation.state === "loading"}
-        creating={createOperation.state === "loading"}
         onSelect={(tabId) => {
           return selectTab(tabId, viewSignal);
         }}
@@ -1722,7 +1704,6 @@ export function Browser({
         signals={signals}
         selectedTabId={selectedTabId}
         operations={[selectOperation, createOperation]}
-        creating={createOperation.state === "loading"}
         onCreate={() => {
           return createTab(viewSignal);
         }}

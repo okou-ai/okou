@@ -888,6 +888,7 @@ type DiscoveryContext = ControllerContext<
   | "attachedState$"
   | "available$"
   | "bootstrapping$"
+  | "cancelCreation$"
   | "chosenOnce$"
   | "selectionAfterLoss$"
   | "connected$"
@@ -1116,6 +1117,7 @@ function createDiscoveryGraph(
             preferredTargetId: context.preferredTargetId,
             invalidated$,
             settleInput$,
+            targetRemoved$: context.cancelCreation$,
             changed$: discoveryChanged$,
             failed$: discoveryFailed$,
           },
@@ -1344,6 +1346,7 @@ function createDisplayGraph(
     | "clientState$"
     | "connected$"
     | "connection"
+    | "creatingTab$"
     | "model"
     | "selectableTabIds$"
   >,
@@ -1413,7 +1416,7 @@ function createDisplayGraph(
       : null;
   });
   const canCreate$ = computed((get) => {
-    if (!get(available$)) {
+    if (!get(available$) || get(context.creatingTab$)) {
       return false;
     }
     if (get(input$) !== null) {

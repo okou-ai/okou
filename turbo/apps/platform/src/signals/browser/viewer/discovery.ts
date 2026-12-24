@@ -24,6 +24,7 @@ interface DiscoveryOptions {
   readonly preferredTargetId: string | null;
   readonly invalidated$: Command<void, [boolean, AbortSignal]>;
   readonly settleInput$: Command<Promise<void>, [AbortSignal]>;
+  readonly targetRemoved$: Command<void, [string]>;
   readonly changed$: Command<void, [AbortSignal]>;
   readonly failed$: Command<void, [unknown, AbortSignal]>;
 }
@@ -138,6 +139,9 @@ function createDiscoveryLifecycle(
   const commit$ = command(
     ({ get, set }, event: InventoryEvent, signal: AbortSignal) => {
       set(model.inventory$, event);
+      if (event.type === "retired" || event.type === "closed") {
+        set(options.targetRemoved$, event.id);
+      }
       if (get(admitted$)) {
         set(options.changed$, signal);
       }

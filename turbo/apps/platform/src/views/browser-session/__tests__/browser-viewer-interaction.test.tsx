@@ -1148,6 +1148,8 @@ test.each(["before", "after"])(
     await waitFor(() => {
       expect(screen.queryByLabelText("Close New tab")).toBeNull();
     });
+    await expectStreamingAt(home);
+    await sendTo(remote, "main", "before receipt");
     await act(async () => {
       await creation.release();
     });
@@ -1167,6 +1169,37 @@ test.each(["before", "after"])(
     expect(errors.reports).toStrictEqual([]);
   },
 );
+test("A missing create receipt still reconnects after closing the new tab", async () => {
+  const advance = browserRecoveryClock(context.signal);
+  const remote = await localPair();
+  await startCreation(remote);
+  click(await screen.findByLabelText("Close New tab"));
+  await expectStreamingAt(home);
+  advance(30_001);
+  await screen.findByText("Reconnecting…");
+  advance(1001);
+  await expectStreamingAt(home);
+  await sendTo(remote, "main", "after reconnect");
+  expect(remote.connections()).toBe(2);
+  expect(remote.targets).toStrictEqual([primary, { ...sibling, windowId: 0 }]);
+});
+test("A second New tab can take input before the closed tab's receipt arrives", async () => {
+  const remote = await localPair();
+  const receipt = await startCreation(remote);
+  expect(newTabButton()).toBeDisabled();
+  click(await screen.findByLabelText("Close New tab"));
+  await expectStreamingAt(home);
+  expect(newTabButton()).toBeEnabled();
+  await userEvent.click(newTabButton());
+  await expectStreamingAt("");
+  const next = created(remote);
+  await sendTo(remote, next.targetId, "before receipt");
+  await act(async () => {
+    await receipt.release();
+  });
+  selected("New tab");
+  await sendTo(remote, next.targetId, "after receipt");
+});
 test("Closing a tab discovered by lookup during preparation leaves Example usable", async () => {
   const errors = context.mocks.sentry();
   const { cdp, openPage } = arrangeNativePage(
@@ -1184,6 +1217,8 @@ test("Closing a tab discovered by lookup during preparation leaves Example usabl
   await waitFor(() => {
     expect(cdp.targets).toStrictEqual([primary, sibling]);
   });
+  await expectStreamingAt(home);
+  await sendTo(cdp, "main", "before navigation reply");
   await act(async () => {
     await navigation.release();
   });
@@ -1293,12 +1328,56 @@ test("A late New tab failure leaves the user's choice of Other intact", async ()
   ).toBeNull();
   expect(errors.reports).toStrictEqual([]);
 });
+test("Closing a new tab during its window check immediately restores input on Example", async () => {
+  const remote = await localPair();
+  const proof = await holdPreparedTabCheck(remote, newTabButton());
+  await proof.received;
+  click(await screen.findByLabelText("Close New tab"));
+  await expectStreamingAt(home);
+  await sendTo(remote, "main", "before window reply");
+  await act(async () => {
+    await proof.release();
+  });
+  selected("Example");
+  expect(screen.queryByLabelText("Close New tab")).toBeNull();
+});
+test("Removing New tab elsewhere cancels its final lookup without reconnecting", async () => {
+  const advance = browserRecoveryClock(context.signal);
+  const { remote, info, errors } = await holdNewTabInfo();
+  const blank = created(remote);
+  await act(() => {
+    remote.event("Target.targetDestroyed", { targetId: blank.targetId });
+    remote.nativeEvent("tab-removed", blank);
+  });
+  await expectStreamingAt(home);
+  advance(30_001);
+  await sendTo(remote, "main", "after lookup deadline");
+  expect(remote.connections()).toBe(1);
+  await act(async () => {
+    await info.release();
+  });
+  selected("Example");
+  expect(errors.reports).toStrictEqual([]);
+});
+test("Closing Other keeps the switch to New tab active", async () => {
+  const { remote, info } = await holdNewTabInfo();
+  click(screen.getByLabelText("Close Other"));
+  await waitFor(() => {
+    expect(screen.queryByLabelText("Close Other")).toBeNull();
+  });
+  await info.release();
+  await expectStreamingAt("");
+  selected("New tab");
+  await sendTo(remote, created(remote).targetId, "new page");
+});
 test("Closing a new tab before its final target lookup fails keeps Example usable", async () => {
   const { remote, info, errors } = await holdNewTabInfo();
   click(screen.getByLabelText("Close New tab"));
   await waitFor(() => {
     expect(screen.queryByLabelText("Close New tab")).toBeNull();
   });
+  await expectStreamingAt(home);
+  await sendTo(remote, "main", "before lookup failure");
   await act(async () => {
     await info.reject("No target with given id found");
   });
