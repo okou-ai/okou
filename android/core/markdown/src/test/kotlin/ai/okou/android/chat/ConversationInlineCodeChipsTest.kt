@@ -416,6 +416,7 @@ class ConversationInlineCodeChipsTest {
         return hasColor(color, left..right, top..bottom)
     }
 
-    private fun PixelMap.hasColor(color: Color, xs: IntRange, ys: IntRange): Boolean =
-        ys.any { y -> xs.any { x -> this[x, y] == color } }
+    private fun PixelMap.hasColor(color: Color, xs: IntRange, ys: IntRange): Boolean = ys.any { y ->
+        xs.any { x -> this[x, y] == color }
+    }
 }

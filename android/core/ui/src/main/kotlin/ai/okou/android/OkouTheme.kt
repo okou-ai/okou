@@ -75,8 +75,7 @@ class GeistVariableFont(@FontRes val resId: Int, override val weight: FontWeight
         "GeistVariableFont(resId=$resId, weight=$weight, style=$style)"
 }
 
-private val BrandPrewarmWeights =
-    listOf(FontWeight.Normal, FontWeight.Medium, FontWeight.SemiBold)
+private val BrandPrewarmWeights = listOf(FontWeight.Normal, FontWeight.Medium, FontWeight.SemiBold)
 
 internal object GeistTypefaceLoader : AndroidFont.TypefaceLoader {
     private val cache = ConcurrentHashMap<Pair<Int, Int>, Typeface>()
