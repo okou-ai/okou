@@ -18,7 +18,7 @@ Like Desktop, publication uses GitHub-hosted macOS and the existing `production`
 environment approval. No local Mac, Apple account password, external beta review,
 or App Store release submission is part of routine publication. The release job
 checks out the exact release target and consumes its verified, immutable device
-archive from merge-group CI. It signs/exports a standard **TestFlight & App Store**
+archive built on main. It signs/exports a standard **TestFlight & App Store**
 IPA (`testFlightInternalTestingOnly=false`) and uploads it to App Store Connect
 without resolving packages, compiling, or retesting. Automated distribution still
 assigns builds only to the configured internal group. After internal acceptance,
@@ -166,8 +166,10 @@ Xcode upload validation still applies to the final distribution build.
 
 [Archive promotion](ARCHIVE_PROMOTION.md) defines the exact input fingerprints,
 prior-test evidence, immutable shared artifact storage/readiness, and release-target
-mapping. Ordinary queue entries run tests without publishing an archive.
-Only a queued iOS release builds and publishes an unsigned Release archive.
+mapping. The queue validates the release and records test evidence. After
+merge, `build-archive` runs alongside the production deployment queue and
+`publish-archive` verifies the release SHA and test evidence before signing.
+Retry a failed archive job in its original run to resume the iOS release.
 A metadata-only release can reuse verified simulator evidence for identical
 inputs. Missing evidence or mixed changes require fresh tests. Publication stamps the release version and build
 number into the promoted archive's bundle metadata. The

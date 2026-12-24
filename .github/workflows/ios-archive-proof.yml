@@ -4,6 +4,7 @@ on:
   pull_request:
     paths:
       - .github/workflows/ios-archive-proof.yml
+      - ios/scripts/archive-promotion.py
       - ios/scripts/archive-proof.py
       - ios/scripts/archive-proof.test.py
       - ios/scripts/build-archive-proof.sh

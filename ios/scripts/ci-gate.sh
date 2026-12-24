@@ -14,18 +14,18 @@ case "${SCRIPTS_NEEDED:?SCRIPTS_NEEDED is required}:${SCRIPT_CHECKS_RESULT:?SCRI
     ;;
 esac
 
-# Only the iOS release entry produces an archive. Its tests, build and
-# publication all run on hosted runners, even in a mixed merge group.
-case "${EVENT_NAME:?EVENT_NAME is required}:${IOS_NEEDED:-}:${IOS_RELEASE:?IOS_RELEASE is required}:${ARCHIVE_RESULT:-}:${PUBLISH_RESULT:-}" in
-  merge_group:true:true:success:success)
+# Release evidence must come from hosted validation, even in a mixed group.
+# The unsigned device build starts independently after the entry lands.
+case "${EVENT_NAME:?EVENT_NAME is required}:${IOS_NEEDED:-}:${IOS_RELEASE:?IOS_RELEASE is required}:${TEST_EVIDENCE_RESULT:-}" in
+  merge_group:true:true:success)
     if [[ "${NATIVE_MINI_RESULT:-}:${MINI_RESULT:-}" != skipped:skipped ]]; then
       echo "::error::A release requires hosted validation"
       exit 1
     fi
     ;;
-  *:*:false:skipped:skipped) ;;
+  *:*:false:skipped) ;;
   *)
-    echo "::error::Unexpected release archive results: event=$EVENT_NAME, needed=${IOS_NEEDED:-missing}, release=$IOS_RELEASE, archive=${ARCHIVE_RESULT:-missing}, publish=${PUBLISH_RESULT:-missing}"
+    echo "::error::Unexpected release test evidence: event=$EVENT_NAME, needed=${IOS_NEEDED:-missing}, release=$IOS_RELEASE, evidence=${TEST_EVIDENCE_RESULT:-missing}"
     exit 1
     ;;
 esac
@@ -73,13 +73,13 @@ esac
 
 case "$EVENT_NAME:${IOS_NEEDED:-}:${PACKAGES_RESULT:-}:${BUILD_RESULT:-}" in
   merge_group:true:success:success)
-    echo "Swift package and simulator checks passed. Release archive required: $IOS_RELEASE."
+    echo "Swift package and simulator checks passed. Release test evidence required: $IOS_RELEASE."
     ;;
   pull_request:true:success:success | workflow_dispatch:true:success:success)
     echo 'Swift package tests, iOS app build, simulator tests, and staging device artifacts passed.'
     ;;
   push:true:skipped:skipped)
-    echo 'Main consumes canonical archives; native build and tests are intentionally absent.'
+    echo 'Main push validation does not repeat native tests.'
     ;;
   *:false:skipped:skipped)
     echo 'iOS native checks were not needed for this event.'

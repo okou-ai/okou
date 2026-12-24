@@ -1,8 +1,8 @@
 # iOS archive promotion
 
-The iOS pipeline separates merge-group validation/builds from production signing,
-export, and TestFlight publication. Main never resolves packages, compiles, or
-runs simulator tests to recover a missing archive.
+The merge queue validates iOS and records test evidence. A push to main builds
+the unsigned Release archive from the merged release commit. Production signing,
+export and TestFlight publication use a verified archive without rebuilding.
 
 ## CI and test evidence
 
@@ -23,13 +23,10 @@ change to each other native input path. Partial Git fetches avoid downloading
 unrelated historical blobs. No matching executed tests retains the full native
 path.
 
-Change detection selects tests from the **whole merge group**. Ordinary queue
-entries run SwiftLint, Swift package tests and simulator validation. They
-neither build nor publish a Release archive. Only the squash entry whose
-subject starts with `chore: release` and whose own diff changes
-`ios/version.txt` requires a device archive. Each entry has its own required
-check. A later entry in the same group does not repeat an earlier release's
-archive build.
+Change detection selects tests from the **whole merge group**. Each squash entry
+has a required check. Only the entry whose subject starts with `chore: release`
+and whose own diff changes `ios/version.txt` must persist its release validation.
+No entry waits for a Release device build.
 
 Eligible ordinary PRs on main can use the
 [Mac worker](../ops/ios-simulator-runner/README.md). The default offloads
@@ -47,8 +44,7 @@ binds the repository, queue commit, run, attempt, normalized test fingerprint
 and actual toolchain. Ordinary entries need no publication credentials.
 Reruns can include producers from earlier attempts and do not issue receipts.
 
-For a queued iOS release, GitHub builds an unsigned device Release archive
-alongside the hosted checks. When the **whole group** contains only recognized
+Queued iOS releases use hosted checks. When the **whole group** contains only recognized
 release metadata, standalone Swift package tests start immediately. The App
 job checks published evidence in R2, then looks for a matching GitHub receipt.
 A pending predecessor has up to 90 seconds during the parallel build to land
@@ -64,12 +60,13 @@ from the original commit. The publisher repeats verification for the selected
 run before persisting the evidence in R2. Promotion remains independent of
 GitHub artifact retention.
 
-Script checks run independently on Linux. The Ubuntu publisher requires
-all selected checks, Linux lint, both hosted test jobs and the archive build
-to succeed. It verifies job and step success, producer attempts, complete
-source and toolchain fingerprints, and the archive checksum. The final
-`ci-gate-ios` requires both archive jobs to pass on an iOS release and
-both to be skipped otherwise. The same provenance checks apply at promotion.
+Script checks run independently on Linux. The Ubuntu `publish-tests` job
+requires all selected checks, Linux lint and both hosted test jobs to pass.
+It verifies the exact producer attempts and matching source and toolchain
+fingerprints. It binds the release entry's own package test run and the
+verified simulator evidence to the queue SHA in `validation.json`. The required
+`ci-gate-ios` checks that this job passed for an iOS release and was skipped
+otherwise. Ordinary first-attempt receipts keep their existing eligibility.
 
 Hosted simulator build/tests retain a 30-minute limit. Package tests and
 device compilation retain 15-minute limits. Measure the complete required
@@ -106,6 +103,30 @@ its fingerprint; claimed JSON hashes alone are insufficient. Missing test eviden
 selects full tests; corrupt evidence, permission errors, or unverifiable
 provenance stop the pipeline rather than masquerading as a cache miss.
 
+## Building after merge
+
+On a release push to main, `release-please.yml` starts `select-ios-archive`
+alongside the production deployment queue. It walks the push's first-parent
+history and selects the one release commit changing `ios/version.txt`. A later
+PR in the push cannot change the checkout. A push with no iOS version change
+skips the native build. Unknown history or ambiguous version changes fail closed.
+
+`build-archive` compiles that commit on macOS without signing credentials.
+The Ubuntu `publish-archive` job waits for release-please to confirm the same
+release target. It downloads the artifact from this run using the successful
+build attempt, verifies the exact main push and build step, recomputes the
+inputs and checksum, and rechecks the queue validation for that commit.
+Only then can it publish readiness. TestFlight requires both this job and
+`check-ios-release`. Other products have no dependency on the iOS archive.
+
+A failed selection or build alerts the configured release channel without
+waiting for the production queue. A failed publication also sends an alert.
+After fixing a transient failure, rerun the failed job in the original
+`release-please` run. A publisher retry uses the original producer attempt
+and a fresh publication namespace. If the seven-day transfer has expired,
+rerun `build-archive` and its dependent jobs for the original release.
+Never rerun successful signing or upload jobs to recover a missing input.
+
 ## Native build cache
 
 The independent `iOS Build Cache` workflow can be dispatched on `main` to seed
@@ -133,7 +154,7 @@ When the background Release writer needs a new compiler key, it starts with
 an empty compiler cache if the previous compressed payload exceeds 768 MiB.
 It checks the receipt before downloading and still restores matching SwiftPM
 sources. This limit applies only to inherited history. Exact hits, diagnostic
-builds and merge-group readers can still use larger verified payloads.
+builds and release builders can still use larger verified payloads.
 
 The R2 lifecycle rule for `ios-build-cache/` expires objects 14 days after
 upload. Reads do not extend this period. When a main warmer finds an exact
@@ -186,6 +207,7 @@ Objects use conditional `PutObject` with `If-None-Match: *`:
 
 ```text
 okou-ios/tests/<test-input-sha256>/evidence.json
+okou-ios/releases/<release-target-sha>/validation.json
 okou-ios/archives/<archive-input-sha256>/<builder-sha>/<run-id>/<attempt>/archive.tar.gz
 okou-ios/archives/<archive-input-sha256>/<builder-sha>/<run-id>/<attempt>/manifest.json
 okou-ios/inputs/<archive-input-sha256>/ready.json
@@ -200,7 +222,7 @@ verifies the existing complete archive. Test evidence and readiness are separate
 a successful upload does not prove tests passed.
 
 The manifest binds the archive SHA-256, full inputs/toolchain, app version,
-builder identity, and exact prior/current test evidence. Readiness binds its
+push SHA, build and publication attempts, and exact test evidence. Readiness binds its
 canonical manifest key and manifest SHA-256. Publication can fail if the installed
 AWS CLI or R2 does not support conditional writes; there is no unconditional-write
 fallback. Repository Actions read permission is required to verify provenance.
@@ -212,8 +234,8 @@ checks out `release-please.outputs.release_target`. Before calling App Store
 Connect, it computes that checkout's actual fingerprints, waits up to ten minutes
 for the **exact** readiness key, checks provenance and both checksums, and safely
 unpacks the device archive. It does not list archives, choose a latest successful
-run, or assume the merge-group and main SHAs match. The archive is bound to the
-release by that fingerprint, not by the version it was compiled under.
+run, or sign unverified input. A previous main build can own the same immutable
+fingerprint when only release metadata changed.
 
 After verification it writes an immutable `release-target → archive` mapping,
 including the release version, the version the archive was compiled under, the
@@ -247,10 +269,9 @@ separate submissions in App Store Connect. Processing/group availability checks
 and private symbol retention remain unchanged. Signing material and temporary
 IPA files are deleted on exit. A missing mapping input, archive, checksum, source
 identity, toolchain, or signing verification fails without rebuilding or
-retesting. Recovery requires
-restoring the exact immutable object or fixing the cause, not selecting another
-build. Runner-image Xcode/SDK drift between build and consumption also fails
-closed and requires matching merge-group inputs to be built again through CI.
+retesting. Restore the exact immutable object or fix the cause. Runner-image
+Xcode/SDK drift between validation, build and consumption requires a matching
+toolchain or a new release through CI.
 
 ## Export-only proof and rollout boundary
 
@@ -267,8 +288,8 @@ The main signing/export prerequisite passed in
 [run 37862058239](https://github.com/okou-ai/okou/actions/runs/37862058239) at commit
 `3e0f689475709a63a8ed534d11f34e583e8ac3f6`. That proves the local distribution
 export path, not App Store Connect acceptance or installation of this pipeline's
-first promoted build. Only the queued iOS release can seed the immutable
-records. Pre-protocol proof artifacts are ineligible for promotion.
+first promoted build. Only the main release workflow publishes canonical
+archives. Proof artifacts are ineligible for promotion.
 
 ## Verification without Apple access
 

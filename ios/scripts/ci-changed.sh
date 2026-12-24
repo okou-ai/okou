@@ -57,7 +57,7 @@ if [[ "$EVENT_NAME" == pull_request && "${HEAD_REF:-}" == release-please--branch
   needed=false
 fi
 # Every squash entry has its own required merge-group run. Test the whole
-# group, but only build for the release target that bumps iOS in this entry.
+# group, but only seal test evidence for the release target that bumps iOS in this entry.
 release=false
 if [[ "$EVENT_NAME" == merge_group ]]; then
   subject=$(git log -1 --format=%s)
