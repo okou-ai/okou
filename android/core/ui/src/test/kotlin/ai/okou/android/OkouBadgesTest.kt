@@ -256,23 +256,23 @@ class OkouBadgesTest : CoreUiActivityFixture() {
         val animationScale = mutableFloatStateOf(1f)
         var kind by mutableStateOf(OkouBadgeKind.Running)
         var contentMounts = 0
-        renderBadge(direction = { LayoutDirection.Ltr }, animationScale = animationScale) {
-            OkouActivityBadge(kind = kind) {
-                DisposableEffect(Unit) {
-                    contentMounts++
-                    onDispose {}
-                }
-                BadgeGlyph(useFolder = false)
-            }
-        }
         val running = OkouLightColors.running
-        compose.waitForIdle()
-        assertEquals(1, contentMounts)
 
         compose.withManualClock {
+            renderBadge(direction = { LayoutDirection.Ltr }, animationScale = animationScale) {
+                OkouActivityBadge(kind = kind) {
+                    DisposableEffect(Unit) {
+                        contentMounts++
+                        onDispose {}
+                    }
+                    BadgeGlyph(useFolder = false)
+                }
+            }
             compose.drawFrame()
+            assertEquals(1, contentMounts)
             val spinA = compose.onNodeWithTag("badge_host").captureToImage().asAndroidBitmap()
             compose.mainClock.advanceTimeBy(OkouMotion.runningSpinMillis / 4L)
+            compose.drawFrame()
             val spinB = compose.onNodeWithTag("badge_host").captureToImage().asAndroidBitmap()
             assertFalse("Running spinner should rotate while mounted", spinA.sameAs(spinB))
 
@@ -287,6 +287,7 @@ class OkouBadgesTest : CoreUiActivityFixture() {
             )
 
             compose.mainClock.advanceTimeBy(OkouMotion.pressMillis.toLong())
+            compose.drawFrame()
             val settledUnread = captureHost()
             settledUnread.assertPixelColor(52, 20, running, "Settled unread dot center")
             settledUnread.assertPixelColor(44, 20, BADGE_HOST_COLOR, "Settled 5 dp unread cutout")
@@ -300,15 +301,18 @@ class OkouBadgesTest : CoreUiActivityFixture() {
             )
             val staticA = compose.onNodeWithTag("badge_host").captureToImage().asAndroidBitmap()
             compose.mainClock.advanceTimeBy(OkouMotion.runningSpinMillis / 4L)
+            compose.drawFrame()
             val staticB = compose.onNodeWithTag("badge_host").captureToImage().asAndroidBitmap()
             assertTrue("Spinner must stop animating once unmounted", staticA.sameAs(staticB))
 
             stepSnapshot { kind = OkouBadgeKind.None }
             compose.mainClock.advanceTimeBy(OkouMotion.pressMillis + 50L)
+            compose.drawFrame()
             assertEquals(1, contentMounts)
             val cleared = captureHost()
             cleared.assertPixelColor(52, 20, BADGE_GLYPH_COLOR, "Cleared badge restores corner")
         }
+        compose.waitForIdle()
     }
 
     @Test
