@@ -9,6 +9,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -509,13 +510,17 @@ class MarkdownLayoutTest {
         val blocks = mutableStateOf(markdownBlocks(baseSource))
         val width = mutableStateOf(320.dp)
         val fontScale = mutableFloatStateOf(1f)
+        val layoutDirection = mutableStateOf(LayoutDirection.Ltr)
         val interactiveLinks = mutableStateOf(false)
         val showCards = mutableStateOf(false)
 
         compose.setContent {
             val baseDensity = LocalDensity.current
             val scaledDensity = Density(baseDensity.density, fontScale = fontScale.floatValue)
-            CompositionLocalProvider(LocalDensity provides scaledDensity) {
+            CompositionLocalProvider(
+                LocalDensity provides scaledDensity,
+                LocalLayoutDirection provides layoutDirection.value,
+            ) {
                 OkouTheme {
                     val measurer = rememberTextMeasurer()
                     CompositionLocalProvider(
@@ -575,17 +580,21 @@ class MarkdownLayoutTest {
         compose.waitForIdle()
         assertEquals(3, cache.size())
 
-        compose.runOnIdle { interactiveLinks.value = true }
+        compose.runOnIdle { layoutDirection.value = LayoutDirection.Rtl }
         compose.waitForIdle()
         assertEquals(4, cache.size())
 
-        compose.runOnIdle { showCards.value = true }
+        compose.runOnIdle { interactiveLinks.value = true }
         compose.waitForIdle()
         assertEquals(5, cache.size())
 
-        compose.runOnIdle { blocks.value = markdownBlocks(updatedSource) }
+        compose.runOnIdle { showCards.value = true }
         compose.waitForIdle()
         assertEquals(6, cache.size())
+
+        compose.runOnIdle { blocks.value = markdownBlocks(updatedSource) }
+        compose.waitForIdle()
+        assertEquals(7, cache.size())
 
         cache.clear()
         assertEquals(0, cache.size())

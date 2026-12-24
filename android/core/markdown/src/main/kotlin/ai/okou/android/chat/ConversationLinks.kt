@@ -57,6 +57,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.isSpecified
 import androidx.compose.ui.unit.sp
@@ -160,6 +161,7 @@ internal fun TextMeasurer.conversationTextWidth(
     constraints: Constraints,
     density: Density,
     actions: ConversationLinkActions?,
+    layoutDirection: LayoutDirection = LayoutDirection.Ltr,
 ): Int {
     if (!text.hasWidthAffectingAnnotations(actions != null))
         return measure(
@@ -167,6 +169,7 @@ internal fun TextMeasurer.conversationTextWidth(
                 style,
                 softWrap = false,
                 constraints = constraints,
+                layoutDirection = layoutDirection,
                 density = density,
             )
             .size
@@ -222,6 +225,7 @@ internal fun TextMeasurer.conversationTextWidth(
             softWrap = false,
             placeholders = placeholders,
             constraints = constraints,
+            layoutDirection = layoutDirection,
             density = density,
         )
         .size

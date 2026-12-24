@@ -727,6 +727,7 @@ private fun tableColumnWidths(
                     measurer = measurer,
                     body = body,
                     density = density,
+                    layoutDirection = layoutDirection,
                 )
             cache.put(key, computed)
             computed
@@ -739,6 +740,7 @@ private fun tableColumnWidths(
                 measurer = measurer,
                 body = body,
                 density = density,
+                layoutDirection = layoutDirection,
             )
         }
     }
@@ -752,6 +754,7 @@ internal fun computeTableColumnWidths(
     measurer: TextMeasurer,
     body: TextStyle,
     density: Density,
+    layoutDirection: LayoutDirection = LayoutDirection.Ltr,
 ): List<Dp> =
     with(density) {
         val wordCap = MarkdownTableWordMaximum + MarkdownTableHorizontalPadding * 2
@@ -774,7 +777,14 @@ internal fun computeTableColumnWidths(
             if (text.isEmpty()) return 0.dp
             if (exceedsWidthLowerBound(text, style, constraints.maxWidth)) return cap
             val textWidth =
-                measurer.conversationTextWidth(text, style, constraints, density, links)
+                measurer.conversationTextWidth(
+                    text,
+                    style,
+                    constraints,
+                    density,
+                    links,
+                    layoutDirection,
+                )
             return if (textWidth >= constraints.maxWidth) cap else (textWidth + padding).toDp()
         }
 
@@ -859,6 +869,7 @@ internal fun computeTableColumnWidths(
                             wordConstraints,
                             density,
                             links,
+                            layoutDirection,
                         )
                     if (measured >= wordMaxContentPx) wordCap else (measured + padding).toDp()
                 }
@@ -1009,9 +1020,9 @@ internal fun Density.exceedsWidthLowerBound(
 }
 
 /**
- * Natural column widths while they fit the viewport; otherwise distribute the viewport slack
- * above each column's floor, and overflow horizontally to [floors] only when the floors themselves
- * exceed [available] (matching Web `w-full max-w-full`).
+ * Natural column widths while they fit the viewport; otherwise distribute the viewport slack above
+ * each column's floor, and overflow horizontally to [floors] only when the floors themselves exceed
+ * [available] (matching Web `w-full max-w-full`).
  */
 internal fun sharedColumnWidths(natural: List<Dp>, floors: List<Dp>, available: Dp): List<Dp> {
     val total = natural.fold(0.dp, Dp::plus)
