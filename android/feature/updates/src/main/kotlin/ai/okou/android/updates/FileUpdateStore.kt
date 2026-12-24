@@ -8,44 +8,15 @@ import java.io.IOException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.SerializationException
 
 class FileUpdateStore(
     private val directory: File,
     private val dispatcher: CoroutineDispatcher = Dispatchers.IO,
-    private val legacyDirectory: File? = null,
 ) : UpdateStore {
     private val stateFile = directory.resolve("state.json")
     private val backupFile = directory.resolve("state.json.bak")
 
-    override suspend fun load(): UpdateRecord? =
-        withContext(dispatcher) {
-            val legacy = legacyDirectory
-            if (legacy == null || !legacy.exists()) return@withContext read(stateFile)
-            if (stateFile.isFile || backupFile.isFile) {
-                legacy.deleteRecursively()
-                return@withContext read(stateFile)
-            }
-
-            val record =
-                try {
-                    read(legacy.resolve(stateFile.name))
-                } catch (_: IOException) {
-                    null
-                } catch (_: SerializationException) {
-                    null
-                }
-            if (record != null) {
-                try {
-                    write(record)
-                } catch (_: IOException) {
-                    // Restore the decision from the retained source and retry on the next load.
-                    return@withContext record
-                }
-            }
-            legacy.deleteRecursively()
-            record
-        }
+    override suspend fun load(): UpdateRecord? = withContext(dispatcher) { read(stateFile) }
 
     override suspend fun save(record: UpdateRecord) = withContext(dispatcher) { write(record) }
 
