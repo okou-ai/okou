@@ -11,6 +11,7 @@ import {
   setPendingDeleteThreadId$,
 } from "../okou-page/sidebar-state.ts";
 import { currentChatThreadId$ } from "../chat-thread-list.ts";
+import { updatePanelParams$ } from "../route.ts";
 import {
   chatThreadArchiveContract,
   chatThreadMuteContract,
@@ -29,6 +30,7 @@ import { apiClient$ } from "../api-client.ts";
 import { settle } from "../utils.ts";
 import { i18n } from "../../i18n/index.ts";
 import { firstChatThreadPinOrder } from "@okouai/core/chat-thread-pin-order";
+import { sideChatId$ } from "./panel-location.ts";
 import {
   canonicalProjectChatThreads$,
   catchUpChatThreadEventSource$,
@@ -199,6 +201,8 @@ export const confirmPendingDeleteChatThread$ = command(
     signal.throwIfAborted();
     if (get(currentChatThreadId$) === threadId) {
       await set(navigateToNewChat$, signal);
+    } else if (get(sideChatId$) === threadId) {
+      set(updatePanelParams$, new URLSearchParams());
     }
   },
 );

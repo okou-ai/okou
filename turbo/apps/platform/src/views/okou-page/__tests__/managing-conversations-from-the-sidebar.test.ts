@@ -162,12 +162,12 @@ test("Switching chats during deletion keeps the new destination and removes the 
   expect(location.pathname).toBe(route(incident.id));
 });
 
-async function missingChatDialog(
-  activeId: string,
+async function workspaceWithMissingChat(
+  path: string,
   events: readonly ChatThreadEvent[] = [],
 ) {
   const threads = [release, incident];
-  await workspace(threads, route(activeId), () => {
+  await workspace(threads, path, () => {
     const stream = installChatListStream(context, {
       caseId: 864,
       snapshot: threads,
@@ -179,8 +179,34 @@ async function missingChatDialog(
       });
     });
   });
-  return deletion("Release plan");
 }
+
+test.each([204, 404])(
+  "Deleting the chat in the side panel closes only that panel after a %d response",
+  async (status) => {
+    const path =
+      route(incident.id) + "?pnl_type=chat&pnl_threadId=" + release.id;
+    if (status === 204) {
+      await workspace([release, incident], path);
+    } else {
+      await workspaceWithMissingChat(path, [
+        chatListEvent(864, 2, "deleted", release.id),
+      ]);
+    }
+    await screen.findByText("Release plan", {
+      selector: '[data-testid="chat-thread-header-title"]',
+    });
+    const dialog = await deletion("Release plan");
+    click(await findFastControl("button", "Delete", dialog));
+    await titles("Incident notes");
+    await waitFor(() => {
+      expect(location.search).toBe("");
+    });
+    expect(location.pathname).toBe(route(incident.id));
+    expect(screen.queryByText("Chat thread not found")).toBeNull();
+    await expect(findComposer()).resolves.toBeVisible();
+  },
+);
 
 test.each([
   ["deleted", release, "/"],
@@ -188,7 +214,7 @@ test.each([
 ] as const)(
   "Confirming after the chat was %s elsewhere reconciles the sidebar and keeps other chats open",
   async (change, active, destination) => {
-    const dialog = await missingChatDialog(active.id, [
+    await workspaceWithMissingChat(route(active.id), [
       change === "deleted"
         ? chatListEvent(864, 2, "deleted", release.id)
         : chatListEvent(864, 2, "sort_touched", release.id, { hidden: true }),
@@ -196,6 +222,7 @@ test.each([
         title: "Latest notes",
       }),
     ]);
+    const dialog = await deletion("Release plan");
     click(await findFastControl("button", "Delete", dialog));
     await titles("Latest notes");
     await waitFor(() => {
@@ -254,7 +281,8 @@ test("A late startup refresh keeps the deletion confirmed by a newer list sync",
 });
 
 test("A rejected deletion keeps the still-visible chat accessible", async () => {
-  const dialog = await missingChatDialog(release.id);
+  await workspaceWithMissingChat(route(release.id));
+  const dialog = await deletion("Release plan");
   click(await findFastControl("button", "Delete", dialog));
   await screen.findByText("Chat thread not found");
   await titles("Release plan", "Incident notes");
