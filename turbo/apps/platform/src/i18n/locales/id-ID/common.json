@@ -1978,6 +1978,7 @@
       },
       "cardPrompt": "Bantu saya menyesuaikan desain Natal ini. Tanyakan dulu apa yang ingin saya ubah. {{url}}",
       "cards": "Buat kartu",
+      "christmas": "Natal",
       "fill": "Isi contoh",
       "fireworks": {
         "description": "Hiasi langit dengan kembang api, foto, dan harapan.",
@@ -1985,6 +1986,27 @@
         "title": "Kembang api harapan"
       },
       "hint": "Apa yang ingin Anda ubah?",
+      "holidayTitle": "Studio Perayaan",
+      "newYear": "Tahun Baru",
+      "newYearCardPrompt": "Bantu saya menyesuaikan desain Tahun Baru ini. Tanyakan dulu apa yang ingin saya ubah. {{url}}",
+      "newYearSites": {
+        "fortune": {
+          "description": "Putar kapsul keberuntungan 2027",
+          "sample": "Sesuaikan mesin keberuntungan ini untuk pesta tim kami dengan lelucon khas dan kartu emas 2027.",
+          "title": "Golden Fortune 2027"
+        },
+        "maison": {
+          "description": "Usap kaca untuk kembang api Paris",
+          "sample": "Ubah etalase kristal Paris ini menjadi toko hadiah Tahun Baru untuk studioku dengan kartu segel lilin.",
+          "title": "Maison Verre 2027"
+        },
+        "pinball": {
+          "description": "Bidik 2-0-2-7 untuk multiball",
+          "sample": "Buat permainan pinball Tahun Baru untuk teman-temanku dengan nama kami di bumper dan tiket skor tertinggi.",
+          "title": "Midnight Pinball 2027"
+        }
+      },
+      "newYearTitle": "Studio Tahun Baru",
       "open": "Buka situs",
       "reference": "Buat situs berdasarkan {{title}} ({{url}}).",
       "request": "Permintaan Anda",
@@ -5257,7 +5279,6 @@
     "deleteTitle": "Hapus proyek?",
     "deletingThreads": "Menghapus…",
     "description": "Kelompokkan percakapan yang berkaitan.",
-    "empty": "Belum ada chat",
     "expand": "Luaskan",
     "fromChat": "Buat proyek dari chat ini",
     "hidePath": "Sembunyikan jalur",
@@ -6898,9 +6919,6 @@
       "workflow": "Alur kerja",
       "workflows": "Alur kerja"
     },
-    "createDialog": {
-      "createWorkflow": "Buat alur kerja"
-    },
     "detail": {
       "access": {
         "editorHelp": "Anggota dapat mengedit konten dan file",
@@ -7029,7 +7047,6 @@
     "workspace": {
       "copyDescription": "Buat alur kerja pribadi Anda di ruang kerja ini. Hanya otomatisasi Anda yang disalin.",
       "copyExists": "Anda sudah memiliki alur kerja pribadi dengan nama ini. Buka untuk melanjutkan.",
-      "createDescription": "Buat alur kerja bersama Okou pribadi Anda di ruang kerja ini.",
       "descriptionHelp": "Beri tahu Okou kapan menggunakan alur kerja ini.",
       "makePrivateCopy": "Buat salinan pribadi",
       "openPrivateCopy": "Buka salinan pribadi",

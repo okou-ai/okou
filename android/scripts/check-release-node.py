@@ -32,5 +32,5 @@ def check_node(apk, analyzer):
 
 
 if __name__ == "__main__":
-    analyzer = Path(os.environ["ANDROID_HOME"]) / "cmdline-tools/13114758/bin/apkanalyzer"
+    analyzer = Path(os.environ["ANDROID_HOME"]) / "cmdline-tools/17093898/bin/apkanalyzer"
     check_node(sys.argv[1], analyzer)

@@ -109,8 +109,14 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
   },
   [FeatureSwitchKey.HolidayTemplates]: {
     maintainer: "bingjie@okou.ai",
-    description: "Open the holiday template collection from the Create card.",
+    description: "Open Christmas templates from the Create card.",
     enabled: true,
+  },
+  [FeatureSwitchKey.NewYear]: {
+    maintainer: "bingjie@okou.ai",
+    description: "Open New Year templates from the Create card.",
+    enabled: false,
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
   [FeatureSwitchKey.ComposerWebsiteCategories]: {
     maintainer: "bingjie@okou.ai",

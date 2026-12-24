@@ -59,10 +59,12 @@ final class MessageArtifactResourceTests: XCTestCase {
       """
       ![Train](</artifacts/image00001.png> "1600x900") · ![Lake](</artifacts/image00002.png> "800x450")
 
-      ![Letter](</artifacts/image00003.png> "900x1200") · ![Long](</artifacts/image00004.png> "1080x15040")
+      ![Letter](</artifacts/image00003.png> "900x1200") · ![Phone](</artifacts/image00004.png> "1179x2556")
+      ![Story](</artifacts/image00005.png> "1080x1920") · ![Long](</artifacts/image00006.png> "1080x15040")
       """)
-    XCTAssertEqual(rows.map { $0.items.count }, [2, 1, 1])
-    XCTAssertEqual(rows.map(\.ratio), [16.0 / 9, 0.75, 9.0 / 16])
+    XCTAssertEqual(rows.map { $0.items.count }, [2, 1, 1, 1, 1])
+    let expectedRatios: [CGFloat] = [16.0 / 9, 0.75, 1179.0 / 2556, 9.0 / 16, 9.0 / 20]
+    XCTAssertEqual(rows.map(\.ratio), expectedRatios)
   }
 
   func testUnsizedPreviewsKeepTheirOwnFrameEvenBesideAMatchingWideImage() async throws {

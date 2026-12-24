@@ -135,11 +135,15 @@ function isMailRateLimitedError(error: unknown): boolean {
   );
 }
 
-interface MailDraftMutationRequest {
+type MailDraftMutationRequest = {
   readonly action: "send" | "delete";
-  readonly canContinueBatch?: () => boolean;
-  readonly reviewedMessageId: string | undefined;
-}
+} & (
+  | { readonly visibleDraft: MailDraft; readonly canContinueBatch?: never }
+  | {
+      readonly canContinueBatch: () => boolean;
+      readonly reviewedMessageId: string | undefined;
+    }
+);
 
 // A regular Gmail draft also has a message ID. Only a reviewed preview binds
 // that ID to the MCP action the user saw.
@@ -168,7 +172,7 @@ export interface MailDraftSignals extends MailDraftDescriptor {
   /** Shared across single cards, batch rows and their panels. */
   readonly approval$: Computed<GmailReview | null>;
   readonly outcome$: Computed<MailDraftOutcome | null>;
-  readonly ready$: Computed<Promise<boolean>>;
+  readonly writableDraft$: Computed<Promise<MailDraft | null>>;
   readonly writing$: Computed<MailDraftMutationRequest["action"] | null>;
   readonly mutate$: Command<
     Promise<MailDraftMutationResult>,
@@ -180,12 +184,9 @@ export interface MailDraftSignals extends MailDraftDescriptor {
     [SendMailDraftBatchItem]
   >;
   readonly markBatchSendInterrupted$: Command<void, []>;
-  readonly delete$: Command<
-    Promise<boolean>,
-    [string | undefined, AbortSignal]
-  >;
+  readonly delete$: Command<Promise<boolean>, [MailDraft, AbortSignal]>;
   readonly readGmail$: Command<Promise<void>, [AbortSignal]>;
-  readonly send$: Command<Promise<void>, [string | undefined, AbortSignal]>;
+  readonly send$: Command<Promise<void>, [MailDraft, AbortSignal]>;
 }
 
 // The registry retains provider outcomes across history traversal. Bind its
@@ -278,15 +279,15 @@ export type MailDraftCardSignalsRegistry = CardSignalsRegistry<
 
 export const deleteStandaloneMailDraft$: Command<
   Promise<void>,
-  [MailDraftSignals, string | undefined, AbortSignal]
+  [MailDraftSignals, MailDraft, AbortSignal]
 > = command(
   async (
     { set },
     draft: MailDraftSignals,
-    reviewedMessageId: string | undefined,
+    visibleDraft: MailDraft,
     signal: AbortSignal,
   ) => {
-    await set(draft.delete$, reviewedMessageId, signal);
+    await set(draft.delete$, visibleDraft, signal);
   },
 );
 
@@ -400,26 +401,33 @@ function createAttachmentPreviews(
   };
 }
 
+function isWritableDraft(draft: MailReviewDraft): boolean {
+  return (
+    draft.status === "draft" &&
+    draft.detailAvailable &&
+    draft.accessStatus !== "reconnect"
+  );
+}
+
 export function isMailDraftReady(draft: MailReviewDraft | null): boolean {
   return (
     draft !== null &&
-    draft.status === "draft" &&
-    draft.detailAvailable &&
-    draft.accessStatus !== "reconnect" &&
+    isWritableDraft(draft) &&
     draft.to.length + draft.cc.length + draft.bcc.length > 0
   );
 }
 
-function canMutateDraft(
-  draft: MailDraft | null,
-  action: "send" | "delete",
-): boolean {
+function canMutateDraft(draft: MailDraft, request: MailDraftMutationRequest) {
+  // A single action belongs to the exact snapshot on screen. A batch
+  // rereads each member, so it compares the reviewed provider revision.
+  const matches = request.canContinueBatch
+    ? request.reviewedMessageId === gmailReviewId(draft)
+    : request.visibleDraft === draft;
   return (
-    draft !== null &&
-    draft.status === "draft" &&
-    draft.detailAvailable &&
-    draft.accessStatus !== "reconnect" &&
-    (action !== "send" || isMailDraftReady(draft))
+    matches &&
+    (request.action === "send"
+      ? isMailDraftReady(draft)
+      : isWritableDraft(draft))
   );
 }
 
@@ -581,11 +589,7 @@ function createPerformMutationCommand(context: MailDraftMutationContext) {
             : "failed";
         return { action, outcome, error: read.reason };
       }
-      if (
-        !read.value ||
-        !canMutateDraft(read.value, action) ||
-        request.reviewedMessageId !== gmailReviewId(read.value)
-      ) {
+      if (!read.value || !canMutateDraft(read.value, request)) {
         set(setWriting$, null);
         return { action, outcome: "skipped" };
       }
@@ -671,11 +675,12 @@ function createBatchItemCommands(context: MailDraftMutationContext) {
 
 function createMailDraftMutations(context: MailDraftMutationContext) {
   const { draft$, outcome$, writing$, setWriting$, setOutcome$ } = context;
-  const ready$ = computed(async (get) => {
+  const writableDraft$ = computed(async (get) => {
     if (isLockedOutcome(get(outcome$))) {
-      return false;
+      return null;
     }
-    return isMailDraftReady(await get(draft$));
+    const draft = await get(draft$);
+    return draft && isWritableDraft(draft) ? draft : null;
   });
 
   const perform$ = createPerformMutationCommand(context);
@@ -705,12 +710,12 @@ function createMailDraftMutations(context: MailDraftMutationContext) {
   const delete$ = command(
     async (
       { set },
-      reviewedMessageId: string | undefined,
+      visibleDraft: MailDraft,
       signal: AbortSignal,
     ): Promise<boolean> => {
       const result = await set(
         mutate$,
-        { action: "delete", reviewedMessageId },
+        { action: "delete", visibleDraft },
         signal,
       );
       if (result.error) {
@@ -723,12 +728,12 @@ function createMailDraftMutations(context: MailDraftMutationContext) {
   const send$ = command(
     async (
       { set },
-      reviewedMessageId: string | undefined,
+      visibleDraft: MailDraft,
       signal: AbortSignal,
     ): Promise<void> => {
       const result = await set(
         mutate$,
-        { action: "send", reviewedMessageId },
+        { action: "send", visibleDraft },
         signal,
       );
       if (result.error) {
@@ -745,7 +750,7 @@ function createMailDraftMutations(context: MailDraftMutationContext) {
   );
 
   return {
-    ready$,
+    writableDraft$,
     mutate$,
     writing$,
     ...createBatchItemCommands(context),

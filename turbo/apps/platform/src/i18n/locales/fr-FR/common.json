@@ -2000,6 +2000,7 @@
       },
       "cardPrompt": "Aidez-moi à personnaliser ce modèle de Noël. Demandez-moi d’abord ce que je veux changer. {{url}}",
       "cards": "Créer une carte",
+      "christmas": "Noël",
       "fill": "Insérer un exemple",
       "fireworks": {
         "description": "Illuminez le ciel avec vos photos et vos vœux.",
@@ -2007,6 +2008,27 @@
         "title": "Feu de vœux"
       },
       "hint": "Que souhaitez-vous modifier ?",
+      "holidayTitle": "Atelier des fêtes",
+      "newYear": "Nouvel An",
+      "newYearCardPrompt": "Aidez-moi à personnaliser ce modèle du Nouvel An. Demandez-moi d’abord ce que je veux changer. {{url}}",
+      "newYearSites": {
+        "fortune": {
+          "description": "Tournez pour votre capsule 2027",
+          "sample": "Personnalise cette machine à prédictions pour notre soirée d’équipe avec des clins d’œil et une carte dorée 2027.",
+          "title": "Golden Fortune 2027"
+        },
+        "maison": {
+          "description": "Essuyez le verre, voyez les feux",
+          "sample": "Transforme cette vitrine parisienne en boutique du Nouvel An pour mon studio avec des objets sur mesure.",
+          "title": "Maison Verre 2027"
+        },
+        "pinball": {
+          "description": "Visez 2-0-2-7 pour le multibille",
+          "sample": "Crée un flipper du Nouvel An pour mes amis avec nos prénoms sur les bumpers et un ticket de score.",
+          "title": "Midnight Pinball 2027"
+        }
+      },
+      "newYearTitle": "Atelier du Nouvel An",
       "open": "Ouvrir le site",
       "reference": "Crée un site inspiré de {{title}} ({{url}}).",
       "request": "Votre demande",
@@ -5336,7 +5358,6 @@
     "deleteTitle": "Supprimer le projet ?",
     "deletingThreads": "Suppression en cours…",
     "description": "Regroupez les discussions liées.",
-    "empty": "Aucune discussion pour le moment",
     "expand": "Déplier",
     "fromChat": "Créer un projet à partir de cette discussion",
     "hidePath": "Masquer le chemin",
@@ -6990,9 +7011,6 @@
       "workflow": "Workflow",
       "workflows": "Workflows"
     },
-    "createDialog": {
-      "createWorkflow": "Créer un workflow"
-    },
     "detail": {
       "access": {
         "editorHelp": "Les membres peuvent modifier le contenu et les fichiers",
@@ -7121,7 +7139,6 @@
     "workspace": {
       "copyDescription": "Créez votre propre workflow privé dans cet espace de travail. Seules vos automatisations sont copiées.",
       "copyExists": "Vous avez déjà un workflow privé portant ce nom. Ouvrez-le pour continuer.",
-      "createDescription": "Créez un workflow avec votre Okou personnel dans cet espace de travail.",
       "descriptionHelp": "Indiquez à Okou quand utiliser ce workflow.",
       "makePrivateCopy": "Créer une copie privée",
       "openPrivateCopy": "Ouvrir la copie privée",

@@ -141,8 +141,9 @@ Personal Instructions, and workflow editors.
   height throughout each group. Limit portraits and squares to `400dp` wide
   and landscapes to `480dp`. Panoramas at least twice as wide as tall can use
   the available width, with a minimum frame height of one eighth of its width.
-  Fit the picture inside its rounded corners without a surrounding border.
-  For pages taller than a `9:16` preview, show the top and open the full page
+  Align the picture to the start of the frame and round the picture corners
+  without a surrounding border. Fit phone screenshots up to `9:20` in full.
+  For taller pages, show the top of a `9:20` preview and open the full page
   on tap. Apply these height limits before comparing previews.
   Use a small preview while the selected image loads. A single item has no
   thumbnail row or extra space. When a second distinct item joins the group,

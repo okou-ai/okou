@@ -2000,6 +2000,7 @@
       },
       "cardPrompt": "Aiutami a personalizzare questo modello natalizio. Prima chiedimi cosa voglio cambiare. {{url}}",
       "cards": "Crea un biglietto",
+      "christmas": "Natale",
       "fill": "Usa esempio",
       "fireworks": {
         "description": "Lancia fuochi d’artificio con foto e desideri.",
@@ -2007,6 +2008,27 @@
         "title": "Fuochi dei desideri"
       },
       "hint": "Cosa vuoi cambiare?",
+      "holidayTitle": "Laboratorio delle feste",
+      "newYear": "Capodanno",
+      "newYearCardPrompt": "Aiutami a personalizzare questo modello di Capodanno. Prima chiedimi cosa voglio cambiare. {{url}}",
+      "newYearSites": {
+        "fortune": {
+          "description": "Gira per la tua capsula 2027",
+          "sample": "Personalizza questa macchina della fortuna per la festa del team con battute e una card dorata 2027.",
+          "title": "Golden Fortune 2027"
+        },
+        "maison": {
+          "description": "Pulisci il vetro per i fuochi di Parigi",
+          "sample": "Trasforma questa vetrina parigina in cristallo in un negozio di Capodanno per il mio studio.",
+          "title": "Maison Verre 2027"
+        },
+        "pinball": {
+          "description": "Colpisci 2-0-2-7 per il multiball",
+          "sample": "Crea un flipper di Capodanno per i miei amici con i nostri nomi sui bumper e un biglietto del punteggio.",
+          "title": "Midnight Pinball 2027"
+        }
+      },
+      "newYearTitle": "Laboratorio di Capodanno",
       "open": "Apri il sito",
       "reference": "Crea un sito ispirato a {{title}} ({{url}}).",
       "request": "La tua richiesta",
@@ -5336,7 +5358,6 @@
     "deleteTitle": "Eliminare il progetto?",
     "deletingThreads": "Eliminazione in corso…",
     "description": "Raggruppa le chat correlate.",
-    "empty": "Ancora nessuna chat",
     "expand": "Espandi",
     "fromChat": "Crea un progetto da questa chat",
     "hidePath": "Nascondi percorso",
@@ -6990,9 +7011,6 @@
       "workflow": "Flusso di lavoro",
       "workflows": "Flussi di lavoro"
     },
-    "createDialog": {
-      "createWorkflow": "Crea flusso di lavoro"
-    },
     "detail": {
       "access": {
         "editorHelp": "I membri possono modificare contenuti e file",
@@ -7121,7 +7139,6 @@
     "workspace": {
       "copyDescription": "Crea il tuo flusso privato in questo spazio di lavoro. Vengono copiate solo le tue automazioni.",
       "copyExists": "Hai già un flusso privato con questo nome. Aprilo per continuare.",
-      "createDescription": "Crea un flusso con il tuo Okou personale in questo spazio di lavoro.",
       "descriptionHelp": "Indica a Okou quando usare questo flusso.",
       "makePrivateCopy": "Crea copia privata",
       "openPrivateCopy": "Apri copia privata",
