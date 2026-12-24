@@ -147,7 +147,8 @@ Personal Instructions, and workflow editors.
   accessibility focus when exit starts. Reverse interrupted fades from the
   current opacity. Skip fades and animated paging under reduced motion.
   Tap the main preview to open that item in the viewer. Preserve the original
-  order and return focus.
+  link (including its fragment), page order and return focus. When a link
+  repeats, open it at the first position with the tapped label.
 - **Access & loading:** Describe media using alt text, else authorized
   filename, else `Image` or `Video`. Load thumbnails and video posters on
   viewport entry using the shared disposable media cache without downloading

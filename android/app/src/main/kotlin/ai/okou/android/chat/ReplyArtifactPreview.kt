@@ -148,6 +148,11 @@ internal class ReplyMediaOpen(
     val focusKey: String,
     val autoPlay: Boolean,
 ) {
+    // A gallery renders a linked card through its inline media ID. The viewer keeps
+    // the original link, including any fragment, for that same control.
+    fun matches(focus: String, page: ArtifactPreviewEntry): Boolean =
+        focus == focusKey && (page.source == source || inlineImageSource(page.source) == source)
+
     fun orderedPages(
         turnKey: String,
         canOpenLink: (ConversationLink) -> Boolean,
@@ -162,7 +167,7 @@ internal class ReplyMediaOpen(
                 continue
             }
             // Keep the first position, but use the tapped destination and return control.
-            if (focus == focusKey && page.source == source) {
+            if (matches(focus, page)) {
                 pages[identity] = focus to page
             } else {
                 pages.putIfAbsent(identity, focus to page)
@@ -213,9 +218,7 @@ internal fun replyArtifactActions(
                     (page.source !in unavailable &&
                         (inlineImageSource(page.source) ?: page.source) !in unavailable)
             }
-            val start = pages.indexOfFirst { (focus, page) ->
-                focus == key && page.source == opening.source
-            }
+            val start = pages.indexOfFirst { (focus, page) -> opening.matches(focus, page) }
             request = null
             if (start >= 0) {
                 val names = images.authorizedNames(threadId)
