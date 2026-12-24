@@ -510,7 +510,7 @@ Opening that row requests
 compatible profiles from that computer under existing Computer Control.
 Keep ordinary mentions usable without connecting.
 
-In the [adaptive panel](../shared/components.md#menus-panels-and-confirmation-dialogs),
+In the [adaptive panel](../../../mobile/design/shared/components.md#menus-panels-and-confirmation-dialogs),
 show the computer name and a grouped list of checkboxes. Identify same-name
 profiles by their IDs. Keep saved choices checked, including those no longer
 offered. Mark these unavailable and allow explicit removal. Apply updates
