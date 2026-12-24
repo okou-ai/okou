@@ -1,12 +1,10 @@
 package ai.okou.android.chat
 
-import ai.okou.android.LaunchedWhileInteractive
 import ai.okou.android.rememberDestinationResumed
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 // Hints and descriptions belong to the picker only. Drafts keep the selected target.
@@ -17,12 +15,21 @@ internal data class ComposerSkill(
 )
 
 internal sealed interface ComposerSkills {
+    data object Checking : ComposerSkills
+
     data object Loading : ComposerSkills
 
     data object Failed : ComposerSkills
 
-    data class Loaded(val skills: List<ComposerSkill>) : ComposerSkills
+    data class Loaded(val skills: List<ComposerSkill>, val refreshFailed: Boolean = false) :
+        ComposerSkills
 }
+
+internal data class SkillProject(val id: String, val connectionId: String?, val path: String?)
+
+internal fun ConfirmedProject.skillProject() = SkillProject(id, connectionId, path)
+
+internal data class SkillSuggestions(val project: SkillProject, val state: ComposerSkills?)
 
 // A cached Project may lack folder metadata. The skills endpoint determines availability.
 internal fun ChatListUiState.skillWorkspace(
@@ -49,26 +56,17 @@ internal fun rememberComposerSkills(
     editor: ComposerTextController,
     entry: ComposerEntry,
     slashStart: Int,
-): ComposerSkills? {
+): SkillSuggestions? {
+    val catalog = model.skillCatalog ?: return null
     val context = model.skillContext ?: return null
     if (!rememberDestinationResumed()) return null
     val chats by context.collectAsStateWithLifecycle()
     val target = editor.target
-    val project = chats.skillWorkspace(target, entry) ?: return null
-    val id = project.id
-    // The response contains the entire index. Query changes only re-filter it locally.
-    var skills by
-        remember(model, editor, slashStart, id) {
-            mutableStateOf<ComposerSkills?>(
-                if (project.connectionId != null && project.path != null) ComposerSkills.Loading
-                else null,
-            )
-        }
-    LaunchedWhileInteractive(model, editor, slashStart, id) {
-        if (model.currentSkillWorkspace(target) == id) {
-            val result = model.readSkills(id)
-            if (model.currentSkillWorkspace(target) == id) skills = result
-        }
+    val project = chats.skillWorkspace(target, entry)?.skillProject() ?: return null
+    // A visit spans all edits of this token. Only the committed query changes the presentation.
+    return key(catalog, editor, slashStart, project) {
+        val results = remember { catalog.observe(project) }
+        val state by results.collectAsStateWithLifecycle(remember { catalog.initial(project) })
+        SkillSuggestions(project, state)
     }
-    return skills
 }

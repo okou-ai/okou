@@ -145,10 +145,17 @@ internal data class SkillMatch(
         get() = target.name
 }
 
+internal enum class SlashOrder {
+    Ranked,
+    WorkflowsFirst,
+    SkillsFirst,
+}
+
 internal data class WorkflowCandidates(
     val recent: List<WorkflowMatch> = emptyList(),
     val all: List<SlashMatch> = emptyList(),
     val skills: ComposerSkills? = null,
+    val order: SlashOrder = SlashOrder.Ranked,
 ) {
     val rows = recent + all
 }
@@ -156,10 +163,10 @@ internal data class WorkflowCandidates(
 internal fun ComposerWorkflowSnapshot?.slashCandidates(
     query: String,
     skills: ComposerSkills?,
+    order: SlashOrder = SlashOrder.Ranked,
 ): WorkflowCandidates {
     val commands = this?.candidates(query) ?: WorkflowCandidates()
-    if (skills == null) return commands
-    if (skills !is ComposerSkills.Loaded) return commands.copy(skills = skills)
+    if (skills !is ComposerSkills.Loaded) return commands.copy(skills = skills, order = order)
     val term = query.trim().removePrefix("/").lowercase()
     val matches =
         skills.skills
@@ -171,7 +178,15 @@ internal fun ComposerWorkflowSnapshot?.slashCandidates(
                 else null
             }
             .sortedBy { it.name }
-    return commands.copy(all = (commands.all + matches).sortedBy { it.rank }, skills = skills)
+    // A late first response can fill the tail, but cannot insert a row or heading above a hit.
+    return when (order) {
+        SlashOrder.Ranked ->
+            commands.copy(all = (commands.all + matches).sortedBy { it.rank }, skills = skills)
+        SlashOrder.WorkflowsFirst ->
+            commands.copy(all = commands.all + matches, skills = skills, order = order)
+        SlashOrder.SkillsFirst ->
+            WorkflowCandidates(all = matches + commands.rows, skills = skills, order = order)
+    }
 }
 
 internal fun ComposerWorkflowSnapshot.candidates(query: String): WorkflowCandidates {

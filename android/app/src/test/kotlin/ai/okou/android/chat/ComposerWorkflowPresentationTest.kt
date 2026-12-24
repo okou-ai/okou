@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -86,15 +87,18 @@ internal class ComposerWorkflowPresentationTest : ActivityFileFixture() {
         }
 
     @Test
-    fun aLateCatalogKeepsTheFirstSlashChoiceVisibleUnlessTheReaderHasScrolled() {
+    fun lateWorkflowRowsFollowVisibleSkillsAndRetainTheReadersAnchor() {
         val position = LazyListState()
+        val presentation = WorkflowSuggestionPresentation("")
         var state by mutableStateOf(WorkflowDirectoryState())
         var skills by mutableStateOf<ComposerSkills>(ComposerSkills.Loading)
         compose.setOkouContent {
+            val displayed = presentation.display(state, skills)
+            SideEffect { presentation.commit(displayed, visible = true) }
             Box(Modifier.height(96.dp)) {
                 ComposerWorkflowRows(
-                    state,
-                    state.snapshot.slashCandidates("", skills),
+                    displayed.directory,
+                    displayed.candidates,
                     position,
                     highlighted = null,
                     focusableRows = false,
@@ -105,21 +109,26 @@ internal class ComposerWorkflowPresentationTest : ActivityFileFixture() {
         val rows = (1..5).map { ComposerSkill(skill.copy(name = "check-$it")) }
         compose.runOnIdle { skills = ComposerSkills.Loaded(rows) }
         assertDisplayed("/check-1")
+        val bounds = text("/check-1").getUnclippedBoundsInRoot()
         compose.runOnIdle {
             state =
-                WorkflowDirectoryState(ComposerWorkflowSnapshot(listOf(alpha, beta), emptyList()))
+                WorkflowDirectoryState(
+                    ComposerWorkflowSnapshot(listOf(alpha, beta), listOf(beta.id)),
+                )
         }
-        assertDisplayed("/deploy-alpha")
+        assertEquals(bounds, text("/check-1").getUnclippedBoundsInRoot())
         compose.runOnIdle {
             assertFalse(position.canScrollBackward)
-            position.requestScrollToItem(3)
+            position.requestScrollToItem(1)
         }
         assertDisplayed("/check-2")
         compose.runOnIdle {
-            state = WorkflowDirectoryState(ComposerWorkflowSnapshot(listOf(beta), emptyList()))
+            skills = ComposerSkills.Loaded(rows.drop(1))
         }
         assertDisplayed("/check-2")
-        compose.runOnIdle { assertEquals(2, position.firstVisibleItemIndex) }
+        compose.runOnIdle { assertEquals(0, position.firstVisibleItemIndex) }
+        compose.runOnIdle { position.requestScrollToItem(4) }
+        assertDisplayed("/deploy-beta")
     }
 
     @Test

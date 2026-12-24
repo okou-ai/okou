@@ -417,15 +417,30 @@ by ID even if its cached row lacks connection or folder details.
 The server returns one skill per case-insensitive name. A workspace skill
 overrides a personal skill with the same name. Keep workflows separate.
 Use the selected active Project for New Chat. For replies, use the chat’s
-current Project, including one in the archive. Read on opening a slash
-query and filter locally. Discard the list when the workspace, target editor
-or visit changes. While results arrive, keep the list at the top until the
-user navigates or scrolls. Preserve a keyboard choice if the same result is
-still present, even if a same-name workflow appears above it. Keep workflows
-available while skills load or if access fails. Show `Loading skills` only
-when the connected folder is known. An unavailable workspace (404) keeps
-the ordinary workflow picker. Show `Couldn’t load skills` for other read
-failures. Keep `+` actions separate from slash search.
+current Project, including one in the archive.
+
+Use the [ten-minute catalog memory cache](../shared/state-and-feedback.md#catalog-memory-cache)
+for the skill list, scoped to the signed-in workspace, Project and connected
+folder. Show confirmed results (including an empty list) on entry and refresh
+silently. Filter locally. Refresh open lists on skill changes and reconnect.
+A skill change also invalidates closed lists because personal skills can be
+shared across Projects. A denied or unavailable Project loses its skill rows
+and cache immediately. Keep workflows available. Show `Loading skills` only
+for a known connection. A 404 leaves the ordinary workflow picker. For other
+failures, keep any still-authorized choices and show `Couldn’t load skills`
+once in the list, since a Snackbar would dismiss the popup.
+
+Both the popup and full-screen picker keep the displayed labels, hints,
+grouping and order for the current query. Background updates populate the
+cache. Apply new matches and ranking when the user commits a changed query
+(including deleting text) or reopens the picker. Scrolling, highlighting and
+IME composition do not adopt new matches. If a source has no snapshot yet,
+allow its first results to appear once input is committed. Append them after
+any matches already shown and reserve the popup height so tap targets stay
+in place. Keep the highlighted choice and reading position. Never keep a
+revoked or removed target. A skill changing path or scope loses its old row
+immediately. Recheck its exact binding before insertion. Changing workspace,
+Project, editor or visit starts a new presentation. Keep `+` actions separate.
 
 Use the same popup and short-window search for all slash results. When a
 workflow and both skill scopes share `/review`, offer the workflow and the
@@ -448,11 +463,9 @@ Trigger on a single caret inside an ASCII `/` token at start of text or after
 whitespace (ignoring full-width `／`, URLs/paths, or selections). Rank exact →
 prefix → contiguous → fuzzy (`>= 3` chars) matches case-insensitively with
 recent use tie-breaking (bare `/` shows up to 3 recent uses, then remaining
-workflows, with private commands taking precedence over shared ones). Keep
-labels and order stable until the query changes or reopens. Retire a suggestion
-as soon as its command is renamed, removed or assigned to another ID. During
-IME composition keep other matches for the last committed query visible and
-defer unrelated additions until the query changes or reopens. Clear the list
+workflows, with private commands taking precedence over shared ones). Retire
+a suggestion as soon as its command is renamed, removed or assigned to another
+ID, including during IME composition. Clear the list
 on access loss. Recheck the name and ID on tap or Enter before
 inserting text. After an accepted send, record only complete, valid command
 tokens in the user's text and quote notes. Ignore quoted passages and bound
@@ -717,6 +730,9 @@ trigger removes it optimistically (`Couldn’t skip the automation.` on failure)
   personal skill without an override and a saved personal reference after
   an override. Exercise touch, keyboard, the short-window picker, Back,
   project and editor changes during a read, access loss and failed-send retry.
+  Delay each source in turn and check that the first hit stays under the
+  finger. Reopen with cached skills and verify that changed hints, additions
+  and ranking wait for a new query while withdrawn bindings disappear.
 
 - Check chart-only, multiple charts, edit, clear, switching and reopen.
   Verify no shared draft write for choices alone and no choices in body

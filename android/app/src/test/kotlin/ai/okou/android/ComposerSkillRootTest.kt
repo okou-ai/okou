@@ -1,5 +1,6 @@
 package ai.okou.android
 
+import ai.okou.android.chat.ChatChanges
 import ai.okou.android.chat.ComposerFeedbackSelection
 import ai.okou.android.chat.ComposerMentionTarget
 import ai.okou.android.chat.ComposerTarget
@@ -13,6 +14,7 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasScrollToIndexAction
@@ -137,9 +139,11 @@ internal class ComposerSkillRootTest : ChatComposerRootTestFixture() {
         withTouchMode(false) {
             openProjectChat()
             val model = checkNotNull(editor)
-            input().performClick().performTextInput("请 /rev")
+            input().performClick().performTextInput("请 /re")
             waitExists(hasText("Workflow"))
             waitExists(hasText("Workspace skill"))
+            // Both sources are now available. A new query applies their combined ranking.
+            input().performTextReplacement("请 /rev")
             input().performKeyInput {
                 pressKey(Key.DirectionDown)
                 pressKey(Key.DirectionDown)
@@ -155,6 +159,83 @@ internal class ComposerSkillRootTest : ChatComposerRootTestFixture() {
             input().assertTextEquals("请  ")
             assertTrue(model.uiState.value.mentions(target).isEmpty())
         }
+
+    @Test
+    fun aLateExactSkillKeepsTheWorkflowUnderTheFingerUntilTheQueryChanges() {
+        val gate = LatchGate()
+        app.fixture.chats.interceptCommandPath(SKILLS) {
+            gate.hold()
+            jsonResponse(CATALOG.replace("\"review\"", "\"rev\""))
+        }
+        releaseLatches(gate.release) {
+            openProjectChat()
+            input().performClick().performTextInput("/rev")
+            val row = awaitLabel("Workflow")
+            val bounds = row.getUnclippedBoundsInRoot()
+            gate.release.countDown()
+            waitExists(hasText("Workspace skill"))
+            assertEquals(bounds, row.getUnclippedBoundsInRoot())
+            assertTrue(bounds.top < text("Workspace skill").getUnclippedBoundsInRoot().top)
+            input().performTextReplacement("/re")
+            input().performTextReplacement("/rev")
+            assertTrue(
+                text("Workspace skill").getUnclippedBoundsInRoot().top <
+                    text("Workflow").getUnclippedBoundsInRoot().top,
+            )
+            text("Workflow").performClick()
+            input().assertTextContains("/review ")
+            assertTrue(checkNotNull(editor).uiState.value.mentions(target).isEmpty())
+        }
+    }
+
+    @Test
+    fun cachedSkillsSurviveReopeningAndRefreshWithoutReorderingOrRebinding() {
+        openProjectChat()
+        input().performClick().performTextInput("/rev")
+        waitExists(hasText("Personal skill"))
+        input().performTextReplacement("")
+        waitGone(hasText("Personal skill"))
+        val gate = LatchGate()
+        app.fixture.chats.interceptCommandPath(SKILLS) {
+            gate.hold()
+            jsonResponse(
+                CATALOG.replace("team/SKILL.md", "updated/SKILL.md")
+                    .replace("review-mine", "review-new"),
+            )
+        }
+        releaseLatches(gate.release) {
+            input().performTextInput("/rev")
+            awaitConversation { gate.started.count == 0L }
+            waitExists(hasText("Personal skill"))
+            text("Loading skills").assertDoesNotExist()
+            gate.release.countDown()
+            waitGone(hasText("Personal skill"))
+            text("Workspace skill").assertDoesNotExist()
+            text("/review-new").assertDoesNotExist()
+            input().performTextReplacement("/revi")
+            awaitLabel("Workspace skill").performClick()
+            assertEquals(
+                workspace.copy(path = "updated/SKILL.md"),
+                checkNotNull(editor).uiState.value.mentions(target).single().target,
+            )
+        }
+    }
+
+    @Test
+    fun aLiveAccessLossRetiresCachedSkillsButLeavesTheWorkflowUsable() {
+        openProjectChat()
+        input().performClick().performTextInput("/review")
+        waitExists(hasText("Workspace skill"))
+        app.fixture.chats.interceptCommandPath(SKILLS) {
+            errorResponse("FORBIDDEN", "Unavailable", 403)
+        }
+        (app.realtimeService as TestRealtimeService).invalidate(ChatChanges(workspaceSkills = true))
+        waitExists(hasText("Couldn’t load skills"))
+        text("Workspace skill").assertDoesNotExist()
+        awaitLabel("Workflow").performClick()
+        input().assertTextContains("/review ")
+        assertTrue(checkNotNull(editor).uiState.value.mentions(target).isEmpty())
+    }
 
     @Test
     fun aLateWorkflowWithTheSameNameKeepsTheKeyboardSelectedSkill() =

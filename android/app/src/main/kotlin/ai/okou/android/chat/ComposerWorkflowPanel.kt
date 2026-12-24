@@ -34,6 +34,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -415,7 +416,7 @@ internal fun ComposerWorkflowPickerContent(
     pickerState: ComposerSuggestionPickerState,
     refreshOnOpen: Boolean = true,
     threadId: String? = null,
-    skills: ComposerSkills? = null,
+    skills: SkillSuggestions? = null,
     select: (SlashMatch) -> Unit,
 ) {
     val interactive = LocalDestinationInteractive.current
@@ -424,28 +425,29 @@ internal fun ComposerWorkflowPickerContent(
         LaunchedWhileInteractive(catalog, threadId) { catalog.showSuggestions(threadId) }
     val state = key(catalog) { catalog.state.collectAsStateWithLifecycle().value }
     val presentation =
-        remember(catalog, pickerState, committedQuery) {
-            WorkflowSuggestionPresentation()
+        remember(catalog, pickerState, committedQuery, skills?.project) {
+            WorkflowSuggestionPresentation(committedQuery)
         }
-    val displayedState = presentation.display(state, pickerState.hasPendingInput)
-    SideEffect { if (interactive) presentation.commit(displayedState, visible = true) }
-    val candidates =
-        remember(displayedState.snapshot, committedQuery, skills) {
-            displayedState.snapshot.slashCandidates(committedQuery, skills)
+    val pending = pickerState.hasPendingInput
+    val displayed =
+        remember(presentation, state, skills, pending) {
+            presentation.display(state, skills?.state, pending)
         }
+    SideEffect { if (interactive) presentation.commit(displayed, visible = true) }
+    val candidates = displayed.candidates
     val grouped = candidates.recent.isNotEmpty()
     val minimum = with(LocalDensity.current) { workflowMinimumHeight(grouped).toDp() }
     ComposerSuggestionPickerLayout(
         pickerState,
         stringResource(
-            if (skills == null) R.string.composer_workflow_search
+            if (candidates.skills == null) R.string.composer_workflow_search
             else R.string.composer_slash_search,
         ),
         "composer-workflow-search",
         minimum,
     ) {
         ComposerWorkflowRows(
-            displayedState,
+            displayed.directory,
             candidates,
             pickerState.position,
             null,
@@ -510,25 +512,24 @@ internal fun ComposerWorkflowRows(
     val hasSkills = candidates.skills != null
     val status =
         when {
-            candidates.skills == ComposerSkills.Failed -> R.string.composer_skills_failed
+            candidates.skills == ComposerSkills.Failed ||
+                (candidates.skills as? ComposerSkills.Loaded)?.refreshFailed == true ->
+                R.string.composer_skills_failed
             candidates.skills == ComposerSkills.Loading -> R.string.composer_skills_loading
             snapshot == null && state.failed -> R.string.composer_workflow_read_failed
             snapshot == null -> R.string.composer_workflow_loading
             candidates.rows.isNotEmpty() -> null
+            candidates.skills == ComposerSkills.Checking -> null
             hasSkills -> R.string.composer_slash_no_match
             snapshot.workflows.isEmpty() -> R.string.composer_workflow_empty
             else -> R.string.composer_workflow_no_match
         }
-    // Read the old viewport before LazyColumn remeasures. A late result can move
-    // the former first key below the fold even if the reader has never scrolled.
-    val first = if (hasSkills) candidates.rows.firstOrNull()?.id else null
-    val atTop = remember(position, first) { !position.canScrollBackward }
-    LaunchedEffect(position, first) {
-        if (interactive && first != null && highlighted == null && atTop) {
-            position.requestScrollToItem(0)
-        }
-    }
-    LazyColumn(Modifier.fillMaxWidth(), state = position) {
+    // The popup grows upwards. Reserve its viewport while a second source can fill the tail.
+    val reserveHeight = !focusableRows && candidates.order != SlashOrder.Ranked
+    LazyColumn(
+        Modifier.fillMaxWidth().then(if (reserveHeight) Modifier.fillMaxHeight() else Modifier),
+        state = position,
+    ) {
         if (grouped) {
             item("recent-heading") { WorkflowHeading(R.string.composer_workflow_recent) }
             items(candidates.recent, key = { it.workflow.id }) {

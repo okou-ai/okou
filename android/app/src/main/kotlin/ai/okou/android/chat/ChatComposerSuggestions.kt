@@ -60,9 +60,6 @@ private data class ActiveSuggestionTokens(
     val mention: MentionToken? = null,
     val workflow: WorkflowToken? = null,
 ) {
-    val isEmpty: Boolean
-        get() = mention == null && workflow == null
-
     companion object {
         val None = ActiveSuggestionTokens()
     }
@@ -201,31 +198,42 @@ internal fun ComposerSuggestionsHost(
             }
         }
     val mentionToken = tokens.mention
-    val workflowToken = tokens.workflow
+    val liveWorkflowToken = tokens.workflow
+    val workflowToken =
+        if (canSuggest && hasWorkflowCatalog && mentionToken == null)
+            key(activeController) {
+                val composing by remember { derivedStateOf { activeInput.composition != null } }
+                retainSearchResultsWhileComposing(
+                    liveWorkflowToken.takeUnless { composing },
+                    composing,
+                )
+            }
+        else null
     val suggestionDismissed by
-        remember(activeController, suggestions, tokens) {
+        remember(activeController, suggestions, mentionToken, workflowToken) {
             derivedStateOf {
                 val dismissed = suggestions.dismissedInput
-                if (dismissed == null || tokens.isEmpty) false
+                if (dismissed == null || (mentionToken == null && workflowToken == null)) false
                 else activeInput.draftPosition() == dismissed
             }
         }
     val workflowQuery = workflowToken?.query.orEmpty()
-    val workflowPresentation =
-        if (workflowToken == null || suggestionDismissed) null
-        else
-            remember(workflowCatalog, activeController, workflowToken) {
-                WorkflowSuggestionPresentation()
-            }
-    val displayedWorkflowState = workflowPresentation?.display(workflowState) ?: workflowState
     val workflowStart = workflowToken?.takeUnless { suggestionDismissed }?.range?.start
     val skills = workflowStart?.let { rememberComposerSkills(model, activeController, entry, it) }
-    val latestSkills by rememberUpdatedState(skills)
-    val workflowCandidates =
-        remember(displayedWorkflowState.snapshot, workflowQuery, workflowToken != null, skills) {
-            if (workflowToken == null) WorkflowCandidates()
-            else displayedWorkflowState.snapshot.slashCandidates(workflowQuery, skills)
+    val suggestionsAvailable =
+        !suggestionDismissed && visit == null && conversationSnackbar?.currentSnackbarData == null
+    val workflowPresentation =
+        if (workflowToken == null || !suggestionsAvailable) null
+        else
+            remember(workflowCatalog, activeController, workflowToken, skills?.project) {
+                WorkflowSuggestionPresentation(workflowQuery)
+            }
+    val pendingInput = activeInput.composition != null
+    val displayed =
+        remember(workflowPresentation, workflowState, skills, pendingInput) {
+            workflowPresentation?.display(workflowState, skills?.state, pendingInput)
         }
+    val workflowCandidates = displayed?.candidates ?: WorkflowCandidates()
     val workflowHeight =
         if (workflowToken != null) {
             workflowPanelHeight(
@@ -234,14 +242,11 @@ internal fun ComposerSuggestionsHost(
                 workflowCandidates.recent.isNotEmpty(),
             )
         } else null
-    val suggestionsAvailable =
-        !suggestionDismissed && visit == null && conversationSnackbar?.currentSnackbarData == null
     val mentionHeight =
         if (mentionToken != null) mentionPanelHeight(workflowAnchor.value, appBarHeight) else null
     val workflowOpen = suggestionsAvailable && workflowToken != null && workflowHeight != null
-    if (workflowPresentation != null) {
-        SideEffect { workflowPresentation.commit(displayedWorkflowState, visible = workflowOpen) }
-    }
+    if (workflowPresentation != null && displayed != null)
+        SideEffect { workflowPresentation.commit(displayed, visible = workflowOpen && resumed) }
     val workflowPosition = rememberLazyListState()
     // A late catalog can insert rows ahead of the choice. Keep only an unchanged match.
     var highlightedSlash by
@@ -321,12 +326,11 @@ internal fun ComposerSuggestionsHost(
                 suggestions.editFromPicker(latestEditingEnabled, latestActiveController.value) {
                     current ->
                     val skill = match.target
+                    val project = skills?.project ?: return@editFromPicker null
                     if (
                         current.workflowToken() != token ||
-                            skill.workspaceId != model.currentSkillWorkspace(target) ||
-                            (latestSkills as? ComposerSkills.Loaded)
-                                ?.skills
-                                ?.contains(match.skill) != true
+                            project != model.currentSkillWorkspace(target) ||
+                            model.skillCatalog?.contains(project, skill) != true
                     )
                         return@editFromPicker null
                     current.content.insertSkill(token, skill)
@@ -413,10 +417,10 @@ internal fun ComposerSuggestionsHost(
     }
     val activeSuggestion =
         when {
-            workflowOpen ->
+            workflowOpen && displayed != null ->
                 ActiveComposerSuggestion.Workflow(
                     heightLimit = workflowHeight,
-                    state = displayedWorkflowState,
+                    state = displayed.directory,
                     candidates = workflowCandidates,
                     position = workflowPosition,
                     highlighted = highlightedSlash?.takeIf { it in workflowCandidates.rows }?.id,
@@ -593,7 +597,7 @@ private fun ComposerSuggestionCompactSheets(
     mentionToken: MentionToken?,
     activeController: ComposerTextController,
     workflowCatalog: WorkflowRepository?,
-    skills: ComposerSkills?,
+    skills: SkillSuggestions?,
     workspaceProject: String?,
     mentionDestination: MentionDestination,
     conversationSnackbar: SnackbarHostState?,
@@ -611,7 +615,7 @@ private fun ComposerSuggestionCompactSheets(
             ComposerSuggestionSheet(
                 title =
                     stringResource(
-                        if (skills == null) R.string.composer_workflow_title
+                        if (skills?.state == null) R.string.composer_workflow_title
                         else R.string.composer_slash_title,
                     ),
                 query = workflowVisit.token.query,

@@ -1,7 +1,6 @@
 package ai.okou.android.chat
 
 import ai.okou.android.FeedbackReceipt
-import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.ComposerDraft
 import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.auth.WorkspaceIdentity
@@ -104,36 +103,24 @@ internal constructor(
     internal val skillContext
         get() = mentionSource?.chats
 
-    internal fun currentSkillWorkspace(target: ComposerTarget): String? {
+    internal fun currentSkillWorkspace(target: ComposerTarget): SkillProject? {
         if (!connection.canUseRemote()) return null
-        return skillContext?.value?.skillWorkspace(target, uiState.value.entry(target))?.id
+        return skillContext
+            ?.value
+            ?.skillWorkspace(target, uiState.value.entry(target))
+            ?.skillProject()
     }
 
-    internal suspend fun readSkills(projectId: String): ComposerSkills? =
-        try {
-            val result = connection.service.projectSkills(projectId)
-            if (result.projectId != projectId) throw ApiFailure.IncompatibleResponse()
-            val skills =
-                result.skills.map {
-                    ComposerSkill(
-                        ComposerMentionTarget.WorkspaceSkill(
-                            projectId,
-                            it.name,
-                            it.path,
-                            it.scope.name.lowercase(),
-                        ),
-                        it.description?.takeIf(String::isNotBlank),
-                        it.argumentHint?.takeIf(String::isNotBlank),
-                    )
-                }
-            if (!skills.all { it.target.isValidMention() }) throw ApiFailure.IncompatibleResponse()
-            ComposerSkills.Loaded(skills)
-        } catch (failure: ApiFailure) {
-            if (connection.current() && failure.isWorkspaceSessionFailure())
-                connection.onFailure(failure)
-            // Projects without an available workspace return 404, as in the Web picker.
-            if (failure is ApiFailure.Http && failure.status == 404) null else ComposerSkills.Failed
-        }
+    internal val skillCatalog =
+        if (service == null || mentionSource == null) null
+        else
+            ComposerSkillCatalog(
+                viewModelScope,
+                service::projectSkills,
+                mentionSource.invalidations,
+                connection::current,
+                connection.onFailure,
+            )
 
     internal fun reportVoiceFailure(error: Exception): Boolean {
         if (!connection.current() || !error.isWorkspaceSessionFailure()) return false

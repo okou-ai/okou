@@ -1,0 +1,176 @@
+package ai.okou.android.chat
+
+import ai.okou.android.CHAT_PROJECT
+import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.generated.ProjectSkills
+import ai.okou.android.api.generated.ProjectSkillsSkillsItem
+import ai.okou.android.api.generated.ProjectSkillsSkillsItemScope
+import ai.okou.android.workflows.ComposerWorkflow
+import ai.okou.android.workflows.ComposerWorkflowSnapshot
+import ai.okou.android.workflows.WorkflowDirectoryState
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.TestTimeSource
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+internal class ComposerSkillCatalogTest {
+    private val project = SkillProject(CHAT_PROJECT, "host", "/repo")
+    private val changes = MutableSharedFlow<ChatChanges>()
+    private val clock = TestTimeSource()
+    private val item =
+        ProjectSkillsSkillsItem(
+            "review",
+            "Original",
+            null,
+            "review/SKILL.md",
+            ProjectSkillsSkillsItemScope.WORKSPACE,
+        )
+    private val result = ProjectSkills(CHAT_PROJECT, "1:0", listOf(item))
+    private val target =
+        ComposerMentionTarget.WorkspaceSkill(CHAT_PROJECT, item.name, item.path, "workspace")
+
+    private fun TestScope.catalog(read: suspend (String) -> ProjectSkills) =
+        ComposerSkillCatalog(backgroundScope, read, changes, { true }, { throw it }, clock)
+
+    @Test
+    fun confirmedEmptyIsWarmOnlyForTheSameFolderUntilTenMinutesAfterReading() = runTest {
+        val catalog = catalog { result.copy(skills = emptyList()) }
+        val empty = ComposerSkills.Loaded(emptyList())
+        assertEquals(empty, catalog.observe(project).first { it is ComposerSkills.Loaded })
+        clock += 9.minutes
+        assertEquals(empty, catalog.initial(project))
+        assertEquals(ComposerSkills.Loading, catalog.initial(project.copy(id = "other")))
+        assertEquals(
+            ComposerSkills.Loading,
+            catalog.initial(project.copy(connectionId = "different")),
+        )
+        assertEquals(ComposerSkills.Loading, catalog.initial(project.copy(path = "/other")))
+        clock += 1.minutes
+        assertEquals(ComposerSkills.Loading, catalog.initial(project))
+    }
+
+    @Test
+    fun activeReadersShareOneReadAndOnlyTheLastDepartureStopsIt() = runTest {
+        val gate = CompletableDeferred<ProjectSkills>()
+        var reads = 0
+        val catalog = catalog {
+            reads++
+            gate.await()
+        }
+        val first = backgroundScope.launch { catalog.observe(project).collect {} }
+        val second = backgroundScope.launch { catalog.observe(project).collect {} }
+        testScheduler.runCurrent()
+        first.cancelAndJoin()
+        gate.complete(result)
+        testScheduler.runCurrent()
+        assertEquals(1, reads)
+        assertTrue(catalog.contains(project, target))
+        clock += 10.minutes
+        assertTrue(catalog.contains(project, target))
+        second.cancelAndJoin()
+        assertFalse(catalog.contains(project, target))
+        assertEquals(ComposerSkills.Loading, catalog.initial(project))
+    }
+
+    @Test
+    fun invalidationSupersedesLateReadsAndDoesNotFetchForClosedProjects() = runTest {
+        val stale = CompletableDeferred<ProjectSkills>()
+        var reads = 0
+        val catalog = catalog {
+            if (++reads == 1) withContext(NonCancellable) { stale.await() }
+            else result.copy(skills = listOf(item.copy(path = "moved")))
+        }
+        val visit = backgroundScope.launch { catalog.observe(project).collect {} }
+        testScheduler.runCurrent()
+        changes.emit(ChatChanges(workspaceSkills = true))
+        testScheduler.runCurrent()
+        stale.complete(result)
+        testScheduler.runCurrent()
+        assertFalse(catalog.contains(project, target))
+        assertTrue(catalog.contains(project, target.copy(path = "moved")))
+        visit.cancelAndJoin()
+        changes.emit(ChatChanges(workspaceSkills = true))
+        testScheduler.runCurrent()
+        assertEquals(2, reads)
+        assertEquals(ComposerSkills.Loading, catalog.initial(project))
+    }
+
+    @Test
+    fun refreshFailureKeepsTheOldTargetUntilAccessIsWithdrawn() = runTest {
+        var status = 200
+        val catalog = catalog {
+            if (status != 200) throw ApiFailure.Http(status, null, null, null)
+            result
+        }
+        val visit = backgroundScope.launch { catalog.observe(project).collect {} }
+        testScheduler.runCurrent()
+        status = 400
+        changes.emit(ChatChanges(resync = true))
+        testScheduler.runCurrent()
+        assertTrue((catalog.initial(project) as ComposerSkills.Loaded).refreshFailed)
+        assertTrue(catalog.contains(project, target))
+        status = 404
+        changes.emit(ChatChanges(workspaceSkills = true))
+        testScheduler.runCurrent()
+        assertNull(catalog.initial(project))
+        assertFalse(catalog.contains(project, target))
+        visit.cancelAndJoin()
+        assertEquals(ComposerSkills.Loading, catalog.initial(project))
+    }
+
+    @Test
+    fun pendingInputDefersNewHitsAndRefreshOnlyWithdrawsMissingIdentities() {
+        val directory =
+            WorkflowDirectoryState(
+                ComposerWorkflowSnapshot(
+                    listOf(ComposerWorkflow("workflow", "review-pr", null, null)),
+                    emptyList(),
+                ),
+            )
+        val original = ComposerSkill(target, "Original")
+        val skills = ComposerSkills.Loaded(listOf(original))
+        val picker = WorkflowSuggestionPresentation("review")
+        fun display(state: ComposerSkills, pending: Boolean = false): List<SlashMatch> {
+            val shown = picker.display(directory, state, pending)
+            picker.commit(shown, visible = true)
+            return shown.candidates.rows
+        }
+        val first = display(ComposerSkills.Loading)
+        assertEquals(listOf("workflow"), first.map { it.id })
+        assertEquals(first, display(skills, pending = true))
+        val ready = display(skills)
+        assertEquals(listOf("review-pr", "review"), ready.map { it.name })
+        val added = ComposerSkill(target.copy(name = "review-app"))
+        val changed = ComposerSkills.Loaded(listOf(added, original.copy(description = "Updated")))
+        assertEquals(ready, display(changed))
+        val reopened =
+            WorkflowSuggestionPresentation("review").display(directory, changed).candidates
+        assertEquals("Updated", (reopened.rows.first() as SkillMatch).skill.description)
+        assertEquals(3, reopened.rows.size)
+        val rebound = ComposerSkill(target.copy(scope = "personal", path = "~/mine"))
+        assertEquals(first, display(ComposerSkills.Loaded(listOf(rebound)), pending = true))
+    }
+
+    @Test
+    fun confirmedEmptySkillsDoNotPopulateUntilTheNextQuery() {
+        val picker = WorkflowSuggestionPresentation("rev")
+        val directory = WorkflowDirectoryState()
+        picker.commit(picker.display(directory, ComposerSkills.Loaded(emptyList())), visible = true)
+        val updated = ComposerSkills.Loaded(listOf(ComposerSkill(target)))
+        assertTrue(picker.display(directory, updated).candidates.rows.isEmpty())
+        val next = WorkflowSuggestionPresentation("re").display(directory, updated)
+        assertEquals(target, (next.candidates.rows.single() as SkillMatch).target)
+    }
+}
