@@ -1983,6 +1983,7 @@
       },
       "cardPrompt": "Hilf mir, dieses Weihnachtsmotiv anzupassen. Frag mich zuerst, was ich ändern möchte. {{url}}",
       "cards": "Karte gestalten",
+      "christmas": "Weihnachten",
       "fill": "Beispiel einfügen",
       "fireworks": {
         "description": "Lass Fotos und Wünsche am Himmel erstrahlen.",
@@ -1990,6 +1991,27 @@
         "title": "Wunschfeuerwerk"
       },
       "hint": "Was möchtest du ändern?",
+      "holidayTitle": "Festtagswerkstatt",
+      "newYear": "Neujahr",
+      "newYearCardPrompt": "Hilf mir, dieses Neujahrsmotiv anzupassen. Frag mich zuerst, was ich ändern möchte. {{url}}",
+      "newYearSites": {
+        "fortune": {
+          "description": "Dreh für deine 2027-Glückskapsel",
+          "sample": "Passe diese Glücksmaschine für unsere Teamfeier mit Insider-Witzen und eigener 2027-Goldkarte an.",
+          "title": "Golden Fortune 2027"
+        },
+        "maison": {
+          "description": "Wisch das Glas für Pariser Feuerwerk",
+          "sample": "Verwandle dieses Pariser Kristallschaufenster in einen Neujahrs-Geschenkshop für mein Studio.",
+          "title": "Maison Verre 2027"
+        },
+        "pinball": {
+          "description": "Triff 2-0-2-7 für Multiball",
+          "sample": "Erstelle einen Neujahrs-Flipper für meine Freunde mit unseren Namen auf den Bumpern und Highscore-Ticket.",
+          "title": "Midnight Pinball 2027"
+        }
+      },
+      "newYearTitle": "Neujahrswerkstatt",
       "open": "Website öffnen",
       "reference": "Erstelle eine Website nach dem Vorbild von {{title}} ({{url}}).",
       "request": "Deine Wünsche",

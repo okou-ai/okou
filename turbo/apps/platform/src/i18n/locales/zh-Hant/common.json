@@ -1978,6 +1978,7 @@
       },
       "cardPrompt": "請幫我客製化這款聖誕設計，先問我想改哪些地方，再開始製作。{{url}}",
       "cards": "製作賀卡",
+      "christmas": "聖誕",
       "fill": "填入範例",
       "fireworks": {
         "description": "輕點夜空，讓照片和心願隨煙火綻放。",
@@ -1985,6 +1986,27 @@
         "title": "許願煙火"
       },
       "hint": "想把這個網站改成什麼樣子？",
+      "holidayTitle": "節日創作工廠",
+      "newYear": "新年",
+      "newYearCardPrompt": "請幫我客製化這款新年設計，先問我想改哪些地方，再開始製作。{{url}}",
+      "newYearSites": {
+        "fortune": {
+          "description": "轉出你的 2027 金色好運膠囊",
+          "sample": "把這台扭蛋機改成我們團隊的新年派對版，放進團隊梗和專屬 2027 金箔籤卡。",
+          "title": "金色幸運扭蛋 2027"
+        },
+        "maison": {
+          "description": "擦亮巴黎水晶窗，看午夜煙火",
+          "sample": "把這座巴黎水晶櫥窗改成我們工作室的新年禮物館，放上客製展品與火漆賀卡。",
+          "title": "Maison Verre 2027"
+        },
+        "pinball": {
+          "description": "擊亮 2-0-2-7 觸發午夜多球",
+          "sample": "替朋友做一台新年彈珠台，把大家的名字寫在撞柱上，結束時產生高分票根。",
+          "title": "午夜彈珠台 2027"
+        }
+      },
+      "newYearTitle": "新年創作工廠",
       "open": "開啟網站",
       "reference": "參考《{{title}}》製作網站（{{url}}）。",
       "request": "你的需求",

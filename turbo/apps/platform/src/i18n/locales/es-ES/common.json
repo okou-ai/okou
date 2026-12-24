@@ -2000,6 +2000,7 @@
       },
       "cardPrompt": "Ayúdame a personalizar este diseño navideño. Antes de empezar, pregúntame qué quiero cambiar. {{url}}",
       "cards": "Crear una tarjeta",
+      "christmas": "Navidad",
       "fill": "Usar ejemplo",
       "fireworks": {
         "description": "Lanza fuegos artificiales con fotos y deseos.",
@@ -2007,6 +2008,27 @@
         "title": "Fuegos de deseos"
       },
       "hint": "¿Qué quieres cambiar?",
+      "holidayTitle": "Taller de fiestas",
+      "newYear": "Año Nuevo",
+      "newYearCardPrompt": "Ayúdame a personalizar este diseño de Año Nuevo. Antes de empezar, pregúntame qué quiero cambiar. {{url}}",
+      "newYearSites": {
+        "fortune": {
+          "description": "Gira y saca tu cápsula de 2027",
+          "sample": "Personaliza esta máquina de la fortuna para la fiesta del equipo con bromas internas y tarjeta dorada 2027.",
+          "title": "Golden Fortune 2027"
+        },
+        "maison": {
+          "description": "Limpia el cristal y mira París",
+          "sample": "Convierte este escaparate parisino de cristal en una tienda de regalos de Año Nuevo para mi estudio.",
+          "title": "Maison Verre 2027"
+        },
+        "pinball": {
+          "description": "Acierta 2-0-2-7 y activa multibola",
+          "sample": "Crea un pinball de Año Nuevo para mis amigos con nuestros nombres en los bumpers y boleto de puntuación.",
+          "title": "Midnight Pinball 2027"
+        }
+      },
+      "newYearTitle": "Taller de Año Nuevo",
       "open": "Abrir sitio web",
       "reference": "Crea un sitio web basado en {{title}} ({{url}}).",
       "request": "Tu petición",
