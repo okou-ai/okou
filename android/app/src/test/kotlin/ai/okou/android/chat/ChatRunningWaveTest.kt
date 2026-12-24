@@ -312,29 +312,47 @@ class ChatRunningWaveComposeTest {
                 return compose.runOnIdle { frame.longValue }
             }
 
+            fun nextFrame(): Long {
+                compose.mainClock.advanceTimeByFrame()
+                return compose.runOnIdle { frame.longValue }
+            }
+
             val activeFrame = sample()
             assertTrue(
                 "expected active frame while interactive, got $activeFrame",
                 activeFrame >= 0,
             )
 
-            // Losing interactivity (back-stacked underlay) pauses the clock without snapping to
-            // static mid-transition.
-            compose.runOnIdle { interactive = false }
-            val pausedFrame = compose.runOnIdle { frame.longValue }
+            // Every vsync advances the shared clock without a frame-rate cap.
+            val firstFrame = nextFrame()
             assertTrue(
-                "expected paused frame >= active ($activeFrame), got $pausedFrame",
-                pausedFrame >= activeFrame,
+                "expected frame 1 to advance: $activeFrame -> $firstFrame",
+                firstFrame > activeFrame,
+            )
+            val secondFrame = nextFrame()
+            assertTrue(
+                "expected frame 2 to advance: $firstFrame -> $secondFrame",
+                secondFrame > firstFrame,
+            )
+
+            // Losing interactivity (back-stacked underlay) pauses the clock without snapping to
+            // static mid-transition once the recomposition frame applies the change.
+            compose.runOnIdle { Snapshot.withMutableSnapshot { interactive = false } }
+            val pausedFrame = nextFrame()
+            assertTrue(
+                "expected paused frame >= active ($secondFrame), got $pausedFrame",
+                pausedFrame >= secondFrame,
             )
             assertEquals(pausedFrame, sample())
             assertEquals(pausedFrame, sample())
 
             // Returning to foreground resumes advancing immediately.
-            compose.runOnIdle { interactive = true }
+            compose.runOnIdle { Snapshot.withMutableSnapshot { interactive = true } }
             assertTrue(sample() > pausedFrame)
 
             // Reduced motion still resets to static even while paused on a back-stacked underlay.
-            compose.runOnIdle { interactive = false }
+            compose.runOnIdle { Snapshot.withMutableSnapshot { interactive = false } }
+            nextFrame()
             compose.runOnIdle { Snapshot.withMutableSnapshot { scale.floatValue = 0f } }
             assertEquals(STATIC_RUNNING_FRAME, sample())
         }
