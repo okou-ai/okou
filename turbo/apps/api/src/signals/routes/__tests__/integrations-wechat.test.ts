@@ -1,25 +1,45 @@
-import { createHmac, randomBytes, randomUUID } from "node:crypto";
+import {
+  createDecipheriv,
+  createHash,
+  createHmac,
+  randomBytes,
+  randomUUID,
+} from "node:crypto";
 
 import {
   integrationsWechatContract,
   wechatReceiverContract,
 } from "@okouai/api-contracts/contracts/integrations-wechat";
+import {
+  integrationsWechatUploadInitContract,
+  integrationsWechatUploadCompleteContract,
+} from "@okouai/api-contracts/contracts/integrations-wechat-files";
 import { integrationsWechatMessagesContract } from "@okouai/api-contracts/contracts/integrations-wechat-messages";
-import type { WechatMessage } from "@okouai/api-contracts/contracts/wechat-protocol";
+import {
+  wechatMessageSchema,
+  type WechatMessage,
+} from "@okouai/api-contracts/contracts/wechat-protocol";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { createStore } from "ccstate";
-import { HttpResponse, http } from "msw";
-import { describe, expect, it, test } from "vitest";
+import { getResponse, HttpResponse, http, HttpHandler } from "msw";
+import { assert, beforeEach, describe, expect, it, test } from "vitest";
+import { object } from "zod";
 
+import { createTestWorker } from "../../../../scripts/worker-test-runtime.mjs";
 import { accept, testContext } from "../../../__tests__/test-context";
+import { apiTestEnvironment } from "../../../__tests__/test-environment";
 import { setupApp } from "../../../__tests__/test-helpers";
 import { env, mockEnv } from "../../../lib/env";
 import { mockNow, now } from "../../../lib/time";
 import { server } from "../../../mocks/server";
 import { createDeferredPromise, settleIncludingAbort } from "../../utils";
 import { integrationsWechatRoutes } from "../integrations-wechat";
+import { integrationsWechatFileRoutes } from "../integrations-wechat-files";
 import { integrationsWechatMessagesRoutes } from "../integrations-wechat-messages";
 import { wechatReceiverRoutes } from "../wechat-receiver";
+import { createAuthOrgBddApi } from "./helpers/api-bdd-auth-org";
+import { installHostedUploadTransport } from "./helpers/api-bdd-host-files";
+import { useClerkMembershipHttp } from "./helpers/clerk-http";
 import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import {
   deleteOrgMembership$,
@@ -32,6 +52,7 @@ const directory = createStore();
 
 const TENCENT = "https://ilinkai.weixin.qq.com";
 const GATEWAY = "https://wechat-gateway.okou.test";
+const APP_URL = "https://app.okou.test";
 const WORKSPACE_NAME = "WeChat test workspace";
 const AUTH = Object.freeze({ authorization: "Bearer clerk-session" });
 
@@ -119,7 +140,7 @@ function installWechat(): Tencent {
   mockEnv("WECHAT_GATEWAY_URL", GATEWAY);
   mockEnv("WECHAT_GATEWAY_SECRET", randomBytes(32).toString("hex"));
   mockEnv("WECHAT_GATEWAY_CONTROL_SECRET", randomBytes(32).toString("hex"));
-  mockEnv("APP_URL", "https://app.okou.test");
+  mockEnv("APP_URL", APP_URL);
   const tencent: Tencent = {
     starts: [],
     sent: [],
@@ -754,6 +775,227 @@ test("integrations-wechat-033 native WeChat commands isolate users and workspace
   await expect(
     accept(messagesApi().history({ headers: signIn(owner), query }), [403]),
   ).resolves.toMatchObject({ status: 403 });
+});
+
+function installWechatFileStorage() {
+  context.mocks.s3.useRealUploads.mockReturnValue(true);
+  const r2 = `${env("R2_ACCOUNT_ID")}.r2.cloudflarestorage.com`;
+  server.use(
+    http.put(
+      `https://${env("R2_HOSTED_SITES_BUCKET_NAME")}.${r2}/artifact-references/*`,
+      async ({ request }) => {
+        const bytes = await request.arrayBuffer();
+        const url = new URL(request.url);
+        server.use(
+          http.get(url.origin + url.pathname, () => {
+            return new HttpResponse(bytes, { headers: { ETag: '"v1"' } });
+          }),
+        );
+        return new HttpResponse(null);
+      },
+    ),
+  );
+  installHostedUploadTransport(context, {
+    addObject({ bucket, key, body, size }) {
+      const url = `https://${bucket}.${r2}/${key}`;
+      server.use(
+        http.head(url, () => {
+          return new HttpResponse(null, {
+            headers: { "Content-Length": String(size) },
+          });
+        }),
+        http.get(url, () => {
+          return new HttpResponse(body);
+        }),
+      );
+    },
+  });
+}
+
+describe("WeChat attachment delivery in workerd", () => {
+  let runtime: Awaited<ReturnType<typeof createTestWorker>>;
+
+  beforeEach(async () => {
+    // Miniflare requires a password even for the CI PostgreSQL service with trust auth.
+    const database = new URL(env("DATABASE_URL"));
+    database.password ||= "postgres";
+    runtime = await createTestWorker(
+      `
+      import { createAppWithRoutes } from "./src/app-factory-core";
+      import { integrationsWechatFileRoutes } from "./src/signals/routes/integrations-wechat-files";
+      import { mockEnv } from "./src/lib/env";
+      import { setSecretKmsClientForTests } from "./src/lib/secret-kms-client";
+      import { createApiTestKmsClient } from "./src/__tests__/secret-kms";
+      setSecretKmsClientForTests(createApiTestKmsClient());
+      export default {
+        fetch(request, bindings) {
+          mockEnv("DATABASE_URL", bindings.HYPERDRIVE.connectionString);
+          const app = createAppWithRoutes({
+            routes: integrationsWechatFileRoutes,
+            signal: request.signal,
+          });
+          return app.fetch(request);
+        },
+      };
+    `,
+      {
+        name: "wechat-outbound",
+        hyperdrives: { HYPERDRIVE: database.href },
+        bindings: {
+          API_VALIDATED_ENV: JSON.stringify({
+            ...apiTestEnvironment,
+            APP_URL,
+            AXIOM_TOKEN_TELEMETRY: undefined,
+            SECRETS_KMS_KEY_ID: env("SECRETS_KMS_KEY_ID"),
+          }),
+        },
+        async outboundService(request) {
+          const response = await getResponse(
+            server.listHandlers().filter((handler) => {
+              return handler instanceof HttpHandler;
+            }),
+            request,
+          );
+          if (!response) {
+            throw new Error(
+              `Unhandled Worker request to ${new URL(request.url).origin}`,
+            );
+          }
+          return response;
+        },
+      },
+    );
+    return () => {
+      return runtime.dispose();
+    };
+  });
+
+  it("delivers a WeChat file that the recipient can decrypt", async () => {
+    useClerkMembershipHttp();
+    const tencent = installWechat();
+    const member = await newMember();
+    const auth = createAuthOrgBddApi(context);
+    const { token } = await auth.createCliToken(auth.user(member));
+    const scanner = `scanner-${randomUUID()}`;
+    const receiver = await connectByQr(tencent, member, scanner);
+    const incoming = ownerMessage(scanner, randomUUID());
+    await expect(deliver(receiver, [incoming])).resolves.toStrictEqual({
+      active: true,
+    });
+
+    const file = Buffer.from("WeChat attachment with a partial final block.");
+    const channelId = receiver.connectionId;
+    const headers = { authorization: `Bearer ${token}` };
+    installWechatFileStorage();
+    const uploads = setupApp({ context, routes: integrationsWechatFileRoutes })(
+      integrationsWechatUploadInitContract,
+    );
+    const contentType = "text/plain";
+    const { body: upload } = await accept(
+      uploads.init({
+        headers,
+        body: {
+          channelId,
+          filename: "notes.txt",
+          contentType,
+          length: file.length,
+          checksumSha256: createHash("sha256").update(file).digest("hex"),
+        },
+      }),
+      [200],
+    );
+    const put = await fetch(upload.uploadUrl, {
+      method: "PUT",
+      headers: { ...upload.uploadHeaders, "Content-Type": contentType },
+      body: file,
+    });
+    expect(put.status).toBe(200);
+
+    const download = randomUUID();
+    let encrypted: Buffer | undefined;
+    let sent: unknown;
+    server.use(
+      http.post(`${TENCENT}/ilink/bot/getuploadurl`, () => {
+        return HttpResponse.json({ ret: 0, upload_param: "upload" });
+      }),
+      http.post(
+        "https://novac2c.cdn.weixin.qq.com/c2c/upload",
+        async ({ request }) => {
+          encrypted = Buffer.from(await request.arrayBuffer());
+          return new HttpResponse(null, {
+            headers: { "x-encrypted-param": download },
+          });
+        },
+      ),
+      http.post(`${TENCENT}/ilink/bot/sendmessage`, async ({ request }) => {
+        sent = await request.json();
+        return HttpResponse.json({ ret: 0, message_id: "123" });
+      }),
+    );
+
+    const { complete } = integrationsWechatUploadCompleteContract;
+    const response = await runtime.dispatchFetch(
+      `https://api.test${complete.path}`,
+      {
+        method: complete.method,
+        headers: { ...headers, "Content-Type": "application/json" },
+        body: JSON.stringify({ assetId: upload.assetId, channelId }),
+      },
+    );
+    const result: unknown = await response.json();
+    expect(response.status, JSON.stringify(result)).toBe(200);
+    const completed = complete.responses[200].parse(result);
+    expect(completed).toMatchObject({
+      assetId: upload.assetId,
+      url: upload.url,
+    });
+    const { delivery } = completed;
+    assert(delivery.status === "delivered", "WeChat did not confirm delivery");
+    expect(delivery.channelId).toBe(channelId);
+    const history = await accept(
+      messagesApi().history({ headers, query: { channelId } }),
+      [200],
+    );
+    expect(history.body.messages).toContainEqual(
+      expect.objectContaining({
+        id: delivery.messageId,
+        status: "sent",
+        direction: "outbound",
+        providerMessageId: "123",
+      }),
+    );
+
+    const { msg } = object({
+      msg: wechatMessageSchema.omit({ message_id: true }),
+    }).parse(sent);
+    expect(msg).toMatchObject({
+      to_user_id: scanner,
+      context_token: incoming.context_token,
+      item_list: [
+        {
+          type: 4,
+          file_item: {
+            file_name: "notes.txt",
+            media: { encrypt_query_param: download },
+          },
+        },
+      ],
+    });
+    const key = msg.item_list?.[0]?.file_item?.media?.aes_key;
+    assert(
+      key && encrypted,
+      "Expected the recipient key and the uploaded ciphertext",
+    );
+    const hex = Buffer.from(key, "base64").toString("ascii");
+    const decipher = createDecipheriv(
+      "aes-128-ecb",
+      Buffer.from(hex, "hex"),
+      null,
+    );
+    expect(
+      Buffer.concat([decipher.update(encrypted), decipher.final()]),
+    ).toStrictEqual(file);
+  });
 });
 
 describe("WeChat system notices", () => {
