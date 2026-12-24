@@ -138,11 +138,12 @@ no transcript notice.
 - **[Inline references](../shared/foundations.md#inline-references):** Keep
   adjacent prose and references in a single selectable paragraph, showing the
   literal snapshot even for URL- or Markdown-like names, with bound items
-  preserving their saved target identity (including saved Chrome profiles joined
-  by `" · "` in selection order even when a computer is offline, and bound
-  skills keeping their workspace, scope, and path). Reading a reference never
-  contacts a computer, starts a remote session, loads Chrome profiles, runs a
-  workflow, or requests access. Literal typed lookalikes stay plain text.
+  preserving their saved target identity (including bound skills keeping their
+  workspace, scope, and path; saved Chrome profiles joined by `" · "` in
+  selection order appear in composer drafts on both platforms and in sent
+  messages on Android even when a computer is offline). Reading a reference
+  never contacts a computer, starts a remote session, loads Chrome profiles,
+  runs a workflow, or requests access. Literal typed lookalikes stay plain text.
   - **Android:** Matches the editor’s `16sp` text and `24sp` line height in
     ordinary user bubbles and quote notes, scaling the `18dp` symbol with the
     actual text size on a `PrimaryContainer` fill with `OnPrimaryContainer`
@@ -163,10 +164,12 @@ no transcript notice.
     lookalikes as text; keep originating turns in the source row; show
     unsupported or malformed parts as `bodySmall` `OnSurfaceVariant`
     placeholders.
-  - **iOS:** Renders inline references inside user messages and quote notes on a
-    quiet `muted` pill fill rather than `PrimaryContainer`, keeping chat and
-    Project references directly tappable to navigate while displaying other
-    saved snapshots inline.
+  - **iOS:** Renders inline references inside sent user messages and quote notes
+    as iconless Medium-weight text over a quiet `muted` fill (no icon, localized
+    type label, or vertical rule; workspace files and computers prefixed with
+    `@`, skills with `/`, omitting saved Chrome profiles in sent messages),
+    keeping `http`/`https` links, chat, and Project references directly tappable
+    to navigate while displaying other saved snapshots inline.
 - **[Templates](composer.md#templates) (Android):** Currently implemented on
   Android. Keep the submitted title visible in the message or quote note through
   delivery, retry, and reopening even after a catalog entry disappears. Keep

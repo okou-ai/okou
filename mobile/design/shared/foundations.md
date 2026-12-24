@@ -29,10 +29,10 @@ Both platforms share one 11-step mobile text scale (at default content size, in
 | Mobile role | Default size | Weight         | Primary uses                                                                                   |
 | ----------- | ------------ | -------------- | ---------------------------------------------------------------------------------------------- |
 | Large title | `34`         | SemiBold (600) | Standalone full-screen title when no navigation bar names the screen (reserved)                |
-| Title       | `28`         | SemiBold (600) | Full-screen entry and new-chat welcome titles, sign-in and subscription headers                |
-| Title 2     | `22`         | SemiBold (600) | Page headings, For You header, compact dialog/entry/welcome titles, device codes, Markdown H1  |
+| Title       | `28`         | SemiBold (600) | Full-screen entry and new-chat welcome titles, sign-in and subscription headers, Markdown H1   |
+| Title 2     | `22`         | SemiBold (600) | Page headings, For You header, compact dialog/entry/welcome titles, device codes, Markdown H2  |
 | Title 3     | `20`         | SemiBold (600) | Headings inside a page over reading text (subject cards, connector detail)                     |
-| Headline    | `17`         | SemiBold (600) | App-bar and sheet titles, workspace header, dense row/card headings, Markdown H2–H6, empty/error titles |
+| Headline    | `17`         | SemiBold (600) | App-bar and sheet titles, workspace header, dense row/card headings, Markdown H3–H6, empty/error titles |
 | Body        | `17`         | Normal (400)   | Conversation replies, composer and form inputs, list/settings titles, sheet explanations       |
 | Callout     | `16`         | Normal (400)   | Controls inside the composer, transcript card titles, quiet text beside body                   |
 | Subheadline | `15`         | Normal (400) / Medium (500) | Supporting copy, subtitles, list descriptions (Normal); section headings, buttons, chips, menus (Medium) |
@@ -92,38 +92,46 @@ Both platforms share one 11-step mobile text scale (at default content size, in
 
 In [composer text](../features/composer.md#at-sign-mention-suggestions)
 and [user messages](../features/conversation.md#structured-feedback-and-inline-references),
-keep the localized type and name on the surrounding baseline in Medium weight.
-Use consistent single-paragraph body metrics (`16/24sp` on Android `bodyLarge`)
-throughout the message editor, send transition, and ordinary user bubble
-(including comments on quotes) so inserting or removing a reference never
-resizes the line. Preserve smaller roles in compact previews.
+inline references stay inline on the surrounding paragraph baseline without
+breaking selection or Find, and never trigger network calls or navigation until
+tapped.
 
-Center a decorative outlined symbol at `1.125×` the actual scaled local font
-size (`18dp` at default `16sp`) within the existing line. At default size leave
-about `3` units on each side of the symbol and `6` units on each side of the
-short `1`-unit vertical rule between type and name, centered in their
-respective gaps. Above `1.3×` font scale, use the natural width of the enlarged
-spaces without extra padding so short labels still fit with punctuation. Keep a
-thin space after the name. On Android, omit this space when the reference
-ends a paragraph in a sent message so it cannot wrap onto an empty colored
-line. Keep it in the editor and before following content. All spacing is
-visual only.
-
-Draw a rounded accent wash behind the occupied text on each line (on Android,
-the workspace's Material 3 `PrimaryContainer` with `OnPrimaryContainer` for the
-symbol, type, and name) with no outer stroke—at default size a `21`-unit band
-within the `24`-unit line and `4`-unit corners, scaling with text while keeping
-space between lines clear and drawing native selection above it. Decorations
-never increase line height or add an accessibility stop. In a sent message or
-note, taps open addresses and available chats, projects, artifacts, and
-computers by their bound identity.
-
-Move short references to a fresh line together when possible. A reference at
-the start of a paragraph starts on its first line, even at `200%`. Keep the
-type with the start of a longer name and let the full name or path wrap. Allow
-a break after the reference so following prose can wrap with its punctuation.
-Announce type and name once. Keep copy, selection, and Find free of decorative
-marks.
+- **Android (composer and sent messages):** Keep the localized type and name on
+  the surrounding baseline in Medium weight, using consistent single-paragraph
+  body metrics (`16/24sp` `bodyLarge`) throughout the message editor, send
+  transition, and ordinary user bubble (including comments on quotes) so
+  inserting or removing a reference never resizes the line (preserving smaller
+  roles in compact previews). Center a decorative outlined symbol at `1.125×`
+  the actual scaled local font size (`18dp` at default `16sp`) within the
+  existing line. At default size leave about `3dp` on each side of the symbol
+  and `6dp` on each side of the short `1dp` vertical rule between type and name,
+  centered in their respective gaps. Above `1.3×` font scale, use the natural
+  width of the enlarged spaces without extra padding so short labels still fit
+  with punctuation. Keep a thin space after the name in the editor and before
+  following content, omitting it when the reference ends a paragraph in a sent
+  message so it cannot wrap onto an empty colored line (all spacing is visual
+  only). Draw a rounded accent wash behind the occupied text on each line
+  (`PrimaryContainer` with `OnPrimaryContainer` for the symbol, type, and name)
+  with no outer stroke—at default size a `21dp` band within the `24dp` line and
+  `4dp` corners, scaling with text while keeping space between lines clear and
+  drawing native selection above it. Decorations never increase line height or
+  add an accessibility stop. Move short references to a fresh line together when
+  possible; start a leading reference on the first line even at `200%`; keep the
+  type with the start of a longer name while letting the full name or path wrap;
+  allow a break after the reference; announce type and name once; and keep copy,
+  selection, and Find free of decorative marks. In a sent message or note, taps
+  open addresses and available chats, projects, artifacts, and computers by
+  their bound identity.
+- **iOS:** Composer drafts render rounded `muted`-fill inline pills (`6pt`
+  thumbnail radius) containing a muted icon (`message-circle`, `monitor`,
+  `folder`, `file`, `terminal`, or `package`) and title only (no localized type
+  label or vertical rule), preserving saved Chrome profiles joined by `" · "`
+  and rendering workspace files/folders by path without a leading `@`. Sent user
+  messages and quote notes render iconless Medium-weight text over a `muted`
+  fill (no icon, localized type label, or vertical rule; prefixing workspace
+  files and computers with `@` and skills with `/`, without Chrome profiles in
+  sent messages), where taps open `http`/`https` links, chats, and projects by
+  their bound identity while displaying other saved snapshots inline.
 
 ### Registered typography exceptions
 

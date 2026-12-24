@@ -271,11 +271,15 @@ across resize, Back, and returns.
 
 ### References from another device
 
-Restore references in place in the message and in each quote note using the
-same [icon and type](../shared/foundations.md#inline-references) as in the sent
-message (including separate file and folder labels, artifacts and templates by
-saved title, workspace files and folders as `@path`, skills as `/name`, and
-saved Chrome profiles preserved and joined by `" · "`). Use the
+Restore bound references in place in the draft and in each quote note
+(preserving saved titles for artifacts and templates, skills as `/name`, and
+saved Chrome profiles joined by `" · "`) using each platform's
+[inline reference styling](../shared/foundations.md#inline-references): Android
+uses the same icon, localized type label (including separate file and folder
+labels), and vertical rule as in sent messages with workspace files and folders
+as `@path`, while iOS renders rounded `muted`-fill inline pills with icon and
+title only (no localized type label or vertical rule, rendering workspace files
+and folders by path without a leading `@`). Use the
 [inline mention](#at-sign-mention-suggestions) highlight, selection, and
 deletion behavior.
 

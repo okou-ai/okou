@@ -34,8 +34,8 @@ Switching models resets `Speed` to `Standard` and restores the prior supported
 
 - **Android:**
   - Opened from Settings (`Default model`, `brain` icon), the open composer's
-    trailing model mark (falling back to Chat Options `Model` when the composer
-    lacks room), and failed-reply recovery.
+    trailing model mark (falling back to [Add to chat](composer.md#add-to-chat)
+    `Model` when the composer lacks room), and failed-reply recovery.
   - Hides the Model entry once `Okou` is confirmed as the sole selectable option
     and selected (keeping it visible when a specific model is saved so the user
     can switch back to `Okou`). Holds the entry disabled when the catalog is
