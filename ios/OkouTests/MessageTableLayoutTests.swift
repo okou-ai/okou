@@ -185,10 +185,10 @@ final class MessageTableLayoutTests: XCTestCase {
   private func liftedTable(from source: String) async throws -> MessageTable {
     let url = try XCTUnwrap(URL(string: "https://chat.invalid"))
     let markdown = MessageMarkdownCache(baseURL: url)
-    let plan = try XCTUnwrap(
-      await markdown.renderPlan(
-        for: source,
-        context: .init(webURL: url, action: nil, permissionMember: nil, artifacts: nil)))
+    let rendered = await markdown.renderPlan(
+      for: source,
+      context: .init(webURL: url, action: nil, permissionMember: nil, artifacts: nil))
+    let plan = try XCTUnwrap(rendered)
     let tables = tables(in: plan.root)
     return try XCTUnwrap(tables.first)
   }
