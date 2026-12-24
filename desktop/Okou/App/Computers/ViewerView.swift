@@ -8,13 +8,12 @@ struct ViewerView: View {
   @State private var center = false
   @State private var pasteboard: ViewerPasteboard?
   @State private var clipboard = false
-  @State private var showingShortcuts = false
-  @AppStorage("viewer.shortcutTarget") private var target: ViewerShortcutRouting.Target = .remote
-  @AppStorage("viewer.sendAppSwitch") private var sendTab = true
-  @AppStorage("viewer.sendSpotlight") private var sendSpace = true
+  @State private var explainChange = false
+  @AppStorage("viewer.didExplainShortcutChange") private var explainedChange = false
+  @AppStorage("viewer.shortcutTarget") private var target: ViewerShortcutTarget = .remote
 
-  private var shortcuts: ViewerShortcutRouting {
-    ViewerShortcutRouting(target: target, sendTab: sendTab, sendSpace: sendSpace)
+  private var remoteShortcuts: Binding<Bool> {
+    Binding(get: { target == .remote }, set: { target = $0 ? .remote : .local })
   }
 
   var body: some View {
@@ -50,21 +49,30 @@ struct ViewerView: View {
     let control = input?.controlling == true
     return HStack(spacing: 14) {
       if directory.fullScreen { Text(session.computer.name).lineLimit(1).fontWeight(.medium) }
-      Menu {
-        Button(control ? "Switch to view only" : "Take control") {
-          session.hand = false
-          input?.control(!control)
+      if input?.hasVideo != true {
+        Text("Connecting…")
+      } else if control {
+        Menu {
+          Button("Switch to view only") { input?.control(false) }
+        } label: {
+          HStack(spacing: 6) {
+            Circle().fill(.green).frame(width: 7, height: 7)
+            Text("In control")
+          }
+        }.menuStyle(.borderlessButton).fixedSize()
+      } else {
+        Text("View only").foregroundStyle(.secondary)
+        Button("Take control") {
+          input?.control(true)
           session.surface?.focus()
         }
-      } label: {
-        HStack(spacing: 6) {
-          Circle().fill(control ? Color.green : .secondary).frame(width: 7, height: 7)
-          Text(input?.hasVideo == true ? (control ? "In control" : "View only") : "Connecting…")
-        }
-      }.menuStyle(.borderlessButton).fixedSize().disabled(input?.hasVideo != true)
+      }
       Spacer()
-      Button("Shortcut exceptions", systemImage: "keyboard") { showingShortcuts.toggle() }
-        .popover(isPresented: $showingShortcuts) { ShortcutExceptions() }
+      Toggle(isOn: remoteShortcuts) {
+        Label("Remote shortcuts", systemImage: "keyboard")
+      }
+      .toggleStyle(.switch).controlSize(.small)
+      .help("Send shortcuts to the remote computer while controlling the focused desktop.")
       Button("Clipboard", systemImage: "clipboard") { clipboard.toggle() }
         .labelStyle(.iconOnly).help("Clipboard").disabled(input?.hasVideo != true)
         .popover(isPresented: $clipboard) {
@@ -92,13 +100,27 @@ struct ViewerView: View {
     return VStack(spacing: 0) {
       ZStack {
         Color.black
-        RemoteCanvas(session: session, controlling: controlling, shortcuts: shortcuts)
+        RemoteCanvas(session: session, controlling: controlling, target: target)
         if input?.displays?.active == 0, input?.selecting != true {
           Text("Display unavailable. Select another display.").foregroundStyle(.white)
         } else if input?.hasVideo != true {
           ProgressView(input == nil ? "Connecting…" : "Waiting for screen…").colorScheme(.dark)
         } else if let input {
           ViewportMap(session: session, format: input.format)
+          if let interval = input.escapeProgress {
+            VStack(spacing: 8) {
+              Text("Keep holding Esc to stop control")
+              ProgressView(timerInterval: interval, countsDown: false) {
+                EmptyView()
+              } currentValueLabel: {
+                EmptyView()
+              }
+            }
+            .padding().frame(width: 260).background(
+              .regularMaterial, in: RoundedRectangle(cornerRadius: 12)
+            )
+            .allowsHitTesting(false)
+          }
         }
       }.clipped()
       ViewerFooter(session: session)
@@ -110,9 +132,24 @@ struct ViewerView: View {
         clipboard = false
       }
     }
-    .onChange(of: clipboard) { if !clipboard { session.surface?.focus() } }
-    .onChange(of: showingShortcuts) { if !showingShortcuts { session.surface?.focus() } }
-    .onChange(of: center) { if !center { session.surface?.focus() } }
+    .onChange(of: clipboard) { if clipboard { session.surface?.suspend() } }
+    .onChange(of: center) { if center { session.surface?.suspend() } }
+    .onAppear {
+      let defaults = UserDefaults.standard
+      if !explainedChange,
+        defaults.object(forKey: "viewer.sendAppSwitch") as? Bool == false
+          || defaults.object(forKey: "viewer.sendSpotlight") as? Bool == false
+      {
+        explainChange = true
+      }
+    }
+    .alert("Remote shortcuts have changed", isPresented: $explainChange) {
+      Button("Got it") { explainedChange = true }
+    } message: {
+      Text(
+        "Remote shortcuts now include ⌘Tab, ⌘Space, ⌘W and ⌘Q. Turn the switch off to keep shortcuts on this Mac."
+      )
+    }
   }
 
   private var controlCenter: some View {
@@ -157,16 +194,11 @@ struct ViewerView: View {
         ZoomControls(session: session, controlling: input.controlling)
         Divider()
       }
-      Text("Keyboard shortcuts").fontWeight(.medium)
-      Picker("Shortcut target", selection: $target) {
-        Text("This Mac").tag(ViewerShortcutRouting.Target.local)
-        Text("Remote computer").tag(ViewerShortcutRouting.Target.remote)
-      }.pickerStyle(.segmented).labelsHidden()
-      if session.captureUnavailable && shortcuts.requiresCapture && input?.controlling == true {
-        Text("Shortcut forwarding needs Accessibility permission.").foregroundStyle(.orange)
-      }
-      Text(directory.fullScreen ? "Press Esc to exit full screen." : "Press Esc to stop control.")
-        .font(.caption).foregroundStyle(.secondary)
+      Text(
+        target == .remote
+          ? "Click the desktop to send shortcuts. Press Esc to send it, or hold for 0.6 seconds to stop control."
+          : "Shortcuts stay on this Mac."
+      ).font(.caption).foregroundStyle(.secondary)
       Divider()
       ConnectionReadout(session: session)
     }.padding().frame(width: 328).toggleStyle(.switch)
@@ -193,18 +225,19 @@ struct ViewerFooter: View {
 
   var body: some View {
     HStack(spacing: 10) {
-      Label(
-        session.mode == .terminal
-          ? "Anyone with access to this computer can see this terminal."
-          : "Anyone with access to this computer can see this desktop.", systemImage: "person.2"
-      )
-      .fixedSize(horizontal: false, vertical: true)
+      VStack(alignment: .leading, spacing: 4) {
+        if session.mode == .desktop, session.input?.hasVideo == true {
+          shortcutStatus
+        }
+        Label(
+          session.mode == .terminal
+            ? "Anyone with access to this computer can see this terminal."
+            : "Anyone with access to this computer can see this desktop.", systemImage: "person.2"
+        )
+        .fixedSize(horizontal: false, vertical: true)
+      }
       Spacer(minLength: 0)
       if let input = session.input, input.hasVideo {
-        if input.controlling && session.captureUnavailable {
-          Image(systemName: "exclamationmark.triangle").foregroundStyle(.orange)
-            .help("System shortcuts stay on this Mac. Check Accessibility permission for Okou.")
-        }
         Text("\(input.format.width) × \(input.format.height)").fixedSize()
       }
       ConnectionReadout(session: session).fixedSize()
@@ -212,21 +245,24 @@ struct ViewerFooter: View {
     .font(.caption).foregroundStyle(.secondary).padding(.horizontal, 16)
     .padding(.vertical, 6).frame(minHeight: 36)
   }
-}
 
-private struct ShortcutExceptions: View {
-  @AppStorage("viewer.sendAppSwitch") private var sendTab = true
-  @AppStorage("viewer.sendSpotlight") private var sendSpace = true
-
-  var body: some View {
-    VStack(alignment: .leading, spacing: 12) {
-      Text("Keep on this Mac").font(.headline)
-      Toggle("⌘ Tab · Switch apps", isOn: Binding(get: { !sendTab }, set: { sendTab = !$0 }))
-      Toggle("⌘ Space · Spotlight", isOn: Binding(get: { !sendSpace }, set: { sendSpace = !$0 }))
-      Text(
-        "These exceptions apply to all computers in Remote mode. ⌘W and ⌘Q always stay on this Mac."
+  @ViewBuilder private var shortcutStatus: some View {
+    switch session.shortcutStatus {
+    case .local:
+      Label("Shortcuts stay on this Mac", systemImage: "keyboard")
+    case .remote:
+      HStack {
+        Label("Shortcuts to \(session.computer.name)", systemImage: "keyboard")
+          .lineLimit(1).truncationMode(.middle)
+        Text("Hold Esc to stop control").fixedSize()
+      }
+    case .partial:
+      Label(
+        "Some system shortcuts stay on this Mac. Hold Esc to stop control.",
+        systemImage: "exclamationmark.triangle"
       )
-      .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-    }.padding(16).frame(width: 290)
+      .foregroundStyle(.orange)
+      .help("Check Accessibility permission for Okou on this Mac.")
+    }
   }
 }

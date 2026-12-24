@@ -126,7 +126,7 @@ leading glyph is centered in its column and grows with the text. Chat and For
 You titles are weight `400`, rising to Medium (`500`) while unread; Project
 titles stay regular (`400`). Live same-chat title
 updates use the [200ms vertical title
-crossfade](../shared/motion.md#in-place-transitions). Current two-pane chats use
+crossfade](../../../mobile/design/shared/motion.md#in-place-transitions). Current two-pane chats use
 `SecondaryContainer` / `OnSecondaryContainer`.
 
 | Slot or state     | Specification                                                                                                                                                                                                                                                                                                                                        |
@@ -143,7 +143,7 @@ The row's state description names its status (`Active`, `Unread`, or
 decorative.
 
 Use the [shared Project expansion
-timing](../shared/motion.md#timing-curves-and-reduced-motion) for the child list
+timing](../../../mobile/design/shared/motion.md#timing-curves-and-reduced-motion) for the child list
 height and both header icons. The Lucide `folder` opens into `folder-open`.
 With the back tab and baseline fixed, the front cover pivots out from the
 bottom. Its top edge levels about 40% into the fold, then the lower-left tip
@@ -234,7 +234,7 @@ the heading. Start at the top even when the originating menu was scrolled.
   archive/restore actions first. Pair each icon with its own visible label
   underneath, with one touch and focus target per action. Use equal-width
   columns when all `labelMedium` labels fit on one line, otherwise use regular
-  panel rows. Apply the [management colors](../shared/foundations.md#color-exceptions).
+  panel rows. Apply the [management colors](../../../mobile/design/shared/foundations.md#color-exceptions).
   Separate these actions from editing with a divider. The list already
   exposes these commands directly, so omit this group there.
 - **Both origins:** Show eligible `Rename chat`, [`Chat status`](#chat-status),
@@ -244,7 +244,7 @@ the heading. Start at the top even when the originating menu was scrolled.
 - When sync adds or removes actions, keep keyboard focus on the same
   available action even if its label changes or the group switches layouts.
 - Rename, status and move use [nested
-  pages](../shared/motion.md#adaptive-panel-transitions) in this panel. Back
+  pages](../../../mobile/design/shared/motion.md#adaptive-panel-transitions) in this panel. Back
   steps out to management. Back at the root, outside dismissal or a downward
   dismissal gesture closes the panel without reopening the menu. Restore
   keyboard focus to the origin on dismissal. A completed action closes the

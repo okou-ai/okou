@@ -125,8 +125,8 @@ workflows, unidentified recaps and earlier runs intact.
 - Number steps in `bodyMedium` with `OnSurfaceVariant` text. Use `OnSurface`
   for the workflow symbol and step titles, and `OnSurfaceVariant` for
   optional `bodyMedium` descriptions. Follow the
-  [recap typography](../shared/foundations.md#registered-typography-exceptions)
-  and [read-only label colors](../shared/foundations.md#color-exceptions).
+  [recap typography](../../../mobile/design/shared/foundations.md#registered-typography-exceptions)
+  and [read-only label colors](../../../mobile/design/shared/foundations.md#color-exceptions).
   Separate distinct outputs with a divider and show each with a check mark.
   Wrap long labels and descriptions at narrow widths and large font sizes.
 - Find and Copy use readable saved text, including steps and outputs. Keep
@@ -496,7 +496,7 @@ table links inline):
   and nested action/artifact/HTML-preview cards disabled. Highlight non-blank
   `{{template variable}}` spans outside code with `TertiaryContainer` /
   `OnTertiaryContainer` (`Medium` weight; see
-  [color exceptions](../shared/foundations.md#color-exceptions)), followed by
+  [color exceptions](../../../mobile/design/shared/foundations.md#color-exceptions)), followed by
   any optional note in `bodySmall` `OnSurfaceVariant`.
 - **Actions, prefill, and reconciliation:** While checking uncached input status
   for the request, keep the preview visible with the `250ms` footer skeleton.
@@ -507,7 +507,7 @@ table links inline):
   and inserts/focuses the composer without auto-sending. Confirming submits a
   deterministic selection message keyed to the request. Settled cards lock
   controls and pair the submitted label (or `Selection submitted`) with a
-  [decorative check](../shared/foundations.md#color-exceptions) in a single
+  [decorative check](../../../mobile/design/shared/foundations.md#color-exceptions) in a single
   polite live region. Rejected and revoked receipts use shared follow-up notes.
   Failed writes show an `Error` live-region note and keep the chosen option
   ready for retry.

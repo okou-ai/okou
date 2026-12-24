@@ -31,7 +31,7 @@ bars are opaque.
   `OnSurfaceVariant` for the subtitle. Untitled chats and New Chat both show `New chat` so promoting a new chat
   never flashes placeholder copy; keep the top bar, transcript, and composer
   mounted across promotion. Live in-place title changes use the
-  [200ms vertical crossfade](../shared/motion.md#in-place-transitions).
+  [200ms vertical crossfade](../../../mobile/design/shared/motion.md#in-place-transitions).
 - **Project subtitle:** A chat in a Project names it below the title in
   `bodySmall` `OnSurfaceVariant`, on one line that ends in an ellipsis before the
   end actions. The model stands in the [composer](composer.md#per-chat-settings),
@@ -116,7 +116,7 @@ no transcript notice.
   Changes in the local draft leave the message unchanged. Show only recognized
   choices, never private instructions or an older automatic report default.
   Omit the entire row when there are no explicit choices.
-- **[Inline references](../shared/foundations.md#inline-references):** Keep
+- **[Inline references](../../../mobile/design/shared/foundations.md#inline-references):** Keep
   adjacent prose and references in a single selectable paragraph. Match the
   editor’s `16sp` text and `24sp` line height in ordinary user bubbles and
   quote notes. Scale the `18dp` symbol with the actual text size. Show the
@@ -262,7 +262,7 @@ flat, borderless [floating surface](../shared/components.md#floating-controls)
 floating Back and `⋮` controls. Fade in/out over `150ms`,
 dropping action/semantics immediately on exit. The jump
 glides to its place, and sending from an older position brings the transcript
-to its end with the message ([Motion](../shared/motion.md#sending-a-message)).
+to its end with the message ([Motion](../../../mobile/design/shared/motion.md#sending-a-message)).
 
 ## Automatic read
 
@@ -449,8 +449,8 @@ Only conversation-wide Share selection hides the whole row for sharing.
   pitch** (`0dp` horizontal gap, `4dp` vertical wrap gap, `8dp` start outset
   aligning the first glyph to reply text) while preserving `48dp` vertical touch
   targets ([spacing
-  exception](../shared/foundations.md#spacing-shape-and-accessibility) and
-  [color exceptions](../shared/foundations.md#color-exceptions)). Leave `8dp`
+  exception](../../../mobile/design/shared/foundations.md#spacing-shape-and-accessibility) and
+  [color exceptions](../../../mobile/design/shared/foundations.md#color-exceptions)). Leave `8dp`
   above after content (`0dp` directly under a synthesized Okou header) and
   `24dp` optical clearance below to activity, completion, or composer.
 - **View run logs:** Opens the run debugger URL via
@@ -505,7 +505,7 @@ them. Keep feedback private and outside shared conversations.
 
 Read ratings together once per visit when the conversation has a saved reply.
 Keep the controls in place and preserve the [toolbar
-colors](../shared/foundations.md#color-exceptions) and any confirmed selections
+colors](../../../mobile/design/shared/foundations.md#color-exceptions) and any confirmed selections
 while waiting. Disable both toggles on every reply, including new arrivals, and
 disable form submission until this visit's read succeeds. Reading ratings never
 blocks the conversation. If the read fails, dim the icons and show
@@ -551,7 +551,7 @@ grouped breakdowns (grouping default/preset model keys under `Okou`, using
 ## Find messages
 
 Opens via the standard [250ms
-slide-over](../shared/motion.md#page-transitions-and-predictive-back) (clipped
+slide-over](../../../mobile/design/shared/motion.md#page-transitions-and-predictive-back) (clipped
 to the detail pane on wide windows; predictive Back returns to the chat while
 keeping Workspace Search priority on wide windows when both are open). Uses the
 `56dp`-minimum integrated [Find search
@@ -575,7 +575,7 @@ rows](../shared/components.md#list-rows-and-segmented-lists).
 ## Conversation resources
 
 Opens from the `⋮` overflow via [250ms
-slide-over](../shared/motion.md#page-transitions-and-predictive-back) (`768dp`
+slide-over](../../../mobile/design/shared/motion.md#page-transitions-and-predictive-back) (`768dp`
 cap) using [segmented list
 groups](../shared/components.md#list-rows-and-segmented-lists) (`40dp` leading
 tile, `24dp` trailing icon) in section order: `Artifacts` (newest-first with
@@ -597,7 +597,7 @@ earlier references.
 ## Chat automations
 
 In an existing chat, `⋮` → `Automations` opens a
-[detail page](../shared/motion.md#page-transitions-and-predictive-back)
+[detail page](../../../mobile/design/shared/motion.md#page-transitions-and-predictive-back)
 with Back and the title `Automations`. Keep the list pane on wide screens.
 Show only the signed-in member's rules that deliver to this chat, including
 paused rules and those that have never run. A chat watched by a trigger may

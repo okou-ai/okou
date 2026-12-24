@@ -14,6 +14,28 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1357.2](https://github.com/okou-ai/okou/compare/app-v0.1357.1...app-v0.1357.2) (2026-12-24)
+
+
+### Bug Fixes
+
+* **app:** attribute artifact referrals in plausible ([#59248](https://github.com/okou-ai/okou/issues/59248)) ([bb38702](https://github.com/okou-ai/okou/commit/bb387024c640d614c73b843487b56b06abc7c431))
+
+
+### Refactoring
+
+* **app:** keep composer draft and voice state private ([#59271](https://github.com/okou-ai/okou/issues/59271)) ([b5495f5](https://github.com/okou-ai/okou/commit/b5495f5be92ff693d5ce568a5bceb34cb6ef68a4)) [#59208](https://github.com/okou-ai/okou/issues/59208)
+* **app:** keep permission batch and device approval state private ([#59251](https://github.com/okou-ai/okou/issues/59251)) ([b886387](https://github.com/okou-ai/okou/commit/b8863873fd293df7bdf325e82176c4419dd74d98)) [#59208](https://github.com/okou-ai/okou/issues/59208)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.109.2
+    * @okouai/core bumped to 8.1032.3
+    * @okouai/ui bumped to 1.34.9
+
 ## [0.1357.1](https://github.com/okou-ai/okou/compare/app-v0.1357.0...app-v0.1357.1) (2026-12-24)
 
 

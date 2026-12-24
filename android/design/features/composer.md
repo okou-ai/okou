@@ -212,7 +212,7 @@ Back, and returns.
 ### References from another device
 
 Restore references in place in the message and in each quote note. Use the
-same [icon and type](../shared/foundations.md#inline-references) as in the sent
+same [icon and type](../../../mobile/design/shared/foundations.md#inline-references) as in the sent
 message, including separate file and folder labels. Follow the type with
 artifacts and templates by their saved title, workspace files and folders as
 `@path`, and skills as `/name`. Use the [inline mention](#at-sign-mention-suggestions)
@@ -311,7 +311,7 @@ around them. For You omits both.
 `Model` appears here only in a window too narrow and too short for the
 composer's own model mark. Its pages, `Templates` and `Visualization` stay in the same
 panel using
-[compact horizontal transitions](../shared/motion.md#adaptive-panel-transitions)
+[compact horizontal transitions](../../../mobile/design/shared/motion.md#adaptive-panel-transitions)
 (Back steps one level; drag/scrim dismisses directly and restores draft,
 captured cursor, and keyboard or `+` focus). Route active conversation
 Snackbars over the open panel without shifting content.
@@ -431,7 +431,7 @@ as `/tmp/build.log` must never trigger a lookup.
   `Search workflows` or `Workflows` with a `Dismiss suggestions` close button,
   `FloatingControl` fill with no edge, `20dp` card corners, flat with no
   shadow, max `264dp` high, `8dp` above composer / below app bar,
-  [150ms popup motion](../shared/motion.md#in-place-transitions)) with `>= 56dp`
+  [150ms popup motion](../../../mobile/design/shared/motion.md#in-place-transitions)) with `>= 56dp`
   rows at the `16dp` chat radius (`20dp` workflow icon, `labelLarge` command
   with SemiBold matches,
   `bodySmall` `name · purpose`). Status copy: `Loading workflows`, `No
@@ -500,7 +500,7 @@ attachments.
 
 Keep the bound `@Title` token in the draft, or the title alone for an
 artifact. Show the shared
-[inline reference](../shared/foundations.md#inline-references) in its place,
+[inline reference](../../../mobile/design/shared/foundations.md#inline-references) in its place,
 including in text between quotes and notes below them. Use the same
 [symbols and types as the sent message](conversation.md#structured-feedback-and-inline-references).
 Match the bubble’s filled reference and foreground colors in each editor. Keep the

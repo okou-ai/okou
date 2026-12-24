@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.130.1](https://github.com/okou-ai/okou/compare/ios-v0.130.0...ios-v0.130.1) (2026-12-24)
+
+
+### Bug Fixes
+
+* **ios:** preserve project skills in chat drafts and slash suggestions ([#59240](https://github.com/okou-ai/okou/issues/59240)) ([a207385](https://github.com/okou-ai/okou/commit/a2073854bd0bf7f3bd3d6f8372f4b3f3cb2cbd73))
+
 ## [0.130.0](https://github.com/okou-ai/okou/compare/ios-v0.129.7...ios-v0.130.0) (2026-12-24)
 
 

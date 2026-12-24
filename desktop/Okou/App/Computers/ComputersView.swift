@@ -327,7 +327,6 @@ private struct ComputerDetail: View {
   let status: ComputerDirectory.Filter
   let refresh: () -> Void
   @State private var showInfo = false
-  @State private var connectShared = false
   @State private var system: String?
   @State private var hostname: String?
 
@@ -348,7 +347,13 @@ private struct ComputerDetail: View {
       if let viewer = directory.viewer, viewer.computer.connection.id == computer.connection.id {
         ViewerView(session: viewer, directory: directory).id(ObjectIdentifier(viewer))
       } else {
-        dashboard.frame(maxWidth: .infinity, maxHeight: .infinity)
+        ComputerDashboard(
+          computer: computer, client: client, presence: presence, loading: inventory.loading,
+          visible: directory.visible, revision: directory.revision, refresh: refresh
+        ) { sample in
+          system = sample.os
+          hostname = sample.host
+        }.frame(maxWidth: .infinity, maxHeight: .infinity)
       }
     }
   }
@@ -408,43 +413,5 @@ private struct ComputerDetail: View {
     }
     .buttonStyle(.plain).accessibilityAddTraits(active ? .isSelected : [])
     .disabled(mode != nil && !computer.reachable(presence))
-  }
-
-  @ViewBuilder private var dashboard: some View {
-    if !computer.reachable(presence) {
-      if inventory.loading && presence == nil {
-        ProgressView("Checking status…")
-      } else {
-        ContentUnavailableView {
-          Label(
-            status == .offline ? "This computer is offline" : "Status unavailable",
-            systemImage: "wifi.slash")
-        } description: {
-          Text("Make sure Okou is online on this computer, then refresh the list.")
-        } actions: {
-          Button("Refresh", action: refresh)
-        }
-      }
-    } else if !computer.supportsResources {
-      ContentUnavailableView(
-        "Resource data unavailable", systemImage: "waveform.path.ecg",
-        description: Text("This computer doesn’t support resource monitoring."))
-    } else if computer.shared && !connectShared {
-      ContentUnavailableView {
-        Label("Shared computer", systemImage: "person.2")
-      } description: {
-        Text("Connect to check access and view live resources.")
-      } actions: {
-        Button("Connect") { connectShared = true }.buttonStyle(.borderedProminent)
-      }
-    } else {
-      ComputerDashboard(
-        computer: computer, client: client, visible: directory.visible,
-        revision: directory.revision
-      ) { sample in
-        system = sample.os
-        hostname = sample.host
-      }
-    }
   }
 }

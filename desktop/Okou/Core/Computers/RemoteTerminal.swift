@@ -100,12 +100,11 @@ public final class RemoteTerminal {
 
   public func create() {
     guard ids.count < 16 else { return }
-    select(Command(type: "create"))
+    select(Command(type: "create"), requestControl: true)
   }
 
   public func attach(_ id: String) {
-    guard ids.contains(id), current != id else { return }
-    select(Command(type: "attach", id: id))
+    attach(id, requestControl: true)
   }
 
   public func takeControl() {
@@ -120,11 +119,17 @@ public final class RemoteTerminal {
     enqueue(Command(type: "end", id: id))
   }
 
-  private func select(_ command: Command) {
+  private func attach(_ id: String, requestControl: Bool) {
+    guard ids.contains(id), current != id else { return }
+    select(Command(type: "attach", id: id), requestControl: requestControl)
+  }
+
+  private func select(_ command: Command, requestControl: Bool) {
     guard !closed, ready, !busy, !finished, nextSelection == nil else { return }
     unavailable = false
     busy = true
     selection = command
+    self.requestControl = requestControl
     revoke()
     enqueue(command)
   }
@@ -163,7 +168,8 @@ public final class RemoteTerminal {
       if let reason = nextSelection {
         nextSelection = nil
         if let id = recent.last ?? ids.first {
-          attach(id)
+          // After shell exit or output lag, respect the host's current controller.
+          attach(id, requestControl: reason == .opening)
         } else if reason == .opening {
           create()
         } else {
@@ -185,7 +191,6 @@ public final class RemoteTerminal {
         if !ids.contains(id) { ids.append(id) }
         recent.removeAll { $0 == id }
         recent.append(id)
-        requestControl = true
       }
       revoke()
       selection = nil

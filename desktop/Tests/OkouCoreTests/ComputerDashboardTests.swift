@@ -1,6 +1,8 @@
-import Foundation
+import AppKit
+import SwiftUI
 import XCTest
 
+@testable import ComputerDashboardUI
 @testable import OkouCore
 
 private let hostID = "50000000-0000-0000-0000-000000000001"
@@ -338,6 +340,30 @@ final class ComputerDashboardTests: XCTestCase {
     transfer?.cancel()
     task.cancel()
     _ = await task.result
+    XCTAssertEqual(result, .completed)
+  }
+
+  func testSelectedSharedComputerLoadsDashboardWithoutASecondClick() async throws {
+    _ = NSApplication.shared
+    let shared = try computer("Shared", shared: true, terminal: true)
+    let directory = ComputerDirectory([shared], presence: [:], query: "")
+    let selected = try XCTUnwrap(directory.selected(nil))
+    let loaded = expectation(description: "The dashboard identifies the shared host")
+    let dashboard = ComputerDashboard(
+      computer: selected, client: try client("monitor.test", helper: makePeer()),
+      presence: nil, loading: false, visible: true, revision: UUID(), refresh: {},
+      identify: { sample in
+        XCTAssertEqual(sample.host, "工作室")
+        XCTAssertEqual(sample.cpu, 25)
+        XCTAssertEqual(sample.memory?.percent, 75)
+        loaded.fulfill()
+      })
+    let window = NSWindow(contentViewController: NSHostingController(rootView: dashboard))
+    window.isReleasedWhenClosed = false
+    window.setContentSize(NSSize(width: 760, height: 600))
+    window.orderFront(nil)
+    defer { window.close() }
+    let result = await XCTWaiter.fulfillment(of: [loaded], timeout: 10)
     XCTAssertEqual(result, .completed)
   }
 

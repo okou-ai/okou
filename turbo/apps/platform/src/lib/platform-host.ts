@@ -40,6 +40,12 @@ function browserHostname(): string | null {
   return location.hostname.toLowerCase();
 }
 
+export function resolvePlatformPlausibleConfig(origin: string) {
+  return origin === "https://app.okou.ai"
+    ? { endpoint: "https://plausible.io/api/event", domain: "okou.ai" }
+    : null;
+}
+
 export function resolvePlatformServiceStatusConfig(
   hostname: string,
 ): PlatformServiceStatusConfig | null {

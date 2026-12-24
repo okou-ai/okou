@@ -250,13 +250,30 @@ jobs:
     if: needs.detect.outputs.needed == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    env:
+      OKOU_ANDROID_CI_VERSION_CODE: "1"
     steps:
       - *android-checkout
+      - &android-ci-version
+        name: Set stable Android CI version
+        run: |
+          set -euo pipefail
+          python3 -I - <<'PY'
+          import re
+          from pathlib import Path
+
+          path = Path("android/version.txt")
+          if path.is_symlink():
+              raise SystemExit("Refusing to overwrite a symlink at android/version.txt")
+          version = path.read_bytes().rstrip(b"\n")
+          if len(version) > 64 or not re.fullmatch(rb"[0-9]+\.[0-9]+\.[0-9]+", version):
+              raise SystemExit("Android version.txt must contain a stable x.y.z version of at most 64 characters")
+          path.write_bytes(b"0.0.1\n")
+          PY
       - *android-java
       - *android-gradle
       - *restore-android-r2
       - *start-r2-gradle-cache
-      - *android-complete-history
       - *android-sdk
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.1.0
         with:
@@ -415,22 +432,7 @@ jobs:
       retrace-artifact-id: ${{ steps.release-smoke.outcome == 'failure' && steps.release-artifacts.outcome == 'success' && steps.smoke-evidence.outputs.artifact-id || '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - &android-ci-version
-        name: Set stable Android CI version
-        run: |
-          set -euo pipefail
-          python3 -I - <<'PY'
-          import re
-          from pathlib import Path
-
-          path = Path("android/version.txt")
-          if path.is_symlink():
-              raise SystemExit("Refusing to overwrite a symlink at android/version.txt")
-          version = path.read_bytes().rstrip(b"\n")
-          if len(version) > 64 or not re.fullmatch(rb"[0-9]+\.[0-9]+\.[0-9]+", version):
-              raise SystemExit("Android version.txt must contain a stable x.y.z version of at most 64 characters")
-          path.write_bytes(b"0.0.1\n")
-          PY
+      - *android-ci-version
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin

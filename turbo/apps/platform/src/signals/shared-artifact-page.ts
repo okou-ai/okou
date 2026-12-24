@@ -1,4 +1,5 @@
 import { command } from "ccstate";
+import { tagArtifactSignIn } from "@okouai/core/artifact-referral";
 import { createArtifactViewerFullscreenSignals } from "./artifact-viewer-fullscreen.ts";
 import { createAttachmentPreviewSignals } from "./attachment-resource-url.ts";
 import { clerk$ } from "./auth.ts";
@@ -34,7 +35,12 @@ export const signInToSharedArtifact$ = command(
   async ({ get }, returnUrl: string, signal: AbortSignal) => {
     const clerk = await get(clerk$);
     signal.throwIfAborted();
-    window.location.assign(clerk.buildSignInUrl({ redirectUrl: returnUrl }));
+    const signIn = new URL(
+      clerk.buildSignInUrl({ redirectUrl: returnUrl }),
+      location.origin,
+    );
+    tagArtifactSignIn(signIn, "shared_access");
+    window.location.assign(signIn.href);
   },
 );
 

@@ -188,7 +188,7 @@ a source thread becomes unavailable.
   and list menu over live Home, and cancels back to the intact query and
   selection if released early.
 
-See [Motion](motion.md) for the exact page slide-over, parallax, and
+See [Motion](../../../mobile/design/shared/motion.md) for the exact page slide-over, parallax, and
 reduced-motion rules.
 
 ## Stable layout and gestures

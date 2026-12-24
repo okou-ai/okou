@@ -14,7 +14,7 @@ access revocation) and the
 
 - **Stage:** `0dp` fit padding below the `64dp` toolbar (`Surface` background,
   `0dp` image corners/elevation, clipped zoom). Uses the [preview
-  transition](../shared/motion.md) every preview has; wide expand/collapse
+  transition](../../../mobile/design/shared/motion.md) every preview has; wide expand/collapse
   reflows in place.
 - **States:** Show accessible thumbnail immediately while upgrading to the
   original (preserving zoom/viewpoint); without a thumbnail, show the `250ms`
