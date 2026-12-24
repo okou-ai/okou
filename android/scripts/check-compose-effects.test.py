@@ -124,6 +124,11 @@ class CheckComposeEffectsTest(unittest.TestCase):
             module="core/realtime",
         )
         self.start_effect("LocalActivityDates.kt", "Dates", module="core/ui")
+        self.main_source(
+            "designsystem/components/statusandfeedback/OkouShimmer.kt",
+            "suspend fun ShimmerClock(l: Lifecycle) { l.repeatOnLifecycle(Lifecycle.State.STARTED) {} }\n",
+            module="core/ui",
+        )
         self.assert_findings(0)
 
     def test_rejects_retired_interactive_lifecycle_start_effect(self) -> None:

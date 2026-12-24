@@ -271,5 +271,5 @@ ID is absent).
   source licenses search/detail wrapping at `320dp` and `200%` font scale.
 - In light and dark themes, verify each Settings child page:
   white cards on the grouped ground with no outline, skeletons in `skeleton`
-  grey sharing one shimmer (breathing in place under Remove animations), muted
+  grey sharing one shimmer (static under Remove animations), muted
   failed-read lines, and no amber outside a primary commit.

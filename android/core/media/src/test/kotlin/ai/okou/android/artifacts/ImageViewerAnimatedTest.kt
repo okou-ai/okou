@@ -622,7 +622,7 @@ class ImageViewerAnimatedTest {
         val resolver = RuntimeEnvironment.getApplication().contentResolver
         val setting = Settings.Global.ANIMATOR_DURATION_SCALE
         val saved = Settings.Global.getString(resolver, setting)
-        motionScale.floatValue = 0f
+        motionScale.floatValue = 1f
         compose.mainClock.autoAdvance = false
         try {
             val scope = MotionScope(tag)
