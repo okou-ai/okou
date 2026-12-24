@@ -1207,7 +1207,7 @@ describe("POST /api/webhooks/github for workflow automations", () => {
     },
   );
 
-  it("dispatches a GitHub job only after a conclusion is available for the same delivery", async () => {
+  async function givenGithubJobAutomation() {
     const setup = await setupGithubAutomationMember({
       selectedModel: CLAUDE_MODEL,
     });
@@ -1227,15 +1227,18 @@ describe("POST /api/webhooks/github for workflow automations", () => {
       }),
       [201],
     );
-    const deliveryId = randomUUID();
-    const deliver = async (conclusion: "success" | null) => {
+    async function deliver(
+      installationId: number,
+      conclusion: "success" | null,
+      deliveryId = randomUUID(),
+    ) {
       const delivery = await setup.deliverGithubEvent({
         event: "workflow_job",
         deliveryId,
         payload: {
           action: "completed",
           repository: { id: 17, full_name: "okou-ai/okou" },
-          installation: { id: setup.installationId },
+          installation: { id: installationId },
           sender: { id: 18, login: "user", type: "User" },
           workflow_job: {
             id: 200,
@@ -1255,10 +1258,16 @@ describe("POST /api/webhooks/github for workflow automations", () => {
         },
       });
       expect(delivery.response.status).toBe(200);
-    };
-    await deliver(null);
+      return deliveryId;
+    }
+    return { setup, created, deliver };
+  }
+
+  it("dispatches a GitHub job only after a conclusion is available for the same delivery", async () => {
+    const { setup, created, deliver } = await givenGithubJobAutomation();
+    const deliveryId = await deliver(setup.installationId, null);
     expect(setup.runner.acceptedOrder).toHaveLength(0);
-    await deliver("success");
+    await deliver(setup.installationId, "success", deliveryId);
     const { activeRuns } = await setup.readActiveRunsAndThreadEvents(
       created.body.chatThreadId,
     );
@@ -1266,6 +1275,35 @@ describe("POST /api/webhooks/github for workflow automations", () => {
     const execution = setup.runner.acceptedByRunId.get(activeRuns[0]?.id ?? "");
     expect(execution?.prompt).toContain(
       `the GitHub Actions job "Test" completed with conclusion "success" (GitHub webhook delivery ${deliveryId}).`,
+    );
+  });
+
+  it("dispatches a job only for the installation with an enabled rule", async () => {
+    const other = await installWorkspaceGithubApp(bdd.user());
+    const { setup, created, deliver } = await givenGithubJobAutomation();
+    const rule = { headers: SESSION_HEADERS, params: { id: created.body.id } };
+
+    await deliver(Number(other.installationId), "success");
+    expect(setup.runner.acceptedOrder).toHaveLength(0);
+
+    await accept(workflowAutomationsApi.disable(rule), [200]);
+    await deliver(setup.installationId, "success");
+    expect(setup.runner.acceptedOrder).toHaveLength(0);
+
+    await accept(workflowAutomationsApi.enable(rule), [200]);
+    const deliveryId = await deliver(setup.installationId, "success");
+    const { activeRuns, events } = await setup.readActiveRunsAndThreadEvents(
+      created.body.chatThreadId,
+    );
+    expect(
+      events.filter((event) => {
+        return event.eventType === "input.automation";
+      }),
+    ).toHaveLength(1);
+    expect(activeRuns).toHaveLength(1);
+    const execution = setup.runner.acceptedByRunId.get(activeRuns[0]?.id ?? "");
+    expect(execution?.prompt).toContain(
+      `GitHub webhook delivery ${deliveryId}`,
     );
   });
 
