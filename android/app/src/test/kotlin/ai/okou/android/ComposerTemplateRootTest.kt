@@ -74,6 +74,22 @@ internal class ComposerTemplateRootTest : ChatComposerRootTestFixture() {
         waitExists(hasText("周报") and isEnabled())
     }
 
+    private fun openDecks(fixture: ComposerApiFixture): String {
+        val builtins = Json.decodeFromString<BuiltinTemplates>(ComposerTemplateFixture.Builtins)
+        val decks =
+            (1..24).map {
+                builtins.presentations.single().copy(templateId = "deck:$it", title = "Deck $it")
+            }
+        val catalog = Json.encodeToString(builtins.copy(presentations = decks))
+        fixture.chats.interceptCommandPath("/api/builtin-templates", "GET") {
+            jsonResponse(catalog)
+        }
+        waitExists(hasTestTag("message_input") and isEnabled())
+        templates()
+        awaitMatch(hasText("Deck 1") and isEnabled()).assertIsDisplayed()
+        return catalog
+    }
+
     private fun send(fixture: ComposerApiFixture, expected: String) {
         assertTrue(fixture.inputs.isEmpty())
         sendButton().assertIsEnabled().performClick()
@@ -121,6 +137,54 @@ internal class ComposerTemplateRootTest : ChatComposerRootTestFixture() {
             val restored = awaitMatch(hasText("Report 13") and isEnabled())
             assertEquals(row, restored.assertIsDisplayed().displayedBounds())
             assertTrue(fixture.inputs.isEmpty())
+        }
+    }
+
+    @Test
+    fun backFromRecreatedSettingsRestoresTheFirstVisibleDeckAfterReload() {
+        val fixture = start()
+        val catalog = openDecks(fixture)
+        node(hasScrollToIndexAction() and hasAnyAncestor(sheet)).performScrollToIndex(12)
+        val first = text("Deck 12").assertIsDisplayed().displayedBounds()
+        text("Deck 13").performClick()
+        text("PPTX").performScrollTo().performClick()
+        val reload = LatchGate()
+        releaseLatches(reload.release) {
+            fixture.chats.interceptCommandPath("/api/builtin-templates", "GET") {
+                reload.hold()
+                jsonResponse(catalog)
+            }
+            recreate()
+            awaitMatch(hasText("Insert template")).assertIsNotEnabled()
+            node(hasContentDescription("Back") and hasAnyAncestor(sheet)).performClick()
+            awaitMatch(hasText("周报") and isEnabled()).assertIsDisplayed()
+            reload.release.countDown()
+            val restored = awaitMatch(hasText("Deck 12") and isEnabled())
+            assertEquals(first, restored.assertIsDisplayed().displayedBounds())
+            text("Deck 13").assertIsDisplayed()
+            assertTrue(fixture.inputs.isEmpty())
+        }
+    }
+
+    @Test
+    fun aRestoredFirstDeckStaysInPlaceWhenWorkspaceRowsArriveAboveIt() {
+        val fixture = start()
+        openDecks(fixture)
+        node(hasScrollToIndexAction() and hasAnyAncestor(sheet)).performScrollToIndex(1)
+        val first = text("Deck 1").assertIsDisplayed().displayedBounds()
+        val reload = LatchGate()
+        releaseLatches(reload.release) {
+            fixture.chats.interceptCommandPath("/api/user-templates", "GET") {
+                reload.hold()
+                jsonResponse(ComposerTemplateFixture.Workspace)
+            }
+            recreate()
+            awaitMatch(hasText("Deck 1") and isEnabled()).assertIsDisplayed()
+            awaitConversation { reload.started.count == 0L }
+            reload.release.countDown()
+            awaitConversation { checkNotNull(editor).templates?.state?.complete == true }
+            assertEquals(first, text("Deck 1").assertIsDisplayed().displayedBounds())
+            text("周报").assertIsNotDisplayed()
         }
     }
 

@@ -28,6 +28,7 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.retain.retain
@@ -42,19 +43,35 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 
+internal data class TemplateAnchor(val key: String, val offset: Int)
+
+internal class TemplatePickerState(
+    val search: ComposerSuggestionPickerState,
+    val pending: MutableState<TemplateAnchor?>,
+)
+
+@Composable
+internal fun rememberTemplatePickerState(catalog: ComposerTemplateCatalog): TemplatePickerState {
+    val search = rememberComposerSuggestionPickerState()
+    // The list leaves composition during configuration. Its row key must live with the search.
+    val pending = retain(catalog, search.committedQuery) { mutableStateOf<TemplateAnchor?>(null) }
+    return remember(search, pending) { TemplatePickerState(search, pending) }
+}
+
 @Composable
 internal fun ComposerTemplatePicker(
     catalog: ComposerTemplateCatalog,
-    search: ComposerSuggestionPickerState,
+    picker: TemplatePickerState,
     returnId: String?,
     onFocusRestored: () -> Unit,
     select: (ComposerTemplate) -> Unit,
 ) {
+    val search = picker.search
     val state = retainLivePageContent(LocalDestinationInteractive.current, catalog.state)
     val query = search.committedQuery.trim()
     val choices = remember(state, query) { state.matching(query) }
     val skeleton = rememberPreparationSkeleton(!state.complete && choices.isEmpty())
-    KeepTemplatePosition(catalog, search, choices, state)
+    KeepTemplatePosition(picker, choices, state)
     ComposerSuggestionPickerLayout(
         search,
         stringResource(R.string.composer_template_search),
@@ -137,19 +154,14 @@ internal fun ComposerTemplatePicker(
     }
 }
 
-private data class TemplateAnchor(val key: String, val offset: Int)
-
 @Composable
 private fun KeepTemplatePosition(
-    catalog: ComposerTemplateCatalog,
-    search: ComposerSuggestionPickerState,
+    picker: TemplatePickerState,
     choices: List<ComposerTemplate>,
     state: TemplateCatalogState,
 ) {
-    val position = search.position
-    // The picker drops both catalogs on pause. A skeleton or the faster response can
-    // clamp a saved index before the original template is available again.
-    val pending = retain(catalog, search.committedQuery) { mutableStateOf<TemplateAnchor?>(null) }
+    val position = picker.search.position
+    val pending = picker.pending
     LifecycleResumeEffect(position, pending) {
         onPauseOrDispose {
             val first = position.layoutInfo.visibleItemsInfo.firstOrNull()
@@ -168,7 +180,7 @@ private fun KeepTemplatePosition(
     }
     // LazyColumn follows the old first key even at the top when workspace results arrive late.
     val atStart = !position.canScrollBackward
-    LaunchedWhenInteractive(state, anchor) {
+    LaunchedWhenInteractive(state, pending) {
         if (position.isScrollInProgress) return@LaunchedWhenInteractive
         if (anchor == null) {
             if (atStart) position.requestScrollToItem(0)
@@ -177,7 +189,8 @@ private fun KeepTemplatePosition(
             if (index >= 0) {
                 position.requestScrollToItem(index + state.failureCount, anchor.offset)
             }
-            if (index >= 0 || state.complete) pending.value = null
+            // A partial result can put the anchor at index zero until earlier rows arrive.
+            if (state.complete) pending.value = null
         }
     }
 }

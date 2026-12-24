@@ -239,7 +239,8 @@ internal fun ChatConnectorOptionsButton(
     val configuring = page == ComposerOptionsPage.TemplateSettings
     val showingTemplates = page == ComposerOptionsPage.Templates || configuring
     val showingSubpage = showingModel || showingVisualization || showingTemplates
-    val templateSearch = if (showingTemplates) rememberComposerSuggestionPickerState() else null
+    val templatePicker =
+        if (showingTemplates && templates != null) rememberTemplatePickerState(templates) else null
     if (showingTemplates && templates != null && templateEnabled) {
         LifecycleResumeEffect(templates) {
             templates.show()
@@ -321,11 +322,11 @@ internal fun ChatConnectorOptionsButton(
         when (entryPage) {
             ComposerOptionsPage.Closed -> Unit
             ComposerOptionsPage.Templates -> {
-                val search = retainLivePageContent(page == entryPage, templateSearch)
-                if (templates != null && search != null) {
+                val picker = retainLivePageContent(page == entryPage, templatePicker)
+                if (templates != null && picker != null) {
                     ComposerTemplatePicker(
                         templates,
-                        search,
+                        picker,
                         presentation.presentationId.takeUnless { configuring },
                         onFocusRestored = {
                             if (presentation.page == ComposerOptionsPage.Templates)
