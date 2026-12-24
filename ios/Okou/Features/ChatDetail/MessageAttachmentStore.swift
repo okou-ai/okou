@@ -25,16 +25,19 @@ final class MessageAttachmentStore {
   let readsValue: Computed<MessageAttachmentResources>
   /// The workspace session's Store, which keeps the reads' graph values and the presentation.
   let graph: CCState.Store
+  let artifacts: MessageArtifactStore
   private let presentationState: CCState.State<Presentation>
   private let commands: ChatCommands
   private let didFail: @MainActor (Error) -> Void
   private var closed = false
 
   init(
-    commands: ChatCommands, graph: CCState.Store, didFail: @escaping @MainActor (Error) -> Void
+    commands: ChatCommands, artifacts: MessageArtifactStore,
+    didFail: @escaping @MainActor (Error) -> Void
   ) {
     self.commands = commands
-    self.graph = graph
+    self.artifacts = artifacts
+    graph = artifacts.graph
     self.didFail = didFail
     let presentationState = CCState.State(
       Presentation(
@@ -79,6 +82,13 @@ final class MessageAttachmentStore {
     _ attachments: [ChatMessageAttachment], at index: Int, galleryID: UUID, thumbnail: UIImage?
   ) {
     guard !closed, attachments.indices.contains(index) else { return }
+    let artifact = attachments[index].previewArtifact
+    if artifact.kind == .video {
+      // Use the result player's URL read and its separate, user-requested share download.
+      dismiss()
+      artifacts.open(artifact)
+      return
+    }
     preview?.close()
     let next = MessageAttachmentPreviewResource(
       galleryID: galleryID, attachments: attachments, index: index,

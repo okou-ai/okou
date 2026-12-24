@@ -159,7 +159,9 @@ private struct ArtifactPreviewContent: View {
           OkouToolbarIcon("share")
         }
         .accessibilityLabel("Share or save to Files")
-      } else if artifact.kind != .zip || value.data?.downloadAllowed == true {
+      } else if (artifact.kind != .zip && artifact.kind != .video)
+        || value.data?.downloadAllowed == true
+      {
         if case .loading = download {
           ProgressView().accessibilityLabel("Downloading file")
         } else {

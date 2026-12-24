@@ -68,7 +68,12 @@ final class MessageArtifactPreviewRead: Identifiable {
     self.didFail = didFail
     store = reads.store
     uploadedFile = service.uploadedFile(artifact)
-    loadsMetadata = uploadedFile == nil || artifact.kind != .image || group != nil
+    if case .file = artifact.source, artifact.kind == .video {
+      // The attachment already identifies the player. Only its playback grant is needed.
+      loadsMetadata = false
+    } else {
+      loadsMetadata = uploadedFile == nil || artifact.kind != .image || group != nil
+    }
     let downloadRevision = downloadRevision
     requestDownload = Command { context in
       try context.set(downloadRevision, update: { $0 + 1 })
@@ -123,12 +128,12 @@ final class MessageArtifactPreviewRead: Identifiable {
 
   private func load() async throws -> Content {
     try Task.checkCancellation()
-    guard loadsMetadata else {
+    if !loadsMetadata, let uploadedFile {
       return Content(
-        artifact: artifact, images: images.map(reads.metadata).filter { $0.kind == .image },
-        file: uploadedFile)
+        artifact: artifact, images: knownImages, file: uploadedFile,
+        contentURL: artifact.kind == .video ? uploadedFile.url : nil)
     }
-    let prepared = try await reads.prepareMetadata(artifact)
+    let prepared = loadsMetadata ? try await reads.prepareMetadata(artifact) : artifact
     try Task.checkCancellation()
     do {
       return try await loadAuthorizedContent(prepared)
@@ -182,7 +187,10 @@ final class MessageArtifactPreviewRead: Identifiable {
         htmlExpiresAt: resolved.expiresAt)
     }
     if resolved.artifact.kind == .video {
-      return Content(artifact: resolved.artifact, images: group, contentURL: resolved.contentURL)
+      let file = service.cachedVideo(resolved)
+      return Content(
+        artifact: resolved.artifact, images: group, file: file,
+        contentURL: file?.url ?? resolved.contentURL, downloadAllowed: resolved.downloadAllowed)
     }
     let kind = resolved.artifact.kind
     if kind == .zip {
