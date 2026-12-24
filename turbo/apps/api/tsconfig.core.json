@@ -497,6 +497,7 @@
     "src/signals/services/chat-thread-metadata-write-plan.ts",
     "src/signals/services/chat-title-media.service.ts",
     "src/signals/services/chat-title.service.ts",
+    "src/signals/external/chat-launch.ts",
     "src/signals/services/run-estimate.service.ts",
     "src/signals/services/voice-clips.service.ts",
     "src/signals/services/chat-user-message.service.ts",

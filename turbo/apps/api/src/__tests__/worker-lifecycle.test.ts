@@ -1,7 +1,8 @@
 import { createHmac, randomBytes, randomUUID } from "node:crypto";
 import { jwtVerify } from "jose";
 import { http, HttpResponse } from "msw";
-import { expect, test } from "vitest";
+import { channel } from "node:diagnostics_channel";
+import { expect, onTestFinished, test } from "vitest";
 
 import { mockEnv } from "../lib/env";
 import { now } from "../lib/time";
@@ -15,6 +16,12 @@ import {
   registerIosPush,
 } from "../signals/routes/__tests__/helpers/ios-push";
 import { createRouteMocks } from "../signals/routes/__tests__/helpers/route-test";
+import { createRunEstimatesFixture } from "../signals/routes/__tests__/helpers/run-estimates-fixture";
+import {
+  OPENROUTER_URL,
+  openRouterTextRequest,
+  openRouterTextResponse,
+} from "../signals/routes/__tests__/helpers/openrouter";
 import { createRunCompletionFixture } from "../signals/routes/__tests__/helpers/run-completion-fixture";
 import { createDeferredPromise } from "../signals/utils";
 import worker from "../worker";
@@ -269,6 +276,126 @@ test("a Web send reaches the Runner before responding and a retry cannot launch 
     }),
   ).toStrictEqual(claimed);
   await fixture.completeChatRunOk(runId, sandboxHeaders);
+});
+
+async function sendForChatTail(prompt: string) {
+  const { fixture, autoActor, enableEstimates, readEstimates } =
+    createRunEstimatesFixture(context);
+  const actor = await autoActor();
+  await enableEstimates(actor);
+  const thread = await fixture.chat.createThread(actor, { model: null });
+  const messages: unknown[] = [];
+  const launches = channel("okou.chat.launch.v1");
+  const capture = (message: unknown) => {
+    messages.push(message);
+  };
+  launches.subscribe(capture);
+  onTestFinished(() => {
+    launches.unsubscribe(capture);
+  });
+  const calls: string[] = [];
+  server.use(
+    http.post(OPENROUTER_URL, async ({ request }) => {
+      const parsed = openRouterTextRequest(await request.json());
+      if (parsed.response_format) {
+        calls.push("estimate");
+        return openRouterTextResponse(JSON.stringify({ kind: "report" }));
+      }
+      calls.push("title");
+      return openRouterTextResponse("Quarterly review");
+    }),
+  );
+  const host = workerHost();
+  const clientEventId = randomUUID();
+  const response = await host.request("/api/chat/events", {
+    method: "POST",
+    headers: {
+      ...fixture.sessionHeaders(actor),
+      "content-type": "application/json",
+    },
+    body: JSON.stringify({
+      threadId: thread.id,
+      clientEventId,
+      prompt,
+      hasTextContent: true,
+      userMessage: { version: 1, parts: [{ type: "text", text: prompt }] },
+    }),
+  });
+  expect(response.status).toBe(201);
+  await expect(response.json()).resolves.toMatchObject({ threadId: thread.id });
+  const { events } = await fixture.chat.listThreadEvents(actor, thread.id);
+  const runId = events.find((event) => {
+    return (
+      event.eventType === "input.prompt" &&
+      event.revokesEventId === clientEventId
+    );
+  })?.runId;
+  if (!runId) {
+    throw new Error("Expected a launched prompt");
+  }
+  expect(messages).toStrictEqual([runId]);
+  expect(calls).toStrictEqual([]);
+  const event = {
+    timestamp: now(),
+    channel: "okou.chat.launch.v1",
+    message: runId,
+  };
+  const trace = {
+    scriptName: "api-test",
+    diagnosticsChannelEvents: [event, event],
+  };
+  return {
+    calls,
+    runId,
+    async unrelated() {
+      await host.tail([
+        { ...trace, scriptName: "other" },
+        {
+          ...trace,
+          diagnosticsChannelEvents: [
+            { ...event, channel: "other" },
+            { ...event, message: "invalid" },
+          ],
+        },
+      ]);
+    },
+    deliver() {
+      return host.tail([trace]);
+    },
+    rename() {
+      return fixture.chat.renameThread(actor, thread.id, "My title");
+    },
+    readThread() {
+      return fixture.readThreadProjection(actor, thread.id);
+    },
+    readEstimates() {
+      return readEstimates(actor, thread.id, [runId]);
+    },
+  };
+}
+
+test("chat tail generates the title and Auto estimate only after the Web response, once across deliveries", async () => {
+  const run = await sendForChatTail("Write a quarterly report");
+  await run.unrelated();
+  expect(run.calls).toStrictEqual([]);
+  await Promise.all([run.deliver(), run.deliver()]);
+  await run.deliver();
+  expect(run.calls.toSorted()).toStrictEqual(["estimate", "title"]);
+  await expect(run.readThread()).resolves.toMatchObject({
+    title: "Quarterly review",
+  });
+  await expect(run.readEstimates()).resolves.toMatchObject({
+    status: 200,
+    body: { runs: [{ runId: run.runId, kind: "report" }] },
+  });
+});
+
+test("chat tail respects a manual rename before delivery and a Unicode estimate boundary", async () => {
+  const run = await sendForChatTail("a".repeat(3999) + "🌟");
+  await run.rename();
+  await run.deliver();
+  expect(run.calls).toStrictEqual(["estimate"]);
+  await expect(run.readThread()).resolves.toMatchObject({ title: "My title" });
 });
 
 test("a failed cancellation publication fails the request without rolling back the cancellation", async () => {
