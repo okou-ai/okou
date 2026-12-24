@@ -55,8 +55,7 @@ internal class ConversationShareMessageTest : ContentComposeFixture() {
             Unsupported: [Script](javascript:alert(1)).
             """
                 .trimIndent()
-        val message =
-            shareMessage("reply-markdown", HistoryRole.Assistant, textBlock(markdown), "run-1", 2L)
+        val message = testReply(markdown, id = "reply-markdown", runId = "run-1", sourceSeqId = 2L)
         var dark by mutableStateOf(false)
         compose.setContent {
             OkouTheme(dark = dark) {
@@ -113,11 +112,7 @@ internal class ConversationShareMessageTest : ContentComposeFixture() {
     @Test
     fun shareChoiceKeepsTheMessageInPlaceAndTogglesAsOneNamedRow() {
         val message =
-            shareMessage(
-                "choice",
-                HistoryRole.Assistant,
-                textBlock("Read the [plan](https://example.org/plan)."),
-            )
+            testReply("Read the [plan](https://example.org/plan).", id = "choice", runId = "run")
         var selected by mutableStateOf(false)
         compose.setSystemThemedContent {
             ConversationShareChoice(message, selected, onClick = { selected = !selected })
@@ -144,7 +139,7 @@ internal class ConversationShareMessageTest : ContentComposeFixture() {
             "Before\n\n```html-preview\n$html\n```\n\n[After](https://example.org)\n\n" +
                 "```html\n<p>Code</p>\n```"
         val prompt = shareMessage("prompt", HistoryRole.User, textBlock(example), sourceSeqId = 1)
-        val reply = shareMessage("reply", HistoryRole.Assistant, textBlock(source), sourceSeqId = 2)
+        val reply = testReply(source, runId = "run", sourceSeqId = 2)
         val history =
             HistoryTranscript(listOf(prompt, reply), HistoryExecution.Completed, workSteps = 0)
         var host by
@@ -486,12 +481,9 @@ internal class ConversationShareMessageTest : ContentComposeFixture() {
                 sourceSeqId = 9L,
             )
         val assistantMessage =
-            shareMessage(
-                "compact-reply",
-                HistoryRole.Assistant,
-                textBlock(
-                    "Reviewed [quarterly rollout milestone documentation](https://example.org/long/rollout/plan) and ![launch architecture overview](https://example.org/arch.png).",
-                ),
+            testReply(
+                "Reviewed [quarterly rollout milestone documentation](https://example.org/long/rollout/plan) and ![launch architecture overview](https://example.org/arch.png).",
+                id = "compact-reply",
                 runId = "run-8",
                 sourceSeqId = 10L,
             )
