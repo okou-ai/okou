@@ -2090,6 +2090,26 @@ async function loseApprovalResponse(prompt?: string) {
   return { card, actionId, sends, setGranted };
 }
 
+test("a disconnected verification leaves Allow retryable without starting a follow-up", async () => {
+  const { setGranted, sends } = installControlApproval("Resume the build");
+  context.mocks.http.get(`*${orgContract.reverification.path}`, () => {
+    return HttpResponse.error();
+  });
+  await setupPage({ context, path: `/chats/${context.resourceId}` });
+  const card = await screen.findByTestId("remote-device-approval-card");
+  const allow = await findFastControl("button", "Allow for 1 hour", card);
+  click(allow);
+  await within(card).findByText("Could not save the device change.");
+  expect(allow).toBeEnabled();
+
+  setGranted(true);
+  context.mocks.ably.trigger("remoteDevicesChanged");
+  await within(card).findByText("Device access granted");
+  expect(within(card).queryByRole("alert")).toBeNull();
+  expect(queryFastControl("button", "Continue task", card)).toBeNull();
+  expect(sends).toStrictEqual([]);
+});
+
 test("a live grant supersedes a lost approval response without a follow-up", async () => {
   const { card, setGranted } = await loseApprovalResponse();
   expect(queryFastControl("button", "Continue task", card)).toBeNull();
@@ -2114,9 +2134,22 @@ test("a recovered grant lets the user resume only the original follow-up", async
   });
 });
 
+test("a disconnected receipt check keeps the recovered grant and offers a retry", async () => {
+  context.mocks.http.get(`*${chatInputStatusContract.get.path}`, () => {
+    return HttpResponse.error();
+  });
+  const { card, sends } = await loseApprovalResponse("Resume the build");
+  const resume = await findFastControl("button", "Continue task", card);
+  click(resume);
+  await within(card).findByText(
+    "Device access was granted. The task could not continue.",
+  );
+  expect(within(card).getByText("Device access granted")).toBeInTheDocument();
+  expect(queryFastControl("button", "Continue task", card)).toBeEnabled();
+  expect(sends).toStrictEqual([]);
+});
+
 test("Continue task cannot grant access again if the user revokes it during the receipt check", async () => {
-  const { card, sends, setGranted } =
-    await loseApprovalResponse("Resume the build");
   const receipt = context.mocks.deferred<void>();
   context.mocks.api(
     chatInputStatusContract.get,
@@ -2133,7 +2166,10 @@ test("Continue task cannot grant access again if the user revokes it during the 
       });
     },
   );
-  click(await findFastControl("button", "Continue task", card));
+  const { card, sends, setGranted } =
+    await loseApprovalResponse("Resume the build");
+  const resume = await findFastControl("button", "Continue task", card);
+  click(resume);
   setGranted(false);
   context.mocks.ably.trigger("remoteDevicesChanged");
   const allow = await findFastControl("button", "Allow for 1 hour", card);

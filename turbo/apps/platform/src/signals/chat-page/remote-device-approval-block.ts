@@ -140,10 +140,10 @@ function approvalStatus(action: RemoteDeviceApprovalDescriptor) {
   });
 }
 
+type ApprovalStep = "save" | "continuation";
 type ApprovalAttempt =
-  | { readonly step: "save"; readonly revision: number }
+  | { readonly step: "verify" | "save"; readonly revision: number }
   | { readonly step: "continuation" };
-type ApprovalStep = ApprovalAttempt["step"];
 
 function createApprovalProgress(
   action: RemoteDeviceApprovalDescriptor,
@@ -155,31 +155,37 @@ function createApprovalProgress(
     receipts$,
   );
   const access$ = approvalStatus(action);
-  // Only a confirmation on this card can leave a follow-up to resume.
+  // Verification can fail, but only a submitted grant can leave work to resume.
   // The live grant may arrive before (or instead of) the HTTP response.
   const attempt$ = state<ApprovalAttempt | null>(null);
   const status$ = computed(async (get) => {
     const access = await get(access$);
     const attempt = get(attempt$);
     let next: ApprovalStep | null = null;
+    let errorTarget: ApprovalStep | null = null;
     if (access.device && !access.allowed) {
       next = "save";
+      // A later revocation must not revive a previous grant's save error.
+      if (
+        attempt &&
+        attempt.step !== "continuation" &&
+        attempt.revision === get(directoryRevision$)
+      ) {
+        errorTarget = next;
+      }
     } else if (
       access.allowed &&
       attempt &&
+      attempt.step !== "verify" &&
       action.callbackPrompt !== null &&
       !get(receipt.status$)
     ) {
       next = "continuation";
+      if (attempt.step === "continuation") {
+        errorTarget = next;
+      }
     }
-    // A later revocation must not revive a previous grant's save error.
-    const staleSave =
-      attempt?.step === "save" && attempt.revision !== get(directoryRevision$);
-    return {
-      ...access,
-      next,
-      errorTarget: !staleSave && next === attempt?.step ? next : null,
-    };
+    return { ...access, next, errorTarget };
   });
   return { receipt, attempt$, status$ };
 }
@@ -210,8 +216,11 @@ function createRemoteDeviceApprovalSignals(
       if (get(cancelled$)) {
         return;
       }
-      if (step === "continuation" && (await set(receipt.check$, signal))) {
-        return;
+      if (step === "continuation") {
+        set(attempt$, { step });
+        if (await set(receipt.check$, signal)) {
+          return;
+        }
       }
       const current = await get(status$);
       signal.throwIfAborted();
@@ -221,9 +230,12 @@ function createRemoteDeviceApprovalSignals(
       if (step === "save") {
         const duration = get(duration$);
         if (
-          !accessDurations(current.device.accessDurations).includes(duration) ||
-          !(await set(reverify$, signal))
+          !accessDurations(current.device.accessDurations).includes(duration)
         ) {
+          return;
+        }
+        set(attempt$, { step: "verify", revision: get(directoryRevision$) });
+        if (!(await set(reverify$, signal))) {
           return;
         }
         set(attempt$, { step, revision: get(directoryRevision$) });
@@ -259,7 +271,9 @@ function createRemoteDeviceApprovalSignals(
         signal.throwIfAborted();
       }
       if (action.callbackPrompt !== null && !get(receipt.status$)) {
-        set(attempt$, { step: "continuation" });
+        if (step === "save") {
+          set(attempt$, { step: "continuation" });
+        }
         await set(
           runChatActionCallback$,
           {
