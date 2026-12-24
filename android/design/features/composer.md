@@ -504,8 +504,9 @@ existing text, references, quotes, files and project selection. Opening the
 composer neither sends a message nor grants access.
 
 With Chrome profiles enabled, open `+` in the body, a gap or a quote note
-containing a computer. Each `Chrome profiles` row identifies one computer
-in reading order. Number repeated occurrences. Opening that row requests
+containing a computer. Each `Chrome profiles` row uses the `computer` glyph
+and identifies one computer in reading order. Number repeated occurrences.
+Opening that row requests
 compatible profiles from that computer under existing Computer Control.
 Keep ordinary mentions usable without connecting.
 

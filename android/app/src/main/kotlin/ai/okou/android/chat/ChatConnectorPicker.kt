@@ -406,6 +406,7 @@ internal fun ChatConnectorOptionsButton(
                                     val name = mention.target.title
                                     ComposerPageRow(
                                         stringResource(R.string.composer_chrome_profiles),
+                                        UiR.drawable.okou_ic_computer,
                                         if (computers.size == 1) name else "${index + 1} · $name",
                                         Modifier,
                                         enabled = editingEnabled && !workspacePreparing,
