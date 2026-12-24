@@ -1954,10 +1954,13 @@
       "unavailable": "File tidak dapat diambil. Periksa akun Gmail, pengirim, nama file, dan ukurannya (total 25 MB)."
     },
     "gmailTrigger": {
-      "authorize": "Hubungkan dan buat",
-      "create": "Buat pemicu",
-      "created": "Pemicu Gmail dibuat",
+      "authorize": "Hubungkan dan pantau",
+      "create": "Pantau kotak masuk ini",
+      "created": "Pemantauan disiapkan",
       "followup": "Pemicu Gmail sudah dibuat. Pastikan sudah aktif, lalu lanjutkan.",
+      "inbox": "Kotak masuk",
+      "inboxAddress": "alamat kotak masuk ini",
+      "runOnMatch": "Jalankan “{{workflow}}” untuk email yang cocok",
       "wrongMailbox": "Pilih akun Gmail yang tertera dan coba lagi."
     },
     "holidayTemplates": {

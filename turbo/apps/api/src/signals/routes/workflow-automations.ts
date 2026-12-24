@@ -1,6 +1,10 @@
 import { pinGmailAutomations$ } from "../services/gmail-automation-account.service";
 import { GMAIL_MAILBOX_REQUIRED } from "@okouai/api-contracts/validators/gmail-trigger";
-import { gmailTriggerInput, loadGmailTriggerCard$ } from "./gmail-trigger-card";
+import {
+  gmailTriggerInput,
+  loadGmailTriggerCard$,
+  triggerMailboxAddress,
+} from "./gmail-trigger-card";
 import { gmailTriggerAccounts$ } from "../services/gmail-trigger-mailbox.service";
 import { setResHeader$ } from "../context/hono";
 import { command } from "ccstate";
@@ -321,7 +325,10 @@ const confirmGmailTrigger$ = command(
       return notFound("Gmail trigger unavailable");
     }
     if (card.preview.created) {
-      return { status: 201 as const, body: { id: card.id } };
+      return {
+        status: 201 as const,
+        body: { id: card.id, mailbox: card.preview.mailbox },
+      };
     }
     const { gmailConnectionId, gmailSourceId } = choice.data;
     const { mailboxes, mailbox, eventConfig } = card.preview;
@@ -355,7 +362,13 @@ const confirmGmailTrigger$ = command(
     if (result.kind !== "ok") {
       return automationErrorResponse(result);
     }
-    return { status: 201 as const, body: { id: result.summary.id } };
+    return {
+      status: 201 as const,
+      body: {
+        id: result.summary.id,
+        mailbox: mailbox ?? triggerMailboxAddress(mailboxes, gmailConnectionId),
+      },
+    };
   },
 );
 

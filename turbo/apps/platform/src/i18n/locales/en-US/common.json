@@ -1959,10 +1959,13 @@
       "unavailable": "Couldn’t retrieve these files. Check the Gmail account, sender, file names and size (25 MB total)."
     },
     "gmailTrigger": {
-      "authorize": "Connect and create",
-      "create": "Create trigger",
-      "created": "Gmail trigger created",
+      "authorize": "Connect and watch",
+      "create": "Watch this inbox",
+      "created": "Inbox watch set up",
       "followup": "The Gmail trigger is set up. Check that it’s enabled and continue.",
+      "inbox": "Inbox",
+      "inboxAddress": "this inbox address",
+      "runOnMatch": "Run “{{workflow}}” for matching mail",
       "wrongMailbox": "Choose the Gmail account shown here and try again."
     },
     "holidayTemplates": {

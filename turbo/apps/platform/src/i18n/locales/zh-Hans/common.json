@@ -1954,10 +1954,13 @@
       "unavailable": "无法获取附件。请核对 Gmail 账号、发件人和文件名，附件总大小不能超过 25 MB。"
     },
     "gmailTrigger": {
-      "authorize": "授权并创建",
-      "create": "创建触发器",
-      "created": "已创建 Gmail 触发器",
+      "authorize": "连接并监控",
+      "create": "监控此收件箱",
+      "created": "已设置收件箱监控",
       "followup": "Gmail 触发器已创建，请检查是否已启用并继续。",
+      "inbox": "收件箱",
+      "inboxAddress": "此收件箱地址",
+      "runOnMatch": "邮件匹配时运行「{{workflow}}」",
       "wrongMailbox": "请用卡片上的 Gmail 邮箱授权后重试。"
     },
     "holidayTemplates": {
