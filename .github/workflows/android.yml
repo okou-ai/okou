@@ -33,10 +33,15 @@ jobs:
       pull-requests: read
     outputs:
       skip: ${{ steps.release.outputs.skip }}
+      android-release: ${{ steps.target.outputs.android }}
       needed: ${{ steps.changes.outputs.needed }}
       shallow-discovery: ${{ steps.changes.outputs.shallow-discovery }}
       play-needed: ${{ steps.changes.outputs.play-needed }}
-      bypass-android-test: ${{ github.event_name == 'merge_group' && steps.release.outputs.skip == 'false' && (steps.changes.outputs.needed == 'true' || steps.changes.outputs.play-needed == 'true') && (vars.CI_BYPASS_ANDROID_TEST == 'true' || vars.CI_BYPASS_ANDROID_TEST == '1') }}
+      bypass-android-test: >-
+        ${{ github.event_name == 'merge_group' && steps.release.outputs.skip == 'false' &&
+            steps.target.outputs.android == 'false' &&
+            (steps.changes.outputs.needed == 'true' || steps.changes.outputs.play-needed == 'true') &&
+            (vars.CI_BYPASS_ANDROID_TEST == 'true' || vars.CI_BYPASS_ANDROID_TEST == '1') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -49,15 +54,29 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/detect-release
         id: release
+      - name: Identify the Android release in the queue
+        id: target
+        if: github.event_name == 'merge_group'
+        env:
+          RELEASE_PLEASE: ${{ steps.release.outputs.skip }}
+          LOOKUP_FAILED: ${{ steps.release.outputs.lookup-failed }}
+        run: |
+          # Each squash entry has its own gate. A preceding entry may also change Android.
+          android=false
+          if [[ "$RELEASE_PLEASE" == true || "$LOOKUP_FAILED" == true ]]; then
+            version=$(git diff --no-renames --name-only HEAD^ HEAD -- android/version.txt)
+            if [[ -n "$version" ]]; then android=true; fi
+          fi
+          echo "android=$android" >> "$GITHUB_OUTPUT"
       - name: Verify change detection and scripts
-        if: steps.release.outputs.skip == 'false'
+        if: steps.release.outputs.skip == 'false' || steps.target.outputs.android == 'true'
         run: |
           for script in android/scripts/*.sh; do bash -n "$script"; done
           shellcheck android/scripts/*.sh
           python3 android/scripts/ci-changed.test.py
       - name: Select Android checks
         id: changes
-        if: steps.release.outputs.skip == 'false'
+        if: steps.release.outputs.skip == 'false' || steps.target.outputs.android == 'true'
         env:
           EVENT_NAME: ${{ github.event_name }}
           CHECKOUT_REF: ${{ github.ref }}
@@ -709,6 +728,7 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
           DETECT: ${{ needs.detect.result }}
           IS_RELEASE: ${{ needs.detect.outputs.skip }}
+          ANDROID_RELEASE: ${{ needs.detect.outputs.android-release }}
           NEEDED: ${{ needs.detect.outputs.needed }}
           BYPASS_ANDROID_TEST: ${{ needs.detect.outputs.bypass-android-test }}
           BUILD: ${{ needs.build.result }}
@@ -728,9 +748,23 @@ jobs:
             echo '::error::Missing or invalid Android release selection'
             exit 1
           fi
-          if [ "$IS_RELEASE" = true ]; then
-            echo 'Release-please: skipping Android validation; production builds its own APK.'
-            exit 0
+          if [ "$EVENT_NAME" = merge_group ] && [ "$ANDROID_RELEASE" != true ] && [ "$ANDROID_RELEASE" != false ]; then
+            echo '::error::Missing or invalid Android queue target'
+            exit 1
+          fi
+          if [ "$ANDROID_RELEASE" = true ]; then
+            if [ "$EVENT_NAME:$NEEDED:$PLAY_NEEDED:$BYPASS_ANDROID_TEST" != merge_group:true:true:false ]; then
+              echo '::error::An Android release requires all Android checks in the merge queue.'
+              exit 1
+            fi
+          elif [ "$IS_RELEASE" = true ]; then
+            if [ -n "$NEEDED$PLAY_NEEDED" ] || [ "$BYPASS_ANDROID_TEST" != false ]; then
+              echo '::error::Unexpected selection for a skipped release-please event.'
+              exit 1
+            fi
+            echo 'Release-please: Android validation runs on the queue entry that bumps android/version.txt.'
+            NEEDED=false
+            PLAY_NEEDED=false
           fi
           if [ "$BYPASS_ANDROID_TEST" != true ] && [ "$BYPASS_ANDROID_TEST" != false ]; then
             echo "::error::Missing or invalid Android test bypass selection: $BYPASS_ANDROID_TEST"

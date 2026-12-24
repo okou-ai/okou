@@ -1039,7 +1039,8 @@ classify = action['runs']['steps'][0]['run']
 gate = android['ci-gate-android']['steps'][0]['run']
 selection = android['detect']
 release_step, = (step for step in selection['steps'] if step.get('uses') == './.github/actions/detect-release')
-selection_steps = [step for step in selection['steps'] if 'run' in step]
+target, = (step for step in selection['steps'] if step.get('id') == 'target')
+selection_steps = [step for step in selection['steps'] if 'run' in step and step is not target]
 assert selection['permissions']['pull-requests'] == 'read'
 assert selection['outputs']['skip'] == '${{ steps.' + release_step['id'] + '.outputs.skip }}'
 assert selection['outputs']['play-needed'] == '${{ steps.changes.outputs.play-needed }}'
@@ -2494,7 +2495,26 @@ print(os.environ['QUEUED_BRANCH'])
 
     def execute(script, values):
         return subprocess.run(['bash', '--noprofile', '--norc', '-e', '-o', 'pipefail', '-c', script],
-                              env=env | values, text=True, capture_output=True)
+                              cwd=work, env=env | values, text=True, capture_output=True)
+
+    # The current squash entry determines which component is being released.
+    git(work, 'init', '-q', '--initial-branch=main')
+    (work / 'android').mkdir()
+    for version in ('1.0.0', '1.0.1'):
+        (work / 'android/version.txt').write_text(version + '\n')
+        git(work, 'add', 'android/version.txt')
+        git(work, *git_author, 'commit', '-qm', 'chore: release main')
+
+    def android_release(skip, lookup_failed=''):
+        output = Path(env['GITHUB_OUTPUT'])
+        output.write_text('')
+        inputs = {
+            '${{ steps.release.outputs.skip }}': skip,
+            '${{ steps.release.outputs.lookup-failed }}': lookup_failed,
+        }
+        result = execute(target['run'], {key: inputs[value] for key, value in target['env'].items()})
+        assert result.returncode == 0, result.stderr
+        return dict(line.split('=', 1) for line in output.read_text().splitlines())['android']
 
     queued = 'refs/heads/gh-readonly-queue/main/pr-47986-0123456789abcdef'
     for event, values, expected in [
@@ -2512,17 +2532,25 @@ print(os.environ['QUEUED_BRANCH'])
         assert result.returncode == 0, result.stderr
         decision = Path(env['GITHUB_OUTPUT']).read_text().strip()
         assert decision == 'skip=' + expected, (event, decision)
+        queued_target = eval(target['if'].replace('github.event_name', repr(event)), {'__builtins__': {}}, {})
+        assert queued_target == (event == 'merge_group')
+        bump = android_release(expected) if queued_target else ''
+        assert (bump == 'true') == (queued_target and expected == 'true')
         for step in selection_steps:
             condition = step['if'].replace(f"steps.{release_step['id']}.outputs.skip", repr(expected))
-            assert eval(condition, {'__builtins__': {}}, {}) is (expected == 'false')
+            condition = condition.replace('steps.target.outputs.android', repr(bump)).replace('||', ' or ')
+            assert eval(condition, {'__builtins__': {}}, {}) is (expected == 'false' or queued_target)
     Path(env['GITHUB_OUTPUT']).write_text('')
     failed = execute(classify, {'EVENT_NAME': 'merge_group', 'MQ_HEAD_REF': queued, 'FAIL_LOOKUP': 'true'})
     assert failed.returncode == 0, failed.stderr
     assert Path(env['GITHUB_OUTPUT']).read_text().splitlines() == ['lookup-failed=true', 'skip=false']
+    assert android_release('false', 'true') == 'true'
+    git(work, *git_author, 'commit', '-q', '--allow-empty', '-m', 'chore: release main')
+    assert android_release('true') == 'false'
     failed = execute(classify, {'EVENT_NAME': 'merge_group', 'MQ_HEAD_REF': 'unexpected-ref'})
     assert failed.returncode != 0, failed.stderr
 
-    gate_env = dict(EVENT_NAME='pull_request', IS_RELEASE='false', DETECT='success',
+    gate_env = dict(EVENT_NAME='pull_request', IS_RELEASE='false', ANDROID_RELEASE='false', DETECT='success',
                     NEEDED='true', BYPASS_ANDROID_TEST='false', BUILD='success', LINT='success', JVM='success', NODE='success',
                     INSTRUMENTATION='success', RELEASE_SMOKE='success', PLAY_NEEDED='false', PLAY_BUNDLE='skipped')
     skipped = dict(BUILD='skipped', LINT='skipped', JVM='skipped', NODE='skipped',
