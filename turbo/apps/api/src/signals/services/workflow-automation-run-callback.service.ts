@@ -28,7 +28,10 @@ import {
   prepareAutomationDisabledFeedEvent$,
 } from "./automation-disabled-feed-event.service";
 import { settleMorningBriefScheduleForRun$ } from "./legacy-morning-brief-settlement.service";
-import type { AutomationRow } from "./workflow-automation-enqueue.service";
+import {
+  manualRecurrenceCondition,
+  type AutomationRow,
+} from "./workflow-automation-enqueue.service";
 
 const MAX_CONSECUTIVE_FAILURES = 3;
 
@@ -151,6 +154,9 @@ export const advanceRecurringWorkflowSchedule$ = command(
         },
         where: and(
           inFlightScheduleAdvanceCondition(advance),
+          args.manual
+            ? manualRecurrenceCondition(automation, scheduleEventId)
+            : undefined,
           automation.pendingScheduleEventId === null
             ? isNull(workflowAutomations.pendingScheduleEventId)
             : eq(
