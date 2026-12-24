@@ -173,45 +173,42 @@ home_hup="$tmp/home-hup"
 make_home "$home_hup"
 hup_summary="$tmp/hup-summary.md"
 hup_logs="$tmp/hup-logs"
-hup_pid_file="$tmp/hup.pid"
+hup_ready_fifo="$tmp/hup.ready"
 hup_signal_file="$tmp/hup.signal"
 mkdir -p "$hup_logs"
+mkfifo "$hup_ready_fifo"
 hup_cloudflared="$tmp/cloudflared-hup"
 cat > "$hup_cloudflared" <<'EOF'
 #!/usr/bin/env bash
-trap 'printf "terminated\n" > "$FAKE_SIGNAL_FILE"; exit 143' TERM
-printf '%s\n' "$$" > "$FAKE_PID_FILE"
+sleep_pid=""
+trap 'if [ -n "$sleep_pid" ]; then kill "$sleep_pid" 2>/dev/null || true; fi; printf "terminated\n" > "$FAKE_SIGNAL_FILE"; exit 143' TERM
 printf 'websocket handshake still pending: %s\n' "$*" >&2
 printf 'TUNNEL_SERVICE_TOKEN_ID=%s TUNNEL_SERVICE_TOKEN_SECRET=%s\n' \
   "$TUNNEL_SERVICE_TOKEN_ID" "$TUNNEL_SERVICE_TOKEN_SECRET" >&2
-while :; do
-  :
-done
+printf '%s\n' "$$" > "$FAKE_READY_FIFO"
+sleep 60 &
+sleep_pid=$!
+wait "$sleep_pid"
 EOF
 chmod +x "$hup_cloudflared"
 
 HOME="$home_hup" \
 CLOUDFLARED_BIN="$hup_cloudflared" \
-FAKE_PID_FILE="$hup_pid_file" \
+FAKE_READY_FIFO="$hup_ready_fifo" \
 FAKE_SIGNAL_FILE="$hup_signal_file" \
 GITHUB_STEP_SUMMARY="$hup_summary" \
 RUNNER_TEMP="$hup_logs" \
 "$PROXY" dev-1.aws.vm3.ai < /dev/null > "$tmp/hup.out" 2> "$tmp/hup.err" &
 proxy_pid=$!
 
-deadline=$((SECONDS + 5))
-while [ ! -s "$hup_pid_file" ]; do
+if ! hup_pid=$(timeout 5s cat "$hup_ready_fifo") || [ -z "$hup_pid" ]; then
   if ! kill -0 "$proxy_pid" 2>/dev/null; then
     echo "proxy exited before starting cloudflared" >&2
-    exit 1
-  fi
-  if [ "$SECONDS" -ge "$deadline" ]; then
+  else
     echo "timed out waiting for cloudflared to start" >&2
-    exit 1
   fi
-done
-
-hup_pid=$(cat "$hup_pid_file")
+  exit 1
+fi
 kill -HUP "$proxy_pid"
 status=0
 wait "$proxy_pid" || status=$?
@@ -247,32 +244,28 @@ home_term="$tmp/home-term"
 make_home "$home_term"
 term_summary="$tmp/term-summary.md"
 term_logs="$tmp/term-logs"
-term_pid_file="$tmp/term.pid"
+term_ready_fifo="$tmp/term.ready"
 term_signal_file="$tmp/term.signal"
 mkdir -p "$term_logs"
+mkfifo "$term_ready_fifo"
 
 HOME="$home_term" \
 CLOUDFLARED_BIN="$hup_cloudflared" \
-FAKE_PID_FILE="$term_pid_file" \
+FAKE_READY_FIFO="$term_ready_fifo" \
 FAKE_SIGNAL_FILE="$term_signal_file" \
 GITHUB_STEP_SUMMARY="$term_summary" \
 RUNNER_TEMP="$term_logs" \
 "$PROXY" dev-1.aws.vm3.ai < /dev/null > "$tmp/term.out" 2> "$tmp/term.err" &
 proxy_pid=$!
 
-deadline=$((SECONDS + 5))
-while [ ! -s "$term_pid_file" ]; do
+if ! term_pid=$(timeout 5s cat "$term_ready_fifo") || [ -z "$term_pid" ]; then
   if ! kill -0 "$proxy_pid" 2>/dev/null; then
     echo "proxy exited before starting cloudflared for TERM test" >&2
-    exit 1
-  fi
-  if [ "$SECONDS" -ge "$deadline" ]; then
+  else
     echo "timed out waiting for cloudflared to start for TERM test" >&2
-    exit 1
   fi
-done
-
-term_pid=$(cat "$term_pid_file")
+  exit 1
+fi
 kill -TERM "$proxy_pid"
 status=0
 wait "$proxy_pid" || status=$?

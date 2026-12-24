@@ -1222,10 +1222,6 @@ internal class ChatComposerModelTest : ChatComposerModelTestFixture() {
             service.failFirstWrite(error = { httpError(422) })
             val rejected = model.sendCustom(skip = skip)
             advanceUntilIdle()
-            withContext(Dispatchers.IO) {
-                val deadline = System.nanoTime() + 5_000_000_000L
-                while (failedFile.exists() && System.nanoTime() < deadline) Thread.yield()
-            }
 
             assertNull(rejected)
             assertEquals("Follow up", model.entry(cardTarget).text)

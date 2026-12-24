@@ -5,10 +5,14 @@ use crate::process::read_process_stat;
 #[cfg(target_os = "linux")]
 use crate::test_fixtures::child_reaping::{assert_child_reaped, observe_child_reap};
 #[cfg(target_os = "linux")]
+use crate::test_fixtures::file_events::wait_for_entry_change;
+#[cfg(target_os = "linux")]
 use std::path::Path;
 
 #[cfg(target_os = "linux")]
 const PROCESS_OBSERVATION_TIMEOUT: Duration = Duration::from_secs(2);
+#[cfg(target_os = "linux")]
+const REAP_POLL_INTERVAL: Duration = Duration::from_millis(5);
 
 #[cfg(target_os = "linux")]
 fn pid_recording_command(pid_path: &Path) -> Command {
@@ -23,38 +27,44 @@ fn pid_recording_command(pid_path: &Path) -> Command {
 
 #[cfg(target_os = "linux")]
 async fn wait_for_recorded_process(pid_path: &Path) -> io::Result<(u32, u64)> {
-    let deadline = std::time::Instant::now() + PROCESS_OBSERVATION_TIMEOUT;
-    loop {
+    let parent = pid_path.parent().ok_or_else(|| {
+        io::Error::new(
+            io::ErrorKind::InvalidInput,
+            format!("pid path has no parent: {}", pid_path.display()),
+        )
+    })?;
+    wait_for_entry_change(parent, PROCESS_OBSERVATION_TIMEOUT, || async {
         match tokio::fs::read_to_string(pid_path).await {
             Ok(raw_pid) => {
                 let pid = raw_pid.trim().parse::<u32>().map_err(io::Error::other)?;
-                if let Some(stat) = read_process_stat(pid).await {
-                    return Ok((pid, stat.starttime));
-                }
+                Ok(read_process_stat(pid)
+                    .await
+                    .map(|stat| (pid, stat.starttime)))
             }
-            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-            Err(error) => return Err(error),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+            Err(error) => Err(error),
         }
-        if std::time::Instant::now() >= deadline {
-            return Err(io::Error::other(format!(
-                "timed out waiting for command pid in {}",
-                pid_path.display()
-            )));
-        }
-        tokio::task::yield_now().await;
-    }
+    })
+    .await?
+    .ok_or_else(|| {
+        io::Error::other(format!(
+            "timed out waiting for command pid in {}",
+            pid_path.display()
+        ))
+    })
 }
 
 #[cfg(target_os = "linux")]
 async fn wait_for_child_reap(pid: u32, starttime: u64) -> io::Result<()> {
     let deadline = std::time::Instant::now() + PROCESS_OBSERVATION_TIMEOUT;
     while !observe_child_reap(pid, starttime).await?.is_reaped() {
-        if std::time::Instant::now() >= deadline {
+        let remaining = deadline.saturating_duration_since(std::time::Instant::now());
+        if remaining.is_zero() {
             return Err(io::Error::other(format!(
                 "timed out waiting for process {pid} to be reaped"
             )));
         }
-        tokio::task::yield_now().await;
+        tokio::time::sleep(remaining.min(REAP_POLL_INTERVAL)).await;
     }
     Ok(())
 }
@@ -72,17 +82,19 @@ async fn status_command_times_out_after_reaping_child() {
 }
 
 #[cfg(target_os = "linux")]
-#[tokio::test(start_paused = true)]
+#[tokio::test]
 async fn status_command_timeout_reaps_recorded_child() -> io::Result<()> {
     let temp_dir = tempfile::tempdir()?;
     let pid_path = temp_dir.path().join("pid");
     let command = pid_recording_command(&pid_path);
-    let command_timeout = Duration::from_secs(1);
+    let command_timeout = Duration::from_secs(60);
     let mut command_future = Box::pin(run_bounded(command, "sh", command_timeout));
-    // Observe the real child before advancing the paused command deadline.
+    // Start the real child on running time and observe its PID before pausing
+    // solely to advance past the command deadline.
     assert!(futures_util::poll!(command_future.as_mut()).is_pending());
     let process = wait_for_recorded_process(&pid_path).await;
 
+    tokio::time::pause();
     tokio::time::advance(command_timeout).await;
     // Physical kill/reap needs real OS scheduling under its cleanup bound.
     tokio::time::resume();
@@ -121,24 +133,24 @@ async fn output_command_times_out_after_reaping_child() {
 }
 
 #[cfg(target_os = "linux")]
-#[tokio::test(start_paused = true)]
+#[tokio::test]
 async fn output_command_timeout_reaps_recorded_child() -> io::Result<()> {
     let temp_dir = tempfile::tempdir()?;
     let pid_path = temp_dir.path().join("pid");
     let command = pid_recording_command(&pid_path);
-    let command_timeout = Duration::from_secs(1);
+    let command_timeout = Duration::from_secs(60);
     let mut command_future = Box::pin(run_output_bounded(
         command,
         "sh",
         CommandOutputPolicy::semantic_stdout(),
         command_timeout,
     ));
-    // Start the real child and deadline, but do not schedule this future
-    // until its identity is recorded. Paused time alone can auto-advance
-    // while the observer awaits filesystem I/O.
+    // Start the real child on running time and observe its PID before pausing
+    // solely to advance past the command deadline.
     assert!(futures_util::poll!(command_future.as_mut()).is_pending());
     let process = wait_for_recorded_process(&pid_path).await;
 
+    tokio::time::pause();
     tokio::time::advance(command_timeout).await;
     // Kill/reap uses real OS scheduling: resume time before cleanup so its
     // watchdog cannot auto-advance ahead of the child's exit.
@@ -192,12 +204,13 @@ async fn semantic_stdout_overflow_terminates_and_reaps_child() -> io::Result<()>
     let temp_dir = tempfile::tempdir()?;
     let pid_path = temp_dir.path().join("pid");
     let release_path = temp_dir.path().join("release");
+    nix::unistd::mkfifo(&release_path, nix::sys::stat::Mode::S_IRWXU).map_err(io::Error::from)?;
     let mut command = Command::new("sh");
     command
         .arg("-c")
         .arg(
             "printf '%s' \"$$\" > \"$1.tmp\"; mv \"$1.tmp\" \"$1\"; \
-             while [ ! -e \"$2\" ]; do :; done; \
+             IFS= read -r _ < \"$2\" || true; \
              while :; do printf x; printf '%131072s' x >&2; done",
         )
         .arg("sh")
@@ -220,7 +233,7 @@ async fn semantic_stdout_overflow_terminates_and_reaps_child() -> io::Result<()>
             return Err(error);
         }
     };
-    if let Err(error) = tokio::fs::write(&release_path, []).await {
+    if let Err(error) = tokio::fs::write(&release_path, b"go\n").await {
         task.abort();
         let _ = task.await;
         wait_for_child_reap(pid, starttime).await?;

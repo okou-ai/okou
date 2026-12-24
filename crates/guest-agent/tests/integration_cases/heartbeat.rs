@@ -16,27 +16,6 @@ use tokio_util::sync::CancellationToken;
 // Heartbeat
 // =========================================================================
 
-async fn wait_for_count(count: impl Fn() -> usize, expected: usize, context: &str) {
-    for _ in 0..1_000 {
-        if count() >= expected {
-            return;
-        }
-        tokio::task::yield_now().await;
-    }
-
-    assert!(
-        count() >= expected,
-        "expected at least {expected} {context}, observed {}",
-        count(),
-    );
-}
-
-async fn settle_runnable_tasks() {
-    for _ in 0..1_000 {
-        tokio::task::yield_now().await;
-    }
-}
-
 #[tokio::test]
 async fn heartbeat_first_success() {
     let api = SharedApiMock::new().await;
@@ -89,11 +68,11 @@ async fn heartbeat_first_success() {
     assert!(result.is_ok());
 }
 
-#[tokio::test(start_paused = true)]
+#[tokio::test]
 async fn heartbeat_does_not_replay_overdue_ticks_after_slow_request() {
     let _guard = lock_test_state().await;
-    const INTERVAL: Duration = Duration::from_millis(20);
-    const SLOW_REQUEST_DURATION: Duration = Duration::from_millis(55);
+    const INTERVAL: Duration = Duration::from_secs(20);
+    const SLOW_REQUEST_DURATION: Duration = Duration::from_secs(55);
 
     let mut server = crate::common::ControlledHttpServer::start()
         .await
@@ -116,66 +95,61 @@ async fn heartbeat_does_not_replay_overdue_ticks_after_slow_request() {
         )
         .await
     });
-    let clock_guard = tokio::spawn(async {
-        loop {
-            tokio::task::yield_now().await;
-        }
-    });
 
     let started_at = Instant::now();
-    wait_for_count(|| server.request_count(), 1, "heartbeat requests").await;
     let first_request = server
         .next_request(MOCK_CALL_TIMEOUT)
         .await
         .expect("initial heartbeat should arrive immediately");
-    assert_eq!(Instant::now(), started_at);
+    assert!(started_at.elapsed() < INTERVAL);
 
-    tokio::time::advance(SLOW_REQUEST_DURATION).await;
+    advance_timer_phase(SLOW_REQUEST_DURATION).await;
     first_request
         .respond(200)
         .expect("release slow initial heartbeat");
 
-    wait_for_count(|| server.request_count(), 2, "heartbeat requests").await;
     let second_request = server
         .next_request(MOCK_CALL_TIMEOUT)
         .await
         .expect("one overdue heartbeat should run after the slow request");
-    assert_eq!(
-        Instant::now().duration_since(started_at),
-        SLOW_REQUEST_DURATION
+    let second_elapsed = Instant::now().duration_since(started_at);
+    assert!(
+        second_elapsed >= SLOW_REQUEST_DURATION
+            && second_elapsed < SLOW_REQUEST_DURATION + Duration::from_secs(5),
+        "expected overdue heartbeat near {SLOW_REQUEST_DURATION:?}, got {second_elapsed:?}"
     );
     second_request
         .respond(200)
         .expect("complete overdue heartbeat");
-    wait_for_count(
-        || server.completed_response_count(),
-        2,
-        "completed heartbeat responses",
-    )
-    .await;
-    settle_runnable_tasks().await;
+    server
+        .wait_for_completed_responses(2, MOCK_CALL_TIMEOUT)
+        .await
+        .expect("overdue heartbeat response should finish");
+    tokio::task::yield_now().await;
     assert_eq!(
         server.request_count(),
         2,
         "completing the overdue heartbeat must not replay another overdue tick"
     );
 
-    tokio::time::advance(INTERVAL - Duration::from_millis(1)).await;
-    settle_runnable_tasks().await;
+    advance_timer_phase(INTERVAL - Duration::from_secs(1)).await;
+    tokio::task::yield_now().await;
     assert_eq!(
         server.request_count(),
         2,
         "the next heartbeat must wait a full interval instead of replaying another overdue tick"
     );
 
-    tokio::time::advance(Duration::from_millis(1)).await;
-    wait_for_count(|| server.request_count(), 3, "heartbeat requests").await;
+    advance_timer_phase(Duration::from_secs(1)).await;
     let third_request = server
         .next_request(MOCK_CALL_TIMEOUT)
         .await
         .expect("heartbeat should resume after one full interval");
-    assert_eq!(
-        Instant::now().duration_since(started_at),
+    let third_elapsed = Instant::now().duration_since(started_at);
+    assert!(
+        third_elapsed >= SLOW_REQUEST_DURATION + INTERVAL
+            && third_elapsed < SLOW_REQUEST_DURATION + INTERVAL + Duration::from_secs(5),
+        "expected resumed heartbeat near {:?}, got {third_elapsed:?}",
         SLOW_REQUEST_DURATION + INTERVAL
     );
     third_request
@@ -183,14 +157,10 @@ async fn heartbeat_does_not_replay_overdue_ticks_after_slow_request() {
         .expect("complete resumed heartbeat");
 
     shutdown.cancel();
-    wait_for_count(
-        || usize::from(handle.is_finished()),
-        1,
-        "finished heartbeat tasks",
-    )
-    .await;
-    let result = handle.await.expect("heartbeat task should not panic");
-    clock_guard.abort();
+    let result = tokio::time::timeout(MOCK_CALL_TIMEOUT, handle)
+        .await
+        .expect("heartbeat task should finish promptly after cancellation")
+        .expect("heartbeat task should not panic");
     assert!(result.is_ok(), "heartbeat should stop cleanly: {result:?}");
 }
 

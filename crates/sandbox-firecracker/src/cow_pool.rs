@@ -88,7 +88,7 @@ type SlotSpawner =
     Arc<dyn Fn(CowPoolConfig) -> JoinHandle<Result<PreparedCowSlot, CowPoolError>> + Send + Sync>;
 
 #[cfg(test)]
-#[derive(Debug)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct CowPoolSnapshot {
     ready: usize,
     pending: usize,

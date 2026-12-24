@@ -3,7 +3,9 @@ use crate::axiom_layer::{init_with_base_url, with_ingest_filter};
 use crate::http::{HttpClient, HttpClientConfig};
 use crate::run_cancellation::{RunCancellationRegistration, RunCancellationRegistry};
 use crate::test_fixtures::raw_http::{RawHttpAction, RawHttpTestServer, read_http_request};
+use crate::test_fixtures::tracing_notify::NotifyingCapturedEvents;
 use httpmock::{HttpMockRequest, HttpMockResponse, MockServer};
+use raw_http_test_support::clock::advance_timer_phase;
 use serde_json::Value;
 use std::future::Future;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -143,12 +145,37 @@ fn controller_for_url(api_url: String) -> CancellationReconciliation {
     )
 }
 
-fn events(captured: &CapturedEvents, message: &str) -> Vec<CapturedEvent> {
-    captured
-        .entries()
-        .into_iter()
+fn events_in(entries: &[CapturedEvent], message: &str) -> Vec<CapturedEvent> {
+    entries
+        .iter()
         .filter(|event| event.fields.get("message").map(String::as_str) == Some(message))
+        .cloned()
         .collect()
+}
+
+fn events(captured: &CapturedEvents, message: &str) -> Vec<CapturedEvent> {
+    events_in(&captured.entries(), message)
+}
+
+fn notifying_events(captured: &NotifyingCapturedEvents, message: &str) -> Vec<CapturedEvent> {
+    events_in(&captured.entries(), message)
+}
+
+async fn wait_for_notifying_events(
+    captured: &NotifyingCapturedEvents,
+    message: &str,
+    count: usize,
+) -> Vec<CapturedEvent> {
+    captured
+        .wait_for(
+            Duration::from_secs(5),
+            &format!("timed out waiting for {count} `{message}` event(s)"),
+            |entries| {
+                let matched = events_in(entries, message);
+                (matched.len() >= count).then_some(matched)
+            },
+        )
+        .await
 }
 
 fn request_context() -> ApiRequestContext {
@@ -163,20 +190,10 @@ fn request_context() -> ApiRequestContext {
     }
 }
 
-/// Keep paused-clock HTTP tests driven by explicit advances. Polling this
-/// bounded future also keeps Tokio from auto-advancing past pending socket I/O.
 async fn bounded<T>(future: impl Future<Output = T>) -> T {
-    let deadline = std::time::Instant::now() + Duration::from_secs(5);
-    tokio::pin!(future);
-    loop {
-        tokio::select! {
-            biased;
-            result = &mut future => return result,
-            () = tokio::task::yield_now() => {
-                assert!(std::time::Instant::now() < deadline, "observable operation timed out");
-            }
-        }
-    }
+    tokio::time::timeout(Duration::from_secs(5), future)
+        .await
+        .expect("observable operation timed out")
 }
 
 async fn observe(
@@ -429,7 +446,7 @@ async fn genuine_failure_is_the_only_axiom_ingested_event_in_an_episode() {
 
 #[tokio::test]
 async fn retirement_does_not_claim_recovery_after_a_real_reset() {
-    let captured = CapturedEvents::default();
+    let captured = NotifyingCapturedEvents::default();
     let _subscriber =
         tracing::subscriber::set_default(tracing_subscriber::registry().with(captured.clone()));
     let mut server = RawHttpTestServer::spawn(vec![
@@ -447,25 +464,17 @@ async fn retirement_does_not_claim_recovery_after_a_real_reset() {
         .await;
     server.next_request("shared reset recovery").await;
     server.assert_finished().await;
-    bounded(async {
-        while events(&captured, FAILURE).is_empty() {
-            tokio::task::yield_now().await;
-        }
-    })
-    .await;
+    wait_for_notifying_events(&captured, FAILURE, 1).await;
     assert!(registration.unregister().await);
     controller.shutdown().await;
 
-    assert_eq!(events(&captured, FAILURE).len(), 1);
-    assert!(events(&captured, RECOVERED).is_empty());
+    assert_eq!(notifying_events(&captured, FAILURE).len(), 1);
+    assert!(notifying_events(&captured, RECOVERED).is_empty());
 }
 
-#[tokio::test(start_paused = true)]
+#[tokio::test]
 async fn real_reset_then_present_null_reports_local_recovery_without_cancellation() {
-    // Run native I/O and its short shared recovery on running time. Pause only
-    // after the exhausted failure is observed to test the next periodic tick.
-    tokio::time::resume();
-    let captured = CapturedEvents::default();
+    let captured = NotifyingCapturedEvents::default();
     let _subscriber =
         tracing::subscriber::set_default(tracing_subscriber::registry().with(captured.clone()));
     let run_id = RunId::new_v4();
@@ -491,36 +500,25 @@ async fn real_reset_then_present_null_reports_local_recovery_without_cancellatio
     server
         .next_request("initial cancellation reconciliation read")
         .await;
-    bounded(async {
-        while events(&captured, FAILURE).is_empty() {
-            tokio::task::yield_now().await;
-        }
-    })
-    .await;
     server.next_request("shared reset recovery").await;
-    tokio::time::pause();
-    tokio::time::advance(INTERVAL).await;
+    wait_for_notifying_events(&captured, FAILURE, 1).await;
+    advance_timer_phase(INTERVAL).await;
     server
         .next_request("cancellation reconciliation retry")
         .await;
-    bounded(async {
-        while events(&captured, RECOVERED).is_empty() {
-            tokio::task::yield_now().await;
-        }
-    })
-    .await;
+    wait_for_notifying_events(&captured, RECOVERED, 1).await;
 
     assert!(!registration.is_cancelled());
     assert!(registration.unregister().await);
     controller.shutdown().await;
     server.assert_finished().await;
 
-    let failures = events(&captured, FAILURE);
+    let failures = notifying_events(&captured, FAILURE);
     assert_eq!(failures.len(), 1);
     assert_eq!(failures[0].level, Level::INFO);
     assert_eq!(failures[0].fields["failure_cause"], "connection_reset");
-    assert!(events(&captured, DEGRADED).is_empty());
-    let recoveries = events(&captured, RECOVERED);
+    assert!(notifying_events(&captured, DEGRADED).is_empty());
+    let recoveries = notifying_events(&captured, RECOVERED);
     assert_eq!(recoveries.len(), 1);
     assert_eq!(recoveries[0].level, Level::INFO);
     assert_eq!(recoveries[0].fields["recovered_after_failures"], "1");
@@ -639,7 +637,7 @@ async fn authenticated_read_accepts_only_explicit_complete_matching_v1_results()
     controller.shutdown().await;
 }
 
-#[tokio::test(start_paused = true)]
+#[tokio::test]
 async fn cooperative_keeps_observing_and_dispatch_cadence_excludes_response_time() {
     let mut server = Server::new().await;
     let controller = server.controller();
@@ -648,7 +646,7 @@ async fn cooperative_keeps_observing_and_dispatch_cadence_excludes_response_time
     let registration = observe(&controller, &registry, run_id).await;
     let first = server.next().await;
     let initial_dispatch = first.at;
-    tokio::time::advance(Duration::from_secs(9)).await;
+    advance_timer_phase(Duration::from_secs(9)).await;
     first.mode(run_id, Some("cooperative")).await;
     bounded(
         registration
@@ -659,9 +657,16 @@ async fn cooperative_keeps_observing_and_dispatch_cadence_excludes_response_time
     )
     .await;
     assert!(!registration.handle().is_hard_cancelled());
-    tokio::time::advance(Duration::from_secs(21)).await;
+    advance_timer_phase(Duration::from_secs(20)).await;
+    tokio::task::yield_now().await;
+    assert!(server.requests.try_recv().is_err());
+    advance_timer_phase(Duration::from_secs(1)).await;
     let second = server.next().await;
-    assert_eq!(second.at - initial_dispatch, INTERVAL);
+    let elapsed = second.at - initial_dispatch;
+    assert!(
+        elapsed >= INTERVAL && elapsed < INTERVAL + Duration::from_secs(5),
+        "expected dispatch cadence near {INTERVAL:?}, got {elapsed:?}"
+    );
     second.mode(run_id, Some("hard")).await;
     bounded(registration.handle().signals().hard().cancelled()).await;
     assert!(registration.unregister().await);
@@ -669,7 +674,7 @@ async fn cooperative_keeps_observing_and_dispatch_cadence_excludes_response_time
     assert!(controller.tasks.is_empty());
 }
 
-#[tokio::test(start_paused = true)]
+#[tokio::test]
 async fn old_api_and_invalid_results_recover_on_normal_ticks_without_stopping() {
     let mut server = Server::new().await;
     let controller = server.controller();
@@ -698,9 +703,13 @@ async fn old_api_and_invalid_results_recover_on_normal_ticks_without_stopping() 
         ("200 OK", "malformed".to_string()),
     ] {
         request.respond(status, &body).await;
-        tokio::time::advance(INTERVAL).await;
+        advance_timer_phase(INTERVAL).await;
         request = server.next().await;
-        assert_eq!(request.at - dispatched, INTERVAL);
+        let elapsed = request.at - dispatched;
+        assert!(
+            elapsed >= INTERVAL && elapsed < INTERVAL + Duration::from_secs(5),
+            "expected normal tick cadence near {INTERVAL:?}, got {elapsed:?}"
+        );
         dispatched = request.at;
         assert!(!registration.is_cancelled());
     }
@@ -773,7 +782,7 @@ async fn dropping_provider_owner_cancels_reads_and_releases_tracked_credentials(
     assert!(tasks.is_empty());
 }
 
-#[tokio::test(start_paused = true)]
+#[tokio::test]
 async fn whole_body_deadline_releases_capacity_without_an_immediate_retry() {
     let captured = CapturedEvents::default();
     let _subscriber =
@@ -790,13 +799,20 @@ async fn whole_body_deadline_releases_capacity_without_an_immediate_retry() {
         .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 200\r\n\r\n{\"state\":")
         .await
         .unwrap();
-    tokio::time::advance(REQUEST_DEADLINE).await;
+    advance_timer_phase(REQUEST_DEADLINE).await;
     request.disconnected().await;
     assert!(!registration.is_cancelled());
     assert_eq!(controller.permits.available_permits(), MAX_CONCURRENT_READS);
-    tokio::time::advance(INTERVAL - REQUEST_DEADLINE).await;
+    advance_timer_phase(INTERVAL - REQUEST_DEADLINE - Duration::from_secs(1)).await;
+    tokio::task::yield_now().await;
+    assert!(server.requests.try_recv().is_err());
+    advance_timer_phase(Duration::from_secs(1)).await;
     let retry = server.next().await;
-    assert_eq!(retry.at - dispatched, INTERVAL);
+    let elapsed = retry.at - dispatched;
+    assert!(
+        elapsed >= INTERVAL && elapsed < INTERVAL + Duration::from_secs(5),
+        "expected retry near {INTERVAL:?}, got {elapsed:?}"
+    );
     retry.mode(run_id, Some("hard")).await;
     bounded(registration.handle().signals().hard().cancelled()).await;
     registration.unregister().await;
@@ -915,7 +931,7 @@ async fn redirected_response_cannot_authorize_disappearance() {
     controller.shutdown().await;
 }
 
-#[tokio::test(start_paused = true)]
+#[tokio::test]
 async fn eight_reads_bound_capacity_fifo_and_observation_under_continuous_arrivals() {
     let mut server = Server::new().await;
     let controller = server.controller();
@@ -968,7 +984,7 @@ async fn eight_reads_bound_capacity_fifo_and_observation_under_continuous_arriva
     // already-due work, while old observers also become due again at t=30.
     let mut next_id = 0;
     for batch in 0..3 {
-        tokio::time::advance(Duration::from_secs(9)).await;
+        advance_timer_phase(Duration::from_secs(9)).await;
         for request in held.drain(..) {
             let id = request.run_id();
             request.mode(id, Some("hard")).await;
@@ -994,7 +1010,7 @@ async fn eight_reads_bound_capacity_fifo_and_observation_under_continuous_arriva
         registrations.push((newcomer, observe(&controller, &registry, newcomer).await));
         assert_eq!(controller.permits.available_permits(), 0);
     }
-    tokio::time::advance(Duration::from_secs(9)).await;
+    advance_timer_phase(Duration::from_secs(9)).await;
     for request in held.drain(..) {
         let id = request.run_id();
         request.mode(id, Some("hard")).await;
