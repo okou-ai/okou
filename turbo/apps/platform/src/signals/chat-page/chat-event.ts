@@ -228,11 +228,11 @@ export const confirmPendingDeleteChatThread$ = command(
       return;
     }
     set(setPendingDeleteThreadId$, null);
-    if (get(pendingChatThreadActions$).has(threadId)) {
+    const deleted = await set(deleteChatThread$, threadId, signal);
+    signal.throwIfAborted();
+    if (!deleted) {
       return;
     }
-    await set(deleteChatThread$, threadId, signal);
-    signal.throwIfAborted();
     set(forgetDeletedChat$, threadId);
     if (get(currentChatThreadId$) === threadId) {
       await set(navigateToNewChat$, signal);

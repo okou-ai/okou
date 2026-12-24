@@ -118,11 +118,11 @@ export const retryUserMessage$ = command(
     if (request) {
       // A lost creation response can leave the create request in the retry.
       set(requireFirstInputTarget$, request);
-      await set(
-        request.firstInput ? retryFirstInput$ : sendRawEvent$,
-        request,
-        signal,
-      );
+      if (request.firstInput) {
+        await set(retryFirstInput$, request, signal);
+      } else {
+        await set(sendRawEvent$, request, signal);
+      }
     }
   },
 );
