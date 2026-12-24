@@ -4,9 +4,6 @@ import ai.okou.android.chat.*
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.foundations.OkouLightColors
 import ai.okou.android.designsystem.foundations.OkouMotion
-import ai.okou.android.workflows.ComposerWorkflow
-import ai.okou.android.workflows.ComposerWorkflowSnapshot
-import ai.okou.android.workflows.WorkflowDirectoryState
 import android.view.View
 import android.view.WindowManager
 import androidx.compose.animation.core.updateTransition
@@ -667,15 +664,15 @@ internal class ComposerAndSearchMotionTest : ComposeRuleFixture {
         var workflowClicks = 0
         var mentionClicks = 0
         val workflow =
-            ComposerWorkflow(
+            ComposerWorkflowChoice(
                 id = "wf-1",
                 name = "release-check",
                 displayName = "Release check",
                 description = "Verify release readiness",
             )
         val workflowState =
-            WorkflowDirectoryState(
-                snapshot = ComposerWorkflowSnapshot(listOf(workflow), recent = emptyList()),
+            ComposerWorkflowState(
+                snapshot = ComposerWorkflowCatalogSnapshot(listOf(workflow), recent = emptyList()),
             )
         val workflowCandidates =
             WorkflowCandidates(all = listOf(WorkflowMatch(workflow, emptyList(), rank = 0)))

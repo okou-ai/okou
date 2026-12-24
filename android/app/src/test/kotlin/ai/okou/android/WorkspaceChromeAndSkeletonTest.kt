@@ -13,7 +13,7 @@ import ai.okou.android.settings.*
 import ai.okou.android.state.ArtifactPageState
 import ai.okou.android.state.ChatSearchState
 import ai.okou.android.state.rememberChatSearchHost
-import ai.okou.android.workflows.*
+import ai.okou.android.workflows.WorkflowDirectorySkeleton
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -40,8 +40,8 @@ import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.ViewModelStore
-import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.annotation.Config
@@ -318,10 +318,9 @@ internal class WorkspaceChromeAndSkeletonTest : ActivityFileFixture() {
 
     @Test
     fun composerWorkflowPickerRetainsQuerySnapshotThroughCompositionRangeChanges() {
-        val alpha = ComposerWorkflow("alpha", "deploy-alpha", "Alpha workflow", null)
+        val alpha = ComposerWorkflowChoice("alpha", "deploy-alpha", "Alpha workflow", null)
         val updated = alpha.copy(displayName = "Updated workflow")
-        val unrelated = ComposerWorkflow("other", "aaa-triage", "Other workflow", null)
-        val currentRows = AtomicReference(listOf(unrelated, alpha))
+        val unrelated = ComposerWorkflowChoice("other", "aaa-triage", "Other workflow", null)
         val project = SkillProject(CHAT_PROJECT, "host", "/project")
         val skill =
             ComposerSkill(
@@ -333,102 +332,82 @@ internal class WorkspaceChromeAndSkeletonTest : ActivityFileFixture() {
                 ),
             )
         var skills by mutableStateOf<ComposerSkills>(ComposerSkills.Loading)
-        val job = SupervisorJob()
-        val scope = CoroutineScope(job + Dispatchers.Main.immediate)
         val ime = TestImeController()
-        try {
-            val catalog =
-                WorkflowRepository(
-                    service =
-                        object : ComposerWorkflowService {
-                            override suspend fun composerWorkflows(): List<ComposerWorkflow> =
-                                currentRows.get()
+        val state =
+            MutableStateFlow(
+                ComposerWorkflowState(
+                    ComposerWorkflowCatalogSnapshot(listOf(unrelated, alpha), emptyList()),
+                ),
+            )
+        val catalog =
+            object : ComposerWorkflowCatalog {
+                override val updates = state
 
-                            override suspend fun recentComposerWorkflows(): List<String> =
-                                emptyList()
+                override fun current() = state.value
 
-                            override suspend fun recordComposerWorkflowUse(
-                                ids: List<String>,
-                            ): List<String> = ids
-                        },
-                    file = temporary.newFile(),
-                    scope = scope,
-                    authorized = { true },
-                    report = { throw it },
-                )
-            var remountGeneration by mutableIntStateOf(0)
-            compose.setOkouContent {
-                InterceptPlatformTextInput(ime.interceptor) {
-                    val pickerState = rememberComposerSuggestionPickerState()
-                    key(remountGeneration) {
-                        ComposerWorkflowPickerContent(
-                            catalog = catalog,
-                            pickerState = pickerState,
-                            skills = SkillSuggestions(project, skills),
-                            select = {},
-                        )
-                    }
+                override suspend fun showSuggestions(threadId: String?) = awaitCancellation()
+            }
+        var remountGeneration by mutableIntStateOf(0)
+        compose.setOkouContent {
+            InterceptPlatformTextInput(ime.interceptor) {
+                val pickerState = rememberComposerSuggestionPickerState()
+                key(remountGeneration) {
+                    ComposerWorkflowPickerContent(
+                        catalog = catalog,
+                        pickerState = pickerState,
+                        skills = SkillSuggestions(project, skills),
+                        select = {},
+                    )
                 }
             }
-            fun awaitCatalogIdle(condition: () -> Boolean = { true }) =
-                waitMainIdle(5_000) {
-                    job.children.none { it.isActive } && condition()
-                }
-            awaitCatalogIdle {
-                nodeCount(hasText("/aaa-triage")) == 1
-            }
-            tag("composer-workflow-search").performTouchInput { click() }.assertIsFocused()
-            compose.waitUntil(5_000) { ime.connection != null }
-            ime.runConnection { commitText("deploy", 1) }
-            waitGone(hasText("/aaa-triage"), 5_000)
-            assertDisplayed("/deploy-alpha", "Alpha workflow")
-            ime.runConnection { setComposingText("xyz", 1) }
-            compose.waitForIdle()
-            awaitCatalogIdle()
-            compose.runOnIdle {
-                // Removing another command must not reset the committed result during composition.
-                currentRows.set(listOf(updated))
-                skills = ComposerSkills.Loaded(listOf(skill))
-                catalog.refresh()
-            }
-            awaitCatalogIdle { catalog.state.value.snapshot?.workflows == listOf(updated) }
-            assertDisplayed("/deploy-alpha", "Alpha workflow")
-            assertMissing("Updated workflow")
-            // Outside a sheet, only one row fits. Check the second row in the viewport.
-            val results = node(hasScrollToIndexAction())
-            results.performScrollToIndex(1)
-            assertDisplayedWithout("Loading skills", "/deploy-now")
-            results.performScrollToIndex(0)
-            compose.runOnIdle { remountGeneration++ }
-            awaitCatalogIdle {
-                nodeCount(hasText("Updated workflow")) == 1
-            }
-            assertMissing("Alpha workflow")
-            tag("composer-workflow-search").assertTextContains("deploy")
-            tag("composer-workflow-search").performTouchInput { click() }.assertIsFocused()
-            compose.waitUntil(5_000) { ime.connection != null }
-            val remountedConnection = checkNotNull(ime.connection)
-            val latest = alpha.copy(displayName = "Latest workflow")
-            compose.runOnIdle { assertTrue(remountedConnection.setComposingRegion(0, 6)) }
-            awaitCatalogIdle()
-            compose.runOnIdle {
-                currentRows.set(listOf(unrelated, latest))
-                skills = ComposerSkills.Loaded(listOf(skill.copy(description = "New detail")))
-                catalog.refresh()
-            }
-            awaitCatalogIdle {
-                catalog.state.value.snapshot?.workflows == listOf(unrelated, latest)
-            }
-            assertDisplayedWithout("Updated workflow", "Latest workflow")
-            results.performScrollToIndex(1)
-            assertDisplayedWithout("/deploy-now", "New detail")
-            compose.runOnIdle { assertTrue(remountedConnection.commitText("deploy-", 1)) }
-            waitExists(hasText("Latest workflow"), 5_000)
-            results.performScrollToIndex(1)
-            assertDisplayed("New detail")
-        } finally {
-            scope.cancel()
         }
+        waitMainIdle(5_000) { nodeCount(hasText("/aaa-triage")) == 1 }
+        tag("composer-workflow-search").performTouchInput { click() }.assertIsFocused()
+        compose.waitUntil(5_000) { ime.connection != null }
+        ime.runConnection { commitText("deploy", 1) }
+        waitGone(hasText("/aaa-triage"), 5_000)
+        assertDisplayed("/deploy-alpha", "Alpha workflow")
+        ime.runConnection { setComposingText("xyz", 1) }
+        compose.waitForIdle()
+        compose.runOnIdle {
+            // Removing another command must not reset the committed result during composition.
+            state.value =
+                ComposerWorkflowState(ComposerWorkflowCatalogSnapshot(listOf(updated), emptyList()))
+            skills = ComposerSkills.Loaded(listOf(skill))
+        }
+        compose.waitForIdle()
+        assertDisplayed("/deploy-alpha", "Alpha workflow")
+        assertMissing("Updated workflow")
+        // Outside a sheet, only one row fits. Check the second row in the viewport.
+        val results = node(hasScrollToIndexAction())
+        results.performScrollToIndex(1)
+        assertDisplayedWithout("Loading skills", "/deploy-now")
+        results.performScrollToIndex(0)
+        compose.runOnIdle { remountGeneration++ }
+        waitMainIdle(5_000) { nodeCount(hasText("Updated workflow")) == 1 }
+        assertMissing("Alpha workflow")
+        tag("composer-workflow-search").assertTextContains("deploy")
+        tag("composer-workflow-search").performTouchInput { click() }.assertIsFocused()
+        compose.waitUntil(5_000) { ime.connection != null }
+        val remountedConnection = checkNotNull(ime.connection)
+        val latest = alpha.copy(displayName = "Latest workflow")
+        compose.runOnIdle { assertTrue(remountedConnection.setComposingRegion(0, 6)) }
+        compose.waitForIdle()
+        compose.runOnIdle {
+            state.value =
+                ComposerWorkflowState(
+                    ComposerWorkflowCatalogSnapshot(listOf(unrelated, latest), emptyList()),
+                )
+            skills = ComposerSkills.Loaded(listOf(skill.copy(description = "New detail")))
+        }
+        compose.waitForIdle()
+        assertDisplayedWithout("Updated workflow", "Latest workflow")
+        results.performScrollToIndex(1)
+        assertDisplayedWithout("/deploy-now", "New detail")
+        compose.runOnIdle { assertTrue(remountedConnection.commitText("deploy-", 1)) }
+        waitExists(hasText("Latest workflow"), 5_000)
+        results.performScrollToIndex(1)
+        assertDisplayed("New detail")
     }
 
     @Test

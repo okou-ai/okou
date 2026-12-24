@@ -34,6 +34,7 @@ import ai.okou.android.chat.composerMentions
 import ai.okou.android.chat.composerRecovery
 import ai.okou.android.chat.composerSendActions
 import ai.okou.android.chat.composerSkillWorkspaces
+import ai.okou.android.chat.composerWorkflowCatalog
 import ai.okou.android.chat.composerWorkspaceFiles
 import ai.okou.android.chat.reconcileWorkspaceProjectChildren
 import ai.okou.android.connectors.ConnectorModel
@@ -1189,7 +1190,10 @@ class SessionModel(
                                             }
                                         },
                                 ),
-                            workflowCatalog = entries.workflows?.repository,
+                            workflowCatalog =
+                                entries.workflows?.repository?.composerWorkflowCatalog(),
+                            onWorkflowsAccepted =
+                                entries.workflows?.repository?.let { it::recordUse } ?: {},
                             workspaceFiles =
                                 owner.workspaceFileSearch?.let { search ->
                                     composerWorkspaceFiles(

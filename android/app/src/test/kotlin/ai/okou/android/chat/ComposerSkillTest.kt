@@ -2,8 +2,6 @@ package ai.okou.android.chat
 
 import ai.okou.android.*
 import ai.okou.android.api.generated.*
-import ai.okou.android.workflows.ComposerWorkflow
-import ai.okou.android.workflows.ComposerWorkflowSnapshot
 import androidx.compose.ui.text.TextRange
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.encodeToJsonElement
@@ -22,8 +20,8 @@ internal class ComposerSkillTest {
 
     @Test
     fun workflowAndTheSkillReturnedForItsNameRemainSeparateChoices() {
-        val command = ComposerWorkflow(CHAT_EVENT, "review", null, null)
-        val catalog = ComposerWorkflowSnapshot(listOf(command), listOf(command.id))
+        val command = ComposerWorkflowChoice(CHAT_EVENT, "review", null, null)
+        val catalog = ComposerWorkflowCatalogSnapshot(listOf(command), listOf(command.id))
         for (skill in listOf(workspace, personal)) {
             val skills = ComposerSkills.Loaded(listOf(ComposerSkill(skill)))
             val choices = catalog.slashCandidates("REV", skills).rows

@@ -510,6 +510,99 @@ internal class ComposerBoundaryIsolationTest : ChatComposerModelTestFixture() {
             assertEquals("Forked follow-up", request.prompt)
         }
     }
+
+    @Test
+    fun acceptedSendCountsOnlyTypedWorkflowsAndAvoidsDuplicateUsageOnRetryOrAcknowledge() {
+        val recordedUses = mutableListOf<Set<String>>()
+        val skill =
+            ComposerMentionTarget.WorkspaceSkill(
+                CHAT_PROJECT,
+                "release-check",
+                "release-check/SKILL.md",
+                "workspace",
+            )
+        val artifact = ComposerMentionTarget.Artifact(CHAT_PERSONAL, "/release-check")
+        withIsolatedComposer(onWorkflowsAccepted = { recordedUses += it }) {
+            service,
+            store,
+            model,
+            owner ->
+            model.open(existing)
+            advanceUntilIdle()
+
+            val mixedText = "/release-check /release-check /review-changes"
+            model.edit(
+                existing,
+                ComposerInlineContent(
+                    mixedText,
+                    listOf(
+                        ComposerInlineMention(0, 14, skill),
+                        ComposerInlineMention(15, 29, artifact),
+                    ),
+                ),
+            )
+            settleAfter { model.send(existing) }
+            assertEquals(listOf(setOf("review-changes")), recordedUses)
+
+            // Acknowledging the accepted thread must not emit a duplicate workflow usage record.
+            settleAfter { model.acknowledge(CHAT_PERSONAL) }
+            assertEquals(listOf(setOf("review-changes")), recordedUses)
+
+            // Sending only a bound skill reference must not count as a workflow command.
+            model.edit(
+                existing,
+                ComposerInlineContent(
+                    "/release-check",
+                    listOf(ComposerInlineMention(0, 14, skill)),
+                ),
+            )
+            settleAfter { model.send(existing) }
+            assertEquals(listOf(setOf("review-changes")), recordedUses)
+
+            // A rejected send must not report workflow usage; retrying reports it once on success.
+            service.failFirstWrite({ httpError(422) })
+            model.edit(existing, "Run /release-check")
+            settleAfter { model.send(existing) }
+            val rejected = checkNotNull(model.uiState.value.entry(existing).receipt)
+            assertEquals(TextDisposition.Rejected, rejected.disposition)
+            assertEquals(listOf(setOf("review-changes")), recordedUses)
+
+            settleAfter { model.retryRejectedSend(CHAT_PERSONAL, rejected.eventId) }
+            assertEquals(
+                TextDisposition.Accepted,
+                model.uiState.value.entry(existing).receipt?.disposition,
+            )
+            assertEquals(listOf(setOf("review-changes"), setOf("release-check")), recordedUses)
+
+            // Restoring the persisted journal in a replacement model must not replay usage writes.
+            owner.clear()
+            advanceUntilIdle()
+            val replacementOwner = ViewModelStore()
+            val replacement = replacementOwner.testModel {
+                ChatComposerModel(
+                    service = service,
+                    store = store,
+                    identity = identity,
+                    authorized = { true },
+                    onFailure = {},
+                    accepted = {},
+                    onWorkflowsAccepted = { recordedUses += it },
+                )
+            }
+            val replacementJob = replacement.viewModelScope.coroutineContext[Job]
+            try {
+                replacement.open(existing)
+                advanceUntilIdle()
+                assertEquals(
+                    listOf(setOf("review-changes"), setOf("release-check")),
+                    recordedUses,
+                )
+            } finally {
+                replacementOwner.clear()
+                replacementJob?.let { drainScopeJobs(listOf(it)) }
+            }
+        }
+    }
 }
 
 @Config(qualifiers = "en-rUS-w400dp-h800dp")
@@ -679,6 +772,303 @@ internal class ComposerMentionBoundaryUiTest : ActivityFileFixture() {
                 assertTrue(sent)
             }
             assertEquals(readsBeforeRetirement, artifactReads)
+        }
+    }
+}
+
+@Config(qualifiers = "en-rUS-w400dp-h800dp")
+internal class ComposerWorkflowBoundaryUiTest : ActivityFileFixture() {
+    private val alpha = ComposerWorkflowChoice("alpha", "deploy-alpha", "Deploy alpha", null)
+    private val beta = ComposerWorkflowChoice("beta", "deploy-beta", "Deploy beta", null)
+    private val review = ComposerWorkflowChoice("wf-review", "review", "Review workflow", null)
+
+    private class FakeWorkflowCatalog(initial: ComposerWorkflowState) : ComposerWorkflowCatalog {
+        private val mutable = MutableStateFlow(initial)
+        var currentOverride: ComposerWorkflowState? = null
+        var showSuggestionsCalls = 0
+            private set
+
+        var activeSubscribers = 0
+            private set
+
+        override val updates: Flow<ComposerWorkflowState> =
+            mutable
+                .onSubscription { activeSubscribers++ }
+                .onCompletion { activeSubscribers-- }
+
+        override fun current(): ComposerWorkflowState = currentOverride ?: mutable.value
+
+        override suspend fun showSuggestions(threadId: String?) {
+            showSuggestionsCalls++
+            awaitCancellation()
+        }
+
+        fun publish(state: ComposerWorkflowState) {
+            mutable.value = state
+        }
+    }
+
+    private fun withWorkflowComposer(
+        workflowCatalog: ComposerWorkflowCatalog,
+        target: ComposerTarget = ComposerTarget(),
+        authorized: () -> Boolean = { true },
+        skillWorkspaces: ComposerSkillWorkspaces? = null,
+        projectSkills: (suspend (String) -> ProjectSkills)? = null,
+        block: (ChatComposerModel) -> Unit,
+    ) {
+        ComposerApiFixture().use { fixture ->
+            val journal = ComposerJournalStore(compose.activity, temporary.root)
+            val owners = ViewModelStore()
+            var modelJob: Job? = null
+            try {
+                val baseService = fixture.service
+                val service =
+                    if (projectSkills == null) baseService
+                    else
+                        object : ChatComposerService by baseService {
+                            override suspend fun projectSkills(projectId: String): ProjectSkills =
+                                projectSkills(projectId)
+                        }
+                val model = compose.runOnUiThread {
+                    owners
+                        .testModel {
+                            ChatComposerModel(
+                                service = service,
+                                store = journal,
+                                identity = fixture.identity,
+                                authorized = authorized,
+                                onFailure = {},
+                                accepted = {},
+                                workflowCatalog = workflowCatalog,
+                                skillWorkspaces = skillWorkspaces,
+                            )
+                        }
+                        .also { modelJob = it.viewModelScope.coroutineContext[Job] }
+                }
+                compose.runOnUiThread { model.open(target) }
+                compose.setOkouContent {
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
+                        ChatComposerField(model, target)
+                    }
+                }
+                waitMainIdle(5_000) { model.uiState.value.journal != null }
+                block(model)
+            } finally {
+                try {
+                    compose.activityRule.scenario.close()
+                } finally {
+                    try {
+                        compose.runOnUiThread { owners.clear() }
+                        modelJob?.let { job -> waitMainIdle(5_000) { job.isCompleted } }
+                    } finally {
+                        runBlocking { journal.close() }
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
+    fun cachedSlashSuggestionsRenderImmediatelyWithoutDuplicateReadsAndHandleUnavailableRecovery() {
+        val catalog =
+            FakeWorkflowCatalog(
+                ComposerWorkflowState(
+                    ComposerWorkflowCatalogSnapshot(listOf(alpha, beta), listOf(beta.id)),
+                ),
+            )
+        withWorkflowComposer(workflowCatalog = catalog) { _ ->
+            assertEquals(0, catalog.activeSubscribers)
+            assertEquals(0, catalog.showSuggestionsCalls)
+
+            val input = tag("message_input")
+            input.performClick().performTextInput("/")
+            assertDisplayed("Recently used", "/deploy-beta", "/deploy-alpha")
+            assertEquals(1, catalog.showSuggestionsCalls)
+            assertEquals(1, catalog.activeSubscribers)
+
+            input.performTextInput("deploy")
+            compose.waitForIdle()
+            assertEquals(1, catalog.showSuggestionsCalls)
+
+            compose.runOnIdle {
+                catalog.publish(ComposerWorkflowState(failed = true, accessGeneration = 1))
+            }
+            waitExists(hasText("Workflows are temporarily unavailable"), 5_000)
+
+            compose.runOnIdle {
+                catalog.publish(
+                    ComposerWorkflowState(
+                        ComposerWorkflowCatalogSnapshot(listOf(alpha), emptyList()),
+                        failed = false,
+                        accessGeneration = 1,
+                    ),
+                )
+            }
+            waitExists(hasText("/deploy-alpha"), 5_000)
+
+            input.performTextReplacement("")
+            waitGone(hasTestTag("composer-workflow-popup"), 5_000)
+            compose.waitForIdle()
+            assertEquals(0, catalog.activeSubscribers)
+        }
+    }
+
+    @Test
+    fun mixedSlashResultsPreserveOrderInEitherArrivalOrderAndRejectStaleOrUnauthorizedSelection() {
+        val authorized = AtomicBoolean(true)
+        val project = SkillProject(CHAT_PROJECT, "host", "/project")
+        val skillProject = MutableStateFlow<SkillProject?>(project)
+        var allowCurrentProject = true
+        val skillWorkspaces =
+            object : ComposerSkillWorkspaces {
+                override fun observe(destination: MentionDestination): Flow<SkillProject?> =
+                    skillProject
+
+                override fun current(destination: MentionDestination): SkillProject? =
+                    if (allowCurrentProject) skillProject.value else null
+            }
+        val skillGate = CompletableDeferred<ProjectSkills>()
+        val skillsPayload =
+            ProjectSkills(
+                CHAT_PROJECT,
+                "1:0",
+                listOf(
+                    ProjectSkillsSkillsItem(
+                        "rev",
+                        "Workspace rev",
+                        null,
+                        "rev/SKILL.md",
+                        ProjectSkillsSkillsItemScope.WORKSPACE,
+                    ),
+                    ProjectSkillsSkillsItem(
+                        "review",
+                        "Workspace review",
+                        null,
+                        "review/SKILL.md",
+                        ProjectSkillsSkillsItemScope.WORKSPACE,
+                    ),
+                ),
+            )
+        val catalog =
+            FakeWorkflowCatalog(
+                ComposerWorkflowState(ComposerWorkflowCatalogSnapshot(listOf(review), emptyList())),
+            )
+        val target = ComposerTarget(threadId = CHAT_IN_PROJECT)
+        val workflowRow = hasText("/review") and hasText("Workflow")
+        val revSkillRow = hasText("/rev") and hasText("Workspace skill")
+        val reviewSkillRow = hasText("/review") and hasText("Workspace skill")
+        try {
+            withWorkflowComposer(
+                workflowCatalog = catalog,
+                target = target,
+                authorized = authorized::get,
+                skillWorkspaces = skillWorkspaces,
+                projectSkills = { skillGate.await() },
+            ) { model ->
+                val input = tag("message_input")
+                input.performClick().performTextInput("/rev")
+                waitExists(workflowRow, 5_000)
+                val workflowBounds = node(workflowRow).getUnclippedBoundsInRoot()
+
+                // Workflows arrived first; a late exact skill must stay below the active workflow.
+                skillGate.complete(skillsPayload)
+                waitExists(revSkillRow, 5_000)
+                assertEquals(workflowBounds, node(workflowRow).getUnclippedBoundsInRoot())
+                assertTrue(
+                    workflowBounds.top < node(revSkillRow).getUnclippedBoundsInRoot().top,
+                )
+
+                // A stale workflow snapshot at tap time must dismiss without inserting text.
+                compose.runOnIdle {
+                    catalog.currentOverride =
+                        ComposerWorkflowState(
+                            ComposerWorkflowCatalogSnapshot(emptyList(), emptyList()),
+                        )
+                }
+                node(workflowRow).performClick()
+                waitGone(hasTestTag("composer-workflow-popup"), 5_000)
+                assertEquals("/rev", model.uiState.value.entry(target).text)
+
+                // Skills already cached; a late workflow must stay below the active skill.
+                compose.runOnIdle {
+                    catalog.currentOverride = null
+                    catalog.publish(ComposerWorkflowState())
+                }
+                input.performTextReplacement("/review")
+                waitExists(reviewSkillRow, 5_000)
+                val skillBounds = node(reviewSkillRow).getUnclippedBoundsInRoot()
+
+                compose.runOnIdle {
+                    catalog.publish(
+                        ComposerWorkflowState(
+                            ComposerWorkflowCatalogSnapshot(listOf(review), emptyList()),
+                        ),
+                    )
+                }
+                waitExists(workflowRow, 5_000)
+                assertEquals(skillBounds, node(reviewSkillRow).getUnclippedBoundsInRoot())
+                assertTrue(skillBounds.top < node(workflowRow).getUnclippedBoundsInRoot().top)
+
+                // A stale destination at skill tap time must reject insertion until valid again.
+                compose.runOnIdle { allowCurrentProject = false }
+                node(reviewSkillRow).performClick()
+                compose.waitForIdle()
+                assertTrue(model.uiState.value.mentions(target).isEmpty())
+                assertEquals("/review", model.uiState.value.entry(target).text)
+
+                compose.runOnIdle { allowCurrentProject = true }
+                node(reviewSkillRow).performClick()
+                waitGone(hasTestTag("composer-workflow-popup"), 5_000)
+                assertEquals(
+                    "review",
+                    model.uiState.value.mentions(target).single().target.title,
+                )
+
+                // A retired/unauthorized workspace must reject workflow insertion.
+                input.performTextReplacement("/review")
+                waitExists(workflowRow, 5_000)
+                compose.runOnIdle { authorized.set(false) }
+                node(workflowRow).performClick()
+                waitGone(hasTestTag("composer-workflow-popup"), 5_000)
+                assertEquals("/review", model.uiState.value.entry(target).text)
+            }
+        } finally {
+            skillGate.complete(skillsPayload)
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w600dp-h180dp")
+    fun compactFullScreenSlashPickerRejectsStaleSelectionAndAvoidsDuplicateReads() {
+        val catalog =
+            FakeWorkflowCatalog(
+                ComposerWorkflowState(ComposerWorkflowCatalogSnapshot(listOf(alpha), emptyList())),
+            )
+        val target = ComposerTarget()
+        withWorkflowComposer(workflowCatalog = catalog, target = target) { model ->
+            val input = tag("message_input")
+            input.performClick().performTextInput("/dep")
+            val search = hasTestTag("composer-workflow-search") and hasAnyAncestor(isDialog())
+            waitExists(search, 5_000)
+            assertEquals(1, catalog.showSuggestionsCalls)
+
+            val row = hasText("/deploy-alpha") and hasAnyAncestor(isDialog())
+            waitExists(row, 5_000)
+            compose.runOnIdle {
+                catalog.currentOverride =
+                    ComposerWorkflowState(ComposerWorkflowCatalogSnapshot(emptyList(), emptyList()))
+            }
+            node(row).performClick()
+            waitGone(search, 5_000)
+            input.assertIsFocused()
+            assertEquals("/dep", model.uiState.value.entry(target).text)
+
+            compose.runOnIdle { catalog.currentOverride = null }
+            input.performTextReplacement("/depl")
+            waitExists(row, 5_000)
+            node(row).performClick()
+            waitGone(search, 5_000)
+            input.assertIsFocused().assertTextContains("/deploy-alpha ")
         }
     }
 }

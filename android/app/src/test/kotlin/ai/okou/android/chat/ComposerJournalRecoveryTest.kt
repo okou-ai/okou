@@ -5,6 +5,7 @@ package ai.okou.android.chat
 import ai.okou.android.*
 import ai.okou.android.api.expectFailure
 import ai.okou.android.api.generated.SaveThreadDraft
+import ai.okou.android.api.generated.SendRequestVariant1UserMessage
 import ai.okou.android.api.httpError
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.auth.workspaceStorageKey
@@ -1555,6 +1556,9 @@ class ComposerWorkflowCatalogTest : AppFilesFixture() {
     private val reviewWorkflow = ComposerWorkflow("review", "review-changes", null, null)
     private val releaseWorkflow = ComposerWorkflow("release", "release-check", null, null)
 
+    private fun WorkflowRepository.accepted(message: SendRequestVariant1UserMessage) =
+        recordUse(sentWorkflowNames(message))
+
     private fun CoroutineScope.workflowCatalog(
         service: ComposerWorkflowService,
         file: File = temporary.newFile(),
@@ -1848,6 +1852,91 @@ class ComposerWorkflowCatalogTest : AppFilesFixture() {
             advanceAndRun(6_000L)
             assertEquals(listOf(0L), recentAttempts)
             assertEquals(listOf(releaseWorkflow.id), catalog.state.value.snapshot?.recent)
+        }
+    }
+
+    @Test
+    fun hostAdapterReadsCurrentSnapshotLazilyAndTracksRefreshDenialAndRecency() = runTest {
+        val file = temporary.newFile()
+        file.writeText(
+            Json.encodeToString(
+                ComposerWorkflowSnapshot(listOf(reviewWorkflow), listOf(reviewWorkflow.id)),
+            ),
+        )
+        val firstReadStarted = CompletableDeferred<Unit>()
+        val firstReadGate = CompletableDeferred<List<ComposerWorkflow>>()
+        var reads = 0
+        var denyNext = false
+        val service =
+            WorkflowService(
+                recent = { listOf(reviewWorkflow.id) },
+                record = { ids -> ids + reviewWorkflow.id },
+            ) {
+                reads++
+                when {
+                    reads == 1 -> {
+                        firstReadStarted.complete(Unit)
+                        firstReadGate.await()
+                    }
+                    denyNext -> throw httpError(403)
+                    else -> listOf(reviewWorkflow, releaseWorkflow)
+                }
+            }
+        coroutineScope {
+            val repository = workflowCatalog(service, file)
+            val adapter = repository.composerWorkflowCatalog()
+            assertEquals(0, repository.state.subscriptionCount.value)
+            assertNull(adapter.current().snapshot)
+
+            val visit = launch { adapter.showSuggestions(CHAT_PERSONAL) }
+            try {
+                firstReadStarted.await()
+                assertEquals(0, repository.state.subscriptionCount.value)
+                assertEquals(
+                    listOf(ComposerWorkflowChoice("review", "review-changes", null, null)),
+                    adapter.current().snapshot?.workflows,
+                )
+                assertEquals(listOf(reviewWorkflow.id), adapter.current().snapshot?.recent)
+
+                val seen = mutableListOf<ComposerWorkflowState>()
+                val collector = launch { adapter.updates.collect(seen::add) }
+                try {
+                    runStep {}
+                    assertEquals(1, repository.state.subscriptionCount.value)
+                    assertEquals(adapter.current(), seen.last())
+
+                    firstReadGate.complete(listOf(reviewWorkflow, releaseWorkflow))
+                    val loaded = adapter.updates.first { it.snapshot?.workflows?.size == 2 }
+                    assertEquals(1, reads)
+                    assertEquals(
+                        listOf("review", "release"),
+                        loaded.snapshot?.workflows?.map { it.id },
+                    )
+                    assertEquals(loaded, adapter.current())
+
+                    repository.accepted(wireMessage(listOf(textDraftPart("/release-check"))))
+                    val recorded =
+                        adapter.updates.first {
+                            it.snapshot?.recent == listOf(releaseWorkflow.id, reviewWorkflow.id)
+                        }
+                    assertEquals(recorded, adapter.current())
+
+                    denyNext = true
+                    repository.refresh()
+                    val denied = adapter.updates.first { it.failed }
+                    runStep {}
+                    assertNull(denied.snapshot)
+                    assertEquals(1L, denied.accessGeneration)
+                    assertEquals(denied, adapter.current())
+                    assertEquals(denied, seen.last())
+                } finally {
+                    collector.cancelAndJoin()
+                }
+            } finally {
+                firstReadGate.complete(listOf(reviewWorkflow, releaseWorkflow))
+                visit.cancelAndJoin()
+            }
+            assertEquals(0, repository.state.subscriptionCount.value)
         }
     }
 

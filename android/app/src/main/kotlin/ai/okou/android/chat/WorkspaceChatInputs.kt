@@ -8,6 +8,10 @@ import ai.okou.android.remotedevices.ChromeProfileGrant
 import ai.okou.android.remotedevices.RemoteDeviceDirectoryService
 import ai.okou.android.remotedevices.chromeProfileGrant
 import ai.okou.android.settings.SubscriptionResetOutcome
+import ai.okou.android.workflows.ComposerWorkflow
+import ai.okou.android.workflows.ComposerWorkflowSnapshot
+import ai.okou.android.workflows.WorkflowDirectoryState
+import ai.okou.android.workflows.WorkflowRepository
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.time.Clock
@@ -526,4 +530,36 @@ internal fun composerWorkspaceFiles(
         invalidations = changes.filter { it.remoteDevices || it.resync }.map { Unit },
         authorized = authorized,
         onFailure = onFailure,
+    )
+
+internal fun WorkflowRepository.composerWorkflowCatalog(): ComposerWorkflowCatalog =
+    object : ComposerWorkflowCatalog {
+        override val updates: Flow<ComposerWorkflowState> =
+            state.map(WorkflowDirectoryState::toComposerState).distinctUntilChanged()
+
+        override fun current(): ComposerWorkflowState = state.value.toComposerState()
+
+        override suspend fun showSuggestions(threadId: String?) =
+            this@composerWorkflowCatalog.showSuggestions(threadId)
+    }
+
+private fun WorkflowDirectoryState.toComposerState(): ComposerWorkflowState =
+    ComposerWorkflowState(
+        snapshot = snapshot?.toComposerSnapshot(),
+        failed = failed,
+        accessGeneration = accessGeneration,
+    )
+
+private fun ComposerWorkflowSnapshot.toComposerSnapshot(): ComposerWorkflowCatalogSnapshot =
+    ComposerWorkflowCatalogSnapshot(
+        workflows = workflows.map(ComposerWorkflow::toComposerChoice),
+        recent = recent,
+    )
+
+private fun ComposerWorkflow.toComposerChoice(): ComposerWorkflowChoice =
+    ComposerWorkflowChoice(
+        id = id,
+        name = name,
+        displayName = displayName,
+        description = description,
     )
