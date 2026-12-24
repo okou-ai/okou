@@ -321,7 +321,11 @@ grouped list. Load built-in and accessible workspace templates on entry. Show th
 template name, kind and source. Include the owner when available for workspace
 items. Offer posters, technical images and product materials only when
 the workspace enables the additional image categories. Ordinary illustration
-styles remain available. Keep the other source usable if one fails. At the top
+styles and other confirmed choices are usable immediately. If the switch
+is off or its read fails, keep the extra categories hidden. Wait to show an
+empty result or give up a saved position while another source or the switch
+can still add templates. Restore a visible match as soon as it arrives.
+Keep the other source usable if one fails. At the top
 of the list, show workspace results as they arrive. After scrolling, keep the
 visible template and its offset through a reload. A new search or a manual
 scroll takes precedence. Preserve the query and reading position when
@@ -339,6 +343,11 @@ When opened from an empty, unfocused capsule, dismissing the picker keeps
 the capsule folded and the keyboard hidden.
 
 Insert at the caret or replace the selected range in the original editor.
+Close the picker after the editor accepts the insertion. If the original
+position is no longer valid, keep the query and settings open and show
+`Couldn’t insert here. Choose a new position in the draft.` in the sheet
+Snackbar. Never apply the old selection to changed text or bindings. If the
+editor itself disappears, dismiss the picker without editing another block.
 Keep the title and settings together even when two titles are identical.
 In the editor and sent bubble, move the icon, type and full title together
 to a fresh line when they fit there, even for titles with spaces. Let longer
@@ -626,7 +635,10 @@ failure).
 
 - Select, cancel and replace same-name templates in text and quote notes.
   Check that settings survive reopening and retry, and that a missing choice
-  or a changed note leaves the remaining draft intact.
+  or a changed note leaves the remaining draft intact. Change a binding without
+  changing its title during configuration and verify the message and settings.
+  Delay the image switch through search and recreation. Check the restored
+  row, ordinary choices, and the empty result when the switch stays off.
 
 - Check chart-only, multiple charts, edit, clear, switching and reopen.
   Verify no shared draft write for choices alone and no choices in body

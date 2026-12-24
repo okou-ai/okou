@@ -13,4 +13,5 @@
     <string name="composer_template_builtin_failed">組み込みテンプレートを読み込めませんでした</string>
     <string name="composer_template_workspace_failed">ワークスペースのテンプレートを読み込めませんでした</string>
     <string name="composer_template_unavailable">テンプレートを利用できません</string>
+    <string name="composer_template_insert_failed">ここには挿入できません。下書きで挿入位置を選び直してください。</string>
 </resources>

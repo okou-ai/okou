@@ -13,4 +13,5 @@
     <string name="composer_template_builtin_failed">Integrierte Vorlagen konnten nicht geladen werden</string>
     <string name="composer_template_workspace_failed">Vorlagen des Arbeitsbereichs konnten nicht geladen werden</string>
     <string name="composer_template_unavailable">Vorlage nicht verfügbar</string>
+    <string name="composer_template_insert_failed">Hier konnte nichts eingefügt werden. Wähle eine neue Stelle im Entwurf.</string>
 </resources>

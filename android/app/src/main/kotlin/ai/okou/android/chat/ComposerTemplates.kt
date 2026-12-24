@@ -121,6 +121,22 @@ internal data class TemplateList(
     val failed: Boolean = false,
 )
 
+internal data class TemplateCatalogState(
+    val builtins: TemplateList,
+    val workspace: TemplateList,
+    val complete: Boolean,
+) {
+    val failureCount = listOf(workspace, builtins).count { it.failed }
+
+    fun sourceFor(item: ComposerTemplate) = if (item.custom) workspace else builtins
+
+    fun matching(query: String) =
+        (workspace.items + builtins.items).filter {
+            it.title.contains(query, ignoreCase = true) ||
+                it.owner?.contains(query, ignoreCase = true) == true
+        }
+}
+
 /** Lives with the authorized composer. Only an open picker owns catalog reads. */
 internal class ComposerTemplateCatalog(
     service: ComposerTemplateService,
@@ -130,15 +146,23 @@ internal class ComposerTemplateCatalog(
     readImageCategories: suspend () -> Boolean,
 ) {
     private var open = false
-    private var imageCategories by mutableStateOf(false)
+    private var imageCategories by mutableStateOf<Boolean?>(null)
     private var allBuiltins by mutableStateOf(TemplateList())
-    val builtins by derivedStateOf {
-        if (imageCategories) allBuiltins
-        else allBuiltins.copy(items = allBuiltins.items.filterNot { it.requiresImageCategories })
-    }
+    private var workspace by mutableStateOf(TemplateList())
 
-    var workspace by mutableStateOf(TemplateList())
-        private set
+    // The switch can add results without blocking already available rows.
+    val state by derivedStateOf {
+        val visible =
+            if (imageCategories == true) allBuiltins
+            else
+                allBuiltins.copy(items = allBuiltins.items.filterNot { it.requiresImageCategories })
+        val pendingImages = imageCategories == null && visible.items.size < allBuiltins.items.size
+        TemplateCatalogState(
+            visible,
+            workspace,
+            complete = !allBuiltins.loading && !workspace.loading && !pendingImages,
+        )
+    }
 
     private fun <T : Any> source(
         read: suspend () -> T,
@@ -178,13 +202,13 @@ internal class ComposerTemplateCatalog(
         builtinRead.cancel()
         workspaceRead.cancel()
         categoryRead.cancel()
-        imageCategories = false
+        imageCategories = null
         allBuiltins = TemplateList()
         workspace = TemplateList()
     }
 
     fun available(item: ComposerTemplate): Boolean {
-        val source = if (item.custom) workspace else builtins
+        val source = state.sourceFor(item)
         return open && current() && !source.loading && item in source.items
     }
 }

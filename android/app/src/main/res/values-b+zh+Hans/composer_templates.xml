@@ -13,4 +13,5 @@
     <string name="composer_template_builtin_failed">无法加载内置模板</string>
     <string name="composer_template_workspace_failed">无法加载工作区模板</string>
     <string name="composer_template_unavailable">模板不可用</string>
+    <string name="composer_template_insert_failed">无法在此插入。请回到草稿重新选择插入位置。</string>
 </resources>

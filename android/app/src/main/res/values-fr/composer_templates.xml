@@ -13,4 +13,5 @@
     <string name="composer_template_builtin_failed">Impossible de charger les modèles intégrés</string>
     <string name="composer_template_workspace_failed">Impossible de charger les modèles de l’espace de travail</string>
     <string name="composer_template_unavailable">Modèle indisponible</string>
+    <string name="composer_template_insert_failed">Insertion impossible ici. Choisissez un autre emplacement dans le brouillon.</string>
 </resources>

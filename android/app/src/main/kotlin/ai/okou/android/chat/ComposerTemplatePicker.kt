@@ -50,20 +50,11 @@ internal fun ComposerTemplatePicker(
     onFocusRestored: () -> Unit,
     select: (ComposerTemplate) -> Unit,
 ) {
-    val active = LocalDestinationInteractive.current
-    val builtins = retainLivePageContent(active, catalog.builtins)
-    val workspace = retainLivePageContent(active, catalog.workspace)
+    val state = retainLivePageContent(LocalDestinationInteractive.current, catalog.state)
     val query = search.committedQuery.trim()
-    val choices =
-        remember(builtins, workspace, query) {
-            (workspace.items + builtins.items).filter {
-                it.title.contains(query, ignoreCase = true) ||
-                    it.owner?.contains(query, ignoreCase = true) == true
-            }
-        }
-    val loading = builtins.loading || workspace.loading
-    val skeleton = rememberPreparationSkeleton(loading && choices.isEmpty())
-    KeepTemplatePosition(catalog, search, choices, workspace, builtins)
+    val choices = remember(state, query) { state.matching(query) }
+    val skeleton = rememberPreparationSkeleton(!state.complete && choices.isEmpty())
+    KeepTemplatePosition(catalog, search, choices, state)
     ComposerSuggestionPickerLayout(
         search,
         stringResource(R.string.composer_template_search),
@@ -72,11 +63,11 @@ internal fun ComposerTemplatePicker(
     ) {
         SettingsGroup {
             LazyColumn(Modifier.fillMaxSize(), state = search.position) {
-                if (workspace.failed)
+                if (state.workspace.failed)
                     item("workspace-error") {
                         TemplateStatus(R.string.composer_template_workspace_failed)
                     }
-                if (builtins.failed)
+                if (state.builtins.failed)
                     item("builtin-error") {
                         TemplateStatus(R.string.composer_template_builtin_failed)
                     }
@@ -87,7 +78,7 @@ internal fun ComposerTemplatePicker(
                             Modifier.fillMaxWidth().padding(horizontal = OkouSpace.lg),
                         )
                     }
-                if (choices.isEmpty() && !loading && !workspace.failed && !builtins.failed) {
+                if (choices.isEmpty() && state.complete && state.failureCount == 0) {
                     item("empty") {
                         TemplateStatus(
                             if (query.isEmpty()) R.string.composer_template_empty
@@ -123,7 +114,7 @@ internal fun ComposerTemplatePicker(
                         value = null,
                         onClick = { select(item) },
                         modifier = modifier,
-                        enabled = !(if (item.custom) workspace else builtins).loading,
+                        enabled = !state.sourceFor(item).loading,
                         leading = {
                             SettingsIcon(
                                 when (item.kind) {
@@ -153,8 +144,7 @@ private fun KeepTemplatePosition(
     catalog: ComposerTemplateCatalog,
     search: ComposerSuggestionPickerState,
     choices: List<ComposerTemplate>,
-    workspace: TemplateList,
-    builtins: TemplateList,
+    state: TemplateCatalogState,
 ) {
     val position = search.position
     // The picker drops both catalogs on pause. A skeleton or the faster response can
@@ -178,17 +168,16 @@ private fun KeepTemplatePosition(
     }
     // LazyColumn follows the old first key even at the top when workspace results arrive late.
     val atStart = !position.canScrollBackward
-    LaunchedWhenInteractive(workspace, builtins, anchor) {
+    LaunchedWhenInteractive(state, anchor) {
         if (position.isScrollInProgress) return@LaunchedWhenInteractive
         if (anchor == null) {
             if (atStart) position.requestScrollToItem(0)
         } else {
             val index = choices.indexOfFirst { it.key == anchor.key }
             if (index >= 0) {
-                val notices = listOf(workspace, builtins).count { it.failed }
-                position.requestScrollToItem(index + notices, anchor.offset)
+                position.requestScrollToItem(index + state.failureCount, anchor.offset)
             }
-            if (index >= 0 || (!workspace.loading && !builtins.loading)) pending.value = null
+            if (index >= 0 || state.complete) pending.value = null
         }
     }
 }

@@ -23,6 +23,7 @@ import ai.okou.android.retainLivePageContent
 import ai.okou.android.settings.DefaultModelSettings
 import ai.okou.android.settings.ModelPickerContent
 import ai.okou.android.settings.ModelPickerPage
+import ai.okou.android.showFeedbackFailure
 import ai.okou.android.state.ComposerOptionsPage
 import ai.okou.android.state.ComposerOptionsPresentation
 import ai.okou.android.state.rememberSettingsChoiceFocus
@@ -48,6 +49,7 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
@@ -66,6 +68,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -82,7 +85,7 @@ internal fun ChatConnectorOptionsButton(
     openVisualizationDirectly: Boolean,
     onDirectVisualizationOpened: () -> Unit,
     templateEnabled: Boolean,
-    selectTemplate: (ComposerMentionTarget.Template) -> Unit,
+    selectTemplate: (ComposerMentionTarget.Template) -> Boolean,
     defaultModel: DefaultModelSettings? = null,
     modelPicker: ChatModelPickerState? = null,
     conversationSnackbar: SnackbarHostState? = null,
@@ -243,19 +246,22 @@ internal fun ChatConnectorOptionsButton(
             onPauseOrDispose { templates.close() }
         }
     }
+    val builtins = if (configuring) templates?.state?.builtins else null
     val selectedTemplate =
-        if (configuring)
-            templates?.builtins?.items?.firstOrNull {
-                it.configurable && it.id == presentation.presentationId
-            }
-        else null
+        builtins?.items?.firstOrNull { it.configurable && it.id == presentation.presentationId }
 
+    val feedback = conversationSnackbar ?: remember { SnackbarHostState() }
+    val feedbackScope = rememberCoroutineScope()
+    val insertionFailed = stringResource(R.string.composer_template_insert_failed)
     fun insertTemplate(item: ComposerTemplate) {
         if (presentation.page != page || !templateEnabled || templates?.available(item) != true)
             return
         val theme = presentation.theme ?: item.themes.firstOrNull()
         if (theme != null && theme !in item.themes) return
-        selectTemplate(item.reference(presentation.pptx, theme))
+        if (!selectTemplate(item.reference(presentation.pptx, theme))) {
+            feedbackScope.launch { feedback.showFeedbackFailure(insertionFailed) }
+            return
+        }
         restoreEntry = null
         presentation = presentation.copy(page = ComposerOptionsPage.Closed, restoreEditor = true)
     }
@@ -345,7 +351,7 @@ internal fun ChatConnectorOptionsButton(
             ComposerOptionsPage.TemplateSettings ->
                 ComposerTemplateSettings(
                     retainLivePageContent(configuring, selectedTemplate),
-                    templates?.builtins?.loading == true,
+                    builtins?.loading == true,
                     retainLivePageContent(configuring, presentation),
                 ) {
                     presentation = it
@@ -515,7 +521,7 @@ internal fun ChatConnectorOptionsButton(
         fullScreenInShortWindow = true,
         onBack = if (showingSubpage) ({ back() }) else null,
         backFocus = modelBackFocus.takeIf { showingModel },
-        feedback = conversationSnackbar?.let { SettingsSheetFeedback(it, manageTimeout = false) },
+        feedback = SettingsSheetFeedback(feedback, manageTimeout = conversationSnackbar == null),
         containerColor = sheetGround,
         content = pageContent,
     )

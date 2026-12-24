@@ -7,6 +7,7 @@ import ai.okou.android.api.generated.BuiltinTemplates
 import ai.okou.android.api.generated.UserTemplates
 import ai.okou.android.api.httpError
 import androidx.compose.ui.text.TextRange
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
@@ -63,6 +64,41 @@ internal class ComposerTemplateTest : ChatComposerModelTestFixture() {
     }
 
     @Test
+    fun pendingImageCategoriesOnlyDelayRestrictedChoicesAndFinalResults() = runTest {
+        val poster = builtins.choices().single { it.title == "Poster" }
+        for (enabled in listOf(true, false, null)) {
+            val categories = CompletableDeferred<Boolean>()
+            val catalog =
+                ComposerTemplateCatalog(
+                    ComposerTemplateService({ builtins }, { custom }),
+                    this,
+                    { true },
+                    {},
+                    { categories.await() },
+                )
+            catalog.show()
+            runCurrent()
+            val partial = catalog.state
+            assertFalse(partial.complete)
+            assertTrue(partial.matching("Poster").isEmpty())
+            assertFalse(catalog.available(poster))
+            assertTrue(catalog.available(partial.matching("Watercolor").single()))
+            assertTrue(catalog.available(partial.matching("Lin").single()))
+
+            if (enabled == null) categories.completeExceptionally(httpError(403))
+            else categories.complete(enabled)
+            advanceUntilIdle()
+            assertTrue(catalog.state.complete)
+            assertEquals(enabled == true, catalog.available(poster))
+            assertEquals(
+                if (enabled == true) listOf(poster) else emptyList(),
+                catalog.state.matching("Poster"),
+            )
+            catalog.close()
+        }
+    }
+
+    @Test
     fun aWorkspaceChangeInvalidatesTheOldIdEvenBeforeTheReadCompletes() = runTest {
         var current = true
         var visible = custom
@@ -84,28 +120,28 @@ internal class ComposerTemplateTest : ChatComposerModelTestFixture() {
             )
         catalog.show()
         advanceUntilIdle()
-        val previous = catalog.workspace.items.single()
-        val deck = catalog.builtins.items.first()
+        val previous = catalog.state.workspace.items.single()
+        val deck = catalog.state.builtins.items.first()
         val poster = builtins.choices().single { it.title == "Poster" }
         assertFalse(catalog.available(poster))
-        assertTrue(catalog.builtins.items.any { it.title == "Watercolor" })
+        assertTrue(catalog.state.builtins.items.any { it.title == "Watercolor" })
         assertTrue(catalog.available(previous))
         visible = listOf(custom.single().copy(id = "94275ba7-29a4-41c4-8248-b623171b1302"))
         catalog.refreshWorkspace()
         assertFalse(catalog.available(previous))
         advanceUntilIdle()
-        val replacement = catalog.workspace.items.single()
+        val replacement = catalog.state.workspace.items.single()
         assertEquals(previous.title, replacement.title)
         assertFalse(catalog.available(previous))
         assertTrue(catalog.available(replacement))
         denied = true
         catalog.refreshWorkspace()
         advanceUntilIdle()
-        assertTrue(catalog.workspace.failed)
+        assertTrue(catalog.state.workspace.failed)
         assertFalse(catalog.available(replacement))
         assertTrue(catalog.available(deck))
         catalog.close()
-        assertTrue(catalog.builtins.items.isEmpty())
+        assertTrue(catalog.state.builtins.items.isEmpty())
         categories = true
         catalog.show()
         advanceUntilIdle()

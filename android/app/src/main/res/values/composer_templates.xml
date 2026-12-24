@@ -15,4 +15,5 @@
     <string name="composer_template_unavailable">Template unavailable</string>
     <string name="composer_template_html" translatable="false">HTML</string>
     <string name="composer_template_pptx" translatable="false">PPTX</string>
+    <string name="composer_template_insert_failed">Couldn’t insert here. Choose a new position in the draft.</string>
 </resources>

@@ -748,12 +748,23 @@ internal fun ChatComposerField(
             onDispose { workflowOverlay.unregister(workflowOwner) }
         }
     }
-    fun editFromPicker(change: (ComposerTextEdit) -> ComposerTextEdit?) {
-        if (!editingEnabled || activeController !== latestActiveController) return
-        if (visit != null && visit.draft != activeInput.draftPosition()) return
-        val current = activeController.snapshot() ?: return
-        activeController.applyEdit(change(current) ?: return)
+    fun editFromPicker(change: (ComposerTextEdit) -> ComposerTextEdit?): Boolean {
+        if (!editingEnabled || activeController !== latestActiveController) return false
+        if (visit != null && visit.draft != activeInput.draftPosition()) return false
+        val current = activeController.snapshot() ?: return false
+        activeController.applyEdit(change(current) ?: return false)
         dismissedSuggestionInput = activeInput.draftPosition()
+        return true
+    }
+    fun insertTemplate(template: ComposerMentionTarget.Template): Boolean {
+        val before = inputBeforeOptions ?: return false
+        if (!model.uiState.value.canInsertTemplate(target)) return false
+        val inserted = editFromPicker { current ->
+            if (before.content == current.content) before.insertTemplate(template) else null
+        }
+        // A same-title replacement must keep the new caret, too.
+        if (inserted) inputBeforeOptions = null
+        return inserted
     }
     fun chooseWorkflow(item: ComposerWorkflow, token: WorkflowToken?) = editFromPicker { current ->
         if (token != null && current.workflowToken() != token) return@editFromPicker null
@@ -1480,9 +1491,11 @@ internal fun ChatComposerField(
                         },
                         onRestoreEditor = {
                             val previous = inputBeforeOptions
-                            val editor = latestActiveInput
-                            if (previous != null && previous.content.text == editor.text) {
-                                editor.select(previous.selection)
+                            if (
+                                previous != null &&
+                                    previous.content == latestActiveController.snapshot()?.content
+                            ) {
+                                latestActiveInput.select(previous.selection)
                             }
                             inputBeforeOptions = null
                         },
@@ -1491,19 +1504,7 @@ internal fun ChatComposerField(
                         showModelRow = !canOpen && !modelInCapsule,
                         templateEnabled =
                             activeEditorReady && !workspacePreparing && state.canInsertTemplate,
-                        selectTemplate = { template ->
-                            editFromPicker { current ->
-                                val before = inputBeforeOptions
-                                if (
-                                    !model.uiState.value.canInsertTemplate(target) ||
-                                        (before != null && before.content != current.content)
-                                )
-                                    return@editFromPicker null
-                                // A same-title replacement must keep the new caret, too.
-                                inputBeforeOptions = null
-                                (before ?: current).insertTemplate(template)
-                            }
-                        },
+                        selectTemplate = ::insertTemplate,
                         pickAttachment =
                             attachmentPicker?.let { picker ->
                                 { photos ->

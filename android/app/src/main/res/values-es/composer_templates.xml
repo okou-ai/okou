@@ -13,4 +13,5 @@
     <string name="composer_template_builtin_failed">No se pudieron cargar las plantillas integradas</string>
     <string name="composer_template_workspace_failed">No se pudieron cargar las plantillas del espacio de trabajo</string>
     <string name="composer_template_unavailable">Plantilla no disponible</string>
+    <string name="composer_template_insert_failed">No se pudo insertar aquí. Elige otra posición en el borrador.</string>
 </resources>

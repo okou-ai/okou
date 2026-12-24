@@ -13,4 +13,5 @@
     <string name="composer_template_builtin_failed">Tidak dapat memuat templat bawaan</string>
     <string name="composer_template_workspace_failed">Tidak dapat memuat templat ruang kerja</string>
     <string name="composer_template_unavailable">Templat tidak tersedia</string>
+    <string name="composer_template_insert_failed">Tidak dapat menyisipkan di sini. Pilih posisi lain di draf.</string>
 </resources>

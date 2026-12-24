@@ -1,6 +1,10 @@
 package ai.okou.android
 
+import ai.okou.android.api.generated.BuiltinTemplates
+import ai.okou.android.chat.ChatChanges
+import ai.okou.android.chat.ComposerInlineContent
 import ai.okou.android.chat.ComposerTarget
+import ai.okou.android.chat.messageParts
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.text.TextRange
@@ -21,23 +25,42 @@ import org.robolectric.annotation.GraphicsMode
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 internal class ComposerTemplateRootTest : ChatComposerRootTestFixture() {
     private val sheet = hasTestTag("connector-sheet")
+    private val target = ComposerTarget(threadId = CHAT_PERSONAL)
+    private val draftPath = "/api/chat-threads/$CHAT_PERSONAL/draft"
+    private val insertFailed = "Couldn’t insert here. Choose a new position in the draft."
     private val custom =
         """{"type":"template","titleSnapshot":"周报","template":{
         "type":"custom","selection":{"userTemplateId":"${ComposerTemplateFixture.CustomId}"}}}"""
+
+    private fun draftDocument(parts: String) =
+        Json.parseToJsonElement(
+                """{"draftUserMessage":{"version":1,"parts":[$parts]},"draftAttachments":null}""",
+            )
+            .jsonObject
 
     private fun start(parts: String? = null): ComposerApiFixture {
         val app = compose.activity.application as ComposerRootApplication
         app.sendGate.countDown()
         ComposerTemplateFixture.install(app.fixture)
-        if (parts != null) {
-            app.fixture.drafts["/api/chat-threads/$CHAT_PERSONAL/draft"] =
-                Json.parseToJsonElement(
-                        """{"draftUserMessage":{"version":1,"parts":[$parts]},"draftAttachments":null}""",
-                    )
-                    .jsonObject
-        }
+        if (parts != null) app.fixture.drafts[draftPath] = draftDocument(parts)
         openPersonalChat()
         return app.fixture
+    }
+
+    private fun awaitPart(part: String) {
+        val expected = listOf(Json.parseToJsonElement(part))
+        awaitConversation {
+            checkNotNull(editor).uiState.value.draft(target)?.messageParts() == expected
+        }
+    }
+
+    private fun replaceDraft(fixture: ComposerApiFixture, part: String) {
+        fixture.drafts[draftPath] = draftDocument(part)
+        val app = compose.activity.application as ComposerRootApplication
+        (app.realtimeService as TestRealtimeService).invalidate(
+            ChatChanges(draftTargets = setOf(CHAT_PERSONAL)),
+        )
+        awaitPart(part)
     }
 
     private fun openTemplates() {
@@ -98,6 +121,70 @@ internal class ComposerTemplateRootTest : ChatComposerRootTestFixture() {
             val restored = awaitMatch(hasText("Report 13") and isEnabled())
             assertEquals(row, restored.assertIsDisplayed().displayedBounds())
             assertTrue(fixture.inputs.isEmpty())
+        }
+    }
+
+    @Test
+    fun searchWaitsForTheImageSwitchWhileOrdinaryTemplatesAreSelectable() {
+        val fixture = start()
+        val categories = LatchGate()
+        releaseLatches(categories.release) {
+            fixture.chats.interceptCommandPath("/api/feature-switches/enabled", "GET") {
+                categories.hold()
+                jsonResponse("""{"enabled":[]}""")
+            }
+            waitExists(hasTestTag("message_input") and isEnabled())
+            templates()
+            awaitMatch(hasText("Weekly Review") and isEnabled()).performClick()
+            text("Insert template").assertIsEnabled()
+            node(hasContentDescription("Back") and hasAnyAncestor(sheet)).performClick()
+            tag("composer-template-search").performClick().performTextInput("Poster")
+            waitGone(hasText("Weekly Review"))
+            awaitConversation { categories.started.count == 0L }
+            text("Poster").assertDoesNotExist()
+            text("No matching templates").assertDoesNotExist()
+            categories.release.countDown()
+            awaitMatch(hasText("No matching templates")).assertIsDisplayed()
+            assertTrue(fixture.inputs.isEmpty())
+        }
+    }
+
+    @Test
+    fun imageSwitchArrivingLastRestoresTheSamePosterAfterRecreation() {
+        val fixture = start()
+        val builtins = Json.decodeFromString<BuiltinTemplates>(ComposerTemplateFixture.Builtins)
+        val posters =
+            (1..24).map {
+                builtins.posters
+                    .single()
+                    .copy(title = "Poster $it", illustrationStyleId = "style:$it")
+            }
+        val catalog = Json.encodeToString(builtins.copy(posters = posters))
+        fixture.chats.interceptCommandPath("/api/builtin-templates", "GET") {
+            jsonResponse(catalog)
+        }
+        val path = "/api/feature-switches/enabled"
+        val enabled = """{"enabled":["composerImageCategories"]}"""
+        fixture.chats.interceptCommandPath(path, "GET") { jsonResponse(enabled) }
+        waitExists(hasTestTag("message_input") and isEnabled())
+        templates()
+        awaitConversation { checkNotNull(editor).templates?.state?.complete == true }
+        node(hasScrollToIndexAction() and hasAnyAncestor(sheet)).performScrollToIndex(12)
+        val row = text("Poster 9").displayedBounds()
+        val reload = LatchGate()
+        releaseLatches(reload.release) {
+            fixture.chats.interceptCommandPath(path, "GET") {
+                reload.hold()
+                jsonResponse(enabled)
+            }
+            recreate()
+            awaitConversation { reload.started.count == 0L }
+            awaitConversation { checkNotNull(editor).templates?.state?.workspace?.loading == false }
+            awaitMatch(hasText("Watercolor") and isEnabled()).assertIsDisplayed()
+            text("Poster 9").assertDoesNotExist()
+            reload.release.countDown()
+            val restored = awaitMatch(hasText("Poster 9") and isEnabled())
+            assertEquals(row, restored.displayedBounds())
         }
     }
 
@@ -181,6 +268,49 @@ internal class ComposerTemplateRootTest : ChatComposerRootTestFixture() {
     }
 
     @Test
+    fun sameTitleRemoteReplacementKeepsThePickerAndSettingsUntilDismissal() {
+        val fixture = start(custom)
+        awaitPart(custom)
+        input().performClick().performTextInputSelection(TextRange(0, 2))
+        openTemplates()
+        val search = tag("composer-template-search")
+        waitTag("composer-template-search")
+        search.performClick().performTextInput("weekly")
+        awaitMatch(hasText("Weekly Review") and isEnabled()).performClick()
+        text("PPTX").performScrollTo().performClick()
+        text("Warm Sand").performScrollTo().performClick()
+        val replacement =
+            custom.replace(ComposerTemplateFixture.CustomId, "94275ba7-29a4-41c4-8248-b623171b1302")
+        replaceDraft(fixture, replacement)
+        text("Insert template").performClick()
+        awaitMatch(hasText(insertFailed)).assertIsDisplayed()
+        text("PPTX").assertIsSelected()
+        text("Warm Sand").assertIsSelected()
+        node(hasContentDescription("Back") and hasAnyAncestor(sheet)).performClick()
+        search.assertTextContains("weekly")
+        dismissSheet()
+        waitGone(sheet)
+        input().assertIsFocused()
+        send(fixture, replacement)
+    }
+
+    @Test
+    fun aDirectPickDoesNotCloseOrOverwriteAChangedBody() {
+        val fixture = start("""{"type":"text","text":"Original"}""")
+        awaitMatch(hasTestTag("message_input") and hasText("Original")).performClick()
+        templates()
+        val updated = """{"type":"text","text":"Edited elsewhere"}"""
+        replaceDraft(fixture, updated)
+        text("周报").performClick()
+        awaitMatch(hasText(insertFailed)).assertIsDisplayed()
+        tag("composer-template-search").assertIsDisplayed()
+        dismissSheet()
+        waitGone(sheet)
+        input().assertIsFocused().assertTextContains("Edited elsewhere")
+        send(fixture, updated)
+    }
+
+    @Test
     fun workspaceTemplateAloneSendsOnlyTheBoundIdAndTitle() {
         val fixture = start()
         waitExists(hasTestTag("message_input") and isEnabled())
@@ -200,7 +330,6 @@ internal class ComposerTemplateRootTest : ChatComposerRootTestFixture() {
             {"type":"feedback","quote":"B","note":[{"type":"text","text":"Keep"}]}
         """,
             )
-        val target = ComposerTarget(threadId = CHAT_PERSONAL)
         fun draft() = checkNotNull(editor).uiState.value.draft(target)
         awaitConversation { draft()?.feedbackBlocks?.size == 2 }
         val original = checkNotNull(draft())
@@ -213,6 +342,21 @@ internal class ComposerTemplateRootTest : ChatComposerRootTestFixture() {
         gap.assertIsFocused()
         note.performClick().performTextInputSelection(TextRange(0, 4))
         templates()
+        compose.runOnIdle {
+            checkNotNull(editor)
+                .edit(target, ComposerInlineContent("Updated"), original.feedbackBlocks.first().id)
+        }
+        text("周报").performClick()
+        awaitMatch(hasText(insertFailed)).assertIsDisplayed()
+        dismissSheet()
+        waitGone(sheet)
+        note.assertIsFocused().assertTextContains("Updated")
+        note.performTextInputSelection(TextRange(0, 7))
+        templates()
+        compose.runOnIdle {
+            checkNotNull(editor)
+                .edit(target, ComposerInlineContent("Other"), original.feedbackBlocks.last().id)
+        }
         text("周报").performClick()
         waitGone(sheet)
         note.assertIsFocused()
@@ -221,7 +365,7 @@ internal class ComposerTemplateRootTest : ChatComposerRootTestFixture() {
             """
             {"type":"feedback","quote":"A","note":[$custom]},
             {"type":"text","text":"L"},$custom,{"type":"text","text":"R"},
-            {"type":"feedback","quote":"B","note":[{"type":"text","text":"Keep"}]}
+            {"type":"feedback","quote":"B","note":[{"type":"text","text":"Other"}]}
         """,
         )
     }
