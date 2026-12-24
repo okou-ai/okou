@@ -193,8 +193,8 @@ Product interface icons are [Lucide](https://lucide.dev), shared across Web, iOS
 Android:
 
 - `sync-design-assets.py` reads `foundations/icons.json`, mapping each module's drawable
-  resource names to Lucide names (134 drawables across `core/ui`, `core/media`,
-  `core/markdown`, `app`, and feature modules). It verifies version (`1.49.0`), SHA-512
+  resource names to Lucide names across `core/ui`, `core/media`, `core/markdown`, `app`,
+  and feature modules. It verifies version (`1.49.0`), SHA-512
   integrity, stroke width (`2`), and intrinsic size (`20dp`) match `ios/Okou/DesignSystem/Foundations/icons.json`,
   emits tinted VectorDrawables (preserving `android:autoMirrored`), and copies the ISC
   license to `app/src/main/assets/licenses/Lucide-LICENSE.txt`. `--check` fails on drift.
@@ -272,7 +272,7 @@ cross-platform lookup for engineers maintaining mobile parity.
 | `OkouCloseButton`                                                                      | `Material 3 · IconButton`                                | `OkouCloseButton`, `OkouCloseToolbarItem`       | Trailing Lucide `x` in sheets and viewers                                 |
 | `OkouProviderButton`                                                                   | `Material 3 · FilledTonalButton`                         | `OkouProviderButtonStyle` / `OkouProviderLabel` | Full-width 52 dp tonal button (`tonalFill`, 14 dp corners)                |
 | `swipeNeutral`, `swipeReadState`, `swipeDestructive` (`ChatRowSwipe`, `app`)           | `Okou`                                                   | `OkouSwipeTint`                                 | Icon-only swipe capsules with white glyphs                                |
-| `ConversationStopButton` (`app`)                                                       | `Okou`                                                   | Composer Stop                                   | 32 dp `interrupt` circle with 10 dp white square in 48 dp target          |
+| `ComposerPrimaryButton` (`ComposerActions.kt`, `app`)                                  | `Material 3 · FilledIconButton`                          | Composer primary action                         | Single 48 dp circle cycling Send (amber), Stop (`interrupt` + 16 dp white square), and borderless tonal Accept |
 
 #### Selection and input
 
@@ -373,14 +373,14 @@ Screen-level product contracts live in `android/design/features/` rather than in
 This table maps each product pattern to its owning feature code, Debug Catalog page, and
 normative specification:
 
-| Pattern                 | Owning Android code                                     | Catalog page (`app/src/debug/.../catalog/`) | Normative specification                                                                                                          |
-| ----------------------- | ------------------------------------------------------- | ------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| Chat & composer         | `app/.../chat/` (`OkouComposerSurface`, `ChatComposerField`, `ConversationGreeting`) | `CatalogChat.kt`, `CatalogChatCards.kt`     | [Conversation](../../android/design/features/conversation.md), [Composer](../../android/design/features/composer.md), [Cards](../../android/design/features/conversation-cards.md) |
-| Inbox & bottom bar      | `app/.../chat/` (`ChatListScreen`, `ChatListViewport`, `WorkspaceListSearchToolbar`) | `CatalogSidebar.kt`                         | [Inbox](../../android/design/features/inbox.md), [Workspace search](../../android/design/features/workspace-search.md)           |
-| For you                 | `app/.../foryou/ForYouDeck.kt`                          | `CatalogChat.kt` / feature preview          | [For You](../../android/design/features/for-you.md)                                                                              |
-| Sign-in & account       | `app/` (`SessionProviderRow`), `feature/settings/`      | `CatalogSignInAndAccount.kt`                | [Workspace](../../android/design/features/workspace.md), [Settings](../../android/design/features/settings.md)                   |
-| Subscriptions & usage   | `feature/settings/` (`OkouUsageMeter`)                  | `CatalogStatusAndFeedback.kt`               | [Models](../../android/design/features/models.md), [Credits](../../android/design/features/credits.md)                           |
-| Connectors & computers  | `feature/connectors/`, `feature/remote-devices/`        | `CatalogConnectors.kt`                      | [Connectors](../../android/design/features/connectors.md), [Computers](../../android/design/features/computers.md)               |
+| Pattern                 | Owning Android code                                                                    | Catalog page (`app/src/debug/.../catalog/`) | Normative specification                                                                                                          |
+| ----------------------- | -------------------------------------------------------------------------------------- | ------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| Chat & composer         | `app/.../chat/` (`OkouComposerSurface`, `ChatComposerField`, `ConversationGreeting`)   | `CatalogChat.kt`, `CatalogChatCards.kt`     | [Conversation](../../android/design/features/conversation.md), [Composer](../../android/design/features/composer.md), [Cards](../../android/design/features/conversation-cards.md) |
+| Inbox & bottom bar      | `app/.../chat/` (`ChatListScreen`, `ChatListViewport`), `core/ui` (`WorkspaceListSearchToolbar`) | `CatalogSidebar.kt`               | [Inbox](../../android/design/features/inbox.md), [Workspace search](../../android/design/features/workspace-search.md)           |
+| For you                 | `app/.../foryou/` (`ForYouScreen`, `ForYouDeck`, `ForYouCard`)                         | `CatalogMaterials.kt` (warm ground)         | [For You](../../android/design/features/for-you.md)                                                                              |
+| Sign-in & account       | `app/.../auth/` (`SessionEntryScreen`), `feature/settings/`                            | `CatalogSignInAndAccount.kt`                | [Workspace](../../android/design/features/workspace.md), [Settings](../../android/design/features/settings.md)                   |
+| Subscriptions & usage   | `feature/settings/` (with `OkouUsageMeter` in `core/ui`)                               | `CatalogStatusAndFeedback.kt`               | [Models](../../android/design/features/models.md), [Credits](../../android/design/features/credits.md)                           |
+| Connectors & computers  | `feature/connectors/`, `feature/remote-devices/`                                       | `CatalogConnectors.kt`                      | [Connectors](../../android/design/features/connectors.md), [Computers](../../android/design/features/computers.md)               |
 
 ## Platform-native boundaries and SDK constraints
 

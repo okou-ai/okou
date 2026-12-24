@@ -48,8 +48,8 @@ outside document preview so hosted/static sites keep their own boundary).
 - **Formatted JSON:** Pretty-print valid JSON, HAR, and GeoJSON (`2`-space
   indent, preserving key order and compact empty containers within size, depth,
   and `4,096`-character single-line budgets) in the syntax-highlighted code
-  block shared with code and configuration files (
-  `fillHover` ground, `8dp` corner, `12dp` text padding, monospace at `14.45sp`
+  block shared with code and configuration files (`fillHover` ground, `8dp`
+  corner, `12dp` text padding, monospace at `14.45sp`
   (85 % of Body) on a `1.45` line; `>= 4.5:1` contrast against that ground,
   fixed `JSON` + `Copy code` header, LTR, boundary handoff). When
   byte-truncated, format up to the last complete value without fabricating
@@ -185,7 +185,7 @@ packages (`.apk`, `.xapk`, `.apks`, `.apkm`) or office/ebook ZIP formats
   encrypted count when present). List root files first in an unheaded segmented
   card group, followed by alphabetically sorted subdirectories (`16dp` `folder`
   glyph in `quietMark` + relative path section heading in `15sp` medium
-  `OnSurface`, + segmented file group). Archive rows show
+  `OnSurface` + segmented file group). Archive rows show
   a muted `20dp` kind glyph in the `28dp` leading slot, the `17sp` name
   (two lines) over a muted `13sp` size, and a muted `16dp` chevron.
 - **Recursive entry browsing:** Tapping any settled entry opens a nested
