@@ -1,5 +1,21 @@
 # Changelog
 
+## [11.62.11](https://github.com/okou-ai/okou/compare/cli-v11.62.10...cli-v11.62.11) (2026-12-24)
+
+
+### Bug Fixes
+
+* **chat:** fit gallery previews to images and group similar heights ([#59157](https://github.com/okou-ai/okou/issues/59157)) ([4fb3e38](https://github.com/okou-ai/okou/commit/4fb3e38c1bdf2cd4bbde781689a8fb27ca857e2c))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 3.109.0
+    * @okouai/core bumped to 8.1032.1
+    * @okouai/pi-agent-runtime bumped to 1.59.51
+
 ## [11.62.10](https://github.com/okou-ai/okou/compare/cli-v11.62.9...cli-v11.62.10) (2026-12-24)
 
 
