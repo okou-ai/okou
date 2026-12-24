@@ -985,10 +985,11 @@ function DeleteChatThreadDialog() {
 function DeleteChatThreadDialogBody() {
   const setPendingDeleteThreadId = useSet(setPendingDeleteThreadId$);
   const confirmDeleteChatThread = useSet(confirmPendingDeleteChatThread$);
-  const pageSignal = useGet(pageSignal$);
+  // Switching chats must not cancel a confirmed deletion in the shared sidebar.
+  const rootSignal = useGet(rootSignal$);
 
   function confirmDelete() {
-    detach(confirmDeleteChatThread(pageSignal), Reason.DomCallback);
+    detach(confirmDeleteChatThread(rootSignal), Reason.DomCallback);
   }
 
   function cancelDelete() {

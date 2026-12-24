@@ -131,6 +131,31 @@ test.each([
     await expect(findComposer()).resolves.toBeVisible();
   },
 );
+test("Switching chats during deletion keeps the new destination and removes the confirmed chat", async () => {
+  await workspace([release, incident], route(release.id));
+  const dialog = await deletion("Release plan");
+  const received = context.mocks.deferred<void>();
+  const complete = context.mocks.deferred<void>();
+  context.mocks.api(chatThreadByIdContract.delete, async ({ respond }) => {
+    received.resolve();
+    await complete.promise;
+    return respond(204);
+  });
+  click(await findFastControl("button", "Delete", dialog));
+  await received.promise;
+  try {
+    await titles("Release plan", "Incident notes");
+    click(await findFastControl("link", "Incident notes"));
+    await waitFor(() => {
+      expect(location.pathname).toBe(route(incident.id));
+    });
+  } finally {
+    complete.resolve();
+  }
+  await titles("Incident notes");
+  expect(location.pathname).toBe(route(incident.id));
+});
+
 function rejectMissingChat() {
   context.mocks.api(chatThreadByIdContract.delete, ({ respond }) => {
     return respond(404, {
