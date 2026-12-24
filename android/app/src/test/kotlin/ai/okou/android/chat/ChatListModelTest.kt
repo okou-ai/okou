@@ -424,7 +424,8 @@ internal class ChatListUnreadModelTest : ChatListTestFixture() {
         ) { model ->
             val boundary = HistoryReadBoundary(HISTORY_LAST_EVENT, 37, CHAT_DATE)
             assertTrue(model.state.canConfirmCachedRead(CHAT_PERSONAL, boundary))
-            val releaseRead = model.readMutations.projectAutomaticRead(CHAT_PERSONAL, boundary)
+            val releaseRead =
+                checkNotNull(model.readMutations.projectAutomaticRead(CHAT_PERSONAL, boundary))
             assertFalse(model.isUnread())
             autoJob = async {
                 try {
