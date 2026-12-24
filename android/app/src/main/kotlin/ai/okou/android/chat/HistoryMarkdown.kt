@@ -6,11 +6,14 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
@@ -323,15 +326,145 @@ internal class ReplyMarkdown(
         }
 }
 
-private data class HistoryMarkdownLayoutInput(
-    val blocks: List<HistoryBlock>,
-    val earlier: List<ReplyArtifact>,
-    val requireUrlTerminator: Boolean,
-    val actionContext: ConversationActionContext?,
-    val readOnlyImageLabel: String?,
-    val timeFormat: MarkdownTimeFormat?,
-    val readOnlyOptions: OptionsText?,
-)
+internal val LocalReplyMarkdownCache = staticCompositionLocalOf<ReplyMarkdownCache?> { null }
+
+@Composable
+internal fun rememberReplyMarkdownCache(history: ConversationHistoryModel?): ReplyMarkdownCache? {
+    if (history == null) return null
+    val cache =
+        remember(history) {
+            ReplyMarkdownCache(isThreadUnavailable = { it in history.unavailableThreads.value })
+        }
+    DisposableEffect(history, cache) { onDispose { cache.clear() } }
+    LaunchedEffect(history, cache) {
+        history.unavailableThreads.collect { unavailable ->
+            if (unavailable.isNotEmpty()) cache.evictThreads(unavailable)
+        }
+    }
+    return cache
+}
+
+private const val DefaultReplyMarkdownCacheEntries = 128
+private const val DefaultReplyMarkdownCacheChars = 512 * 1024
+
+@Stable
+internal class ReplyMarkdownCache(
+    private val maxEntries: Int = DefaultReplyMarkdownCacheEntries,
+    private val maxSourceChars: Int = DefaultReplyMarkdownCacheChars,
+    private val isThreadUnavailable: (String) -> Boolean = { false },
+) {
+    init {
+        require(maxEntries > 0) { "maxEntries must be positive" }
+        require(maxSourceChars > 0) { "maxSourceChars must be positive" }
+    }
+
+    internal data class Key(
+        val messageId: String,
+        val blocks: List<HistoryBlock>,
+        val earlier: List<HistoryMessage>,
+        val requireUrlTerminator: Boolean,
+        val actionContext: ConversationActionContext?,
+        val readOnlyImageLabel: String?,
+        val timeFormat: MarkdownTimeFormat?,
+        val readOnlyOptions: OptionsText?,
+        val artifactCards: Boolean,
+        val inlineImages: Boolean,
+        val interactiveLinks: Boolean,
+        val showCode: Boolean,
+        val readOnlyHtmlPreview: Boolean,
+    ) {
+        internal val threadId: String?
+            get() =
+                actionContext?.threadId?.takeIf { it.isNotBlank() }
+                    ?: readOnlyOptions?.threadId?.takeIf { it.isNotBlank() }
+    }
+
+    private class Entry(val layout: ReplyMarkdown, val sourceChars: Long, val threadId: String?)
+
+    private val lock = Any()
+    private val entries = LinkedHashMap<Key, Entry>(16, 0.75f, true)
+    private var totalSourceChars = 0L
+
+    fun get(key: Key, threadId: String? = key.threadId): ReplyMarkdown? {
+        val ownerThreadId = threadId?.takeIf { it.isNotBlank() }
+        if (!isCacheable(key, ownerThreadId)) return null
+        return synchronized(lock) { entries[key]?.layout }
+    }
+
+    fun put(key: Key, layout: ReplyMarkdown, threadId: String? = key.threadId) {
+        val ownerThreadId = threadId?.takeIf { it.isNotBlank() }
+        if (!isCacheable(key, ownerThreadId)) return
+        val sourceChars = key.estimatedSourceChars()
+        if (sourceChars > maxSourceChars.toLong()) return
+        synchronized(lock) {
+            if (ownerThreadId != null && isThreadUnavailable(ownerThreadId)) return
+            entries.put(key, Entry(layout, sourceChars, ownerThreadId))?.let { previous ->
+                totalSourceChars -= previous.sourceChars
+            }
+            totalSourceChars += sourceChars
+            val iterator = entries.entries.iterator()
+            while (
+                iterator.hasNext() &&
+                    (entries.size > maxEntries || totalSourceChars > maxSourceChars.toLong())
+            ) {
+                val eldest = iterator.next()
+                totalSourceChars -= eldest.value.sourceChars
+                iterator.remove()
+            }
+        }
+    }
+
+    fun evictThreads(threadIds: Set<String>) {
+        if (threadIds.isEmpty()) return
+        synchronized(lock) {
+            val iterator = entries.entries.iterator()
+            while (iterator.hasNext()) {
+                val entry = iterator.next().value
+                if (entry.threadId == null || entry.threadId in threadIds) {
+                    totalSourceChars -= entry.sourceChars
+                    iterator.remove()
+                }
+            }
+        }
+    }
+
+    fun clear() {
+        synchronized(lock) {
+            entries.clear()
+            totalSourceChars = 0L
+        }
+    }
+
+    private fun isCacheable(key: Key, threadId: String?): Boolean =
+        !key.requireUrlTerminator &&
+            (!key.artifactCards || key.earlier.none { it.streaming }) &&
+            (threadId == null || !isThreadUnavailable(threadId))
+}
+
+private fun ReplyMarkdownCache.Key.estimatedSourceChars(): Long {
+    var total = 0L
+    for (block in blocks) {
+        if (block.kind == HistoryBlockKind.Text) total += block.text.length
+    }
+    if (artifactCards) {
+        for (message in earlier) {
+            for (block in message.blocks) {
+                if (block.kind == HistoryBlockKind.Text) total += block.text.length
+            }
+        }
+    }
+    return total
+}
+
+private class EarlierReplyArtifactsMemo {
+    @Volatile private var last: Pair<List<HistoryMessage>, List<ReplyArtifact>>? = null
+
+    fun artifactsFor(earlier: List<HistoryMessage>): List<ReplyArtifact> {
+        val cached = last
+        if (cached != null && cached.first == earlier) return cached.second
+        return earlierReplyArtifacts(earlier).also { last = earlier to it }
+    }
+}
 
 /** Lay out the first visible reply with formatting and keep it while the next chunk is parsed. */
 @Composable
@@ -349,50 +482,75 @@ internal fun rememberReplyMarkdown(
     readOnlyOptions: OptionsText? = null,
     readOnlyHtmlPreview: Boolean = false,
 ): Pair<ReplyMarkdown, Boolean> {
+    val cache = LocalReplyMarkdownCache.current
+    val artifactCards = artifacts != null
+    val inlineImages = artifacts?.images != null
+    val effectiveEarlier = if (artifactCards) earlier else emptyList()
+    val cacheThreadId =
+        actionContext?.threadId?.takeIf { it.isNotBlank() }
+            ?: readOnlyOptions?.threadId?.takeIf { it.isNotBlank() }
+            ?: artifacts?.threadId?.takeIf { it.isNotBlank() }
     val timeFormat =
         if (blocks.any { it.kind == HistoryBlockKind.Text && it.text.mayContainMarkdownTime() })
             LocalMarkdownTimeFormat.current ?: rememberMarkdownTimeFormat()
         else null
-    val cards =
-        if (artifacts != null && earlier.isNotEmpty()) {
-            remember(earlier) { earlierReplyArtifacts(earlier) }
-        } else emptyList()
-    val inlineImages = artifacts?.images != null
+    val cacheKey =
+        ReplyMarkdownCache.Key(
+            messageId = messageId,
+            blocks = blocks,
+            earlier = effectiveEarlier,
+            requireUrlTerminator = requireUrlTerminator,
+            actionContext = actionContext,
+            readOnlyImageLabel = readOnlyImageLabel,
+            timeFormat = timeFormat,
+            readOnlyOptions = readOnlyOptions,
+            artifactCards = artifactCards,
+            inlineImages = inlineImages,
+            interactiveLinks = interactiveLinks,
+            showCode = showCode,
+            readOnlyHtmlPreview = readOnlyHtmlPreview,
+        )
     return key(
+        cache,
         messageId,
-        artifacts != null,
+        artifactCards,
         inlineImages,
         interactiveLinks,
         showCode,
         readOnlyImageLabel,
         readOnlyHtmlPreview,
     ) {
+        val earlierMemo = remember { EarlierReplyArtifactsMemo() }
         rememberCurrentMarkdownLayout(
-            HistoryMarkdownLayoutInput(
-                blocks,
-                cards,
-                requireUrlTerminator,
-                actionContext,
-                readOnlyImageLabel,
-                timeFormat,
-                readOnlyOptions,
-            ),
+            cacheKey,
             beforeParsedLayout,
+            lookup =
+                if (cache != null) {
+                    { input -> cache.get(input, cacheThreadId) }
+                } else null,
+            store =
+                if (cache != null) {
+                    { input, layout -> cache.put(input, layout, cacheThreadId) }
+                } else null,
         ) { input ->
+            val cards =
+                if (input.artifactCards && input.earlier.isNotEmpty()) {
+                    earlierMemo.artifactsFor(input.earlier)
+                } else emptyList()
             ReplyMarkdown(
                 input.blocks,
-                interactiveLinks,
-                input.earlier,
+                input.interactiveLinks,
+                cards,
                 input.requireUrlTerminator,
                 input.actionContext,
                 input.timeFormat,
-                artifactCards = artifacts != null,
-                inlineImages = inlineImages,
-                showCode = showCode,
+                artifactCards = input.artifactCards,
+                inlineImages = input.inlineImages,
+                showCode = input.showCode,
                 readOnlyImageLabel = input.readOnlyImageLabel,
-                messageId = messageId,
+                messageId = input.messageId,
                 readOnlyOptions = input.readOnlyOptions,
-                readOnlyHtmlPreview = readOnlyHtmlPreview,
+                readOnlyHtmlPreview = input.readOnlyHtmlPreview,
             )
         }
     }
