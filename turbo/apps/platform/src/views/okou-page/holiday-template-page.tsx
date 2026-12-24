@@ -56,6 +56,59 @@ function studioPreview(slug: (typeof studioSites)[number]["slug"]) {
   };
 }
 
+function buildNewYearWebsites(copy: {
+  readonly newYearSites: Record<
+    (typeof newYearSites)[number]["id"],
+    {
+      readonly title: string;
+      readonly description: string;
+      readonly sample: string;
+    }
+  >;
+  readonly fireworks: {
+    readonly title: string;
+    readonly description: string;
+    readonly sample: string;
+  };
+  readonly train: {
+    readonly title: string;
+    readonly description: string;
+    readonly sample: string;
+  };
+  readonly together: {
+    readonly title: string;
+    readonly description: string;
+    readonly sample: string;
+  };
+}) {
+  return newYearWebsiteOrder.flatMap((id) => {
+    const newSite = newYearSites.find((site) => {
+      return site.id === id;
+    });
+    if (newSite) {
+      return [{ ...newSite, ...copy.newYearSites[newSite.id] }];
+    }
+    const reused = studioSites.find((site) => {
+      return site.slug === id;
+    });
+    if (
+      !reused ||
+      (id !== "fireworks" && id !== "train" && id !== "together")
+    ) {
+      return [];
+    }
+    return [
+      {
+        ...reused,
+        slug: `new-year-${reused.slug}`,
+        ...copy[id],
+        ...studioPreview(reused.slug),
+        item: undefined,
+      },
+    ];
+  });
+}
+
 type HolidayMode = "christmas" | "newYear" | "both";
 
 export function useHolidayTemplates(): HolidayMode | undefined {
@@ -204,30 +257,9 @@ export function HolidayTemplatePage({
   );
   // Keep interactive sites usable before a generation package exists.
   // Catalog websites still carry their registered template selection.
-  const newYearWebsiteMap = new Map([
-    ...newYearSites.map((site) => {
-      return [site.id, { ...site, ...copy.newYearSites[site.id] }] as const;
-    }),
-    ...studioSites.map((site) => {
-      return [
-        site.slug,
-        {
-          ...site,
-          slug: `new-year-${site.slug}`,
-          ...copy[site.slug],
-          ...studioPreview(site.slug),
-          item: undefined,
-        },
-      ] as const;
-    }),
-  ]);
-  const orderedNewYearSites = newYearWebsiteOrder.flatMap((id) => {
-    const match = newYearWebsiteMap.get(id);
-    return match ? [match] : [];
-  });
   const websites = (
     newYear
-      ? orderedNewYearSites
+      ? buildNewYearWebsites(copy)
       : [
           ...studioSites.map((site) => {
             return {
