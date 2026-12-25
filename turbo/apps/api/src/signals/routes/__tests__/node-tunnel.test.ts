@@ -1385,7 +1385,7 @@ describe("node tunnel routes", () => {
     ).toStrictEqual(entitledScopes);
   });
 
-  it("gates svc:local-agent on localCodingAgents and node.local-agent.v1 without breaking older nodes", async () => {
+  it("gates svc:local-agent on node.local-agent.v1 without breaking older nodes", async () => {
     setupOkouRelayEnv();
     const owner = member();
     await publicPlanLifecycle(context, owner).update("active");
@@ -1404,44 +1404,6 @@ describe("node tunnel routes", () => {
     });
     context.mocks.ably.presenceGet.mockResolvedValue({
       items: [{ clientId: owner.userId }],
-    });
-    createRouteMocks(context).clerk.session(owner.userId, owner.orgId);
-
-    // With localCodingAgents off, mixed browser requests still succeed without local-agent.
-    const gatedMixed = await accept(
-      nodeTunnelApi.connectV3({
-        headers,
-        query: { service: "control" },
-        body: {
-          connectionId: newHost.hostId,
-          services: ["svc:meta", "svc:fs", "svc:resources", "svc:local-agent"],
-        },
-      }),
-      [200],
-    );
-    const gatedPayload = decodeSegment(
-      gatedMixed.body.ticket.split(".")[1],
-    ) as {
-      operations: string[];
-    };
-    expect(gatedPayload.operations).toContain("fs");
-    expect(gatedPayload.operations).not.toContain("local-agent");
-
-    // Requesting svc:local-agent alone while localCodingAgents is off reports unsupported.
-    await accept(
-      nodeTunnelApi.connectV3({
-        headers,
-        query: { service: "control" },
-        body: {
-          connectionId: newHost.hostId,
-          services: ["svc:local-agent"],
-        },
-      }),
-      [409],
-    );
-
-    await updateFeatureSwitchesForUser(context, owner, {
-      [FeatureSwitchKey.LocalCodingAgents]: true,
     });
     createRouteMocks(context).clerk.session(owner.userId, owner.orgId);
 
@@ -1525,10 +1487,6 @@ describe("node tunnel routes", () => {
     });
     context.mocks.ably.presenceGet.mockResolvedValue({
       items: [{ clientId: owner.userId }],
-    });
-
-    await updateFeatureSwitchesForUser(context, owner, {
-      [FeatureSwitchKey.LocalCodingAgents]: true,
     });
 
     // Granting fs alone does not grant Control: svc:local-agent is denied.

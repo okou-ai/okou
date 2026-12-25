@@ -405,31 +405,17 @@ const requestedAccess$ = command(
     const chrome = services.some((target) => {
       return target === "svc:chrome" || target === "svc:chrome-profiles";
     });
-    const wantsLocalAgent = services.includes("svc:local-agent");
-    let allowedServices = services;
-    if (chrome || wantsLocalAgent) {
+    if (chrome) {
       const flags = await get(features$);
       signal.throwIfAborted();
       if (
-        chrome &&
-        (services.length !== 1 ||
-          !isFeatureEnabled(FeatureSwitchKey.OkouChromeExtension, flags))
+        services.length !== 1 ||
+        !isFeatureEnabled(FeatureSwitchKey.OkouChromeExtension, flags)
       ) {
         return { response: hostUnsupported };
       }
-      if (
-        wantsLocalAgent &&
-        !isFeatureEnabled(FeatureSwitchKey.LocalCodingAgents, flags)
-      ) {
-        allowedServices = services.filter((target) => {
-          return target !== "svc:local-agent";
-        });
-        if (allowedServices.length === 0) {
-          return { response: hostUnsupported };
-        }
-      }
     }
-    return { chrome, services: allowedServices };
+    return { chrome };
   },
 );
 
@@ -456,7 +442,7 @@ const connectV3Inner$ = command(async ({ get, set }, signal: AbortSignal) => {
   if (request.response) {
     return request.response;
   }
-  const { chrome, services } = request;
+  const { chrome } = request;
   const bridgeNonce = await get(verifiedBridgeNonce$);
   signal.throwIfAborted();
   if (bridgeNonce === null) {
@@ -467,7 +453,7 @@ const connectV3Inner$ = command(async ({ get, set }, signal: AbortSignal) => {
     resolveNodeAccess$,
     body.data.connectionId,
     signal,
-    mapNodeTunnelServices(services),
+    mapNodeTunnelServices(body.data.services),
     { kind: renewEndpoint ? "renew" : "dial", service, chrome },
   );
   signal.throwIfAborted();
@@ -475,7 +461,7 @@ const connectV3Inner$ = command(async ({ get, set }, signal: AbortSignal) => {
     return access.response;
   }
   const grantedServices = filterSupportedServices(
-    services,
+    body.data.services,
     access.supportsLocalAgent,
   );
   if (!access.serviceSessions || grantedServices.length === 0) {
