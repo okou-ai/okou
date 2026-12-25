@@ -6,6 +6,8 @@ import { accept } from "../../lib/accept.ts";
 import { apiClient$ } from "../api-client.ts";
 import { clerk$ } from "../auth";
 import { refreshChatListLayout$ } from "../chat-page/chat-list-layout.ts";
+import { syncVisibleGitFolders$ } from "../projects/project-git.ts";
+import { syncRoutePanel$ } from "../route.ts";
 import {
   resetFeatureSwitches$,
   setFeatureSwitch$,
@@ -56,6 +58,9 @@ export const setLabFeatureSwitch$ = command(
     await set(reloadLabFeatureSwitches$, signal);
     signal.throwIfAborted();
     await set(refreshChatListLayout$, signal);
+    signal.throwIfAborted();
+    set(syncRoutePanel$);
+    set(syncVisibleGitFolders$);
   },
 );
 
@@ -66,5 +71,8 @@ export const resetLabFeatureSwitches$ = command(
     await set(reloadLabFeatureSwitches$, signal);
     signal.throwIfAborted();
     await set(refreshChatListLayout$, signal);
+    signal.throwIfAborted();
+    set(syncRoutePanel$);
+    set(syncVisibleGitFolders$);
   },
 );
