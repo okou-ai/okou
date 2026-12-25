@@ -1010,7 +1010,7 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
         openPersonalChat()
         val summary = tag("conversation_reply_summary")
         waitTag("conversation_reply_summary", 5_000)
-        compose.waitUntil("latest conversation is displayed", 5_000) {
+        waitIdle("latest conversation is displayed", 5_000) {
             app.fixture.chats.readRequests.get() > 0
         }
         // Wait for the independently laid out paragraph after Markdown rendering.
