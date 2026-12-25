@@ -2,7 +2,7 @@ import {
   userExportContract,
   type UserExportJob,
 } from "@okouai/api-contracts/contracts/user-export";
-import { screen, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import { expect, test } from "vitest";
 
 import {
@@ -104,6 +104,31 @@ test("Returning to the page recovers an export when the subscription failed", as
   await expect(
     screen.findByText("Export did not finish"),
   ).resolves.toBeVisible();
+});
+
+test("leaving the export page cancels its pending status request", async () => {
+  const started = context.mocks.deferred<AbortSignal>();
+  const release = context.mocks.deferred<void>();
+  context.mocks.api(userExportContract.get, async ({ request, respond }) => {
+    if (!started.settled()) {
+      started.resolve(request.signal);
+    }
+    await release.promise;
+    return respond(200, { job: pending, canExport: false, nextExportAt: null });
+  });
+  await setupPage({ context, path: "/export" });
+  const signal = await started.promise;
+  try {
+    expect(signal.aborted).toBeFalsy();
+    window.history.pushState(null, "", "/");
+    window.dispatchEvent(new PopStateEvent("popstate"));
+    await waitFor(() => {
+      expect(signal.aborted).toBeTruthy();
+    });
+  } finally {
+    release.resolve();
+  }
+  expect(screen.queryByText("Preparing your export")).toBeNull();
 });
 
 test("A completed export shows its contents, expiry, and cooldown", async () => {

@@ -58,6 +58,48 @@ const other = Object.freeze({
   url: "https://other.example.test",
   windowId: 101,
 });
+
+test("Switching tabs paints the new tab's only frame when the previous decode is cancelled", async () => {
+  const { cdp, openPage } = arrangeNativePage(context, {
+    targets: [example, other],
+  });
+  const decode = vi.spyOn(globalThis, "createImageBitmap");
+  await openPage();
+  await expectStreamingAt(example.url);
+
+  const decoding = context.mocks.deferred<void>();
+  const previous = context.mocks.deferred<ImageBitmap>();
+  decode.mockImplementationOnce(() => {
+    decoding.resolve();
+    return previous.promise;
+  });
+  cdp.frame("AAAA", undefined, 960, 2);
+  await decoding.promise;
+
+  const first = cdp.holdTargetFrames(other.targetId);
+  click(screen.getByLabelText(other.title, { selector: '[role="tab"]' }));
+  await first.received;
+  const sessionId = first.release("AAEC", 3, 1024);
+  // A static page may never send another frame after this acknowledgement.
+  await waitFor(() => {
+    expect(cdp.requests).toContainEqual(
+      expect.objectContaining({
+        method: "Page.screencastFrameAck",
+        sessionId,
+        params: { sessionId: 3 },
+      }),
+    );
+  });
+  expect(screen.getByLabelText("Remote browser input")).toBeDisabled();
+  previous.reject(new DOMException("Tab switched", "AbortError"));
+
+  await expectStreamingAt(other.url);
+  expect(screen.getByLabelText("Live browser view")).toHaveAttribute(
+    "width",
+    "1024",
+  );
+});
+
 function settings() {
   return screen.getByLabelText("Browser settings");
 }

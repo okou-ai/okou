@@ -32,6 +32,7 @@ import type {
 } from "@okouai/api-contracts/client/types";
 import { apiClient$ } from "./api-client.ts";
 import { rootVersion$ } from "./root-signal.ts";
+import { throwIfAbort } from "./utils.ts";
 
 import { createControlPool } from "@okouai/core/node-tunnel/control-pool";
 
@@ -272,11 +273,14 @@ export const requestNodeFs$ = command(
     path: string,
     signal: AbortSignal,
   ): Promise<NodeTunnelOutcome<unknown>> => {
+    // The folder picker consumes a typed outcome even for plain dial errors
+    // (not just NodeTunnelError) and truncated or invalid JSON responses.
     const [control] = await Promise.allSettled([
       set(acquireControl$, connectionId, signal),
     ]);
     signal.throwIfAborted();
     if (control.status === "rejected") {
+      throwIfAbort(control.reason);
       if (control.reason instanceof ControlRefused) {
         return {
           kind: "api-error",
@@ -292,6 +296,7 @@ export const requestNodeFs$ = command(
     ]).finally(release);
     signal.throwIfAborted();
     if (fetched.status === "rejected") {
+      throwIfAbort(fetched.reason);
       return { kind: "transport-error" };
     }
     const { status, body } = fetched.value;

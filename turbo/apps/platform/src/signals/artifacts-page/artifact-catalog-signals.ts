@@ -8,7 +8,7 @@ import {
   updateSearchParams$,
 } from "../route.ts";
 import { panelParams } from "../chat-page/panel-location.ts";
-import { command, state } from "ccstate";
+import { command, computed, state } from "ccstate";
 import { animationFrame } from "signal-timers";
 import {
   pageCatalog,
@@ -170,7 +170,28 @@ export const cancelArtifactCatalogQuery$ = command(({ set }) => {
 
 export const reloadArtifactCatalog$ = pageCatalog.reload$;
 
-export const artifactCatalog$ = pageCatalog.catalog$;
+// Scroll events describe the page already on screen. Only a successfully
+// loaded catalog can supply a cursor. A refetch owns a fresh snapshot, so
+// even a late completion from the old view cannot start its next page.
+const visibleCatalog$ = computed((get) => {
+  const request = get(pageCatalog.catalog$);
+  let nextCursor: string | null = null;
+  const read = async () => {
+    const page = await request;
+    nextCursor = page.nextCursor;
+    return page;
+  };
+  return {
+    page: read(),
+    hasMore() {
+      return nextCursor !== null;
+    },
+  };
+});
+
+export const artifactCatalog$ = computed((get) => {
+  return get(visibleCatalog$).page;
+});
 
 export const artifactCatalogContent$ = pageCatalog.content$;
 
@@ -212,23 +233,12 @@ export const loadMoreArtifactCatalogNearEnd$ = command(
       viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight;
     if (
       remaining > viewport.clientHeight * 2 ||
-      get(artifactCatalogPagingState$) !== "idle"
+      get(artifactCatalogPagingState$) !== "idle" ||
+      !get(visibleCatalog$).hasMore()
     ) {
       return;
     }
-    // An already settled catalog wins the race because its reaction is queued
-    // before the marker's; a pending catalog yields the marker instead.
-    const [current] = await Promise.allSettled([
-      Promise.race([get(artifactCatalog$), Promise.resolve(null)]),
-    ]);
     signal.throwIfAborted();
-    if (
-      current.status === "rejected" ||
-      current.value === null ||
-      current.value.nextCursor === null
-    ) {
-      return;
-    }
     await set(loadMoreArtifactCatalog$, signal);
   },
 );

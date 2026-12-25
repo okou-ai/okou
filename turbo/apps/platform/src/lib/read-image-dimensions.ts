@@ -20,14 +20,12 @@ export async function readImageDimensions(
   img.addEventListener("load", onLoad, { once: true, signal });
   img.addEventListener("error", onError, { once: true, signal });
   img.src = url;
-  const [result] = await Promise.allSettled([dimensions.promise]);
-  img.removeEventListener("load", onLoad);
-  img.removeEventListener("error", onError);
-  img.removeAttribute("src");
-  URL.revokeObjectURL(url);
+  const result = await dimensions.promise.finally(() => {
+    img.removeEventListener("load", onLoad);
+    img.removeEventListener("error", onError);
+    img.removeAttribute("src");
+    URL.revokeObjectURL(url);
+  });
   signal.throwIfAborted();
-  if (result.status === "rejected") {
-    throw result.reason;
-  }
-  return result.value;
+  return result;
 }
