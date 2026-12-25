@@ -18,6 +18,7 @@ const SIGNALS_HELPER_GUIDES: Readonly<Record<string, string>> = {
   "no-on-rejection": "onRejection",
   "no-with-cleanup": "withCleanup",
   "no-settle": "settle",
+  "no-single-all-settled": "settle",
   "no-best-effort": "settle",
 };
 
