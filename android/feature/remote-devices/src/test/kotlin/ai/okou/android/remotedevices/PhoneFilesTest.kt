@@ -1,8 +1,10 @@
 package ai.okou.android.remotedevices
 
+import android.content.ContentResolver
 import android.content.Intent
 import android.content.pm.ProviderInfo
 import android.database.MatrixCursor
+import android.net.Uri
 import android.os.CancellationSignal
 import android.os.ParcelFileDescriptor
 import android.provider.DocumentsContract
@@ -37,13 +39,26 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.Implementation
 import org.robolectric.annotation.Implements
+import org.robolectric.annotation.RealObject
 import org.robolectric.shadows.ShadowContentResolver
-import org.robolectric.shadows.ShadowParcelFileDescriptor
 
-// Robolectric backs pipes with regular files. Android reports -1 for a pipe's stat size.
-@Implements(ParcelFileDescriptor::class)
-class StreamingDocumentDescriptor : ShadowParcelFileDescriptor() {
-    @Implementation public override fun getStatSize() = -1L
+// Robolectric backs pipes with regular files. Model an unknown size only on the
+// descriptor handed to the caller, after ContentResolver wraps the provider's file.
+@Implements(ContentResolver::class)
+class StreamingDocumentResolver : ShadowContentResolver() {
+    @RealObject private lateinit var resolver: ContentResolver
+
+    @Implementation
+    fun openFileDescriptor(
+        uri: Uri,
+        mode: String,
+        signal: CancellationSignal?,
+    ): ParcelFileDescriptor? {
+        val asset = resolver.openAssetFileDescriptor(uri, mode, signal) ?: return null
+        return object : ParcelFileDescriptor(asset.parcelFileDescriptor) {
+            override fun getStatSize() = -1L
+        }
+    }
 }
 
 @RunWith(RobolectricTestRunner::class)
@@ -200,7 +215,7 @@ internal class PhoneFilesTest {
         val original = pick.entry.folder.mount
         val nested = DocumentsContract.buildTreeDocumentUri(authority, "sub")
         suspend fun rejected(
-            uri: android.net.Uri,
+            uri: Uri,
             expected: FolderProblem,
             restoring: String? = null,
         ) {
@@ -276,7 +291,7 @@ internal class PhoneFilesTest {
     }
 
     @Test
-    @Config(shadows = [StreamingDocumentDescriptor::class])
+    @Config(shadows = [StreamingDocumentResolver::class])
     fun fullStreamReadsToEofEvenWhenTheListedRevisionWasShorter() = runTest {
         installProvider(listedSize = 2)
         val store =
@@ -314,7 +329,7 @@ internal class PhoneFilesTest {
         val phone =
             PhoneFolders({ context }, "one", StandardTestDispatcher(testScheduler)) { store }
         val second = DocumentsContract.buildTreeDocumentUri(authority, "second")
-        suspend fun add(uri: android.net.Uri): String {
+        suspend fun add(uri: Uri): String {
             val selected = phone.inspectSelection(uri, flags, null)
             phone.add(selected, true)
             return selected.entry.folder.mount
