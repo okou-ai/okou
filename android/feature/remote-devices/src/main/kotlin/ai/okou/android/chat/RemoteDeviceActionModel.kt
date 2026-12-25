@@ -386,24 +386,23 @@ class RemoteDeviceActionModel(
                     !clearCached && directoryReads.hasJob(Unit) && hasVisibleRequest()
                 val olderBackgroundActive =
                     backgroundActive && activeDirectoryReadEpoch.let { it != null && it < epoch }
-                val updated =
-                    mutable.updateAndGet { snapshot ->
-                        when {
-                            epoch < snapshot.lastPublishedEpoch -> snapshot
-                            clearCached ->
-                                snapshot.copy(
-                                    devices = emptyMap(),
-                                    directoryStatus = DirectoryStatus.Failed,
-                                    lastPublishedEpoch = epoch,
-                                )
-                            backgroundActive -> snapshot
-                            else ->
-                                snapshot.copy(
-                                    directoryStatus = DirectoryStatus.Failed,
-                                    lastPublishedEpoch = epoch,
-                                )
-                        }
+                val updated = mutable.updateAndGet { snapshot ->
+                    when {
+                        epoch < snapshot.lastPublishedEpoch -> snapshot
+                        clearCached ->
+                            snapshot.copy(
+                                devices = emptyMap(),
+                                directoryStatus = DirectoryStatus.Failed,
+                                lastPublishedEpoch = epoch,
+                            )
+                        backgroundActive -> snapshot
+                        else ->
+                            snapshot.copy(
+                                directoryStatus = DirectoryStatus.Failed,
+                                lastPublishedEpoch = epoch,
+                            )
                     }
+                }
                 if (clearCached && updated.lastPublishedEpoch == epoch) {
                     directoryReads.clearPending(Unit)
                     syncHostPresence()
@@ -419,20 +418,17 @@ class RemoteDeviceActionModel(
             }
         currentCoroutineContext().ensureActive()
         val now = clock.now()
-        val updated =
-            mutable.updateAndGet { snapshot ->
-                if (epoch < snapshot.lastPublishedEpoch) return@updateAndGet snapshot
-                val loading =
-                    directoryReads.hasJob(Unit) &&
-                        snapshot.directoryStatus == DirectoryStatus.Loading
-                snapshot.copy(
-                    devices = fetched,
-                    directoryStatus =
-                        if (loading) DirectoryStatus.Loading else DirectoryStatus.Ready,
-                    evaluatedAt = maxOf(snapshot.evaluatedAt, now),
-                    lastPublishedEpoch = epoch,
-                )
-            }
+        val updated = mutable.updateAndGet { snapshot ->
+            if (epoch < snapshot.lastPublishedEpoch) return@updateAndGet snapshot
+            val loading =
+                directoryReads.hasJob(Unit) && snapshot.directoryStatus == DirectoryStatus.Loading
+            snapshot.copy(
+                devices = fetched,
+                directoryStatus = if (loading) DirectoryStatus.Loading else DirectoryStatus.Ready,
+                evaluatedAt = maxOf(snapshot.evaluatedAt, now),
+                lastPublishedEpoch = epoch,
+            )
+        }
         if (updated.lastPublishedEpoch == epoch) syncHostPresence(refresh = true)
         return updated.devices.takeIf { updated.directoryStatus != DirectoryStatus.Failed }
     }
