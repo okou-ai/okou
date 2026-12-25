@@ -548,6 +548,10 @@ class R2CiCacheTest(unittest.TestCase):
                 t1.start()
                 t2.start()
                 self.assertTrue(drain_started.wait(timeout=5))
+                drain_flag_deadline = time.monotonic() + 5.0
+                while not proxy.is_put_draining():
+                    self.assertLess(time.monotonic(), drain_flag_deadline)
+                    time.sleep(0.001)
                 self.assertEqual(results, [])
 
                 # New PUTs arriving after shutdown drain begins short-circuit cleanly (including Expect: 100-continue).

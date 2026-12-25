@@ -101,7 +101,7 @@ MAX_SEED_AGE = _CORE.MAX_SEED_AGE
 SHUTDOWN_TIMEOUT_SECONDS = _CORE.SHUTDOWN_TIMEOUT_SECONDS
 SHUTDOWN_PUBLISH_TIMEOUT_SECONDS = _CORE.SHUTDOWN_PUBLISH_TIMEOUT_SECONDS
 PUT_DRAIN_SHUTDOWN_TIMEOUT_SECONDS = 2.0
-PUT_DRAIN_PUBLISH_TIMEOUT_SECONDS = 45.0
+PUT_DRAIN_PUBLISH_TIMEOUT_SECONDS = 30.0
 MAX_MAVEN_ENTRY_BYTES = 512 * 1024 * 1024
 MAX_DRAIN_BYTES = 512 * 1024 * 1024
 MAX_MAVEN_PATH_LEN = 1024
@@ -791,26 +791,17 @@ class GradleCacheProxyServer(ThreadingHTTPServer):
             dropped += 1
         return dropped
 
-    def _release_pending_gradle_put(self, key: str) -> None:
-        with self._put_cond:
-            removed = self._pending_puts.pop(key, None)
-            if removed is not None:
-                self._pending_put_bytes -= len(removed)
-
     def _upload_gradle_put(self, key: str, body: bytes) -> None:
         if self.is_circuit_open():
-            self._release_pending_gradle_put(key)
             self.bump("short_circuited")
             return
         r2_key = f"{GRADLE_PREFIX}/{key}"
         try:
             status = self.r2_client.put_object(r2_key, body, if_none_match=True)
         except (http.client.HTTPException, OSError, ValueError):
-            self._release_pending_gradle_put(key)
             if not self._is_put_closed():
                 self.record_upstream_error()
             return
-        self._release_pending_gradle_put(key)
         if status in (200, 201, 204):
             self.record_upstream_success()
             self.record_gradle_seed_candidate(key, body)
