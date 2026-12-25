@@ -26,11 +26,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusManager
 import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.assertIsOff
@@ -46,8 +47,8 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
-import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextInputSelection
 import androidx.compose.ui.text.TextRange
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -239,7 +240,7 @@ internal class ComposerEditorBoundaryUiTest : ActivityFileFixture() {
 
             // In compact layout on narrow width, the model moves into the options sheet row.
             compose.runOnIdle { compact.value = true }
-            tag("composer-model").assertDoesNotExist()
+            tag("composer-model").assertIsNotDisplayed()
             tag("chat-options-button").assertIsEnabled().performClick()
             waitExists(hasTestTag("chat-options-model"))
             tag("chat-options-model").assertIsNotEnabled()
@@ -336,10 +337,7 @@ internal class ComposerEditorBoundaryUiTest : ActivityFileFixture() {
             // Opening an uploaded attachment captures and restores editor focus & selection.
             waitMainIdle { model.uiState.value.journal != null }
             val editor = tag("message_input")
-            editor.performClick()
-            editor.performSemanticsAction(SemanticsActions.SetSelection) { setSelection ->
-                assertTrue(setSelection(2, 5, false))
-            }
+            editor.performClick().performTextInputSelection(TextRange(2, 5))
             desc("photo.png").performClick()
             waitMainIdle { openedUploaded == listOf(uploadedRef) }
             editor.assertIsNotFocused()
@@ -424,9 +422,7 @@ internal class ComposerEditorBoundaryUiTest : ActivityFileFixture() {
             val editor = tag("message_input")
             editor.performClick()
             editor.performTextInput("Draft message")
-            editor.performSemanticsAction(SemanticsActions.SetSelection) { setSelection ->
-                assertTrue(setSelection(5, 5, false))
-            }
+            editor.performTextInputSelection(TextRange(5))
 
             // Opening the destination picker flips isOpen synchronously and blocks same-frame Send.
             clickBeforeNextFrame(tag("composer_destination"), desc(str(UiR.string.composer_send)))
@@ -437,7 +433,9 @@ internal class ComposerEditorBoundaryUiTest : ActivityFileFixture() {
             tag("fake-destination-name-new").performClick()
             tag("fake-destination-overlay").assertDoesNotExist()
             assertTrue(firstInputs.isEmpty())
-            node(hasTestTag("composer_destination") and hasText("Q4 Launch")).assertIsDisplayed()
+            tag("composer_destination")
+                .assertIsDisplayed()
+                .assertContentDescriptionEquals("${str(R.string.composer_send_to)} Q4 Launch")
             editor.assertTextContains("Draft message")
             waitMainIdle {
                 editor.fetchSemanticsNode().config[SemanticsProperties.TextSelectionRange] ==
@@ -591,14 +589,14 @@ internal class ComposerEditorBoundaryUiTest : ActivityFileFixture() {
 
             // Slash workflow matching works via ComposerWorkflowCatalog alongside host controls.
             val editor = tag("message_input")
-            editor.performClick()
-            editor.performSemanticsAction(SemanticsActions.SetSelection) { setSelection ->
-                assertTrue(setSelection(5, 5, false))
-            }
+            editor.performClick().performTextInputSelection(TextRange(5))
             editor.performTextInput("/dep")
             waitExists(hasText("/deploy"))
             node(hasText("/deploy") and hasClickAction()).performClick()
-            waitMainIdle { model.uiState.value.entry(target).text.contains("/deploy") }
+            waitMainIdle {
+                model.uiState.value.entry(target).text.contains("/deploy") &&
+                    model.uiState.value.mentions(target).size == 1
+            }
 
             // Chrome profile discovery enforces stale-result rejection and preserves edits.
             tag("chat-options-button").performClick()
