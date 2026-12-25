@@ -15,11 +15,11 @@ import ai.okou.android.core.markdown.R
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.foundations.LocalOkouColors
 import ai.okou.android.designsystem.foundations.OkouControl
-import ai.okou.android.designsystem.foundations.OkouIconSize
 import ai.okou.android.designsystem.foundations.OkouRadius
 import ai.okou.android.designsystem.foundations.OkouSpace
 import ai.okou.android.pageBottomInset
 import ai.okou.android.pageInsets
+import ai.okou.android.rememberCopyConfirmation
 import ai.okou.android.rememberOkouHaptics
 import ai.okou.android.rememberPreparationSkeleton
 import ai.okou.android.restoreFocusIfKeyboard
@@ -29,7 +29,6 @@ import ai.okou.android.state.rememberSavedNullableBoolean
 import ai.okou.android.updateFocusOutline
 import androidx.annotation.StringRes
 import androidx.compose.foundation.ScrollState
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -41,7 +40,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -52,12 +50,10 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -85,11 +81,9 @@ import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -104,7 +98,6 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -146,8 +139,9 @@ fun ConversationCodeCard(
     // Web `.wmde-markdown pre`: the neutral hover layer at an 8dp corner.
     val background = LocalOkouColors.current.fillHover
     val language = source.language?.let(::codeLanguageName)
+    val copyConfirmation = rememberCopyConfirmation()
     val copy: (() -> Unit)? = reader?.let {
-        val action = copyConversationCode(source.text, it.feedback)
+        val action = copyConversationCode(source.text, it.feedback, copyConfirmation::confirm)
         ({ if (latestInteractive) action() })
     }
     val inputMode = LocalInputModeManager.current
@@ -220,6 +214,7 @@ fun ConversationCodeCard(
             target = target,
             preview = mermaidPreview,
             onCopySource = copy,
+            copiedSource = copyConfirmation.confirmed,
             sourceExpanded = sourceExpanded || returning != null,
             onToggleSource = {
                 if (latestInteractive) {
@@ -259,7 +254,12 @@ fun ConversationCodeCard(
         contentColor = colors.onSurface,
     ) {
         Column {
-            ConversationCodeHeader(language, UiR.string.conversation_code_copy, copy)
+            ConversationCodeHeader(
+                language,
+                UiR.string.conversation_code_copy,
+                copy,
+                copyConfirmation.confirmed,
+            )
             if (result != null) {
                 DisableSelection {
                     Text(
@@ -644,12 +644,14 @@ private fun CodeText(
 private fun copyConversationCode(
     source: String,
     feedback: (CopyFeedbackNotice) -> Unit,
+    onCopied: () -> Unit = {},
 ): () -> Unit {
     val clipboard = LocalClipboard.current
     val scope = rememberCoroutineScope()
     val copyJob = rememberConversationCopyJob()
     val haptics = rememberOkouHaptics()
     val currentFeedback by rememberUpdatedState(feedback)
+    val currentOnCopied by rememberUpdatedState(onCopied)
     return {
         copyJob.launch(scope) {
             val notice =
@@ -658,7 +660,10 @@ private fun copyConversationCode(
                     UiR.string.conversation_code_copied,
                     UiR.string.conversation_code_copy_failed,
                 )
-            if (notice?.isError != true) haptics(OkouHaptic.Success)
+            if (notice?.isError != true) {
+                currentOnCopied()
+                haptics(OkouHaptic.Success)
+            }
             notice?.let(currentFeedback)
         }
     }
@@ -675,6 +680,7 @@ internal fun ConversationCodeHeader(
     label: String?,
     @StringRes copyLabel: Int,
     onCopy: (() -> Unit)?,
+    copied: Boolean = false,
 ) {
     val colors = MaterialTheme.colorScheme
     DisableSelection {
@@ -691,51 +697,20 @@ internal fun ConversationCodeHeader(
                 color = colors.onSurfaceVariant,
                 style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
             )
-            if (onCopy != null) ConversationCodeCopyButton(copyLabel, onCopy)
+            if (onCopy != null) ConversationCodeCopyButton(copyLabel, onCopy, copied)
         }
     }
 }
 
 @Composable
-internal fun ConversationCodeCopyButton(@StringRes label: Int, onCopy: () -> Unit) {
-    var copiedAt by remember { mutableStateOf<Long?>(null) }
-    copiedAt?.let { stamp ->
-        LaunchedEffect(stamp) {
-            delay(CodeCopyConfirmationMillis)
-            copiedAt = null
-        }
-    }
-    val glyph =
-        if (copiedAt != null) UiR.drawable.okou_ic_check else UiR.drawable.okou_ic_content_copy
-    val slot =
-        Modifier.size(width = OkouControl.minimumTarget, height = OkouControl.codeHeaderHeight)
-    val interactive = LocalDestinationInteractive.current
-    val description = stringResource(label)
-    Box(
-        if (interactive) {
-            slot
-                .clickable(
-                    interactionSource = null,
-                    indication = ripple(bounded = false, radius = OkouControl.codeHeaderHeight / 2),
-                    role = Role.Button,
-                ) {
-                    copiedAt = System.nanoTime()
-                    onCopy()
-                }
-                .semantics { contentDescription = description }
-        } else {
-            // Passive pages keep the glyph in its slot without exposing the action.
-            slot
-        },
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(
-            painterResource(glyph),
-            contentDescription = null,
-            modifier = Modifier.size(OkouIconSize.inline),
-            tint = LocalOkouColors.current.placeholder,
-        )
-    }
+internal fun ConversationCodeCopyButton(
+    @StringRes label: Int,
+    onCopy: () -> Unit,
+    copied: Boolean = false,
+) {
+    CodeIconButton(
+        if (copied) UiR.drawable.okou_ic_check else UiR.drawable.okou_ic_content_copy,
+        label,
+        onCopy,
+    )
 }
-
-private const val CodeCopyConfirmationMillis = 1_500L
