@@ -263,6 +263,72 @@ class ContentReadTimingTest : CoreUiContentFixture() {
     }
 
     @Test
+    fun rememberExpiryClockAdvancesAcrossMultipleDeadlinesAndResumesAcrossBoundaries() {
+        val owner = MutableLifecycleOwner()
+        var fakeNow = Instant.fromEpochSeconds(4_000L)
+        val firstBoundary = Instant.fromEpochSeconds(4_005L)
+        val secondBoundary = Instant.fromEpochSeconds(4_020L)
+        val pausedBoundary = Instant.fromEpochSeconds(4_040L)
+        val finalExpiry = Instant.fromEpochSeconds(4_120L)
+        val observed = mutableListOf<Instant>()
+        fun advanceClock(seconds: Int) {
+            fakeNow += seconds.seconds
+            compose.mainClock.advanceTimeBy(seconds * 1_000L)
+            compose.waitForIdle()
+        }
+        fun setLifecycle(state: Lifecycle.State) {
+            compose.runOnIdle { owner.registry.currentState = state }
+            compose.waitForIdle()
+        }
+        compose.runOnUiThread { owner.registry.currentState = Lifecycle.State.RESUMED }
+        compose.setContent {
+            CompositionLocalProvider(LocalLifecycleOwner provides owner) {
+                val current =
+                    rememberExpiryClock(
+                        listOf(finalExpiry, pausedBoundary, firstBoundary, secondBoundary),
+                        now = { fakeNow },
+                    )
+                if (observed.lastOrNull() != current) observed += current
+            }
+        }
+        compose.waitForIdle()
+        assertEquals(listOf(Instant.fromEpochSeconds(4_000L)), observed)
+
+        // Wakes at the earliest boundary even when deadlines are passed unsorted.
+        advanceClock(4)
+        assertEquals(1, observed.size)
+        advanceClock(1)
+        assertEquals(firstBoundary, observed.last())
+
+        // Continues ticking after the earlier boundary passes to reach the next deadline.
+        advanceClock(14)
+        assertEquals(firstBoundary, observed.last())
+        advanceClock(1)
+        assertEquals(secondBoundary, observed.last())
+
+        // Resuming across an intermediate boundary refreshes immediately and keeps ticking.
+        setLifecycle(Lifecycle.State.STARTED)
+        advanceClock(25)
+        assertEquals(secondBoundary, observed.last())
+        setLifecycle(Lifecycle.State.RESUMED)
+        assertEquals(Instant.fromEpochSeconds(4_045L), observed.last())
+
+        advanceClock(60)
+        assertEquals(Instant.fromEpochSeconds(4_105L), observed.last())
+
+        // Resuming past the final expiry refreshes once and stops scheduling further ticks.
+        setLifecycle(Lifecycle.State.STARTED)
+        advanceClock(20)
+        assertEquals(Instant.fromEpochSeconds(4_105L), observed.last())
+        setLifecycle(Lifecycle.State.RESUMED)
+        assertEquals(Instant.fromEpochSeconds(4_125L), observed.last())
+
+        val countAfterFinal = observed.size
+        advanceClock(120)
+        assertEquals(countAfterFinal, observed.size)
+    }
+
+    @Test
     fun rememberExpiryClockMemoizesEmptyExpiriesAndResetsOnChangeWithoutRedundantTick() {
         var fakeNow = Instant.fromEpochSeconds(3_000L)
         var reads = 0
