@@ -18,7 +18,7 @@ import {
 } from "../../signals/remote-devices.ts";
 import {
   canOpenBrowserPanel,
-  computerPanelDevices$,
+  computerCatalog$,
 } from "../../signals/remote-device-directory.ts";
 
 import { ComputerIdentity } from "./computer-identity.tsx";
@@ -116,8 +116,8 @@ export function NodeShortcut({
 }
 export function useComposerDevices() {
   const mount = useSet(mountRemoteDeviceDirectory$);
-  const load = useLoadable(computerPanelDevices$);
-  const devices = useLastResolved(computerPanelDevices$);
+  const load = useLoadable(computerCatalog$);
+  const devices = useLastResolved(computerCatalog$);
   const time = now();
   const allowed = devices?.filter((device) => {
     return deviceAccessAllowed(device, time);

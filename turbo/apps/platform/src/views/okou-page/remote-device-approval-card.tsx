@@ -2,6 +2,10 @@ import {
   accessDurations,
   type ComputerAccessDuration,
 } from "@okouai/api-contracts/validators/computer-access";
+import type {
+  RemoteDeviceConnectionKind,
+  RemoteDirectoryDevice,
+} from "@okouai/api-contracts/contracts/remote-devices";
 import type { remoteApprovalScope } from "@okouai/api-contracts/validators/remote-device-approval";
 import {
   serviceGroupLabel,
@@ -25,7 +29,7 @@ import {
   useSet,
 } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
-import { Laptop } from "lucide-react";
+import { Laptop, Smartphone } from "lucide-react";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import {
@@ -125,6 +129,7 @@ function RemoteDeviceApprovalActions({
 
 function RemoteDeviceApprovalLayout({
   presentation,
+  kind,
   summaryTitle,
   granted,
   title,
@@ -137,6 +142,7 @@ function RemoteDeviceApprovalLayout({
   actions,
 }: {
   readonly presentation: "inline" | "dialog";
+  readonly kind?: RemoteDeviceConnectionKind;
   readonly summaryTitle: string;
   readonly granted: boolean;
   readonly title: string;
@@ -189,7 +195,13 @@ function RemoteDeviceApprovalLayout({
     <ChatActionCard data-testid="remote-device-approval-card">
       <ChatActionCardBody
         aria-busy={busy}
-        icon={<Laptop size={22} aria-hidden />}
+        icon={
+          kind === "android" ? (
+            <Smartphone size={22} aria-hidden />
+          ) : (
+            <Laptop size={22} aria-hidden />
+          )
+        }
         title={
           showSkeleton ? (
             <Skeleton className="h-5 w-48 max-w-full" />
@@ -255,6 +267,10 @@ function useApprovalCopy(
         summaryTitle: title,
         description,
       };
+}
+
+function approvalDeviceKind(device: RemoteDirectoryDevice | undefined) {
+  return device?.connections[0]?.kind;
 }
 
 function approvalStep(
@@ -326,6 +342,7 @@ export function RemoteDeviceApprovalCard({
       <span hidden ref={monitor} />
       <RemoteDeviceApprovalLayout
         presentation={presentation}
+        kind={approvalDeviceKind(device)}
         title={title}
         summaryTitle={summaryTitle}
         granted={allowed}

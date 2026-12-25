@@ -39,7 +39,7 @@ export const invalidateRemoteDeviceDirectory$ = command(({ set }) => {
   });
 });
 
-export const remoteDeviceInventory$ = computed(async (get) => {
+export const remoteDeviceDirectory$ = computed(async (get) => {
   const session = get(authenticatedSessionKey$);
   get(directoryRevision$);
   if (!session) {
@@ -67,8 +67,6 @@ export function canOpenBrowserPanel(
   );
 }
 
-export const remoteDeviceDirectory$ = remoteDeviceInventory$;
-
 // Keep the displayed order until the refreshed inventory actually arrives.
 export const computerCatalog$ = computed(async (get) => {
   const recent = get(recentAccess$);
@@ -82,7 +80,7 @@ export const computerCatalog$ = computed(async (get) => {
   function rank(device: RemoteDirectoryDevice) {
     return ranks.get(device.connections[0]?.id ?? device.id) ?? 0;
   }
-  const devices = await get(remoteDeviceInventory$);
+  const devices = await get(remoteDeviceDirectory$);
   return [...devices].sort((a, b) => {
     return (
       rank(b) - rank(a) ||
@@ -92,5 +90,3 @@ export const computerCatalog$ = computed(async (get) => {
     );
   });
 });
-
-export const computerPanelDevices$ = computerCatalog$;

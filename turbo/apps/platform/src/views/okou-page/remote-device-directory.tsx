@@ -117,7 +117,7 @@ import {
   mountInlineDeviceRename$,
   mountRemoteHostStatus$,
   openRemoteDeviceRename$,
-  remoteDeviceInventory$,
+  remoteDeviceDirectory$,
   remoteDeviceRenameDraft$,
   remoteDeviceRenameRequest$,
   renameRemoteDevice$,
@@ -1289,7 +1289,7 @@ function DeviceCardContent({ device, row }: DeviceOptionsProps) {
   return (
     <>
       <ComputerIdentityWithVersion device={device} host={host}>
-        {!panelSupported ? (
+        {!(panelSupported && paired) ? (
           identity
         ) : host?.status === "offline" ? (
           <OfflineNode
@@ -1299,7 +1299,7 @@ function DeviceCardContent({ device, row }: DeviceOptionsProps) {
           >
             {identity}
           </OfflineNode>
-        ) : paired ? (
+        ) : (
           <Link
             pathname="/computers"
             options={{ searchParams: params }}
@@ -1310,8 +1310,6 @@ function DeviceCardContent({ device, row }: DeviceOptionsProps) {
           >
             {identity}
           </Link>
-        ) : (
-          identity
         )}
       </ComputerIdentityWithVersion>
       {!device.sharedWithMe && device.sharing && (
@@ -1813,8 +1811,8 @@ export function SelectedRemoteDevice({
   const id = useGet(selectedRemoteDeviceId$);
   const closeDevice = useSet(closeDeviceDetails$);
   const back = useSet(closeRemoteResource$);
-  const load = useLoadable(remoteDeviceInventory$);
-  const devices = useLastResolved(remoteDeviceInventory$);
+  const load = useLoadable(remoteDeviceDirectory$);
+  const devices = useLastResolved(remoteDeviceDirectory$);
   const device = devices?.find((item) => {
     return item.id === id;
   });

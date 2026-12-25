@@ -214,21 +214,24 @@ internal class ComposerResourceMentionRootTest : ChatComposerRootTestFixture() {
 
     @Test
     @Config(qualifiers = "en-rUS-w600dp-h180dp")
-    fun compactSearchExcludesPhonesAndUnlinkedComputersAndPicksTheBoundDevice() {
+    fun compactSearchExcludesUnlinkedComputersAndPicksTheLinkedPhone() {
         app.contextGate.countDown()
         waitExists(hasText(str(ChatListR.string.chat_new_message)))
         text(str(ChatListR.string.chat_new_message)).performClick()
         waitExists(hasTestTag("message_input") and isEnabled())
         val input = input()
-        input.performClick().performTextInput("@spare")
+        input.performClick().performTextInput("@laptop")
         waitExists(hasText("No matching references"))
-        tag("composer-mention-search").performTextReplacement("wee")
-        awaitMatch(computer).performClick()
+        tag("composer-mention-search").performTextReplacement("spare")
+        val phone = hasContentDescription("Spare phone, Computer")
+        waitExists(phone)
+        node(hasText("Spare laptop")).assertDoesNotExist()
+        awaitMatch(phone).performClick()
         input.assertIsFocused()
         captureOwners()
         awaitConversation {
             editor?.uiState?.value?.mentions(newChat)?.singleOrNull()?.target ==
-                ComposerMentionTarget.Computer(MentionDeviceId, "Weekly")
+                ComposerMentionTarget.Computer(MentionPhoneDeviceId, "Spare phone")
         }
         assertTrue(fixture.inputs.isEmpty())
     }

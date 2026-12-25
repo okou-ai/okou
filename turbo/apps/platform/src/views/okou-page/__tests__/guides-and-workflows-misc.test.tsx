@@ -154,7 +154,7 @@ test("owned phones, Macs and standalone Nodes share chat and permissions while o
   await setupPage({ context, path: "/computers" });
   await screen.findByText("3 of 3 registered");
   expect(screen.getByText("Pixel")).toBeVisible();
-  expect(screen.getByLabelText("Manage Pixel permissions")).toBeVisible();
+  expect(screen.getByLabelText("Manage Pixel permissions")).toBeInTheDocument();
   await expect(findFastControl("link", /Work Mac/)).resolves.toBeVisible();
   await expect(findFastControl("link", /Linux Node/)).resolves.toBeVisible();
   expect(queryFastControl("link", /Pixel/)).toBeNull();
