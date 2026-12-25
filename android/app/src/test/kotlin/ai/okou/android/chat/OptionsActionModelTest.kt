@@ -176,7 +176,8 @@ class OptionsActionModelTest {
         model.deactivate(request)
         scope.advanceTimeBy(7_000)
         assertEquals(1, api.observations.size)
-        expectCurrent { assertEquals(2, api.observations.size) }
+        runCurrent()
+        assertEquals(2, api.observations.size)
         model.deactivate(request)
 
         api.observe = { thread, event -> InputObservation(thread, event, null) }
