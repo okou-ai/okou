@@ -48,8 +48,7 @@ internal class ComposerWorkspaceFilesUiTest : ActivityFileFixture() {
                         assertEquals("/My Project", root)
                         search(connection, query)
                     },
-                invalidations =
-                    changes.filter { it.projects || it.remoteDevices || it.resync }.map {},
+                invalidations = changes.filter { it.remoteDevices || it.resync }.map {},
                 authorized = { true },
                 onFailure = { throw it },
             )

@@ -47,11 +47,18 @@ import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import java.io.File
+import java.io.IOException
+import java.io.InputStream
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.runBlocking
 import okhttp3.HttpUrl
 import org.junit.Assert.assertEquals
+
+fun failingInputStream(): InputStream =
+    object : InputStream() {
+        override fun read(): Int = throw IOException("The file is unreadable")
+    }
 
 open class StubContentProvider : ContentProvider() {
     override fun onCreate() = true

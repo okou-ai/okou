@@ -942,13 +942,14 @@ internal class AssistantRecoveryModelTest : AssistantRecoveryTestFixture() {
                 val entry = f.entry
                 val attempt = checkNotNull(entry.recovery)
                 assertNull(attempt.outcome)
-                assertEquals(originalKey, checkNotNull(attempt.reset).idempotencyKey)
+                val reset = checkNotNull(attempt.reset)
+                assertEquals(originalKey, reset.idempotencyKey)
                 assertEquals("Restore this draft", entry.text)
                 f.assertNoWrites()
                 f.remote.reset = { outcomeResponse("alreadyRedeemed") }
                 f.checkResetAndWait(originalKey)
                 val (account, request) = f.remote.resets.single()
-                assertEquals(attempt.reset.accountId, account)
+                assertEquals(reset.accountId, account)
                 assertEquals(originalKey, request.str("idempotencyKey"))
                 assertNotEquals(abandonedEvent, f.singleInputId)
             }

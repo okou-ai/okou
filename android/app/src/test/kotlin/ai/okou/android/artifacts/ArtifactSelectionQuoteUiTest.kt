@@ -517,7 +517,7 @@ internal class ArtifactSelectionQuoteUiTest : TextSelectionFixture() {
                         visit = rootVisit,
                         wide = false,
                         onBack = {},
-                        backLabel = ai.okou.android.core.ui.UiR.string.okou_back,
+                        backLabel = UiR.string.okou_back,
                         page = page,
                         saveLauncher = saveLauncher,
                         actions =

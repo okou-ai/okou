@@ -56,7 +56,7 @@ internal class SendMotionRootTest : ChatComposerRootTestFixture() {
             desc("Send").performClick()
             compose.mainClock.advanceTimeBy(OkouMotion.sendingIndicatorDelayMillis - 200L)
             val eventId = pendingId()
-            val sending = str(ai.okou.android.core.ui.UiR.string.composer_sending)
+            val sending = str(UiR.string.composer_sending)
             messageDelivery(eventId, sending).assertDoesNotExist()
             tag("message_delivery_indicator", useUnmergedTree = true).assertDoesNotExist()
             compose.mainClock.advanceTimeBy(500)

@@ -8,6 +8,7 @@ import androidx.compose.ui.*
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.test.*
+import androidx.compose.ui.text.TextRange
 import androidx.lifecycle.*
 import java.io.File
 import kotlinx.coroutines.*
@@ -19,6 +20,13 @@ import org.robolectric.annotation.Config
 @Config(qualifiers = "en-rUS-w400dp-h800dp")
 internal class ComposerWorkflowHostPresentationTest : ActivityFileFixture() {
     private val alpha = item("alpha")
+    private val skill =
+        ComposerMentionTarget.WorkspaceSkill(
+            CHAT_PROJECT,
+            "release-check",
+            "release-check/SKILL.md",
+            "workspace",
+        )
 
     @Test
     fun firstSlashRestoresDiskCommandsWhileWorkspaceSearchIsPending() {

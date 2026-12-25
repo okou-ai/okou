@@ -71,6 +71,7 @@ import androidx.lifecycle.viewmodel.CreationExtras
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.test.core.app.ApplicationProvider
+import androidx.test.ext.junit.rules.ActivityScenarioRule
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.ByteArrayOutputStream
 import java.util.concurrent.TimeUnit
@@ -520,6 +521,13 @@ private fun SemanticsNodeInteraction.clickAction(): () -> Boolean =
 internal fun ComposeContentTestRule.setSystemThemedContent(content: @Composable () -> Unit) =
     setContent {
         OkouTheme(content = content)
+    }
+
+internal inline fun <A : ComponentActivity> AndroidComposeTestRule<ActivityScenarioRule<A>, A>
+    .withKeyboardInput(recreate: Boolean = true, block: () -> Unit) =
+    withTouchMode(false) {
+        if (recreate) activityRule.scenario.recreate()
+        block()
     }
 
 internal fun SemanticsNodeInteraction.textLayoutResult(): TextLayoutResult {

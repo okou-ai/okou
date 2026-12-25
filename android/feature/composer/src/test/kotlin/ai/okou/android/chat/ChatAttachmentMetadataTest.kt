@@ -236,7 +236,9 @@ internal class ChatAttachmentMetadataTest : ChatComposerModelTestFixture() {
             val meta = meta(language, type = providerType, displayName = name, size = 64L)
             assertEquals(name, meta.filename)
 
-            assertFalse(isAttachmentVideo(meta.contentType, meta.filename))
+            assertFalse(
+                resolveAttachmentContentType(meta.contentType, meta.filename).isAttachmentVideo,
+            )
             val expectedCode = ArtifactDocumentFormat.Code(language)
             assertEquals(expectedCode, artifactDocumentFormat(meta.contentType, meta.filename))
             return meta.contentType
@@ -252,7 +254,9 @@ internal class ChatAttachmentMetadataTest : ChatComposerModelTestFixture() {
         val video = meta("mpegts", type = "video/mp2ts", displayName = "clip.ts", size = 1024L)
         assertEquals("video/mp2ts", video.contentType)
         assertEquals("clip.ts", video.filename)
-        assertTrue(isAttachmentVideo(video.contentType, video.filename))
+        assertTrue(
+            resolveAttachmentContentType(video.contentType, video.filename).isAttachmentVideo,
+        )
     }
 
     @Test

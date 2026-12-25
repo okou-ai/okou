@@ -110,6 +110,12 @@ class ChatComposerModel(
             )
         }
 
+    val templatesComplete: Boolean
+        get() = templates?.state?.complete == true
+
+    val workspaceTemplatesLoading: Boolean
+        get() = templates?.state?.workspace?.loading == true
+
     private var resumedTarget: ComposerTarget? = null
 
     fun draftChanged(id: String) = owner.draftChanged(connection, id)
@@ -336,7 +342,7 @@ class ChatComposerModel(
 
     fun receiveShare(text: String, uris: List<Uri>) = owner.receiveShare(connection, text, uris)
 
-    internal fun draftInput(key: String, source: String) = owner.draftInput(key, source)
+    fun draftInput(key: String, source: String) = owner.draftInput(key, source)
 
     fun addAttachments(
         selection: DraftInput,
@@ -359,7 +365,7 @@ class ChatComposerModel(
         replacing: String? = null,
     ) = owner.addAttachmentSources(connection, DraftInput(draftKey, source), incoming, replacing)
 
-    internal fun removeAttachment(key: String, source: String? = null) =
+    fun removeAttachment(key: String, source: String? = null) =
         owner.removeAttachment(connection, key, source)
 
     internal fun retryAttachment(key: String) = owner.retryAttachment(connection, key)

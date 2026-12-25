@@ -142,13 +142,19 @@ class StructuredUserMessageTest {
         val confirmed = message(event("""{"version":1,"parts":${JsonArray(parts)}}"""))
 
         assertEquals(confirmed.blocks, optimistic.blocks)
-        assertSame(pending.preview(sending = true).blocks, pending.preview(sending = false).blocks)
+        assertSame(
+            pending.preview(sending = true).structuredUserMessage,
+            pending.preview(sending = false).structuredUserMessage,
+        )
         val roundTripped =
             Json.decodeFromString(
                 PendingText.serializer(),
                 Json.encodeToString(PendingText.serializer(), pending),
             )
-        assertEquals(confirmed.blocks, roundTripped.preview(sending = true).blocks)
+        assertEquals(
+            confirmed.blocks,
+            optimisticMessage(roundTripped.preview(sending = true)).blocks,
+        )
         val block = confirmed.blocks.single()
         assertEquals(HistoryBlockKind.Feedback, block.kind)
         val feedback = checkNotNull(block.feedback)

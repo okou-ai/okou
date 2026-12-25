@@ -91,11 +91,6 @@ private suspend fun ChatComposerModel.sendPreset(target: ComposerTarget = cardTa
         listOf(textDraftPart("Follow the recommendation"))
     }
 
-internal fun failingInputStream(): InputStream =
-    object : InputStream() {
-        override fun read(): Int = throw IOException("The file is unreadable")
-    }
-
 internal fun ComposerJournalStore.registerAttachment(
     name: String,
     content: String = "notes",

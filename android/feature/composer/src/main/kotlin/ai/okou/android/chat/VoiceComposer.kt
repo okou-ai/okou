@@ -16,6 +16,7 @@ import ai.okou.android.designsystem.foundations.OkouSpace
 import ai.okou.android.feature.composer.R
 import ai.okou.android.rememberDestinationResumed
 import android.Manifest
+import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -190,8 +191,13 @@ internal fun VoiceNotice(input: VoiceInput?, overLimit: Boolean, modifier: Modif
                                         Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
                                         Uri.fromParts("package", context.packageName, null),
                                     )
-                                if (intent.resolveActivity(context.packageManager) != null)
+                                try {
                                     context.startActivity(intent)
+                                } catch (_: ActivityNotFoundException) {
+                                    // No system settings activity available on this device.
+                                } catch (_: SecurityException) {
+                                    // System settings activity rejected launch.
+                                }
                             },
                             enabled = interactive,
                         )

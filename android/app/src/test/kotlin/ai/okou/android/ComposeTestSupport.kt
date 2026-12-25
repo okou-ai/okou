@@ -11,6 +11,7 @@ import android.content.ContextWrapper
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Insets
+import android.net.Uri
 import android.os.*
 import android.view.View
 import android.view.WindowInsets
@@ -39,8 +40,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.*
 import androidx.lifecycle.*
 import androidx.lifecycle.viewmodel.*
+import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.rules.ActivityScenarioRule
 import java.io.ByteArrayOutputStream
+import java.io.InputStream
 import java.util.concurrent.TimeUnit
 import kotlin.math.abs
 import kotlinx.coroutines.*
@@ -954,3 +957,19 @@ internal fun TestChatListScreen(
         feedback = {},
     )
 }
+
+internal fun ComposerJournalStore.registerAttachment(
+    name: String,
+    content: String = "notes",
+    authority: String = "test-attachment",
+): Uri = registerAttachment(name, content.byteInputStream(), authority)
+
+internal fun ComposerJournalStore.registerAttachment(
+    name: String,
+    stream: InputStream,
+    authority: String = "test-attachment",
+): Uri =
+    Uri.parse("content://$authority/$name").also {
+        val resolver = ApplicationProvider.getApplicationContext<Context>().contentResolver
+        shadowOf(resolver).registerInputStream(it, stream)
+    }

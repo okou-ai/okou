@@ -221,7 +221,7 @@ internal class ComposerChromeProfileRootTest : ChatComposerRootTestFixture() {
 
         start(listOf(chrome.work), deviceId = upperDeviceId)
         openProfiles()
-        waitExists(hasText(str(R.string.composer_chrome_unavailable)))
+        waitExists(hasText(str(ComposerR.string.composer_chrome_unavailable)))
         assertTrue(chrome.hosts.isEmpty())
         val expected = computer.copy(deviceId = upperDeviceId, chromeProfiles = listOf(chrome.work))
         assertEquals(expected, checkNotNull(editor).uiState.value.mentions(target).single().target)
