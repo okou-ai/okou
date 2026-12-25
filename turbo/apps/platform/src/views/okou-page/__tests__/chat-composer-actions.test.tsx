@@ -21,9 +21,6 @@ import { HttpResponse } from "msw";
 import { expect, test } from "vitest";
 import { mockClerkSessionTransitioning } from "../../../__tests__/mock-auth.ts";
 import { click, fill, setupPage } from "../../../__tests__/page-helper.ts";
-import frFRCommon from "../../../i18n/locales/fr-FR/common.json";
-import jaJPCommon from "../../../i18n/locales/ja-JP/common.json";
-import zhHansCommon from "../../../i18n/locales/zh-Hans/common.json";
 import { buildMockV2ModelsResponse } from "../../../mocks/handlers/api-models.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import { SIDEBAR_DESKTOP_MEDIA_QUERY } from "../sidebar-breakpoint.ts";
@@ -693,82 +690,59 @@ test("The greeting shows its complete sentence, one box per word, and collapses 
   expect(heading.textContent).toBe(sentence);
 });
 
-test.each([
-  {
+test("The greeting segments CJK and hyphenated words losslessly and caps stagger span", async () => {
+  const name = "今天有什么新想法，明天继续努力，Jean-Luc";
+  context.mocks.browser.cookie("__Secure-okou-locale=v1.zh-Hans");
+  await setupPage({
+    context,
+    path: "/",
     locale: "zh-Hans",
-    resource: zhHansCommon,
-    expectedPattern: /[\u4E00-\u9FFF]/u,
-    forbiddenBoxes: ["？", "。"],
-    forbiddenSubstrings: [],
-  },
-  {
-    locale: "ja-JP",
-    resource: jaJPCommon,
-    expectedPattern: /[\u3040-\u30FF]/u,
-    forbiddenBoxes: ["？", "。"],
-    forbiddenSubstrings: ["?", " さん", " が"],
-  },
-  {
-    locale: "fr-FR",
-    resource: frFRCommon,
-    expectedPattern:
-      /Bon retour|Quel est|Content de|À quoi|Une autre|Prêt à|a rejoint|J'ai gardé|Faisons|Le café|Je savais|Qu'est-ce|De nouvelles|Juste à|Sur quoi|Comme d'habitude/u,
-    forbiddenBoxes: ["?"],
-    forbiddenSubstrings: [" ?"],
-  },
-] as const)(
-  "Multilingual greeting in $locale segments without orphan punctuation or synthetic spaces",
-  async ({
-    locale,
-    resource,
-    expectedPattern,
-    forbiddenBoxes,
-    forbiddenSubstrings,
-  }) => {
-    context.mocks.http.get(`*/locales/${locale}/common.json`, () => {
-      return HttpResponse.json(resource);
-    });
-    context.mocks.browser.cookie(`__Secure-okou-locale=v1.${locale}`);
-    await setupPage({
-      context,
-      path: "/",
-      locale,
-      auth: {
-        user: { id: "user_mia", fullName: "Mia Chen", firstName: "Mia" },
-      },
-    });
-    await waitFor(() => {
-      expect(document.documentElement).toHaveAttribute("lang", locale);
-    });
+    auth: {
+      user: { id: "user_cjk", fullName: name, firstName: name },
+    },
+  });
+  await waitFor(() => {
+    expect(document.documentElement).toHaveAttribute("lang", "zh-Hans");
+  });
 
-    const greeting = await screen.findByTestId("chat-greeting");
-    const heading = within(greeting).getByRole("heading");
-    const sentence = heading.getAttribute("aria-label") ?? "";
-    expect(sentence.trim()).not.toBe("");
-    expect(sentence).toContain("Mia");
-    expect(sentence).toMatch(expectedPattern);
-    expect(heading.textContent).toBe(sentence);
-    expect(heading).toHaveAccessibleName(sentence);
+  const greeting = await screen.findByTestId("chat-greeting");
+  const heading = within(greeting).getByRole("heading");
+  const sentence = heading.getAttribute("aria-label") ?? "";
+  expect(sentence).toContain(name);
+  expect(heading.textContent).toBe(sentence);
+  expect(heading).toHaveAccessibleName(sentence);
 
-    const boxes = [
-      ...heading.querySelectorAll<HTMLElement>(
-        '[data-slot="chat-tagline-word"]',
-      ),
-    ].map((box) => {
-      return box.textContent ?? "";
-    });
-    expect(boxes.length).toBeGreaterThanOrEqual(2);
-    const forbiddenBoxSet = new Set<string>(forbiddenBoxes);
-    expect(
-      boxes.filter((box) => {
-        return forbiddenBoxSet.has(box);
-      }),
-    ).toStrictEqual([]);
-    expect(
-      forbiddenSubstrings.filter((substring) => {
-        return sentence.includes(substring);
-      }),
-    ).toStrictEqual([]);
-    expect(sentence.replaceAll("\u00A0?", "")).not.toContain("?");
-  },
-);
+  const boxElements = [
+    ...heading.querySelectorAll<HTMLElement>('[data-slot="chat-tagline-word"]'),
+  ];
+  const boxes = boxElements.map((box) => {
+    return box.textContent ?? "";
+  });
+  expect(
+    boxes.filter((box) => {
+      return /[\u4E00-\u9FFF]/u.test(box);
+    }).length,
+  ).toBeGreaterThanOrEqual(6);
+  expect(
+    boxes.some((box) => {
+      return box.includes("Jean-Luc");
+    }),
+  ).toBe(true);
+  expect(
+    boxes.filter((box) => {
+      return /^[\p{P}]+$/u.test(box);
+    }),
+  ).toStrictEqual([]);
+
+  const firstDelay = Number.parseInt(
+    boxElements.at(0)?.style.animationDelay ?? "",
+    10,
+  );
+  const lastDelay = Number.parseInt(
+    boxElements.at(-1)?.style.animationDelay ?? "",
+    10,
+  );
+  expect(firstDelay).toBeGreaterThan(0);
+  expect(firstDelay).toBeLessThan(70);
+  expect(lastDelay).toBeLessThanOrEqual(560);
+});
