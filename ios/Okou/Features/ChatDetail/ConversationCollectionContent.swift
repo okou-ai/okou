@@ -33,7 +33,7 @@ final class ConversationCollectionContent<Content: View> {
   func isPresentedMarker(_ marker: ConversationRowMarker) -> Bool {
     guard let input = input() else { return false }
     let collection = input.collection
-    guard input.displayedWidth == collection.bounds.width,
+    guard input.displayedWidth == collection.conversationRowWidth,
       input.displayedCategory == input.traits.preferredContentSizeCategory
     else { return false }
     guard let index = input.dataSource.indexPath(for: marker.messageID),
@@ -153,7 +153,6 @@ final class ConversationCollectionContent<Content: View> {
     return UIHostingConfiguration {
       content
         .id(row.id)
-        .frame(width: measurement.width, alignment: .leading)
         .fixedSize(horizontal: false, vertical: true)
         // SwiftUI can evaluate this preference on its asynchronous display thread.
         .backgroundPreferenceValue(MessagePreparationPending.self) { @Sendable pending in

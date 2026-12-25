@@ -227,7 +227,7 @@ appearance. A 24-unit SVG viewBox is a drawing coordinate system, not a required
 - **Glass controls (iOS-only native capability)** use `OkouGlassControl`: native `.glassEffect(.regular.interactive())`
   drawn on an exact 44 pt shape — `.circle` for a single glyph (the chat's menu),
   `.capsule` at the same 44 pt height for a labeled control or a group (the sidebar's search
-  field; its chat list menu and back, which share one capsule). Every bar control is the
+  field or the paired chat list menu and collapse button). Every bar control is the
   same clear glass, the sidebar's "New Message" capsule included —
   no dark-tinted "prominent" circle. `.buttonStyle(.glass)`
   drew a ~35 pt circle inside its 44 pt frame and looked smaller than the UIKit glass

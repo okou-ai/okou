@@ -19,7 +19,7 @@ final class ConversationCollectionController<Content: View>: UIViewController,
     }, didEndScrolling: { [weak self] in self?.scrollingEnded() })
   private lazy var heightObservations = ConversationHeightObservations<Content>(
     readMeasurements: { [weak self] in self?.measurements ?? [:] },
-    width: { [weak self] in self?.collection?.bounds.width },
+    width: { [weak self] in self?.collection?.conversationRowWidth },
     traits: { [weak self] in self?.traitCollection },
     isStopped: { [weak self] in self?.stopped != false },
     didSettle: { [weak self] in self?.applyObservedHeights() })
@@ -36,7 +36,7 @@ final class ConversationCollectionController<Content: View>: UIViewController,
     input: { [weak self] in self?.contentInput() },
     scrollActivity: scrollActivity,
     didObserveHeight: { [weak self] height, measurement in
-      self?.observeHeight(
+      self?.heightObservations.observeHeight(
         height, row: measurement.row, width: measurement.width, category: measurement.category,
         environment: measurement.environment)
     })
@@ -167,6 +167,15 @@ final class ConversationCollectionController<Content: View>: UIViewController,
     content.clearPrefetchedContent()
   }
 
+  override func viewWillLayoutSubviews() {
+    super.viewWillLayoutSubviews()
+    let gutter = (collection.bounds.width - collection.conversationRowWidth) / 2
+    if layout.sectionInset.left != gutter {
+      layout.sectionInset = UIEdgeInsets(
+        top: 0, left: gutter, bottom: layout.sectionInset.bottom, right: gutter)
+    }
+  }
+
   override func viewDidLayoutSubviews() {
     super.viewDidLayoutSubviews()
     loading.layout(in: view, topInset: collection.adjustedContentInset.top)
@@ -237,7 +246,7 @@ final class ConversationCollectionController<Content: View>: UIViewController,
   private func prepareRowsIfNeeded() {
     defer { loading.update() }
     guard !stopped, collection.bounds.width > 0 else { return }
-    let width = collection.bounds.width
+    let width = collection.conversationRowWidth
     let category = traitCollection.preferredContentSizeCategory
     let environment = Measurer.diskLayout(width: width, traits: traitCollection)
     guard
@@ -447,7 +456,7 @@ final class ConversationCollectionController<Content: View>: UIViewController,
   ) -> CGSize {
     guard let id = dataSource.itemIdentifier(for: indexPath), let measurement = measurements[id]
     else { preconditionFailure("Every collection item must have a measured conversation row") }
-    return CGSize(width: collectionView.bounds.width, height: measurement.height)
+    return CGSize(width: collectionView.conversationRowWidth, height: measurement.height)
   }
 
   func collectionView(
@@ -500,14 +509,6 @@ final class ConversationCollectionController<Content: View>: UIViewController,
 
   private func publishMetrics() {
     scrolling.publishMetrics()
-  }
-
-  private func observeHeight(
-    _ height: CGFloat, row: ConversationCollectionRow, width: CGFloat,
-    category: UIContentSizeCategory, environment: ConversationHeightDiskCache.Layout
-  ) {
-    heightObservations.observeHeight(
-      height, row: row, width: width, category: category, environment: environment)
   }
 
   private func applyObservedHeights() {
