@@ -2606,7 +2606,6 @@ ruby - \
   end
   checkout_ref_exceptions = {
     "queue-production-deploy" => "main",
-    "refresh-release-pull-request" => "main",
     "update-rollback-dashboard" => workflow_source,
   }.merge(ios_inputs)
   release.each do |job_name, job|
