@@ -328,7 +328,7 @@ internal class ModelUsageUiTest : MainActivityFixture() {
         compose.openChatListSettings()
 
         app.fixture.creditUsageRecordResponse = { _, _, page, pageSize ->
-            """{"period":null,"rows":[{"threadId":"missing-thread-id","title":"Deleted sprint","credits":42.0,"tokens":1000,"breakdown":[{"kind":"model","credits":42.0,"providers":[{"provider":"gpt-5","displayName":"GPT-5","credits":42.0,"usageKinds":[{"kind":"model","credits":42.0}]}]}],"member":null,"lastActivityAt":"2026-12-13T10:00:00Z"},{"threadId":"$newThreadId","title":"Fresh usage chat","credits":84.0,"tokens":22000,"breakdown":[{"kind":"model","credits":84.0,"providers":[{"provider":"claude-sonnet-4","displayName":"Claude Sonnet 4","credits":84.0,"usageKinds":[{"kind":"model","credits":84.0}]}]}],"member":null,"lastActivityAt":"2026-12-13T11:00:00Z"}],"totalCredits":126.0,"pagination":{"page":$page,"pageSize":$pageSize,"total":2}}"""
+            """{"period":null,"rows":[{"threadId":"missing-thread-id","title":"Deleted sprint","credits":42.0,"tokens":1000,"breakdown":[{"kind":"model","credits":42.0,"providers":[{"provider":"gpt-5","displayName":"GPT-5","credits":42.0,"usageKinds":[{"kind":"model","credits":42.0}]}]}],"member":null,"lastActivityAt":"2026-12-13T10:00:00Z"},{"threadId":"$newThreadId","title":"Fresh usage report","credits":84.0,"tokens":22000,"breakdown":[{"kind":"model","credits":84.0,"providers":[{"provider":"claude-sonnet-4","displayName":"Claude Sonnet 4","credits":84.0,"usageKinds":[{"kind":"model","credits":84.0}]}]}],"member":null,"lastActivityAt":"2026-12-13T11:00:00Z"}],"totalCredits":126.0,"pagination":{"page":$page,"pageSize":$pageSize,"total":2}}"""
         }
         app.transport.events = { request ->
             if (request.requestUrl?.queryParameter("sinceSeqId") != null) {
@@ -368,14 +368,14 @@ internal class ModelUsageUiTest : MainActivityFixture() {
         // Re-entering and opening a thread created while Settings hid the chat list resolves it.
         deliverNewThread.set(true)
         awaitLabel("Credit usage").performClick()
-        awaitText("Fresh usage chat", substring = true)
+        awaitText("Fresh usage report", substring = true)
         compose.runOnIdle {
             val chats = compose.activity.sessionModel().uiState.value.ready?.chats
             assertTrue(chats?.uiState?.value?.threads.orEmpty().none { it.id == newThreadId })
         }
-        partialText("Fresh usage chat").scrollAndClick()
+        partialText("Fresh usage report").scrollAndClick()
         awaitLabel("Open chat").performClick()
-        waitTag("message_input")
+        awaitText("Fresh usage chat")
         assertMissing("Credit usage")
         compose.runOnIdle {
             val history = compose.activity.sessionModel().uiState.value.ready?.history
