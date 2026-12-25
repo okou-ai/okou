@@ -6,6 +6,7 @@ import ai.okou.android.designsystem.components.actions.OkouFloatingSurface
 import ai.okou.android.designsystem.components.content.LocalChatCardActions
 import ai.okou.android.designsystem.foundations.LocalOkouColors
 import ai.okou.android.designsystem.foundations.OkouColors
+import android.os.Looper
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -31,9 +32,11 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
+import java.util.concurrent.TimeUnit
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
@@ -176,6 +179,7 @@ class OkouButtonPressedFillTest : CoreUiActivityFixture() {
             val (restColor, pressedColor) = colors
             assertEquals(tag, restColor.toArgb(), sampleFill(tag, 5.dp).toArgb())
             val button = compose.onNodeWithTag(tag)
+            var afterReleaseStart = 0
             compose.withManualClock {
                 val beforePress = readCount()
                 button.performTouchInput { down(center) }
@@ -195,7 +199,7 @@ class OkouButtonPressedFillTest : CoreUiActivityFixture() {
 
                 button.performTouchInput { up() }
                 compose.drawFrame()
-                val afterReleaseStart = readCount()
+                afterReleaseStart = readCount()
                 assertTrue(tag, afterReleaseStart <= afterPressStart + 1)
 
                 repeat(10) { compose.drawFrame() }
@@ -203,8 +207,13 @@ class OkouButtonPressedFillTest : CoreUiActivityFixture() {
                 compose.mainClock.advanceTimeBy(1_000)
                 compose.waitForIdle()
                 assertEquals(tag, afterReleaseStart, readCount())
-                assertEquals(tag, restColor.toArgb(), sampleFill(tag, 5.dp).toArgb())
             }
+            // Material's Android RippleDrawable fades out on the main Looper/SystemClock rather
+            // than Compose's virtual mainClock, so settle both clocks before sampling rest fill.
+            compose.runOnIdle { shadowOf(Looper.getMainLooper()).idleFor(1, TimeUnit.SECONDS) }
+            compose.waitForIdle()
+            assertEquals(tag, afterReleaseStart, readCount())
+            assertEquals(tag, restColor.toArgb(), sampleFill(tag, 5.dp).toArgb())
         }
 
         compose.withManualClock {
