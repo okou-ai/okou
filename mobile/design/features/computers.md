@@ -39,8 +39,10 @@ spacing):
 
 A linked Android host uses the `smartphone` glyph in the directory and detail
 header. It counts toward the owner's device limit. Show presence, last seen,
-rename, and delete; keep desktop/terminal sessions, New chat, computer updates,
-sharing, and general computer access controls off the phone entry.
+rename, and delete. Show the owner's [agent access policy](#agent-access-policy)
+when provided and offer **Stop network access** while forwarding is active.
+Keep desktop and terminal sessions, New chat, computer updates, and sharing
+off the phone entry.
 
 ### This phone on Android
 
@@ -61,8 +63,10 @@ gets local controls. The active workspace is implicit.
   the open detail on this phone when its ID changes. A failed directory read
   alone does not remove the link. The connection group shows the
   local cutoff time and live connection count. Choosing another duration
-  resets the cutoff from now. Going online grants no access. Show existing
-  revocation controls and explain that file and LAN access are unavailable.
+  resets the cutoff from now. Going online grants no access. Keep revocation
+  available while identifying this phone and afterwards. Offer new access
+  durations only for other devices. Explain that file and LAN access are
+  unavailable on this phone.
 - Ask for notification permission on activation. Background sessions show
   status, cutoff and **Go offline** in a private notification. Dismissing
   that notification ends its session on systems that allow it. Disabling
@@ -432,11 +436,15 @@ iOS, outdated computers surface the Help card message
   sorting within each section, owned host live
   presence probing (never probing shared hosts), isolated per-host degradation,
   the `20`-radius computer card (including the Mac mini vs. standard Mac
-  illustrations), Android host (`smartphone` glyph, hidden
-  session/access/sharing controls), `Connect a computer` baseline checking with
+  illustrations), Android host (`smartphone` glyph, owner access policy and
+  network revocation where applicable, no desktop, terminal, or sharing
+  controls), `Connect a computer` baseline checking with
   `No new computer found. Check the workspace and try again.`, two-step
   `Allow agent access?` duration confirmation (reverification on grants only),
   and strict `Shared with me` read-only gating on both Android and iOS.
+- On Android, open a cached phone before its local identity resolves. Verify
+  revocation stays available and grant durations appear only if the phone
+  turns out to be another device.
 - On Android: verify `Computers` catalog entry, `All` / `My computers` /
   `Shared with me` scope filter, Okou Cloud Computers KPIs/bar/busy callout/
   `My active chats`, and independent partial failure without blocking linked
