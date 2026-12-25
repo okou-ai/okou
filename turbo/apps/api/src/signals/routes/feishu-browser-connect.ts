@@ -164,6 +164,7 @@ const startFeishuAccountOAuth$ = command(
         redirectUri: feishuAppCallbackUrl(installation.platform),
         account,
         feishuContext: {
+          completionTarget: "feishu",
           installationId: args.installationId,
           expectedOpenId: args.openId,
         },

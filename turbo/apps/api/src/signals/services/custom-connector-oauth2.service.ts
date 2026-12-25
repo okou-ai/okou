@@ -99,6 +99,8 @@ import {
   CUSTOM_CONNECTOR_OAUTH_REFRESH_TOKEN_SECRET_NAME,
   connectorConnectionMutationFailure,
   getCustomConnectorById,
+  customConnectorRuntimeDefinitionReadPlan,
+  normaliseCustomConnectorRow,
   integrationManagedCustomConnectorMutationForbidden,
   serialiseCustomConnector,
   type CustomConnectorOAuthConfigRow,
@@ -718,6 +720,12 @@ interface AutomaticOAuthClientPresentation {
   readonly dcrClientMetadata: OAuthClientMetadata;
 }
 
+interface FeishuOAuthStartContext {
+  readonly installationId: string;
+  readonly expectedOpenId?: string;
+  readonly completionTarget: "custom" | "feishu";
+}
+
 interface StartCustomConnectorOAuth2Args {
   readonly nativeCallback?: ConnectorNativeCallback;
   readonly orgId: string;
@@ -726,11 +734,12 @@ interface StartCustomConnectorOAuth2Args {
   readonly redirectUri: string;
   readonly automaticOAuthClient?: AutomaticOAuthClientPresentation;
   readonly account: ConnectorAccountMutationIntent;
-  readonly feishuContext?: {
-    readonly installationId?: string;
-    readonly expectedOpenId?: string;
-  };
+  readonly feishuContext?: FeishuOAuthStartContext;
 }
+
+type OAuthStartSource =
+  | { readonly connector: CustomConnectorRow; readonly feishuContext?: never }
+  | { readonly feishuContext: FeishuOAuthStartContext };
 
 type PreparedOAuthStart = {
   readonly redirectUri: string;
@@ -818,13 +827,7 @@ function prepareCustomOAuthStart(
         ? {
             providerContext: {
               provider: "feishu" as const,
-              completionTarget: "feishu" as const,
-              ...(args.feishuContext.installationId
-                ? { installationId: args.feishuContext.installationId }
-                : {}),
-              ...(args.feishuContext.expectedOpenId
-                ? { expectedOpenId: args.feishuContext.expectedOpenId }
-                : {}),
+              ...args.feishuContext,
             },
           }
         : {}),
@@ -1231,19 +1234,44 @@ const persistAutomaticNoAuthConnection$ = command(
   },
 );
 
+export const loadCustomOAuthStartDefinition$ = command(
+  async (
+    { set },
+    args: Pick<
+      StartCustomConnectorOAuth2Args,
+      "userId" | "orgId" | "connectorId"
+    >,
+    signal: AbortSignal,
+  ) => {
+    const plan = customConnectorRuntimeDefinitionReadPlan({
+      orgId: args.orgId,
+      userId: args.userId,
+      connectorIds: [args.connectorId],
+    });
+    const [row] = await set(writeDb$)
+      .select(plan.columns)
+      .from(plan.from)
+      .leftJoin(plan.join.table, plan.join.on)
+      .where(plan.where)
+      .limit(1);
+    signal.throwIfAborted();
+    return row
+      ? normaliseCustomConnectorRow(row.connector, row.oauthConfig)
+      : null;
+  },
+);
+
 export const startCustomConnectorOAuth2$ = command(
   async (
     { get, set },
-    args: StartCustomConnectorOAuth2Args,
+    args: StartCustomConnectorOAuth2Args & OAuthStartSource,
     signal: AbortSignal,
   ) => {
-    const connector = await get(
-      getCustomConnectorById({
-        userId: args.userId,
-        orgId: args.orgId,
-        connectorId: args.connectorId,
-      }),
-    );
+    // Managed reconciliation can rotate the OAuth configuration before start.
+    const connector =
+      "connector" in args
+        ? args.connector
+        : await set(loadCustomOAuthStartDefinition$, args, signal);
     signal.throwIfAborted();
     if (!connector) {
       return notFound("Custom connector not found");

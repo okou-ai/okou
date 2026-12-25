@@ -26,7 +26,6 @@ import {
   type UrlDiagnosticRequest,
 } from "./check-diagnostic";
 
-import { getApiUrl } from "../../lib/api/config";
 import {
   loadCustomConnectorCheckContext,
   printCustomConnectorCheckStatus,
@@ -39,7 +38,7 @@ import { printConnectorCheckJson } from "./check-json";
 import { GMAIL_MCP_REQUIRED, requiresGmailMcp } from "./gmail-guidance";
 import { diagnoseWithConnectorSelector } from "./diagnostic-connector-selector";
 import { withErrorHandler } from "../../lib/command/with-error-handler";
-import { toPlatformUrl } from "../../lib/platform-url";
+import { getPlatformOrigin } from "../../lib/platform-url";
 import {
   computerUsePermissionGuidance,
   printComputerUsePermissionGuidance,
@@ -70,6 +69,7 @@ interface DiagContext {
   readonly credentialResolution: "network-boundary" | "none";
   readonly run: ResolvedDiagnostic["run"];
   readonly platformOrigin: string;
+  readonly integrationManaged: boolean;
   readonly runBound: boolean;
 }
 
@@ -314,7 +314,7 @@ function printNamedPolicyResult(
   permission: string,
   policy: ConnectorCheckPolicy,
   request: UrlDiagnosticRequest | undefined,
-  platformOrigin: string,
+  ctx: DiagContext,
 ): void {
   switch (policy.outcome) {
     case "allow": {
@@ -353,7 +353,7 @@ function printNamedPolicyResult(
         permission,
         "To request this permission, run",
         request,
-        platformOrigin,
+        ctx,
       );
       return;
     case "ask":
@@ -367,7 +367,7 @@ function printNamedPolicyResult(
         permission,
         "To request this permission, run",
         request,
-        platformOrigin,
+        ctx,
       );
       return;
     case "unavailable":
@@ -381,13 +381,14 @@ function printPermissionRequestCommands(
   permission: string,
   introduction: string,
   request: UrlDiagnosticRequest | undefined,
-  platformOrigin: string,
+  ctx: DiagContext,
 ): void {
   if (target.kind === "custom") {
+    if (ctx.integrationManaged) return;
     console.log(
       customConnectorSettingsGuidance(
         target.customConnectorId,
-        platformOrigin,
+        ctx.platformOrigin,
         permission,
       ),
     );
@@ -416,18 +417,21 @@ function printUnknownEndpointPolicy(
   target: ConnectorRuntimeTarget,
   policy: ConnectorCheckPolicy,
   request: UrlDiagnosticRequest,
-  platformOrigin: string,
+  ctx: DiagContext,
   suppressBuiltinUnknownAction: boolean,
 ): void {
   if (target.kind === "custom") {
     console.log(`Result: ${customUnknownEndpointPolicyGuidance(policy)}`);
     if (policy.outcome === "unavailable") {
       printUnavailablePolicy(policy);
-    } else if (policy.outcome === "deny" || policy.outcome === "ask") {
+    } else if (
+      !ctx.integrationManaged &&
+      (policy.outcome === "deny" || policy.outcome === "ask")
+    ) {
       console.log(
         customConnectorSettingsGuidance(
           target.customConnectorId,
-          platformOrigin,
+          ctx.platformOrigin,
           "__unknown__",
         ),
       );
@@ -452,7 +456,7 @@ function printUnknownEndpointPolicy(
         "__unknown__",
         "To request access to unknown endpoints, run",
         request,
-        platformOrigin,
+        ctx,
       );
       return;
     case "ask":
@@ -465,7 +469,7 @@ function printUnknownEndpointPolicy(
         "__unknown__",
         "To request access to unknown endpoints, run",
         request,
-        platformOrigin,
+        ctx,
       );
       return;
     case "unavailable":
@@ -477,7 +481,7 @@ function printUnknownEndpointPolicy(
 function printUrlPermissionDiagnostic(
   request: UrlDiagnosticRequest,
   result: ResolvedUrlDiagnostic,
-  platformOrigin: string,
+  ctx: DiagContext,
   awsContextIncomplete: boolean,
 ): void {
   console.log("## Step 3: Permission policy check (auto-detected from URL)");
@@ -505,7 +509,7 @@ function printUrlPermissionDiagnostic(
         permission.name,
         permission.policy,
         request,
-        platformOrigin,
+        ctx,
       );
       if (
         builtinTarget &&
@@ -528,7 +532,7 @@ function printUrlPermissionDiagnostic(
       result.connector.target,
       result.permission.policy,
       request,
-      platformOrigin,
+      ctx,
       awsContextIncomplete,
     );
     if (
@@ -551,7 +555,7 @@ function printUrlPermissionDiagnostic(
 function printEnvironmentPermissionDiagnostic(
   result: ResolvedEnvironmentDiagnostic,
   permissionName: string | undefined,
-  platformOrigin: string,
+  ctx: DiagContext,
 ): void {
   if (result.permission === null) {
     return;
@@ -572,7 +576,7 @@ function printEnvironmentPermissionDiagnostic(
     permissionName,
     result.permission,
     undefined,
-    platformOrigin,
+    ctx,
   );
   console.log("");
 }
@@ -592,6 +596,7 @@ async function printUnavailableCustomConnectorStatus(
   );
   if (
     diagnostic.reason === "not-admitted" &&
+    !custom.integrationManaged &&
     !(
       custom.kind === "run" &&
       custom.account.state === "not-admitted" &&
@@ -599,10 +604,7 @@ async function printUnavailableCustomConnectorStatus(
     )
   )
     return;
-  printCustomConnectorCheckStatus(
-    custom,
-    toPlatformUrl(await getApiUrl()).origin,
-  );
+  printCustomConnectorCheckStatus(custom, await getPlatformOrigin());
 }
 
 export const checkConnectorCommand = addAwsDiagnosticOptions(
@@ -774,14 +776,14 @@ Permission recovery:
       printDiagnosticSummary(request, result);
       console.log("");
 
-      const platformUrl = toPlatformUrl(await getApiUrl());
       const ctx: DiagContext = {
         environmentNames: diagnosticEnvironmentNames(result),
         label: result.connector.label,
         connectorAvailable: result.connector.visibility === "available",
         credentialResolution: result.connector.credentialResolution,
         run: result.run,
-        platformOrigin: platformUrl.origin,
+        platformOrigin: await getPlatformOrigin(),
+        integrationManaged: custom?.integrationManaged ?? false,
         runBound,
       };
 
@@ -810,14 +812,14 @@ Permission recovery:
         printUrlPermissionDiagnostic(
           requireUrlRequest(request),
           result,
-          ctx.platformOrigin,
+          ctx,
           awsContextIncomplete,
         );
       } else {
         printEnvironmentPermissionDiagnostic(
           result,
           request.mode === "environment" ? request.permission : undefined,
-          ctx.platformOrigin,
+          ctx,
         );
       }
 
