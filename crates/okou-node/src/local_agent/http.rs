@@ -26,11 +26,11 @@ struct ApprovalRequestBody {
     message: Option<String>,
 }
 
-fn refresh_hooks_health(hub: &Hub) {
+async fn refresh_hooks_health(hub: &Hub) {
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     if let Ok(home) = crate::config::home_dir() {
-        let fresh = super::hooks::inspect_hooks(&home);
-        hub.set_hooks_health(fresh);
+        let fresh = super::hooks::inspect_hooks(&home).await;
+        hub.set_hooks_health(fresh.health);
     }
     #[cfg(not(any(target_os = "linux", target_os = "macos")))]
     let _ = hub;
@@ -44,7 +44,7 @@ pub(crate) async fn handle(ctx: Arc<NodeContext>, req: Request) -> Response {
 
     match (&method, path.as_str()) {
         (&Method::GET, "/v1/local-agent/summary") => {
-            refresh_hooks_health(&ctx.local_agent);
+            refresh_hooks_health(&ctx.local_agent).await;
             serve_stream_or_json(ctx.local_agent.clone(), stream, move |hub| {
                 serde_json::to_value(hub.summary_snapshot()).unwrap_or(Value::Null)
             })
@@ -58,14 +58,17 @@ pub(crate) async fn handle(ctx: Arc<NodeContext>, req: Request) -> Response {
                     "Missing path query parameter",
                 );
             };
-            refresh_hooks_health(&ctx.local_agent);
+            refresh_hooks_health(&ctx.local_agent).await;
+            // Held by the stream so blocking approvals know somebody can answer.
+            let viewer = stream.then(|| ctx.local_agent.watch(&target));
             serve_stream_or_json(ctx.local_agent.clone(), stream, move |hub| {
+                let _viewer = &viewer;
                 serde_json::to_value(hub.sessions_snapshot(&target)).unwrap_or(Value::Null)
             })
             .await
         }
         (&Method::GET, "/v1/local-agent/hooks") => {
-            refresh_hooks_health(&ctx.local_agent);
+            refresh_hooks_health(&ctx.local_agent).await;
             http::json_response(
                 StatusCode::OK,
                 &serde_json::to_value(ctx.local_agent.hooks_health()).unwrap_or(Value::Null),

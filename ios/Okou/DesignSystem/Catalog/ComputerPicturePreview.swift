@@ -158,6 +158,9 @@
 
   // URLProtocol requires restating inherited Sendability. Cancellation can race delivery.
   private final class PicturePreviewTransport: URLProtocol, @unchecked Sendable {
+    private static let deviceID = "19300000-0000-4000-8000-000000000001"
+    private static let stoppedNetworkHost = Mutex<String?>(nil)
+
     override static func canInit(with request: URLRequest) -> Bool { true }
     override static func canonicalRequest(for request: URLRequest) -> URLRequest { request }
     private let cancelled = Mutex(false)
@@ -165,9 +168,11 @@
     override func stopLoading() { cancelled.withLock { $0 = true } }
 
     override func startLoading() {
-      guard let url = request.url, url.host()?.hasSuffix(".computer-preview.invalid") == true,
+      let method = request.httpMethod
+      guard let url = request.url, let host = url.host(),
+        host.hasSuffix(".computer-preview.invalid"),
         let response = HTTPURLResponse(
-          url: url, statusCode: 200, httpVersion: nil,
+          url: url, statusCode: method == "PUT" ? 204 : 200, httpVersion: nil,
           headerFields: ["Content-Type": "application/json"])
       else {
         client?.urlProtocol(self, didFailWithError: URLError(.unsupportedURL))
@@ -175,22 +180,28 @@
       }
       let body: String
       let path = url.path
-      let method = request.httpMethod
       let list = ProcessInfo.processInfo.arguments.contains("--computer-list")
       if method == "GET", path == "/api/org" {
         body = list ? #"{"computerLimit":20}"# : #"{"computerLimit":1}"#
       } else if method == "GET", path == "/api/remote-devices/directory" {
+        let network = Self.stoppedNetworkHost.withLock { $0 == host ? "ask" : "allow" }
         body =
           list
           ? previewList
           : """
-          {"devices":[{"id":"19300000-0000-4000-8000-000000000001","displayName":"Preview Mac",
+          {"devices":[{"id":"\(Self.deviceID)","displayName":"Preview Mac",
           "software":{"product":"desktop","version":"preview"},
           "sharedWithMe":true,"supportsTunnelV3":true,"serviceSessions":true,"supportsResources":true,
           "connections":[{"id":"19300000-0000-4000-8000-000000000002","kind":"desktop",
           "displayName":"Preview Mac","supportsRemoteDesktop":true,"supportsTerminal":true}],
-          "services":[{"service":"exec","action":"ask"},{"service":"forward","action":"allow"}]}]}
+          "services":[{"service":"exec","action":"ask"},{"service":"forward","action":"\(network)"}]}]}
           """
+      } else if !list, method == "PUT",
+        path == "/api/remote-devices/\(Self.deviceID)/service-access",
+        stopsNetworkAccess
+      {
+        Self.stoppedNetworkHost.withLock { $0 = host }
+        body = ""
       } else if method == "GET", list,
         let index = Self.indices.first(where: {
           path == "/api/computer-use/hosts/\(connectionID($0))"
@@ -203,6 +214,15 @@
         return
       }
       deliver(body, response: response)
+    }
+
+    private var stopsNetworkAccess: Bool {
+      guard let stream = request.httpBodyStream ?? request.httpBody.map({ InputStream(data: $0) })
+      else { return false }
+      stream.open()
+      defer { stream.close() }
+      let change = try? JSONSerialization.jsonObject(with: stream) as? [String: String]
+      return change == ["service": "forward", "action": "ask"]
     }
 
     // Opt into a slow first host, an offline one, a terminal-only server,

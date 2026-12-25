@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, HashMap};
 use std::fs::File;
-use std::io::{BufRead, BufReader, Seek, SeekFrom};
+use std::io::{BufRead, BufReader, Read, Seek, SeekFrom};
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -9,7 +9,7 @@ use serde_json::Value;
 use tokio::sync::{oneshot, watch};
 
 use super::{
-    ApprovalDecision, ApprovalResolution, CwdSummary, HOLD_BUDGET_SECS, Harness, HooksHealth,
+    ApprovalDecision, ApprovalResolution, CwdSummary, Harness, HooksHealth,
     PendingApprovalSnapshot, RelayEnvelope, ResolutionOutcome, SessionSnapshot, SessionStatus,
     SessionsSnapshot, SubagentSnapshot, SummarySnapshot, canonicalize_dir, now_ms,
     path_matches_prefix,
@@ -21,11 +21,33 @@ const TRANSCRIPT_RETRY_ATTEMPTS: usize = 5;
 const TRANSCRIPT_RETRY_DELAY_MS: u64 = 50;
 const MAX_ACTIVITY_CHARS: usize = 240;
 const MAX_TRANSCRIPT_TAIL_BYTES: u64 = 256 * 1024;
+const ROLLOUT_TAIL_BYTES: u64 = 256 * 1024;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ResolveError {
     AlreadyResolved(ResolutionOutcome),
     NotFound,
+}
+
+/// The tool call a permission prompt is about. Subagents run concurrently in one
+/// session, so their events must not settle each other's prompts.
+#[derive(Debug, Clone, PartialEq)]
+struct ToolRequest {
+    agent_id: Option<String>,
+    tool_name: String,
+    input: Value,
+}
+
+impl ToolRequest {
+    fn from_payload(payload: &Value) -> Self {
+        Self {
+            agent_id: non_empty_str_field(payload, "agent_id").map(str::to_string),
+            tool_name: str_field(payload, "tool_name")
+                .unwrap_or_default()
+                .to_string(),
+            input: payload.get("tool_input").cloned().unwrap_or(Value::Null),
+        }
+    }
 }
 
 struct SessionRecord {
@@ -39,9 +61,17 @@ struct SessionRecord {
     activity: String,
     agent_pid: u32,
     subagents: HashMap<String, SubagentSnapshot>,
+    /// Prompts only the terminal can answer: questions, and approvals Okou
+    /// passed back.
+    terminal_prompts: Vec<ToolRequest>,
+    /// The main agent finished its turn; background subagents may still run.
+    turn_ended: bool,
+    turn_id: Option<String>,
+    transcript_path: Option<String>,
 }
 
 struct ApprovalRecord {
+    request: ToolRequest,
     snapshot: PendingApprovalSnapshot,
     cwd: String,
     session_key: String,
@@ -56,8 +86,31 @@ struct Inner {
     resolved_order: Vec<String>,
     last_resolution_by_cwd: HashMap<String, ApprovalResolution>,
     hooks: HooksHealth,
-    #[allow(dead_code)]
+    /// Directories whose session list is currently open in an Okou client.
+    viewers: Vec<String>,
     pid_liveness: fn(u32) -> bool,
+}
+
+/// Running Codex processes: shared daemons, and the directory of each terminal.
+#[derive(Debug, Default)]
+pub struct CodexTerminals {
+    pub daemons: Vec<u32>,
+    pub dirs: Vec<String>,
+}
+
+/// Marks a directory's session list as open until dropped.
+pub struct Viewer {
+    hub: Arc<Hub>,
+    path: String,
+}
+
+impl Drop for Viewer {
+    fn drop(&mut self) {
+        let mut guard = self.hub.inner.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(pos) = guard.viewers.iter().position(|p| *p == self.path) {
+            guard.viewers.swap_remove(pos);
+        }
+    }
 }
 
 pub struct Hub {
@@ -87,6 +140,7 @@ impl Hub {
                 resolved_order: Vec::new(),
                 last_resolution_by_cwd: HashMap::new(),
                 hooks: HooksHealth::default(),
+                viewers: Vec::new(),
                 pid_liveness,
             }),
             rev_tx,
@@ -95,6 +149,38 @@ impl Hub {
 
     pub fn subscribe(&self) -> watch::Receiver<u64> {
         self.rev_tx.subscribe()
+    }
+
+    pub fn watch(self: &Arc<Self>, target_path: &str) -> Viewer {
+        let path = canonicalize_dir(target_path);
+        self.inner
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .viewers
+            .push(path.clone());
+        Viewer {
+            hub: self.clone(),
+            path,
+        }
+    }
+
+    /// Whether to hold a `PermissionRequest` for an Okou decision. When the hold
+    /// hides the terminal prompt, only do so while somebody has the session open
+    /// in Okou.
+    pub fn can_hold_approval(&self, env: &RelayEnvelope) -> bool {
+        if !env.harness.can_approve_externally() {
+            return false;
+        }
+        if !env.blocks_terminal_prompt() {
+            return true;
+        }
+        let cwd = canonicalize_dir(&extract_cwd(env.harness, &env.payload));
+        self.inner
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .viewers
+            .iter()
+            .any(|path| path_matches_prefix(&cwd, path))
     }
 
     pub fn set_hooks_health(&self, hooks: HooksHealth) {
@@ -119,7 +205,7 @@ impl Hub {
     }
 
     /// Ingest a non-blocking status event (or replay from spool).
-    /// Returns optional `(session_key, transcript_path)` when a Stop event
+    /// Returns optional `(session_key, transcript_path)` when an event
     /// should trigger an async transcript summary lookup.
     pub fn ingest_status(&self, env: &RelayEnvelope) -> Option<(String, String)> {
         let mut guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
@@ -128,9 +214,11 @@ impl Hub {
         } else {
             now_ms()
         };
-        let (key, transcript) = apply_event(&mut guard, env, observed, None);
-        self.bump_locked(&mut guard);
-        transcript.map(|t| (key, t))
+        let outcome = apply_event(&mut guard, env, observed, false);
+        if outcome.changed {
+            self.bump_locked(&mut guard);
+        }
+        outcome.transcript_path.map(|t| (outcome.session_key, t))
     }
 
     /// Register a pending approval hold for a Claude Code or Codex `PermissionRequest`.
@@ -146,7 +234,7 @@ impl Hub {
         };
         let approval_id = format!("apv_{}", uuid::Uuid::new_v4().simple());
         let mut guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
-        let (session_key, _) = apply_event(&mut guard, env, observed, Some(&approval_id));
+        let session_key = apply_event(&mut guard, env, observed, true).session_key;
 
         let cwd = guard
             .sessions
@@ -163,9 +251,10 @@ impl Hub {
             tool_name,
             command,
             created_at_ms: observed,
-            expires_at_ms: observed.saturating_add(HOLD_BUDGET_SECS * 1_000),
+            expires_at_ms: observed.saturating_add(env.hold_budget_secs() * 1_000),
         };
         guard.approvals.push(ApprovalRecord {
+            request: ToolRequest::from_payload(&env.payload),
             snapshot,
             cwd,
             session_key,
@@ -250,13 +339,14 @@ impl Hub {
             .iter()
             .any(|a| a.session_key == rec.session_key);
         if let Some(session) = guard.sessions.get_mut(&rec.session_key)
-            && !still_waiting
             && session.status == SessionStatus::WaitingApproval
         {
-            session.status = match outcome {
-                ResolutionOutcome::Denied => SessionStatus::Idle,
-                _ => SessionStatus::Running,
-            };
+            if outcome == ResolutionOutcome::Timeout {
+                // Handed back to the terminal, which is still asking.
+                session.terminal_prompts.push(rec.request);
+            } else if !still_waiting && session.terminal_prompts.is_empty() {
+                session.status = SessionStatus::Running;
+            }
             session.updated_at_ms = now;
         }
         record_resolution(
@@ -286,7 +376,7 @@ impl Hub {
         }
     }
 
-    /// Evict expired idle sessions and transition sessions whose CLI process died.
+    /// Drop sessions whose CLI process exited and finished sessions past retention.
     pub fn gc(&self, current_ms: u64) {
         let mut guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         let mut changed = false;
@@ -294,51 +384,14 @@ impl Hub {
 
         let dead_keys: Vec<String> = guard
             .sessions
-            .iter()
-            .filter_map(|(k, s)| {
-                if s.agent_pid > 1
-                    && matches!(
-                        s.status,
-                        SessionStatus::Running | SessionStatus::WaitingApproval
-                    )
-                    && !probe(s.agent_pid)
-                {
-                    Some(k.clone())
-                } else {
-                    None
-                }
-            })
+            .values()
+            .filter(|s| s.agent_pid > 1 && !probe(s.agent_pid))
+            .map(|s| s.key.clone())
             .collect();
-
         for key in dead_keys {
-            if let Some(s) = guard.sessions.get_mut(&key) {
-                s.status = SessionStatus::Done;
-                s.updated_at_ms = current_ms;
-                changed = true;
-            }
-            let orphan_ids: Vec<String> = guard
-                .approvals
-                .iter()
-                .filter(|a| a.session_key == key)
-                .map(|a| a.snapshot.id.clone())
-                .collect();
-            for id in orphan_ids {
-                if let Some(pos) = guard.approvals.iter().position(|a| a.snapshot.id == id) {
-                    let mut rec = guard.approvals.remove(pos);
-                    if let Some(tx) = rec.responder.take() {
-                        let _ = tx.send(ApprovalDecision::pass());
-                    }
-                    record_resolution(
-                        &mut guard,
-                        rec.snapshot.id,
-                        rec.snapshot.harness,
-                        &rec.cwd,
-                        ResolutionOutcome::Terminal,
-                        current_ms,
-                    );
-                    changed = true;
-                }
-            }
+            guard.sessions.remove(&key);
+            release_approvals(&mut guard, &key, current_ms, |_| true);
+            changed = true;
         }
 
         let before = guard.sessions.len();
@@ -350,6 +403,94 @@ impl Hub {
             changed = true;
         }
         if changed {
+            self.bump_locked(&mut guard);
+        }
+    }
+
+    pub fn has_codex_sessions(&self) -> bool {
+        let guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        guard.sessions.values().any(|s| s.harness == Harness::Codex)
+    }
+
+    /// Codex sessions run in a shared daemon that outlives the terminal, and no
+    /// hook fires when the terminal closes. Keep at most as many sessions per
+    /// directory as there are terminals open in it, dropping the finished ones.
+    pub fn prune_closed_codex_sessions(&self, terminals: &CodexTerminals) {
+        let mut guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        let mut hosted: Vec<(&str, bool, u64, &str)> = guard
+            .sessions
+            .values()
+            .filter(|s| s.harness == Harness::Codex && terminals.daemons.contains(&s.agent_pid))
+            .map(|s| {
+                (
+                    s.cwd.as_str(),
+                    s.is_active(),
+                    s.updated_at_ms,
+                    s.key.as_str(),
+                )
+            })
+            .collect();
+        // Active sessions take the open terminals first, then the most recent.
+        hosted.sort_by(|a, b| b.cmp(a));
+        let mut seen: HashMap<&str, usize> = HashMap::new();
+        let mut closed = Vec::new();
+        for (cwd, active, _, key) in hosted {
+            let position = seen.entry(cwd).or_insert(0);
+            *position += 1;
+            let open = terminals.dirs.iter().filter(|dir| *dir == cwd).count();
+            if !active && *position > open {
+                closed.push(key.to_string());
+            }
+        }
+        if closed.is_empty() {
+            return;
+        }
+        for key in closed {
+            guard.sessions.remove(&key);
+        }
+        self.bump_locked(&mut guard);
+    }
+
+    /// Codex runs no hook when a turn fails (for example on an API error), so
+    /// read how the active turn ended from its rollout file.
+    pub fn sync_codex_turns(&self) {
+        let active: Vec<(String, String, String)> = {
+            let guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+            guard
+                .sessions
+                .values()
+                .filter(|s| s.harness == Harness::Codex && s.is_active())
+                .filter_map(|s| {
+                    Some((
+                        s.key.clone(),
+                        s.turn_id.clone()?,
+                        s.transcript_path.clone()?,
+                    ))
+                })
+                .collect()
+        };
+        for (key, turn_id, path) in active {
+            let Some(end) = read_codex_turn_end(Path::new(&path), &turn_id) else {
+                continue;
+            };
+            let mut guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+            let Some(session) = guard.sessions.get_mut(&key) else {
+                continue;
+            };
+            // A hook may have moved the session on while the file was read.
+            if !session.is_active() || session.turn_id.as_deref() != Some(turn_id.as_str()) {
+                continue;
+            }
+            session.status = end.status;
+            if let Some(message) = end.message {
+                session.activity = truncate_chars(&message, MAX_ACTIVITY_CHARS);
+            }
+            session.turn_ended = true;
+            session.terminal_prompts.clear();
+            session.subagents.clear();
+            let now = now_ms();
+            session.updated_at_ms = now;
+            release_approvals(&mut guard, &key, now, |_| true);
             self.bump_locked(&mut guard);
         }
     }
@@ -490,22 +631,175 @@ fn record_resolution(
     }
 }
 
+/// Drop the session's pending approvals that `settled` says were answered in the
+/// terminal, letting their hooks exit without a decision.
+fn release_approvals(
+    inner: &mut Inner,
+    session_key: &str,
+    at_ms: u64,
+    settled: impl Fn(&ToolRequest) -> bool,
+) {
+    let (released, kept) = std::mem::take(&mut inner.approvals)
+        .into_iter()
+        .partition(|a| a.session_key == session_key && settled(&a.request));
+    inner.approvals = kept;
+    let released: Vec<ApprovalRecord> = released;
+    for mut rec in released {
+        if let Some(tx) = rec.responder.take() {
+            let _ = tx.send(ApprovalDecision::pass());
+        }
+        record_resolution(
+            inner,
+            rec.snapshot.id,
+            rec.snapshot.harness,
+            &rec.cwd,
+            ResolutionOutcome::Terminal,
+            at_ms,
+        );
+    }
+}
+
+/// Clear the prompts an event proves are no longer waiting.
+fn settle_prompts(inner: &mut Inner, key: &str, event: &str, payload: &Value, at_ms: u64) {
+    let source = ToolRequest::from_payload(payload);
+    let background = running_background_subagents(payload);
+    let settled = |request: &ToolRequest, exact: bool| match event {
+        "PostToolUse" | "PostToolUseFailure" => {
+            request.agent_id == source.agent_id
+                && request.tool_name == source.tool_name
+                && (!exact || request.input == source.input)
+        }
+        "PostToolBatch" | "SubagentStop" => request.agent_id == source.agent_id,
+        "UserPromptSubmit" | "StopFailure" => request.agent_id.is_none(),
+        "Stop" => request
+            .agent_id
+            .as_ref()
+            .is_none_or(|id| !background.iter().any(|sub| sub.id == *id)),
+        "Interrupt" => true,
+        _ => false,
+    };
+    release_approvals(inner, key, at_ms, |request| settled(request, true));
+    if let Some(session) = inner.sessions.get_mut(key) {
+        // Answering a question changes its input, so match prompts by tool.
+        session
+            .terminal_prompts
+            .retain(|request| !settled(request, false));
+    }
+}
+
+/// Subagents Claude Code reports as still running when it ends a turn. Background
+/// shells are excluded: a dev server would keep the session running forever.
+fn running_background_subagents(payload: &Value) -> Vec<SubagentSnapshot> {
+    payload
+        .get("background_tasks")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter(|task| {
+            str_field(task, "type") == Some("subagent")
+                && str_field(task, "status") == Some("running")
+        })
+        .filter_map(|task| {
+            let id = non_empty_str_field(task, "id")?;
+            Some(SubagentSnapshot {
+                id: id.to_string(),
+                name: truncate_chars(non_empty_str_field(task, "agent_type").unwrap_or(id), 80),
+                status: SessionStatus::Running,
+                started_at_ms: 0,
+            })
+        })
+        .collect()
+}
+
+struct CodexTurnEnd {
+    status: SessionStatus,
+    message: Option<String>,
+}
+
+fn read_codex_turn_end(path: &Path, turn_id: &str) -> Option<CodexTurnEnd> {
+    let mut file = File::open(path).ok()?;
+    let len = file.metadata().ok()?.len();
+    file.seek(SeekFrom::Start(len.saturating_sub(ROLLOUT_TAIL_BYTES)))
+        .ok()?;
+    let mut tail = Vec::new();
+    file.read_to_end(&mut tail).ok()?;
+    String::from_utf8_lossy(&tail)
+        .lines()
+        .rev()
+        .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+        .filter(|entry| str_field(entry, "type") == Some("event_msg"))
+        .find_map(|entry| {
+            let event = entry.get("payload")?;
+            if str_field(event, "turn_id") != Some(turn_id) {
+                return None;
+            }
+            match str_field(event, "type")? {
+                "task_complete" => {
+                    let error = event
+                        .get("error")
+                        .and_then(|e| non_empty_str_field(e, "message"));
+                    Some(match error {
+                        Some(raw) => CodexTurnEnd {
+                            status: SessionStatus::Error,
+                            message: Some(api_error_message(raw)),
+                        },
+                        None => CodexTurnEnd {
+                            status: SessionStatus::Done,
+                            message: non_empty_str_field(event, "last_agent_message")
+                                .map(str::to_string),
+                        },
+                    })
+                }
+                "turn_aborted" => Some(CodexTurnEnd {
+                    status: SessionStatus::Idle,
+                    message: None,
+                }),
+                _ => None,
+            }
+        })
+}
+
+/// Codex records the raw API response body; show just its message when present.
+fn api_error_message(raw: &str) -> String {
+    serde_json::from_str::<Value>(raw)
+        .ok()
+        .and_then(|body| {
+            body.get("error")
+                .and_then(|e| non_empty_str_field(e, "message"))
+                .map(str::to_string)
+        })
+        .unwrap_or_else(|| raw.to_string())
+}
+
+impl SessionRecord {
+    fn is_active(&self) -> bool {
+        matches!(
+            self.status,
+            SessionStatus::Running | SessionStatus::WaitingApproval
+        )
+    }
+}
+
+struct ApplyOutcome {
+    session_key: String,
+    changed: bool,
+    transcript_path: Option<String>,
+}
+
 fn apply_event(
     inner: &mut Inner,
     env: &RelayEnvelope,
     observed_at_ms: u64,
-    _pending_approval_id: Option<&str>,
-) -> (String, Option<String>) {
+    held_for_okou: bool,
+) -> ApplyOutcome {
     let payload = &env.payload;
 
     // Antigravity subagents share `rootConversationId` with their parent session.
     if env.harness == Harness::Antigravity
         && let (Some(conv_id), Some(root_id)) = (
-            str_field(payload, "conversationId"),
-            str_field(payload, "rootConversationId"),
+            non_empty_str_field(payload, "conversationId"),
+            non_empty_str_field(payload, "rootConversationId"),
         )
-        && !conv_id.is_empty()
-        && !root_id.is_empty()
         && conv_id != root_id
     {
         let parent_key = format!("antigravity:{root_id}");
@@ -535,11 +829,28 @@ fn apply_event(
                     });
             }
             parent.updated_at_ms = observed_at_ms;
-            return (parent_key, None);
+            return ApplyOutcome {
+                session_key: parent_key,
+                changed: true,
+                transcript_path: None,
+            };
         }
     }
 
-    let session_id = extract_session_id(env.harness, payload);
+    // `agy` runs statusLine during startup/auth before a conversation exists
+    // (`conversation_id: ""`). Ignore empty-ID StatusLine frames so they do
+    // not leave a blank ghost session alongside the real conversation UUID.
+    let session_id = match extract_session_id_opt(env.harness, payload) {
+        Some(id) => id,
+        None if env.event == "StatusLine" => {
+            return ApplyOutcome {
+                session_key: String::new(),
+                changed: false,
+                transcript_path: None,
+            };
+        }
+        None => "default".to_string(),
+    };
     let key = format!("{}:{session_id}", env.harness.as_str());
     let raw_cwd = extract_cwd(env.harness, payload);
     let cwd = if raw_cwd.is_empty() {
@@ -553,19 +864,19 @@ fn apply_event(
     };
 
     if env.event == "SessionEnd" {
-        clear_session_approvals(inner, &key, observed_at_ms);
-        inner.sessions.remove(&key);
-        return (key, None);
+        let cleared = clear_session_approvals(inner, &key, observed_at_ms);
+        let removed = inner.sessions.remove(&key).is_some();
+        return ApplyOutcome {
+            session_key: key,
+            changed: removed || cleared,
+            transcript_path: None,
+        };
     }
 
-    // Claude PostToolBatch / PostToolUse releases any stale PermissionRequest on this session.
-    if matches!(
-        env.event.as_str(),
-        "PostToolBatch" | "PostToolUse" | "PostToolUseFailure" | "Stop" | "Interrupt"
-    ) {
-        clear_session_approvals(inner, &key, observed_at_ms);
-    }
+    settle_prompts(inner, &key, &env.event, payload, observed_at_ms);
+    let held_approval = held_for_okou || inner.approvals.iter().any(|a| a.session_key == key);
 
+    let is_new = !inner.sessions.contains_key(&key);
     let record = inner
         .sessions
         .entry(key.clone())
@@ -580,45 +891,100 @@ fn apply_event(
             activity: String::new(),
             agent_pid: env.ppid,
             subagents: HashMap::new(),
+            terminal_prompts: Vec::new(),
+            turn_ended: false,
+            turn_id: None,
+            transcript_path: None,
         });
 
+    let cwd_changed = !cwd.is_empty() && record.cwd != cwd;
     if !cwd.is_empty() {
         record.cwd = cwd;
     }
     if env.ppid > 1 {
         record.agent_pid = env.ppid;
     }
+
+    if env.event == "StatusLine" {
+        let mut changed = is_new || cwd_changed;
+        if str_field(payload, "agent_state") == Some("idle")
+            && matches!(
+                record.status,
+                SessionStatus::Running | SessionStatus::WaitingApproval
+            )
+        {
+            record.status = SessionStatus::Idle;
+            changed = true;
+        }
+        let mut transcript = None;
+        if record.activity.is_empty() {
+            if let Some(title) = non_empty_str_field(payload, "conversation_title") {
+                record.activity = truncate_chars(title, MAX_ACTIVITY_CHARS);
+                changed = true;
+            } else if is_new {
+                transcript = non_empty_str_field(payload, "transcript_path")
+                    .or_else(|| non_empty_str_field(payload, "transcriptPath"))
+                    .map(str::to_string);
+            }
+        }
+        if changed {
+            record.updated_at_ms = observed_at_ms;
+        }
+        return ApplyOutcome {
+            session_key: key,
+            changed,
+            transcript_path: transcript,
+        };
+    }
+
     record.updated_at_ms = observed_at_ms;
+    if env.harness == Harness::Codex {
+        for (slot, field) in [
+            (&mut record.turn_id, "turn_id"),
+            (&mut record.transcript_path, "transcript_path"),
+        ] {
+            if let Some(value) = non_empty_str_field(payload, field) {
+                *slot = Some(value.to_string());
+            }
+        }
+    }
+    let from_main_agent = non_empty_str_field(payload, "agent_id").is_none();
+    let waiting = held_approval || !record.terminal_prompts.is_empty();
 
     match env.event.as_str() {
         "SessionStart" => {
             record.status = SessionStatus::Idle;
-        }
-        "StatusLine" => {
-            if str_field(payload, "agent_state") == Some("idle") {
-                record.status = SessionStatus::Idle;
-            }
         }
         "UserPromptSubmit" | "PreInvocation" => {
             if record.status != SessionStatus::Running {
                 record.started_at_ms = observed_at_ms;
             }
             record.status = SessionStatus::Running;
-            if let Some(prompt) = str_field(payload, "prompt")
-                .or_else(|| str_field(payload, "lastUserInput"))
-                .filter(|p| !p.trim().is_empty())
+            record.turn_ended = false;
+            // Claude Code resumes itself with this prompt when a background task ends.
+            if let Some(prompt) = non_empty_str_field(payload, "prompt")
+                .or_else(|| non_empty_str_field(payload, "lastUserInput"))
+                .filter(|prompt| !prompt.starts_with("<task-notification>"))
             {
-                record.activity = truncate_chars(prompt.trim(), MAX_ACTIVITY_CHARS);
+                record.activity = truncate_chars(prompt, MAX_ACTIVITY_CHARS);
             }
         }
         "PreToolUse" | "PostToolUse" | "PostToolUseFailure" | "PostToolBatch"
         | "PostInvocation" => {
-            if record.status != SessionStatus::Running {
-                record.started_at_ms = observed_at_ms;
+            if env.event == "PreToolUse" && from_main_agent {
+                record.turn_ended = false;
             }
-            record.status = SessionStatus::Running;
+            // Hooks are asynchronous: a tool result can arrive after `Stop`.
+            if !record.turn_ended || !record.subagents.is_empty() {
+                if !record.is_active() {
+                    record.started_at_ms = observed_at_ms;
+                }
+                record.status = SessionStatus::Running;
+            }
             let (tool, cmd) = extract_tool_and_command(env.harness, payload);
-            if !cmd.is_empty() {
+            if waiting || (record.turn_ended && record.subagents.is_empty()) {
+                // Keep showing the prompt, or the final reply.
+            } else if !cmd.is_empty() {
                 record.activity = truncate_chars(&cmd, MAX_ACTIVITY_CHARS);
             } else if !tool.is_empty() {
                 record.activity = tool;
@@ -631,16 +997,21 @@ fn apply_event(
                 if cmd.is_empty() { &tool } else { &cmd },
                 MAX_ACTIVITY_CHARS,
             );
+            if !held_for_okou {
+                record
+                    .terminal_prompts
+                    .push(ToolRequest::from_payload(payload));
+            }
         }
         "SubagentStart" => {
-            let sub_id = str_field(payload, "agent_id")
-                .or_else(|| str_field(payload, "subagent_id"))
-                .or_else(|| str_field(payload, "tool_use_id"))
+            let sub_id = non_empty_str_field(payload, "agent_id")
+                .or_else(|| non_empty_str_field(payload, "subagent_id"))
+                .or_else(|| non_empty_str_field(payload, "tool_use_id"))
                 .unwrap_or("subagent")
                 .to_string();
-            let sub_name = str_field(payload, "agent_type")
-                .or_else(|| str_field(payload, "subagent_type"))
-                .or_else(|| str_field(payload, "description"))
+            let sub_name = non_empty_str_field(payload, "agent_type")
+                .or_else(|| non_empty_str_field(payload, "subagent_type"))
+                .or_else(|| non_empty_str_field(payload, "description"))
                 .unwrap_or(&sub_id)
                 .to_string();
             record.subagents.insert(
@@ -654,13 +1025,16 @@ fn apply_event(
             );
         }
         "SubagentStop" => {
-            if let Some(sub_id) = str_field(payload, "agent_id")
-                .or_else(|| str_field(payload, "subagent_id"))
-                .or_else(|| str_field(payload, "tool_use_id"))
+            if let Some(sub_id) = non_empty_str_field(payload, "agent_id")
+                .or_else(|| non_empty_str_field(payload, "subagent_id"))
+                .or_else(|| non_empty_str_field(payload, "tool_use_id"))
             {
                 record.subagents.remove(sub_id);
             } else {
                 record.subagents.clear();
+            }
+            if record.turn_ended && record.subagents.is_empty() && record.is_active() {
+                record.status = SessionStatus::Done;
             }
         }
         "Interrupt" => {
@@ -668,38 +1042,89 @@ fn apply_event(
             record.subagents.clear();
         }
         "Stop" | "StopFailure" => {
-            record.status = if env.event == "StopFailure" {
-                SessionStatus::Error
+            let is_error = env.event == "StopFailure"
+                || (env.harness == Harness::Antigravity
+                    && str_field(payload, "terminationReason") == Some("ERROR"));
+            record.turn_ended = true;
+            if is_error {
+                record.status = SessionStatus::Error;
             } else {
-                SessionStatus::Done
-            };
-            record.subagents.clear();
-            if let Some(msg) = str_field(payload, "last_assistant_message")
-                .or_else(|| str_field(payload, "assistantMessage"))
-                .filter(|m| !m.trim().is_empty())
-            {
-                record.activity = truncate_chars(msg.trim(), MAX_ACTIVITY_CHARS);
-                return (key, None);
+                let mut running = HashMap::new();
+                for mut sub in running_background_subagents(payload) {
+                    sub.started_at_ms = observed_at_ms;
+                    let known = record.subagents.remove(&sub.id).unwrap_or(sub);
+                    running.insert(known.id.clone(), known);
+                }
+                record.status = if waiting {
+                    SessionStatus::WaitingApproval
+                } else if running.is_empty() {
+                    SessionStatus::Done
+                } else {
+                    SessionStatus::Running
+                };
+                record.subagents = running;
+                if waiting {
+                    return ApplyOutcome {
+                        session_key: key,
+                        changed: true,
+                        transcript_path: None,
+                    };
+                }
             }
-            let transcript = str_field(payload, "transcript_path")
-                .or_else(|| str_field(payload, "transcriptPath"))
-                .filter(|p| !p.trim().is_empty())
+            // Claude Code's `error` is only a category such as `unknown`; the text
+            // shown in the terminal is the last message. `agy` puts the text in `error`.
+            let error_text = is_error
+                .then(|| non_empty_str_field(payload, "error"))
+                .flatten();
+            let message = non_empty_str_field(payload, "last_assistant_message")
+                .or_else(|| non_empty_str_field(payload, "assistantMessage"));
+            let summary = if env.harness == Harness::Antigravity {
+                error_text.or(message)
+            } else {
+                message.or(error_text)
+            };
+            if let Some(msg) = summary {
+                record.activity = truncate_chars(msg, MAX_ACTIVITY_CHARS);
+                return ApplyOutcome {
+                    session_key: key,
+                    changed: true,
+                    transcript_path: None,
+                };
+            }
+            let transcript = non_empty_str_field(payload, "transcript_path")
+                .or_else(|| non_empty_str_field(payload, "transcriptPath"))
                 .map(str::to_string);
-            return (key, transcript);
+            return ApplyOutcome {
+                session_key: key,
+                changed: true,
+                transcript_path: transcript,
+            };
+        }
+        _ => {}
+    }
+    match record.status {
+        SessionStatus::Running if waiting => record.status = SessionStatus::WaitingApproval,
+        SessionStatus::WaitingApproval if !waiting && env.event != "PermissionRequest" => {
+            record.status = SessionStatus::Running;
         }
         _ => {}
     }
 
-    (key, None)
+    ApplyOutcome {
+        session_key: key,
+        changed: true,
+        transcript_path: None,
+    }
 }
 
-fn clear_session_approvals(inner: &mut Inner, session_key: &str, observed_at_ms: u64) {
+fn clear_session_approvals(inner: &mut Inner, session_key: &str, observed_at_ms: u64) -> bool {
     let stale_ids: Vec<String> = inner
         .approvals
         .iter()
         .filter(|a| a.session_key == session_key)
         .map(|a| a.snapshot.id.clone())
         .collect();
+    let cleared = !stale_ids.is_empty();
     for id in stale_ids {
         if let Some(pos) = inner.approvals.iter().position(|a| a.snapshot.id == id) {
             let mut rec = inner.approvals.remove(pos);
@@ -716,38 +1141,56 @@ fn clear_session_approvals(inner: &mut Inner, session_key: &str, observed_at_ms:
             );
         }
     }
+    cleared
 }
 
 fn str_field<'a>(value: &'a Value, key: &str) -> Option<&'a str> {
     value.get(key).and_then(Value::as_str)
 }
 
-fn extract_session_id(harness: Harness, payload: &Value) -> String {
+fn non_empty_str_field<'a>(value: &'a Value, key: &str) -> Option<&'a str> {
+    str_field(value, key)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+}
+
+fn extract_session_id_opt(harness: Harness, payload: &Value) -> Option<String> {
     match harness {
-        Harness::Antigravity => str_field(payload, "rootConversationId")
-            .or_else(|| str_field(payload, "conversationId"))
-            .or_else(|| str_field(payload, "conversation_id"))
-            .unwrap_or("default")
-            .to_string(),
-        Harness::Claude | Harness::Codex => str_field(payload, "session_id")
-            .or_else(|| str_field(payload, "thread_id"))
-            .unwrap_or("default")
-            .to_string(),
+        Harness::Antigravity => non_empty_str_field(payload, "rootConversationId")
+            .or_else(|| non_empty_str_field(payload, "conversationId"))
+            .or_else(|| non_empty_str_field(payload, "conversation_id"))
+            .map(str::to_string),
+        Harness::Claude | Harness::Codex => non_empty_str_field(payload, "session_id")
+            .or_else(|| non_empty_str_field(payload, "thread_id"))
+            .map(str::to_string),
     }
 }
 
+fn extract_session_id(harness: Harness, payload: &Value) -> String {
+    extract_session_id_opt(harness, payload).unwrap_or_else(|| "default".to_string())
+}
+
 fn extract_cwd(harness: Harness, payload: &Value) -> String {
-    if let Some(cwd) = str_field(payload, "cwd").filter(|s| !s.trim().is_empty()) {
+    if let Some(cwd) = non_empty_str_field(payload, "cwd") {
         return cwd.to_string();
     }
-    if harness == Harness::Antigravity
-        && let Some(first) = payload
+    if harness == Harness::Antigravity {
+        if let Some(first) = payload
             .get("workspacePaths")
             .and_then(Value::as_array)
             .and_then(|arr| arr.first())
             .and_then(Value::as_str)
-    {
-        return first.to_string();
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            return first.to_string();
+        }
+        if let Some(workspace) = payload.get("workspace")
+            && let Some(dir) = non_empty_str_field(workspace, "project_dir")
+                .or_else(|| non_empty_str_field(workspace, "current_dir"))
+        {
+            return dir.to_string();
+        }
     }
     String::new()
 }
@@ -766,7 +1209,11 @@ fn extract_tool_and_command(harness: Harness, payload: &Value) -> (String, Strin
                 a.get("CommandLine")
                     .or_else(|| a.get("command"))
                     .or_else(|| a.get("Path"))
+                    .or_else(|| a.get("AbsolutePath"))
                     .or_else(|| a.get("TargetFile"))
+                    .or_else(|| a.get("FilePath"))
+                    .or_else(|| a.get("SearchPath"))
+                    .or_else(|| a.get("DirectoryPath"))
                     .or_else(|| a.get("Query"))
             })
             .and_then(Value::as_str)
@@ -785,6 +1232,13 @@ fn extract_tool_and_command(harness: Harness, payload: &Value) -> (String, Strin
         .unwrap_or_default()
         .to_string();
     let input = payload.get("tool_input");
+    if let Some(question) = input
+        .and_then(|i| i.get("questions"))
+        .and_then(|questions| questions.get(0))
+        .and_then(|first| non_empty_str_field(first, "question"))
+    {
+        return (name, question.to_string());
+    }
     let detail = input
         .and_then(|i| {
             i.get("command")
@@ -858,6 +1312,12 @@ fn extract_assistant_text(val: &Value) -> Option<String> {
                 return Some(text.to_string());
             }
         }
+    }
+    // Antigravity (`agy`) JSONL shape: {"type":"PLANNER_RESPONSE","content":"..."}
+    if val.get("type").and_then(Value::as_str) == Some("PLANNER_RESPONSE")
+        && let Some(text) = val.get("content").and_then(Value::as_str)
+    {
+        return Some(text.to_string());
     }
     // Codex / generic JSONL shape: {"role":"assistant","content":"..."} or {"type":"agent_message","text":"..."}
     if let Some(text) = val.get("text").and_then(Value::as_str)
@@ -1093,5 +1553,432 @@ mod tests {
             agy_snap.sessions[0].subagents[0].name,
             "subagent-中文会话标识"
         );
+    }
+
+    #[test]
+    fn antigravity_statusline_ignores_empty_conversation_id_and_uses_title_without_duplicating() {
+        let hub = Hub::with_liveness_probe(|_| true);
+
+        // Startup StatusLine before any conversation exists emits empty conversation_id.
+        hub.ingest_status(&RelayEnvelope {
+            observed_at_ms: 1_000,
+            ..env(
+                Harness::Antigravity,
+                "StatusLine",
+                json!({
+                    "cwd": "/tmp/coffee-watch",
+                    "session_id": "",
+                    "conversation_id": "",
+                    "agent_state": "authenticating"
+                }),
+            )
+        });
+        assert!(
+            hub.sessions_snapshot("/tmp/coffee-watch")
+                .sessions
+                .is_empty()
+        );
+
+        // Real conversation starts via PreInvocation with empty rootConversationId.
+        hub.ingest_status(&RelayEnvelope {
+            observed_at_ms: 2_000,
+            ..env(
+                Harness::Antigravity,
+                "PreInvocation",
+                json!({
+                    "rootConversationId": "",
+                    "conversationId": "conv-1",
+                    "cwd": "/tmp/coffee-watch",
+                    "lastUserInput": "Check espresso recipe"
+                }),
+            )
+        });
+        let running = hub.sessions_snapshot("/tmp/coffee-watch");
+        assert_eq!(running.sessions.len(), 1);
+        assert_eq!(running.sessions[0].key, "antigravity:conv-1");
+        assert_eq!(running.sessions[0].status, SessionStatus::Running);
+        assert_eq!(running.sessions[0].activity, "Check espresso recipe");
+
+        // Subsequent StatusLine on the same conversation keeps a single session,
+        // preserves existing activity, and does not reset updated_at_ms on no-op refreshes.
+        hub.ingest_status(&RelayEnvelope {
+            observed_at_ms: 5_000,
+            ..env(
+                Harness::Antigravity,
+                "StatusLine",
+                json!({
+                    "cwd": "/tmp/coffee-watch",
+                    "conversation_id": "conv-1",
+                    "conversation_title": "Espresso recipe",
+                    "agent_state": "idle"
+                }),
+            )
+        });
+        let idle = hub.sessions_snapshot("/tmp/coffee-watch");
+        assert_eq!(idle.sessions.len(), 1);
+        assert_eq!(idle.sessions[0].status, SessionStatus::Idle);
+        assert_eq!(idle.sessions[0].activity, "Check espresso recipe");
+        assert_eq!(idle.sessions[0].updated_at_ms, 5_000);
+
+        let rev_before_noop = idle.revision;
+        hub.ingest_status(&RelayEnvelope {
+            observed_at_ms: 9_000,
+            ..env(
+                Harness::Antigravity,
+                "StatusLine",
+                json!({
+                    "cwd": "/tmp/coffee-watch",
+                    "conversation_id": "conv-1",
+                    "conversation_title": "Espresso recipe",
+                    "agent_state": "idle"
+                }),
+            )
+        });
+        let after_noop = hub.sessions_snapshot("/tmp/coffee-watch");
+        assert_eq!(after_noop.revision, rev_before_noop);
+        assert_eq!(after_noop.sessions[0].updated_at_ms, 5_000);
+
+        // Resumed session seen first via StatusLine populates activity from conversation_title.
+        hub.ingest_status(&RelayEnvelope {
+            observed_at_ms: 10_000,
+            ..env(
+                Harness::Antigravity,
+                "StatusLine",
+                json!({
+                    "cwd": "/tmp/coffee-watch",
+                    "conversation_id": "conv-2",
+                    "conversation_title": "Dial in grinder",
+                    "agent_state": "idle"
+                }),
+            )
+        });
+        let resumed = hub.sessions_snapshot("/tmp/coffee-watch");
+        let conv2 = resumed
+            .sessions
+            .iter()
+            .find(|s| s.session_id == "conv-2")
+            .expect("resumed session");
+        assert_eq!(conv2.activity, "Dial in grinder");
+    }
+
+    #[test]
+    fn reads_antigravity_planner_response_from_transcript_jsonl() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("transcript.jsonl");
+        std::fs::write(
+            &path,
+            concat!(
+                r#"{"step_index":1,"type":"PLANNER_RESPONSE","status":"DONE","thinking":"Checking","tool_calls":[{"name":"read_file"}]}"#,
+                "\n",
+                r#"{"step_index":2,"type":"PLANNER_RESPONSE","status":"DONE","content":"Fixed the Antigravity hook format."}"#,
+                "\n",
+            ),
+        )
+        .unwrap();
+
+        let summary = read_last_assistant_summary(path.to_str().unwrap());
+        assert_eq!(
+            summary.as_deref(),
+            Some("Fixed the Antigravity hook format.")
+        );
+    }
+
+    fn claude(hub: &Hub, event: &str, mut payload: Value) {
+        payload["session_id"] = json!("c1");
+        payload["cwd"] = json!("/tmp/proj");
+        hub.ingest_status(&env(Harness::Claude, event, payload));
+    }
+
+    fn only_session(hub: &Hub) -> SessionSnapshot {
+        let mut sessions = hub.sessions_snapshot("/tmp/proj").sessions;
+        assert_eq!(sessions.len(), 1);
+        sessions.remove(0)
+    }
+
+    #[test]
+    fn claude_api_failure_shows_the_terminal_message_not_its_category() {
+        let hub = Hub::with_liveness_probe(|_| true);
+        claude(
+            &hub,
+            "StopFailure",
+            json!({
+                "error": "unknown",
+                "last_assistant_message": "API Error: 400 bad request"
+            }),
+        );
+        let session = only_session(&hub);
+        assert_eq!(session.status, SessionStatus::Error);
+        assert_eq!(session.activity, "API Error: 400 bad request");
+    }
+
+    #[tokio::test]
+    async fn parallel_subagent_does_not_settle_another_subagents_approval() {
+        let hub = Hub::with_liveness_probe(|_| true);
+        let write = json!({ "file_path": "/tmp/proj/out.txt" });
+        for id in ["reader", "writer"] {
+            claude(&hub, "SubagentStart", json!({ "agent_id": id }));
+        }
+        let (approval, rx) = hub.register_approval(&env(
+            Harness::Claude,
+            "PermissionRequest",
+            json!({
+                "session_id": "c1", "cwd": "/tmp/proj", "agent_id": "writer",
+                "tool_name": "Write", "tool_input": write
+            }),
+        ));
+
+        let read = json!({
+            "agent_id": "reader", "tool_name": "Read", "tool_input": { "file_path": "a.txt" }
+        });
+        for event in ["PreToolUse", "PostToolUse", "PostToolBatch", "SubagentStop"] {
+            claude(&hub, event, read.clone());
+        }
+        claude(
+            &hub,
+            "Stop",
+            json!({ "background_tasks": [
+                { "id": "writer", "type": "subagent", "status": "running", "agent_type": "general" }
+            ]}),
+        );
+        assert_eq!(hub.sessions_snapshot("/tmp/proj").approvals.len(), 1);
+        let waiting = only_session(&hub);
+        assert_eq!(waiting.status, SessionStatus::WaitingApproval);
+        assert_eq!(waiting.activity, "Write /tmp/proj/out.txt");
+
+        // The writer finishing that same call means the terminal answered it.
+        claude(
+            &hub,
+            "PostToolUse",
+            json!({ "agent_id": "writer", "tool_name": "Write", "tool_input": write }),
+        );
+        assert!(hub.sessions_snapshot("/tmp/proj").approvals.is_empty());
+        assert_eq!(rx.await.unwrap().decision, "pass");
+        assert_eq!(only_session(&hub).status, SessionStatus::Running);
+        assert_eq!(
+            hub.resolve_approval(&approval, ApprovalDecision::allow()),
+            Err(ResolveError::AlreadyResolved(ResolutionOutcome::Terminal))
+        );
+    }
+
+    #[test]
+    fn background_subagents_keep_the_session_running_after_the_turn_ends() {
+        let hub = Hub::with_liveness_probe(|_| true);
+        claude(&hub, "UserPromptSubmit", json!({ "prompt": "Audit it" }));
+        claude(
+            &hub,
+            "SubagentStart",
+            json!({ "agent_id": "bg", "agent_type": "auditor" }),
+        );
+        claude(
+            &hub,
+            "Stop",
+            json!({
+                "last_assistant_message": "Started an audit",
+                "background_tasks": [
+                    { "id": "bg", "type": "subagent", "status": "running", "agent_type": "auditor" },
+                    { "id": "sh", "type": "shell", "status": "running", "description": "dev server" }
+                ]
+            }),
+        );
+        let running = only_session(&hub);
+        assert_eq!(running.status, SessionStatus::Running);
+        assert_eq!(running.activity, "Started an audit");
+        assert_eq!(running.subagents.len(), 1);
+        assert_eq!(running.subagents[0].name, "auditor");
+
+        claude(&hub, "SubagentStop", json!({ "agent_id": "bg" }));
+        assert_eq!(only_session(&hub).status, SessionStatus::Done);
+
+        claude(
+            &hub,
+            "UserPromptSubmit",
+            json!({ "prompt": "<task-notification>\n<task-id>bg</task-id>" }),
+        );
+        assert_eq!(only_session(&hub).activity, "Started an audit");
+
+        // A lone background shell does not count as the agent working.
+        claude(
+            &hub,
+            "Stop",
+            json!({
+                "last_assistant_message": "Audit passed",
+                "background_tasks": [{ "id": "sh", "type": "shell", "status": "running" }]
+            }),
+        );
+        // Asynchronous hooks may deliver a tool result after `Stop`.
+        claude(&hub, "PostToolUse", json!({ "tool_name": "Read" }));
+        let done = only_session(&hub);
+        assert_eq!(done.status, SessionStatus::Done);
+        assert_eq!(done.activity, "Audit passed");
+    }
+
+    #[test]
+    fn question_waits_for_the_terminal_without_an_approval() {
+        let hub = Hub::with_liveness_probe(|_| true);
+        let ask = json!({
+            "tool_name": "AskUserQuestion",
+            "tool_input": { "questions": [{ "question": "Which color?" }] }
+        });
+        assert!(!super::super::accepts_external_decision(&ask));
+        claude(&hub, "PermissionRequest", ask.clone());
+        // The asynchronous PreToolUse hook can land after the prompt opened.
+        claude(&hub, "PreToolUse", ask);
+        let waiting = only_session(&hub);
+        assert_eq!(waiting.status, SessionStatus::WaitingApproval);
+        assert_eq!(waiting.activity, "Which color?");
+        assert!(hub.sessions_snapshot("/tmp/proj").approvals.is_empty());
+
+        claude(
+            &hub,
+            "PostToolUse",
+            json!({
+                "tool_name": "AskUserQuestion",
+                "tool_input": { "questions": [], "answers": { "Which color?": "Red" } }
+            }),
+        );
+        assert_eq!(only_session(&hub).status, SessionStatus::Running);
+    }
+
+    #[test]
+    fn blocking_approval_is_held_only_while_its_folder_is_open_in_okou() {
+        let hub = Arc::new(Hub::with_liveness_probe(|_| true));
+        let request = env(
+            Harness::Codex,
+            "PermissionRequest",
+            json!({
+                "session_id": "x1", "cwd": "/tmp/proj/sub",
+                "tool_name": "Bash", "tool_input": { "command": "npm test" }
+            }),
+        );
+        assert!(!hub.can_hold_approval(&request));
+        let other = hub.watch("/tmp/other");
+        assert!(!hub.can_hold_approval(&request));
+        let viewer = hub.watch("/tmp/proj");
+        assert!(hub.can_hold_approval(&request));
+
+        // An unanswered hold goes back to the terminal, which is still asking.
+        let (approval, _rx) = hub.register_approval(&request);
+        let held = hub.sessions_snapshot("/tmp/proj").approvals.remove(0);
+        assert_eq!(
+            held.expires_at_ms - held.created_at_ms,
+            super::super::BLOCKING_HOLD_BUDGET_SECS * 1_000
+        );
+        // The same applies to Claude Code subagents, but not to its main agent.
+        let mut subagent = request.clone();
+        subagent.harness = Harness::Claude;
+        subagent.payload["cwd"] = json!("/tmp/closed");
+        assert!(hub.can_hold_approval(&subagent));
+        subagent.payload["agent_id"] = json!("sub");
+        assert!(!hub.can_hold_approval(&subagent));
+
+        hub.cancel_approval(&approval, ResolutionOutcome::Timeout);
+        assert_eq!(only_session(&hub).status, SessionStatus::WaitingApproval);
+        assert!(hub.sessions_snapshot("/tmp/proj").approvals.is_empty());
+
+        drop((viewer, other));
+        assert!(!hub.can_hold_approval(&request));
+    }
+
+    #[test]
+    fn codex_turn_outcome_is_read_from_the_rollout_when_no_hook_fires() {
+        let dir = tempfile::tempdir().unwrap();
+        let rollout = dir.path().join("rollout.jsonl");
+        let hub = Hub::with_liveness_probe(|_| true);
+        let finish = |turn: &str, event: Value| {
+            hub.ingest_status(&env(
+                Harness::Codex,
+                "UserPromptSubmit",
+                json!({
+                    "session_id": "x1", "cwd": "/tmp/proj", "turn_id": turn,
+                    "transcript_path": rollout, "prompt": "Fix it"
+                }),
+            ));
+            // The file still ends with the previous turn.
+            hub.sync_codex_turns();
+            assert_eq!(only_session(&hub).status, SessionStatus::Running);
+            std::fs::write(
+                &rollout,
+                format!("{}\n", json!({ "type": "event_msg", "payload": event })),
+            )
+            .unwrap();
+            hub.sync_codex_turns();
+            only_session(&hub)
+        };
+
+        let failed = finish(
+            "t1",
+            json!({
+                "type": "task_complete", "turn_id": "t1",
+                "error": { "message": "{\"error\":{\"message\":\"Model not found\"}}" }
+            }),
+        );
+        assert_eq!(failed.status, SessionStatus::Error);
+        assert_eq!(failed.activity, "Model not found");
+
+        let aborted = finish("t2", json!({ "type": "turn_aborted", "turn_id": "t2" }));
+        assert_eq!(aborted.status, SessionStatus::Idle);
+    }
+
+    #[test]
+    fn closing_a_codex_terminal_removes_its_finished_session() {
+        let hub = Hub::with_liveness_probe(|_| true);
+        let codex = |id: &str, event: &str, at: u64| {
+            hub.ingest_status(&RelayEnvelope {
+                observed_at_ms: at,
+                ..env(
+                    Harness::Codex,
+                    event,
+                    json!({ "session_id": id, "cwd": "/tmp/proj" }),
+                )
+            });
+        };
+        let ids = || -> Vec<String> {
+            hub.sessions_snapshot("/tmp/proj")
+                .sessions
+                .into_iter()
+                .map(|s| s.session_id)
+                .collect()
+        };
+        let terminals = |dirs: &[&str]| CodexTerminals {
+            daemons: vec![100],
+            dirs: dirs.iter().map(ToString::to_string).collect(),
+        };
+        codex("old", "Stop", 1_000);
+        codex("new", "Stop", 2_000);
+
+        hub.prune_closed_codex_sessions(&terminals(&["/tmp/proj", "/tmp/proj"]));
+        assert_eq!(ids(), ["new", "old"]);
+        hub.prune_closed_codex_sessions(&terminals(&["/tmp/proj", "/tmp/other"]));
+        assert_eq!(ids(), ["new"]);
+
+        // Work still running in the daemon stays visible without a terminal.
+        codex("new", "UserPromptSubmit", 3_000);
+        hub.prune_closed_codex_sessions(&terminals(&[]));
+        assert_eq!(ids(), ["new"]);
+        codex("new", "Stop", 4_000);
+        hub.prune_closed_codex_sessions(&terminals(&[]));
+        assert!(ids().is_empty());
+    }
+
+    #[tokio::test]
+    async fn exited_agent_process_removes_its_session_and_approvals() {
+        let hub = Hub::with_liveness_probe(|pid| pid != 100);
+        let (_, rx) = hub.register_approval(&env(
+            Harness::Claude,
+            "PermissionRequest",
+            json!({ "session_id": "c1", "cwd": "/tmp/proj", "tool_name": "Bash" }),
+        ));
+        hub.ingest_status(&RelayEnvelope {
+            ppid: 101,
+            ..env(
+                Harness::Codex,
+                "Stop",
+                json!({ "session_id": "x1", "cwd": "/tmp/proj" }),
+            )
+        });
+        hub.gc(2_000);
+        assert_eq!(only_session(&hub).harness, Harness::Codex);
+        assert!(hub.sessions_snapshot("/tmp/proj").approvals.is_empty());
+        assert_eq!(rx.await.unwrap().decision, "pass");
     }
 }
