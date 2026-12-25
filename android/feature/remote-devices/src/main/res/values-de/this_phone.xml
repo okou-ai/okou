@@ -23,6 +23,11 @@
     <string name="phone_background">Okou läuft im Hintergrund, wenn du die App wechselst oder den Bildschirm sperrst.</string>
     <string name="phone_handlers">Zugriff nur auf hinzugefügte Ordner. Das lokale Netzwerk ist noch nicht verfügbar.</string>
     <string name="phone_files">Dateizugriff</string>
+    <plurals name="phone_files_count">
+        <item quantity="one">%1$d Ordner</item>
+        <item quantity="other">%1$d Ordner</item>
+    </plurals>
+    <string name="phone_files_stopped">Der Dateizugriff wurde gestoppt. Deine Ordner bleiben gespeichert.</string>
     <string name="phone_files_none">Keine Ordner</string>
     <string name="phone_files_add">Ordner hinzufügen</string>
     <string name="phone_files_empty">Noch keine Ordner</string>

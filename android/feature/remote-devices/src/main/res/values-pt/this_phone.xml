@@ -23,6 +23,12 @@
     <string name="phone_background">O Okou continuará em segundo plano ao trocar de app ou bloquear a tela.</string>
     <string name="phone_handlers">O acesso se limita às pastas adicionadas. A rede local ainda não está disponível.</string>
     <string name="phone_files">Acesso a arquivos</string>
+    <plurals name="phone_files_count">
+        <item quantity="one">%1$d pasta</item>
+        <item quantity="many">%1$d pastas</item>
+        <item quantity="other">%1$d pastas</item>
+    </plurals>
+    <string name="phone_files_stopped">O acesso aos arquivos foi interrompido. Suas pastas continuam salvas.</string>
     <string name="phone_files_none">Nenhuma pasta</string>
     <string name="phone_files_add">Adicionar pasta</string>
     <string name="phone_files_empty">Nenhuma pasta adicionada</string>

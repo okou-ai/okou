@@ -108,7 +108,9 @@ gets local controls. The active workspace is implicit.
   folder illustration, a brief explanation and **Add folder**. With folders,
   show each name, storage provider and access level, keep **Add folder** below
   the list and omit the illustration. Use text with icons for unavailable
-  locations. Allow long labels and large text to wrap.
+  locations. Allow long labels and large text to wrap. While offline or
+  paused, explain that access has stopped and link back to **This phone**.
+  When online, link to **Agent access** for a confirmed ask or block policy.
 - **Add folder** opens the Android folder picker. Confirm the folder and its
   subtree in an Okou sheet before sharing. Cancelling either step leaves
   existing access intact. Reject duplicates and parent/child overlaps. An

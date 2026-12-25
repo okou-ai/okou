@@ -188,7 +188,7 @@ async fn handle(req: Request, operation: Arc<impl Operation>, expires: u64) -> R
     let path = http::query_param(uri, "path");
     let request = match (req.method(), uri.path()) {
         (&Method::GET, "/v1/fs/list") => {
-            json!({"op":"list","path":path.unwrap_or_else(||"~".into())})
+            json!({"op":"list","path":path.filter(|p| !p.trim().is_empty()).unwrap_or_else(||"~".into())})
         }
         (&Method::GET, "/v1/fs/search") => json!({
             "op":"search","path":http::query_param(uri,"workspace"),

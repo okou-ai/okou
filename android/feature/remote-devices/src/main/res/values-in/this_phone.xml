@@ -23,6 +23,10 @@
     <string name="phone_background">Okou tetap berjalan di latar belakang saat Anda beralih aplikasi atau mengunci layar.</string>
     <string name="phone_handlers">Akses terbatas pada folder yang ditambahkan. Jaringan lokal belum tersedia.</string>
     <string name="phone_files">Akses file</string>
+    <plurals name="phone_files_count">
+        <item quantity="other">%1$d folder</item>
+    </plurals>
+    <string name="phone_files_stopped">Akses file dihentikan. Folder Anda tetap tersimpan.</string>
     <string name="phone_files_none">Belum ada</string>
     <string name="phone_files_add">Tambahkan folder</string>
     <string name="phone_files_empty">Belum ada folder</string>

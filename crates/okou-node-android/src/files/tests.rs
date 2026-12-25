@@ -80,8 +80,15 @@ async fn only_signed_file_routes_reach_the_provider() {
         assert!(result.starts_with(&format!("HTTP/1.1 {status}")));
     }
     assert!(docs.request.lock().unwrap().is_none());
-    let listing = exchange(&docs, "GET /v1/fs/list?path=~ HTTP/1.1\r\n\r\n", u64::MAX).await;
-    assert!(listing.contains(r#""directories":[{"name":"Reports","path":"/f1"}]"#));
+    for path in ["", "?path=", "?path=~"] {
+        let request = format!("GET /v1/fs/list{path} HTTP/1.1\r\n\r\n");
+        let listing = exchange(&docs, &request, u64::MAX).await;
+        assert!(listing.contains(r#""directories":[{"name":"Reports","path":"/f1"}]"#));
+        assert_eq!(
+            *docs.request.lock().unwrap(),
+            Some(json!({"op":"list","path":"~"}))
+        );
+    }
     let search = exchange(
         &docs,
         "GET /v1/fs/search?workspace=%2Ff1&q=n%20o&limit=7 HTTP/1.1\r\n\r\n",

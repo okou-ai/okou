@@ -23,6 +23,12 @@
     <string name="phone_background">Okou reste actif en arrière-plan lorsque vous changez d’application ou verrouillez l’écran.</string>
     <string name="phone_handlers">Seuls les dossiers ajoutés sont accessibles. L’accès au réseau local reste indisponible.</string>
     <string name="phone_files">Accès aux fichiers</string>
+    <plurals name="phone_files_count">
+        <item quantity="one">%1$d dossier</item>
+        <item quantity="many">%1$d dossiers</item>
+        <item quantity="other">%1$d dossiers</item>
+    </plurals>
+    <string name="phone_files_stopped">L’accès aux fichiers est interrompu. Vos dossiers restent enregistrés.</string>
     <string name="phone_files_none">Aucun dossier</string>
     <string name="phone_files_add">Ajouter un dossier</string>
     <string name="phone_files_empty">Aucun dossier ajouté</string>

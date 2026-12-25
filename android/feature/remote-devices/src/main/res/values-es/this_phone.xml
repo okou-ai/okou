@@ -23,6 +23,12 @@
     <string name="phone_background">Okou seguirá funcionando en segundo plano al cambiar de app o bloquear la pantalla.</string>
     <string name="phone_handlers">Solo se puede acceder a las carpetas añadidas. La red local aún no está disponible.</string>
     <string name="phone_files">Acceso a archivos</string>
+    <plurals name="phone_files_count">
+        <item quantity="one">%1$d carpeta</item>
+        <item quantity="many">%1$d carpetas</item>
+        <item quantity="other">%1$d carpetas</item>
+    </plurals>
+    <string name="phone_files_stopped">El acceso a los archivos se ha detenido. Se conservan tus carpetas.</string>
     <string name="phone_files_none">Sin carpetas</string>
     <string name="phone_files_add">Añadir carpeta</string>
     <string name="phone_files_empty">No se han añadido carpetas</string>

@@ -23,6 +23,11 @@
     <string name="phone_background">Okou will run in the background when you switch apps or lock the screen.</string>
     <string name="phone_handlers">Access is limited to the folders you add. Local network access isn’t available yet.</string>
     <string name="phone_files">File access</string>
+    <plurals name="phone_files_count">
+        <item quantity="one">%1$d folder</item>
+        <item quantity="other">%1$d folders</item>
+    </plurals>
+    <string name="phone_files_stopped">File access has stopped. Your folders are still saved.</string>
     <string name="phone_files_none">None added</string>
     <string name="phone_files_add">Add folder</string>
     <string name="phone_files_empty">No folders added</string>

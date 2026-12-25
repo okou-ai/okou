@@ -8,9 +8,17 @@ import android.os.ParcelFileDescriptor
 import android.provider.DocumentsContract
 import android.provider.DocumentsContract.Document
 import android.provider.DocumentsProvider
+import androidx.activity.ComponentActivity
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import java.io.File
 import java.io.FileNotFoundException
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
@@ -20,6 +28,7 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.*
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -28,8 +37,9 @@ import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowContentResolver
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35])
+@Config(sdk = [35], qualifiers = "en-rUS-mdpi")
 internal class PhoneFilesTest {
+    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
     private val context = RuntimeEnvironment.getApplication()
     private val authority = "example.documents"
     private val tree = DocumentsContract.buildTreeDocumentUri(authority, "r")
@@ -189,6 +199,44 @@ internal class PhoneFilesTest {
         assertEquals(tree, phone.resolver.persistedUriPermissions.single().uri)
         other.clear()
         assertTrue(phone.resolver.persistedUriPermissions.isEmpty())
+    }
+
+    @Test
+    fun folderDetailsExplainReadOnlyAccessAndAllowRemovalWhileOffline() {
+        installProvider()
+        val phone = PhoneFolders({ context }, "test-ui")
+        runBlocking { phone.add(phone.inspectSelection(tree, flags, null), false) }
+        val status = mutableStateOf(AndroidNodeHostStatus.Paused)
+        var openedAccess = false
+        compose.setOkouContent {
+            PhoneFilesPage(
+                files = phone,
+                modifier = Modifier,
+                enabled = true,
+                status = status.value,
+                policy = RemoteDeviceControlPolicy.Ask,
+                onBack = {},
+                onAccess = { openedAccess = true },
+            )
+        }
+        compose.onNodeWithText("Paused").assertExists()
+        compose.runOnIdle { status.value = AndroidNodeHostStatus.Online }
+        compose.onNodeWithText("Agent access").performScrollTo().performClick()
+        compose.runOnIdle {
+            assertTrue(openedAccess)
+            status.value = AndroidNodeHostStatus.Idle
+        }
+        compose.onNodeWithText("Offline").assertExists()
+        compose.onNodeWithText("Projects").performScrollTo().performClick()
+        compose.onNodeWithText("This location can’t replace files safely.").assertExists()
+        compose.onNodeWithText("Remove folder").performClick()
+        compose
+            .onNodeWithText("Your files will stay on this phone.", substring = true)
+            .assertExists()
+        compose.onNodeWithText("Remove folder").performClick()
+        compose.waitUntil(timeoutMillis = 5000) { phone.state.value.entries?.isEmpty() == true }
+        compose.onNodeWithText("No folders added").assertExists()
+        assertEquals("hello", File(context.cacheDir, "note.txt").readText())
     }
 
     @Test

@@ -23,6 +23,10 @@
     <string name="phone_background">切换应用或锁屏后，Okou 会在后台运行。</string>
     <string name="phone_handlers">仅可访问已添加的文件夹。暂不支持局域网访问。</string>
     <string name="phone_files">文件访问</string>
+    <plurals name="phone_files_count">
+        <item quantity="other">%1$d 个文件夹</item>
+    </plurals>
+    <string name="phone_files_stopped">已停止文件访问，保留文件夹设置。</string>
     <string name="phone_files_none">未添加</string>
     <string name="phone_files_add">添加文件夹</string>
     <string name="phone_files_empty">还没有添加文件夹</string>

@@ -23,6 +23,10 @@
     <string name="phone_background">アプリを切り替えたり画面をロックしたりしても、Okou はバックグラウンドで動作します。</string>
     <string name="phone_handlers">追加したフォルダにのみアクセスできます。ローカルネットワークはまだ利用できません。</string>
     <string name="phone_files">ファイルアクセス</string>
+    <plurals name="phone_files_count">
+        <item quantity="other">%1$d 個のフォルダ</item>
+    </plurals>
+    <string name="phone_files_stopped">ファイルへのアクセスを停止しました。フォルダの設定は保持されます。</string>
     <string name="phone_files_none">未追加</string>
     <string name="phone_files_add">フォルダを追加</string>
     <string name="phone_files_empty">フォルダがありません</string>

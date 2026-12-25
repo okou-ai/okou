@@ -52,6 +52,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
@@ -74,11 +75,54 @@ internal fun PhoneFilesRow(files: PhoneFolders, enabled: Boolean, open: () -> Un
             when {
                 state.failed || count == null -> null
                 count == 0 -> stringResource(R.string.phone_files_none)
-                else -> count.toString()
+                else -> pluralStringResource(R.plurals.phone_files_count, count, count)
             },
         enabled = enabled,
         onClick = open,
     )
+}
+
+@Composable
+private fun FolderAccessStatus(
+    status: AndroidNodeHostStatus,
+    policy: RemoteDeviceControlPolicy?,
+    enabled: Boolean,
+    onBack: () -> Unit,
+    onAccess: () -> Unit,
+) {
+    when (status) {
+        AndroidNodeHostStatus.Idle,
+        AndroidNodeHostStatus.Paused,
+        AndroidNodeHostStatus.Error ->
+            SettingsGroup {
+                SettingsRow(
+                    title = stringResource(R.string.phone_title),
+                    leading = { SettingsIcon(UiR.drawable.okou_ic_smartphone) },
+                    value = stringResource(status.phoneLabel()),
+                    supportingText = stringResource(R.string.phone_files_stopped),
+                    enabled = enabled,
+                    onClick = onBack,
+                )
+            }
+        AndroidNodeHostStatus.Online -> {
+            val label =
+                when (policy) {
+                    RemoteDeviceControlPolicy.Deny -> R.string.computers_policy_blocked
+                    RemoteDeviceControlPolicy.Ask -> UiR.string.okou_access_ask_each_time
+                    else -> return
+                }
+            SettingsGroup {
+                SettingsRow(
+                    title = stringResource(R.string.computers_agent_access),
+                    leading = { SettingsIcon(UiR.drawable.okou_ic_shield_check) },
+                    value = stringResource(label),
+                    enabled = enabled,
+                    onClick = onAccess,
+                )
+            }
+        }
+        else -> Unit
+    }
 }
 
 @StringRes
@@ -112,7 +156,10 @@ internal fun PhoneFilesPage(
     files: PhoneFolders,
     modifier: Modifier,
     enabled: Boolean,
+    status: AndroidNodeHostStatus,
+    policy: RemoteDeviceControlPolicy?,
     onBack: () -> Unit,
+    onAccess: () -> Unit,
 ) {
     val state by files.state.collectAsStateWithLifecycle()
     val transfers by files.activity.collectAsStateWithLifecycle()
@@ -211,6 +258,9 @@ internal fun PhoneFilesPage(
         Column(Modifier.weight(1f)) {
             SettingsPage(rememberScrollState()) { height ->
                 if (entry == null) problem?.Note()
+                if (!rows.isNullOrEmpty()) {
+                    FolderAccessStatus(status, policy, active, onBack, onAccess)
+                }
                 when {
                     rows == null -> OkouSkeletonBlock(Modifier.fillMaxWidth().height(64.dp))
                     rows.isEmpty() ->

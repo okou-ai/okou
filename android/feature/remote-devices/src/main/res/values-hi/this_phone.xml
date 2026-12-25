@@ -23,6 +23,11 @@
     <string name="phone_background">ऐप बदलने या स्क्रीन लॉक करने पर Okou बैकग्राउंड में चलता रहेगा।</string>
     <string name="phone_handlers">सिर्फ़ जोड़े गए फ़ोल्डर खोले जा सकते हैं। स्थानीय नेटवर्क अभी उपलब्ध नहीं है।</string>
     <string name="phone_files">फ़ाइल का ऐक्सेस</string>
+    <plurals name="phone_files_count">
+        <item quantity="one">%1$d फ़ोल्डर</item>
+        <item quantity="other">%1$d फ़ोल्डर</item>
+    </plurals>
+    <string name="phone_files_stopped">फ़ाइलों का ऐक्सेस रोक दिया है। आपके फ़ोल्डर सेव हैं।</string>
     <string name="phone_files_none">कोई फ़ोल्डर नहीं</string>
     <string name="phone_files_add">फ़ोल्डर जोड़ें</string>
     <string name="phone_files_empty">अभी कोई फ़ोल्डर नहीं जोड़ा गया</string>

@@ -23,6 +23,10 @@
     <string name="phone_background">切換應用程式或鎖定螢幕後，Okou 會在背景執行。</string>
     <string name="phone_handlers">僅可存取已新增的資料夾。暫不支援區域網路存取。</string>
     <string name="phone_files">檔案存取</string>
+    <plurals name="phone_files_count">
+        <item quantity="other">%1$d 個資料夾</item>
+    </plurals>
+    <string name="phone_files_stopped">檔案存取已停止，資料夾設定會保留。</string>
     <string name="phone_files_none">尚未新增</string>
     <string name="phone_files_add">新增資料夾</string>
     <string name="phone_files_empty">尚未新增資料夾</string>
