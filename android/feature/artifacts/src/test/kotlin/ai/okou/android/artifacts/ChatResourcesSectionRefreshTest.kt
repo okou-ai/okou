@@ -62,7 +62,7 @@ class ChatResourcesSectionRefreshTest {
                     check(releaseFollowUp.await(8, TimeUnit.SECONDS))
                 }
                 if (recover && attempt == 4) {
-                    jsonResponse(createdJson(CHILD_CHAT_ID, "Created v2", "2026-01-03T00:00:00Z"))
+                    createdResponse("Created v2", "2026-01-03T00:00:00Z")
                 } else MockResponse().setResponseCode(503)
             }
             api.onPath(communicationsPath) {
@@ -76,13 +76,7 @@ class ChatResourcesSectionRefreshTest {
                     check(releaseFollowUp.await(8, TimeUnit.SECONDS))
                 }
                 if (recover && attempt == 4) {
-                    jsonResponse(
-                        communicationsJson(
-                            COMM_CHAT_ID,
-                            "Communicating v2",
-                            "2026-01-04T00:00:00Z",
-                        ),
-                    )
+                    communicationsResponse("Communicating v2", "2026-01-04T00:00:00Z")
                 } else MockResponse().setResponseCode(503)
             }
             releaseLatches(releaseFirst, releaseFollowUp) {
@@ -164,7 +158,7 @@ class ChatResourcesSectionRefreshTest {
                     check(releaseFollowUp.await(8, TimeUnit.SECONDS))
                 }
                 if (attempt == 1) {
-                    jsonResponse(createdJson(CHILD_CHAT_ID, "Created v2", "2026-01-03T00:00:00Z"))
+                    createdResponse("Created v2", "2026-01-03T00:00:00Z")
                 } else MockResponse().setResponseCode(503)
             }
             api.onPath(communicationsPath) {
@@ -178,13 +172,7 @@ class ChatResourcesSectionRefreshTest {
                     check(releaseFollowUp.await(8, TimeUnit.SECONDS))
                 }
                 if (attempt == 4) {
-                    jsonResponse(
-                        communicationsJson(
-                            COMM_CHAT_ID,
-                            "Communicating v2",
-                            "2026-01-04T00:00:00Z",
-                        ),
-                    )
+                    communicationsResponse("Communicating v2", "2026-01-04T00:00:00Z")
                 } else MockResponse().setResponseCode(503)
             }
             releaseLatches(releaseFirst, releaseFollowUp) {
@@ -238,7 +226,7 @@ class ChatResourcesSectionRefreshTest {
             val communicationsAttempts = AtomicInteger()
             api.onPath(childrenPath) {
                 childrenAttempts.incrementAndGet()
-                jsonResponse(createdJson(CHILD_CHAT_ID, "Created v2", "2026-01-03T00:00:00Z"))
+                createdResponse("Created v2", "2026-01-03T00:00:00Z")
             }
             api.onPath(communicationsPath) {
                 communicationsAttempts.incrementAndGet()
@@ -283,7 +271,7 @@ class ChatResourcesSectionRefreshTest {
             api.onPath(childrenPath) {
                 childrenRequests.incrementAndGet()
                 childrenStarted.complete(Unit)
-                jsonResponse(createdJson(CHILD_CHAT_ID, "Created v1", "2026-01-02T00:00:00Z"))
+                createdResponse("Created v1", "2026-01-02T00:00:00Z")
             }
             api.onPath(communicationsPath) {
                 communicationsRequests.incrementAndGet()
@@ -352,7 +340,7 @@ class ChatResourcesSectionRefreshTest {
                     following.complete(Unit)
                     check(releaseFollowUp.await(8, TimeUnit.SECONDS))
                 }
-                if (recover && attempt == 4) jsonResponse(workflowsJson("Workflow v2"))
+                if (recover && attempt == 4) workflowsResponse("Workflow v2")
                 else MockResponse().setResponseCode(503)
             }
             releaseLatches(releaseFirst, releaseFollowUp) {
@@ -612,19 +600,11 @@ class ChatResourcesSectionRefreshTest {
                 cache = cache,
                 sessionFailure = sessionFailure,
             ) { api, model, _ ->
-                api.onPath(childrenPath) {
-                    jsonResponse(createdJson(CHILD_CHAT_ID, "Created v1", "2026-01-02T00:00:00Z"))
-                }
+                api.onPath(childrenPath) { createdResponse("Created v1", "2026-01-02T00:00:00Z") }
                 api.onPath(communicationsPath) {
-                    jsonResponse(
-                        communicationsJson(
-                            COMM_CHAT_ID,
-                            "Communicating v1",
-                            "2026-01-01T00:00:00Z",
-                        ),
-                    )
+                    communicationsResponse("Communicating v1", "2026-01-01T00:00:00Z")
                 }
-                api.onPath("/api/workflows") { jsonResponse(workflowsJson("Workflow v1")) }
+                api.onPath("/api/workflows") { workflowsResponse("Workflow v1") }
                 model.relatedWorkflowIds(TEST_CHAT_PERSONAL, setOf(WORKFLOW_ID))
                 model.setActive(true, chat)
                 model.observeCatalog(chat).first {
@@ -651,11 +631,13 @@ private const val CHILD_CHAT_ID = "22222222-2222-4222-8222-222222222222"
 private const val COMM_CHAT_ID = "33333333-3333-4333-8333-333333333333"
 private const val WORKFLOW_ID = "referenced-workflow"
 
-private fun createdJson(threadId: String, title: String, createdAt: String): String =
-    """{"items":[{"threadId":"$threadId","title":"$title","createdAt":"$createdAt","status":"idle"}]}"""
+private fun createdResponse(title: String, createdAt: String): MockResponse =
+    """{"items":[{"threadId":"$CHILD_CHAT_ID","title":"$title","createdAt":"$createdAt","status":"idle"}]}"""
+        .toJsonResponse()
 
-private fun communicationsJson(threadId: String, title: String, lastMessageAt: String): String =
-    """{"items":[{"threadId":"$threadId","title":"$title","lastMessageAt":"$lastMessageAt","status":"idle"}]}"""
+private fun communicationsResponse(title: String, lastMessageAt: String): MockResponse =
+    """{"items":[{"threadId":"$COMM_CHAT_ID","title":"$title","lastMessageAt":"$lastMessageAt","status":"idle"}]}"""
+        .toJsonResponse()
 
-private fun workflowsJson(title: String): String =
-    """[{"id":"$WORKFLOW_ID","name":"release","displayName":"$title"}]"""
+private fun workflowsResponse(title: String): MockResponse =
+    """[{"id":"$WORKFLOW_ID","name":"release","displayName":"$title"}]""".toJsonResponse()
