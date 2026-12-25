@@ -6,6 +6,7 @@ import ai.okou.android.SettingsSheetFeedback
 import ai.okou.android.SettingsSheetScroll
 import ai.okou.android.SettingsSheetSidePadding
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.feature.composer.R as ComposerR
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -71,7 +72,7 @@ internal fun ConversationForkSheet(
             Text(
                 stringResource(
                     if (sending) UiR.string.composer_sending
-                    else R.string.composer_first_send_rejected,
+                    else ComposerR.string.composer_first_send_rejected,
                 ),
                 modifier =
                     textPadding.padding(bottom = 8.dp).semantics {

@@ -143,4 +143,21 @@
     <string name="conversation_action_cancel_request">Batalkan permintaan</string>
     <string name="for_you">Untuk Anda</string>
     <string name="recovery_retry">Coba lagi</string>
+    <string name="chat_attachment_done">Selesai</string>
+    <string name="chat_search_loading">Sedang mencari…</string>
+    <string name="chat_search_workflow_match">Workflow</string>
+    <string name="conversation_feedback_email_draft">draf email</string>
+    <string name="conversation_feedback_sent_email">email yang telah dikirim</string>
+    <string name="conversation_feedback_source_one">Dikutip dari %1$s</string>
+    <string name="inline_reference_artifact">Artefak</string>
+    <string name="inline_reference_chat">Chat</string>
+    <string name="inline_reference_computer">Komputer</string>
+    <string name="inline_reference_file">File</string>
+    <string name="inline_reference_folder">Folder</string>
+    <string name="inline_reference_project">Proyek</string>
+    <string name="inline_reference_skill">Keahlian</string>
+    <string name="inline_reference_template">Templat</string>
+    <string name="updates_open_settings">Buka Setelan</string>
+    <string name="voice_clip">Klip %1$d dari %2$d</string>
+    <string name="voice_message">Pesan suara</string>
 </resources>

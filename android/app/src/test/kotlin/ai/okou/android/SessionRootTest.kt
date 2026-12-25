@@ -37,9 +37,7 @@ internal class SessionRootTest : MainActivityComposeFixture {
 
     private fun waitText(@StringRes id: Int) = waitText(string(id))
 
-    private fun updateAuth(block: TestAuthentication.() -> Unit) = onIdle {
-        auth().block()
-    }
+    private fun updateAuth(block: TestAuthentication.() -> Unit) = onIdle { auth().block() }
 
     private fun waitWorkspaceReady(workspaceName: String) {
         val label = "${string(R.string.auth_switch_workspace)}, $workspaceName"
@@ -160,11 +158,8 @@ internal class SessionRootTest : MainActivityComposeFixture {
             updateAuth {
                 val base = testAuthenticationState(workspace = null)
                 available = emptyList()
-                state.value =
-                    base.copy(
-                        session = base.session?.copy(choosingWorkspace = true),
-                        complete = false,
-                    )
+                val newSession = base.session?.copy(choosingWorkspace = true)
+                state.value = base.copy(session = newSession, complete = false)
             }
             waitText(R.string.auth_no_workspace)
             updateAuth {
@@ -210,16 +205,13 @@ internal class SessionEntryProgressTest : ComposeRuleFixture {
         val app = ApplicationProvider.getApplicationContext<TestOkouApplication>()
         compose.runWithManualClock {
             compose.setContent {
-                SessionEntryScreen(
+                val sessionUiState =
                     SessionUiState(
                         generation = 0,
                         stage = SessionStage.LoadingWorkspace,
                         working = true,
-                    ),
-                    retry = {},
-                    chooseWorkspace = {},
-                    signOut = {},
-                )
+                    )
+                SessionEntryScreen(sessionUiState, retry = {}, chooseWorkspace = {}, signOut = {})
             }
             advanceFrame()
             val title = text(app.getString(R.string.auth_preparing_workspace))

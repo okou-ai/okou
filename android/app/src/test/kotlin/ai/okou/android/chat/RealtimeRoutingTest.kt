@@ -36,9 +36,8 @@ class RealtimeRoutingTest : AppFilesFixture() {
 
     private fun indicators(api: ChatListApiFixture, stamp: String) {
         api.indicators = {
-            jsonResponse(
-                """{"threads":{"$CHAT_PERSONAL":"unread"},"unreadAt":{"$CHAT_PERSONAL":"$stamp"}}""",
-            )
+            """{"threads":{"$CHAT_PERSONAL":"unread"},"unreadAt":{"$CHAT_PERSONAL":"$stamp"}}"""
+                .toJsonResponse()
         }
     }
 
@@ -154,7 +153,7 @@ class RealtimeRoutingTest : AppFilesFixture() {
         val warmed = warming.state.value
         val selectedDetail = checkNotNull(chatChanges("chatThreadDetailChanged:$CHAT_PERSONAL"))
         val otherDetail = checkNotNull(chatChanges("chatThreadDetailChanged:$CHAT_IN_PROJECT"))
-        api.historyDetail = { jsonResponse("""{"lastReadAt":"$CHAT_DATE"}""") }
+        api.historyDetail = { """{"lastReadAt":"$CHAT_DATE"}""".toJsonResponse() }
         realtime.invalidate(selectedDetail + otherDetail)
         history.uiState.first {
             it.detailPhase == ChatReadPhase.Ready && it.detail?.lastReadAt == CHAT_DATE
@@ -167,7 +166,7 @@ class RealtimeRoutingTest : AppFilesFixture() {
         assertEquals(listOf(threadPath), paths.toList())
 
         paths.clear()
-        api.historyDetail = { jsonResponse("""{"lastReadAt":null}""") }
+        api.historyDetail = { """{"lastReadAt":null}""".toJsonResponse() }
         val message = checkNotNull(chatChanges("chatThreadMessageCreated:$CHAT_PERSONAL"))
         realtime.invalidate(message + selectedDetail + otherDetail)
         history.uiState.first {
@@ -213,7 +212,7 @@ class RealtimeRoutingTest : AppFilesFixture() {
         val paths = record(api)
         withGate { gate ->
             api.historyRows = { gate.hold { rows(it) } }
-            api.historyDetail = { jsonResponse("""{"lastReadAt":"$CHAT_DATE"}""") }
+            api.historyDetail = { """{"lastReadAt":"$CHAT_DATE"}""".toJsonResponse() }
             deliver(messageChanges())
             gate.awaitEnteredBlocking()
             realtime.invalidate(detailChanges())
@@ -236,7 +235,7 @@ class RealtimeRoutingTest : AppFilesFixture() {
         withGate { gate ->
             api.commandResponse = { request ->
                 if (request.requestUrl?.encodedPath == threadPath) {
-                    gate.hold { jsonResponse("""{"lastReadAt":"$staleReadAt"}""") }
+                    gate.hold { """{"lastReadAt":"$staleReadAt"}""".toJsonResponse() }
                 } else null
             }
             deliver(detailChanges())
@@ -245,7 +244,7 @@ class RealtimeRoutingTest : AppFilesFixture() {
             awaitHistoryReady()
             gate.open()
             gate.awaitAnswered()
-            api.historyDetail = { jsonResponse("""{"lastReadAt":"$CHAT_DATE"}""") }
+            api.historyDetail = { """{"lastReadAt":"$CHAT_DATE"}""".toJsonResponse() }
             realtime.invalidate(detailChanges(CHAT_IN_PROJECT))
             val current =
                 history.uiState.first {
@@ -283,14 +282,12 @@ class RealtimeRoutingTest : AppFilesFixture() {
             api.events = { request ->
                 val fresh =
                     (request.requestUrl?.queryParameter("sinceSeqId")?.toLongOrNull() ?: 0) < 41
-                jsonResponse(
-                    """{"events":[${if (fresh) chatEventWire(seq = 41, id = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", kind = "renamed", title = "Changed title") else ""}],"hasMore":false}""",
-                )
+                """{"events":[${if (fresh) chatEventWire(seq = 41, id = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", kind = "renamed", title = "Changed title") else ""}],"hasMore":false}"""
+                    .toJsonResponse()
             }
             api.projectEvents = {
-                jsonResponse(
-                    """{"events":[{"id":"bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb","seqId":41,"projectId":"$CHAT_PROJECT","kind":"renamed","name":"Changed project","createdAt":"2026-11-14T00:00:00Z"}],"hasMore":false}""",
-                )
+                """{"events":[{"id":"bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb","seqId":41,"projectId":"$CHAT_PROJECT","kind":"renamed","name":"Changed project","createdAt":"2026-11-14T00:00:00Z"}],"hasMore":false}"""
+                    .toJsonResponse()
             }
             deliver(ChatChanges(list = true))
             model.uiState.first {
@@ -483,9 +480,8 @@ class RealtimeRoutingTest : AppFilesFixture() {
                 api.events = { request ->
                     val fresh =
                         (request.requestUrl?.queryParameter("sinceSeqId")?.toLongOrNull() ?: 0) < 30
-                    jsonResponse(
-                        """{"events":[${if (fresh) chatEventWire(seq = 30, id = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", kind = "renamed", title = "External title") else ""}],"hasMore":false}""",
-                    )
+                    """{"events":[${if (fresh) chatEventWire(seq = 30, id = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", kind = "renamed", title = "External title") else ""}],"hasMore":false}"""
+                        .toJsonResponse()
                 }
                 updates.foreground(true)
                 model.uiState.first {
@@ -498,9 +494,8 @@ class RealtimeRoutingTest : AppFilesFixture() {
                         request.requestUrl?.queryParameter("sinceSeqId")?.toLongOrNull()?.let {
                             it < 41
                         } != false
-                    jsonResponse(
-                        """{"events":[${if (fresh) chatEventWire(seq = 41, id = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", kind = "renamed", title = "Trailing title") else ""}],"hasMore":false}""",
-                    )
+                    """{"events":[${if (fresh) chatEventWire(seq = 41, id = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", kind = "renamed", title = "Trailing title") else ""}],"hasMore":false}"""
+                        .toJsonResponse()
                 }
                 val added = "cccccccc-cccc-4ccc-8ccc-cccccccccccc"
                 api.historyRows = { request ->

@@ -8,6 +8,7 @@ import ai.okou.android.artifacts.localFilePreviewKind
 import ai.okou.android.connectors.ConnectorBrandIcon
 import ai.okou.android.connectors.ConnectorModel
 import ai.okou.android.connectors.ConnectorResult
+import ai.okou.android.core.media.R as MediaR
 import androidx.compose.foundation.text.selection.SelectionState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -265,7 +266,7 @@ internal object AppMailAttachmentHost : MailAttachmentHost {
                     wide = false,
                     handleSystemBack = false,
                     onBack = dismiss,
-                    scopeTitle = stringResource(R.string.chat_attachments),
+                    scopeTitle = stringResource(MediaR.string.chat_attachments),
                 )
             }
         } else {

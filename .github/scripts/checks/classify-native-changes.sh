@@ -11,7 +11,6 @@ trap 'rm -f "$changed_files"' EXIT
 git diff --no-renames --name-only -z "$base" "$head" -- > "$changed_files"
 scope=
 codeql_needed=false
-workflow_script_tests_needed=false
 desktop_needed=false
 while IFS= read -r -d '' path; do
   # Only a single known native surface can omit the Turbo TypeScript suite.
@@ -48,14 +47,6 @@ while IFS= read -r -d '' path; do
       .github/scripts/release/resolve-desktop-version-change.sh | \
       .github/workflows/desktop.yml | .github/workflows/release-please.yml) desktop_needed=true ;;
   esac
-  # App sources, string catalogs and docs do not feed the workflow fixtures.
-  # Keep the suite for scripts, tools, configuration and unknown inputs.
-  case "$path" in
-    ios/*.[mM][dD] | docs/ios/*.[mM][dD] | mobile/design/*.[mM][dD]) ;;
-    ios/scripts/* | ios/Tools/* | */Package.swift) workflow_script_tests_needed=true ;;
-    ios/*.swift | ios/*.xcstrings) ;;
-    *) workflow_script_tests_needed=true ;;
-  esac
   # The JS extractor also reads templates, config and extensionless files.
   # Exempt only known non-inputs so new or unfamiliar formats receive a scan.
   case "$path" in
@@ -73,7 +64,6 @@ done < "$changed_files"
 
 if [[ -z "$scope" ]]; then
   codeql_needed=true
-  workflow_script_tests_needed=true
   desktop_needed=true
 fi
 ios_only=false
@@ -86,5 +76,5 @@ case "$scope" in
 esac
 printf 'ios-only=%s\nturbo-ts-checks-needed=%s\ncodeql-needed=%s\n' \
   "$ios_only" "$ts_checks_needed" "$codeql_needed"
-printf 'workflow-script-tests-needed=%s\ndesktop-needed=%s\n' \
-  "$workflow_script_tests_needed" "$desktop_needed"
+printf 'desktop-needed=%s\n' \
+  "$desktop_needed"

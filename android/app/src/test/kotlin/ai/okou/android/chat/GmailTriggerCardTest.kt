@@ -38,22 +38,21 @@ internal class GmailTriggerCardTest : ActivityComposeFixture() {
         compose.setOkouContent {
             val cards = viewModel {
                 ConversationActionCards.forTesting { scope ->
-                    ConversationActionCardStores(
-                        gmailTriggers =
-                            GmailTriggerModel(
-                                service = GmailTriggerService(transport),
-                                composer = composer,
-                                history = history,
-                                switches =
-                                    MutableStateFlow(
-                                        FeatureSwitchSnapshot(full = setOf(GmailReviewSwitch)),
-                                    ),
-                                authorize = authorize,
-                                scope = scope,
-                                onAccepted = {},
-                                onSessionFailure = { if (it.isWorkspaceSessionFailure()) throw it },
-                            ),
-                    )
+                    val gmailTriggerModel =
+                        GmailTriggerModel(
+                            service = GmailTriggerService(transport),
+                            composer = composer,
+                            history = history,
+                            switches =
+                                MutableStateFlow(
+                                    FeatureSwitchSnapshot(full = setOf(GmailReviewSwitch)),
+                                ),
+                            authorize = authorize,
+                            scope = scope,
+                            onAccepted = {},
+                            onSessionFailure = { if (it.isWorkspaceSessionFailure()) throw it },
+                        )
+                    ConversationActionCardStores(gmailTriggers = gmailTriggerModel)
                 }
             }
             CompositionLocalProvider(LocalConversationActionCards provides cards) {
@@ -118,7 +117,7 @@ internal class GmailTriggerCardTest : ActivityComposeFixture() {
             server.enqueue(review())
             server.enqueue(rejection(400, "GMAIL_MAILBOX_REQUIRED"))
             server.enqueue(review())
-            server.enqueue(jsonResponse("""{"id":"$event"}""").setResponseCode(201))
+            server.enqueue("""{"id":"$event"}""".toJsonResponse(201))
             server.enqueue(review(created = true))
             render(transport)
             compose.waitForCardText("Create trigger")
@@ -163,7 +162,7 @@ internal class GmailTriggerCardTest : ActivityComposeFixture() {
     fun confirmedCardSurvivesResumeAndReflectsLaterHistoryWithoutResubmitting() =
         withMockApiTransport { server, transport ->
             server.enqueue(review())
-            server.enqueue(jsonResponse("""{"id":"$id"}""").setResponseCode(201))
+            server.enqueue("""{"id":"$id"}""".toJsonResponse(201))
             render(transport)
             compose.waitForCardText("work@example.org")
             text("Create trigger").performClick()

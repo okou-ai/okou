@@ -405,8 +405,8 @@ internal constructor(
         if (retired) return
         val key = request.receiptKey
         if (cards.deactivate(key)) {
-            if (!key.member && (state.value.entries[key] ?: FollowupState.Idle).canSend) {
-                cards.cancel(key)
+            if ((state.value.entries[key] ?: FollowupState.Idle).canSend) {
+                if (cards.cancel(key) && key.member) clearMemberLoading(key)
             }
             prune(key)
         }
@@ -461,94 +461,127 @@ internal constructor(
     }
 
     private fun loadMemberConfirmation(key: ElicitationReceiptKey) {
-        if (retired || !key.member) return
-        if (reconcileRecorded(key)) return
-        when (state.value.memberConfirmations[key]) {
-            is MemberConfirmationState.Loading,
-            is MemberConfirmationState.Pending,
-            is MemberConfirmationState.Answered,
-            MemberConfirmationState.Unavailable -> return
-            MemberConfirmationState.Unloaded,
-            MemberConfirmationState.LoadFailed,
-            null -> Unit
+        fun canReadState(current: MemberConfirmationState?) =
+            current !is MemberConfirmationState.Answered &&
+                current != MemberConfirmationState.Unavailable
+
+        fun canRead() =
+            !retired &&
+                key.member &&
+                cards.isVisible(key) &&
+                !reconcileRecorded(key) &&
+                effectiveEntry(key) != FollowupState.Sending &&
+                canReadState(state.value.memberConfirmations[key])
+
+        fun stopIfInvalid(): Boolean {
+            if (canRead()) return false
+            if (reconcileRecorded(key)) {
+                cards.clearPending(key)
+                clearMemberLoading(key)
+            }
+            return true
         }
+
+        if (!canRead()) return
         val service = memberConfirmations
         if (service == null) {
-            setMemberConfirmation(key, MemberConfirmationState.Unavailable)
+            markMemberUnavailable(key)
             return
         }
-        cards.launchExclusive(
+        cards.launchCoalesced(
             key = key,
-            onStarted = { setMemberConfirmation(key, MemberConfirmationState.Loading) },
+            shouldContinue = ::canRead,
             onFinally = {
                 if (!retired) {
-                    if (state.value.memberConfirmations[key] == MemberConfirmationState.Loading) {
-                        setMemberConfirmation(key, MemberConfirmationState.Unloaded)
-                    }
+                    clearMemberLoading(key)
                     prune(key)
                 }
             },
         ) {
-            if (reconcileRecorded(key)) {
-                setMemberConfirmation(key, MemberConfirmationState.Unloaded)
-                return@launchExclusive
+            if (state.value.memberConfirmations[key] !is MemberConfirmationState.Pending) {
+                setMemberConfirmation(key, MemberConfirmationState.Loading)
             }
             try {
                 val form =
-                    readWithBoundedRetry({
-                        !retired && cards.isVisible(key) && !reconcileRecorded(key)
-                    }) {
+                    readWithBoundedRetry(::canRead) {
                         service.readForm(key.threadId, key.requestId)
                     }
-                if (reconcileRecorded(key)) {
-                    setMemberConfirmation(key, MemberConfirmationState.Unloaded)
-                } else if (form.payload.grant != key.grant) {
-                    setMemberConfirmation(key, MemberConfirmationState.Unavailable)
+                currentCoroutineContext().ensureActive()
+                if (stopIfInvalid()) return@launchCoalesced
+                val current =
+                    state.value.memberConfirmations[key] as? MemberConfirmationState.Pending
+                if (form.payload.grant != key.grant) {
+                    markMemberUnavailable(key)
                 } else {
-                    restoreMemberForm(key, form)
+                    when (form) {
+                        is MemberConfirmationForm.Answered -> {
+                            restoreMemberForm(key, form)
+                            cards.clearPending(key)
+                        }
+                        is MemberConfirmationForm.Pending -> {
+                            val loaded = form.toMemberConfirmationState()
+                            if (current == null) {
+                                setMemberConfirmation(key, loaded, entry = FollowupState.Idle)
+                            } else if (
+                                current.answerStatus == MemberAnswerStatus.Rejected ||
+                                    current.copy(answerStatus = MemberAnswerStatus.Ready) != loaded
+                            ) {
+                                markMemberUnavailable(key)
+                            }
+                        }
+                    }
                 }
             } catch (error: ApiFailure) {
                 currentCoroutineContext().ensureActive()
-                if (reconcileRecorded(key)) {
-                    setMemberConfirmation(key, MemberConfirmationState.Unloaded)
-                    return@launchExclusive
-                }
+                if (stopIfInvalid()) return@launchCoalesced
                 when {
                     error.isWorkspaceSessionFailure() -> {
-                        setMemberConfirmation(key, MemberConfirmationState.Unloaded)
+                        cards.clearPending(key)
+                        clearMemberLoading(key)
                         onSessionFailure(error)
                     }
-                    error.targetUnavailable() ->
-                        setMemberConfirmation(
-                            key,
-                            MemberConfirmationState.Unavailable,
-                            closeEditor = true,
-                        )
-                    else -> setMemberConfirmation(key, MemberConfirmationState.LoadFailed)
+                    error.targetUnavailable() -> markMemberUnavailable(key)
+                    state.value.memberConfirmations[key] !is MemberConfirmationState.Pending ->
+                        setMemberConfirmation(key, MemberConfirmationState.LoadFailed)
                 }
             }
         }
     }
 
+    private fun clearMemberLoading(key: ElicitationReceiptKey) {
+        if (state.value.memberConfirmations[key] == MemberConfirmationState.Loading) {
+            setMemberConfirmation(key, MemberConfirmationState.Unloaded)
+        }
+    }
+
+    private fun markMemberUnavailable(key: ElicitationReceiptKey) {
+        cards.clearPending(key)
+        setMemberConfirmation(
+            key,
+            MemberConfirmationState.Unavailable,
+            entry = FollowupState.Idle,
+            closeEditor = true,
+        )
+    }
+
     // A saved decision may already have reached Chat from another device, outside loaded history.
     private suspend fun restoreMemberForm(
         key: ElicitationReceiptKey,
-        form: MemberConfirmationForm<McpElicitationPayload>,
+        form: MemberConfirmationForm.Answered<McpElicitationPayload>,
     ) {
         val receipt =
-            if (form is MemberConfirmationForm.Answered) {
-                readWithBoundedRetry({ !retired && !reconcileRecorded(key) }) {
-                        composer.observeInput(key.threadId, key.requestId)
-                    }
-                    .disposition
-                    ?.toFollowupState()
-            } else null
+            readWithBoundedRetry({ !retired && !reconcileRecorded(key) }) {
+                    composer.observeInput(key.threadId, key.requestId)
+                }
+                .disposition
+                ?.toFollowupState()
+        currentCoroutineContext().ensureActive()
         if (retired || reconcileRecorded(key)) return
         setMemberConfirmation(
             key,
             form.toMemberConfirmationState(),
             entry = receipt ?: FollowupState.Idle,
-            closeEditor = form is MemberConfirmationForm.Answered,
+            closeEditor = true,
         )
     }
 
@@ -561,6 +594,7 @@ internal constructor(
         if (!effectiveEntry(key).canSend) return
         val answered =
             state.value.memberConfirmations[key] as? MemberConfirmationState.Answered ?: return
+        cards.cancel(key)
         cards.launchExclusive(
             key = key,
             onStarted = { setEntry(key, FollowupState.Sending, ElicitationPendingAction.Notify) },
@@ -1001,6 +1035,8 @@ internal constructor(
     ) {
         val key = request.receiptKey
         val service = memberConfirmations ?: return
+        // A pending form refresh must not block or race with an explicit confirmation write.
+        cards.cancel(key)
         cards.launchExclusive(
             key = key,
             onStarted = { setEntry(key, FollowupState.Sending, pendingAction) },

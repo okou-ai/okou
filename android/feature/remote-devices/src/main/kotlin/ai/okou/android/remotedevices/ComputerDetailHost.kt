@@ -517,7 +517,7 @@ fun ComputerDetailHost(
                             sharingFocus = sharingFocus,
                             onOpenSharing = {
                                 restoreFocus = null
-                                model?.openEditor(ComputerEditor.Sharing(device.id))
+                                model?.openEditor(ComputerEditor.Sharing(device.id, currentUserId))
                             },
                         )
                     }
@@ -1087,44 +1087,17 @@ private fun ComputerSharingSheet(
     onDismiss: () -> Unit,
     onSave: (RemoteDeviceSharingAudience) -> Unit,
 ) {
-    val draft = editor.draft ?: SharingDraft(currentAudience)
-    val (mode, selectedIds) = draft
     val saveLabel = stringResource(UiR.string.instructions_save)
     val savingLabel = stringResource(UiR.string.settings_saving)
     val otherMembers =
-        remember(members, currentUserId) {
-            members.orEmpty().filterNot { currentUserId != null && it.userId == currentUserId }
-        }
+        remember(members, currentUserId) { visibleSharingMembers(members, currentUserId) }
     val visibleMemberIds =
         remember(members, otherMembers) {
             if (members == null) null else otherMembers.mapTo(mutableSetOf()) { it.userId }
         }
-    val effectiveSelectedIds =
-        if (visibleMemberIds == null) selectedIds
-        else selectedIds.filterTo(mutableSetOf()) { it in visibleMemberIds }
-    val nextAudience =
-        when (mode) {
-            SharingAudienceMode.Private -> RemoteDeviceSharingAudience.Private
-            SharingAudienceMode.Organization -> RemoteDeviceSharingAudience.Organization
-            SharingAudienceMode.Members ->
-                RemoteDeviceSharingAudience.Members(effectiveSelectedIds.sorted())
-        }
-    val changed =
-        when {
-            currentAudience is RemoteDeviceSharingAudience.Members &&
-                nextAudience is RemoteDeviceSharingAudience.Members -> {
-                val currentIds =
-                    if (visibleMemberIds == null) currentAudience.userIds.toSet()
-                    else currentAudience.userIds.filterTo(mutableSetOf()) { it in visibleMemberIds }
-                currentIds != effectiveSelectedIds
-            }
-            else -> currentAudience != nextAudience
-        }
-    val valid =
-        nextAudience !is RemoteDeviceSharingAudience.Members ||
-            nextAudience.userIds.size in 1..RemoteDeviceSharingMaxMembers
+    val form = editor.form(currentAudience, visibleMemberIds, actionsEnabled && !saving)
     val showMembersSkeleton =
-        mode == SharingAudienceMode.Members &&
+        form.mode == SharingAudienceMode.Members &&
             members == null &&
             (loadingMembers || !membersFailed) &&
             rememberContentPresentationSkeleton(
@@ -1169,9 +1142,9 @@ private fun ComputerSharingSheet(
                     cancel = onDismiss,
                     confirm = {
                         editor.result = null
-                        onSave(nextAudience)
+                        onSave(form.audience)
                     },
-                    confirmEnabled = actionsEnabled && !saving && changed && valid,
+                    confirmEnabled = form.canSave,
                     cancelEnabled = !saving,
                     confirmLayoutLabels = listOf(saveLabel, savingLabel),
                     confirmPending = saving,
@@ -1196,16 +1169,16 @@ private fun ComputerSharingSheet(
                                             R.string.computers_sharing_specific_members
                                     },
                                 ),
-                            selected = mode == audience,
+                            selected = form.mode == audience,
                             enabled = actionsEnabled && !saving,
                             onClick = {
-                                editor.edit(draft.copy(mode = audience))
+                                editor.selectMode(audience, currentAudience, visibleMemberIds)
                             },
                         )
                     }
                 }
             }
-            if (mode == SharingAudienceMode.Members) {
+            if (form.mode == SharingAudienceMode.Members) {
                 OkouSectionHeader(
                     stringResource(R.string.computers_sharing_choose_members),
                     Modifier.padding(top = OkouSpace.lg, bottom = OkouSpace.xs),
@@ -1240,12 +1213,12 @@ private fun ComputerSharingSheet(
                         SettingsGroup {
                             Column(Modifier.padding(horizontal = OkouSpace.xs)) {
                                 for (member in otherMembers) {
-                                    val checked = member.userId in effectiveSelectedIds
+                                    val checked = member.userId in form.selectedIds
                                     val rowEnabled =
                                         actionsEnabled &&
                                             !saving &&
                                             (checked ||
-                                                effectiveSelectedIds.size <
+                                                form.selectedIds.size <
                                                     RemoteDeviceSharingMaxMembers)
                                     OkouFieldCheckbox(
                                         label = member.displayName,
@@ -1254,10 +1227,12 @@ private fun ComputerSharingSheet(
                                         supportingText =
                                             member.email.takeIf { it != member.displayName },
                                     ) { isChecked ->
-                                        val ids =
-                                            if (isChecked) selectedIds + member.userId
-                                            else selectedIds - member.userId
-                                        editor.edit(draft.copy(selectedIds = ids))
+                                        editor.toggleMember(
+                                            member.userId,
+                                            isChecked,
+                                            currentAudience,
+                                            visibleMemberIds,
+                                        )
                                     }
                                 }
                             }

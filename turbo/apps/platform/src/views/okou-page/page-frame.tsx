@@ -1,9 +1,18 @@
-import type { CSSProperties, ReactNode } from "react";
+import type {
+  CSSProperties,
+  KeyboardEvent,
+  MouseEvent,
+  PointerEvent,
+  ReactNode,
+} from "react";
 import { hideAppSkeletonOnContentReadyRef$ } from "../../signals/app-skeleton.ts";
 import { useGet, useSet } from "ccstate-react";
 import { panelCollapsed$ } from "../../signals/chat-page/panel-location.ts";
 import { panelSession$ } from "../../signals/chat-page/setup-panel.ts";
-import { ViewLifetime } from "@okouai/ui/components/ui/view-lifetime";
+import {
+  useViewSignal,
+  ViewLifetime,
+} from "@okouai/ui/components/ui/view-lifetime";
 import { cn } from "@okouai/ui";
 import { useTranslation } from "react-i18next";
 
@@ -12,14 +21,15 @@ import {
   CHAT_THREAD_PANEL_MIN_THREAD_WIDTH,
   CHAT_THREAD_PANEL_MIN_WIDTH,
   workspacePanelResizing$,
-  workspacePanelResizeHandleRef$,
+  workspacePanelResizeHandle,
   workspacePanelWidth$,
 } from "../../signals/chat-page/workspace-panel-layout.ts";
+import { detach, Reason } from "../../signals/utils.ts";
 import { ResizeSeam } from "./resize-seam.tsx";
 import {
   CHAT_LIST_MAX_WIDTH,
   CHAT_LIST_MIN_WIDTH,
-  chatListResizeHandleRef$,
+  chatListResizeHandle,
   chatListResizing$,
   chatListWidth$,
   storedChatListHidden$,
@@ -60,6 +70,52 @@ function panelLayout(
   };
 }
 
+function useResizeHandle(handle: typeof chatListResizeHandle) {
+  const signal = useViewSignal();
+  const input = useSet(handle.input$);
+  return {
+    ref: useSet(handle.ref$),
+    onPointerDown(event: PointerEvent<HTMLDivElement>) {
+      if (!event.isPrimary || event.button !== 0 || signal.aborted) {
+        return;
+      }
+      event.preventDefault();
+      detach(
+        input(
+          event.currentTarget,
+          { pointerId: event.pointerId, startX: event.clientX },
+          signal,
+        ),
+        Reason.DomCallback,
+      );
+    },
+    onDoubleClick(event: MouseEvent<HTMLDivElement>) {
+      detach(input(event.currentTarget, "reset", signal), Reason.DomCallback);
+    },
+    onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
+      const { key, shiftKey } = event;
+      if (
+        key !== "ArrowLeft" &&
+        key !== "ArrowRight" &&
+        key !== "Home" &&
+        key !== "End" &&
+        key !== "Enter"
+      ) {
+        return;
+      }
+      event.preventDefault();
+      detach(
+        input(
+          event.currentTarget,
+          key === "Enter" ? "reset" : { key, shiftKey },
+          signal,
+        ),
+        Reason.DomCallback,
+      );
+    },
+  };
+}
+
 function RightResizeSeam({
   width,
   resizing,
@@ -68,14 +124,14 @@ function RightResizeSeam({
   readonly resizing: boolean;
 }) {
   const { t } = useTranslation();
-  const resizeHandleRef = useSet(workspacePanelResizeHandleRef$);
+  const handle = useResizeHandle(workspacePanelResizeHandle);
 
   // Rendered after the panel and placed on its leading edge, so ordinary
   // paint order puts the target above both panes without a z-index. The
   // panel's own border draws the resting line.
   return (
     <ResizeSeam
-      ref={resizeHandleRef}
+      {...handle}
       label={t(($) => {
         return $.chat.threadSidebar.resize;
       })}
@@ -91,11 +147,11 @@ function LeftResizeSeam() {
   const { t } = useTranslation();
   const width = useGet(chatListWidth$);
   const resizing = useGet(chatListResizing$);
-  const ref = useSet(chatListResizeHandleRef$);
+  const handle = useResizeHandle(chatListResizeHandle);
   const hidden = useGet(storedChatListHidden$);
   return (
     <ResizeSeam
-      ref={ref}
+      {...handle}
       label={t(($) => {
         return $.appShell.sidebar.resizeChatList;
       })}

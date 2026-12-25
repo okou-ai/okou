@@ -19,8 +19,7 @@ import androidx.core.view.allViews
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.viewmodel.*
-import java.time.LocalDate
-import java.time.ZoneId
+import java.time.*
 import java.time.format.DateTimeFormatter
 import java.util.Date
 import java.util.Locale
@@ -136,9 +135,8 @@ internal class ColdStartArtifactPreviewTest : ActivityComposeFixture() {
                     if (
                         request.requestUrl?.encodedPath ==
                             "/api/artifacts/catalog/${fixture.video.id}"
-                    ) {
+                    )
                         check(gate.await(10, TimeUnit.SECONDS))
-                    }
                     baseHandler(request)
                 }
             },
@@ -182,9 +180,7 @@ internal class ColdStartArtifactPreviewTest : ActivityComposeFixture() {
                         loading.assertIsDisplayed()
                         back.assertIsFocused()
 
-                        waitMainIdle {
-                            fixture.requestedSiteGrants.isNotEmpty()
-                        }
+                        waitMainIdle { fixture.requestedSiteGrants.isNotEmpty() }
                         grantResponse.countDown()
                         waitMainIdle {
                             owner.observePreview(fixture.slides.id).value?.content is
@@ -233,8 +229,7 @@ internal class ColdStartArtifactPreviewTest : ActivityComposeFixture() {
 
         val back = desc("Back")
         back.assertDisplayedAndEnabled()
-        val loading = desc("Loading connectors…")
-        assertLoadingThenRecovery(loading) { failed = true }
+        assertLoadingThenRecovery(desc("Loading connectors…")) { failed = true }
         back.performClick()
         compose.runOnIdle { assertTrue(closed) }
     }
@@ -255,8 +250,7 @@ internal class ColdStartArtifactPreviewTest : ActivityComposeFixture() {
         back.assertDisplayedAndEnabled()
         val use = tag("workflow_use")
         use.assertIsDisplayed().assertIsNotEnabled()
-        val loading = tag("workflow_loading")
-        assertLoadingThenRecovery(loading) { failed = true }
+        assertLoadingThenRecovery(tag("workflow_loading")) { failed = true }
         use.assertIsNotEnabled()
         back.performClick()
         tag("workflow_directory").assertIsDisplayed()
@@ -379,10 +373,8 @@ internal class ColdStartArtifactPreviewTest : ActivityComposeFixture() {
 
     @Test
     fun findKeepsTheTurnListUntilImeCommitAndRestoresFocusOnClear() {
-        val prompt =
-            HistoryEvent.decode(
-                promptEventWire("77777777-7777-4777-8777-777777777777", 36, "Hello"),
-            )
+        val event = promptEventWire("77777777-7777-4777-8777-777777777777", 36, "Hello")
+        val prompt = HistoryEvent.decode(event)
         val visit = findVisit(listOf(prompt, testHistoryEvent()))
         val ime = TestImeController()
         setSearchContent(ime) { ConversationFind(visit) {} }
@@ -441,22 +433,21 @@ internal class ColdStartArtifactPreviewTest : ActivityComposeFixture() {
             compose.withViewModelStore { store ->
                 releaseLatches(searchGate.release) {
                     val model = compose.runOnUiThread {
-                        store.own(
-                            "artifacts",
+                        val artifactCatalogModel =
                             ArtifactCatalogModel(api.service.artifacts) {
                                 throw AssertionError(it)
-                            },
-                        )
+                            }
+                        store.own("artifacts", artifactCatalogModel)
                     }
                     val ime = TestImeController()
                     val query =
                         ime.composeArtifactQuery(model, "Files", fixture.checklist.title, "Product")
-                    assertNull(
+                    val actual =
                         model
                             .observeCatalog(ArtifactQuery(ArtifactFilter.Files, "Product"))
                             .value
-                            .reading,
-                    )
+                            .reading
+                    assertNull(actual)
 
                     ime.runConnection { setComposingText(committed, 1) }
                     query.assertTextContains(committed).assertIsFocused()

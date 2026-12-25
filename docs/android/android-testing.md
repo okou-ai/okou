@@ -62,12 +62,14 @@ just to preserve tests for an obsolete API.
 
 Keep new or substantially changed JVM cases within **5 seconds** each and
 Debug device cases within **20 seconds** each on their regular CI runners. Use
-the JUnit `testcase` duration for this budget. For a repeatable overrun, reduce
-fixture cost, use controlled completion or virtual time where the test owns the
-clock, or move independent assertions to the smallest production boundary that
-covers them. When a required end-to-end behavior needs more time, document the
-measured duration and the reason in the PR. Keep waits bounded and preserve
-fixture cleanup on failure.
+the JUnit `testcase` duration for this budget. `check-native-results.py` warns
+on any Debug device case over **20 seconds** and fails `ci-gate-android` above
+**30 seconds** so monolithic device tests cannot regress the suite. For a
+repeatable overrun, reduce fixture cost, use controlled completion or virtual
+time where the test owns the clock, or move independent assertions to the
+smallest production boundary that covers them. When a required end-to-end
+behavior needs more time, document the measured duration and the reason in the
+PR. Keep waits bounded and preserve fixture cleanup on failure.
 
 JVM CI assigns each top-level test class and its nested classes to one shard.
 The class-name hash assigns classes by default. The CI layout can override the
@@ -132,7 +134,15 @@ job time with build and device setup time in view. See the
 The [test wait lint check](../../android/README.md#test-wait-check) catches
 direct blocking sleeps, legacy UI Automator references, zero-argument
 `takeRequest()` calls and idle waits before an explicit mount or during a known
-pause. Review helper calls, lifecycle transitions and clock ownership in context.
+pause. `NativeTestChecksTest` in `:checks:test` additionally rejects
+`waitForIdle()`, `waitForWindowUpdate()`, and non-capture
+`waitForStableInActiveWindow()` in `androidTest`, forbids persisting screenshots
+via `writeToTestStorage()` or `ScreenCapture` outside failure diagnostics and
+manual capture recipes, rejects raw `wm size`/`wm density`/`font_scale` shell
+commands outside `NativeCaseScope.withDisplayOverrides`, and limits each device
+test function or helper to at most one `withDisplayOverrides` block (multi-size and large-text
+matrices belong in Robolectric `@Config(qualifiers = ...)`). Review helper
+calls, lifecycle transitions and clock ownership in context.
 
 ### Local Sandbox Verification
 
@@ -151,7 +161,7 @@ and report clearly which checks ran locally and which were deferred to CI.
 When a local Android SDK is installed in a memory-constrained sandbox
 (~4 GiB RAM, no swap), scope iterative verification to the affected surface:
 formatting (`spotlessCheck` / `spotlessApply`), relevant script or policy
-tests, targeted JVM tests (`:core:api:test --tests ...`, `:core:api-artifacts:test --tests ...`, `:core:api-banking:test --tests ...`, `:core:api-browser:test --tests ...`, `:core:api-common:test --tests ...`, `:core:api-connectors:test --tests ...`, `:core:api-mail:test --tests ...`, `:core:api-push:test --tests ...`, `:core:api-remote-devices:test --tests ...`, `:core:api-settings:test --tests ...`, `:core:api-workflows:test --tests ...`, `:core:auth:testDebugUnitTest --tests ...`, `:core:chat:test --tests ...`, `:core:markdown:testDebugUnitTest --tests ...`, `:core:media:testDebugUnitTest --tests ...`, `:core:network:test --tests ...`, `:core:push:testDebugUnitTest --tests ...`, `:core:realtime:testDebugUnitTest --tests ...`, `:core:ui:testDebugUnitTest --tests ...`, `:feature:artifacts:testDebugUnitTest --tests ...`, `:feature:banking:testDebugUnitTest --tests ...`, `:feature:browser:testDebugUnitTest --tests ...`, `:feature:chat-list:testDebugUnitTest --tests ...`, `:feature:connectors:testDebugUnitTest --tests ...`, `:feature:mail:testDebugUnitTest --tests ...`, `:feature:play-updates:testDebugUnitTest --tests ...`, `:feature:remote-devices:testDebugUnitTest --tests ...`, `:feature:settings:testDebugUnitTest --tests ...`, `:feature:updates:testDebugUnitTest --tests ...`, `:feature:workflows:testDebugUnitTest --tests ...`, or `:app:testDebugUnitTest --tests ...`), or
+tests, targeted JVM tests (`:core:api:test --tests ...`, `:core:api-artifacts:test --tests ...`, `:core:api-banking:test --tests ...`, `:core:api-browser:test --tests ...`, `:core:api-common:test --tests ...`, `:core:api-connectors:test --tests ...`, `:core:api-mail:test --tests ...`, `:core:api-push:test --tests ...`, `:core:api-remote-devices:test --tests ...`, `:core:api-settings:test --tests ...`, `:core:api-workflows:test --tests ...`, `:core:auth:testDebugUnitTest --tests ...`, `:core:chat:test --tests ...`, `:core:markdown:testDebugUnitTest --tests ...`, `:core:media:testDebugUnitTest --tests ...`, `:core:network:test --tests ...`, `:core:push:testDebugUnitTest --tests ...`, `:core:realtime:testDebugUnitTest --tests ...`, `:core:ui:testDebugUnitTest --tests ...`, `:feature:artifacts:testDebugUnitTest --tests ...`, `:feature:banking:testDebugUnitTest --tests ...`, `:feature:browser:testDebugUnitTest --tests ...`, `:feature:chat-list:testDebugUnitTest --tests ...`, `:feature:composer:testDebugUnitTest --tests ...`, `:feature:connectors:testDebugUnitTest --tests ...`, `:feature:mail:testDebugUnitTest --tests ...`, `:feature:play-updates:testDebugUnitTest --tests ...`, `:feature:remote-devices:testDebugUnitTest --tests ...`, `:feature:settings:testDebugUnitTest --tests ...`, `:feature:updates:testDebugUnitTest --tests ...`, `:feature:workflows:testDebugUnitTest --tests ...`, or `:app:testDebugUnitTest --tests ...`), or
 `:app:lintDebug`. Invoke Gradle through `bash android/scripts/gradle.sh` so the
 daemon heap adapts to available host/cgroup memory and warm runs reuse the local
 Gradle daemon instead of paying a cold JVM/classpath startup on every command.
@@ -173,7 +183,8 @@ for `:core:ui:testDebugUnitTest`, `:feature:artifacts` for
 `:feature:artifacts:testDebugUnitTest`, `:feature:banking` for
 `:feature:banking:testDebugUnitTest`, `:feature:browser` for
 `:feature:browser:testDebugUnitTest`, `:feature:chat-list` for
-`:feature:chat-list:testDebugUnitTest`, `:feature:connectors` for
+`:feature:chat-list:testDebugUnitTest`, `:feature:composer` for
+`:feature:composer:testDebugUnitTest`, `:feature:connectors` for
 `:feature:connectors:testDebugUnitTest`, `:feature:mail` for
 `:feature:mail:testDebugUnitTest`, `:feature:play-updates` for
 `:feature:play-updates:testDebugUnitTest`, `:feature:remote-devices` for
@@ -198,7 +209,8 @@ Exercise the actual Activity save path. Debug saves use the shared
 check. Keep raw saveable APIs inside the explicit per-module boundary files listed in
 `android/scripts/check-saved-state.py` (`SavedUiState.kt` in `:app`, `MediaSavedState.kt` in
 `:core:media`, `CoreUiSavedState.kt` in `:core:ui`, `ArtifactsSavedState.kt` in
-`:feature:artifacts`, `ConnectorsSavedState.kt` in
+`:feature:artifacts`, `ComposerSavedState.kt` in
+`:feature:composer`, `ConnectorsSavedState.kt` in
 `:feature:connectors`, `RemoteDevicesSavedState.kt` in `:feature:remote-devices`, `SettingsSavedState.kt` in `:feature:settings`, `WorkflowsSavedState.kt` in `:feature:workflows`, and debug-only `CatalogSavedState.kt` in `:app`). Use the shared bounded primitives in `CoreUiSavedState.kt` for scalar, enum, and capped-key UI metadata instead of adding forwarding wrappers. Do not add independent per-feature byte thresholds or treat a supported Saver type
 as proof of size.
 
@@ -221,7 +233,7 @@ its owning module (`:core:ui` for shared UI chrome, `:core:markdown` for shared 
 viewer copy, `:core:media` for shared media viewer/export copy, `:core:push` for push notification
 copy, `:app` or the owning `:feature:*` module for feature copy) with zero duplicate keys across
 modules. Run `:core:markdown:lintDebug` / `:core:media:lintDebug` / `:core:ui:lintDebug` /
-`:core:push:lintDebug` / `:feature:artifacts:lintDebug` / `:feature:banking:lintDebug` / `:feature:browser:lintDebug` / `:feature:chat-list:lintDebug` / `:feature:connectors:lintDebug` /
+`:core:push:lintDebug` / `:feature:artifacts:lintDebug` / `:feature:banking:lintDebug` / `:feature:browser:lintDebug` / `:feature:chat-list:lintDebug` / `:feature:composer:lintDebug` / `:feature:connectors:lintDebug` /
 `:feature:mail:lintDebug` / `:feature:play-updates:lintDebug` / `:feature:remote-devices:lintDebug` / `:feature:settings:lintDebug` / `:feature:updates:lintDebug` / `:feature:workflows:lintDebug` / `:app:lintDebug` (`warningsAsErrors = true`) and `:app`'s
 `LocalizedResourcesTest` to verify merged 12-locale resolution.
 

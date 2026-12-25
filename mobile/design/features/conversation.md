@@ -30,16 +30,23 @@ owns the viewport. Share selection mode switches to opaque chrome.
   calm, a send in progress shows a leading circular spinner before the user
   bubble (on Android, `14dp` in a `16dp` slot `8dp` before the bubble centered
   on its first line). A send whose delivery failed or could not be confirmed
-  displays a failed-delivery caption beneath the bubble (`Not sent` on Android,
-  `Delivery not confirmed` on iOS) with `Check and retry`.
+  displays a failed-delivery caption beneath the bubble (`Not sent` on Android;
+  `Message not sent. <reason>` on client rejection or `Delivery not confirmed`
+  on unconfirmed outcomes on iOS) with `Check and retry`.
 - **Day labels:** Name a new calendar day on a centered `serif` italic label
   between two horizontal rules above its first message. Name `Today` only after
   a visible `Yesterday`; a chat that begins today shows no date.
 - **New Chat welcome:** Center the `56`-unit Okou avatar over one of the
   rotating shared mobile new-chat greeting taglines (7 without a first name, 16
   with a first name when the account has one), drawn anew for each new chat with
-  no supporting text, animating tagline words in over `720ms` (`70ms` per-word
-  stagger, settling immediately under reduced motion). Show the
+  no supporting text. Lay the entire tagline out as a single native centered
+  heading paragraph (preserving native word spacing, balanced/heading line
+  breaks, UAX #14 punctuation rules including `\u00A0` before French `?`,
+  mixed-script baseline alignment, Dynamic Type / `200%` font scaling, and
+  RTL/BiDi), and animate locale-segmented word units in over `720ms` (`70ms`
+  stagger, capping total stagger span at `560ms` for taglines over 8 segments,
+  settling to direct native rendering with zero active layers or filters at rest
+  and immediately under reduced motion). Show the
   [composer](composer.md#input-layout) independently of transcript load state.
 
 ### Platform differences (Transcript and app bar)
@@ -74,9 +81,10 @@ owns the viewport. Share selection mode switches to opaque chrome.
     and keyboard leave too little room to show it whole.
 - **iOS:**
   - **Titleless glass header:** Floats over a `.soft` top scroll-edge blur with
-    no inline title bar: a leading `44pt` Liquid Glass `menu` button (carrying
-    the unread dot when unread chats exist, or `chevron-left` when opened from
-    For You) and a trailing `44pt` Liquid Glass `…` overflow menu titled with
+    no inline title bar. Show the leading `44pt` Liquid Glass `menu` button
+    (`Open sidebar`, with the unread dot when needed) only when the list is
+    hidden. Chats opened from For You keep their `chevron-left` back action.
+    Keep the trailing `44pt` Liquid Glass `…` overflow menu titled with
     the chat name (`Pin chat`/`Unpin chat`, `Share chat`, `Rename`, `Move to
     project`, `Status` submenu, `Mute chat`/`Unmute chat`, `Mark as unread` when
     unmuted, `Archive chat`/`Unarchive chat`; pin reordering via `Move up`/
@@ -279,8 +287,9 @@ type so redactions survive viewing, copying, and sharing.
 
 - **Cache-first & access revocation:** Show local history immediately (including
   background-saved replies while foreground refresh is pending), using loading
-  skeletons on cold uncached opens and
-  [ongoing retry](../shared/state-and-feedback.md#automatic-retries). Sync
+  skeletons on cold uncached opens and each platform's
+  [automatic retry policy](../shared/state-and-feedback.md#automatic-retries)
+  (ongoing backoff on Android; bounded `1s`/`3s` read recovery on iOS). Sync
   validated snapshots and forward incremental updates while holding the visible
   anchor. Confirmed deletion or access denial immediately clears history and any
   saved position (never overridden by stale saves or list omissions of hidden
@@ -432,8 +441,9 @@ clearing automatically once the run settles.
     (or the avatar's `28dp` line when shared), `16dp` status slot (animated
     thinking logomark in both queued and active states, cycling a brand
     palette—amber/coral, coral/pink, blue/light blue, teal/lime, `1.44s` hold
-    and `0.56s` blend—with a `1.4s` breathing brush-stroke ink and a sheen sweep
-    every `5.6s`; held still in amber at reduced motion and paused
+    and `0.56s` blend—with a `2.8s` breathing brush-stroke ink (`1.4s` each way)
+    and a sheen sweep every `5.6s`; held still in amber at reduced motion and
+    paused
     offscreen/background), `8dp` gaps, single-line `bodyMedium`
     `OnSurfaceVariant` status, and `24dp` optical clearance from final activity,
     stopped status, failure card border, reply actions, or completion footer to
@@ -707,7 +717,7 @@ built-in default/preset model aliases under `Okou`.
 
 - **Android:** Uses `16dp` `coins` icon + tabular `labelMedium` count. On a cold
   read, reserves a blank non-interactive `72dp`-wide slot (no skeleton) and
-  fades the total in over `150ms` decelerating when loaded, releasing width
+  fades the total in over `150ms` (`press` ease-out) when loaded, releasing width
   silently on empty or failed reads without shifting row height or sibling icons
   (dropping the row if no other actions remain). Reuses cached totals
   immediately from [process memory](../shared/state-and-feedback.md#data-patterns)

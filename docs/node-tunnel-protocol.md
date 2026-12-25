@@ -388,8 +388,9 @@ base64url(header) "." base64url(payload) "." base64url(signature)
 | --------------------- | ------------- | ----------- | ---------------- |
 | `svc:resources`       | `svc:control` | `resources` | web, cli         |
 | `svc:meta`            | `svc:control` | `meta`      | web, cli         |
-| `svc:fs`              | `svc:control` | `fs`        | web, cli         |
-| `svc:terminal`        | `svc:control` | `terminal`  | web stream grant |
+| `svc:fs`              | `svc:control` | `fs`          | web, cli         |
+| `svc:local-agent`     | `svc:control` | `local-agent` | web, cli         |
+| `svc:terminal`        | `svc:control` | `terminal`    | web stream grant |
 | `svc:screen`          | `svc:control` | `desktop`   | web stream grant |
 | `svc:exec`            | `svc:control` | `exec`      | cli              |
 | `tcp://<host>:<port>` | `svc:network` | `tcp`       | cli              |
@@ -445,7 +446,8 @@ or changing the host display. Bit 5 opts into display switching only when
 `welcome.screenFeatures` includes `displaySwitch`. Bit 6 requires bit 5
 and the advertised `videoFeedback` feature. Keep bit 7 zero.
 The viewer defaults to 1080p and offers 1080p, 1440p and 4K. Changing the
-ceiling requires a fresh desktop stream. Bandwidth feedback never changes it.
+ceiling requires a fresh desktop stream unless the host supports command 9
+below. Bandwidth feedback never changes it.
 
 The node replies with
 big-endian u16 width and height, u8 codec (1 AVC, 2 HEVC) and u8 local
@@ -517,6 +519,30 @@ Preserve button and key transitions in order.
 An iroh relay sees routing metadata, sizes and timing. View-only mode
 governs browser input and grants no authorization. Closing the stream
 closes the helper pipes. Loss of Mac screen permissions ends active capture.
+
+### Mac privacy screen
+
+Only Mac hosts advertising `privacyScreen` accept these extensions, and only
+on a desktop stream with display switching enabled. They share the existing
+grant, revocation checks and helper lifetime. No extension packets are sent
+to a viewer that never requests a cover.
+
+- Command 8 takes a u8 style. Values 0 through 4 mean off, work, cloud,
+  magnifier and solid black. The helper covers all local displays and filters
+  its own windows out of the video. Enabling can restart capture with a fresh
+  epoch and unchanged selection count.
+- Downstream kind 6 carries two bytes, the actual style and an event. Events
+  are 0 for applied, 1 for unavailable, 2 for local exit after locking and 3
+  for lock failure with the cover retained. No decode acknowledgement is
+  required. The viewer accepts a new catalog and sends its ready command
+  even while waiting for privacy confirmation. The host confirms activation
+  only after the panels are visible and filtered capture has started. If
+  activation fails, the host reports unavailable and resumes ordinary video
+  with a fresh epoch. The viewer saves only confirmed choices.
+- Command 9 takes a u8 ceiling from 1 through 3 using the capability byte's
+  resolution codes. It reselects the active display with a new epoch and one
+  selection increment. The viewer releases held input and returns to view-only
+  mode. The capture helper and its windows survive this change.
 
 ### Display switching
 
@@ -704,6 +730,12 @@ timeout > `126s` relay wait > `122s` daemon hold).
 - `GET /v1/local-agent/sessions?path=` → `{revision, path, hooks, approvals,
 sessions, lastResolution}` filtered to `path` and its descendants. Supports
   HTTP/1.0 SSE with `Accept: text/event-stream` or a single JSON snapshot.
+- `GET /v1/local-agent/sessions/<id>/messages?limit=` → `{session,
+transcriptAvailable, truncated, messages}` reading up to `limit` (1–100, default
+  20) recent user/assistant messages from the trailing 512 KiB of the session's
+  JSONL transcript. `<id>` matches an exact session key (`<harness>:<sessionId>`)
+  or a unique `sessionId`; returns `409 {error: {code: "ambiguous_session"}}`
+  when multiple sessions share an ID, or `404 {error: {code: "not_found"}}`.
 - `POST /v1/local-agent/approvals/<id>` → `{decision: "allow" | "deny",
 message?}` resolves a pending Claude Code or Codex `PermissionRequest` hold.
   Returns `200 {status: "applied"}`, `409 {code: "already_resolved", outcome}`,

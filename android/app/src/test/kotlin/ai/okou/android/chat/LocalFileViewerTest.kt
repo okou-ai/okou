@@ -40,14 +40,14 @@ internal fun DraftAttachmentPreviewHost(
     wide: Boolean = false,
     openLocalPreview: (ChatDraftPreviewTarget) -> Unit = { preview ->
         if (previewTarget != null) {
-            model.showDraftPreview(
+            val chatDraftPreviewVisit =
                 ChatDraftPreviewVisit(
                     composerTarget = previewTarget,
                     draftKey = ServerDraftTarget().key,
                     target = preview,
                     restoreKeyboard = false,
-                ),
-            )
+                )
+            model.showDraftPreview(chatDraftPreviewVisit)
         } else {
             error("Unexpected local preview")
         }
@@ -71,7 +71,7 @@ internal fun DraftAttachmentPreviewHost(
         restoreImage = null,
         onImageFocusRestored = {},
     )
-    if (previewTarget != null) {
+    if (previewTarget != null)
         model.draftPreviewVisit?.let { visit ->
             ChatDraftPreviewViewer(
                 model = model,
@@ -82,7 +82,6 @@ internal fun DraftAttachmentPreviewHost(
                 onBack = { model.showDraftPreview(null) },
             )
         }
-    }
 }
 
 @OptIn(ExperimentalTestApi::class)
@@ -354,12 +353,11 @@ internal class LocalFileViewerTest : ActivityFileFixture() {
             extraLoadingCheck: () -> Unit = {},
             checkMoreActionsReady: Boolean = true,
         ) {
-            if (kind != null) {
+            if (kind != null)
                 compose.runOnIdle {
                     kindState.value = kind
                     fileState.value = LocalFileState.Loading
                 }
-            }
             waitLoading()
             text(unavailableText).assertDoesNotExist()
             extraLoadingCheck()
@@ -551,24 +549,20 @@ internal class LocalFileViewerTest : ActivityFileFixture() {
             }
         val actual = normalizeExportMediaType("application/octet-stream", "brief.md")
         assertEquals("text/markdown", actual)
-        assertEquals(
-            "application/json",
-            normalizeExportMediaType("application/octet-stream", "payload.json"),
-        )
+        val actualValue = normalizeExportMediaType("application/octet-stream", "payload.json")
+        assertEquals("application/json", actualValue)
         val mdFile = tempTextFile("brief.md", "# Brief\n\nBody text.")
         val jsonFile = tempTextFile("payload.json", """{"ok":true}""")
         val showJson = mutableStateOf(false)
         setLocalViewer {
-            if (showJson.value) {
+            if (showJson.value)
                 docItem("json-1", "payload.json", jsonFile, "application/octet-stream", 32L)
-            } else {
-                docItem("md-1", "brief.md", mdFile, "application/octet-stream", 64L)
-            }
+            else docItem("md-1", "brief.md", mdFile, "application/octet-stream", 64L)
         }
         val textSummary =
             compose.activity.getString(
                 UiR.string.okou_metadata,
-                str(R.string.chat_attachment_type_text),
+                str(MediaR.string.chat_attachment_type_text),
                 Formatter.formatShortFileSize(compose.activity, 64L),
             )
         waitText("Brief")
@@ -708,12 +702,8 @@ internal class LocalFileViewerTest : ActivityFileFixture() {
         val saveLabel = str(MediaR.string.artifact_save)
         releaseLatches(releaseCheck) {
             setLocalViewer(restoration = restoration) {
-                docItem(
-                    "restored-doc",
-                    "restored-note.txt",
-                    stagedFile,
-                    size = backingFile.length(),
-                )
+                val size = backingFile.length()
+                docItem("restored-doc", "restored-note.txt", stagedFile, size = size)
             }
 
             awaitDescription(moreActions).performClick()

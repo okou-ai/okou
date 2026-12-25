@@ -43,7 +43,6 @@ import ai.okou.android.chat.ArtifactMarkdownDocument
 import ai.okou.android.chat.AssistantRecoveryService
 import ai.okou.android.chat.CanonicalRealtimeService
 import ai.okou.android.chat.CanonicalRemoteDeviceActionService
-import ai.okou.android.chat.CanonicalResponseFeedbackService
 import ai.okou.android.chat.CanonicalVoiceService
 import ai.okou.android.chat.ChatAttachmentReference
 import ai.okou.android.chat.ChatAttachmentService
@@ -266,6 +265,7 @@ class CanonicalWorkspaceSession
 private constructor(
     private val core: WorkspaceSessionCore,
     private val hostVisibility: AppHostVisibilityTracker?,
+    override val responseFeedback: ResponseFeedbackService?,
 ) :
     WorkspaceSession,
     ChatAttachmentService,
@@ -283,6 +283,7 @@ private constructor(
         timezone: String? = initialTimezone(),
         onUpdateRequired: (RequiredUpdate) -> Unit = {},
         hostVisibility: AppHostVisibilityTracker? = null,
+        responseFeedback: ResponseFeedbackService? = null,
     ) : this(
         WorkspaceSessionCore.create(
             identity = identity,
@@ -294,6 +295,7 @@ private constructor(
             onUpdateRequired = onUpdateRequired,
         ),
         hostVisibility = hostVisibility,
+        responseFeedback = responseFeedback,
     )
 
     private val identity = core.identity
@@ -324,8 +326,6 @@ private constructor(
     override val conversationRunUsage = ConversationRunUsageService { threadId, runIds ->
         api.chatThreadUsage(threadId, runIds).runs.associate { it.runId to it.usage }
     }
-
-    override val responseFeedback: ResponseFeedbackService = CanonicalResponseFeedbackService(api)
 
     override val proactivePreferences: ProactivePreferencesService
         get() = settingsService.proactivePreferences
@@ -409,7 +409,8 @@ private constructor(
     }
 
     private val transfers = SignedTransferClient(allowLoopbackCleartext = BuildConfig.DEBUG)
-    override val voiceService: VoiceService = CanonicalVoiceService(api, transfers)
+    override val voiceService: VoiceService =
+        CanonicalVoiceService(api, transfers, allowLoopbackCleartext = BuildConfig.DEBUG)
     private val browserServices =
         ai.okou.android.chat.CanonicalBrowserServices(
             transport,

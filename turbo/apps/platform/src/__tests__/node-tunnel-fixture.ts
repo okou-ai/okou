@@ -44,6 +44,7 @@ interface NodeFsResponse {
 }
 
 interface LocalAgentMock {
+  readonly rejectSession?: () => "reset" | "refused";
   readonly summary?: (
     send: (snapshot: unknown) => void,
     close: () => void,
@@ -68,6 +69,7 @@ interface NodeOptions {
     disconnect: () => void,
   ) => void;
   readonly resources?: readonly unknown[];
+  readonly endResources?: () => boolean;
   readonly localAgent?: LocalAgentMock;
   readonly chromeProfiles?: () => readonly {
     profileId: string;
@@ -158,7 +160,6 @@ export function mockTunnelNode(context: TestContext, options: NodeOptions) {
     >[0],
     localAgent: LocalAgentMock,
   ) {
-    await stream.accept();
     const requestText = await new Response(stream.body().readable).text();
     const [headPart = "", bodyPart = ""] = requestText.split(HEAD_END);
     const firstLine = headPart.split("\r\n")[0] ?? "";
@@ -168,6 +169,24 @@ export function mockTunnelNode(context: TestContext, options: NodeOptions) {
     }
     const method = match[1];
     const url = new URL(match[2] ?? "/", "http://okou-node");
+    // The HTTP request is pipelined, so a node can refuse the sessions
+    // stream without interrupting the sidebar summary on the same tunnel.
+    if (
+      url.pathname === "/v1/local-agent/sessions" &&
+      localAgent.rejectSession
+    ) {
+      if (localAgent.rejectSession() === "reset") {
+        stream.reset();
+      } else {
+        await stream.sendHeader({
+          type: "error",
+          code: "refused",
+          message: "Unknown service",
+        });
+      }
+      return;
+    }
+    await stream.accept();
     if (
       method === "GET" &&
       (url.pathname === "/v1/local-agent/summary" ||
@@ -317,6 +336,15 @@ export function mockTunnelNode(context: TestContext, options: NodeOptions) {
               !request.includes("text/event-stream")
             ) {
               throw new Error("Expected a node resource subscription");
+            }
+            if (options.endResources?.()) {
+              stream.send(
+                encoder.encode(
+                  "HTTP/1.1 200 OK\r\nContent-Length: 0" + HEAD_END,
+                ),
+              );
+              stream.end();
+              return;
             }
             stream.send(
               encoder.encode(

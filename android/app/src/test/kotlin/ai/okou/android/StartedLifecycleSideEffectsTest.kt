@@ -1,7 +1,6 @@
 package ai.okou.android
 
-import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.ApiTransport
+import ai.okou.android.api.*
 import ai.okou.android.api.generated.*
 import ai.okou.android.artifacts.*
 import ai.okou.android.auth.*
@@ -113,13 +112,8 @@ internal class StartedLifecycleSideEffectsTest : ActivityFileFixture() {
             ) { model ->
                 val lifecycle = mountScoped {
                     ArtifactVisibilityLifecycle(model)
-                    ChatArtifactSequence(
-                        model,
-                        visit,
-                        wide = false,
-                        onBack = {},
-                        actions = rememberArtifactPreviewActions(),
-                    )
+                    val actions = rememberArtifactPreviewActions()
+                    ChatArtifactSequence(model, visit, wide = false, onBack = {}, actions = actions)
                 }
                 lifecycle.onIdleThenResume {
                     assertFalse(model.active)
@@ -203,16 +197,11 @@ internal class StartedLifecycleSideEffectsTest : ActivityFileFixture() {
     fun conversationRunControlVerificationDefersChecksWhileStarted() {
         val historyRowReads = AtomicInteger()
         val detailReads = AtomicInteger()
-        val runningPrompt =
-            HistoryEvent.decode(
-                promptEventWire("10000000-0000-4000-8000-000000000021", 1L, "Keep running"),
-            )
-        val thread =
-            Json.decodeFromString<ChatArchive>(
-                    """{"chatThreads":[{"id":"$CHAT_PERSONAL","projectId":null,"title":"Thread","sortAt":"$CHAT_DATE","createdAt":"$CHAT_DATE","updatedAt":"$CHAT_DATE","pinnedAt":null,"archived":false,"renamedAt":null}]}""",
-                )
-                .chatThreads
-                .single()
+        val event = promptEventWire("10000000-0000-4000-8000-000000000021", 1L, "Keep running")
+        val runningPrompt = HistoryEvent.decode(event)
+        val jsonText =
+            """{"chatThreads":[{"id":"$CHAT_PERSONAL","projectId":null,"title":"Thread","sortAt":"$CHAT_DATE","createdAt":"$CHAT_DATE","updatedAt":"$CHAT_DATE","pinnedAt":null,"archived":false,"renamedAt":null}]}"""
+        val thread = Json.decodeFromString<ChatArchive>(jsonText).chatThreads.single()
         val service =
             object : RunControlService {
                 override suspend fun sendControl(request: SendRequest) =
@@ -271,11 +260,10 @@ internal class StartedLifecycleSideEffectsTest : ActivityFileFixture() {
                 }
                 val lifecycle = ScopedLifecycle()
                 compose.setContent {
-                    if (mounted) {
+                    if (mounted)
                         ScopedEntryLifecycleOwner(lifecycle.maxState) {
                             ConversationRunControlVerification(controls, history, CHAT_PERSONAL)
                         }
-                    }
                 }
                 fun historyReady() =
                     history.uiState.value.let {
@@ -331,12 +319,12 @@ internal class StartedLifecycleSideEffectsTest : ActivityFileFixture() {
             )
         val draftReads = AtomicInteger()
         val partReads = AtomicInteger()
-        withMailCards(
+        val mailDraftService =
             testMailDraftService(
                 get = { draft.also { draftReads.incrementAndGet() } },
                 part = { _, _, _ -> png.also { partReads.incrementAndGet() } },
-            ),
-        ) { cards, model ->
+            )
+        withMailCards(mailDraftService) { cards, model ->
             val lifecycle = mountScoped {
                 CompositionLocalProvider(LocalConversationActionCards provides cards) {
                     Column {
@@ -376,15 +364,12 @@ internal class StartedLifecycleSideEffectsTest : ActivityFileFixture() {
         val attachment = MailDraftAttachment("notes.txt", "text/plain", 12L, partId = "att-1")
         val downloads = AtomicInteger()
         var downloadedFile: File? = null
-        withMailCards(
-            testMailDraftService(
-                downloadPart = { _, _, file, _ ->
-                    downloads.incrementAndGet()
-                    file.writeText("Release note")
-                    downloadedFile = file
-                },
-            ),
-        ) { _, model ->
+        val mailDraftService = testMailDraftService { _, _, file, _ ->
+            downloads.incrementAndGet()
+            file.writeText("Release note")
+            downloadedFile = file
+        }
+        withMailCards(mailDraftService) { _, model ->
             val lifecycle = mountScoped {
                 MailPartPreview(model, draftId, attachment, AppMailAttachmentHost, close = {})
             }
@@ -450,9 +435,7 @@ internal class StartedLifecycleSideEffectsTest : ActivityFileFixture() {
             fallback.assertDoesNotExist()
             lifecycle.resume()
             awaitCondition { "/broken-logo.png" in paths }
-            compose.waitUntil(5_000) {
-                hasAny(hasText("A"), useUnmergedTree = true)
-            }
+            compose.waitUntil(5_000) { hasAny(hasText("A"), useUnmergedTree = true) }
             fallback.assertIsDisplayed()
             lifecycle.pauseAndWait()
             fallback.assertIsDisplayed()
@@ -584,7 +567,7 @@ internal class StartedLifecycleSideEffectsTest : ActivityFileFixture() {
         val lifecycle =
             mountScoped(ScopedTheme.Okou) {
                 WorkspaceMenu(showMenu, listOf(WorkspaceMenuItem("Reset action") {}), close = {})
-                if (showDialog) {
+                if (showDialog)
                     OkouConfirmationDialog(
                         "Delete item?",
                         "Delete",
@@ -597,7 +580,6 @@ internal class StartedLifecycleSideEffectsTest : ActivityFileFixture() {
                         }
                         Text("Confirm body")
                     }
-                }
             }
         val action = text("Reset action")
         val popup = tag("workspace_popup")
@@ -662,8 +644,7 @@ internal class StartedLifecycleSideEffectsTest : ActivityFileFixture() {
                 null,
                 { true },
                 { throw it },
-                notice = {},
-            )
+            ) {}
         val featureSwitches =
             FeatureSwitchSettings(scope, api.service, { true }, { throw it }, {}, {})
         val modelUsage = ModelUsageSettings(scope, api.service, { true }, { throw it }, {})
@@ -672,12 +653,7 @@ internal class StartedLifecycleSideEffectsTest : ActivityFileFixture() {
             mountScoped(ScopedTheme.Okou) {
                 Box(Modifier.size(400.dp, 800.dp)) {
                     Column {
-                        BuiltInToolsPage(
-                            "My Space",
-                            builtInTools,
-                            toolsSnackbar,
-                            onFeedbackInOverlay = {},
-                        )
+                        BuiltInToolsPage("My Space", builtInTools, toolsSnackbar) {}
                         FeatureSwitchPage(
                             featureSwitches,
                             actionsEnabled = true,
@@ -721,9 +697,8 @@ internal class StartedLifecycleSideEffectsTest : ActivityFileFixture() {
                 request.requestUrl?.encodedPath == "/api/custom-connectors/custom-1/oauth2/start" &&
                     request.method == "POST"
             ) {
-                jsonResponse(
-                    """{"result":"authorization","authorizationUrl":"https://provider.example/auth","oauthAttemptId":"attempt-1"}""",
-                )
+                """{"result":"authorization","authorizationUrl":"https://provider.example/auth","oauthAttemptId":"attempt-1"}"""
+                    .toJsonResponse()
             } else MockResponse().setResponseCode(404)
         }) { transport, _ ->
             ApiTransport(transport.server.url("/"), { "connector-test" }, version = "0.1.0").use {
@@ -795,16 +770,13 @@ internal class StartedLifecycleSideEffectsTest : ActivityFileFixture() {
                     Modifier,
                     manageTimeout = false,
                 )
-                PaneFeedback(
-                    errors = emptyList(),
-                    result = {
-                        resultReceipt?.let { receipt ->
-                            PaneFeedbackResult(snackbar, receipt, receipt.value) {
-                                resultReceipt = null
-                            }
+                PaneFeedback(errors = emptyList()) {
+                    resultReceipt?.let { receipt ->
+                        PaneFeedbackResult(snackbar, receipt, receipt.value) {
+                            resultReceipt = null
                         }
-                    },
-                )
+                    }
+                }
                 WorkspaceFeedbackHost(snackbar, Modifier)
                 ObserveCommittedSearchInput(input) { committed += it }
             }
@@ -923,9 +895,7 @@ internal class StartedLifecycleSideEffectsTest : ActivityFileFixture() {
         }
 
     private inline fun withMainScope(block: (CoroutineScope) -> Unit) =
-        withFixtureScope(Job() + Dispatchers.Main.immediate) { scope ->
-            block(scope)
-        }
+        withFixtureScope(Job() + Dispatchers.Main.immediate) { block(it) }
 
     private fun withApiScope(block: (ChatListApiFixture, CoroutineScope) -> Unit) =
         ChatListApiFixture().use { api -> withMainScope { block(api, it) } }

@@ -5,8 +5,8 @@ import {
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import type { WorkspaceApproval } from "../../signals/chat-page/workspace-approval.ts";
 import { useTranslation } from "react-i18next";
-import { useGet, useLastResolved, useSet } from "ccstate-react";
-import { PermissionSelect } from "../components/permission-grant-duration-select.tsx";
+import { useLastResolved } from "ccstate-react";
+import { DropdownMenuItem } from "@okouai/ui";
 import { PermissionDecisionButtons } from "./components/permission-card.tsx";
 import { featureSwitches$ } from "../../signals/external/feature-switch.ts";
 
@@ -33,69 +33,55 @@ export function GoogleApprovalActions({
   submitting,
 }: GoogleChoiceProps & { readonly busy: boolean }) {
   const { t } = useTranslation();
-  const scope = useGet(choices.selection$);
-  const select = useSet(choices.selectScope$);
-  const once = t(($) => {
-    return $.chat.elicitation.gmail.allowOnce;
-  });
-  const allow =
+  const once =
     choices.allow.label === "Allow once" ||
     choices.allow.label === choices.allow.value
-      ? { value: choices.allow.value, label: once }
-      : choices.allow;
-  const shortOnce =
-    scope === allow.value && allow.label === once
       ? t(($) => {
-          return $.chat.permissions.once;
+          return $.chat.elicitation.gmail.allowOnce;
         })
-      : undefined;
-  const multiple = choices.persistent.length > 0;
+      : choices.allow.label;
   const denyLabel = choices.deny.label;
+  const denying = submitting === choices.deny.value;
   return (
-    <div className="flex w-full min-w-0 items-center gap-2 text-sm @max-xs:gap-1">
-      {multiple && (
-        <PermissionSelect
-          items={[
-            allow,
-            ...choices.persistent.map((item) => {
-              return {
-                value: item.value,
-                label: workspaceLabel(item, action, t),
-              };
-            }),
-          ]}
-          value={scope}
-          ariaLabel={t(($) => {
-            return $.chat.permissions.scope;
-          })}
-          valueLabel={shortOnce}
-          wide={!shortOnce}
-          disabled={busy}
-          onValueChange={select}
-        />
-      )}
-      <PermissionDecisionButtons
-        disabled={busy}
-        pending={
-          submitting
-            ? submitting === choices.deny.value
-              ? "deny"
-              : "allow"
-            : undefined
-        }
-        denyLabel={
-          denyLabel === "Don't allow" || denyLabel === choices.deny.value
-            ? undefined
-            : denyLabel
-        }
-        allowLabel={multiple ? undefined : allow.label}
-        deny={() => {
-          choose(choices.deny.value);
-        }}
-        allow={() => {
-          choose(scope);
-        }}
-      />
-    </div>
+    <PermissionDecisionButtons
+      disabled={busy}
+      pending={submitting ? (denying ? "deny" : "allow") : undefined}
+      denyLabel={
+        denyLabel === "Don't allow" || denyLabel === choices.deny.value
+          ? undefined
+          : denyLabel
+      }
+      allowLabel={once}
+      allowMenu={
+        choices.persistent.length > 0 && (
+          <>
+            {choices.persistent.map((item) => {
+              return (
+                <DropdownMenuItem
+                  key={item.value}
+                  className="wrap-anywhere"
+                  onClick={() => {
+                    choose(item.value);
+                  }}
+                >
+                  {workspaceLabel(item, action, t)}
+                </DropdownMenuItem>
+              );
+            })}
+            <p className="px-2 pb-1.5 pt-1 text-xs leading-4 text-muted-foreground">
+              {t(($) => {
+                return $.chat.elicitation.savedApprovalNote;
+              })}
+            </p>
+          </>
+        )
+      }
+      deny={() => {
+        choose(choices.deny.value);
+      }}
+      allow={() => {
+        choose(choices.allow.value);
+      }}
+    />
   );
 }

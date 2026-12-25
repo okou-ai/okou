@@ -289,13 +289,8 @@ internal class ChatListMenuUiTest : ComposeRuleFixture {
     @Test
     fun projectDeleteDialogHostDisablesWhileBusyAndClosesWhenHidden() {
         val project = confirmedProject("Research", CHAT_PROJECT)
-        val state =
-            mutableStateOf(
-                ChatListUiState(
-                    projectList =
-                        ProjectListUiState(listOf(project), source = ChatListSource.Network),
-                ),
-            )
+        val projectList = ProjectListUiState(listOf(project), source = ChatListSource.Network)
+        val state = mutableStateOf(ChatListUiState(projectList = projectList))
         val showList = mutableStateOf(true)
         val targetId = mutableStateOf<String?>(CHAT_PROJECT)
         var dismissed = 0
@@ -327,17 +322,13 @@ internal class ChatListMenuUiTest : ComposeRuleFixture {
     @Test
     fun projectRenameDialogHostClosesWhenProjectDisappearsFromReadyList() {
         val project = confirmedProject("Research", CHAT_PROJECT)
-        val state =
-            mutableStateOf(
-                ChatListUiState(
-                    projectList =
-                        ProjectListUiState(
-                            rows = listOf(project),
-                            phase = ChatReadPhase.Ready,
-                            source = ChatListSource.Network,
-                        ),
-                ),
+        val projectListUiState =
+            ProjectListUiState(
+                rows = listOf(project),
+                phase = ChatReadPhase.Ready,
+                source = ChatListSource.Network,
             )
+        val state = mutableStateOf(ChatListUiState(projectList = projectListUiState))
         val cache = InMemoryChatListCache()
         val identity =
             WorkspaceIdentity("https://api.okou.ai/", "user-a", "session-a", "org-a", "member")
@@ -352,26 +343,20 @@ internal class ChatListMenuUiTest : ComposeRuleFixture {
                     readDetail = { null },
                 )
             }
-            val editor =
-                mutableStateOf<ProjectRename?>(
-                    ProjectRename(
-                        WorkspaceRenameTarget.Project(project.id),
-                        project.name,
-                        restoreFocus = false,
-                    ),
+            val projectRename =
+                ProjectRename(
+                    WorkspaceRenameTarget.Project(project.id),
+                    project.name,
+                    restoreFocus = false,
                 )
+            val editor = mutableStateOf<ProjectRename?>(projectRename)
             var closed = 0
             compose.setOkouContent {
                 editor.value?.let { active ->
-                    ProjectRenameDialogHost(
-                        chats = chats,
-                        list = state.value,
-                        editor = active,
-                        dismiss = {
-                            closed++
-                            editor.value = null
-                        },
-                    )
+                    ProjectRenameDialogHost(chats = chats, list = state.value, editor = active) {
+                        closed++
+                        editor.value = null
+                    }
                 }
             }
             assertDisplayed("Rename project")

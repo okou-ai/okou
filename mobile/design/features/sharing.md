@@ -205,9 +205,9 @@ revoked access.
     into the single iOS system share sheet from the preview toolbar (`share`
     labeled `Share or save to Files`, or `download` labeled
     `Download file to share or save` / `Downloading file` when the file is not
-    yet cached locally). Preview-only ZIP archives and preview-only videos omit
-    download/share when download is disallowed (preview-only images, PDFs, and
-    documents are currently rejected on download rather than opened on iOS).
+    yet cached locally). A preview-only grant allows viewing and text copying.
+    Hide original file actions and keep preview bytes out of the shareable
+    file cache. Use the latest permission after renewing a signed URL.
   - Hosted websites place `Share website link` (`share`) in the toolbar to share
     the site URL through the system share sheet.
   - Separate `Open with` / `Save file` commands, artifact link sharing, website
@@ -250,4 +250,5 @@ revoked access.
     alert.
   - Verify consolidated toolbar `"Share or save to Files"` /
     `"Download file to share or save"` and `Share website link` export, plus
-    hiding download/share on preview-only ZIP archives and videos.
+    hiding download/share on preview-only files, including after a change
+    in permission. Verify user uploads still offer sharing.

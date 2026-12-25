@@ -121,7 +121,7 @@ internal fun CatalogContent() {
             }
         }
         OkouCatalogSection("Media tiles", source = "Okou") {
-            OkouActionTile("Camera", AppR.drawable.ic_photo_camera, onClick = {})
+            OkouActionTile("Camera", UiR.drawable.okou_ic_photo_camera, onClick = {})
         }
         OkouCatalogSection("Results in the transcript", source = "Okou") { ResultStyles() }
     }

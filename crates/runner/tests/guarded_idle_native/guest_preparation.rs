@@ -609,7 +609,7 @@ async fn lose(
         if exchange.request != captured || exchange.response != response {
             return Err(io::Error::other("joined fixed exchange substituted frames").into());
         }
-        if futures_util::poll!(Box::pin(hold.connection.join()).as_mut()).is_ready() {
+        if futures_util::poll!(std::pin::pin!(hold.connection.join())).is_ready() {
             return Err(io::Error::other("live native connection already ended").into());
         }
     }

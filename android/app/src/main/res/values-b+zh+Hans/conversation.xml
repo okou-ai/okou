@@ -42,13 +42,10 @@
     <string name="conversation_find_attachment">附件</string>
     <string name="conversation_link_unavailable">这个对话链接暂不可用</string>
     <string name="conversation_feedback_suggestion">建议</string>
-    <string name="conversation_feedback_email_draft">邮件草稿</string>
-    <string name="conversation_feedback_sent_email">已发送的邮件</string>
     <string name="conversation_feedback_reply_one">引用自你的回复</string>
     <plurals name="conversation_feedback_reply_many">
         <item quantity="other">引用了你回复中的 %1$d 段内容</item>
     </plurals>
-    <string name="conversation_feedback_source_one">引用自%1$s</string>
     <plurals name="conversation_feedback_source_many">
         <item quantity="other">从%2$s引用了 %1$d 段内容</item>
     </plurals>
@@ -58,11 +55,6 @@
     </plurals>
     <string name="conversation_selection_quote">引用</string>
     <string name="conversation_selection_fork">分支</string>
-    <string name="composer_quote_note_hint">针对此引用提问或批注</string>
-    <string name="composer_quote_remove">移除引用</string>
-    <plurals name="composer_quote_count">
-        <item quantity="other">%1$d 段引用</item>
-    </plurals>
     <string name="response_feedback_good">回复优秀</string>
     <string name="response_feedback_bad">回复不佳</string>
     <string name="response_feedback_title">哪里没做好？</string>

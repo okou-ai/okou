@@ -1,4 +1,6 @@
 import { pricingManagement$ } from "../../../../signals/okou-page/settings/billing-pricing.ts";
+import { isChristmasOfferActive } from "../../christmas-offer.ts";
+import { ChristmasOfferPricingBanner } from "../../christmas-offer-dialog.tsx";
 import { PromotionControl } from "./subscription-purchase-confirm-dialog.tsx";
 import { AppliedDiscountRows } from "./billing-discount-rows.tsx";
 import { billingEntryAttribution$ } from "../../../../signals/billing-attribution.ts";
@@ -1433,11 +1435,11 @@ export function PricingStepContent({
   return (
     <>
       {/* Mobile titles share the ledger's inset; navigation gets its own row. */}
-      <DialogHeader className="grid shrink-0 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 border-b border-[hsl(var(--gray-200))] px-5 py-3 text-left md:h-14 md:flex md:flex-row md:gap-3 md:py-0 md:pl-6 md:pr-4">
+      <DialogHeader className="grid shrink-0 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 border-b border-[hsl(var(--gray-200))] px-5 py-3 text-left md:flex md:min-h-14 md:flex-row md:gap-3 md:py-2 md:pl-6 md:pr-4">
         {onBack && <PricingBackButton onBack={onBack} />}
-        <DialogTitle
+        <div
           className={cn(
-            "min-w-0 text-base font-medium leading-snug md:flex-1 md:leading-none",
+            "flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2 md:flex-1",
             step !== undefined
               ? "col-span-3 row-start-2"
               : onBack
@@ -1445,8 +1447,13 @@ export function PricingStepContent({
                 : "col-span-2 row-start-1",
           )}
         >
-          {title ?? (step !== undefined && pricingStepTitle(step))}
-        </DialogTitle>
+          <DialogTitle className="shrink-0 text-base font-medium leading-snug md:leading-none">
+            {title ?? (step !== undefined && pricingStepTitle(step))}
+          </DialogTitle>
+          {step === 1 && !title && isChristmasOfferActive() && (
+            <ChristmasOfferPricingBanner />
+          )}
+        </div>
         {step !== undefined && (
           <div className={cn("min-w-0", !onBack && "col-span-2")}>
             {total === null ? (

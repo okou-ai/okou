@@ -19,7 +19,6 @@ import { markChatThreadUnread$ } from "./chat-thread-mark-unread.ts";
 import { setChatThreadArchivedWithFeedback$ } from "./chat-thread-archive.ts";
 import { setChatThreadMutedWithFeedback$ } from "./chat-thread-mute.ts";
 import { sidebarUnreadThreadIds$ } from "./sidebar-unread-threads.ts";
-import { rootSignal$ } from "../root-signal.ts";
 import { detach, onRef, Reason } from "../utils.ts";
 
 export type SidebarChatThreadIndicatorState =
@@ -71,9 +70,13 @@ type InlineRenameSignals = Pick<
   | "inlineRenameInputRef$"
 >;
 
-function createInlineRenameSignals(threadId: string): InlineRenameSignals {
+function createInlineRenameSignals(
+  threadId: string,
+  rootSignal: AbortSignal,
+): InlineRenameSignals {
   const commitInlineRename$ = command(
     async ({ get, set }, value: string, signal: AbortSignal) => {
+      signal.throwIfAborted();
       // Escape ends the edit before focus leaves the field, and a committed
       // field still unmounts afterwards; only the first of these owns it.
       if (get(inlineRenameThreadId$) !== threadId) {
@@ -98,10 +101,9 @@ function createInlineRenameSignals(threadId: string): InlineRenameSignals {
     // Opens with the title selected, so typing replaces it and the arrow keys
     // keep it.
     inlineRenameInputRef$: onRef(
-      command(({ get, set }, input: HTMLInputElement, signal: AbortSignal) => {
+      command(({ set }, input: HTMLInputElement, signal: AbortSignal) => {
         input.focus();
         input.select();
-        const rootSignal = get(rootSignal$);
         signal.addEventListener(
           "abort",
           () => {
@@ -110,7 +112,7 @@ function createInlineRenameSignals(threadId: string): InlineRenameSignals {
             // blur that commits it. React also replays a callback ref under
             // StrictMode, but that keeps the node in place.
             queueMicrotask(() => {
-              if (!input.isConnected) {
+              if (!input.isConnected && !rootSignal.aborted) {
                 detach(
                   set(commitInlineRename$, input.value, rootSignal),
                   Reason.DomCallback,
@@ -163,6 +165,7 @@ function createThreadSelectionCommand(threadId: string) {
 
 function createSidebarChatThreadItemSignals(
   threadId: string,
+  rootSignal: AbortSignal,
 ): SidebarChatThreadItemSignals {
   const meta$ = threadMeta(threadId);
   const title$ = computed((get): string | null => {
@@ -258,14 +261,16 @@ function createSidebarChatThreadItemSignals(
     openRename$: command(({ set }, signal: AbortSignal) => {
       set(openRenameChatThreadDialogForThreadId$, threadId, signal);
     }),
-    ...createInlineRenameSignals(threadId),
+    ...createInlineRenameSignals(threadId, rootSignal),
     requestDelete$: command(({ set }) => {
       set(setPendingDeleteThreadId$, threadId);
     }),
   };
 }
 
-export function createSidebarChatThreadItemSignalsRegistry(): SidebarChatThreadItemSignalsRegistry {
+export function createSidebarChatThreadItemSignalsRegistry(
+  rootSignal: AbortSignal,
+): SidebarChatThreadItemSignalsRegistry {
   let signalsByThreadId = new Map<string, SidebarChatThreadItemSignals>();
 
   return {
@@ -277,7 +282,7 @@ export function createSidebarChatThreadItemSignalsRegistry(): SidebarChatThreadI
       const items = threadIds.map((threadId) => {
         const signals =
           signalsByThreadId.get(threadId) ??
-          createSidebarChatThreadItemSignals(threadId);
+          createSidebarChatThreadItemSignals(threadId, rootSignal);
         nextSignalsByThreadId.set(threadId, signals);
         return signals;
       });
@@ -286,7 +291,3 @@ export function createSidebarChatThreadItemSignalsRegistry(): SidebarChatThreadI
     },
   };
 }
-
-export const sidebarChatThreadItemSignalsRegistry$ = computed(() => {
-  return createSidebarChatThreadItemSignalsRegistry();
-});

@@ -74,10 +74,9 @@ internal class ConversationHistoryPaginationTest {
         assertEquals(listOf("page", "page", "snapshot", "page", "page"), starts)
         val expected = listOf(cached.cursor, firstPage.cursor, archive.cursor, tail.cursor)
         assertEquals(expected, service.requested)
-        assertEquals(
-            HistoryCheckpoint(CHAT_PERSONAL, listOf(archive, tail), tail.cursor, replaced = true),
-            result.checkpoint,
-        )
+        val expectedValue =
+            HistoryCheckpoint(CHAT_PERSONAL, listOf(archive, tail), tail.cursor, replaced = true)
+        assertEquals(expectedValue, result.checkpoint)
         assertFalse(result.appendedInSinglePage)
         assertEquals(checkpoint(), cached)
     }

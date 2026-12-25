@@ -6,10 +6,9 @@ import {
 } from "./chat-page-layout.tsx";
 import { useGet, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
-import { ArrowUpRight, Compass } from "lucide-react";
+import { TreePine } from "lucide-react";
 import {
   Button,
-  buttonVariants,
   cn,
   Tooltip,
   TooltipContent,
@@ -25,7 +24,6 @@ import { detach, Reason } from "../../signals/utils.ts";
 import { ChatComposer } from "./composer.tsx";
 import { DeveloperComposerGuide } from "./developer-composer-guide.tsx";
 import { CapabilityHomeCompliance } from "./chat-home-compliance.tsx";
-import { FriendReferralEntry } from "./friend-referral-entry.tsx";
 import { GetStartedEntry } from "./get-started-entry.tsx";
 import { CapabilityArt } from "./capability-illustrations.tsx";
 import { CREATE_TASKS, WORKFLOW_KINDS } from "./composer-capabilities.ts";
@@ -43,6 +41,8 @@ import {
   HolidayTemplateEntry,
   useHolidayTemplates,
 } from "./holiday-template-page.tsx";
+import { isChristmasOfferActive } from "./christmas-offer.ts";
+import { ChristmasOfferDialog } from "./christmas-offer-dialog.tsx";
 
 /**
  * Every capability card shares one anatomy: copy at the top left, its drawing
@@ -175,28 +175,44 @@ function ExploreCapabilityCard({
 }
 
 /**
- * The blog link. It rides in the home header outside the page's flow, so it
- * costs the home no height and belongs to no card.
+ * Holiday 20% off pill in the home header. Shares the icy sky-blue and deep
+ * pine palette of HolidayTemplateEntry; clicking opens the CHRISTMAS20 dialog.
  */
-function ExploreLink() {
+function ChristmasOfferEntry() {
   const { t } = useTranslation();
+  if (!isChristmasOfferActive()) {
+    return null;
+  }
   return (
-    <a
-      href="https://www.okou.ai/en/blog"
-      target="_blank"
-      rel="noopener noreferrer"
-      className={buttonVariants({
-        variant: "quiet",
-        size: "sm",
-        className: "gap-1.5 px-2.5",
-      })}
-    >
-      <Compass aria-hidden />
-      {t(($) => {
-        return $.chat.capabilityHome.exploreWhatsNew;
-      })}
-      <ArrowUpRight aria-hidden />
-    </a>
+    <ChristmasOfferDialog
+      trigger={
+        <button
+          type="button"
+          className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full border border-emerald-950/12 bg-sky-50 px-3 text-[13px] font-medium tabular-nums text-emerald-950 transition-colors hover:border-emerald-950/25 hover:bg-sky-100 dark:border-sky-200/25 dark:bg-sky-950/60 dark:text-sky-100 dark:hover:border-sky-200/40 dark:hover:bg-sky-950"
+        >
+          <TreePine
+            aria-hidden="true"
+            className="size-4 shrink-0 text-emerald-800 dark:text-sky-200"
+          />
+          <span className="font-semibold">
+            {t(($) => {
+              return $.billing.christmasOffer.badge;
+            })}
+          </span>
+          <span
+            aria-hidden="true"
+            className="text-emerald-900/40 dark:text-sky-200/40"
+          >
+            &middot;
+          </span>
+          <span className="font-normal text-emerald-950/75 dark:text-sky-100/75">
+            {t(($) => {
+              return $.billing.christmasOffer.holiday;
+            })}
+          </span>
+        </button>
+      }
+    />
   );
 }
 
@@ -557,8 +573,7 @@ export function CapabilityHomePage({
     <ChatPageLayout
       header={
         <ChatPageHeader className="hidden justify-end gap-2 md:flex">
-          <ExploreLink />
-          <FriendReferralEntry />
+          <ChristmasOfferEntry />
           <GetStartedEntry />
         </ChatPageHeader>
       }

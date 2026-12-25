@@ -5,18 +5,7 @@ import { mayUseSharedHost$ } from "./remote-sharing";
 import { db$, rawSqlReadDb$, writeDb$ } from "../external/db";
 import { settle } from "../utils";
 import { command, computed } from "ccstate";
-import {
-  and,
-  asc,
-  eq,
-  gt,
-  isNull,
-  lt,
-  ne,
-  or,
-  sql,
-  type SQL,
-} from "drizzle-orm";
+import { and, asc, eq, gt, ne, sql, type SQL } from "drizzle-orm";
 import { array, boolean, number, object, uuid } from "zod";
 import { randomUUID } from "node:crypto";
 import { chatThreads } from "@okouai/db/schema/chat-thread";
@@ -36,7 +25,7 @@ import {
   createProjectOperationId,
   isFreshProjectOperation,
 } from "@okouai/core/project-operation-id";
-import { now } from "../../lib/time";
+import { now, timestampWithoutTimeZone } from "../../lib/time";
 import { parseRawRows } from "../../lib/db-raw-rows";
 import { safeSqlStateCode } from "../../lib/pg-errors";
 
@@ -131,7 +120,6 @@ type ProjectMutation = {
   readonly eventId: string;
   readonly name?: string;
   readonly archived?: boolean;
-  readonly recallAt?: Date;
   readonly fromThreadId?: string;
   readonly connectionId?: string;
   readonly browserSession?: boolean;
@@ -241,7 +229,6 @@ function projectChangeSql(
           updated_at=timezone('UTC',now())
         WHERE p.id=${input.id}::uuid AND ${scopeSql(owner)}
           AND EXISTS(SELECT 1 FROM reserved)
-          ${input.recallAt ? sql`AND p.archived AND p.last_archived_at < ${input.recallAt.toISOString()}::timestamp` : sql.empty()}
         RETURNING id,name,sort_order,last_archived_at,NULL::uuid AS connection_id,NULL::text AS path`
       : input.kind === "deleted"
         ? sql`DELETE FROM projects p WHERE p.id=${input.id}::uuid AND ${scopeSql(owner)} AND EXISTS(SELECT 1 FROM reserved) AND (SELECT count(*) FROM detached)>=0 RETURNING id,name,sort_order,last_archived_at,NULL::uuid AS connection_id,NULL::text AS path`
@@ -483,52 +470,43 @@ export const mutateProject$ = command(
 
 export const recallProjectForUnread$ = command(
   async (
-    { get, set },
-    owner: ProjectOwner & { readonly threadId: string },
+    { set },
+    owner: ProjectOwner & {
+      readonly threadId: string;
+      readonly threadProjectId: string | null;
+    },
     createdAt: Date,
     signal: AbortSignal,
   ) => {
-    const [project] = await get(db$)
-      .select({ id: projects.id })
-      .from(chatThreads)
-      .innerJoin(projects, eq(chatThreads.projectId, projects.id))
-      .where(
-        and(
-          eq(chatThreads.id, owner.threadId),
-          eq(chatThreads.userId, owner.userId),
-          eq(chatThreads.orgId, owner.orgId),
-          eq(chatThreads.muted, false),
-          eq(chatThreads.hidden, false),
-          eq(projects.userId, owner.userId),
-          eq(projects.orgId, owner.orgId),
-          eq(projects.archived, true),
-          lt(projects.lastArchivedAt, createdAt),
-          or(
-            isNull(chatThreads.lastReadAt),
-            lt(chatThreads.lastReadAt, createdAt),
-          ),
-        ),
-      );
+    const replyAt = timestampWithoutTimeZone(createdAt);
+    const archivedProject = sql`p.id = ${owner.threadProjectId}::uuid AND ${scopeSql(owner)}
+      AND p.archived AND p.last_archived_at < ${replyAt}::timestamp`;
+    // Recall has no ordering decision to invalidate. Reserve before updating,
+    // like manual edits, and recheck the archive after any concurrent writer.
+    await set(writeDb$).execute(sql`
+      WITH reserved AS (
+        INSERT INTO project_event_sequences (user_id, org_id, last_seq_id)
+        SELECT p.user_id, p.org_id, 1
+        FROM projects p JOIN chat_threads t ON t.project_id = p.id
+          AND t.user_id = p.user_id AND t.org_id = p.org_id
+        WHERE ${archivedProject} AND t.id = ${owner.threadId}::uuid
+          AND NOT t.muted AND NOT t.hidden
+          AND (t.last_read_at IS NULL OR t.last_read_at < ${replyAt}::timestamp)
+        ON CONFLICT (user_id, org_id) DO UPDATE
+          SET last_seq_id = project_event_sequences.last_seq_id + 1
+        RETURNING last_seq_id
+      ), changed AS (
+        UPDATE projects p SET archived = false, updated_at = timezone('UTC', now())
+        FROM reserved r WHERE ${archivedProject}
+        RETURNING p.id, p.user_id, p.org_id, p.name, p.sort_order, p.last_archived_at, r.last_seq_id
+      )
+      INSERT INTO project_events (id, user_id, org_id, seq_id, project_id, kind,
+        name, sort_order, archived, last_archived_at)
+      SELECT ${createProjectOperationId(now(), randomUUID())}::uuid, user_id, org_id,
+        last_seq_id, id, 'renamed', name, sort_order, false, last_archived_at
+      FROM changed
+    `);
     signal.throwIfAborted();
-    if (project) {
-      const result = await set(
-        mutateProject$,
-        owner,
-        {
-          kind: "renamed",
-          id: project.id,
-          eventId: createProjectOperationId(now(), randomUUID()),
-          archived: false,
-          recallAt: createdAt,
-        },
-        signal,
-      );
-      if (result === "conflict") {
-        throw new Error(
-          "Project recall conflicted with another Project update",
-        );
-      }
-    }
   },
 );
 

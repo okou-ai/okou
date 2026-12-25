@@ -1037,6 +1037,7 @@ export function ArtifactDownloadMenu({
 // ---------------------------------------------------------------------------
 
 export type ArtifactImageNavigationActions = {
+  readonly keyboardOnly?: boolean;
   readonly onNext?: () => void;
   readonly onPrevious?: () => void;
 };
@@ -1049,7 +1050,10 @@ export function ArtifactImageNavigationControls({
   testIdPrefix: string;
 }) {
   const { t } = useTranslation();
-  if (!navigation?.onPrevious && !navigation?.onNext) {
+  if (
+    navigation?.keyboardOnly ||
+    (!navigation?.onPrevious && !navigation?.onNext)
+  ) {
     return null;
   }
 

@@ -148,10 +148,16 @@ enum OkouMotion {
   static let disclosure = Animation.spring(response: 0.35, dampingFraction: 1)
 
   /// Web `chat-greeting-token`: each word fades in from an 8 pt blur and a 14 pt rise.
-  static let greetingWord = Animation.timingCurve(0.22, 1, 0.36, 1, duration: 0.72)
+  static let greetingWordDuration: Double = 0.72
+  static let greetingWordCurve = UnitCurve.bezier(
+    startControlPoint: UnitPoint(x: 0.22, y: 1),
+    endControlPoint: UnitPoint(x: 0.36, y: 1))
+  static let greetingWord = Animation.timingCurve(
+    0.22, 1, 0.36, 1, duration: greetingWordDuration)
   static let greetingWordStep: Double = 0.07
   static let greetingWordRise: CGFloat = 14
   static let greetingWordBlur: CGFloat = 8
+  static let greetingWordBlurFloor: CGFloat = 0.5
   /// One dictation level sample; the waveform scrolls one bar per sample.
   static let waveformSample: TimeInterval = 0.05
   /// A skeleton's shimmer: one sweep of the light across the group, the band's width as a

@@ -60,9 +60,8 @@ internal class OkouAppTest : ActivityComposeFixture() {
     ) : TestChatService() {
         override suspend fun chatEvents(since: Long?) =
             if (since == null) {
-                Json.decodeFromString<ChatEvents>(
-                    """{"events":[${initialEvents.joinToString(",")}],"hasMore":false}""",
-                )
+                val jsonText = """{"events":[${initialEvents.joinToString(",")}],"hasMore":false}"""
+                Json.decodeFromString<ChatEvents>(jsonText)
             } else {
                 ChatEvents(emptyList(), false)
             }
@@ -204,8 +203,7 @@ internal class OkouAppTest : ActivityComposeFixture() {
                             get() = windowSize.value ?: window.containerSize
                     },
             ) {
-                val dark = state.theme.toUiThemeMode().resolveDark(isSystemInDarkTheme())
-                OkouTheme(dark) {
+                OkouTheme(state.theme.toUiThemeMode().resolveDark(isSystemInDarkTheme())) {
                     val color = MaterialTheme.colorScheme.background
                     val snackbar = remember { SnackbarHostState() }
                     var feedbackInOverlay by remember { mutableStateOf(false) }
@@ -349,9 +347,8 @@ internal class OkouAppTest : ActivityComposeFixture() {
                 ) {
                 override suspend fun chatEvents(since: Long?) =
                     if (since == 18L && renamed.get()) {
-                        Json.decodeFromString<ChatEvents>(
-                            """{"events":[$rename],"hasMore":false}""",
-                        )
+                        val jsonText = """{"events":[$rename],"hasMore":false}"""
+                        Json.decodeFromString<ChatEvents>(jsonText)
                     } else {
                         super.chatEvents(since)
                     }
@@ -446,12 +443,11 @@ internal class OkouAppTest : ActivityComposeFixture() {
                 assertEquals(listBounds, tag("chat_list").bounds())
             }
         compose.runOnIdle { update.value = null }
-        assertEquals(
-            settingsBounds,
+        val actual =
             settings
                 .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.StateDescription))
-                .bounds(),
-        )
+                .bounds()
+        assertEquals(settingsBounds, actual)
     }
 
     @Test
@@ -807,14 +803,13 @@ internal class OkouAppTest : ActivityComposeFixture() {
         val visible = send.fetchSemanticsNode().boundsInRoot
         assertEquals(40 * density, visible.height, 0.5f)
         send.assertMinTouchTarget(checkWidth = false)
-        assertEquals(
-            draft,
+        val actual =
             input
                 .assertIsFocused()
                 .fetchSemanticsNode()
                 .config[SemanticsProperties.EditableText]
-                .text,
-        )
+                .text
+        assertEquals(draft, actual)
     }
 
     @Test

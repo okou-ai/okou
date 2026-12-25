@@ -25,6 +25,7 @@ import { prepareBillingStatus$ } from "./okou-page/billing.ts";
 import { setupComposerWorkflows$ } from "./okou-page/composer-workflows.ts";
 import { setupChatThreadIndicators$ } from "./chat-page/chat-thread-indicators.ts";
 import { setupMailReads$ } from "./chat-page/mail-draft.ts";
+import { setupAcquisitionEvents$ } from "./acquisition/events.ts";
 import { setRootSignal$ } from "./root-signal.ts";
 import { setupChatDatabase$ } from "./chat-database/signals.ts";
 import {
@@ -66,6 +67,7 @@ import { setupHomeChatPage$ } from "./okou-page/home-chat-page-setup.ts";
 import { setupProjectPage$ } from "./projects/project-page-setup.ts";
 import { restoreProjectExpansion$ } from "./projects/project-expansion.ts";
 import { revealCurrentThreadProject$ } from "./projects/projects.ts";
+import { setupPanelHistory$ } from "./chat-page/panel-coordinator.ts";
 import { setupChatPage$ } from "./chat-page/chat-page-setup.ts";
 import { clearPageThread$ } from "./chat-page/chat-thread-panes.ts";
 import { setupPromptPage$ } from "./prompt-page/prompt-page-setup.ts";
@@ -131,7 +133,10 @@ import { setupThreadNumberShortcuts$ } from "./okou-page/thread-number-shortcuts
 import { setupKeyboardShortcutHints$ } from "./keyboard-shortcut-hints.ts";
 import { setupChatThreadFilterShortcut$ } from "./okou-page/chat-thread-filter-selection.ts";
 import { setupChatThreadPinShortcuts$ } from "./chat-page/chat-thread-pin-shortcuts.ts";
-import { setupGlobalKeyboardShortcuts$ } from "./okou-page/global-keyboard-shortcuts.ts";
+import {
+  setupChatListShortcut$,
+  setupGlobalKeyboardShortcuts$,
+} from "./okou-page/global-keyboard-shortcuts.ts";
 import { setupProjectActionShortcuts$ } from "./projects/project-action-shortcuts.ts";
 import { setupProjectFoldShortcuts$ } from "./projects/project-fold-shortcuts.ts";
 import { setupProjectOrderShortcuts$ } from "./projects/project-order-shortcuts.ts";
@@ -620,6 +625,9 @@ function prepareRouteSetup(
     if (!workspace) {
       set(stopPanel$);
     } else {
+      set(setupPanelHistory$, signal);
+      set(setupChatListShortcut$, signal);
+      set(setupProjectActionShortcuts$, signal);
       // The shell survives navigation. Only dismiss its transient controls.
       signal.addEventListener(
         "abort",
@@ -735,7 +743,6 @@ const completeBootstrap$ = command(
       set(setupChatThreadFilterShortcut$, signal),
       set(setupChatThreadPinShortcuts$, signal),
       set(setupGlobalKeyboardShortcuts$, signal),
-      set(setupProjectActionShortcuts$, signal),
       set(setupProjectFoldShortcuts$, signal),
       set(setupProjectOrderShortcuts$, signal),
       set(syncLocalePreference$, signal),
@@ -770,6 +777,7 @@ export const bootstrap$ = command(
     set(captureArtifactReferral$, signal);
     set(markBootstrapLocaleInitStarted$);
     set(setRootSignal$, signal);
+    set(setupAcquisitionEvents$, signal);
     // Claims `clerkUser$` in this synchronous pass. The daemons and route
     // setups below read it, and without an owner it never settles.
     const clerkIdentitySetup = set(setupClerkUser$, signal);

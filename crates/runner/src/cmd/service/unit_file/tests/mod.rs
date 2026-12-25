@@ -101,6 +101,8 @@ fn test_generate_unit_file() {
     assert!(content.contains("SyslogIdentifier=vm0-runner-v0.1.0"));
     assert!(!content.contains("EnvironmentFile="));
     assert!(content.contains("Restart=on-failure"));
+    assert!(content.contains("KillMode=mixed"));
+    assert!(content.contains("KillSignal=SIGTERM"));
     assert!(content.contains("TimeoutStopSec=300"));
     assert!(content.contains("LimitNOFILE=524288:524288"));
     assert!(content.contains("Delegate=cpu"));

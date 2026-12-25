@@ -46,15 +46,12 @@
     </plurals>
     <string name="conversation_link_unavailable">Este link de conversa não está disponível</string>
     <string name="conversation_feedback_suggestion">Sugestão</string>
-    <string name="conversation_feedback_email_draft">um rascunho de e-mail</string>
-    <string name="conversation_feedback_sent_email">um e-mail enviado</string>
     <string name="conversation_feedback_reply_one">Citado da sua resposta</string>
     <plurals name="conversation_feedback_reply_many">
         <item quantity="one">%1$d parte citada da sua resposta</item>
         <item quantity="many">%1$d partes citadas da sua resposta</item>
         <item quantity="other">%1$d partes citadas da sua resposta</item>
     </plurals>
-    <string name="conversation_feedback_source_one">Citado de %1$s</string>
     <plurals name="conversation_feedback_source_many">
         <item quantity="one">%1$d parte citada de %2$s</item>
         <item quantity="many">%1$d partes citadas de %2$s</item>
@@ -68,13 +65,6 @@
     </plurals>
     <string name="conversation_selection_quote">Citar</string>
     <string name="conversation_selection_fork">Ramificar</string>
-    <string name="composer_quote_note_hint">Pergunte ou comente sobre esta citação</string>
-    <string name="composer_quote_remove">Remover citação</string>
-    <plurals name="composer_quote_count">
-        <item quantity="one">%1$d citação</item>
-        <item quantity="many">%1$d citações</item>
-        <item quantity="other">%1$d citações</item>
-    </plurals>
     <string name="response_feedback_good">Boa resposta</string>
     <string name="response_feedback_bad">Resposta ruim</string>
     <string name="response_feedback_title">O que poderia melhorar?</string>

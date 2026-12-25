@@ -202,6 +202,32 @@ final class InboxDeliveryTests: XCTestCase {
     XCTAssertEqual(restored?.unreadAt.count, 0)
   }
 
+  func testAnOlderForegroundReadCannotTreatAPushSnapshotAsLiveRunState() async throws {
+    let files = CacheTestDirectory(owner: self)
+    let trace = RequestEvidence()
+    let started = HTTPResponseGate()
+    let release = HTTPResponseGate()
+    let api = trace.server { req in
+      if trace.all.count == 1 {
+        started.open()
+        await release.wait()
+      }
+      return try unread(req)
+    }
+    let app = files.open(api)
+    async let pending = app.liveIndicators()
+    await started.wait()
+    defer { release.open() }
+    _ = try await files.open(api).indicators()
+    release.open()
+    let superseded = try await pending
+    XCTAssertNil(superseded)
+    let restored = await app.cachedIndicators()
+    XCTAssertEqual(restored?.indicators.threads, [fixtureThread: .unread])
+    let fresh = try await app.liveIndicators()
+    XCTAssertEqual(fresh?.threads[newThread], .active)
+  }
+
   func testMarkAllReadIsBoundToTheVisibleListAndLeavesMutedChatsAlone() async throws {
     let files = CacheTestDirectory(owner: self)
     let api = ChatHTTPFixture.api { req in

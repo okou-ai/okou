@@ -377,9 +377,27 @@ test("a missing folder can be opened by retrying the same path after it becomes 
   ).resolves.toBeInTheDocument();
 });
 
-test("suggests the local folder's files for an @ mention through the node tunnel", async () => {
+test("IME preedit preserves the in-flight file search for an unchanged @ mention", async () => {
   installDesktopDevice();
-  mockTunnelNode(context, { nodeId: CONNECTION_ID, fs: homeFolderFs });
+  const searching = context.mocks.deferred<void>();
+  const results = context.mocks.deferred<void>();
+  let filesMoved = false;
+  mockTunnelNode(context, {
+    nodeId: CONNECTION_ID,
+    fs: async (request) => {
+      if (
+        request.path === "/v1/fs/search" &&
+        request.query.get("q") === "read"
+      ) {
+        if (filesMoved) {
+          return { status: 200, body: { items: [], truncated: false } };
+        }
+        searching.resolve();
+        await results.promise;
+      }
+      return homeFolderFs(request);
+    },
+  });
   const localProject = {
     ...project("Okou"),
     connectionId: CONNECTION_ID,
@@ -401,7 +419,20 @@ test("suggests the local folder's files for an @ mention through the node tunnel
     path: `/chats/${thread.id}`,
   });
 
-  await fill(await findComposerEditor(), "@read");
+  const editor = await findComposerEditor();
+  await fill(editor, "@read");
+  await searching.promise;
+  // Only the search already in flight has a snapshot of the original files.
+  filesMoved = true;
+  fireEvent.compositionStart(editor);
+  fireEvent(
+    editor,
+    Object.assign(new Event("compositionupdate", { bubbles: true }), {
+      data: "w",
+    }),
+  );
+  fireEvent.compositionEnd(editor, { data: "" });
+  results.resolve();
 
   const menu = await screen.findByTestId("chat-thread-suggestion-menu");
   await expect(
@@ -1677,6 +1708,35 @@ test("defaults to Agents tab when repository is clean and agents are active, or 
     sessions: [],
   });
   await screen.findByText("No supported coding agents found");
+});
+
+test("retries a lost agent stream and prompts for a node update on refusal", async () => {
+  showProjectRows();
+  installDesktopDevice({ kind: "standalone" });
+  const local = {
+    ...project("Server"),
+    connectionId: CONNECTION_ID,
+    path: HOME + "/dev/server",
+  };
+  let attempts = 0;
+  mockTunnelNode(context, {
+    nodeId: CONNECTION_ID,
+    fs: homeFolderFs,
+    localAgent: {
+      rejectSession() {
+        attempts++;
+        return attempts === 1 ? "reset" : "refused";
+      },
+    },
+  });
+
+  await projectEditor(context, [local], {
+    featureSwitches: { [FeatureSwitchKey.LocalCodingAgents]: true },
+    path: `/projects/${local.id}?pnl_type=local&pnl_projectId=${local.id}&pnl_localTab=agents`,
+  });
+
+  await screen.findByText("Update Okou Node to view local agents");
+  expect(attempts).toBe(2);
 });
 
 test("shows standalone CLI hook setup and update guidance for standalone nodes", async () => {

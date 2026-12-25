@@ -47,7 +47,7 @@ internal class ConversationShareApiFixture(
                             request.body.readUtf8(),
                         )
                     creates += body
-                    jsonResponse("""{"id":"${body.id}"}""").setResponseCode(createStatus)
+                    """{"id":"${body.id}"}""".toJsonResponse(createStatus)
                 }
                 id != null && path == "/api/shared-threads/$id/visibility" && !linkAvailable ->
                     errorResponse("NOT_FOUND", "Shared conversation not found", 404)
@@ -61,9 +61,8 @@ internal class ConversationShareApiFixture(
                     val scope =
                         (edits.lastOrNull()?.audience?.name ?: creates.last().audience.name)
                             .lowercase()
-                    jsonResponse(
-                        """{"id":"$id","audience":"$scope","revision":"51385000-0000-4000-8000-000000000099","organization":{"id":"org-a","name":"Workspace A"}}""",
-                    )
+                    """{"id":"$id","audience":"$scope","revision":"51385000-0000-4000-8000-000000000099","organization":{"id":"org-a","name":"Workspace A"}}"""
+                        .toJsonResponse()
                 }
                 else -> null
             }

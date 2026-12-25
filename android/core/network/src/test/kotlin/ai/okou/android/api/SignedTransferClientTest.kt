@@ -116,13 +116,12 @@ class SignedTransferClientTest {
             enqueue(MockResponse().setChunkedBody("too large", 2))
             expectFailure<ResponseLimitExceeded> { transfers.download(url("/signed"), 3) }
             enqueue(MockResponse().setResponseCode(307).setHeader("Location", url("/replay")))
-            assertEquals(
-                307,
+            val actual =
                 expectFailure<SignedTransferHttpException> {
                         transfers.upload(url("/upload"), byteArrayOf(1))
                     }
-                    .status,
-            )
+                    .status
+            assertEquals(307, actual)
             assertEquals(2, server.requestCount)
         }
     }
@@ -148,12 +147,8 @@ class SignedTransferClientTest {
             ),
         )
         expectFailure<IllegalArgumentException> {
-            ApiTransport(
-                    "http://localhost:8080/".toHttpUrl(),
-                    WorkspaceTokenProvider { "unused" },
-                    version = "0.1.0",
-                )
-                .close()
+            val address = "http://localhost:8080/".toHttpUrl()
+            ApiTransport(address, WorkspaceTokenProvider { "unused" }, version = "0.1.0").close()
         }
         SignedTransferClient().use { transfers ->
             expectFailure<IllegalArgumentException> {

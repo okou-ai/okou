@@ -12,17 +12,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.LocalSaveableStateRegistry
-import androidx.compose.runtime.saveable.SaveableStateHolder
-import androidx.compose.runtime.saveable.SaveableStateRegistry
+import androidx.compose.runtime.saveable.*
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.test.junit4.StateRestorationTester
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertThrows
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.annotation.Config
 
@@ -206,10 +200,7 @@ class CoreUiSavedStateTest : CoreUiContentFixture() {
     @Test
     fun savedKeyRejectsNegativeMaxChars() {
         assertThrows(IllegalArgumentException::class.java) {
-            compose.setContent {
-                val invalid = rememberSavedKey(maxChars = -1)
-                assertNull(invalid.value)
-            }
+            compose.setContent { assertNull(rememberSavedKey(maxChars = -1).value) }
         }
     }
 
@@ -300,11 +291,8 @@ class CoreUiSavedStateTest : CoreUiContentFixture() {
         restoration.setContent { focus = rememberDirectoryReturnFocus("scope-a") }
 
         compose.runOnIdle {
-            focus.returningFrom(
-                rowKey = "x".repeat(MAX_SAVED_SEARCH_QUERY_CHARS + 1),
-                inputMode = InputMode.Touch,
-                keyboardOnly = false,
-            )
+            val rowKey = "x".repeat(MAX_SAVED_SEARCH_QUERY_CHARS + 1)
+            focus.returningFrom(rowKey = rowKey, inputMode = InputMode.Touch, keyboardOnly = false)
         }
 
         restoration.emulateSavedInstanceStateRestore()

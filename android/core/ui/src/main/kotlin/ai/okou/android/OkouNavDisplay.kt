@@ -147,8 +147,8 @@ fun NavigationEventTransitionState.workspaceBackEvent(): NavigationEvent? =
 
 const val OkouNavRouteMetadataKey = "ai.okou.android.OkouNavRoute"
 
-@Suppress("UNCHECKED_CAST")
-fun <T : Any> NavEntry<T>.okouNavRoute(): T? = metadata[OkouNavRouteMetadataKey] as? T
+inline fun <reified T : Any> NavEntry<T>.okouNavRoute(): T? =
+    metadata[OkouNavRouteMetadataKey] as? T
 
 @Immutable private data class OkouSceneKey(val sceneClass: KClass<*>, val key: Any)
 
@@ -160,7 +160,10 @@ private val LocalOkouNavTransition = compositionLocalOf<Transition<EnterExitStat
 private fun <T : Any> Scene<T>.rawSceneKey(): OkouSceneKey =
     if (this is OkouDecoratedScene<T>) sceneKey else OkouSceneKey(this::class, key)
 
-private fun <T : Any> Scene<T>.routeKey(): T? = entries.lastOrNull()?.okouNavRoute()
+private fun <T : Any> Scene<T>.routeKey(backStack: List<T>): T? {
+    val route = entries.lastOrNull()?.metadata?.get(OkouNavRouteMetadataKey) ?: return null
+    return backStack.lastOrNull { it == route }
+}
 
 private class OkouNavLayerState<T : Any>(
     initialHostLifecycleOwner: LifecycleOwner,
@@ -808,9 +811,10 @@ fun <T : Any> OkouNavDisplay(
 
     val currentScene = sceneState.currentScene
     val currentSceneKey = currentScene.rawSceneKey()
-    val currentRoute = currentScene.routeKey()
+    val currentRoute = currentScene.routeKey(backStack)
     val previousScene = sceneState.previousScenes.lastOrNull()
     val previousSceneKey = previousScene?.rawSceneKey()
+    val previousRoute = previousScene?.routeKey(backStack)
 
     fun transitionSpec(
         from: T?,
@@ -906,8 +910,8 @@ fun <T : Any> OkouNavDisplay(
     layerState.background = background
     layerState.layoutDirection = layoutDirection
     currentRoute?.let { layerState.routesBySceneKey[currentSceneKey] = it }
-    if (previousScene != null && previousSceneKey != null) {
-        previousScene.routeKey()?.let { layerState.routesBySceneKey[previousSceneKey] = it }
+    if (previousSceneKey != null && previousRoute != null) {
+        layerState.routesBySceneKey[previousSceneKey] = previousRoute
     }
 
     // Register a returning page's handlers parent first, then child. Keep that order across
@@ -942,8 +946,8 @@ fun <T : Any> OkouNavDisplay(
     val allowPreviewDrag = backEnabled && animate && !imeVisible
     val pageIsPreview =
         backEnabled &&
-            transitionSpec(currentRoute, previousScene.routeKey(), WorkspacePageDirection.Pop)
-                ?.motion == WorkspacePageMotion.Preview
+            transitionSpec(currentRoute, previousRoute, WorkspacePageDirection.Pop)?.motion ==
+                WorkspacePageMotion.Preview
     val outerPull = LocalOkouPagePull.current
     val pagePull = remember(outerPull) { NavPagePull(outerPull) }
     pagePull.onRelease = { dismiss ->

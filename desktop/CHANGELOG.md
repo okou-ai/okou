@@ -1,5 +1,54 @@
 # Changelog
 
+## [1.56.1](https://github.com/okou-ai/okou/compare/desktop-v1.56.0...desktop-v1.56.1) (2026-12-25)
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+
+## [1.56.0](https://github.com/okou-ai/okou/compare/desktop-v1.55.3...desktop-v1.56.0) (2026-12-25)
+
+
+### Features
+
+* **desktop:** add privacy screens to remote mac sessions ([#59630](https://github.com/okou-ai/okou/issues/59630)) ([9741e50](https://github.com/okou-ai/okou/commit/9741e50feb0be3040e0348cd41d36cb0e2be0632))
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+
+## [1.55.3](https://github.com/okou-ai/okou/compare/desktop-v1.55.2...desktop-v1.55.3) (2026-12-25)
+
+
+### Performance Improvements
+
+* **desktop:** remove the 30-second Chrome feature switch poll ([#59668](https://github.com/okou-ai/okou/issues/59668)) ([47452c4](https://github.com/okou-ai/okou/commit/47452c4cbf712d6cb2a4265bf55dc6521893ff2b))
+
+## [1.55.2](https://github.com/okou-ai/okou/compare/desktop-v1.55.1...desktop-v1.55.2) (2026-12-25)
+
+
+### Performance Improvements
+
+* **desktop:** drive chrome registration and profile updates from events ([#59643](https://github.com/okou-ai/okou/issues/59643)) ([dc010d4](https://github.com/okou-ai/okou/commit/dc010d43e9103b784d793de2a39ada991d82ae26))
+
+## [1.55.1](https://github.com/okou-ai/okou/compare/desktop-v1.55.0...desktop-v1.55.1) (2026-12-25)
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+
+## [1.55.0](https://github.com/okou-ai/okou/compare/desktop-v1.54.4...desktop-v1.55.0) (2026-12-25)
+
+
+### Features
+
+* roll out git panel to everyone and gate local coding agents behind beta switch ([#59636](https://github.com/okou-ai/okou/issues/59636)) ([b12b0d9](https://github.com/okou-ai/okou/commit/b12b0d9e8fb1d2c7e4605b4394b564d9e41385e8))
+
+
+### Bug Fixes
+
+* **desktop:** keep the dock icon when the window closes ([#59637](https://github.com/okou-ai/okou/issues/59637)) ([c99cfb7](https://github.com/okou-ai/okou/commit/c99cfb7c757b9892eec6a1b1e5538d24507e654c))
+
 ## [1.54.4](https://github.com/okou-ai/okou/compare/desktop-v1.54.3...desktop-v1.54.4) (2026-12-25)
 
 ### Release Dependencies

@@ -7,8 +7,7 @@ import ai.okou.android.feature.artifacts.R as ArtifactsR
 import ai.okou.android.feature.connectors.R as ConnectorsR
 import ai.okou.android.feature.settings.R as SettingsR
 import android.content.Context
-import android.content.res.Configuration
-import android.content.res.Resources
+import android.content.res.*
 import android.os.LocaleList
 import androidx.appcompat.R as AppCompatR
 import androidx.test.core.app.ApplicationProvider
@@ -77,9 +76,10 @@ class LocalizedResourcesTest {
         assertEquals(simplifiedUp, resourcesFor("zh-Hans").getString(navigateUp))
         assertEquals(traditionalUp, resourcesFor("zh-Hant").getString(navigateUp))
         assertEquals(traditionalUp, resourcesFor("zh-HK").getString(navigateUp))
-        for (tag in listOf("zh-CN", "zh-Hans")) {
-            assertTrue(tag, resourcesFor(tag).getString(clerkSignUp) != englishClerkSignUp)
-        }
+        for (tag in listOf("zh-CN", "zh-Hans")) assertTrue(
+            tag,
+            resourcesFor(tag).getString(clerkSignUp) != englishClerkSignUp,
+        )
         for (tag in listOf("pt-BR", "id-ID", "zh-CN", "zh-TW", "zh-HK")) {
             val translated = resourcesFor(tag).getString(playEnable)
             assertTrue(tag, translated.isNotBlank() && translated != englishPlayEnable)
@@ -133,9 +133,10 @@ class LocalizedResourcesTest {
     @Test
     @Config(sdk = [28, 35])
     fun connectorPolicyDurationShowsDaysAndOmitsZeroParts() {
-        for (seconds in listOf(-5, 0, 1, 10)) {
-            assertEquals("1 minute", formatRemainingDuration(Locale.US, seconds.seconds))
-        }
+        for (seconds in listOf(-5, 0, 1, 10)) assertEquals(
+            "1 minute",
+            formatRemainingDuration(Locale.US, seconds.seconds),
+        )
         assertEquals("45 minutes", formatRemainingDuration(Locale.US, 45.minutes))
         assertEquals("7 days", formatRemainingDuration(Locale.US, 7.days - 1.milliseconds))
         assertEquals("1 hour", formatRemainingDuration(Locale.US, 1.hours))
@@ -148,10 +149,8 @@ class LocalizedResourcesTest {
         assertTrue(withMinutes.contains("1 hour") && withMinutes.contains("3 minutes"))
         val actual = resourcesFor("zh-Hans").getString(UiR.string.okou_access_timed, "7天")
         assertEquals("允许 · 剩余 7天", actual)
-        assertEquals(
-            "允許 · 剩餘 7天",
-            resourcesFor("zh-Hant").getString(UiR.string.okou_access_timed, "7天"),
-        )
+        val actualValue = resourcesFor("zh-Hant").getString(UiR.string.okou_access_timed, "7天")
+        assertEquals("允許 · 剩餘 7天", actualValue)
     }
 
     @Test
@@ -222,16 +221,12 @@ class LocalizedResourcesTest {
                 listOf(
                     ArtifactsR.string.artifact_find_no_matching_files,
                     ArtifactsR.string.artifact_find_no_matching_rows,
-                )) {
-                assertTrue(tag, resources.getString(id).isNotBlank())
-            }
+                )) assertTrue(tag, resources.getString(id).isNotBlank())
             for (id in
                 listOf(
                     ArtifactsR.plurals.artifact_find_filtered_files,
                     ArtifactsR.plurals.artifact_find_filtered_rows,
-                )) {
-                assertTrue(tag, resources.getQuantityString(id, 3, 1, 3).isNotBlank())
-            }
+                )) assertTrue(tag, resources.getQuantityString(id, 3, 1, 3).isNotBlank())
         }
     }
 

@@ -794,6 +794,37 @@ test("agent-suggestions-026 an unavailable card clears its feedback error on ret
   expect(screen.queryByText("Noted — this is already done")).toBeNull();
 });
 
+test("A submitted choice keeps saving after the member leaves For you", async () => {
+  const item = proposal("Supplier contracts", 20);
+  feed([item, proposal("Next delivery")]);
+  const pending = context.mocks.deferred<AbortSignal>();
+  const release = context.mocks.deferred<void>();
+  const recorded = context.mocks.deferred<string>();
+  context.mocks.api(
+    feedContract.feedback,
+    async ({ request, params, respond }) => {
+      pending.resolve(request.signal);
+      await release.promise;
+      if (!request.signal.aborted) {
+        recorded.resolve(params.id);
+      }
+      return respond(200, { restored: false });
+    },
+  );
+  await openDeck();
+  click(await findFastControl("button", "Done", await activeCard(item)));
+  const request = await pending.promise;
+  try {
+    window.history.pushState(null, "", "/");
+    window.dispatchEvent(new PopStateEvent("popstate"));
+    await screen.findByRole("textbox", { name: /message/i });
+    expect(request.aborted).toBeFalsy();
+  } finally {
+    release.resolve();
+  }
+  await expect(recorded.promise).resolves.toBe(item.id);
+});
+
 test("agent-suggestions-027 feedback on two independent cards can finish in opposite order", async () => {
   const one = proposal("January order", 30),
     two = proposal("February order", 20),

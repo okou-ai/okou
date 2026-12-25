@@ -7,7 +7,10 @@ For native UI work, follow the [Mobile design specification](../mobile/design/RE
 and the [Mobile Design System](../docs/ios/mobile-design-system.md).
 Shared tokens and reusable UI live in `Okou/DesignSystem/`.
 
-Native SwiftUI MVP for iPhone in portrait orientation, targeting iOS 26 or later.
+One native SwiftUI app for iPhone and iPad, targeting iOS and iPadOS 26 or later.
+All build configurations support both device families. iPad follows the system
+orientation and uses the available window width to choose a stack or two columns.
+On iPhone, the workspace stays in portrait and Remote Desktop can request landscape.
 This folder is a standalone Xcode project inside the Okou monorepo. It does not
 require XcodeGen, CocoaPods, or a pnpm workspace wrapper.
 

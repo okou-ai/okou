@@ -4,7 +4,6 @@
     <string name="auth_check_failed">Zugriff konnte nicht geprüft werden.</string>
     <string name="auth_selection_failed">Arbeitsbereich konnte nicht geöffnet werden.</string>
     <string name="auth_sign_out_failed">Abmeldung fehlgeschlagen.</string>
-    <string name="controls_stop">Laufende Arbeit stoppen</string>
     <string name="settings">Einstellungen</string>
     <string name="auth_preparing_workspace">Arbeitsbereich wird vorbereitet…</string>
     <string name="auth_choose_workspace">Arbeitsbereich auswählen</string>
@@ -29,22 +28,19 @@
     <string name="auth_create_workspace">Arbeitsbereich erstellen</string>
     <string name="auth_create_workspace_pending">Arbeitsbereich wird erstellt…</string>
     <string name="auth_create_workspace_failed">Arbeitsbereich konnte nicht erstellt werden.</string>
-    <string name="composer_message">Nachricht</string>
-    <string name="composer_empty_prompt">Wobei kann ich helfen?</string>
-    <string name="composer_send_to">Senden an</string>
-    <string name="composer_project_target_unavailable">Dieses Projekt ist nicht verfügbar. Wähle ein anderes Ziel.</string>
-    <string name="composer_first_send_rejected">Senden fehlgeschlagen. Dein Entwurf bleibt erhalten.</string>
-    <string name="composer_project_destination">%1$s. Senden an %2$s</string>
-    <string name="updates_open_settings">Einstellungen öffnen</string>
     <string name="settings_sign_out_title">Von Okou abmelden?</string>
     <string name="settings_sign_out_body">Du meldest dich auf diesem Gerät nur vom aktuellen Konto ab. Entwürfe bleiben bei diesem Konto.</string>
-    <string name="composer_skip_attachments_title">Nicht hochgeladene Anhänge überspringen?</string>
-    <string name="composer_skip_attachments_edit">Weiter bearbeiten</string>
-    <string name="composer_skip_attachments_send">Trotzdem senden</string>
-    <plurals name="composer_skip_attachments_message">
-        <item quantity="one">%1$d Anhang wird vor dem Senden aus dem Entwurf entfernt:</item>
-        <item quantity="other">%1$d Anhänge werden vor dem Senden aus dem Entwurf entfernt:</item>
-    </plurals>
+    <string name="elicitation_gmail_ask_search">Darf Okou deine E-Mails durchsuchen?</string>
+    <string name="elicitation_gmail_ask_thread">Darf Okou diese Unterhaltung lesen?</string>
+    <string name="elicitation_gmail_ask_email">Darf Okou diese E-Mail lesen?</string>
+    <string name="elicitation_gmail_external_sender">Externer Absender · %1$s</string>
+    <string name="elicitation_gmail_external_results">Externe Ergebnisse (%1$d)</string>
+    <string name="elicitation_gmail_create_draft">E-Mail-Entwurf erstellen</string>
+    <string name="elicitation_gmail_forward">E-Mail weiterleiten</string>
+    <string name="elicitation_gmail_send">E-Mail senden</string>
+    <string name="elicitation_gmail_always">Immer</string>
+    <string name="elicitation_gmail_allow_this_email">Für diese E-Mail immer erlauben</string>
+    <string name="elicitation_gmail_allow_this_thread">Für diese Unterhaltung immer erlauben</string>
     <string name="elicitation_gmail_policy_reason">Deine Organisation verlangt eine Genehmigung, bevor Okou diese E-Mails lesen kann.</string>
     <string name="elicitation_gmail_read_conversation">E-Mail-Unterhaltungen lesen</string>
     <string name="elicitation_gmail_read_email">Eine E-Mail lesen</string>
@@ -113,9 +109,5 @@
     <string name="settings_open_web">Okou im Web öffnen</string>
     <string name="settings_signed_in">Angemeldet</string>
     <string name="settings_workspace">Arbeitsbereich</string>
-    <string name="composer_accept_followup">Vorschlag übernehmen</string>
-    <string name="composer_stopping">Wird gestoppt…</string>
     <string name="composer_no_project">Kein Projekt</string>
-    <string name="composer_model_settings">Modelleinstellungen</string>
-    <string name="composer_model_attention">Modelleinstellungen müssen geprüft werden</string>
 </resources>

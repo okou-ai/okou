@@ -12,7 +12,6 @@ import {
 } from "./chat-page/chat-thread-pane-state.ts";
 import { closeDeletedThreadArtifact$ } from "./chat-page/panel-coordinator.ts";
 import { closeLightboxWithDialogExit$ } from "./okou-page/attachment-chips.ts";
-import { rootSignal$ } from "./root-signal.ts";
 
 /**
  * The preview surface an artifact is deleted from. The deletion command
@@ -80,6 +79,7 @@ export const confirmArtifactDeletion$ = command(
     { get, set },
     origin: ArtifactDeletionConfirmationOrigin,
     session: ArtifactDeletionSession,
+    surfaceSignal: AbortSignal,
     signal: AbortSignal,
   ): Promise<void> => {
     if (get(artifactDeletionSession(origin)) !== session) {
@@ -108,7 +108,7 @@ export const confirmArtifactDeletion$ = command(
           }
           case "preview-dialog": {
             // The preview may belong to a chat that outlives this page.
-            set(closeLightboxWithDialogExit$, get(rootSignal$));
+            set(closeLightboxWithDialogExit$, surfaceSignal);
             return;
           }
           case "catalog-sidebar": {
@@ -122,8 +122,9 @@ export const confirmArtifactDeletion$ = command(
             ].find((candidate) => {
               return candidate?.threadId === origin.threadId;
             });
-            if (thread) {
-              set(closeDeletedThreadArtifact$, thread, signal);
+            if (thread && !surfaceSignal.aborted) {
+              // Closing the preview ends the deletion's view, not its chat.
+              set(closeDeletedThreadArtifact$, thread, surfaceSignal);
             } else {
               set(updatePanelParams$, new URLSearchParams());
             }

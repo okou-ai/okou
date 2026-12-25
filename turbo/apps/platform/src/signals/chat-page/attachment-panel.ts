@@ -104,9 +104,8 @@ const resolveAttachment$ = command(
         return preview;
       }
       const reads = set(panel.artifactDetails.register$, url);
-      const [result] = await Promise.allSettled([get(reads.detail$)]);
+      const detail = await get(reads.detail$);
       signal.throwIfAborted();
-      const detail = result.status === "fulfilled" ? result.value : null;
       return detail
         ? {
             url,

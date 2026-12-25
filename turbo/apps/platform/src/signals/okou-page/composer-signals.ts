@@ -34,7 +34,6 @@ import { createComputerUseGuideSignals } from "../computer-use-setup.ts";
 import { command, computed, state, type Command, type Computed } from "ccstate";
 import { detach, onRef, Reason } from "../utils.ts";
 import { ensurePushSubscription$ } from "../../lib/push-notifications.ts";
-import { rootSignal$ } from "../root-signal.ts";
 import {
   prepareRecentWorkflowUse$,
   recordRecentWorkflowUse$,
@@ -45,6 +44,8 @@ import { createComposerFeedbackModel } from "./chat-feedback.ts";
 import { createComposerArtifactSuggestions } from "./composer-artifact-suggestions.ts";
 import { createComposerWorkspaceFileSuggestions } from "./composer-workspace-file-suggestions.ts";
 import type { Project } from "@okouai/api-contracts/validators/projects";
+import { composerWorkflows$ } from "./composer-workflows.ts";
+import type { ComposerWorkflow } from "@okouai/api-contracts/contracts/workflows";
 import type { WorkspaceSkill } from "@okouai/api-contracts/contracts/workspaces";
 import { eventDrivenChatThreads$ } from "../chat-page/chat-thread-event-sourcing.ts";
 import {
@@ -115,11 +116,10 @@ export interface ComposerWorkspaceSkillsContext {
 
 type ComposerWorkflowEditorSignals = Pick<
   WorkflowComposerSignals,
-  "workflows$" | "reloadWorkflows$" | "insertWorkflow$"
+  "reloadWorkflows$" | "insertWorkflow$"
 > & {
-  readonly workspaceSkills$: Computed<
-    Promise<ComposerWorkspaceSkillsContext | null>
-  >;
+  readonly workflows$: Computed<Promise<readonly ComposerWorkflow[]> | null>;
+  readonly workspaceSkills$: Computed<Promise<ComposerWorkspaceSkillsContext | null> | null>;
 };
 
 type ComposerSuggestionSignals = Pick<
@@ -196,15 +196,14 @@ interface ComposerDraftSignals extends ReturnType<
   readonly usableAttachments$: DraftSignals["usableAttachments$"];
   readonly uploadAttachment$: Command<Promise<void>, [File, AbortSignal]>;
   readonly restoreAttachments$: DraftSignals["restoreAttachments$"];
+  readonly quotedMedia$: DraftSignals["quotedMedia$"];
+  readonly addQuotedMedia$: DraftSignals["addQuotedMedia$"];
+  readonly removeQuotedMedia$: DraftSignals["removeQuotedMedia$"];
   readonly voiceClipIds$: Computed<readonly string[]>;
   readonly voicePlayer$: Computed<VoicePlayer | null>;
   readonly dragOver$: Computed<boolean>;
   readonly setDragOver$: Command<void, [boolean]>;
-  readonly composerFileInput$: Computed<HTMLInputElement | null>;
-  readonly setComposerFileInput$: Command<
-    (() => void) | undefined,
-    [HTMLInputElement | null]
-  >;
+  readonly openFilePicker$: Command<void, []>;
   readonly save$: Command<Promise<void>, [AbortSignal]>;
 }
 
@@ -339,22 +338,6 @@ function forwardFeedbackPlaceholder(): string {
   });
 }
 
-function createComposerFileInputSignals() {
-  const internal$ = state<HTMLInputElement | null>(null);
-  const composerFileInput$ = computed((get) => {
-    return get(internal$);
-  });
-  const setComposerFileInput$ = onRef(
-    command(({ set }, element: HTMLInputElement, signal: AbortSignal) => {
-      signal.addEventListener("abort", () => {
-        set(internal$, null);
-      });
-      set(internal$, element);
-    }),
-  );
-  return { composerFileInput$, setComposerFileInput$ };
-}
-
 function composerEditorSignals(
   composer: WorkflowComposerSignals,
   options: Pick<
@@ -402,6 +385,9 @@ function composerWorkflowSignals(
   composer: WorkflowComposerSignals,
   localProject$: Computed<Project | null>,
 ): ComposerWorkflowEditorSignals {
+  const slashActive$ = computed((get) => {
+    return get(composer.activeSlashRange$) !== null;
+  });
   const workspaceSkills$ = computed(
     async (get): Promise<ComposerWorkspaceSkillsContext | null> => {
       const project = get(localProject$);
@@ -416,8 +402,13 @@ function composerWorkflowSignals(
     },
   );
   return {
-    workflows$: composer.workflows$,
-    workspaceSkills$,
+    // The @ menu shares the suggestion session, but neither slash resource.
+    workflows$: computed((get) => {
+      return get(slashActive$) ? get(composerWorkflows$) : null;
+    }),
+    workspaceSkills$: computed((get) => {
+      return get(slashActive$) ? get(workspaceSkills$) : null;
+    }),
     reloadWorkflows$: composer.reloadWorkflows$,
     insertWorkflow$: composer.insertWorkflow$,
   };
@@ -542,7 +533,7 @@ function composerTemplateSignals(
 function composerDraftSignals(
   editor: WorkflowComposerSignals,
   options: CreateComposerSignalsOptions["draft"],
-  fileInput: ReturnType<typeof createComposerFileInputSignals>,
+  openFilePicker$: Command<void, []>,
 ): ComposerDraftSignals {
   const draft = options.signals;
   const voicePlayer$ = computed((get) => {
@@ -564,12 +555,15 @@ function composerDraftSignals(
     usableAttachments$: draft.usableAttachments$,
     uploadAttachment$: draft.uploadAttachment$,
     restoreAttachments$: draft.restoreAttachments$,
+    quotedMedia$: draft.quotedMedia$,
+    addQuotedMedia$: draft.addQuotedMedia$,
+    removeQuotedMedia$: draft.removeQuotedMedia$,
     ...createComposerDraftActions(draft, editor, options.save$),
     voiceClipIds$: draft.voiceClipIds$,
     voicePlayer$,
     dragOver$: draft.dragOver$,
     setDragOver$: draft.setDragOver$,
-    ...fileInput,
+    openFilePicker$,
     save$: options.save$,
   };
 }
@@ -694,17 +688,17 @@ export function createComposerSignals(
     workflowComposer,
     { voice, create, taskChips },
   );
-  const fileInput = createComposerFileInputSignals();
-  const draftSignals = composerDraftSignals(
-    workflowComposer,
-    options.draft,
-    fileInput,
-  );
   const googleDrivePicker = createGoogleDrivePickerSignals({
     threadId: options.threadId,
     uploadAttachment$: draft.uploadAttachment$,
     saveDraft$: options.draft.save$,
   });
+  const lifecycle = createComposerLifecycleRef(taskChips, googleDrivePicker);
+  const draftSignals = composerDraftSignals(
+    workflowComposer,
+    options.draft,
+    lifecycle.openFilePicker$,
+  );
   return {
     threadId: options.threadId,
     activeProject$,
@@ -761,7 +755,7 @@ export function createComposerSignals(
       ui.template,
       options.draft.save$,
     ),
-    setLifecycleRef$: createComposerLifecycleRef(taskChips, googleDrivePicker),
+    setLifecycleRef$: lifecycle.setLifecycleRef$,
   };
 }
 
@@ -769,18 +763,31 @@ function createComposerLifecycleRef(
   taskChips: ComposerTaskChipsSignals,
   googleDrivePicker: GoogleDrivePickerSignals,
 ) {
-  return onRef<HTMLElement>(
+  let root: HTMLElement | null = null;
+  const setLifecycleRef$ = onRef<HTMLElement>(
     command(({ set }, element: HTMLElement, signal: AbortSignal) => {
+      root = element;
       set(taskChips.home.layout.mount$, element, signal);
       signal.addEventListener(
         "abort",
         () => {
+          if (root === element) {
+            root = null;
+          }
           set(googleDrivePicker.close$);
         },
         { once: true },
       );
     }),
   );
+  const openFilePicker$ = command(() => {
+    root
+      ?.querySelector<HTMLInputElement>(
+        'input[type="file"][data-composer-file-input]',
+      )
+      ?.showPicker();
+  });
+  return { setLifecycleRef$, openFilePicker$ };
 }
 
 /**
@@ -865,7 +872,9 @@ function createComposerPrimaryActionSignals(args: {
     if (needsSuggestionNote) {
       return "missingNote";
     }
-    return get(workflowComposer.hasInput$) ? "withInput" : "withoutInput";
+    return get(workflowComposer.hasInput$) || get(draft.quotedMedia$).length > 0
+      ? "withInput"
+      : "withoutInput";
   });
 
   // Resolve the actions before the next edit so the button and keyboard can
@@ -1008,10 +1017,9 @@ function createSubmitCurrentInput({
       const workflowUse = await set(
         prepareRecentWorkflowUse$,
         visiblePrompt,
-        workflowComposer.workflows$,
+        composerWorkflows$,
         signal,
       );
-      const recencySignal = get(rootSignal$);
       const submitted = await set(
         options.submitMessage$,
         action,
@@ -1019,10 +1027,10 @@ function createSubmitCurrentInput({
         signal,
       );
       if (submitted && workflowUse) {
-        // The send is already accepted. Optional persistence belongs to the
-        // authenticated root, not the composer that navigation may replace.
+        // Button, keyboard and template submissions already carry the app root.
+        // Keep that same owner after navigation replaces the sending editor.
         detach(
-          set(recordRecentWorkflowUse$, workflowUse, recencySignal),
+          set(recordRecentWorkflowUse$, workflowUse, signal),
           Reason.Daemon,
           "accepted send workflow recency",
         );

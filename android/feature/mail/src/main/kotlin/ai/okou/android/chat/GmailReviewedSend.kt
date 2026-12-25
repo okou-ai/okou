@@ -90,8 +90,16 @@ internal class GmailReviewedSend(
     }
 
     fun close(id: String? = null, batchId: String? = null) {
+        closeMatching { key, op -> op.batchId == batchId && (id == null || id == key) }
+    }
+
+    fun closeBatchExcept(batchId: String, availableIds: Set<String>) {
+        closeMatching { key, op -> op.batchId == batchId && key !in availableIds }
+    }
+
+    private fun closeMatching(predicate: (String, Operation) -> Boolean) {
         for ((key, op) in operations.toList()) {
-            if (op.batchId == batchId && (id == null || id == key)) {
+            if (predicate(key, op)) {
                 op.close()
                 visible.update { it - key }
             }
@@ -139,6 +147,7 @@ internal class GmailReviewedSend(
                             }
                         ) {
                             val fresh = read(id)
+                            if (op.closed) return null
                             if (fresh.status == MailDraftStatus.SENT)
                                 return fresh.withReviewedParts(draft)
                             if (fresh != draft) return fresh

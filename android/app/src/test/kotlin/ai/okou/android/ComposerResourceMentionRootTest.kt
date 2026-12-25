@@ -1,12 +1,10 @@
 package ai.okou.android
 
-import ai.okou.android.auth.SessionModel
 import ai.okou.android.chat.*
 import ai.okou.android.feature.chatlist.R as ChatListR
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.*
 import androidx.compose.ui.text.TextRange
-import androidx.lifecycle.ViewModelProvider
 import java.util.concurrent.CountDownLatch
 import kotlinx.serialization.json.*
 import org.junit.Assert.*
@@ -59,9 +57,7 @@ internal class ComposerResourceMentionRootTest : ChatComposerRootTestFixture() {
     }
 
     private fun destination(id: String?) {
-        onIdle {
-            checkNotNull(editor).selectDestination(newChat, DraftSendDestination(id))
-        }
+        onIdle { checkNotNull(editor).selectDestination(newChat, DraftSendDestination(id)) }
     }
 
     private fun sentParts(): List<JsonObject> {
@@ -175,8 +171,7 @@ internal class ComposerResourceMentionRootTest : ChatComposerRootTestFixture() {
         waitExists(hasTestTag("message_input") and isEnabled())
         input().assertTextContains("Weekly", substring = true)
         sendButton().performClick()
-        val actualContent = sentParts().first().str("artifactId")
-        assertEquals(CHAT_PERSONAL, actualContent)
+        assertEquals(CHAT_PERSONAL, sentParts().first().str("artifactId"))
     }
 
     @Test
@@ -245,8 +240,7 @@ internal class ComposerResourceMentionRootTest : ChatComposerRootTestFixture() {
         waitExists(computer)
         waitExists(artifact)
         fixture.chats.interceptCommandPath(MentionDevicesPath, "GET") {
-            jsonResponse("""{"error":{"code":"FORBIDDEN","message":"No access"}}""")
-                .setResponseCode(403)
+            """{"error":{"code":"FORBIDDEN","message":"No access"}}""".toJsonResponse(403)
         }
         (app.realtimeService as TestRealtimeService).invalidate(ChatChanges(remoteDevices = true))
         waitExists(hasText("Some references are unavailable"))
@@ -277,7 +271,7 @@ internal class ComposerResourceMentionRootTest : ChatComposerRootTestFixture() {
     @Test
     fun clearingADeniedSearchRechecksTheCatalogBeforeBindingASameNameReplacement() {
         fixture.chats.interceptCommandPath(MentionDevicesPath, "GET") {
-            jsonResponse("""{"devices":[]}""")
+            """{"devices":[]}""".toJsonResponse()
         }
         fixture.chats.interceptCommandPath(MentionCandidatesPath, "GET") { request ->
             if (request.requestUrl?.queryParameter("keyword") == null)
@@ -296,8 +290,7 @@ internal class ComposerResourceMentionRootTest : ChatComposerRootTestFixture() {
         awaitMatch(artifact).performClick()
         input.assertIsFocused()
         sendButton().performClick()
-        val actualContent = sentParts().first().str("artifactId")
-        assertEquals(CHAT_PERSONAL, actualContent)
+        assertEquals(CHAT_PERSONAL, sentParts().first().str("artifactId"))
     }
 
     @Test
@@ -356,9 +349,7 @@ internal class ComposerResourceMentionRootTest : ChatComposerRootTestFixture() {
             fixture.chats.interceptCommandPath(MentionDevicesPath, "GET") {
                 mentionDevices("Weekly B", id = CHAT_PERSONAL)
             }
-            val session = onIdle {
-                ViewModelProvider(compose.activity)[SessionModel::class.java]
-            }
+            val session = onIdle { compose.activity.sessionModel() }
             (app.authentication as TestAuthentication).state.value =
                 testAuthenticationState(workspace = "org-b")
             awaitConversation { session.uiState.value.ready?.identity?.workspaceId == "org-b" }

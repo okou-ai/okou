@@ -59,6 +59,32 @@ enum ScreenHelper {
       return
     }
     guard let line = readLine(), let flags = Int(line) else { return }
+    if flags & 32 != 0 {
+      runApplication(flags: flags)
+    } else {
+      try await desktop(flags: flags)
+    }
+  }
+
+  // The screen helper needs an AppKit event loop for display changes and the
+  // registered exit shortcut. It never becomes the foreground application.
+  @MainActor
+  private static func runApplication(flags: Int) {
+    let app = NSApplication.shared
+    app.setActivationPolicy(.accessory)
+    Task { @MainActor in
+      do {
+        try await desktop(flags: flags)
+        exit(0)
+      } catch {
+        exit(1)
+      }
+    }
+    app.run()
+  }
+
+  @MainActor
+  private static func desktop(flags: Int) async throws {
     try await DisplayPower().withAwakeDisplay(find: {
       let content = try await SCShareableContent.excludingDesktopWindows(
         false, onScreenWindowsOnly: true)
@@ -101,11 +127,18 @@ private final class DesktopSession {
   private enum Event {
     case command(String)
     case refresh
+    case localExit
     case failed(UInt32)
     case closed
   }
 
-  private let flags: Int
+  private var flags: Int
+  private lazy var privacy = PrivacyOverlay { [weak self] in
+    self?.events.continuation.yield(.localExit)
+  }
+  // Keep the verified process for quality/display restarts while the cover is on.
+  private var privacyOwner: SCRunningApplication?
+  private var enablingPrivacy: Bool { privacy.style.enabled && privacyOwner == nil }
   private var switching: Bool { flags & 32 != 0 }
   private let cursor = Cursor()
   private var localCursor = false
@@ -154,6 +187,7 @@ private final class DesktopSession {
     defer {
       continuation.finish()
       polling.cancel()
+      privacy.stop()
       capture?.input.release()
     }
     for await event in events.stream {
@@ -163,6 +197,15 @@ private final class DesktopSession {
         return
       case .refresh:
         try await refresh()
+      case .localExit:
+        guard privacy.style.enabled else { continue }
+        capture?.input.release()
+        let result = try await PrivacyLock().exit { privacy.stop() }
+        if result == .locked {
+          if privacyOwner == nil { try reportPrivacy(.unavailable) }
+          privacyOwner = nil
+        }
+        try reportPrivacy(result)
       case .failed(let epoch):
         guard catalog.epoch == epoch else { continue }
         if switching { try await refresh() }
@@ -190,7 +233,10 @@ private final class DesktopSession {
     return next
   }
 
-  private func start(_ display: SCDisplay, source: DisplaySource, capture: Capture) async throws {
+  private func start(
+    _ display: SCDisplay, source: DisplaySource, capture: Capture,
+    excluding owner: SCRunningApplication? = nil
+  ) async throws {
     let (width, height) = source.size(flags: flags)
     let config = SCStreamConfiguration()
     config.width = width
@@ -199,7 +245,14 @@ private final class DesktopSession {
     config.minimumFrameInterval = CMTime(value: 1, timescale: 60)
     config.queueDepth = 3
     config.showsCursor = !localCursor
-    let filter = SCContentFilter(display: display, excludingWindows: [])
+    let filter: SCContentFilter
+    if let owner {
+      // Excluding the process also covers windows added on other displays.
+      filter = SCContentFilter(
+        display: display, excludingApplications: [owner], exceptingWindows: [])
+    } else {
+      filter = SCContentFilter(display: display, excludingWindows: [])
+    }
     let stream = SCStream(filter: filter, configuration: config, delegate: capture)
     try stream.addStreamOutput(capture, type: .screen, sampleHandlerQueue: .init(label: "screen"))
     self.stream = stream
@@ -224,27 +277,111 @@ private final class DesktopSession {
       catalog.update(try DisplaySource.active(), primary: CGMainDisplayID(), requested: requested)
     else { return }
     if catalog.epoch != epoch { await stop() }
-    let packet = catalog.packet(flags: flags)
+    if catalog.current == nil && enablingPrivacy {
+      privacy.stop()
+      try reportPrivacy(.unavailable)
+    }
+    try send(4, catalog.packet(flags: flags))
+  }
+
+  private func send(_ kind: UInt8, _ packet: Data) throws {
     if let capture {
-      capture.write(4, packet)
+      capture.write(kind, packet)
     } else {
-      try Capture.send(4, packet)
+      try Capture.send(kind, packet)
     }
   }
 
-  private func command(_ line: String) async throws {
-    if switching, line.hasPrefix("S "), let id = UInt32(line.dropFirst(2)) {
-      try await refresh(requested: id)
-    } else if switching, line == "R \(catalog.epoch)", stream == nil, let source = catalog.current {
+  private func reportPrivacy(_ event: PrivacyScreenEvent) throws {
+    try send(6, Data([privacy.style.rawValue, event.rawValue]))
+  }
+
+  private func setPrivacy(_ style: PrivacyScreen) async throws {
+    // Drain the unfiltered producer before presenting the first cover. The
+    // replacement stream starts only after the viewer accepts its new epoch.
+    let enabling = style.enabled && !privacy.style.enabled
+    guard !enabling || catalog.current != nil else {
+      try reportPrivacy(.unavailable)
+      return
+    }
+    let restart = enabling && stream != nil
+    if restart { await stop() }
+    if !style.enabled { privacyOwner = nil }
+    if !privacy.show(style) {
+      try reportPrivacy(.unavailable)
+    } else if !enablingPrivacy {
+      // Only an in-place poster change or turning the cover off is synchronous.
+      try reportPrivacy(.applied)
+    }
+    if restart {
+      catalog.restart()
+      try send(4, catalog.packet(flags: flags))
+    }
+  }
+
+  private func resume(_ source: DisplaySource) async throws {
+    let epoch = catalog.epoch
+    let activating = enablingPrivacy
+
+    // Use the same ScreenCaptureKit snapshot for the display and the owner.
+    // A restored preference takes this path on the very first video epoch.
+    @MainActor func startStream() async throws -> SCRunningApplication? {
       let content = try await SCShareableContent.excludingDesktopWindows(
         false, onScreenWindowsOnly: true)
+      let owner: SCRunningApplication?
+      if activating {
+        guard let app = content.applications.first(where: { $0.processID == getpid() }) else {
+          return nil
+        }
+        owner = app
+      } else {
+        owner = privacyOwner
+      }
       try await refresh()
-      guard line == "R \(catalog.epoch)" else { return }
+      guard catalog.epoch == epoch else { return owner }
       guard let display = content.displays.first(where: { $0.displayID == source.id }) else {
         throw CocoaError(.fileReadUnknown)
       }
       let next = try capture ?? prepare(source)
-      try await start(display, source: source, capture: next)
+      try await start(display, source: source, capture: next, excluding: owner)
+      return owner
+    }
+
+    guard activating else {
+      _ = try await startStream()
+      return
+    }
+    let owner = try await PrivacyActivation().start(
+      covered: { privacy.coversAllScreens }, startFilteredStream: startStream)
+    // A newer catalog will get its own R. Never confirm a superseded stream.
+    guard catalog.epoch == epoch else { return }
+    if let owner {
+      privacyOwner = owner
+      try reportPrivacy(.applied)
+    } else {
+      // Discard partial output and late failure events before restarting video.
+      await stop()
+      privacy.stop()
+      try reportPrivacy(.unavailable)
+      catalog.restart()
+      try send(4, catalog.packet(flags: flags))
+    }
+  }
+
+  private func command(_ line: String) async throws {
+    if switching, line.hasPrefix("M "), let value = UInt8(line.dropFirst(2)),
+      let style = PrivacyScreen(rawValue: value)
+    {
+      try await setPrivacy(style)
+    } else if switching, line.hasPrefix("Q "), let quality = Int(line.dropFirst(2)),
+      (1...3).contains(quality)
+    {
+      flags = (flags & ~0x18) | (quality << 3)
+      try await refresh(requested: catalog.active)
+    } else if switching, line.hasPrefix("S "), let id = UInt32(line.dropFirst(2)) {
+      try await refresh(requested: id)
+    } else if switching, line == "R \(catalog.epoch)", stream == nil, let source = catalog.current {
+      try await resume(source)
     } else if line == "C 1" || line == "C 0" {
       localCursor = line == "C 1"
       guard let stream, let config, config.showsCursor == localCursor else { return }

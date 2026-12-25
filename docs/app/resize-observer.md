@@ -136,7 +136,7 @@ what the follow-up needs:
 
 Pass the caller's signal. When the cause is an element leaving, its own signal
 has already aborted by the time the follow-up runs. Hand the follow-up to the
-owner that outlives the element, as `refreshSidebarChatThreadLayoutOnRef$` does
+owner that outlives the element, as `createSidebarChatThreadLayoutRef` does
 with the root signal for app-shell elements.
 
 ### Causes that belong to the browser

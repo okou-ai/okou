@@ -49,10 +49,9 @@ class ConversationThinkingMarkTest {
             petals.all { it.red > 0.9f && it.green in 0.3f..0.75f && it.blue < 0.25f },
         )
         val distinctColors = distinctMarkColors(staticPixels)
-        assertTrue(
-            "expected texture variation across the mark, found $distinctColors distinct colors",
-            distinctColors > 2,
-        )
+        val message =
+            "expected texture variation across the mark, found $distinctColors distinct colors"
+        assertTrue(message, distinctColors > 2)
     }
 
     @Test
@@ -101,18 +100,15 @@ class ConversationThinkingMarkTest {
         // t = 49.0 s (phase = 0.50, sweep = 0.75) and t = 1.4 s (phase = 0.70, sweep = 0.25) share
         // palette index 0 hold (blend = 0) and peak breath (1.0), isolating the early sweep pass.
         val unsweptEarly = capturePixels("mark")
-        val sweptEarly = renderAt(frame, 1_400_000_000L)
-        val earlyCenterX = assertSweepHighlight(unsweptEarly, sweptEarly)
+        val earlyCenterX = assertSweepHighlight(unsweptEarly, renderAt(frame, 1_400_000_000L))
 
         // t = 26.95 s (sweep = 0.8125) and t = 18.55 s (sweep = 0.3125) share palette index 1 hold
         // (blend = 0) and halfCycles = 1.25, isolating the later right-side sweep pass.
         val unsweptLate = renderAt(frame, 26_950_000_000L)
-        val sweptLate = renderAt(frame, 18_550_000_000L)
-        val lateCenterX = assertSweepHighlight(unsweptLate, sweptLate)
-        assertTrue(
-            "expected sweep highlight to move right, early=$earlyCenterX late=$lateCenterX",
-            lateCenterX > earlyCenterX + 8.0,
-        )
+        val lateCenterX = assertSweepHighlight(unsweptLate, renderAt(frame, 18_550_000_000L))
+        val message =
+            "expected sweep highlight to move right, early=$earlyCenterX late=$lateCenterX"
+        assertTrue(message, lateCenterX > earlyCenterX + 8.0)
     }
 
     @Test
@@ -129,11 +125,10 @@ class ConversationThinkingMarkTest {
         val frame = mutableLongStateOf(1_400_000_000L)
         var shown by mutableStateOf(true)
         compose.setContent {
-            if (shown) {
+            if (shown)
                 Box(Modifier.background(Color.Black).testTag("mark")) {
                     ConversationThinkingMark(frame = frame)
                 }
-            }
         }
 
         val initial = capturePixels("mark")

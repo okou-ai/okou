@@ -39,6 +39,7 @@ class PreviewArtifactTests(unittest.TestCase):
                 "CFBundleVersion": "1",
                 "CFBundleExecutable": executable,
                 "CFBundleSupportedPlatforms": ["iPhoneOS"],
+                "UIDeviceFamily": [1, 2],
                 "MinimumOSVersion": "26.0",
                 "APIBaseURL": "https://okou-api-preview-staging.vm0.workers.dev",
                 "WebBaseURL": "https://staging-app-okou-app-preview.vm0.workers.dev",
@@ -47,6 +48,13 @@ class PreviewArtifactTests(unittest.TestCase):
                 "SentryDSN": "",
                 "ClerkKeychainAccessGroup": "",
             }
+            if bundle == self.app:
+                info["UISupportedInterfaceOrientations~ipad"] = [
+                    "UIInterfaceOrientationPortrait",
+                    "UIInterfaceOrientationPortraitUpsideDown",
+                    "UIInterfaceOrientationLandscapeLeft",
+                    "UIInterfaceOrientationLandscapeRight",
+                ]
             (bundle / "Info.plist").write_bytes(plistlib.dumps(info))
             self.executable(bundle / executable)
 
@@ -87,6 +95,20 @@ class PreviewArtifactTests(unittest.TestCase):
             self.assertTrue(stat.S_ISLNK(link.external_attr >> 16))
             self.assertEqual(package.read(link), b"Okou")
             self.assertEqual(package.read(executable), (self.app / "Okou").read_bytes())
+
+    def test_phone_only_extension_cannot_ship_in_a_universal_preview(self):
+        path = self.extension / "Info.plist"
+        info = plistlib.loads(path.read_bytes())
+        info["UIDeviceFamily"] = [1]
+        path.write_bytes(plistlib.dumps(info))
+        self.invoke(success=False)
+
+    def test_preview_requires_ipad_rotation(self):
+        path = self.app / "Info.plist"
+        info = plistlib.loads(path.read_bytes())
+        info["UISupportedInterfaceOrientations~ipad"] = ["UIInterfaceOrientationPortrait"]
+        path.write_bytes(plistlib.dumps(info))
+        self.invoke(success=False)
 
     def test_production_configuration_cannot_be_labelled_as_staging(self):
         path = self.app / "Info.plist"

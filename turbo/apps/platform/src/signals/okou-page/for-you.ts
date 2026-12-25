@@ -126,29 +126,22 @@ function previewDeck(entry: ForYouEntry | null | undefined) {
 // useLastResolved first subscribes after mount. Use the sidebar's resolved
 // summary for that first render without blocking navigation on a network read.
 export const snapshotForYouSummary$ = command(
-  async ({ get, set }, signal: AbortSignal) => {
+  ({ get, set }, signal: AbortSignal) => {
     const session = get(suggestionSession$);
     if (!session) {
       return;
     }
     const page = get(session.page$);
-    const { summary } = set(captureForYouSummary$);
-    const [cached] = await Promise.allSettled([
-      Promise.race([summary, undefined]),
-    ]);
     signal.throwIfAborted();
-    if (
-      cached.status === "fulfilled" &&
-      cached.value &&
-      get(forYouPageSummary$) === summary
-    ) {
+    const { cached, pending } = set(captureForYouSummary$);
+    if (cached) {
       const target = get(searchParams$).get("suggestion");
-      set(session.capturePreview$, cached.value.firstItem, target);
+      set(session.capturePreview$, cached.firstItem, target);
       return;
     }
     // A delivery can interrupt navigation. Do not queue a direct list read
     // behind an in-flight refresh or a failed summary.
-    if (get(forYouFeedVersion$) > 0 || cached.status === "rejected") {
+    if (get(forYouFeedVersion$) > 0 || !pending) {
       set(page.skipSummaryWait$);
     }
   },

@@ -28,7 +28,7 @@ data class ChatScopeRecord(
 
 @Entity(
     tableName = "chat_thread_snapshot",
-    primaryKeys = ["scope", "id"],
+    primaryKeys = ["scope", "position"],
     foreignKeys =
         [
             ForeignKey(
@@ -277,8 +277,8 @@ interface ChatCacheDao {
 
     @Query("DELETE FROM chat_scopes WHERE scope = :scope") suspend fun deleteScope(scope: String)
 
-    @Query("SELECT * FROM chat_thread_snapshot WHERE scope = :scope ORDER BY position")
-    suspend fun snapshot(scope: String): List<ChatSnapshotRecord>
+    @Query("SELECT payload FROM chat_thread_snapshot WHERE scope = :scope ORDER BY position")
+    suspend fun snapshot(scope: String): List<String>
 
     @Query("DELETE FROM chat_thread_snapshot WHERE scope = :scope")
     suspend fun clearSnapshot(scope: String)
@@ -339,13 +339,14 @@ interface ChatCacheDao {
             ChatArtifactItemRecord::class,
             ChatRelatedResourceRecord::class,
         ],
-    version = 7,
+    version = 8,
     exportSchema = true,
     autoMigrations =
         [
             AutoMigration(from = 4, to = 5),
             AutoMigration(from = 5, to = 6),
             AutoMigration(from = 6, to = 7),
+            AutoMigration(from = 7, to = 8),
         ],
 )
 abstract class ChatCacheDatabase : RoomDatabase() {

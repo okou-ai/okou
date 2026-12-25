@@ -26,8 +26,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.*
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewmodel.*
-import kotlin.math.abs
-import kotlin.math.roundToInt
+import kotlin.math.*
 import org.junit.*
 import org.junit.Assert.*
 import org.junit.runner.RunWith
@@ -89,13 +88,11 @@ internal class UiFocusAndTintConformanceTest : ComposeRuleFixture {
         val dark = mutableStateOf(false)
         compose.setContent {
             OkouTheme(dark = dark.value) {
-                Box(
+                val modifier =
                     Modifier.background(MaterialTheme.colorScheme.surface)
                         .padding(12.dp)
-                        .testTag("update_host"),
-                ) {
-                    UpdateControl(Modifier, "Download update", onClick = {})
-                }
+                        .testTag("update_host")
+                Box(modifier) { UpdateControl(Modifier, "Download update", onClick = {}) }
             }
         }
         val host = tag("update_host")
@@ -205,8 +202,7 @@ internal class UiFocusAndTintConformanceTest : ComposeRuleFixture {
                 },
             ),
         )
-        val draftMark = hasTestTag("chat_draft_icon") and hasAnyAncestor(rowTag)
-        unmergedNode(draftMark).assertDoesNotExist()
+        unmergedNode(hasTestTag("chat_draft_icon") and hasAnyAncestor(rowTag)).assertDoesNotExist()
         val statusGlyph = leadingIconRange(row, label)
         fun assertMarks(pixels: PixelMap, expected: Color, state: String) {
             val mark = (pixels.width - 44).coerceAtLeast(0) until pixels.width
@@ -280,12 +276,7 @@ internal class UiFocusAndTintConformanceTest : ComposeRuleFixture {
             OkouTheme(dark = dark.value) {
                 val colors = MaterialTheme.colorScheme
                 Box(Modifier.background(colors.surfaceVariant).padding(8.dp)) {
-                    CustomConnectorMark(
-                        id = "",
-                        displayName = "Alpha",
-                        iconDataUrl = null,
-                        size = 40.dp,
-                    )
+                    CustomConnectorMark("", "Alpha", iconDataUrl = null, size = 40.dp)
                 }
             }
         }
@@ -310,11 +301,9 @@ internal class UiFocusAndTintConformanceTest : ComposeRuleFixture {
         val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
         compose.setOkouContent {
             Box(Modifier.width(240.dp).background(colors.surface).testTag("draft_summary")) {
-                ChatDraftAttachmentCount(
-                    attachments =
-                        listOf(DraftChatAttachment("k1", "report.pdf", "application/pdf", 128L)),
-                    open = {},
-                )
+                val draftChatAttachments =
+                    listOf(DraftChatAttachment("k1", "report.pdf", "application/pdf", 128L))
+                ChatDraftAttachmentCount(attachments = draftChatAttachments, open = {})
             }
         }
         val host = tag("draft_summary").assertIsDisplayed()
@@ -328,6 +317,15 @@ internal class UiFocusAndTintConformanceTest : ComposeRuleFixture {
         host.pixels().assertColor(colors.onSurface, true, cornerArcX, cornerArcY)
     }
 
+    private fun projectExpansion() = compose.runOnUiThread {
+        val app = compose.activity.application as TestOkouApplication
+        val identity = WorkspaceIdentity("https://api.okou.ai/", "user", "session", "workspace")
+        val factory = viewModelFactory {
+            initializer { ProjectExpansionModel(app.projectExpansionStore, identity) }
+        }
+        ViewModelProvider(compose.activity, factory)[ProjectExpansionModel::class.java]
+    }
+
     @Test
     @Config(
         qualifiers = "ar-rEG-ldrtl-w320dp-h800dp-mdpi",
@@ -336,14 +334,7 @@ internal class UiFocusAndTintConformanceTest : ComposeRuleFixture {
     )
     fun rtlProjectIconsMoveWithExpansionAndSettleImmediatelyAtZeroScale() {
         val animationScale = mutableFloatStateOf(1f)
-        val expansion = compose.runOnUiThread {
-            val app = compose.activity.application as TestOkouApplication
-            val identity = WorkspaceIdentity("https://api.okou.ai/", "user", "session", "workspace")
-            val factory = viewModelFactory {
-                initializer { ProjectExpansionModel(app.projectExpansionStore, identity) }
-            }
-            ViewModelProvider(compose.activity, factory)[ProjectExpansionModel::class.java]
-        }
+        val expansion = projectExpansion()
         val child =
             testConfirmedChat(ACTION_COLOR_CHAT_A, "Child", ACTION_COLOR_PROJECT, ACTION_COLOR_DATE)
         renderChatListScreen(
@@ -534,14 +525,7 @@ internal class UiFocusAndTintConformanceTest : ComposeRuleFixture {
         val clearIndicators = Indicators(threads = emptyMap(), unreadAt = emptyMap())
         var indicators by mutableStateOf(unreadIndicators)
         val animationScale = mutableFloatStateOf(1f)
-        val expansion = compose.runOnUiThread {
-            val app = compose.activity.application as TestOkouApplication
-            val identity = WorkspaceIdentity("https://api.okou.ai/", "user", "session", "workspace")
-            val factory = viewModelFactory {
-                initializer { ProjectExpansionModel(app.projectExpansionStore, identity) }
-            }
-            ViewModelProvider(compose.activity, factory)[ProjectExpansionModel::class.java]
-        }
+        val expansion = projectExpansion()
         renderChatListScreen(
             state = { projectList(child).withUpdates(indicators = indicators) },
             projectExpansion = expansion,

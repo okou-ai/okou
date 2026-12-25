@@ -62,6 +62,7 @@ import {
   type ThreadScrollPosition,
 } from "./chat-thread-scroll.ts";
 
+import { withQuotedMediaDocument } from "../../lib/media-quote.ts";
 import { prepareUserMessageFromDraft$ } from "./resolve-draft-attachments.ts";
 import { createSessionOutputStreamSignals } from "./session-output-stream.ts";
 import { createThreadImageNavigationSignals } from "./event-image-navigation.ts";
@@ -2751,9 +2752,12 @@ function createThreadSubmitMessageSignal({
       signal.throwIfAborted();
       const features = runFeatures ?? (await get(featureSwitches$));
       signal.throwIfAborted();
-      const document = submission.editorDocument.toMessageDocument({
-        attachments: result.attachments,
-      });
+      const document = withQuotedMediaDocument(
+        submission.editorDocument.toMessageDocument({
+          attachments: result.attachments,
+        }),
+        result.quotedMedia,
+      );
       const userMessage = document ? trimUserMessageForSend(document) : null;
       if (!userMessage) {
         throw new Error("Failed to serialize user message");

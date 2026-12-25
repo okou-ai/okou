@@ -1,14 +1,12 @@
 package ai.okou.android
 
-import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.WorkspaceTokenProvider
+import ai.okou.android.api.*
 import ai.okou.android.api.generated.*
 import ai.okou.android.auth.*
 import ai.okou.android.chat.*
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.entry.*
-import ai.okou.android.push.NotificationDestination
-import ai.okou.android.push.PushNotificationRenderer
+import ai.okou.android.push.*
 import ai.okou.android.share.IncomingShare
 import ai.okou.android.widget.*
 import android.content.Intent
@@ -106,7 +104,7 @@ internal fun workspaceChatService(
                 }
                 val added = delayedThread?.takeIf { eventReadCount >= 2 }
                 val delayedSeq = (threads.size + 1).toLong()
-                if (added != null && delayedSeq > floor) {
+                if (added != null && delayedSeq > floor)
                     add(
                         createdChatEvent(
                             delayedSeq,
@@ -115,7 +113,6 @@ internal fun workspaceChatService(
                             "77777777-7777-4777-8777-777777777777",
                         ),
                     )
-                }
             }
             return decodeChatEvents(rawEvents)
         }
@@ -250,11 +247,10 @@ internal class MainActivityAppEntryTest : EmptyComposeFixture() {
         selectAction: (suspend TestAuthentication.(NativeSession, String) -> Unit)? = null,
     ): TestAuthentication {
         val auth = app.authentication as TestAuthentication
-        if (selectAction != null) {
+        if (selectAction != null)
             auth.selectAction = { expected, workspaceId ->
                 selectAction.invoke(auth, expected, workspaceId)
             }
-        }
         auth.state.value = testAuthenticationState().copy(membershipAccess = membershipAccess)
         auth.available =
             listOf(
@@ -276,9 +272,7 @@ internal class MainActivityAppEntryTest : EmptyComposeFixture() {
         ActivityScenario.launch<MainActivity>(entryIntent(AppEntryAction.NewChat)).use { scenario ->
             waitMainTag("message_input")
             waitMainIdle { app.appEntries.pending.value == null }
-            scenario.onActivity { activity ->
-                assertNull(extractAppEntryRequest(activity.intent))
-            }
+            scenario.onActivity { assertNull(extractAppEntryRequest(it.intent)) }
             clickBack()
             waitMainText("Thread A")
             scenario.recreate()
@@ -522,9 +516,7 @@ internal class MainActivityAppEntryTest : EmptyComposeFixture() {
             installHomeScreenStores(
                 widgets =
                     RecordingWidgetSnapshotStore(
-                        onClear = {
-                            clearGate.hold()
-                        },
+                        onClear = { clearGate.hold() },
                         afterClear = { clearCompleted.countDown() },
                     ),
             )
@@ -557,22 +549,19 @@ internal class MainActivityAppEntryTest : EmptyComposeFixture() {
         val (store, widgetStore) =
             installHomeScreenStores(
                 shortcuts =
-                    RecordingShortcutStore(
-                        onClear = {
-                            if (blockFirstClear.compareAndSet(true, false)) {
-                                clearEntered.countDown()
-                                allowClearFinish.await(5, TimeUnit.SECONDS)
-                            }
-                        },
-                    ),
+                    RecordingShortcutStore {
+                        if (blockFirstClear.compareAndSet(true, false)) {
+                            clearEntered.countDown()
+                            allowClearFinish.await(5, TimeUnit.SECONDS)
+                        }
+                    },
             )
         val membershipAccess =
             listOf(
                 MembershipAccess("org-a", "org:member", emptyList()),
                 MembershipAccess("org-b", "org:member", emptyList()),
             )
-        val auth =
-            configureTwoWorkspaces(membershipAccess = membershipAccess, cachedBySession = true)
+        val auth = configureTwoWorkspaces(membershipAccess, cachedBySession = true)
         seedTwoWorkspaces()
         withManualDestroyController { controller1, destroy1 ->
             releaseLatches(allowClearFinish) {
@@ -670,9 +659,7 @@ internal class MainActivityAppEntryTest : EmptyComposeFixture() {
         app.incomingShares.clear()
 
         val switchGate = SuspendGate()
-        configureTwoWorkspaces { _, _ ->
-            switchGate.hold()
-        }
+        configureTwoWorkspaces { _, _ -> switchGate.hold() }
         seedTwoWorkspaces()
         completeOnExit(switchGate.release) {
             withMainController { activity, sendNewIntent ->

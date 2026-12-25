@@ -55,11 +55,8 @@ class TarArchiveReaderTest {
         writeAscii(header, 100, "0000644\u0000")
         writeAscii(header, 108, "0000000\u0000")
         writeAscii(header, 116, "0000000\u0000")
-        if (spec.sizeOverride != null) {
-            spec.sizeOverride.copyInto(header, destinationOffset = 124)
-        } else {
-            writeOctal(header, 124, 12, spec.payload.size.toLong())
-        }
+        if (spec.sizeOverride != null) spec.sizeOverride.copyInto(header, destinationOffset = 124)
+        else writeOctal(header, 124, 12, spec.payload.size.toLong())
         writeOctal(header, 136, 12, 1_700_000_000L)
         for (i in 148 until 156) header[i] = ' '.code.toByte()
         header[156] = spec.typeflag.code.toByte()
@@ -73,12 +70,10 @@ class TarArchiveReaderTest {
             spec.prefix.copyInto(header, destinationOffset = 345, endIndex = endIndex)
         }
         var sum = 0L
-        for (b in header) {
-            sum += if (spec.signedChecksum) b.toInt().toLong() else (b.toInt() and 0xFF).toLong()
-        }
+        for (b in header) sum +=
+            if (spec.signedChecksum) b.toInt().toLong() else (b.toInt() and 0xFF).toLong()
         if (spec.corruptChecksum) sum += 7L
-        val octal = sum.toString(8).padStart(6, '0')
-        writeAscii(header, 148, octal)
+        writeAscii(header, 148, sum.toString(8).padStart(6, '0'))
         header[154] = 0
         header[155] = ' '.code.toByte()
         return header
@@ -89,8 +84,7 @@ class TarArchiveReaderTest {
     }
 
     private fun writeOctal(target: ByteArray, offset: Int, length: Int, value: Long) {
-        val digits = value.toString(8).padStart(length - 1, '0')
-        writeAscii(target, offset, digits)
+        writeAscii(target, offset, value.toString(8).padStart(length - 1, '0'))
         target[offset + length - 1] = 0
     }
 
@@ -181,7 +175,7 @@ class TarArchiveReaderTest {
         file: File,
         format: Format,
         maxEntries: Int = MAX_ZIP_ENTRIES,
-    ) = assertEquals(expected, ZipReader.inspect(file, maxEntries = maxEntries, format = format))
+    ) = assertEquals(expected, ZipReader.inspect(file, maxEntries, format))
 
     private fun extractText(
         file: File,
@@ -287,7 +281,6 @@ class TarArchiveReaderTest {
 
         val index = inspectReady(tar, Format.Tar)
         assertEquals(Format.Tar, index.format)
-        assertEquals(3, index.entries.size)
         assertEquals(listOf("", "docs", "src/app"), index.groups.map { it.directoryPath })
         val expected = listOf("README.md", "docs/notes.txt", "src/app/main.kt")
         assertEquals(expected, index.entries.map { it.normalizedPath })
@@ -297,16 +290,10 @@ class TarArchiveReaderTest {
 
     @Test
     fun inspectsAndExtractsGzippedTarWithLeadingDotSlashAndMultiMemberGzip() {
-        val part1 =
-            buildTarBytes(
-                listOf(RawTarEntry("./", typeflag = '5'), tarEntry("./README.md", "Member one")),
-                trailingZeroBlocks = 0,
-            )
-        val part2 =
-            buildTarBytes(
-                listOf(tarEntry("././sub/data.json", """{"ok":true}""")),
-                trailingZeroBlocks = 2,
-            )
+        val tarEntries =
+            listOf(RawTarEntry("./", typeflag = '5'), tarEntry("./README.md", "Member one"))
+        val part1 = buildTarBytes(tarEntries, trailingZeroBlocks = 0)
+        val part2 = buildTarBytes(listOf(tarEntry("././sub/data.json", """{"ok":true}""")))
         val multiMember = writeFile("multi.tar.gz", gzipBytes(part1) + gzipBytes(part2))
 
         val index = inspectReady(multiMember, Format.TarGz)
@@ -342,8 +329,7 @@ class TarArchiveReaderTest {
         val paxEntry = index.entries.first { it.filename == "报告=v1.txt" }
         assertEquals(longUtf8Path, paxEntry.normalizedPath)
         assertText("PAX payload content", tarGz, paxEntry, Format.TarGz)
-        val secondEntry = index.entries.first { it.filename == "second.txt" }
-        assertText("ok", tarGz, secondEntry, Format.TarGz)
+        assertText("ok", tarGz, index.entries.first { it.filename == "second.txt" }, Format.TarGz)
 
         val badHeader = RawTarEntry("PaxHeaders/bad", "4 =\n".toByteArray(Charsets.US_ASCII), 'x')
         val emptyKeyPax = writeTar("bad-pax.tar", badHeader, tarEntry("a.txt", "a"))
@@ -384,11 +370,9 @@ class TarArchiveReaderTest {
                 this[0] = 0x80.toByte()
                 this[11] = payload.size.toByte()
             }
-        val tar =
-            writeTar(
-                "legacy.tar",
-                RawTarEntry("café.txt", payload, sizeOverride = base256Size, signedChecksum = true),
-            )
+        val rawTarEntry =
+            RawTarEntry("café.txt", payload, sizeOverride = base256Size, signedChecksum = true)
+        val tar = writeTar("legacy.tar", rawTarEntry)
         val entry = inspectReady(tar, Format.Tar).entries.single()
         assertEquals("café.txt", entry.normalizedPath)
         assertText("base256-ok", tar, entry, Format.Tar)
@@ -418,10 +402,8 @@ class TarArchiveReaderTest {
                 RawTarEntry("bad\u0001.txt", oneByte),
                 tarEntry("./sub/keep.txt", "safe"),
             )
-        assertEquals(
-            listOf("sub/keep.txt"),
-            inspectReady(mixed, Format.Tar).entries.map { it.normalizedPath },
-        )
+        val expected = listOf("sub/keep.txt")
+        assertEquals(expected, inspectReady(mixed, Format.Tar).entries.map { it.normalizedPath })
 
         val file = writeTar("only-unsafe.tar", RawTarEntry("../evil.txt", oneByte))
         assertInspect(ZipInspectResult.Corrupt, file, Format.Tar)
@@ -439,11 +421,9 @@ class TarArchiveReaderTest {
     @Test
     fun fallsBackToGb18030ForLegacyNonUtf8TarEntryNames() {
         val gb18030 = Charset.forName("GB18030")
-        val tar =
-            writeTar(
-                "gbk.tar",
-                RawTarEntry("目录/测试.txt", charset = gb18030, payload = "gbk content".toByteArray()),
-            )
+        val rawTarEntry =
+            RawTarEntry("目录/测试.txt", charset = gb18030, payload = "gbk content".toByteArray())
+        val tar = writeTar("gbk.tar", rawTarEntry)
         val index = inspectReady(tar, Format.Tar)
         assertEquals("GB18030", index.charsetName)
         assertEquals("目录/测试.txt", index.entries.single().normalizedPath)
@@ -452,8 +432,7 @@ class TarArchiveReaderTest {
     @Test
     fun keepsLastEntryForDuplicateNormalizedPaths() {
         val tar = writeTar("dups.tar", tarEntry("notes.txt", "old"), tarEntry("./notes.txt", "new"))
-        val index = inspectReady(tar, Format.Tar)
-        assertText("new", tar, index.entries.single(), Format.Tar)
+        assertText("new", tar, inspectReady(tar, Format.Tar).entries.single(), Format.Tar)
     }
 
     @Test
@@ -483,12 +462,10 @@ class TarArchiveReaderTest {
             writeTar("bad-sum.tar", tarEntry("a.txt", "abc", corruptChecksum = true)),
             Format.Tar,
         )
-        val truncatedPayload =
-            writeFile(
-                "truncated-payload.tar",
-                buildTarBytes(listOf(tarEntry("cut.txt", "0123456789")), trailingZeroBlocks = 0)
-                    .copyOf(512 + 4),
-            )
+        val tarBytes =
+            buildTarBytes(listOf(tarEntry("cut.txt", "0123456789")), trailingZeroBlocks = 0)
+                .copyOf(512 + 4)
+        val truncatedPayload = writeFile("truncated-payload.tar", tarBytes)
         assertInspect(ZipInspectResult.Corrupt, truncatedPayload, Format.Tar)
     }
 
@@ -503,26 +480,23 @@ class TarArchiveReaderTest {
         // A high-ratio gzip bomb exceeding the stream cap fails closed as Unsafe.
         val bombTarGz =
             writeTarGz("bomb.tar.gz", RawTarEntry("zeros.bin", ByteArray(2 * 1024 * 1024)))
-        assertEquals(
-            ZipInspectResult.Unsafe,
+        val actual =
             TarArchiveReader.inspect(
                 file = bombTarGz,
                 gzip = true,
                 maxUncompressedStreamBytes = 512L * 1024,
-            ),
-        )
+            )
+        assertEquals(ZipInspectResult.Unsafe, actual)
 
         // A normal-ratio (incompressible) tarball exceeding the stream cap reports Oversized.
         val noisy = ByteArray(256 * 1024).also { Random(42L).nextBytes(it) }
-        val bigNormalTarGz = writeTarGz("big-normal.tar.gz", RawTarEntry("noisy.bin", noisy))
-        assertEquals(
-            ZipInspectResult.Oversized,
+        val actualValue =
             TarArchiveReader.inspect(
-                file = bigNormalTarGz,
+                file = writeTarGz("big-normal.tar.gz", RawTarEntry("noisy.bin", noisy)),
                 gzip = true,
                 maxUncompressedStreamBytes = 128L * 1024,
-            ),
-        )
+            )
+        assertEquals(ZipInspectResult.Oversized, actualValue)
     }
 
     @Test
@@ -530,14 +504,13 @@ class TarArchiveReaderTest {
         val prefix = "line1\n" + "a".repeat(22) + "中"
         val textPayload = (prefix + "\nline-tail-that-exceeds-limit").encodeToByteArray()
         val binaryPayload = ByteArray(64) { if (it == 10) 0 else 'x'.code.toByte() }
-        val rawTarBytes =
-            buildTarBytes(
-                listOf(
-                    RawTarEntry("empty.txt"),
-                    RawTarEntry("oversized.log", textPayload),
-                    RawTarEntry("fake.log", binaryPayload),
-                ),
+        val rawTarEntries =
+            listOf(
+                RawTarEntry("empty.txt"),
+                RawTarEntry("oversized.log", textPayload),
+                RawTarEntry("fake.log", binaryPayload),
             )
+        val rawTarBytes = buildTarBytes(rawTarEntries)
         val formats =
             listOf(
                 Format.Tar to writeFile("oversized-text.tar", rawTarBytes),
@@ -571,21 +544,20 @@ class TarArchiveReaderTest {
             val actual = extractText(archiveFile, binaryEntry, format, maxBytes = 32L)
             assertEquals(TextResult.Binary, actual)
 
-            for (limit in listOf(MAX_ZIP_TEXT_BYTES, 30L)) {
-                assertThrows(CancellationException::class.java) {
-                    extractText(archiveFile, textEntry, format, limit) {
-                        throw CancellationException("cancelled at limit $limit")
-                    }
+            for (limit in listOf(MAX_ZIP_TEXT_BYTES, 30L)) assertThrows(
+                CancellationException::class.java,
+            ) {
+                extractText(archiveFile, textEntry, format, limit) {
+                    throw CancellationException("cancelled at limit $limit")
                 }
             }
 
             // Premature EOF before maxBytes + 1 bytes fails cleanly for both plain and gzipped TAR.
             val prematureLimit = rawTarBytes.size.toLong() + 100L
             val prematureEntry = textEntry.copy(uncompressedSize = prematureLimit + 4096L)
-            assertEquals(
-                TextResult.Failed,
-                extractText(archiveFile, prematureEntry, format, maxBytes = prematureLimit),
-            )
+            val actualValue =
+                extractText(archiveFile, prematureEntry, format, maxBytes = prematureLimit)
+            assertEquals(TextResult.Failed, actualValue)
         }
     }
 
@@ -618,14 +590,13 @@ class TarArchiveReaderTest {
 
         // Binary standalone .gz is rejected by text preview.
         val binaryGz = writeFile("fake.log.gz", gzipBytes(byteArrayOf(0x41, 0x00, 0x42, 0x43)))
-        assertEquals(
-            TextResult.Binary,
+        val actualValue =
             extractText(
                 binaryGz,
                 inspectReady(binaryGz, Format.Gzip).entries.single(),
                 Format.Gzip,
-            ),
-        )
+            )
+        assertEquals(TextResult.Binary, actualValue)
 
         // Multi-member standalone .gz concatenates members accurately.
         val multiGz =
@@ -646,7 +617,7 @@ class TarArchiveReaderTest {
             writeFile(
                 "archive-with-fname.gz",
                 gzipBytesWithHeader(
-                    input = "a,b\n1,2\n".encodeToByteArray(),
+                    "a,b\n1,2\n".encodeToByteArray(),
                     fname = "report.csv",
                     extra = byteArrayOf(0x01, 0x02, 0x03),
                 ),
@@ -683,10 +654,8 @@ class TarArchiveReaderTest {
         val actual = inspectLimited("bomb.bin.gz", ByteArray(2 * 1024 * 1024), 512L * 1024)
         assertEquals(ZipInspectResult.Unsafe, actual)
         val noisy = ByteArray(256 * 1024).also { Random(99L).nextBytes(it) }
-        assertEquals(
-            ZipInspectResult.Oversized,
-            inspectLimited("big-normal.bin.gz", noisy, 128L * 1024),
-        )
+        val expected = ZipInspectResult.Oversized
+        assertEquals(expected, inspectLimited("big-normal.bin.gz", noisy, 128L * 1024))
         val rawValidGz = gzipBytes("hello".toByteArray())
         assertInspect(
             ZipInspectResult.Corrupt,
@@ -727,9 +696,8 @@ class TarArchiveReaderTest {
         assertEquals("hello", decodeBoundedUtf8Text(withBom, truncated = false))
         assertEquals("", decodeBoundedUtf8Text(byteArrayOf(), truncated = false))
         val bytes = byteArrayOf('a'.code.toByte(), 0, 'b'.code.toByte())
-        assertNull(
-            decodeBoundedUtf8Text(bytes, truncated = false),
-        )
+        val actual = decodeBoundedUtf8Text(bytes, truncated = false)
+        assertNull(actual)
         assertNull(decodeBoundedUtf8Text(byteArrayOf(0), truncated = true))
     }
 
@@ -748,10 +716,9 @@ class TarArchiveReaderTest {
         }
 
         // Buffer containing only an incomplete lead/continuation sequence decodes to empty.
-        assertEquals(
-            "",
-            decodeBoundedUtf8Text(byteArrayOf(0xE4.toByte(), 0xB8.toByte()), truncated = true),
-        )
+        val actual =
+            decodeBoundedUtf8Text(byteArrayOf(0xE4.toByte(), 0xB8.toByte()), truncated = true)
+        assertEquals("", actual)
     }
 
     @Test

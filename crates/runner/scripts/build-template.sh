@@ -114,11 +114,11 @@ CACHE_TMP_TAR=""
 # Pinned versions (changes here invalidate the template cache via script hash)
 NODE_VERSION="26.15.1"
 GO_VERSION="1.27.5"
-RUST_VERSION="1.100.1"
+RUST_VERSION="1.101.0"
 CLAUDE_CODE_VERSION="2.1.358"
 CODEX_CLI_VERSION="0.180.0"
-AGY_VERSION="1.6.3"
-AGY_BUILD="6436761342181376"
+AGY_VERSION="1.6.4"
+AGY_BUILD="4620199824064512"
 GWSCLI_VERSION="1.0.24.1047115588"
 XURL_VERSION="1.3.4"
 AGENT_BROWSER_VERSION="0.45.1"
@@ -533,11 +533,11 @@ install_runtimes() {
     case "$(dpkg --print-architecture)" in
       amd64)
         asset=linux-x64/cli_linux_x64.tar.gz
-        digest=f54007ef7aaafea36535459780c4450f86bf37c402503a87d880363645400eab63fda19fcf2deb55e451bbf901968ece1590e648a91e43be3ac072314ce1104f
+        digest=ec5844c3130cd78b9ccdb10ec9bf6f6ec960933b4cc3efe7c23c6a80b4635591d2a4b3cc9d8e25c5afe0b60adddca3452cbea67112bade42f09240ad5e1d3272
         ;;
       arm64)
         asset=linux-arm/cli_linux_arm64.tar.gz
-        digest=2dfabab22d081f94d9b6abfddd2a06dc2afacbd64fc13889d128f644c1cdc1742db510351c38925a12d1f5da2c7c9bab5ce88f938df62517d8205e4e25b741a6
+        digest=4ccca64dd7eb8aafcc0513350f4d7f3b46c71c2a71751eca329a0c492b4c59fe627d9e741786dcba0fb02c70143747392eb1380573ce0629690868afee409265
         ;;
       *) echo "Unsupported Antigravity CLI architecture" >&2; exit 1 ;;
     esac

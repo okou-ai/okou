@@ -68,4 +68,8 @@
     <string name="inline_video_loading">Chargement de la vidéo…</string>
     <string name="inline_video_unavailable">Vidéo indisponible</string>
     <string name="artifact_find">Rechercher</string>
+    <string name="chat_attachment_too_large">Le fichier dépasse 512 Mio</string>
+    <string name="chat_attachment_type_image">Image</string>
+    <string name="chat_attachment_type_text">Texte</string>
+    <string name="chat_attachments">Pièces jointes</string>
 </resources>

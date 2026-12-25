@@ -94,8 +94,7 @@ export function createArtifactSignals(
     if (descriptor.kind !== "file" || !artifactReads) {
       return descriptor;
     }
-    const [read] = await Promise.allSettled([get(artifactReads.detail$)]);
-    const detail = read.status === "fulfilled" ? read.value : null;
+    const detail = await get(artifactReads.detail$);
     if (!detail) {
       return descriptor;
     }

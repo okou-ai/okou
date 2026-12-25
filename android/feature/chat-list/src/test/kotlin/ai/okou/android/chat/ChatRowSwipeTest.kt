@@ -11,11 +11,11 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.*
-import androidx.compose.ui.hapticfeedback.HapticFeedback
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.hapticfeedback.*
 import androidx.compose.ui.platform.*
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.*
+import androidx.compose.ui.test.SemanticsNodeInteraction as Node
 import androidx.compose.ui.unit.*
 import androidx.compose.ui.unit.width
 import org.junit.Assert.*
@@ -34,7 +34,7 @@ private const val END_FULL = 184f
 
 @Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp-mdpi")
 internal class ChatRowSwipeTest : ContentComposeFixture() {
-    private fun SemanticsNodeInteraction.leftEdge() = getUnclippedBoundsInRoot().left
+    private fun Node.leftEdge() = getUnclippedBoundsInRoot().left
 
     private val actions = mutableListOf<Action>()
 
@@ -90,9 +90,7 @@ internal class ChatRowSwipeTest : ContentComposeFixture() {
         assertEquals(restingLeft, foreground.leftEdge())
         row.performTouchInput { slowDrag(-100f) }
         desc("Archive").performClick()
-        onIdle {
-            assertEquals(listOf(Action.Delete, Action.Archive), actions)
-        }
+        onIdle { assertEquals(listOf(Action.Delete, Action.Archive), actions) }
         assertEquals(restingLeft, foreground.leftEdge())
         row.performTouchInput { slowDrag(50f) }
         assertEquals(restingLeft + START_OPEN.dp, foreground.leftEdge())
@@ -217,9 +215,7 @@ internal class ChatRowSwipeTest : ContentComposeFixture() {
         val scale = mutableFloatStateOf(1f)
         val row =
             setSwipeRow(surfaceBackground = true) { content ->
-                CompositionLocalProvider(LocalPlatformAnimationScale provides scale) {
-                    content()
-                }
+                CompositionLocalProvider(LocalPlatformAnimationScale provides scale) { content() }
             }
         val foreground = tag("swipe_foreground")
         val restingLeft = foreground.leftEdge()
@@ -232,13 +228,11 @@ internal class ChatRowSwipeTest : ContentComposeFixture() {
         compose.waitForIdle()
         // Armed, Archive spreads over Delete across the whole reveal.
         val armed = row.pixels()
-        for (fromEnd in listOf(28, 92, 160)) {
-            assertEquals(
-                "Archive at $fromEnd",
-                okou.swipeNeutral.toArgb(),
-                armed[armed.width - 1 - fromEnd, 4].toArgb(),
-            )
-        }
+        for (fromEnd in listOf(28, 92, 160)) assertEquals(
+            "Archive at $fromEnd",
+            okou.swipeNeutral.toArgb(),
+            armed[armed.width - 1 - fromEnd, 4].toArgb(),
+        )
         compose.runWithManualClock {
             row.performTouchInput { up() }
             compose.waitForIdle()
@@ -350,15 +344,13 @@ internal class ChatRowSwipeTest : ContentComposeFixture() {
                 advance(80)
                 val midLeft = foreground.leftEdge()
                 if (layout == LayoutDirection.Ltr) {
-                    assertTrue(
-                        "Expected LTR right exit: rest=$restingLeft, release=$releaseLeft, mid=$midLeft",
-                        releaseLeft > restingLeft && midLeft > releaseLeft,
-                    )
+                    val message =
+                        "Expected LTR right exit: rest=$restingLeft, release=$releaseLeft, mid=$midLeft"
+                    assertTrue(message, releaseLeft > restingLeft && midLeft > releaseLeft)
                 } else {
-                    assertTrue(
-                        "Expected RTL left exit: rest=$restingLeft, release=$releaseLeft, mid=$midLeft",
-                        releaseLeft < restingLeft && midLeft < releaseLeft,
-                    )
+                    val message =
+                        "Expected RTL left exit: rest=$restingLeft, release=$releaseLeft, mid=$midLeft"
+                    assertTrue(message, releaseLeft < restingLeft && midLeft < releaseLeft)
                 }
             }
         }
@@ -462,11 +454,10 @@ internal class ChatRowSwipeTest : ContentComposeFixture() {
         compose.setOkouContent {
             CompositionLocalProvider(LocalSwipeRowGroup provides group) {
                 Box(Modifier.width(300.dp)) {
-                    if (showRow.value) {
+                    if (showRow.value)
                         ChatRowSwipe(Action.MarkRead, Action.Archive, {}) { modifier ->
                             Box(modifier.fillMaxWidth().height(56.dp).testTag("swipe_foreground"))
                         }
-                    }
                 }
             }
         }
@@ -547,17 +538,15 @@ internal class ChatRowSwipeTest : ContentComposeFixture() {
     ) = compose.setOkouContent {
         CompositionLocalProvider(LocalSwipeRowGroup provides group) {
             Column(listModifier()) {
-                for (index in 0 until 2) {
-                    ChatRowSwipe(Action.MarkRead, Action.Archive, {}) { row ->
-                        Box(
-                            row.fillMaxWidth()
-                                .height(56.dp)
-                                .let {
-                                    if (onClick != null) it.clickable(onClick = onClick) else it
-                                }
-                                .testTag("swipe_foreground_$index"),
-                        )
-                    }
+                for (index in 0 until 2) ChatRowSwipe(Action.MarkRead, Action.Archive, {}) { row ->
+                    Box(
+                        row.fillMaxWidth()
+                            .height(56.dp)
+                            .let {
+                                if (onClick != null) it.clickable(onClick = onClick) else it
+                            }
+                            .testTag("swipe_foreground_$index"),
+                    )
                 }
             }
         }
@@ -571,7 +560,7 @@ internal class ChatRowSwipeTest : ContentComposeFixture() {
         onClick: (() -> Unit)? = null,
         activeSwipe: () -> ChatSwipeTransition? = { null },
         wrap: @Composable (@Composable () -> Unit) -> Unit = { it() },
-    ): SemanticsNodeInteraction {
+    ): Node {
         compose.setContent {
             val content: @Composable () -> Unit = {
                 val bg =
@@ -607,11 +596,7 @@ internal class ChatRowSwipeTest : ContentComposeFixture() {
     }
 
     /** Counts the white glyph's pixels: brighter than every action fill and the surface's edge. */
-    private fun glyphPixels(
-        row: SemanticsNodeInteraction,
-        fromLeft: Boolean,
-        columns: IntRange,
-    ): Int {
+    private fun glyphPixels(row: Node, fromLeft: Boolean, columns: IntRange): Int {
         val pixels = row.pixels()
         return columns.sumOf { distance ->
             val x = if (fromLeft) distance else pixels.width - distance - 1

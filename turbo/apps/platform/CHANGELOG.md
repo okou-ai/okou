@@ -14,6 +14,121 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1365.0](https://github.com/okou-ai/okou/compare/app-v0.1364.0...app-v0.1365.0) (2026-12-25)
+
+
+### Features
+
+* **platform:** add holiday 20% off promo modal, flat gold pill, and fold referral entry ([#59565](https://github.com/okou-ai/okou/issues/59565)) ([5e9abae](https://github.com/okou-ai/okou/commit/5e9abae00e61e70e374ad84f9b95aa81b0aa1359))
+
+## [0.1364.0](https://github.com/okou-ai/okou/compare/app-v0.1363.0...app-v0.1364.0) (2026-12-25)
+
+
+### Features
+
+* **app:** give every chat approval card one frame and one control ([#59679](https://github.com/okou-ai/okou/issues/59679)) ([70d2ca5](https://github.com/okou-ai/okou/commit/70d2ca5eb3faf0317b64cc58d957b9673265ffa0))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/ui bumped to 1.38.0
+
+## [0.1363.0](https://github.com/okou-ai/okou/compare/app-v0.1362.0...app-v0.1363.0) (2026-12-25)
+
+
+### Features
+
+* **app:** support quoting chat images and website cards ([#59732](https://github.com/okou-ai/okou/issues/59732)) ([cffc115](https://github.com/okou-ai/okou/commit/cffc115d48235501eb455918fc7c3e800e50ba3f))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/core bumped to 8.1036.0
+    * @okouai/ui bumped to 1.37.1
+
+## [0.1362.0](https://github.com/okou-ai/okou/compare/app-v0.1361.1...app-v0.1362.0) (2026-12-25)
+
+
+### Features
+
+* **app:** add color swatch preview trigger on presentation templates ([#59715](https://github.com/okou-ai/okou/issues/59715)) ([5002b22](https://github.com/okou-ai/okou/commit/5002b2254977f3601f4476ca634c885e8dc44c75))
+* **app:** add thumbnail strip to chat image preview panel ([#59720](https://github.com/okou-ai/okou/issues/59720)) ([c362894](https://github.com/okou-ai/okou/commit/c362894a0536a27a9591cc871e8cb60677dfad5e))
+* **platform:** add hover copy card for external links in chat replies ([#59731](https://github.com/okou-ai/okou/issues/59731)) ([402f84c](https://github.com/okou-ai/okou/commit/402f84c09a5521a68327c663fa5a6a33318401be))
+
+
+### Bug Fixes
+
+* **app:** show only the project icon in narrow chat composers ([#59699](https://github.com/okou-ai/okou/issues/59699)) ([3844b4f](https://github.com/okou-ai/okou/commit/3844b4ff937e83d91548b6490af2045ee2d64ca1))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/core bumped to 8.1035.0
+    * @okouai/ui bumped to 1.37.0
+
+## [0.1361.1](https://github.com/okou-ai/okou/compare/app-v0.1361.0...app-v0.1361.1) (2026-12-25)
+
+
+### Performance Improvements
+
+* **app:** defer composer workflow reads until slash suggestions or token use ([#59479](https://github.com/okou-ai/okou/issues/59479)) ([83c636a](https://github.com/okou-ai/okou/commit/83c636a94a5fe2b5390d9a21bba51eeabc10e8fd))
+
+## [0.1361.0](https://github.com/okou-ai/okou/compare/app-v0.1360.2...app-v0.1361.0) (2026-12-25)
+
+
+### Features
+
+* **app:** add a split button and use it for google approvals ([#59665](https://github.com/okou-ai/okou/issues/59665)) ([b68eb3e](https://github.com/okou-ai/okou/commit/b68eb3e0efab4accc98c8dd922648f855c5f0d62))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/ui bumped to 1.36.0
+
+## [0.1360.2](https://github.com/okou-ai/okou/compare/app-v0.1360.1...app-v0.1360.2) (2026-12-25)
+
+
+### Bug Fixes
+
+* align multilingual greeting segmentation, typography, and entrance performance ([#59610](https://github.com/okou-ai/okou/issues/59610)) ([4b81183](https://github.com/okou-ai/okou/commit/4b8118332269424d31cdb449d4e8ab9e73d2cf78))
+
+## [0.1360.1](https://github.com/okou-ai/okou/compare/app-v0.1360.0...app-v0.1360.1) (2026-12-25)
+
+
+### Bug Fixes
+
+* **chat:** simplify gmail approval cards across clients ([#59544](https://github.com/okou-ai/okou/issues/59544)) ([fb8ae1e](https://github.com/okou-ai/okou/commit/fb8ae1e5ec5bcf6d80fccebdd19ee20649d616b0))
+
+
+### Refactoring
+
+* **app:** pass explicit lifetimes to workspace and chat actions ([#59642](https://github.com/okou-ai/okou/issues/59642)) ([cec3317](https://github.com/okou-ai/okou/commit/cec331763addba8c2e5b51bbaff8ecd2d5f76a73))
+* **app:** propagate chat and composer failures to their owners ([#59639](https://github.com/okou-ai/okou/issues/59639)) ([9938812](https://github.com/okou-ai/okou/commit/993881254db6635a631defe89655279695d8d1dc))
+* **app:** store reply ratings locally and report feedback changes to posthog ([#59645](https://github.com/okou-ai/okou/issues/59645)) ([3d42b47](https://github.com/okou-ai/okou/commit/3d42b47a55386a8db11c93921c3fab36250a6dc3))
+
+## [0.1360.0](https://github.com/okou-ai/okou/compare/app-v0.1359.7...app-v0.1360.0) (2026-12-25)
+
+
+### Features
+
+* roll out git panel to everyone and gate local coding agents behind beta switch ([#59636](https://github.com/okou-ai/okou/issues/59636)) ([b12b0d9](https://github.com/okou-ai/okou/commit/b12b0d9e8fb1d2c7e4605b4394b564d9e41385e8))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/core bumped to 8.1034.0
+    * @okouai/ui bumped to 1.35.5
+
 ## [0.1359.7](https://github.com/okou-ai/okou/compare/app-v0.1359.6...app-v0.1359.7) (2026-12-25)
 
 

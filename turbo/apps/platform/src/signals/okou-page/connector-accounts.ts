@@ -17,7 +17,11 @@ import { accept } from "../../lib/accept.ts";
 import { apiClient$, type ApiClientFactory } from "../api-client.ts";
 import { setAblyPayloadLoop$ } from "../realtime.ts";
 import { connectorChangeTarget } from "../connector-change.ts";
-import { debounceCommand, resetSignal } from "../utils.ts";
+import {
+  createDeferredPromise,
+  debounceCommand,
+  resetSignal,
+} from "../utils.ts";
 import { userConnectedConnectors$ } from "./connector-overview.ts";
 
 const CONNECTOR_ACCOUNT_PAGE_SIZE = 50;
@@ -320,7 +324,15 @@ export function createConnectorAccountListSignals(
   const includeBuiltinScopeMismatch =
     options.includeBuiltinScopeMismatch === true;
   const lastPage$ = state<ConnectorAccountList | null>(null);
-  const clearPages$ = command(({ set }) => {
+  // A pending rename should follow the latest search if a debounced query is
+  // replaced, without waiting for (or relying on) the old request's failure.
+  const readers$ = computed(() => {
+    return new Set<() => void>();
+  });
+  const clearPages$ = command(({ get, set }) => {
+    for (const notify of get(readers$)) {
+      notify();
+    }
     set(lastPage$, null);
   });
   const querySignals = createConnectorAccountQuerySignals(clearPages$);
@@ -392,6 +404,27 @@ export function createConnectorAccountListSignals(
   return {
     search$: querySignals.search$,
     accounts$,
+    readCurrentPage$: command(async ({ get }, signal: AbortSignal) => {
+      signal.throwIfAborted();
+      const readers = get(readers$);
+      const changed = createDeferredPromise<void>(signal);
+      const notify = () => {
+        if (!changed.settled()) {
+          changed.resolve();
+        }
+      };
+      readers.add(notify);
+      using _reader = {
+        [Symbol.dispose]() {
+          readers.delete(notify);
+          notify();
+        },
+      };
+      const request = get(accounts$);
+      const page = await Promise.race([request, changed.promise]);
+      signal.throwIfAborted();
+      return request === get(accounts$) ? page : undefined;
+    }),
     setTarget$: querySignals.setTarget$,
     clearTarget$: querySignals.clearTarget$,
     setSearch$: querySignals.setSearch$,

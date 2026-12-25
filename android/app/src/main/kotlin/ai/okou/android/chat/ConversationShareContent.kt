@@ -525,7 +525,7 @@ internal fun ConversationShareSheet(
                     R.string.conversation_share_creating,
                     UiR.string.chat_project_checking,
                 )
-            ConversationSharePanel.Link -> listOf(R.string.chat_attachment_done)
+            ConversationSharePanel.Link -> listOf(UiR.string.chat_attachment_done)
             ConversationSharePanel.Access ->
                 listOf(UiR.string.instructions_save, UiR.string.settings_saving)
         }

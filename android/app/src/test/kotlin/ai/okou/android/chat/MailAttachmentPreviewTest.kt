@@ -214,7 +214,8 @@ internal class MailAttachmentPreviewTest : MailAppPanelFixture() {
             },
         ) {
             openAttachment("archive.mp4")
-            val matcher = hasText(str(R.string.chat_attachment_too_large)) and inAttachmentSheet
+            val matcher =
+                hasText(str(MediaR.string.chat_attachment_too_large)) and inAttachmentSheet
             waitExists(matcher, 5_000)
             val videoSummary =
                 attachmentSummary(MediaR.string.artifact_video, MaxChatAttachmentBytes + 1L)
@@ -284,10 +285,9 @@ internal class MailAttachmentPreviewTest : MailAppPanelFixture() {
             // Loading -> Unavailable also keeps the same SettingsSheet dialog mounted.
             val failingDialog = openLoadingSheet("broken.bin", failStarted)
             failGate.complete(Unit)
-            waitExists(
-                hasText(str(R.string.chat_attachment_preview_unavailable)) and inAttachmentSheet,
-                5_000,
-            )
+            val matcher =
+                hasText(str(R.string.chat_attachment_preview_unavailable)) and inAttachmentSheet
+            waitExists(matcher, 5_000)
             assertSheetItems(listOf(fileSummary), listOf("Save", "Open with"))
             tag("mail-part-skeleton").assertDoesNotExist()
             assertSameDialog(failingDialog)

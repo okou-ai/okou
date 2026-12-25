@@ -1,4 +1,4 @@
-import { command, computed, state, type Command, type State } from "ccstate";
+import { command, computed, state, type State } from "ccstate";
 import { mailContract } from "@okouai/api-contracts/client/mail";
 import type { ClientInferResponses } from "@okouai/api-contracts/client/types";
 import type {
@@ -24,7 +24,7 @@ import {
 
 type ReviewResult = Extract<
   ClientInferResponses<typeof mailContract.sendReviewedDraft>,
-  { status: 200 | 204 }
+  { status: 200 | 204 | 400 | 401 | 403 | 404 | 409 }
 >;
 
 export interface GmailReview {
@@ -47,30 +47,14 @@ function createReviewEvents(
   pending$: State<GmailReview | null>,
   active$: State<ReviewOperation | null>,
 ) {
-  const submit$: Command<
-    Promise<void>,
-    [ReviewOperation, ReviewedSend["answer"], AbortSignal]
-  > = command(
+  // The original command owns every round, including the HTTP request made
+  // after a choice. A click only consumes its own outstanding challenge.
+  const submit$ = command(
     async (
       { get, set },
       operation: ReviewOperation,
-      answer: ReviewedSend["answer"],
       signal: AbortSignal,
-    ): Promise<void> => {
-      if (
-        signal.aborted ||
-        get(active$) !== operation ||
-        operation.completion.settled()
-      ) {
-        return;
-      }
-      if (answer) {
-        if (get(pending$)?.approval.requestId !== answer.requestId) {
-          return;
-        }
-        // Consume the displayed challenge before dispatching, including double clicks.
-        set(pending$, null);
-      }
+    ): Promise<ReviewResult> => {
       const client = get(apiClient$)(mailContract);
       const submit =
         operation.action === "read"
@@ -78,58 +62,57 @@ function createReviewEvents(
           : operation.action === "trash"
             ? client.trashReviewedDraft
             : client.sendReviewedDraft;
-      const [response] = await Promise.allSettled([
-        accept(
+      let answer: ReviewedSend["answer"];
+      while (true) {
+        signal.throwIfAborted();
+        const response = await accept(
           submit({
             params: { mailDraftId },
             body: { messageId: operation.draft.gmailMessageId, answer },
             fetchOptions: { signal },
           }),
-          [200, 202, 204],
+          [200, 202, 204, 400, 401, 403, 404, 409, 429],
           signal,
-        ),
-      ]);
-      signal.throwIfAborted();
-      if (operation.completion.settled()) {
-        return;
+        );
+        signal.throwIfAborted();
+        if (
+          response.status === 200 &&
+          (response.body.mailDraftId !== mailDraftId ||
+            response.body.mailDraft.provider !== "gmail" ||
+            (operation.action === "read" &&
+              (response.body.mailDraft.gmailReview !== "ready" ||
+                !response.body.mailDraft.detailAvailable)) ||
+            (operation.action === "trash" &&
+              response.body.mailDraft.gmailReview !== "trashed"))
+        ) {
+          throw new Error("Unconfirmed Gmail operation");
+        }
+        if (response.status !== 202) {
+          return response;
+        }
+        const approval = response.body;
+        const choice = createDeferredPromise<string>(signal);
+        set(pending$, {
+          approval,
+          workspaceApproval: createWorkspaceApproval(approval.payload),
+          draft: operation.draft,
+          choose(value) {
+            if (
+              get(active$) === operation &&
+              get(pending$)?.approval.requestId === approval.requestId &&
+              !choice.settled()
+            ) {
+              set(pending$, null);
+              choice.resolve(value);
+            }
+            return Promise.resolve();
+          },
+        });
+        answer = {
+          requestId: approval.requestId,
+          choice: await choice.promise,
+        };
       }
-      if (response.status === "rejected") {
-        // The caller owns the failure. Never replay an uncertain write.
-        operation.completion.reject(response.reason);
-        return;
-      }
-      if (
-        response.value.status === 200 &&
-        (response.value.body.mailDraftId !== mailDraftId ||
-          response.value.body.mailDraft.provider !== "gmail" ||
-          (operation.action === "read" &&
-            (response.value.body.mailDraft.gmailReview !== "ready" ||
-              !response.value.body.mailDraft.detailAvailable)) ||
-          (operation.action === "trash" &&
-            response.value.body.mailDraft.gmailReview !== "trashed"))
-      ) {
-        operation.completion.reject(new Error("Unconfirmed Gmail operation"));
-        return;
-      }
-      if (response.value.status !== 202) {
-        operation.completion.resolve(response.value);
-        return;
-      }
-      const approval = response.value.body;
-      set(pending$, {
-        approval,
-        // A follow-up may address a different recipient, even for the same draft.
-        workspaceApproval: createWorkspaceApproval(approval.payload),
-        draft: operation.draft,
-        choose(choice) {
-          return set(
-            submit$,
-            operation,
-            { requestId: approval.requestId, choice },
-            signal,
-          );
-        },
-      });
     },
   );
 
@@ -208,8 +191,10 @@ export function createGmailReview(mailDraftId: string) {
         },
         signal,
       );
-      const [, result] = await Promise.all([
-        set(submit$, operation, undefined, signal),
+      // A confirmed provider update can finish a pending challenge. Retire
+      // its listener and the losing request together, without replaying it.
+      const result = await Promise.race([
+        set(submit$, operation, signal),
         operation.completion.promise,
       ]).finally(() => {
         if (get(active$) === operation) {
@@ -220,7 +205,7 @@ export function createGmailReview(mailDraftId: string) {
       });
       ownerSignal.throwIfAborted();
       if (
-        result.status === 204 ||
+        result.status !== 200 ||
         action !== "send" ||
         result.body.mailDraft.gmailReview
       ) {
@@ -269,12 +254,12 @@ export function createGmailReview(mailDraftId: string) {
       return action === "send"
         ? await accept(
             client.sendDraft({ params, fetchOptions: { signal } }),
-            [200],
+            [200, 400, 401, 403, 404, 409, 429],
             signal,
           )
         : await accept(
             client.deleteDraft({ params, fetchOptions: { signal } }),
-            [204],
+            [204, 401, 403, 404, 409],
             signal,
           );
     },

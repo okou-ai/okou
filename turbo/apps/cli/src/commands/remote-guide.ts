@@ -1,10 +1,11 @@
 export const REMOTE_GUIDE = `macOS desktop control
 
-Use the connected Mac for native GUI tasks. Cloud Browser has a separate
-session. The commands below run agent-desktop on the Mac via okou remote exec.
+Use agent-desktop via okou remote exec for Mac GUI tasks, including requested
+Computer Use in Chrome. Foreground Chrome needs no extension or profile lookup.
+Cloud Browser and its input-request form use a separate session.
 
 Connect
-1. Run okou remote list --json and identify the intended Desktop. Set CONN_ID
+1. Run okou remote list --json and identify the requested Mac. Set CONN_ID
    to its exact id. Check control in services for commands, files and resources.
    A network grant only permits TCP forwarding. Request it separately with
    --service network. On devices without services check accessAllowed and
@@ -20,10 +21,16 @@ Connect
    Set SID to data.session_id. Pass it on each subsequent call:
    okou remote exec --connection-id "$CONN_ID" --reason "Check desktop permissions" "AGENT_DESKTOP_SESSION='$SID' agent-desktop status"
    Check Accessibility and Screen Recording. If missing, ask the user to grant
-   the required permission to Okou Desktop and recheck. Ask for unlock if screen_locked
+   the required permission on that Mac and recheck. Ask for unlock if screen_locked
    or no_console_session. Use the same wrapper with a specific reason below.
 
 Observe, act, verify
+- In Chrome, verify the requested window, profile, tab and account before input.
+  A foreground window or profile name alone cannot establish identity. Ask
+  if uncertain. Preserve drafts and never substitute another target.
+- Honor background-only requests. Ask before taking focus if permission is
+  unclear. Stop on denial, expiry, revocation, site restrictions, cancellation
+  or user takeover. Never switch tools to bypass these decisions.
 - Inspect with agent-desktop snapshot -i --compact --app "<app>" or use
   agent-desktop find --app "<app>" --role button --name "<label>" --first.
   Resolve ambiguous windows with list-windows and --window-id. For overlays
@@ -44,7 +51,8 @@ Observe, act, verify
   for that destructive effect.
 - Check data.disposition or error.disposition. Retry or substitute only when
   disposition.retry is safe. A failure can still have delivered the action.
-  For uncertain results inspect live state and never blindly replay the action.
+  For uncertain results inspect live state only while authorized. Never replay
+  an uncertain write with any tool.
   Check each batch entry's ok flag even on exit 0. Batches can succeed partially.
 - Verify changes independently with a fresh snapshot or condition-based wait.
   Text in a field alone does not prove the app saved it.

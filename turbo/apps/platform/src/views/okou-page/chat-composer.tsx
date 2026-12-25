@@ -50,6 +50,7 @@ import {
   TabsContent,
   ElapsedTime,
   getShortcutLabel,
+  IconButton,
   ScrollArea,
   ScrollBar,
 } from "@okouai/ui";
@@ -85,6 +86,7 @@ import {
   ChevronDown,
   ListClock,
   Download,
+  Globe,
   Image as ImageIcon,
   Loader2,
   Mic,
@@ -140,9 +142,11 @@ import {
   SubscriptionLinkingComposerMenu,
   useSubscriptionLinkingAvailable,
 } from "./subscription-linking.tsx";
+import { mediaQuoteThumbnailUrl } from "../../lib/media-quote.ts";
 import {
   ATTACHMENT_REMOVE_BADGE_CLASS,
   AttachmentChips,
+  FILE_CHIP_CLASSES,
 } from "./attachment-chips.tsx";
 import { VoiceMessagePlayer } from "./voice-message-player.tsx";
 import { ComposerModelPanel } from "./components/composer-model-panel.tsx";
@@ -1060,7 +1064,7 @@ function PresentationTemplateHtmlFrame({
   dataTestId,
   className,
   loading,
-  frameRef,
+  onFrameLoad,
   slideIndex,
 }: {
   readonly html: string | null;
@@ -1068,7 +1072,10 @@ function PresentationTemplateHtmlFrame({
   readonly dataTestId?: string;
   readonly className?: string;
   readonly loading?: "eager" | "lazy";
-  readonly frameRef?: RefCallback<HTMLIFrameElement>;
+  readonly onFrameLoad: (
+    frame: HTMLIFrameElement,
+    slideIndex: number | undefined,
+  ) => void;
   readonly slideIndex?: number;
 }) {
   if (html === null) {
@@ -1077,7 +1084,6 @@ function PresentationTemplateHtmlFrame({
   return (
     <iframe
       key={html}
-      ref={frameRef}
       title={title}
       data-testid={dataTestId}
       data-slide-index={slideIndex}
@@ -1090,7 +1096,7 @@ function PresentationTemplateHtmlFrame({
         className,
       )}
       onLoad={(event) => {
-        event.currentTarget.dataset.loaded = "true";
+        onFrameLoad(event.currentTarget, slideIndex);
       }}
     />
   );
@@ -1122,7 +1128,7 @@ function TemplatePreviewPage({
   const slideDocuments = useLoadable(
     signals.template.openedTemplateSlideDocuments$,
   );
-  const setFrameRef = useSet(signals.template.setOpenedTemplateFrameRef$);
+  const onFrameLoad = useSet(signals.template.onOpenedTemplateFrameLoad$);
   const activeSlideHasBeats = useGet(
     signals.template.openedTemplateActiveSlideHasBeats$,
   );
@@ -1230,7 +1236,7 @@ function TemplatePreviewPage({
             title={item.title}
             singleColumn={!hasThemes}
             focusRef={focusPreview}
-            frameRef={setFrameRef}
+            onFrameLoad={onFrameLoad}
             activeSlideIndex={activeSlideIndex}
             slideCount={detailSlideCount}
             lowResolutionImage={detailLowResolutionImage}
@@ -1267,7 +1273,7 @@ function TemplatePreviewPage({
                   />
                   <PresentationTemplateHtmlFrame
                     html={documents?.[slideIndex]?.html ?? null}
-                    frameRef={setFrameRef}
+                    onFrameLoad={onFrameLoad}
                     loading="lazy"
                     title={t(
                       ($) => {
@@ -1331,7 +1337,7 @@ function TemplateDetailStage({
   title,
   singleColumn = false,
   focusRef,
-  frameRef,
+  onFrameLoad,
   activeSlideIndex,
   slideCount,
   lowResolutionImage,
@@ -1345,7 +1351,10 @@ function TemplateDetailStage({
   readonly title: string;
   readonly singleColumn?: boolean;
   readonly focusRef: RefCallback<HTMLDivElement>;
-  readonly frameRef: RefCallback<HTMLIFrameElement>;
+  readonly onFrameLoad: (
+    frame: HTMLIFrameElement,
+    slideIndex: number | undefined,
+  ) => void;
   readonly activeSlideIndex: number;
   readonly slideCount: number;
   readonly lowResolutionImage: string;
@@ -1406,7 +1415,7 @@ function TemplateDetailStage({
             key={slideDocument.id}
             html={slideDocument.html}
             slideIndex={slideIndex}
-            frameRef={frameRef}
+            onFrameLoad={onFrameLoad}
             title={
               active
                 ? t(
@@ -1757,6 +1766,16 @@ export function ComposerPresentationRecommendations({
     return matchesTemplateQuery(query, template.title);
   });
   const { isLoading, catalogReady, panels } = usePresentationTemplatePanels();
+  const category = useGet(signals.taskChips.presentationCategory$);
+  const selectCategory = useSet(signals.taskChips.selectPresentationCategory$);
+  const activePanel =
+    panels.find((panel) => {
+      return panel.value === category;
+    }) ?? panels[0]!;
+  const all = activePanel.value === "all";
+  const items = activePanel.items.filter((item) => {
+    return matchesTemplateQuery(query, item.title, [item.slug]);
+  });
   const label = t(($) => {
     return $.chat.taskChips.presentationTemplates;
   });
@@ -1773,45 +1792,74 @@ export function ComposerPresentationRecommendations({
         label={t(($) => {
           return $.ideation.categoryFilter;
         })}
-        defaultValue="all"
+        value={activePanel.value}
+        onValueChange={selectCategory}
         categories={panels}
       >
-        {panels.map((panel) => {
-          const all = panel.value === "all";
-          const items = panel.items.filter((item) => {
-            return matchesTemplateQuery(query, item.title, [item.slug]);
-          });
-          return (
-            <TabsContent
-              key={panel.value}
-              value={panel.value}
-              className={cn(
-                "min-w-0 @max-sm:[&_[data-rail-track]]:grid-cols-2",
-                page && TEMPLATE_PAGE_FILL,
-              )}
+        <TabsContent
+          value={activePanel.value}
+          className={cn(
+            "min-w-0 @max-sm:[&_[data-rail-track]]:grid-cols-2",
+            page && TEMPLATE_PAGE_FILL,
+          )}
+        >
+          <TemplateCategoryBody page={page}>
+            <TemplateSearchResults
+              page={page}
+              catalogReady={catalogReady}
+              count={items.length + (all ? custom.length : 0)}
             >
-              <TemplateCategoryBody page={page}>
-                <TemplateSearchResults
-                  page={page}
-                  catalogReady={catalogReady}
-                  count={items.length + (all ? custom.length : 0)}
-                >
-                  <PresentationRail
-                    page={!!page}
-                    signals={signals}
-                    items={items}
-                    custom={custom}
-                    all={all}
-                    isLoading={isLoading}
-                    searching={query !== ""}
-                  />
-                </TemplateSearchResults>
-              </TemplateCategoryBody>
-            </TabsContent>
-          );
-        })}
+              <PresentationRail
+                page={!!page}
+                signals={signals}
+                items={items}
+                custom={custom}
+                all={all}
+                isLoading={isLoading}
+                searching={query !== ""}
+              />
+            </TemplateSearchResults>
+          </TemplateCategoryBody>
+        </TabsContent>
       </TemplateCategoryFilter>
     </div>
+  );
+}
+
+function PresentationColorSwatches({
+  item,
+  onPreview,
+}: {
+  readonly item: PresentationTemplateItem;
+  readonly onPreview: () => void;
+}) {
+  const { t } = useTranslation();
+  const theme = findPresentationTemplateTheme(
+    defaultPresentationTemplateThemeId(item),
+  );
+  const label = t(($) => {
+    return $.chat.taskChips.colorPlay;
+  });
+  return (
+    <IconButton
+      aria-label={[label, item.title].join(" · ")}
+      aria-haspopup="dialog"
+      className="h-7 w-full -space-x-0.5 border border-border bg-background"
+      onClick={onPreview}
+    >
+      {presentationTemplateThemePreviewSwatches(theme)
+        .slice(1)
+        .map(({ id, color }) => {
+          return (
+            <span
+              key={id}
+              aria-hidden
+              className="size-3 rounded-full border border-background"
+              style={{ backgroundColor: color }}
+            />
+          );
+        })}
+    </IconButton>
   );
 }
 
@@ -1835,9 +1883,10 @@ function PresentationRail({
   const { t } = useTranslation();
   const selection = useComposerTemplateSelection(signals);
   const previewRecommendation = useSet(signals.template.previewRecommendation$);
-  const previewOpen = useGet(signals.template.templatePreviewOpen$);
-  const presentationSelection =
-    usePresentationTemplatePreviewSelection(signals);
+  const showSwatches =
+    useLastResolved(featureSwitches$)?.[
+      FeatureSwitchKey.PresentationColorSwatches
+    ];
   const clipEvents = useAmbientClipEvents();
   const leading = all
     ? [
@@ -1892,28 +1941,42 @@ function PresentationRail({
         })
       : items.map((item) => {
           const showcase = ambientShowcase(item);
+          const onPreview = () => {
+            previewRecommendation({
+              type: "presentation",
+              select: (themeIdBySlug) => {
+                return presentationTemplatePreviewSelection(
+                  item,
+                  themeIdBySlug,
+                );
+              },
+            });
+          };
           return (
             <TemplateSuggestionCard
               key={item.slug}
               title={item.title}
               page={page}
-              previewEvents={showcase && !previewOpen ? clipEvents : undefined}
+              captionAction={
+                showSwatches && hasPresentationTemplateThemes(item) ? (
+                  <PresentationColorSwatches
+                    item={item}
+                    onPreview={onPreview}
+                  />
+                ) : undefined
+              }
+              previewEvents={showcase ? clipEvents : undefined}
               previewTone={
                 lightPresentationCovers.has(item.slug) ? "light" : "dark"
               }
-              onPreview={() => {
-                previewRecommendation({
-                  type: "presentation",
-                  selection: presentationSelection(item),
-                });
-              }}
+              onPreview={onPreview}
               onSelect={() => {
                 selection.onChange(toPresentationGenerationTemplate(item));
               }}
             >
               <TemplateCoverImage
                 coverUrl={presentationTemplateCoverImage(item)}
-                previewVideoUrl={previewOpen ? undefined : showcase?.clip}
+                previewVideoUrl={showcase?.clip}
                 ambient
               />
               {showcase && all && (
@@ -2101,28 +2164,27 @@ function BuiltInTemplatePreviewDialog({
   );
 }
 
-function usePresentationTemplatePreviewSelection(signals: ComposerSignals) {
-  const themeIdBySlug = useGet(
-    signals.template.presentationTemplateThemeIdBySlug$,
-  );
-  return (item: PresentationTemplateItem, slideIndex = 0) => {
-    if (!hasPresentationTemplateThemes(item)) {
-      return {
-        index: Math.max(0, Math.floor(slideIndex)),
-        item,
-        themeCss: "",
-        themeId: defaultPresentationTemplateThemeId(item),
-      };
-    }
-    const selectedTheme = findPresentationTemplateTheme(
-      themeIdBySlug[item.slug] ?? defaultPresentationTemplateThemeId(item),
-    );
+function presentationTemplatePreviewSelection(
+  item: PresentationTemplateItem,
+  themeIdBySlug: Readonly<Record<string, string>>,
+  slideIndex = 0,
+) {
+  if (!hasPresentationTemplateThemes(item)) {
     return {
       index: Math.max(0, Math.floor(slideIndex)),
       item,
-      themeCss: presentationTemplateThemeCss(selectedTheme),
-      themeId: selectedTheme.id,
+      themeCss: "",
+      themeId: defaultPresentationTemplateThemeId(item),
     };
+  }
+  const selectedTheme = findPresentationTemplateTheme(
+    themeIdBySlug[item.slug] ?? defaultPresentationTemplateThemeId(item),
+  );
+  return {
+    index: Math.max(0, Math.floor(slideIndex)),
+    item,
+    themeCss: presentationTemplateThemeCss(selectedTheme),
+    themeId: selectedTheme.id,
   };
 }
 
@@ -2719,11 +2781,9 @@ function VoiceDraftFooter({
 }
 
 /** Attachments, home capabilities and skill imports share the add menu. */
-function useComposerAddMenuGroups(
-  signals: ComposerSignals,
-): readonly ComposerAddMenuGroup[] {
+function useComposerAddMenuGroups(signals: ComposerSignals) {
   const { t } = useTranslation();
-  const fileInput = useGet(signals.draft.composerFileInput$);
+  const openFilePicker = useSet(signals.draft.openFilePicker$);
   const openSkillImportDialog = useSet(openSkillImportDialog$);
   const drivePicker = useGoogleDrivePickerMenuItem(signals);
 
@@ -2738,7 +2798,7 @@ function useComposerAddMenuGroups(
       },
     };
   };
-  return [
+  const groups: readonly ComposerAddMenuGroup[] = [
     [
       {
         id: "attach",
@@ -2747,10 +2807,10 @@ function useComposerAddMenuGroups(
           return $.chat.attachments.attach;
         }),
         onSelect: () => {
-          fileInput?.showPicker();
+          openFilePicker();
         },
       },
-      drivePicker,
+      drivePicker.item,
     ],
     [
       capabilityItem(capabilities[0]),
@@ -2769,10 +2829,11 @@ function useComposerAddMenuGroups(
       },
     ],
   ];
+  return { groups, error: drivePicker.error };
 }
 
 function ComposerAddMenuSlot({ signals }: { signals: ComposerSignals }) {
-  const groups = useComposerAddMenuGroups(signals);
+  const { groups, error } = useComposerAddMenuGroups(signals);
   const openPicker = useSet(signals.googleDrivePicker.open$);
   const viewSignal = useViewSignal();
   return (
@@ -2786,6 +2847,11 @@ function ComposerAddMenuSlot({ signals }: { signals: ComposerSignals }) {
           detach(openPicker(viewSignal), Reason.DomCallback);
         }}
       />
+      {error && (
+        <span role="alert" className="text-xs text-destructive">
+          {error}
+        </span>
+      )}
       {/* Menu.Item owns keyboard activation through showPicker(). Keep its
           input outside the popup so selection survives the menu closing. */}
       <ComposerFileInput signals={signals} />
@@ -2945,6 +3011,7 @@ function ComposerInputSlot({
   const pasteMessage = useSet(signals.draft.pasteMessage$);
   const transferFiles = useSet(signals.draft.transferFiles$);
   const viewSignal = useViewSignal();
+  const rootSignal = useGet(rootSignal$);
   const focusEditor = useSet(signals.editor.focus$);
   const handlePaste = (event: ComposerPasteEvent) => {
     const payload = chatClipboardPayload(event);
@@ -2962,7 +3029,11 @@ function ComposerInputSlot({
       return;
     }
     const text = clipboard.getData("text/plain") || clipboard.getData("text");
-    const transfer = transferFiles({ kind: "paste", files, text }, viewSignal);
+    const transfer = transferFiles(
+      { kind: "paste", files, text },
+      rootSignal,
+      viewSignal,
+    );
     if (transfer || files.length) {
       event.preventDefault();
     }
@@ -3465,13 +3536,13 @@ function ComposerTemporaryModelNotice({
 
 function ComposerFileInput({ signals }: { signals: ComposerSignals }) {
   const { t } = useTranslation();
-  const setFileInput = useSet(signals.draft.setComposerFileInput$);
   const transferFiles = useSet(signals.draft.transferFiles$);
   const viewSignal = useViewSignal();
+  const rootSignal = useGet(rootSignal$);
 
   return (
     <input
-      ref={setFileInput}
+      data-composer-file-input=""
       type="file"
       className="hidden"
       aria-label={t(($) => {
@@ -3484,6 +3555,7 @@ function ComposerFileInput({ signals }: { signals: ComposerSignals }) {
           detach(
             transferFiles(
               { kind: "select", files: Array.from(files) },
+              rootSignal,
               viewSignal,
             ),
             Reason.DomCallback,
@@ -3535,6 +3607,68 @@ function ComposerVoiceDraft({ signals }: { signals: ComposerSignals }) {
           </div>
         </div>
       </div>
+    </div>
+  );
+}
+
+function ComposerQuotedMedia({ signals }: { signals: ComposerSignals }) {
+  const quotedMedia = useGet(signals.draft.quotedMedia$);
+  const removeQuotedMedia = useSet(signals.draft.removeQuotedMedia$);
+  const { t } = useTranslation();
+
+  if (quotedMedia.length === 0) {
+    return null;
+  }
+  return (
+    <div
+      data-composer-quoted-media=""
+      className="flex flex-wrap gap-2 px-4 pt-4 empty:hidden"
+    >
+      {quotedMedia.map((item) => {
+        const thumb = mediaQuoteThumbnailUrl(item);
+        const Icon = item.kind === "site" ? Globe : ImageIcon;
+        return (
+          <div
+            key={item.url}
+            className="relative inline-flex items-center motion-safe:transition-[opacity,scale] motion-safe:duration-150 motion-safe:ease-out motion-safe:starting:scale-95 motion-safe:starting:opacity-0"
+          >
+            <span className={FILE_CHIP_CLASSES}>
+              <span className="relative flex size-5 shrink-0 items-center justify-center overflow-hidden rounded bg-muted text-muted-foreground">
+                <Icon className="size-3.5" />
+                {thumb ? (
+                  <img
+                    src={thumb}
+                    alt=""
+                    aria-hidden="true"
+                    className="absolute inset-0 h-full w-full object-cover"
+                    onError={(event) => {
+                      event.currentTarget.hidden = true;
+                    }}
+                  />
+                ) : null}
+              </span>
+              <span className="min-w-0 truncate text-xs font-medium text-foreground">
+                {item.label}
+              </span>
+            </span>
+            <IconTooltipButton
+              type="button"
+              onClick={() => {
+                removeQuotedMedia(item.url);
+              }}
+              className={ATTACHMENT_REMOVE_BADGE_CLASS}
+              aria-label={t(
+                ($) => {
+                  return $.artifacts.attachments.remove;
+                },
+                { filename: item.label },
+              )}
+            >
+              <X size={9} />
+            </IconTooltipButton>
+          </div>
+        );
+      })}
     </div>
   );
 }
@@ -3756,6 +3890,7 @@ function ComposerCard({
   const setDragOver = useSet(signals.draft.setDragOver$);
   const transferFiles = useSet(signals.draft.transferFiles$);
   const viewSignal = useViewSignal();
+  const rootSignal = useGet(rootSignal$);
   const layoutHeightClassNames = composerLayoutHeightClassNames(
     signals.editor,
     hasTemplateAttachment,
@@ -3781,7 +3916,7 @@ function ComposerCard({
         event.preventDefault();
         const { files } = readComposerTransfer(event.dataTransfer);
         detach(
-          transferFiles({ kind: "drop", files }, viewSignal),
+          transferFiles({ kind: "drop", files }, rootSignal, viewSignal),
           Reason.DomCallback,
         );
       }}
@@ -3805,6 +3940,7 @@ function ComposerCard({
         >
           <ComposerVoiceDraft signals={signals} />
           <ComposerAttachments signals={signals} />
+          <ComposerQuotedMedia signals={signals} />
           <ComposerInputSlot
             signals={signals}
             actions={actions}

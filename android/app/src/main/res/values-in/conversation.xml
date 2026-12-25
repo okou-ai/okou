@@ -42,13 +42,10 @@
     </plurals>
     <string name="conversation_link_unavailable">Tautan percakapan ini tidak tersedia</string>
     <string name="conversation_feedback_suggestion">Saran</string>
-    <string name="conversation_feedback_email_draft">draf email</string>
-    <string name="conversation_feedback_sent_email">email yang telah dikirim</string>
     <string name="conversation_feedback_reply_one">Dikutip dari balasan Anda</string>
     <plurals name="conversation_feedback_reply_many">
         <item quantity="other">%1$d bagian dikutip dari balasan Anda</item>
     </plurals>
-    <string name="conversation_feedback_source_one">Dikutip dari %1$s</string>
     <plurals name="conversation_feedback_source_many">
         <item quantity="other">%1$d bagian dikutip dari %2$s</item>
     </plurals>
@@ -58,11 +55,6 @@
     </plurals>
     <string name="conversation_selection_quote">Kutip</string>
     <string name="conversation_selection_fork">Buat cabang</string>
-    <string name="composer_quote_note_hint">Tanya atau komentari kutipan ini</string>
-    <string name="composer_quote_remove">Hapus kutipan</string>
-    <plurals name="composer_quote_count">
-        <item quantity="other">%1$d kutipan</item>
-    </plurals>
     <string name="response_feedback_good">Tanggapan bagus</string>
     <string name="response_feedback_bad">Tanggapan kurang baik</string>
     <string name="response_feedback_title">Apa yang bisa diperbaiki?</string>

@@ -3,6 +3,7 @@ import {
   recordClientTelemetry,
   startClientTelemetryMeasurement,
   type ClientTelemetryOperation,
+  type IndexedDbDatabase,
 } from "../../lib/client-telemetry.ts";
 import { onRejection } from "../utils.ts";
 
@@ -12,7 +13,7 @@ interface IndexedDbTransactionLike {
 }
 
 interface IndexedDbTransactionDetails {
-  readonly database: "chat" | "voice_drafts";
+  readonly database: IndexedDbDatabase;
   /** Stable operation shape only. Never include keys, ranges, or values. */
   readonly template: string;
   readonly transaction_mode: IDBTransactionMode;

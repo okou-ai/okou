@@ -4,7 +4,6 @@
     <string name="auth_check_failed">アクセス権を確認できませんでした。</string>
     <string name="auth_selection_failed">このワークスペースを開けませんでした。</string>
     <string name="auth_sign_out_failed">ログアウトできませんでした。</string>
-    <string name="controls_stop">実行中の作業を停止</string>
     <string name="settings">設定</string>
     <string name="auth_preparing_workspace">ワークスペースを準備しています…</string>
     <string name="auth_choose_workspace">ワークスペースを選択</string>
@@ -29,21 +28,19 @@
     <string name="auth_create_workspace">ワークスペースを作成</string>
     <string name="auth_create_workspace_pending">ワークスペースを作成中…</string>
     <string name="auth_create_workspace_failed">ワークスペースを作成できませんでした。</string>
-    <string name="composer_message">メッセージ</string>
-    <string name="composer_empty_prompt">何をお手伝いしましょうか？</string>
-    <string name="composer_send_to">送信先</string>
-    <string name="composer_project_target_unavailable">このプロジェクトは利用できません。別の送信先を選択してください。</string>
-    <string name="composer_first_send_rejected">送信できませんでした。下書きは保持されています。</string>
-    <string name="composer_project_destination">%1$s。送信先：%2$s</string>
-    <string name="updates_open_settings">設定を開く</string>
     <string name="settings_sign_out_title">Okou からサインアウトしますか？</string>
     <string name="settings_sign_out_body">この端末で現在のアカウントからのみログアウトします。下書きはこのアカウントに保持されます。</string>
-    <string name="composer_skip_attachments_title">アップロードできなかった添付ファイルを除外しますか？</string>
-    <string name="composer_skip_attachments_edit">編集に戻る</string>
-    <string name="composer_skip_attachments_send">送信を続ける</string>
-    <plurals name="composer_skip_attachments_message">
-        <item quantity="other">送信前に下書きから次の添付ファイル %1$d 件を削除します：</item>
-    </plurals>
+    <string name="elicitation_gmail_ask_search">Okou にメールの検索を許可しますか？</string>
+    <string name="elicitation_gmail_ask_thread">Okou にこのスレッドの読み取りを許可しますか？</string>
+    <string name="elicitation_gmail_ask_email">Okou にこのメールの読み取りを許可しますか？</string>
+    <string name="elicitation_gmail_external_sender">外部の送信者 · %1$s</string>
+    <string name="elicitation_gmail_external_results">外部の検索結果（%1$d 件）</string>
+    <string name="elicitation_gmail_create_draft">メールの下書きを作成</string>
+    <string name="elicitation_gmail_forward">メールを転送</string>
+    <string name="elicitation_gmail_send">メールを送信</string>
+    <string name="elicitation_gmail_always">常に許可</string>
+    <string name="elicitation_gmail_allow_this_email">このメールでは常に許可</string>
+    <string name="elicitation_gmail_allow_this_thread">この会話では常に許可</string>
     <string name="elicitation_gmail_policy_reason">組織の方針により、Okou がこれらのメールを読むには承認が必要です。</string>
     <string name="elicitation_gmail_read_conversation">メールのスレッドを読み取る</string>
     <string name="elicitation_gmail_read_email">メールを読む</string>
@@ -112,9 +109,5 @@
     <string name="settings_open_web">ウェブで Okou を開く</string>
     <string name="settings_signed_in">サインイン済み</string>
     <string name="settings_workspace">ワークスペース</string>
-    <string name="composer_accept_followup">提案を使う</string>
-    <string name="composer_stopping">停止中…</string>
     <string name="composer_no_project">プロジェクトなし</string>
-    <string name="composer_model_settings">モデル設定</string>
-    <string name="composer_model_attention">モデル設定を確認してください</string>
 </resources>

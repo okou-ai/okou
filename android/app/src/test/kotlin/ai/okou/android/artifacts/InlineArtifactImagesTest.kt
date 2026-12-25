@@ -1,6 +1,7 @@
 package ai.okou.android.artifacts
 
 import ai.okou.android.*
+import ai.okou.android.ChatListApiFixture as ChatApi
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.artifacts.ArtifactKind as Kind
 import ai.okou.android.chat.*
@@ -34,7 +35,7 @@ class InlineArtifactImagesTest : AppFilesFixture() {
 
     private fun withCatalogFixture(
         onSessionFailure: (Exception) -> Unit = { throw it },
-        block: suspend TestScope.(ChatListApiFixture, ArtifactCatalogModel) -> Unit,
+        block: suspend TestScope.(ChatApi, ArtifactCatalogModel) -> Unit,
     ) =
         withArtifactCatalog(
             timeout = 15.seconds,
@@ -44,15 +45,10 @@ class InlineArtifactImagesTest : AppFilesFixture() {
         )
 
     private fun withInlineImages(
-        block:
-            suspend TestScope.(
-                ChatListApiFixture,
-                InlineImageFixture,
-                InlineArtifactImages,
-            ) -> Unit,
+        block: suspend TestScope.(ChatApi, InlineImageFixture, InlineArtifactImages) -> Unit,
     ) =
         runTest(timeout = 15.seconds) {
-            ChatListApiFixture().use { api ->
+            ChatApi().use { api ->
                 val fixture = InlineImageFixture(api).also { it.install(earlier = false) }
                 val images =
                     InlineArtifactImages(api.service.artifacts, backgroundScope) { throw it }
@@ -111,7 +107,7 @@ class InlineArtifactImagesTest : AppFilesFixture() {
             block()
         }
 
-    private suspend fun ChatListApiFixture.cacheUploadedPng(
+    private suspend fun ChatApi.cacheUploadedPng(
         id: String,
         filename: String,
     ): ChatAttachmentReference {
@@ -149,7 +145,7 @@ class InlineArtifactImagesTest : AppFilesFixture() {
             size = bytes.size.toLong(),
         ) to File(temporary.root, "staged-$filename").apply { writeBytes(bytes) }
 
-    private fun ChatListApiFixture.stubUploadResolver(
+    private fun ChatApi.stubUploadResolver(
         attachmentId: String,
         uploadPath: String? = null,
         denied: AtomicBoolean = AtomicBoolean(false),
@@ -167,9 +163,8 @@ class InlineArtifactImagesTest : AppFilesFixture() {
                     MockResponse().setResponseCode(403)
                 } else {
                     val fileUrl = server.url("${checkNotNull(uploadPath)}?X-Amz-Signature=s1")
-                    jsonResponse(
-                        """{"url":"$fileUrl","downloadUrl":"$fileUrl","previewImageUrl":null,"expiresAt":"2099-01-01T00:00:00Z","publicUrl":null}""",
-                    )
+                    """{"url":"$fileUrl","downloadUrl":"$fileUrl","previewImageUrl":null,"expiresAt":"2099-01-01T00:00:00Z","publicUrl":null}"""
+                        .toJsonResponse()
                 }
             }
             uploadPath != null && url.encodedPath == uploadPath -> {
@@ -550,9 +545,8 @@ class InlineArtifactImagesTest : AppFilesFixture() {
                         // keeping target.id pinned to the original file ID.
                         val revisedUrl =
                             api.server.url("/uploaded/edited-v2.png?X-Amz-Signature=sig2")
-                        jsonResponse(
-                            """{"url":"$revisedUrl","downloadUrl":"$revisedUrl","filename":"edited.png","contentType":"image/png","expiresAt":"2099-01-01T00:00:00Z","target":{"kind":"file","id":"$originalFileId"}}""",
-                        )
+                        """{"url":"$revisedUrl","downloadUrl":"$revisedUrl","filename":"edited.png","contentType":"image/png","expiresAt":"2099-01-01T00:00:00Z","target":{"kind":"file","id":"$originalFileId"}}"""
+                            .toJsonResponse()
                     }
                     "/uploaded/edited-v2.png" -> {
                         imageDownloads.incrementAndGet()
@@ -612,10 +606,8 @@ class InlineArtifactImagesTest : AppFilesFixture() {
                         else null
                     "/api/artifact-references/${fixture.earlierReference}" ->
                         if (responseStatus.get() == 426) {
-                            jsonResponse(
-                                    """{"error":{"code":"ANDROID_UPDATE_REQUIRED","message":"Update required"},"minimumSupportedVersion":"0.3.0"}""",
-                                )
-                                .setResponseCode(426)
+                            """{"error":{"code":"ANDROID_UPDATE_REQUIRED","message":"Update required"},"minimumSupportedVersion":"0.3.0"}"""
+                                .toJsonResponse(426)
                         } else null
                     else -> null
                 }
@@ -729,20 +721,18 @@ class InlineArtifactImagesTest : AppFilesFixture() {
                 ArchiveCase("report.docx", "application/zip", jarBytes),
             )
         val ids = mutableListOf<String>()
-        withArtifactFileCatalog(
-            setup = {
-                cases.forEachIndexed { i, c ->
-                    ids +=
-                        archiveFile(
-                            i + 1,
-                            c.name,
-                            c.mime,
-                            c.bytes,
-                            excludedDownloads.takeIf { c.format == null },
-                        )
-                }
-            },
-        ) { model ->
+        withArtifactFileCatalog({
+            cases.forEachIndexed { i, c ->
+                ids +=
+                    archiveFile(
+                        i + 1,
+                        c.name,
+                        c.mime,
+                        c.bytes,
+                        excludedDownloads.takeIf { c.format == null },
+                    )
+            }
+        }) { model ->
             cases.forEachIndexed { i, c ->
                 if (c.format != null)
                     model.awaitArchive(ids[i], c.name, c.format, listOf(checkNotNull(c.expected)))
@@ -781,12 +771,10 @@ class InlineArtifactImagesTest : AppFilesFixture() {
         // pre-skip bomb classification (>128 MiB ceiling and >100x ratio) without large test RAM.
         val downloads = AtomicInteger()
         var bombId = ""
-        withArtifactFileCatalog(
-            setup = {
-                val bytes = buildDeclaredBombTarGzBytes()
-                bombId = archiveFile(4, "bomb.tar.gz", "application/gzip", bytes, downloads)
-            },
-        ) { model ->
+        withArtifactFileCatalog({
+            val bytes = buildDeclaredBombTarGzBytes()
+            bombId = archiveFile(4, "bomb.tar.gz", "application/gzip", bytes, downloads)
+        }) { model ->
             model.select(bombId, ArtifactItem(bombId, "bomb.tar.gz", Kind.File, null))
             val preview =
                 model.observePreview(bombId).first { it?.content == ArtifactContent.ZipUnsafe }
@@ -829,9 +817,7 @@ class InlineArtifactImagesTest : AppFilesFixture() {
             assertEquals(photoId, it.inlineRevokeSource)
         }
         val clipId = externalMediaPreviewId("https://cdn.example.test/demo.mp4".toHttpUrl())
-        check(clipId, Kind.Video, video = true) {
-            assertTrue(it is PreviewTarget.ExternalMedia)
-        }
+        check(clipId, Kind.Video, video = true) { assertTrue(it is PreviewTarget.ExternalMedia) }
 
         val link = "https://a.okou.io/abc1234567.png"
         check(link, null, video = false) {
@@ -868,9 +854,7 @@ class InlineArtifactImagesTest : AppFilesFixture() {
                 img to externalMediaPreviewId("https://cdn.example.test/photo.jpg"),
                 vid to externalMediaPreviewId("https://cdn.example.test/demo.mp4"),
                 std to attachId("att-aud", "note.mp3", "audio/mpeg"),
-            )) {
-            assertEquals(expected, resolveArtifactPreviewMode(null, std, target))
-        }
+            )) assertEquals(expected, resolveArtifactPreviewMode(null, std, target))
         assertEquals(pres, resolveArtifactPreviewMode(null, pres, id))
         assertEquals(vid, resolveArtifactPreviewMode(null, vid, null))
         assertEquals(std, resolveArtifactPreviewMode(preview("Notes", Kind.File), img, id))

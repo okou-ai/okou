@@ -130,6 +130,12 @@ Back previews and returns to Settings Overview.
   [conversation credit usage](conversation.md#credit-usage).
   Navigable threads include an `Open chat` action that closes Settings into that
   chat (failing closed with feedback if the chat is no longer accessible).
+  While open, the panel reflects updates to the selected thread or member from
+  the current confirmed snapshot (including current member labels and the
+  personal unavailable-thread aggregate), preserves the last confirmed data
+  during loading or transient failures, and closes—clearing any `Open chat`
+  action without reopening later—if a refresh removes that selection or changes
+  scope or access.
 - **Empty states:** Show `No usage in this billing period.` or `No usage in this
   time range.` with `Credits you spend in threads show up here.` (`Credits your
   team spends in threads show up here.` on `Team usage`), or `No active billing
@@ -149,5 +155,5 @@ Back previews and returns to Settings Overview.
 - Verify `Credit usage` admin tabs vs. member view, independent range defaults,
   time-zone refresh, pause/return Snackbar clearing, reading position across
   background updates and shorter results, automatic tail paging, breakdown panel
-  with `Open chat` (and unavailable fail-closed), and `320dp` / `200%` stacking
-  in light and dark themes.
+  live refresh and removal dismissal with `Open chat` (and unavailable
+  fail-closed), and `320dp` / `200%` stacking in light and dark themes.
