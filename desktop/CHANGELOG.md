@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.57.0](https://github.com/okou-ai/okou/compare/desktop-v1.56.1...desktop-v1.57.0) (2026-12-25)
+
+
+### Features
+
+* **desktop:** connect subscriptions and open a local project during mac setup ([#59756](https://github.com/okou-ai/okou/issues/59756)) ([2a845d4](https://github.com/okou-ai/okou/commit/2a845d41e3127cef71f30d0e4939ddc08db78cbd))
+
 ## [1.56.1](https://github.com/okou-ai/okou/compare/desktop-v1.56.0...desktop-v1.56.1) (2026-12-25)
 
 ### Release Dependencies

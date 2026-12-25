@@ -17,6 +17,20 @@ Older releases are archived by month:
 - [2025-11](changelog/2025-11/CHANGELOG.md)
 - [2025-08](changelog/2025-08/CHANGELOG.md)
 
+## [8.1037.0](https://github.com/okou-ai/okou/compare/core-v8.1036.0...core-v8.1037.0) (2026-12-25)
+
+
+### Features
+
+* **desktop:** connect subscriptions and open a local project during mac setup ([#59756](https://github.com/okou-ai/okou/issues/59756)) ([2a845d4](https://github.com/okou-ai/okou/commit/2a845d41e3127cef71f30d0e4939ddc08db78cbd))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.111.0
+
 ## [8.1036.0](https://github.com/okou-ai/okou/compare/core-v8.1035.0...core-v8.1036.0) (2026-12-25)
 
 

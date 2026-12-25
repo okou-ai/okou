@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.134.0](https://github.com/okou-ai/okou/compare/ios-v0.133.0...ios-v0.134.0) (2026-12-25)
+
+
+### Features
+
+* **ios:** add native ipad support to the existing app ([#59759](https://github.com/okou-ai/okou/issues/59759)) ([b4f6c2d](https://github.com/okou-ai/okou/commit/b4f6c2d6fb3e663ae455ee7fe4e90d573e5d9488))
+
 ## [0.133.0](https://github.com/okou-ai/okou/compare/ios-v0.132.0...ios-v0.133.0) (2026-12-25)
 
 

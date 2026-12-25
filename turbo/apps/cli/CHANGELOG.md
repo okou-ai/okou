@@ -1,5 +1,21 @@
 # Changelog
 
+## [11.63.3](https://github.com/okou-ai/okou/compare/cli-v11.63.2...cli-v11.63.3) (2026-12-25)
+
+
+### Bug Fixes
+
+* **connectors:** route managed feishu/lark reconnects to custom connector landing pages ([#59686](https://github.com/okou-ai/okou/issues/59686)) ([6667fac](https://github.com/okou-ai/okou/commit/6667faca215cd2198f6d46a6f15f40d44ce4a7bf))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 3.111.0
+    * @okouai/core bumped to 8.1037.0
+    * @okouai/pi-agent-runtime bumped to 1.59.65
+
 ## [11.63.2](https://github.com/okou-ai/okou/compare/cli-v11.63.1...cli-v11.63.2) (2026-12-25)
 
 
