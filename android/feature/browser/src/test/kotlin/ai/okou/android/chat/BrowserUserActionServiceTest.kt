@@ -364,11 +364,9 @@ class BrowserUserActionServiceTest : BrowserUserActionModelFixture() {
                 val cancelling = checkNotNull(model.currentEntry(request))
                 assertNull(cancelling.editor)
                 assertEquals(BrowserActionOperation.Cancelling, cancelling.operation)
-                val settled =
-                    model.settled {
-                        it.action?.state == ActionState.CANCELLED &&
-                            it.followup == FollowupState.Sent
-                    }
+                val settled = model.settled {
+                    it.action?.state == ActionState.CANCELLED && it.followup == FollowupState.Sent
+                }
                 assertEquals(ActionState.CANCELLED, settled.action?.state)
                 assertEquals(ActionState.CANCELLED, api.response.state)
                 assertEquals(1, api.requests.count { it.path.orEmpty().endsWith("/cancel") })

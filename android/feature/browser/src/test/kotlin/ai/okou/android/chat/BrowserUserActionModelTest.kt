@@ -504,11 +504,9 @@ internal class BrowserUserActionModelTest : BrowserUserActionModelFixture() {
                 assertNull(cancelling.editor)
                 assertEquals(BrowserActionOperation.Cancelling, cancelling.operation)
                 assertEquals("", secretInput.input.text.toString())
-                val settled =
-                    model.settled {
-                        it.action?.state == ActionState.CANCELLED &&
-                            it.followup == FollowupState.Sent
-                    }
+                val settled = model.settled {
+                    it.action?.state == ActionState.CANCELLED && it.followup == FollowupState.Sent
+                }
                 assertEquals(ActionState.CANCELLED, settled.action?.state)
                 assertEquals(ActionState.CANCELLED, api.response.state)
                 assertEquals(1, api.requestCount("/cancel"))
