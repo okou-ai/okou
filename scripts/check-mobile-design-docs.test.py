@@ -328,6 +328,45 @@ class DesignDocsAuditTest(unittest.TestCase):
         self.assertNotIn("unindexed design chapter", joined)
         self.assertNotIn("guide.md", joined)
 
+    def test_masks_wrapped_and_multitick_inline_code_spans(self):
+        root = self.make_repo(
+            {
+                "mobile/design/README.md": "# Mobile design\n\n- [Sample](features/sample.md)\n",
+                "mobile/design/features/sample.md": (
+                    "# Sample\n\n"
+                    "See `wrapped\n"
+                    "code` and [broken](missing.md) and [guide](../../../docs/api/guide.md) and `ok`.\n\n"
+                    "Literal `wrapped\n"
+                    "[x](/api/secret)` stays plumbing.\n\n"
+                    "Double ``literal `tick` `` and [gone](gone.md) and `tail`.\n\n"
+                    "Wrapped double ``wrapped\n"
+                    "[y](/api/raw)`` stays plumbing.\n\n"
+                    "Unclosed `tick and [still-broken](unclosed.md).\n\n"
+                    "Next `ok` paragraph.\n"
+                ),
+                "docs/api/guide.md": "# API Guide\n",
+            }
+        )
+        errors = audit.violations(root)
+        self.assertEqual(5, len(errors), errors)
+        joined = "\n".join(errors)
+        self.assertIn("mobile/design/features/sample.md:4: broken link target `missing.md`", joined)
+        self.assertIn(
+            "mobile/design/features/sample.md:7: disallowed raw route or app URL scheme `/api/`",
+            joined,
+        )
+        self.assertIn("mobile/design/features/sample.md:9: broken link target `gone.md`", joined)
+        self.assertIn(
+            "mobile/design/features/sample.md:12: disallowed raw route or app URL scheme `/api/`",
+            joined,
+        )
+        self.assertIn(
+            "mobile/design/features/sample.md:14: broken link target `unclosed.md`", joined
+        )
+        self.assertNotIn("broken link target `/api/secret`", joined)
+        self.assertNotIn("broken link target `/api/raw`", joined)
+        self.assertNotIn("guide.md", joined)
+
     def test_main_accepts_explicit_root(self):
         root = self.make_repo(
             {

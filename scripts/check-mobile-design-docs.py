@@ -11,7 +11,6 @@ RETIRED_ANDROID_DESIGN_REL = Path("android/design")
 
 
 LINK_RE = re.compile(r"(?<!!)\[((?:[^\[\]\n]|\n(?!\n))+)\]\(([^)\n]+)\)")
-INLINE_CODE_RE = re.compile(r"`[^`\n]+`")
 HEADING_RE = re.compile(r"^(#{1,6})\s+(.*)$")
 SWITCH_VALUE_RE = re.compile(r'=\s*"([A-Za-z0-9_]+)"')
 
@@ -115,9 +114,50 @@ def _mask_fences(text: str) -> str:
     return "\n".join(out)
 
 
+def _mask_inline_code(text: str) -> str:
+    """Replace Markdown inline code spans with spaces while preserving newlines and offsets."""
+    parts: list[str] = []
+    i = 0
+    n = len(text)
+    while i < n:
+        if text[i] != "`":
+            next_tick = text.find("`", i)
+            if next_tick == -1:
+                parts.append(text[i:])
+                break
+            parts.append(text[i:next_tick])
+            i = next_tick
+        run_end = i
+        while run_end < n and text[run_end] == "`":
+            run_end += 1
+        ticks = text[i:run_end]
+        para_end = text.find("\n\n", run_end)
+        limit = n if para_end == -1 else para_end
+        close = run_end
+        found = -1
+        while close < limit:
+            pos = text.find(ticks, close, limit)
+            if pos == -1:
+                break
+            end = pos + len(ticks)
+            if text[pos - 1] != "`" and (end == n or text[end] != "`"):
+                found = end
+                break
+            while end < limit and text[end] == "`":
+                end += 1
+            close = end
+        if found != -1:
+            parts.append(re.sub(r"[^\n]", " ", text[i:found]))
+            i = found
+        else:
+            parts.append(ticks)
+            i = run_end
+    return "".join(parts)
+
+
 def _strip_link_destinations(text: str) -> str:
     """Strip real Markdown link targets while preserving inline code and line numbers."""
-    masked = INLINE_CODE_RE.sub(lambda m: " " * len(m.group(0)), text)
+    masked = _mask_inline_code(text)
     parts: list[str] = []
     cursor = 0
     for match in LINK_RE.finditer(masked):
@@ -142,8 +182,7 @@ def load_internal_switch_keys(repo_root: Path) -> set[str]:
 
 def _iter_links(text: str):
     """Yield (line_number, target) for Markdown links outside fenced and inline code."""
-    unmasked = _mask_fences(text)
-    stripped = INLINE_CODE_RE.sub(lambda m: " " * len(m.group(0)), unmasked)
+    stripped = _mask_inline_code(_mask_fences(text))
     for match in LINK_RE.finditer(stripped):
         lineno = stripped.count("\n", 0, match.start()) + 1
         yield lineno, match.group(2).strip()
