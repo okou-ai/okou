@@ -122,13 +122,12 @@ class TimezoneOptionsTest {
         assertNull(store.getIfValid("Europe/London", Locale.US, utcEn, beforeFallback))
         assertSame(secondHour, store.getIfValid("Europe/London", Locale.US, utcEn, atFallback))
 
-        val zh = store.prepare("Asia/Shanghai", Locale.SIMPLIFIED_CHINESE, "协调世界时", atFallback)
+        val zhLocale = Locale.forLanguageTag("zh-Hans")
+        val zh = store.prepare("Asia/Shanghai", zhLocale, "协调世界时", atFallback)
         assertEquals("上海", zh.first { it.id == "Asia/Shanghai" }.name)
+        assertEquals(timezoneOptions("Asia/Shanghai", zhLocale, "协调世界时", atFallback), zh)
         assertNull(store.getIfValid("Europe/London", Locale.US, utcEn, atFallback))
-        assertSame(
-            zh,
-            store.getIfValid("Asia/Shanghai", Locale.SIMPLIFIED_CHINESE, "协调世界时", atFallback),
-        )
+        assertSame(zh, store.getIfValid("Asia/Shanghai", zhLocale, "协调世界时", atFallback))
     }
 
     @Test
