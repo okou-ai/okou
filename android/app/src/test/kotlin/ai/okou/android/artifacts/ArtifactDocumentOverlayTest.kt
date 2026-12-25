@@ -26,7 +26,9 @@ import androidx.lifecycle.testing.TestLifecycleOwner
 import com.github.panpf.zoomimage.compose.rememberZoomState
 import java.io.*
 import java.util.concurrent.*
-import java.util.concurrent.atomic.*
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TestTimeSource
 import kotlin.time.TimeMark

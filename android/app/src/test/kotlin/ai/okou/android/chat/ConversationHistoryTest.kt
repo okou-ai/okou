@@ -5,6 +5,7 @@ import ai.okou.android.api.*
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.*
 import ai.okou.android.auth.*
+import ai.okou.android.auth.scopeHash
 import ai.okou.android.chat.ConversationHistoryModel as HistoryModel
 import ai.okou.android.chat.HistoryCheckpoint as Checkpoint
 import ai.okou.android.chat.HistoryCursor as Cursor

@@ -483,7 +483,7 @@ internal class ConversationOptionsCardTest : ConversationActionCardTestFixture()
         requireUrlTerminator: Boolean = false,
         links: ConversationLinkActions? = null,
         withCode: Boolean = false,
-    ): Unit =
+    ) {
         render(onFollowup = {}) {
             HistoryMarkdown(
                 source = source(),
@@ -508,6 +508,7 @@ internal class ConversationOptionsCardTest : ConversationActionCardTestFixture()
                     },
             )
         }
+    }
 
     @Test
     fun switcherSheetDisplaysDescriptionsSwitchesPreviewAndPrefillsComposer() {

@@ -6,6 +6,7 @@ import androidx.compose.ui.text.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import org.commonmark.node.*
+import org.commonmark.node.Paragraph
 import org.junit.Assert.*
 import org.junit.Test
 

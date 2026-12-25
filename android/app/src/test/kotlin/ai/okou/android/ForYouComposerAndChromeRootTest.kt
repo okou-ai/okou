@@ -41,7 +41,7 @@ internal class ForYouRetainedActionRootTest : ForYouRootFixture() {
         assertEquals(1, feed.consumes.size)
         val accepted = feed.composer.inputs.values.single()
         assertEquals(feed.composer.created.single()["clientThreadId"], accepted["threadId"])
-        assertEquals("Organize the interview notes.", accepted.string("prompt"))
+        assertEquals("Organize the interview notes.", accepted.str("prompt"))
     }
 
     @Test
@@ -90,7 +90,7 @@ internal class ForYouRetainedActionRootTest : ForYouRootFixture() {
         awaitText(NEXT_SUGGESTION_TITLE)
         assertEquals(1, feed.consumes.size)
         assertEquals(1, feed.composer.created.size)
-        val actual = feed.composer.inputs.values.single().string("prompt")
+        val actual = feed.composer.inputs.values.single().str("prompt")
         assertEquals("Organize the interview notes.", actual)
     }
 
@@ -114,8 +114,8 @@ internal class ForYouRetainedActionRootTest : ForYouRootFixture() {
         assertTrue(feed.consumes.isEmpty())
         assertTrue(feed.feedback.isEmpty())
         val accepted = feed.composer.inputs.values.single()
-        assertEquals(CHAT_PERSONAL, accepted.string("threadId"))
-        assertEquals("Write a different note", accepted.string("prompt"))
+        assertEquals(CHAT_PERSONAL, accepted.str("threadId"))
+        assertEquals("Write a different note", accepted.str("prompt"))
     }
 
     @Test
@@ -162,8 +162,8 @@ internal class ForYouRetainedActionRootTest : ForYouRootFixture() {
         waitDesc(str(R.string.composer_message))
         input.assertTextContains("Chat draft")
         val accepted = feed.composer.inputs.values.single()
-        assertEquals(CHAT_PERSONAL, accepted.string("threadId"))
-        assertEquals("Card note", accepted.string("prompt"))
+        assertEquals(CHAT_PERSONAL, accepted.str("threadId"))
+        assertEquals("Card note", accepted.str("prompt"))
     }
 }
 
@@ -181,11 +181,11 @@ internal class ForYouComposerAndChromeRootTest : ForYouRootFixture() {
         send.assertEnabledAndClick()
         awaitText(NEXT_SUGGESTION_TITLE)
         val accepted = feed.composer.inputs.values.single()
-        val feedback = accepted.parts().single { it.string("type") == "feedback" }
+        val feedback = accepted.parts().single { it.str("type") == "feedback" }
         val firstNote = feedback.getValue("note").jsonArray.first().jsonObject
-        assertEquals("chat_thread", firstNote.string("type"))
-        assertEquals(CHAT_PERSONAL, firstNote.string("threadId"))
-        assertEquals("[Personal chat](/chats/$CHAT_PERSONAL) ", accepted.string("prompt"))
+        assertEquals("chat_thread", firstNote.str("type"))
+        assertEquals(CHAT_PERSONAL, firstNote.str("threadId"))
+        assertEquals("[Personal chat](/chats/$CHAT_PERSONAL) ", accepted.str("prompt"))
     }
 
     @Test fun aFailedAnswerIsSaidOnThePageAndCanBeGivenAgain() = resubmitLastAnswer()
@@ -426,7 +426,7 @@ internal class ForYouComposerAndChromeRootTest : ForYouRootFixture() {
         input.assertTextContains("/release-check ")
         send.performClick()
         awaitText(NEXT_SUGGESTION_TITLE)
-        assertEquals("/release-check ", feed.composer.inputs.values.single().string("prompt"))
+        assertEquals("/release-check ", feed.composer.inputs.values.single().str("prompt"))
         waitUntilMainIdle { workflows.recentWrites.isNotEmpty() }
         assertEquals(listOf(listOf(ComposerWorkflowApiFixture.ReleaseId)), workflows.recentWrites)
     }

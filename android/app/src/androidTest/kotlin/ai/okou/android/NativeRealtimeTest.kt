@@ -13,7 +13,10 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.services.storage.TestStorage
 import androidx.test.uiautomator.*
 import java.util.concurrent.CountDownLatch
-import java.util.concurrent.atomic.*
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicReference
 import java.util.regex.Pattern
 import kotlin.math.roundToInt
 import kotlinx.coroutines.*

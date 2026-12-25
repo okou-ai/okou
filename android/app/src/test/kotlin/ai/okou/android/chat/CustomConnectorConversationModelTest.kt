@@ -15,6 +15,7 @@ import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.test.*
 import kotlinx.serialization.json.*
 import okhttp3.mockwebserver.*
@@ -138,9 +139,9 @@ internal class CustomConnectorTestApi(
                 valuesWriteBodies += body
                 failValuesWriteStatus?.let { httpStatusResponse(it) }
                     ?: run {
-                        val targetId = parseJsonObject(body)
-                        ["account"]?.jsonObject?.get("connectionId")?.jsonPrimitive?.content
-                            ?: connectionId
+                        val account = parseJsonObject(body)["account"]?.jsonObject
+                        val targetId =
+                            account?.get("connectionId")?.jsonPrimitive?.content ?: connectionId
                         markConnected(targetId)
                         jsonResponse(connectorObjectJson(""","connectionId":"$targetId""""))
                     }
