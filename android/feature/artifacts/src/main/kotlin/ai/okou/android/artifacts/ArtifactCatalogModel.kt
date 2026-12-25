@@ -1012,13 +1012,27 @@ class ArtifactCatalogModel(
                     }
                 }
             }
-        writeJob?.join()
-        currentCoroutineContext().ensureActive()
-        if (!isAuthorized() || writeRevision != workflowRevision) return
+        val filtered = confirmed.forThread(ids)
+        if (writeJob != null) {
+            activeCatalogState =
+                activeCatalogState.copy(
+                    workflows =
+                        WorkflowResourcesState(
+                            confirmed = filtered,
+                            checking = true,
+                            readStart = state.readStart,
+                            confirmedIds = ids,
+                        ),
+                )
+            catalogObservers.syncAll()
+            writeJob.join()
+            currentCoroutineContext().ensureActive()
+            if (!isAuthorized() || writeRevision != workflowRevision) return
+        }
         val followUpPending = workflowRefresh.hasPending
         val result =
             WorkflowResourcesState(
-                confirmed = confirmed.forThread(ids),
+                confirmed = filtered,
                 checking = followUpPending,
                 readStart = state.readStart.takeIf { followUpPending },
                 confirmedIds = ids,
@@ -1226,7 +1240,6 @@ class ArtifactCatalogModel(
         }
         catalogs.keys.removeAll { it.chatThreadId == threadId }
         relatedChatsCache.remove(threadId)
-        workflowReferences.remove(threadId)
 
         val activeCatalogMatches = activeCatalogState.query.chatThreadId == threadId
         val evictActiveByCatalog = activeCatalogMatches && catalogVisible

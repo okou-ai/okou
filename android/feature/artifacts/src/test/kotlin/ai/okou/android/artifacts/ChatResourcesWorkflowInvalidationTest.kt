@@ -429,9 +429,14 @@ class ChatResourcesWorkflowInvalidationTest {
             )
 
             // Removing an automation leaves the historical reference and visible workspace
-            // workflow intact; evicting another chat must not clear chat A's workflows either.
+            // workflow intact; evicting another chat hides only that chat and recovers it later.
             unavailable.value = setOf(TEST_CHAT_IN_PROJECT)
             runCurrent()
+            assertEquals(
+                ArtifactCatalogFailure.ChatUnavailable,
+                model.observeCatalog(chatB).value.failedRead,
+            )
+            assertNull(model.observeCatalog(chatB).value.workflows.confirmed)
             changes.emit(ArtifactCatalogChange(resync = true))
             secondRead.await()
             val refreshed =
@@ -447,6 +452,61 @@ class ChatResourcesWorkflowInvalidationTest {
                 listOf(WorkflowResource(WORKFLOW_LAUNCH, "Launch")),
                 cache.storedWorkflows?.items,
             )
+
+            unavailable.value = emptySet()
+            runCurrent()
+            model.query(chatB, debounce = false)
+            val recoveredB = model.awaitSettledResources(chatB)
+            assertEquals(
+                listOf(WorkflowResource(WORKFLOW_LAUNCH, "Launch")),
+                recoveredB.workflows.confirmed?.items,
+            )
+        }
+    }
+
+    @Test
+    fun leavingChatDuringWorkflowPersistenceClearsStaleRowsAndFinishesCacheWrite() {
+        val writeStarted = CompletableDeferred<Unit>()
+        val allowWrite = CompletableDeferred<Unit>()
+        val writeCount = AtomicInteger()
+        val cache =
+            InMemoryResourcesCache(
+                onSaveWorkflows = {
+                    if (writeCount.incrementAndGet() == 2) {
+                        writeStarted.complete(Unit)
+                        allowWrite.await()
+                    }
+                },
+            )
+        val changes = MutableSharedFlow<ArtifactCatalogChanges>()
+        try {
+            withArtifactCatalogModel(catalogChanges = changes, cache = cache) { api, model, _ ->
+                api.onPath("/api/workflows") { workflowsJson(WORKFLOW_LAUNCH to "Launch") }
+                model.relatedWorkflowIds(TEST_CHAT_PERSONAL, setOf(WORKFLOW_LAUNCH))
+                model.setActive(true, chatA)
+                model.awaitSettledResources(chatA)
+
+                api.onPath("/api/workflows") { "[]".toJsonResponse() }
+                changes.emit(ArtifactCatalogChange(workflowThreads = setOf(TEST_CHAT_PERSONAL)))
+                writeStarted.await()
+
+                // Leaving cancels workflowRefresh while disk persistence is still in flight;
+                // stale rows must already be gone and the sibling write must still finish.
+                model.setActive(false)
+                runCurrent()
+                assertEquals(
+                    emptyList<WorkflowResource>(),
+                    model.observeCatalog(chatA).value.workflows.confirmed?.items,
+                )
+                assertFalse(model.observeCatalog(chatA).value.workflows.checking)
+
+                allowWrite.complete(Unit)
+                runCurrent()
+                assertEquals(emptyList<WorkflowResource>(), cache.storedWorkflows?.items)
+                assertEquals(2, cache.workflowWrites.size)
+            }
+        } finally {
+            allowWrite.complete(Unit)
         }
     }
 
@@ -502,6 +562,7 @@ private fun createdChatResponse(threadId: String, title: String): MockResponse =
 
 private class InMemoryResourcesCache(
     private val onLoadWorkflows: (suspend () -> ConfirmedWorkflowResources?)? = null,
+    private val onSaveWorkflows: (suspend (ConfirmedWorkflowResources?) -> Unit)? = null,
 ) : ArtifactCatalogCache {
     private val catalogs = mutableMapOf<String, ConfirmedArtifactCatalog>()
     private val related = mutableMapOf<String, ConfirmedRelatedChats>()
@@ -538,6 +599,7 @@ private class InMemoryResourcesCache(
         onLoadWorkflows?.invoke() ?: storedWorkflows
 
     override suspend fun saveWorkflowResources(data: ConfirmedWorkflowResources?) {
+        onSaveWorkflows?.invoke(data)
         storedWorkflows = data
         workflowWrites += data
     }
