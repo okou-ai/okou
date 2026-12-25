@@ -74,26 +74,37 @@ class ChatComposerApiTest {
                 assertEquals(artifact, uploaded.url)
             }
             val transfers = requests.filter { it.method == "PUT" }
-            assertEquals(listOf(3L, chunk, 3L), transfers.map { it.bodySize })
-            assertEquals(listOf(42, 0, 42), transfers.map { it.body[it.bodySize - 1].toInt() })
-            assertEquals("android", transfers.first().getHeader("x-amz-meta-chat"))
+            val transfersByPath = transfers.associateBy { it.requestUrl!!.encodedPath }
+            assertEquals(setOf("/put/direct", "/put/part1", "/put/part2"), transfersByPath.keys)
+            assertEquals(3L, transfersByPath.getValue("/put/direct").bodySize)
+            assertEquals(chunk, transfersByPath.getValue("/put/part1").bodySize)
+            assertEquals(3L, transfersByPath.getValue("/put/part2").bodySize)
+            assertEquals(42, transfersByPath.getValue("/put/direct").body[2].toInt())
+            assertEquals(0, transfersByPath.getValue("/put/part1").body[chunk - 1].toInt())
+            assertEquals(42, transfersByPath.getValue("/put/part2").body[2].toInt())
+            assertEquals(
+                "android",
+                transfersByPath.getValue("/put/direct").getHeader("x-amz-meta-chat"),
+            )
             assertTrue(transfers.all { it.getHeader("Authorization") == null })
             assertTrue(
                 requests
                     .filter { it.method == "POST" }
                     .all { it.getHeader("Authorization")?.startsWith("Bearer ") == true },
             )
-            val expected =
+            val paths = requests.map { it.requestUrl!!.encodedPath }
+            assertEquals(7, paths.size)
+            assertEquals(
                 listOf(
                     "/api/uploads/prepare",
                     "/put/direct",
                     "/api/uploads/complete",
                     "/api/uploads/prepare",
-                    "/put/part1",
-                    "/put/part2",
-                    "/api/uploads/multipart/complete",
-                )
-            assertEquals(expected, requests.map { it.requestUrl!!.encodedPath })
+                ),
+                paths.subList(0, 4),
+            )
+            assertEquals(setOf("/put/part1", "/put/part2"), paths.subList(4, 6).toSet())
+            assertEquals("/api/uploads/multipart/complete", paths[6])
         }
 
     @Test

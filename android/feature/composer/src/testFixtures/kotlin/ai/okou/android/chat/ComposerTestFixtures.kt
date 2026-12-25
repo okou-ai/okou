@@ -130,7 +130,7 @@ fun stubAttachmentService(
         override suspend fun uploadChatAttachment(
             file: File,
             attachment: DraftChatAttachment,
-            progress: (Long) -> Unit,
+            progress: (Int) -> Unit,
         ) = upload(file, attachment)
 
         override suspend fun saveAttachmentDraft(
