@@ -152,7 +152,7 @@ fun <T : Any> NavEntry<T>.okouNavRoute(): T? = metadata[OkouNavRouteMetadataKey]
 
 @Immutable private data class OkouSceneKey(val sceneClass: KClass<*>, val key: Any)
 
-private val LocalOkouSceneLifecycleOwner = compositionLocalOf<LifecycleOwner?> { null }
+internal val LocalOkouSceneLifecycleOwner = compositionLocalOf<LifecycleOwner?> { null }
 private val LocalOkouParentInteractive = compositionLocalOf<() -> Boolean> { { true } }
 private val LocalOkouSceneContentSuppressed = compositionLocalOf { false }
 private val LocalOkouNavTransition = compositionLocalOf<Transition<EnterExitState>?> { null }
