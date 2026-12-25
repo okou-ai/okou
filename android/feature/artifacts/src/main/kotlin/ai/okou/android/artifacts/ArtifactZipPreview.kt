@@ -104,13 +104,13 @@ private fun ZipArchiveEntry.typeLabelRes(): Int =
     } else {
         when (kind) {
             ZipEntryKind.Image -> R.string.artifact_image
-            ZipEntryKind.Pdf -> R.string.artifact_pdf
+            ZipEntryKind.Pdf -> MediaR.string.artifact_pdf
             ZipEntryKind.Video -> MediaR.string.artifact_video
-            ZipEntryKind.Audio -> R.string.artifact_audio
-            ZipEntryKind.Zip -> R.string.artifact_zip
-            ZipEntryKind.Database -> R.string.artifact_database
+            ZipEntryKind.Audio -> MediaR.string.artifact_audio
+            ZipEntryKind.Zip -> MediaR.string.artifact_zip
+            ZipEntryKind.Database -> MediaR.string.artifact_database
             ZipEntryKind.Document,
-            ZipEntryKind.Other -> R.string.artifact_file
+            ZipEntryKind.Other -> MediaR.string.artifact_file
         }
     }
 

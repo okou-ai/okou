@@ -9,8 +9,6 @@ import ai.okou.android.designsystem.foundations.OkouControl
 import ai.okou.android.designsystem.foundations.OkouIconSize
 import ai.okou.android.designsystem.foundations.OkouSpace
 import ai.okou.android.rememberReducedMotion
-import ai.okou.android.settings.ModelProvider
-import ai.okou.android.settings.modelProviderIcon
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.LinearOutSlowInEasing
@@ -278,25 +276,9 @@ internal data class ComposerModelMark(
     val company: Boolean,
     /** Okou's own mark, always in the brand yellow. */
     val brand: Boolean = false,
-)
-
-internal fun composerModelMark(picker: ChatModelPickerState?): ComposerModelMark {
-    val choice = picker?.choice
-    return when {
-        picker == null -> ComposerModelMark(UiR.drawable.okou_ic_cpu, company = false)
-        picker.selectedId == null ->
-            ComposerModelMark(
-                modelProviderIcon(ModelProvider.BUILT_IN),
-                company = false,
-                brand = true,
-            )
-        choice == null -> ComposerModelMark(UiR.drawable.okou_ic_cpu, company = false)
-        else ->
-            ComposerModelMark(
-                modelProviderIcon(choice.provider),
-                company = choice.provider != ModelProvider.BUILT_IN,
-                brand = choice.provider == ModelProvider.BUILT_IN,
-            )
+) {
+    companion object {
+        val Default = ComposerModelMark(UiR.drawable.okou_ic_cpu, company = false)
     }
 }
 

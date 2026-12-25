@@ -10,6 +10,7 @@ import ai.okou.android.chat.ComposerDestination
 import ai.okou.android.chat.ComposerTarget
 import ai.okou.android.chat.ComposerWorkflowOverlay
 import ai.okou.android.chat.composerDestinationHeadroom
+import ai.okou.android.chat.rememberWorkspaceComposerAttachmentPreviews
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.foryou.ForYouAction
 import ai.okou.android.foryou.ForYouDirection
@@ -44,6 +45,15 @@ internal fun WorkspaceForYouEditor(
 ) {
     val chat = direction.chat
     val target = ComposerTarget(threadId = chat?.id, suggestionId = direction.cardId)
+    val attachmentPreviews =
+        rememberWorkspaceComposerAttachmentPreviews(
+            model = composer,
+            target = target,
+            threadId = target.threadId.orEmpty(),
+            inlineImages = attachmentImages,
+            openUploadedAttachment = openUploadedAttachment,
+            hostDraftPreviewInRoute = true,
+        )
     ChatComposerField(
         composer,
         target,
@@ -59,8 +69,7 @@ internal fun WorkspaceForYouEditor(
         },
         sendAvailable = open && !busy && direction.verified,
         attachmentPicker = attachmentPicker,
-        openUploadedAttachment = openUploadedAttachment,
-        attachmentImages = attachmentImages,
+        attachmentPreviews = attachmentPreviews,
         workflowOverlay = workflowOverlay,
         appBarHeight = appBarHeight,
         conversationSnackbar = snackbar,
@@ -84,7 +93,6 @@ internal fun WorkspaceForYouEditor(
                     UiR.drawable.okou_ic_chat_bubble,
                 )
             },
-        hostDraftPreviewInRoute = true,
         horizontalInset = inset,
         onVoiceBusy = onVoiceBusy,
     )

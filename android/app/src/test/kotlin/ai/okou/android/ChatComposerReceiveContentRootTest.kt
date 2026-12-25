@@ -4,8 +4,6 @@ import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.chat.*
 import ai.okou.android.chat.ComposerInlineMention as Mention
 import ai.okou.android.chat.ComposerMentionTarget as MentionTarget
-import ai.okou.android.entry.PendingComposerEntry
-import ai.okou.android.entry.PendingComposerEntryKind
 import ai.okou.android.state.JournalEditor
 import android.content.*
 import android.content.Context

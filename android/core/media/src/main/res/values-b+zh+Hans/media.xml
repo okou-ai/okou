@@ -58,7 +58,12 @@
     <string name="artifact_share_image">分享图片</string>
     <string name="artifact_share_preparing">正在准备分享…</string>
     <string name="artifact_unmute">取消静音</string>
+    <string name="artifact_audio">音频</string>
+    <string name="artifact_database">SQLite 数据库</string>
+    <string name="artifact_file">文件</string>
+    <string name="artifact_pdf">PDF</string>
     <string name="artifact_video">视频</string>
+    <string name="artifact_zip">压缩包</string>
     <string name="artifact_view_source">查看来源对话</string>
     <string name="inline_video_loading">正在加载视频</string>
     <string name="inline_video_unavailable">视频不可用</string>

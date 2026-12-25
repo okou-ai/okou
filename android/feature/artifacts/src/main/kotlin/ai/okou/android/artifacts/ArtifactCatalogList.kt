@@ -618,16 +618,16 @@ fun ArtifactFilter.label(): Int =
 
 fun ArtifactKind.label(): Int =
     when (this) {
-        ArtifactKind.File -> R.string.artifact_file
-        ArtifactKind.Pdf -> R.string.artifact_pdf
-        ArtifactKind.Zip -> R.string.artifact_zip
-        ArtifactKind.Database -> R.string.artifact_database
+        ArtifactKind.File -> MediaR.string.artifact_file
+        ArtifactKind.Pdf -> MediaR.string.artifact_pdf
+        ArtifactKind.Zip -> MediaR.string.artifact_zip
+        ArtifactKind.Database -> MediaR.string.artifact_database
         ArtifactKind.Website -> R.string.artifact_site
         ArtifactKind.Image -> R.string.artifact_image
         ArtifactKind.Presentation,
         ArtifactKind.PresentationFile -> MediaR.string.artifact_presentation
         ArtifactKind.Video -> MediaR.string.artifact_video
-        ArtifactKind.Audio -> R.string.artifact_audio
+        ArtifactKind.Audio -> MediaR.string.artifact_audio
         ArtifactKind.Avatar -> MediaR.string.artifact_avatar
         ArtifactKind.SharedConversation -> R.string.artifact_shared_chat
         ArtifactKind.Unavailable -> R.string.artifact_unavailable

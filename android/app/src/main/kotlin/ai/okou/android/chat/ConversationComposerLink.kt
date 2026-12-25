@@ -17,29 +17,29 @@ internal val LocalConversationComposerLink =
  * mounted editor at click time, including when a panel opened since the last composition.
  */
 @Stable
-internal class ConversationComposerLink {
+internal class ConversationComposerLink : ComposerConversationHost {
     private var controls by
         mutableStateOf<ConversationRunControls?>(null, referentialEqualityPolicy())
 
-    var followup by mutableStateOf<String?>(null)
+    override var followup by mutableStateOf<String?>(null)
         private set
 
-    val canStop by derivedStateOf { controls?.canStop == true }
-    val stopping by derivedStateOf { controls?.stopping == true }
+    override val canStop by derivedStateOf { controls?.canStop == true }
+    override val stopping by derivedStateOf { controls?.stopping == true }
 
     fun publish(controls: ConversationRunControls?, followup: String?) {
         this.controls = controls
         this.followup = followup?.takeIf { it.isNotBlank() }
     }
 
-    fun stop() {
+    override fun stop() {
         controls?.stop()
     }
 
     private var activeEditor: (() -> ChatComposerModel?)? = null
     private var changeModel: (() -> Unit)? = null
 
-    fun bindEditor(activeEditor: (() -> ChatComposerModel?)?, changeModel: (() -> Unit)?) {
+    override fun bindEditor(activeEditor: (() -> ChatComposerModel?)?, changeModel: (() -> Unit)?) {
         this.activeEditor = activeEditor
         this.changeModel = changeModel
     }

@@ -102,9 +102,9 @@ internal fun artifactPreviewDescription(
             ArtifactPreviewMode.Video ->
                 if (kind == ArtifactKind.Avatar) MediaR.string.artifact_avatar
                 else MediaR.string.artifact_video
-            ArtifactPreviewMode.Pdf -> R.string.artifact_pdf
+            ArtifactPreviewMode.Pdf -> MediaR.string.artifact_pdf
             ArtifactPreviewMode.Presentation -> MediaR.string.artifact_presentation
-            ArtifactPreviewMode.Standard -> R.string.artifact_file
+            ArtifactPreviewMode.Standard -> MediaR.string.artifact_file
         },
     )
 }

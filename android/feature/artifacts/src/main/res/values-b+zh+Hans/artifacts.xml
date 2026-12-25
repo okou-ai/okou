@@ -32,7 +32,6 @@
     <string name="artifact_filter_sites">网站</string>
     <string name="artifact_filter_images">图片</string>
     <string name="artifact_filter_presentations">演示文稿</string>
-    <string name="artifact_file">文件</string>
     <string name="artifact_site">网站</string>
     <string name="artifact_image">图片</string>
     <string name="artifact_shared_chat">共享对话</string>
@@ -90,8 +89,6 @@
     <string name="artifact_role_editor_hint">可以编辑原件。</string>
     <string name="artifact_access_changed">访问权限已变更，请核对当前设置。</string>
     <string name="artifact_website_cover_description">网站封面</string>
-    <string name="artifact_audio">音频</string>
-    <string name="artifact_pdf">PDF</string>
     <string name="artifact_pdf_load_failed">暂时无法加载 PDF</string>
     <string name="artifact_pdf_open_failed">无法打开 PDF</string>
     <string name="artifact_pdf_unavailable">PDF 不可用</string>
@@ -103,7 +100,6 @@
     <string name="artifact_pdf_password_unsupported">此设备暂不支持打开受密码保护的 PDF</string>
     <string name="artifact_pdf_link_title">打开链接？</string>
     <string name="artifact_pdf_link_unsupported">无法打开此链接。</string>
-    <string name="artifact_zip">压缩包</string>
     <plurals name="artifact_zip_file_count">
         <item quantity="other">%d 个文件</item>
     </plurals>
@@ -147,7 +143,6 @@
     <plurals name="artifact_find_filtered_rows">
         <item quantity="other">共 %2$d 行中的 %1$d 行</item>
     </plurals>
-    <string name="artifact_database">SQLite 数据库</string>
     <plurals name="artifact_sqlite_table_count">
         <item quantity="other">%d 张表</item>
     </plurals>

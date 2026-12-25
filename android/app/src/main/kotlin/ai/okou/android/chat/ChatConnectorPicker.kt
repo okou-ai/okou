@@ -7,8 +7,6 @@ import ai.okou.android.R
 import ai.okou.android.SettingsDivider
 import ai.okou.android.SettingsSheet
 import ai.okou.android.SettingsSheetFeedback
-import ai.okou.android.api.generated.ChatArchiveChatThreadsItemServiceTier
-import ai.okou.android.api.generated.SetThreadModelRequestReasoningEffort
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.components.content.OkouActionTile
 import ai.okou.android.designsystem.components.listsandrows.OkouActionRow
@@ -18,12 +16,8 @@ import ai.okou.android.designsystem.components.listsandrows.OkouValueRow
 import ai.okou.android.designsystem.components.navigationandsearch.OkouSheetDefaults
 import ai.okou.android.designsystem.foundations.OkouIconSize
 import ai.okou.android.designsystem.foundations.OkouSpace
-import ai.okou.android.feature.settings.R as SettingsR
 import ai.okou.android.rememberDestinationActivated
 import ai.okou.android.retainLivePageContent
-import ai.okou.android.settings.DefaultModelSettings
-import ai.okou.android.settings.ModelPickerContent
-import ai.okou.android.settings.ModelPickerPage
 import ai.okou.android.showFeedbackFailure
 import ai.okou.android.state.ComposerOptionsPage
 import ai.okou.android.state.ComposerOptionsPresentation
@@ -83,8 +77,7 @@ internal fun ChatConnectorOptionsButton(
     templateEnabled: Boolean,
     optionsInput: ComposerTextEdit?,
     editFromOptions: ((ComposerTextEdit) -> ComposerTextEdit) -> Boolean,
-    defaultModel: DefaultModelSettings? = null,
-    modelPicker: ChatModelPickerState? = null,
+    modelControls: ComposerModelControls? = null,
     conversationSnackbar: SnackbarHostState? = null,
     onOptionsFeedbackInOverlay: (Boolean) -> Unit = {},
     attachmentPickerActive: Boolean = false,
@@ -103,7 +96,6 @@ internal fun ChatConnectorOptionsButton(
     onRestoreEditor: () -> Unit,
 ) {
     var presentation by options
-    val modelFocus = remember { FocusRequester() }
     val modelBackFocus = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
     var restoreTrigger by remember { mutableStateOf(false) }
@@ -118,10 +110,13 @@ internal fun ChatConnectorOptionsButton(
     val activated = rememberDestinationActivated(page != ComposerOptionsPage.Closed)
     val open = interactive && page != ComposerOptionsPage.Closed && activated
     val routeFeedback by rememberUpdatedState(onOptionsFeedbackInOverlay)
-    if (open) {
-        LifecycleResumeEffect(defaultModel) {
-            defaultModel?.showComposerOptions(true)
-            onPauseOrDispose { defaultModel?.showComposerOptions(false) }
+    val latestModelControls by rememberUpdatedState(modelControls)
+    val modelOptionsOwner = modelControls?.optionsOwner
+    if (open && modelOptionsOwner != null) {
+        LifecycleResumeEffect(modelOptionsOwner) {
+            val active = latestModelControls
+            active?.setOptionsVisible(true)
+            onPauseOrDispose { active?.setOptionsVisible(false) }
         }
     }
     LaunchedWhenInteractive(editAvailable) {
@@ -163,10 +158,9 @@ internal fun ChatConnectorOptionsButton(
             presentation = ComposerOptionsPresentation()
         }
     }
-    val modelState = modelPicker?.defaults
-    val catalogUnavailable = modelState?.catalogUnavailable == true && modelState.options == null
-    val showModel = showModelRow && (workspacePreparing || modelPicker?.visible == true)
-    val modelEnabled = modelPicker?.enabled == true
+    val catalogUnavailable = modelControls?.catalogUnavailable == true
+    val showModel = showModelRow && (workspacePreparing || modelControls?.visible == true)
+    val modelEnabled = modelControls?.enabled == true
     val canPickAttachments = pickAttachment != null && hasDraft
     val templates = composer.templates?.takeIf { target.suggestionId == null }
     val canBrowseTemplates = templates != null && templateEnabled
@@ -207,8 +201,9 @@ internal fun ChatConnectorOptionsButton(
     }
     val optionsScroll = rememberScrollState()
     val focusedModel = rememberSavedKey()
-    val showingModels = page == ComposerOptionsPage.ModelList && modelPicker != null
-    val showingModel = showingModels || page == ComposerOptionsPage.Model && modelPicker != null
+    val hasModelPicker = modelControls?.hasPicker == true
+    val showingModels = page == ComposerOptionsPage.ModelList && hasModelPicker
+    val showingModel = showingModels || page == ComposerOptionsPage.Model && hasModelPicker
     val showingVisualization =
         page == ComposerOptionsPage.Visualization && target.suggestionId == null
     val configuring = page == ComposerOptionsPage.TemplateSettings
@@ -296,7 +291,7 @@ internal fun ChatConnectorOptionsButton(
         when {
             request != null -> stringResource(R.string.composer_chrome_profiles)
             showingTemplates -> stringResource(R.string.composer_templates)
-            showingModels -> stringResource(SettingsR.string.settings_model_list)
+            showingModels -> modelControls.listPageTitle
             showingModel -> stringResource(R.string.composer_model_settings)
             showingVisualization -> stringResource(R.string.visualization_title)
             else -> stringResource(R.string.chat_options_title)
@@ -357,22 +352,17 @@ internal fun ChatConnectorOptionsButton(
                 }
             ComposerOptionsPage.Model,
             ComposerOptionsPage.ModelList ->
-                ChatOptionsModelPage(
-                    page =
-                        if (entryPage == ComposerOptionsPage.ModelList) ModelPickerPage.Models
-                        else ModelPickerPage.Settings,
-                    openPage = {
+                modelControls?.PickerContent(
+                    listPage = entryPage == ComposerOptionsPage.ModelList,
+                    openList = { list ->
                         presentation =
                             presentation.copy(
                                 page =
-                                    if (it == ModelPickerPage.Models) ComposerOptionsPage.ModelList
+                                    if (list) ComposerOptionsPage.ModelList
                                     else ComposerOptionsPage.Model,
                             )
                     },
                     focusedModel = focusedModel,
-                    composer = composer,
-                    target = target,
-                    picker = modelPicker,
                     backFocus = modelBackFocus,
                 )
             ComposerOptionsPage.Options ->
@@ -483,9 +473,9 @@ internal fun ChatConnectorOptionsButton(
                                     if (catalogUnavailable)
                                         stringResource(UiR.string.chat_list_first_load_failed)
                                     else
-                                        modelPicker
+                                        modelControls
                                             ?.takeIf { it.selectionKnown }
-                                            ?.label()
+                                            ?.label
                                             .orEmpty(),
                                     Modifier.testTag("chat-options-model").semantics {
                                         if (catalogUnavailable) liveRegion = LiveRegionMode.Polite
@@ -574,99 +564,6 @@ internal fun ChatConnectorOptionsButton(
         feedback = SettingsSheetFeedback(feedback, manageTimeout = conversationSnackbar == null),
         containerColor = sheetGround,
         content = pageContent,
-    )
-}
-
-@Composable
-private fun ChatOptionsModelPage(
-    page: ModelPickerPage,
-    openPage: (ModelPickerPage) -> Unit,
-    focusedModel: MutableState<String?>,
-    composer: ChatComposerModel,
-    target: ComposerTarget,
-    picker: ChatModelPickerState?,
-    backFocus: FocusRequester,
-) {
-    if (picker == null) return
-    val modelState = picker.defaults
-    val catalogUnavailable = modelState.catalogUnavailable && modelState.options == null
-    val conversationModel = picker.conversation
-    val selectedId = picker.selectedId
-    val choice = picker.choice
-    val modelChoices = picker.choices
-    val selection = picker.selection
-    ModelPickerContent(
-        page = page,
-        openPage = openPage,
-        choices = modelChoices,
-        selectedId = selectedId,
-        selectionKnown = picker.selectionKnown,
-        effort = choice?.let { selection.effortFor(it) },
-        fast = selection.fast && choice?.fastMultiplier != null,
-        select = { id ->
-            val selectedChoice = modelChoices?.firstOrNull { it.id == id && it.canSelect }
-            if (id == null || selectedChoice != null) {
-                if (conversationModel != null) {
-                    if (id != selectedId)
-                        conversationModel.chats.saveConversationModel(
-                            conversationModel.confirmed.id,
-                            id,
-                            null,
-                            false,
-                            selectingModel = true,
-                        )
-                } else {
-                    val next =
-                        selectedChoice?.let {
-                            selection.withModel(it, fast = id == selectedId && selection.fast)
-                        } ?: selection.copy(model = null, fast = false)
-                    composer.editDraftModel(target, next)
-                }
-            }
-        },
-        selectEffort = { effort ->
-            if (choice != null && effort in choice.efforts) {
-                if (conversationModel == null)
-                    composer.editDraftModel(
-                        target,
-                        selection.withModel(choice, selection.fast, effort),
-                    )
-                else if (effort != selection.effortFor(choice)) {
-                    val preserveServerTier =
-                        when (picker.tier) {
-                            ChatArchiveChatThreadsItemServiceTier.ULTRAFAST ->
-                                choice.supportsUltrafast
-                            ChatArchiveChatThreadsItemServiceTier.PRIORITY ->
-                                choice.fastMultiplier != null
-                            // Another client may have selected a speed since we saw Standard.
-                            null -> choice.fastMultiplier != null || choice.supportsUltrafast
-                        }
-                    conversationModel.chats.saveConversationModel(
-                        conversationModel.confirmed.id,
-                        choice.id,
-                        SetThreadModelRequestReasoningEffort.valueOf(effort.name),
-                        fast = if (preserveServerTier) null else false,
-                    )
-                }
-            }
-        },
-        selectFast = { enabled ->
-            if (choice?.fastMultiplier != null) {
-                if (conversationModel == null)
-                    composer.editDraftModel(target, selection.withModel(choice, fast = enabled))
-                else if (enabled != selection.fast)
-                    conversationModel.chats.saveConversationModel(
-                        conversationModel.confirmed.id,
-                        choice.id,
-                        null,
-                        enabled,
-                    )
-            }
-        },
-        focusedModel = focusedModel,
-        backFocus = backFocus,
-        catalogUnavailable = catalogUnavailable,
-        catalogReadStartedAt = modelState.catalogReadStartedAt,
     )
 }
 

@@ -5,21 +5,17 @@ import ai.okou.android.LaunchedWhileInteractive
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.OkouHaptic
 import ai.okou.android.R
-import ai.okou.android.artifacts.InlineArtifactImages
 import ai.okou.android.currentWindowSizeDp
 import ai.okou.android.designsystem.foundations.LocalOkouColors
 import ai.okou.android.designsystem.foundations.OkouControl
 import ai.okou.android.designsystem.foundations.OkouMotion
 import ai.okou.android.designsystem.foundations.OkouSpace
-import ai.okou.android.entry.PendingComposerEntry
 import ai.okou.android.isShortWindowHeight
 import ai.okou.android.rememberDestinationResumed
 import ai.okou.android.rememberOkouHaptics
 import ai.okou.android.rememberReducedMotion
 import ai.okou.android.retainLivePageContent
-import ai.okou.android.settings.DefaultModelSettings
 import ai.okou.android.showFeedbackFailure
-import ai.okou.android.state.ComposerDestinationPanel
 import ai.okou.android.state.ComposerOptionsPage
 import ai.okou.android.state.ComposerOptionsPresentation
 import ai.okou.android.state.JournalEditor
@@ -354,13 +350,11 @@ private class ComposerEditorWiring(
 )
 
 private class ComposerCardControls(
-    val defaultModel: DefaultModelSettings?,
-    val modelPicker: ChatModelPickerState?,
+    val modelControls: ComposerModelControls?,
     val conversationSnackbar: SnackbarHostState?,
     val onOptionsFeedbackInOverlay: (Boolean) -> Unit,
     val attachmentPicker: ChatAttachmentPicker?,
-    val openUploaded: ((ChatAttachmentReference) -> Unit)?,
-    val attachmentImages: InlineArtifactImages?,
+    val attachmentPreviews: ComposerAttachmentPreviews?,
     val workspacePreparing: Boolean,
     val editingEnabled: Boolean,
     val dismissOverlaysToken: Int,
@@ -368,7 +362,6 @@ private class ComposerCardControls(
     val onChatOptionsDismissed: () -> Unit,
     val openOptions: (ComposerOptionsPage) -> Unit,
     val onRestoreEditorAfterOptions: () -> Unit,
-    val hostDraftPreviewInRoute: Boolean,
     val hasText: Boolean,
     val draftEmpty: Boolean,
     val placeholder: String,
@@ -401,13 +394,11 @@ internal fun ChatComposerField(
     isCurrentDestination: () -> Boolean = { model.draftPreviewVisit == null },
     sendAvailable: Boolean = true,
     workspacePreparing: Boolean = false,
-    defaultModel: DefaultModelSettings? = null,
-    modelPicker: ChatModelPickerState? = null,
+    modelControls: ComposerModelControls? = null,
     conversationSnackbar: SnackbarHostState? = null,
     onOptionsFeedbackInOverlay: (Boolean) -> Unit = {},
     attachmentPicker: ChatAttachmentPicker? = null,
-    openUploadedAttachment: ((ChatAttachmentReference) -> Unit)? = null,
-    attachmentImages: InlineArtifactImages? = null,
+    attachmentPreviews: ComposerAttachmentPreviews? = null,
     workflowOverlay: ComposerWorkflowOverlay? = null,
     appBarHeight: Dp = 64.dp,
     inputLabel: Int = R.string.composer_message,
@@ -415,23 +406,23 @@ internal fun ChatComposerField(
     editAvailable: Boolean = true,
     sendContextVersion: String? = null,
     submitInPlace: ((AttachmentSkip?) -> Unit)? = null,
-    sendProjects: List<ConfirmedProject>? = null,
+    destinationPicker: ComposerDestinationPicker? = null,
     sendDestination: ComposerDestination? = null,
     compactForIme: Boolean = false,
     dismissOverlaysToken: Int = 0,
     dismissChatOptions: Boolean = false,
     onChatOptionsDismissed: () -> Unit = {},
     editorKey: Any = target.key,
-    hostDraftPreviewInRoute: Boolean = false,
     pendingEntry: PendingComposerEntry? = null,
     onPendingEntryHandled: (String) -> Unit = {},
     horizontalInset: Dp = composerHorizontalInset(currentWindowSizeDp()),
     onVoiceBusy: (Boolean) -> Unit = {},
-    conversationLink: ConversationComposerLink? = null,
+    conversationHost: ComposerConversationHost? = null,
 ) {
     val inputState = model.uiState.collectAsStateWithLifecycle()
+    val hasDestinationPicker = destinationPicker != null
     val state by
-        rememberComposerTargetSlice(inputState, target, chooseDestination = sendProjects != null)
+        rememberComposerTargetSlice(inputState, target, chooseDestination = hasDestinationPicker)
     val focus = LocalFocusManager.current
     val entry = state.entry
     val mentions = state.mentions
@@ -484,7 +475,8 @@ internal fun ChatComposerField(
     val resumed = rememberDestinationResumed()
     val inputMode = LocalInputModeManager.current
     val selectedDestination = entry.destinationFor(target)
-    val destinationState = rememberComposerDestinationState(target.key, sendProjects != null)
+    val destinationReturnFocus =
+        remember(target.key) { mutableStateOf<Pair<ComposerDraftPosition, Boolean>?>(null) }
     val controller = remember(input, model, target) { ComposerTextController(input, model, target) }
     DisposableEffect(controller) { onDispose { controller.synchronize() } }
     val options = rememberComposerOptions(target.key)
@@ -506,47 +498,53 @@ internal fun ChatComposerField(
     val latestActiveControllerState = rememberUpdatedState(activeController)
     val latestActiveInputState = rememberUpdatedState(activeInput)
     val latestActiveFocusState = rememberUpdatedState(activeFocus)
+    val latestAnyEditorFocused = rememberUpdatedState(anyEditorFocused)
+    val latestImeVisible = rememberUpdatedState(imeVisible)
     fun synchronizeAll() {
         controller.synchronize()
         blockHandles.values.forEach { it.controller.synchronize() }
     }
     val latestSynchronizeAll by rememberUpdatedState(::synchronizeAll)
-    val captureDestinationReturn = rememberUpdatedState {
-        synchronizeAll()
-        destinationState.returnFocus.value =
-            if (anyEditorFocused) latestActiveInputState.value.draftPosition() to imeVisible
-            else null
-        destinationState.panel.value = ComposerDestinationPanel.Picker
-    }
-    val openDestination = remember(target.key) { { captureDestinationReturn.value() } }
+    val captureDestinationReturn =
+        rememberUpdatedState<() -> Unit> {
+            synchronizeAll()
+            destinationReturnFocus.value =
+                if (anyEditorFocused) latestActiveInputState.value.draftPosition() to imeVisible
+                else null
+            destinationPicker?.open()
+        }
+    val openDestination: () -> Unit = remember(target.key) { { captureDestinationReturn.value() } }
     val workspaceSendPending = state.workspaceSendPending
     val canChooseDestination =
-        sendProjects != null &&
+        hasDestinationPicker &&
             !workspaceSendPending &&
             entry.pending?.firstInput == null &&
             entry.createdThreadId == null
     val destination =
-        resolveComposerDestination(
-            entry = entry,
-            selectedDestination = selectedDestination,
-            hasDraft = state.hasDraft,
-            workspaceSendPending = workspaceSendPending,
-            sendProjects = sendProjects,
-            sendDestination = sendDestination,
-            openDestination = openDestination,
-        )
-    ComposerDestinationHost(
-        model = model,
-        target = target,
-        selectedDestination = selectedDestination,
+        sendDestination
+            ?: destinationPicker
+                ?.takeIf { entry.pending?.firstInput == null && entry.createdThreadId == null }
+                ?.destination(
+                    selected = selectedDestination,
+                    selectionEnabled = !workspaceSendPending && state.hasDraft,
+                    onSelect = openDestination,
+                )
+    ComposerDestinationEffects(
+        destinationPicker = destinationPicker,
+        returnFocus = destinationReturnFocus,
         hasDraft = state.hasDraft,
         canChooseDestination = canChooseDestination,
-        sendProjects = sendProjects,
-        destinationState = destinationState,
-        dismissOverlaysToken = dismissOverlaysToken,
-        dismissChatOptions = dismissChatOptions,
         latestActiveInput = latestActiveInputState,
         latestActiveFocus = latestActiveFocusState,
+    )
+    destinationPicker?.Overlay(
+        selected = selectedDestination,
+        visible =
+            canChooseDestination &&
+                state.hasDraft &&
+                dismissOverlaysToken == 0 &&
+                !dismissChatOptions,
+        onSelect = { model.selectDestination(target, it) },
     )
     val editorDescription =
         destination
@@ -565,17 +563,24 @@ internal fun ChatComposerField(
             editAvailable && (target.suggestionId == null || (hasDraft && entry.pending == null)),
         )
     val uploadedAttachmentReturn = rememberUploadedAttachmentReturn(target.key)
-    val openUploaded = openUploadedAttachment?.let { open ->
-        { attachment: ChatAttachmentReference ->
-            synchronizeAll()
-            uploadedAttachmentReturn.value =
-                UploadedAttachmentReturn(
-                    latestActiveInputState.value.selection,
-                    anyEditorFocused,
-                    imeVisible,
-                )
-            open(attachment)
-        }
+    val resolvedAttachmentPreviews = attachmentPreviews?.let { previews ->
+        val openUploaded = previews.openUploaded
+        if (openUploaded == null) previews
+        else
+            remember(previews, openUploaded, uploadedAttachmentReturn) {
+                object : ComposerAttachmentPreviews by previews {
+                    override val openUploaded: (ChatAttachmentReference) -> Unit = { attachment ->
+                        latestSynchronizeAll()
+                        uploadedAttachmentReturn.value =
+                            UploadedAttachmentReturn(
+                                latestActiveInputState.value.selection,
+                                latestAnyEditorFocused.value,
+                                latestImeVisible.value,
+                            )
+                        openUploaded(attachment)
+                    }
+                }
+            }
     }
     controller.editingEnabled = editingEnabled && !state.hasFeedback
     controller.currentShortWindow = shortWindow
@@ -653,7 +658,7 @@ internal fun ChatComposerField(
     // Opening the sheet can dismiss the IME and switch to the inline layout.
     val attachmentsOpen = if (state.attachments.isNotEmpty()) rememberSavedBoolean() else null
     fun editorCovered() =
-        destinationState.panel.value != null ||
+        destinationPicker?.isOpen == true ||
             options.value.page != ComposerOptionsPage.Closed ||
             attachmentsOpen?.value == true ||
             voiceInput?.capture?.holding == true ||
@@ -674,7 +679,7 @@ internal fun ChatComposerField(
             !state.hasFeedback &&
             !keepEditorOpen &&
             !editorCovered() &&
-            destinationState.returnFocus.value == null &&
+            destinationReturnFocus.value == null &&
             uploadedAttachmentReturn.value == null &&
             suggestions.restoreKeyboard == null &&
             attachmentPicker?.active != true &&
@@ -706,25 +711,26 @@ internal fun ChatComposerField(
             attachmentConfirmation == null
     }
 
-    if (conversationLink != null) {
+    if (conversationHost != null) {
         SideEffect {
-            conversationLink.bindEditor(
+            conversationHost.bindEditor(
                 activeEditor = ::activeEditor,
                 changeModel = {
-                    if (editingEnabled && modelPicker != null) {
+                    if (editingEnabled && modelControls?.hasPicker == true) {
                         openOptions(ComposerOptionsPage.Model)
                     }
                 },
             )
         }
-        DisposableEffect(conversationLink) {
-            onDispose { conversationLink.bindEditor(null, null) }
+        DisposableEffect(conversationHost) {
+            onDispose { conversationHost.bindEditor(null, null) }
         }
     }
     val restoreSendFocus = remember(model, target, draftKey) { mutableStateOf(false) }
     LaunchedEffect(dismissOverlaysToken) {
         if (dismissOverlaysToken > 0) {
-            destinationState.clear()
+            destinationPicker?.dismiss()
+            destinationReturnFocus.value = null
             inputBeforeOptions = null
             uploadedAttachmentReturn.value = null
             model.consumeDraftPreviewReturn(target.key, draftKey)
@@ -762,8 +768,7 @@ internal fun ChatComposerField(
         haptics(OkouHaptic.Send)
         focus.clearFocus()
         beforeSend()
-        if (submitInPlace == null)
-            editor.send(target, defaultModel?.state?.value?.options?.asDraftModelPolicy(), skip)
+        if (submitInPlace == null) editor.send(target, modelControls?.resolveSendPolicy(), skip)
         else submitInPlace(skip)
         return true
     }
@@ -801,10 +806,10 @@ internal fun ChatComposerField(
     val draftEmpty =
         !hasText && mentions.isEmpty() && !state.hasFeedback && state.attachments.isEmpty()
     // iOS keeps Stop where the thumb already is, until the reader has something to send.
-    val stopping = conversationLink?.stopping == true
-    val runActive = stopping || conversationLink?.canStop == true
+    val stopping = conversationHost?.stopping == true
+    val runActive = stopping || conversationHost?.canStop == true
     val suggestion =
-        conversationLink?.followup?.takeIf {
+        conversationHost?.followup?.takeIf {
             !runActive && draftEmpty && editingEnabled && hasDraft && sendAvailable && !voiceBusy
         }
     val primaryRole =
@@ -960,19 +965,18 @@ internal fun ChatComposerField(
         )
     val controls =
         ComposerCardControls(
-            defaultModel = defaultModel,
-            modelPicker = modelPicker,
+            modelControls = modelControls,
             conversationSnackbar = conversationSnackbar,
             onOptionsFeedbackInOverlay = onOptionsFeedbackInOverlay,
             attachmentPicker = attachmentPicker,
-            openUploaded = openUploaded,
-            attachmentImages = attachmentImages,
+            attachmentPreviews = resolvedAttachmentPreviews,
             workspacePreparing = workspacePreparing,
             editingEnabled = editingEnabled,
             dismissOverlaysToken = dismissOverlaysToken,
             dismissChatOptions = dismissChatOptions,
             onChatOptionsDismissed = {
-                destinationState.clear()
+                destinationPicker?.dismiss()
+                destinationReturnFocus.value = null
                 inputBeforeOptions = null
                 onChatOptionsDismissed()
             },
@@ -987,7 +991,6 @@ internal fun ChatComposerField(
                 }
                 inputBeforeOptions = null
             },
-            hostDraftPreviewInRoute = hostDraftPreviewInRoute,
             hasText = hasText,
             draftEmpty = draftEmpty,
             placeholder = placeholder,
@@ -1006,7 +1009,7 @@ internal fun ChatComposerField(
                 when (primaryRole) {
                     ComposerPrimaryRole.Stop -> {
                         haptics(OkouHaptic.Stop)
-                        conversationLink?.stop()
+                        conversationHost?.stop()
                     }
                     ComposerPrimaryRole.AcceptFollowup -> {
                         haptics(OkouHaptic.Selection)
@@ -1030,7 +1033,7 @@ internal fun ChatComposerField(
         attachments = attachments,
         clips = clips,
         destination = destination,
-        hasSendProjects = sendProjects != null,
+        hasDestinationPicker = hasDestinationPicker,
         previewVisit = previewVisit,
         attachmentsOpen = attachmentsOpen,
         returnImage = returnImage,
@@ -1072,10 +1075,9 @@ internal fun ChatComposerField(
     )
     ComposerDraftPreviewModal(
         model = model,
-        target = target,
         previewVisit = previewVisit,
-        hostDraftPreviewInRoute = hostDraftPreviewInRoute,
         attachments = attachments,
+        previews = resolvedAttachmentPreviews,
     )
 }
 
@@ -1200,7 +1202,7 @@ private fun ComposerSurfaceBody(
     attachments: List<DraftChatAttachment>,
     clips: List<DraftChatAttachment>,
     destination: ComposerDestination?,
-    hasSendProjects: Boolean,
+    hasDestinationPicker: Boolean,
     previewVisit: ChatDraftPreviewVisit?,
     attachmentsOpen: MutableState<Boolean>?,
     returnImage: MutableState<String?>,
@@ -1228,7 +1230,7 @@ private fun ComposerSurfaceBody(
         // New Chat floats the destination above the card. Keep its touch target inside
         // the space below the app bar, including while the chip is animating out.
         val headroom =
-            if (hasSendProjects) {
+            if (hasDestinationPicker) {
                 composerDestinationHeadroom(interactive = true) - ChatComposerTopInset
             } else 0.dp
         val viewport =
@@ -1367,22 +1369,23 @@ private fun ComposerDraftAttachmentsSection(
                         )
                     }
                 },
-                openUploaded = controls.openUploaded,
-                remoteImages = controls.attachmentImages,
-                threadId = target.threadId.orEmpty(),
-                openLocalPreview = { previewTarget ->
-                    if (restoreImageKeyboard) keyboard?.hide()
-                    model.showDraftPreview(
-                        ChatDraftPreviewVisit(
-                            composerTarget = target,
-                            targetKey = target.key,
-                            draftKey = draftKey,
-                            target = previewTarget,
-                            restoreKeyboard = restoreImageKeyboard,
-                            inModal = !controls.hostDraftPreviewInRoute,
-                        ),
-                    )
-                },
+                previews = controls.attachmentPreviews,
+                openLocalPreview =
+                    controls.attachmentPreviews?.let { previews ->
+                        { previewTarget ->
+                            if (restoreImageKeyboard) keyboard?.hide()
+                            model.showDraftPreview(
+                                ChatDraftPreviewVisit(
+                                    composerTarget = target,
+                                    targetKey = target.key,
+                                    draftKey = draftKey,
+                                    target = previewTarget,
+                                    restoreKeyboard = restoreImageKeyboard,
+                                    inModal = !previews.hostDraftPreviewInRoute,
+                                ),
+                            )
+                        }
+                    },
                 restoreImage = returnImage.value,
                 onImageFocusRestored = { returnImage.value = null },
                 editAvailable = controls.editingEnabled,
@@ -1441,19 +1444,19 @@ private fun ComposerInputCard(
     val modelInCapsule = !metrics.canOpen && metrics.windowWidth >= ModelInCapsuleMinimumWidth
     val modelButton: (@Composable () -> Unit)? =
         // A workspace still loading keeps the mark's place.
-        if (controls.modelPicker?.visible != true && !controls.workspacePreparing) null
+        if (controls.modelControls?.visible != true && !controls.workspacePreparing) null
         else {
             {
                 ComposerModelButton(
-                    composerModelMark(controls.modelPicker),
-                    label = controls.modelPicker?.label().orEmpty(),
+                    controls.modelControls?.mark ?: ComposerModelMark.Default,
+                    label = controls.modelControls?.label.orEmpty(),
                     onClick = { controls.openOptions(ComposerOptionsPage.Model) },
                     enabled =
-                        controls.modelPicker?.opens == true &&
+                        controls.modelControls?.opens == true &&
                             controls.editingEnabled &&
                             !controls.workspacePreparing &&
                             !controls.voiceBusy,
-                    needsAttention = controls.modelPicker?.needsAttention == true,
+                    needsAttention = controls.modelControls?.needsAttention == true,
                 )
             }
         }
@@ -1666,8 +1669,7 @@ private fun ComposerCardLeadingActions(
             wiring.activeFocus,
             visualization = visualization,
             visualizationEnabled = visualizationEnabled,
-            defaultModel = controls.defaultModel,
-            modelPicker = controls.modelPicker,
+            modelControls = controls.modelControls,
             conversationSnackbar = controls.conversationSnackbar,
             onOptionsFeedbackInOverlay = controls.onOptionsFeedbackInOverlay,
             buttonFocus = wiring.attachmentOptionsFocus,

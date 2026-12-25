@@ -59,7 +59,12 @@
     <string name="artifact_share_image">Share image</string>
     <string name="artifact_share_preparing">Preparing to share…</string>
     <string name="artifact_unmute">Unmute</string>
+    <string name="artifact_audio">Audio</string>
+    <string name="artifact_database">SQLite database</string>
+    <string name="artifact_file">File</string>
+    <string name="artifact_pdf">PDF</string>
     <string name="artifact_video">Video</string>
+    <string name="artifact_zip">Archive</string>
     <string name="artifact_view_source">View source conversation</string>
     <string name="inline_video_loading">Loading video…</string>
     <string name="inline_video_unavailable">Video unavailable</string>

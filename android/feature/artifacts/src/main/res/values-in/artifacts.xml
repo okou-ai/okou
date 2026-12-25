@@ -32,7 +32,6 @@
     <string name="artifact_filter_sites">Situs web</string>
     <string name="artifact_filter_images">Gambar</string>
     <string name="artifact_filter_presentations">Presentasi</string>
-    <string name="artifact_file">File</string>
     <string name="artifact_site">Situs web</string>
     <string name="artifact_image">Gambar</string>
     <string name="artifact_shared_chat">Percakapan bersama</string>
@@ -90,8 +89,6 @@
     <string name="artifact_role_editor_hint">Dapat mengedit konten asli.</string>
     <string name="artifact_access_changed">Akses berubah. Periksa pengaturan saat ini.</string>
     <string name="artifact_website_cover_description">Sampul situs web</string>
-    <string name="artifact_audio">Audio</string>
-    <string name="artifact_pdf">PDF</string>
     <string name="artifact_pdf_load_failed">PDF tidak dapat dimuat</string>
     <string name="artifact_pdf_open_failed">PDF tidak dapat dibuka</string>
     <string name="artifact_pdf_unavailable">PDF tidak tersedia</string>
@@ -103,7 +100,6 @@
     <string name="artifact_pdf_password_unsupported">PDF yang dilindungi kata sandi tidak didukung di perangkat ini</string>
     <string name="artifact_pdf_link_title">Buka tautan?</string>
     <string name="artifact_pdf_link_unsupported">Tautan ini tidak dapat dibuka.</string>
-    <string name="artifact_zip">Arsip</string>
     <plurals name="artifact_zip_file_count">
         <item quantity="other">%d file</item>
     </plurals>
@@ -147,7 +143,6 @@
     <plurals name="artifact_find_filtered_rows">
         <item quantity="other">%1$d dari %2$d baris</item>
     </plurals>
-    <string name="artifact_database">Database SQLite</string>
     <plurals name="artifact_sqlite_table_count">
         <item quantity="other">%d tabel</item>
     </plurals>

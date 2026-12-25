@@ -150,7 +150,7 @@ internal class MailAttachmentPreviewTest : MailAppPanelFixture() {
                 }
             },
         ) {
-            val pdfSummary = attachmentSummary(ArtifactsR.string.artifact_pdf, 4096L)
+            val pdfSummary = attachmentSummary(MediaR.string.artifact_pdf, 4096L)
             node(hasText(pdfSummary) and inPanel).scrollAndAssertDisplayed()
             openAttachment("Proposal.pdf")
             waitTag("artifact_pdf_surface", 5_000)
@@ -253,7 +253,7 @@ internal class MailAttachmentPreviewTest : MailAppPanelFixture() {
                 failGate.complete(Unit)
             },
         ) {
-            val fileSummary = attachmentSummary(ArtifactsR.string.artifact_file, 64L)
+            val fileSummary = attachmentSummary(MediaR.string.artifact_file, 64L)
             val panelDialog = compose.runOnIdle { checkNotNull(ShadowDialog.getLatestDialog()) }
             fun openLoadingSheet(name: String, started: AtomicReference<File?>): Dialog {
                 openAttachment(name)

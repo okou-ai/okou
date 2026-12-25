@@ -8,11 +8,13 @@ import ai.okou.android.R
 import ai.okou.android.SettingsModal
 import ai.okou.android.WorkspaceFeedbackLayer
 import ai.okou.android.artifacts.ArtifactDocumentActions
+import ai.okou.android.artifacts.InlineArtifactImages
 import ai.okou.android.artifacts.LocalFilePreviewItem
 import ai.okou.android.artifacts.LocalFilePreviewKind
 import ai.okou.android.artifacts.LocalFilePreviewScreen
 import ai.okou.android.artifacts.LocalFileState
 import ai.okou.android.artifacts.ReadOnlyPreviewMarkdown
+import ai.okou.android.artifacts.localFilePreviewKind
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.openMailLink
 import ai.okou.android.openWebLink
@@ -23,7 +25,9 @@ import androidx.annotation.StringRes
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -32,41 +36,99 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 
-internal sealed interface ChatDraftPreviewTarget {
-    val returnKey: String
-
-    data class Images(val keys: List<String>, val start: Int) : ChatDraftPreviewTarget {
-        override val returnKey: String
-            get() = keys[start]
+@Composable
+internal fun rememberWorkspaceComposerAttachmentPreviews(
+    model: ChatComposerModel,
+    target: ComposerTarget,
+    threadId: String,
+    inlineImages: InlineArtifactImages?,
+    openUploadedAttachment: ((ChatAttachmentReference) -> Unit)? = null,
+    hostDraftPreviewInRoute: Boolean = false,
+): ComposerAttachmentPreviews =
+    remember(
+        model,
+        target,
+        threadId,
+        inlineImages,
+        openUploadedAttachment,
+        hostDraftPreviewInRoute,
+    ) {
+        WorkspaceComposerAttachmentPreviews(
+            model = model,
+            target = target,
+            threadId = threadId,
+            inlineImages = inlineImages,
+            openUploaded = openUploadedAttachment,
+            hostDraftPreviewInRoute = hostDraftPreviewInRoute,
+        )
     }
 
-    data class File(
-        val key: String,
-        val kind: LocalFilePreviewKind,
-        val filename: String,
-        val contentType: String,
-        val size: Long?,
-    ) : ChatDraftPreviewTarget {
-        override val returnKey: String
-            get() = key
+@Stable
+private class WorkspaceComposerAttachmentPreviews(
+    private val model: ChatComposerModel,
+    private val target: ComposerTarget,
+    private val threadId: String,
+    inlineImages: InlineArtifactImages?,
+    override val openUploaded: ((ChatAttachmentReference) -> Unit)?,
+    override val hostDraftPreviewInRoute: Boolean,
+) : ComposerAttachmentPreviews {
+    override val uploadedImageThumbnail: UploadedAttachmentThumbnail? =
+        inlineImages?.let { images ->
+            { reference, modifier ->
+                ChatAttachmentImage(
+                    reference,
+                    images,
+                    threadId,
+                    localFile = null,
+                    modifier = modifier,
+                    describe = false,
+                )
+            }
+        }
+
+    override fun canPreviewLocalFile(contentType: String, filename: String): Boolean =
+        localFilePreviewKind(contentType, filename) != null
+
+    @Composable
+    override fun UnsupportedFileSheet(
+        filename: String,
+        contentType: String,
+        size: Long?,
+        file: LocalFileState,
+        tooLarge: Boolean,
+        onClose: () -> Unit,
+    ) {
+        ChatAttachmentFilePreview(
+            filename = filename,
+            contentType = contentType,
+            size = size,
+            file = file,
+            tooLarge = tooLarge,
+            close = onClose,
+        )
+    }
+
+    @Composable
+    override fun ModalPreview(
+        visit: ChatDraftPreviewVisit,
+        attachments: List<DraftChatAttachment>,
+        onClose: () -> Unit,
+    ) {
+        ModalLocalFileViewerDialog(onBack = onClose) { dismiss ->
+            key(visit) {
+                ChatDraftPreviewViewer(
+                    model = model,
+                    target = target,
+                    visit = visit,
+                    attachments = attachments,
+                    wide = false,
+                    handleSystemBack = false,
+                    onBack = dismiss,
+                )
+            }
+        }
     }
 }
-
-internal data class ChatDraftPreviewVisit(
-    val composerTarget: ComposerTarget = ComposerTarget(),
-    val targetKey: String = composerTarget.key,
-    val draftKey: String,
-    val target: ChatDraftPreviewTarget,
-    val restoreKeyboard: Boolean,
-    val inModal: Boolean = false,
-)
-
-internal data class ChatDraftPreviewReturn(
-    val targetKey: String,
-    val draftKey: String,
-    val returnKey: String,
-    val restoreKeyboard: Boolean,
-)
 
 @Composable
 internal fun ChatDraftPreviewViewer(
@@ -98,17 +160,21 @@ internal fun ChatDraftPreviewViewer(
                     }
                 is ChatDraftPreviewTarget.File -> {
                     val active = byKey[preview.key]
-                    listOf(
-                        LocalFilePreviewItem(
-                            accessKey = preview.key,
-                            kind = preview.kind,
-                            filename = active?.filename ?: preview.filename,
-                            contentType = active?.resolvedContentType() ?: preview.contentType,
-                            size = active?.size ?: preview.size,
-                            file =
-                                active?.let { LocalFileState.Ready(model.attachmentFile(it.key)) }
-                                    ?: LocalFileState.Unavailable,
-                        ),
+                    val kind = localFilePreviewKind(preview.contentType, preview.filename)
+                    val fileState =
+                        active?.let { LocalFileState.Ready(model.attachmentFile(it.key)) }
+                            ?: LocalFileState.Unavailable
+                    listOfNotNull(
+                        kind?.let {
+                            LocalFilePreviewItem(
+                                accessKey = preview.key,
+                                kind = it,
+                                filename = active?.filename ?: preview.filename,
+                                contentType = active?.resolvedContentType() ?: preview.contentType,
+                                size = active?.size ?: preview.size,
+                                file = fileState,
+                            )
+                        },
                     )
                 }
             }

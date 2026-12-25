@@ -58,7 +58,12 @@
     <string name="artifact_share_image">Bild teilen</string>
     <string name="artifact_share_preparing">Freigabe wird vorbereitet…</string>
     <string name="artifact_unmute">Stummschaltung aufheben</string>
+    <string name="artifact_audio">Audio</string>
+    <string name="artifact_database">SQLite-Datenbank</string>
+    <string name="artifact_file">Datei</string>
+    <string name="artifact_pdf">PDF</string>
     <string name="artifact_video">Video</string>
+    <string name="artifact_zip">Archiv</string>
     <string name="artifact_view_source">Ursprüngliche Unterhaltung ansehen</string>
     <string name="inline_video_loading">Video wird geladen…</string>
     <string name="inline_video_unavailable">Video nicht verfügbar</string>

@@ -58,7 +58,12 @@
     <string name="artifact_share_image">Bagikan gambar</string>
     <string name="artifact_share_preparing">Menyiapkan untuk dibagikan…</string>
     <string name="artifact_unmute">Bunyikan</string>
+    <string name="artifact_audio">Audio</string>
+    <string name="artifact_database">Database SQLite</string>
+    <string name="artifact_file">File</string>
+    <string name="artifact_pdf">PDF</string>
     <string name="artifact_video">Video</string>
+    <string name="artifact_zip">Arsip</string>
     <string name="artifact_view_source">Lihat percakapan asal</string>
     <string name="inline_video_loading">Memuat video…</string>
     <string name="inline_video_unavailable">Video tidak tersedia</string>
