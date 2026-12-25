@@ -40,8 +40,9 @@ with input controls and navigation transitions.
     changes. Compact windows keep the list and conversation on one navigation
     stack.
     Regular windows with room for a 320pt list and at least 420pt of chat
-    after safe areas and controls show them side by side. Titles in the
-    list column wrap to two lines. Accessibility text sizes prefer a stack.
+    after safe areas and controls show them side by side. In both layouts,
+    chat titles stay on one line and end with an ellipsis when they overflow.
+    Accessibility text sizes prefer a stack.
   - A vertical fold separates the list and detail at the system division.
     A horizontal fold keeps the transcript above the fold and editing below.
     Resizing preserves the current selection. Never select an unread row

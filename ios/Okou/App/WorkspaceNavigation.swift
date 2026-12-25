@@ -38,9 +38,7 @@ struct WorkspaceNavigation<Sidebar: View, ForYou: View, Chat: View>: UIViewContr
   }
 
   private func updatePages(_ coordinator: Coordinator, environment: EnvironmentValues) {
-    coordinator.list.rootView = AnyView(
-      list().environment(\.chatRowTitleLines, sidebar.hasListColumn ? 2 : 1)
-        .environment(\.self, environment))
+    coordinator.list.rootView = AnyView(list().environment(\.self, environment))
     coordinator.forYou.rootView = AnyView(forYou().environment(\.self, environment))
     coordinator.chat.content.rootView = AnyView(
       chat()
