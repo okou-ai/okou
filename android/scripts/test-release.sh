@@ -79,6 +79,10 @@ if [[ $install_emulator_flag == true ]]; then
   # SDK throughout, including while sdkmanager updates package metadata.
   install_emulator() {
     local start=$SECONDS attempt status
+    renice -n 19 -p "$BASHPID" >/dev/null
+    if [[ $(uname -s) == Linux ]]; then
+      ionice -c 3 -p "$BASHPID"
+    fi
     for attempt in 1 2; do
       mkdir -p "$device_sdk/cmdline-tools"
       cp -R "$ANDROID_HOME/cmdline-tools/17093898" "$device_sdk/cmdline-tools/"
@@ -108,6 +112,7 @@ if [[ $install_emulator_flag == true ]]; then
 
   # Job control gives each command its own process group. On failure or
   # cancellation stop the other job, including children of its shell wrapper.
+  # shellcheck disable=SC2329 # Invoked indirectly by trap EXIT.
   stop_jobs() {
     local pid
     for pid in $(jobs -pr); do
@@ -155,33 +160,107 @@ if [[ -n "${GITHUB_OUTPUT:-}" ]]; then
 fi
 
 keystore_b64=$(base64 < "$work/test.p12")
+
+stop_process_groups() {
+  local limit=$1
+  shift
+  local pid waited=0 still_running=0
+  (( $# > 0 )) || return 0
+  for pid in "$@"; do
+    kill -TERM -- "-$pid" 2>/dev/null || true
+  done
+  while (( waited < limit )); do
+    still_running=0
+    for pid in "$@"; do
+      if kill -0 -- "-$pid" 2>/dev/null; then
+        still_running=1
+        break
+      fi
+    done
+    (( still_running == 0 )) && break
+    sleep 0.1
+    waited=$((waited + 1))
+  done
+  for pid in "$@"; do
+    kill -KILL -- "-$pid" 2>/dev/null || true
+  done
+}
+
+# shellcheck disable=SC2329 # Invoked indirectly by trap EXIT.
+stop_post_build_jobs() {
+  local pids=()
+  mapfile -t pids < <(jobs -pr)
+  stop_process_groups 20 "${pids[@]}"
+  wait 2>/dev/null || true
+}
+
 if [[ $format == apk ]]; then
   signed="$artifacts/tested-app.apk"
   ANDROID_RELEASE_KEYSTORE_BASE64=$keystore_b64 \
     ANDROID_RELEASE_KEYSTORE_PASSWORD=android ANDROID_RELEASE_KEY_ALIAS=release-test \
     bash ../.github/scripts/artifacts/sign-okou-android-apk.sh "$version" "$unsigned" "$signed"
-  python3 scripts/verify-release-pair.py "$unsigned" "$mapping" "$signed" \
-    app/build/outputs/mapping/release/mapping.txt "$artifacts/pair-identity.json"
-  python3 scripts/check-release-api.py "$signed" app/build/outputs/mapping/release/mapping.txt
+  verify_release_payload() {
+    python3 scripts/verify-release-pair.py "$unsigned" "$mapping" "$signed" \
+      app/build/outputs/mapping/release/mapping.txt "$artifacts/pair-identity.json"
+    python3 scripts/check-release-api.py "$signed" app/build/outputs/mapping/release/mapping.txt
+  }
+  run_release_smoke() {
+    ANDROID_HOME="$device_sdk" ANDROID_SDK_ROOT="$device_sdk" \
+      python3 scripts/release-smoke.py "$signed" "$artifacts" "$version"
+  }
 else
   signed="$artifacts/tested-app.aab"
-  ANDROID_RELEASE_KEYSTORE_BASE64=$keystore_b64 \
-    ANDROID_RELEASE_KEYSTORE_PASSWORD=android ANDROID_RELEASE_KEY_ALIAS=release-test \
-    bash ../.github/scripts/artifacts/sign-okou-android-aab.sh "$unsigned" "$signed"
-  python3 scripts/verify-release-pair.py "$unsigned" "$mapping" "$signed" \
-    app/build/outputs/mapping/play/mapping.txt "$artifacts/pair-identity.json"
-  python3 scripts/check-release-api.py "$signed" app/build/outputs/mapping/play/mapping.txt --channel play
+  test -s "$bundletool_jar"
+  # bundletool builds and signs device splits from the bundle payload independent of the
+  # Play upload signature; verify-release-pair proves identical non-signature entries.
+  verify_release_payload() {
+    ANDROID_RELEASE_KEYSTORE_BASE64=$keystore_b64 \
+      ANDROID_RELEASE_KEYSTORE_PASSWORD=android ANDROID_RELEASE_KEY_ALIAS=release-test \
+      bash ../.github/scripts/artifacts/sign-okou-android-aab.sh "$unsigned" "$signed"
+    python3 scripts/verify-release-pair.py "$unsigned" "$mapping" "$signed" \
+      app/build/outputs/mapping/play/mapping.txt "$artifacts/pair-identity.json"
+    python3 scripts/check-release-api.py "$signed" app/build/outputs/mapping/play/mapping.txt --channel play
+  }
+  run_release_smoke() {
+    ANDROID_HOME="$device_sdk" ANDROID_SDK_ROOT="$device_sdk" \
+      OKOU_RELEASE_KEYSTORE_PASSWORD=android \
+      python3 scripts/release-smoke.py --channel play \
+        --bundletool "$bundletool_jar" --keystore "$work/test.p12" --key-alias release-test \
+        "$unsigned" "$artifacts" "$version"
+  }
 fi
 
-if [[ $device_sdk != "$ANDROID_HOME" ]]; then
-  export ANDROID_HOME="$device_sdk" ANDROID_SDK_ROOT="$device_sdk"
-fi
-if [[ $format == apk ]]; then
-  python3 scripts/release-smoke.py "$signed" "$artifacts" "$version"
+set -m
+trap 'stop_post_build_jobs; rm -rf "$work"' EXIT
+verify_release_payload </dev/null &
+verifier=$!
+run_release_smoke </dev/null &
+smoker=$!
+first=""
+first_rc=0
+wait -n -p first || first_rc=$?
+if [[ $first == "$verifier" ]]; then
+  if (( first_rc != 0 )); then
+    stop_process_groups 50 "$smoker"
+    wait "$smoker" 2>/dev/null || true
+    set +m
+    trap 'rm -rf "$work"' EXIT
+    exit "$first_rc"
+  fi
+  smoke_rc=0
+  wait "$smoker" || smoke_rc=$?
+  set +m
+  trap 'rm -rf "$work"' EXIT
+  exit "$smoke_rc"
 else
-  test -s "$bundletool_jar"
-  OKOU_RELEASE_KEYSTORE_PASSWORD=android \
-    python3 scripts/release-smoke.py --channel play \
-      --bundletool "$bundletool_jar" --keystore "$work/test.p12" --key-alias release-test \
-      "$signed" "$artifacts" "$version"
+  # Let signing and pair verification finish even if smoke failed early so tested-app.aab
+  # is retained for failure retracing and signing temp directories are cleaned up.
+  verifier_rc=0
+  wait "$verifier" || verifier_rc=$?
+  set +m
+  trap 'rm -rf "$work"' EXIT
+  if (( first_rc != 0 )); then
+    exit "$first_rc"
+  fi
+  exit "$verifier_rc"
 fi
