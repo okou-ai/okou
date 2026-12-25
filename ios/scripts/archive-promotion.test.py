@@ -431,6 +431,8 @@ class PromotionTest(unittest.TestCase):
         for name in ("ios/data space\nfile.bin", "ios/copy.bin"):
             (self.repo / name).write_bytes(b"\x00\nblob 123\n\xff\n")
         self.file("ios/CHANGELOG.md", "excluded release notes\n")
+        self.file("ios/README.md", "excluded ios readme\n")
+        self.file("ios/Okou/Resources/Fonts/README.MD", "excluded nested font docs\n")
         self.file("ios/check.sh", "#!/bin/sh\nexit 0\n")
         (self.repo / "ios/check.sh").chmod(0o755)
         self.commit()
@@ -450,7 +452,7 @@ class PromotionTest(unittest.TestCase):
                     or path
                     in (".github/workflows/ios.yml", "release-please-config.json")
                 )
-                or path == "ios/CHANGELOG.md"
+                or (path.startswith("ios/") and path.lower().endswith(".md"))
             ):
                 continue
             mode, _, oid = header.decode().split()
@@ -756,6 +758,22 @@ class PromotionTest(unittest.TestCase):
         self.assertEqual(
             decision["runUrl"], self.records["123"]["run"]["html_url"] + "/attempts/1"
         )
+
+    def test_release_reuse_survives_intervening_ios_markdown_only_commits(self):
+        tested_sha = self.base
+        self.ordinary_receipt()
+        self.file("ios/README.md", "Updated iOS docs\n")
+        self.file("ios/Okou/Resources/Fonts/README.MD", "Updated nested font docs\n")
+        self.commit()
+        self.base = self.git("rev-parse", "HEAD")
+        self.env["MERGE_GROUP_BASE_SHA"] = self.base
+        self.release()
+        decision = json.loads(self.cli("release-pr-tests", "--base", self.base))
+        self.assertTrue(decision["reuse"])
+        self.assertEqual(decision["commitSha"], tested_sha)
+        reused = json.loads(self.resolve())
+        self.assertEqual(reused["commitSha"], tested_sha)
+        self.assertEqual(reused["runId"], 123)
 
     def test_release_pr_requires_actual_app_and_package_success(self):
         self.release()
