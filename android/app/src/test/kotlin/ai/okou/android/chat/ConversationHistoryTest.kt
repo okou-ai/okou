@@ -21,7 +21,9 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.*
 import kotlinx.serialization.json.Json
 import okhttp3.mockwebserver.*
-import okio.*
+import okio.Buffer
+import okio.GzipSink
+import okio.buffer
 import org.junit.*
 import org.junit.Assert.*
 

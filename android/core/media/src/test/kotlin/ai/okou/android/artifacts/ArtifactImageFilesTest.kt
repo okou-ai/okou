@@ -14,7 +14,8 @@ import kotlinx.coroutines.runBlocking
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.mockwebserver.*
-import okio.*
+import okio.Buffer
+import okio.FileSystem
 import org.junit.*
 import org.junit.Assert.*
 import org.junit.rules.TemporaryFolder

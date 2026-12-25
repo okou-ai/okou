@@ -5,7 +5,8 @@ import android.content.*
 import android.graphics.*
 import android.hardware.display.DisplayManager
 import android.net.Uri
-import android.util.*
+import android.util.Size
+import android.util.SparseArray
 import android.view.Display
 import androidx.core.graphics.createBitmap
 import androidx.core.net.toUri

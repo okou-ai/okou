@@ -17,7 +17,9 @@ import kotlinx.coroutines.CancellationException
 import okhttp3.HttpUrl
 import okhttp3.Request
 import okhttp3.mockwebserver.*
-import okio.*
+import okio.Buffer
+import okio.FileSystem
+import okio.Path
 import okio.Path.Companion.toOkioPath
 import org.junit.*
 import org.junit.Assert.*

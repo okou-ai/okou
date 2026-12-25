@@ -8,7 +8,9 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import okhttp3.mockwebserver.*
-import okio.*
+import okio.Buffer
+import okio.GzipSink
+import okio.buffer
 import org.junit.*
 import org.junit.Assert.*
 

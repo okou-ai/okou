@@ -25,7 +25,8 @@ import kotlinx.coroutines.test.*
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
 import okhttp3.mockwebserver.*
-import okio.*
+import okio.Buffer
+import okio.ByteString
 import okio.ByteString.Companion.encodeUtf8
 import org.junit.rules.TemporaryFolder
 import retrofit2.Response
