@@ -186,6 +186,7 @@ struct ChatSidebarView: View {
     // the glass buttons.
     .safeAreaBar(edge: .top, spacing: OkouSpace.md) {
       header
+        .containerCornerOffset(.horizontal, sizeToFit: true)
         .padding(.horizontal, rowInset)
         .padding(.top, display.headerMargin)
     }

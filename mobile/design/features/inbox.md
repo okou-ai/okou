@@ -45,13 +45,16 @@ Settings, search, or More control and no divider:
     [Workspace search](workspace-search.md) hub alongside their contextual
     entries.
 - **iOS:**
-  - The Sidebar and the active conversation are always two separate full-screen
-    pages on one native navigation stack (edge-swipe right pops from the chat
-    back to the Sidebar; VoiceOver escape returns to the chat).
+  - Follow the [window and pane rules](../shared/layout-and-navigation.md#window-and-pane-rules).
+    In a stack, an edge swipe returns from the chat to the Sidebar and
+    VoiceOver escape returns to the chat. In two columns, selecting a row
+    updates the conversation in place. The circular `Hide sidebar` control
+    beside the list menu collapses the column unless a fold separates the panes.
+    A named filter takes precedence over the workspace name when space is tight.
   - Rows scroll under the header with the native `.soft` top scroll-edge blur
     (bottom scroll edge hidden) and start below the header so selection never
     touches the Liquid Glass controls. As rows scroll under the header, the
-    workspace name beside the logo fades out while both Liquid Glass controls
+    workspace name beside the logo fades out while the Liquid Glass controls
     stay visible.
   - **Workspace switcher:** `28pt` circular logo inside a `44pt` circular
     Liquid Glass control (accessible label `Workspace: <name>`, with the
@@ -526,6 +529,8 @@ actions on the same object and rolling back failed unconfirmed projections.
   status`, `Remove first emoji`, BOM, panel Snackbar retry), `Move up`/`Move
   down` Project reorder, `Create and move`, and `Chat marked as read` Undo at
   `200%` font scale.
+- On iPad, rotate and resize with a draft, switch chats, and hide and restore
+  the list. Verify the active chat, reading position, draft, and selected filter.
 - On iOS: verify `.soft` top scroll-edge blur and workspace name fade on scroll,
   `Workspace: <name>` and `Chat list` labels, collapsing status column when a
   section has no emojis/Projects, `14pt` translucent row selection, long-press

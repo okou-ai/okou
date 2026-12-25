@@ -10,10 +10,15 @@ extension EnvironmentValues {
 /// delegate's orientation policy with the presented viewer through SwiftUI.
 @MainActor
 final class ComputerOrientation {
+  // UIKit can query the app delegate before a window exists. iPadOS owns rotation
+  // even when the current window is as narrow as a phone.
+  static var followsSystemRotation: Bool { UIDevice.current.userInterfaceIdiom == .pad }
+
   private weak var landscapeView: UIView?
   private weak var activeWindow: UIWindow?
 
   func supportedOrientations(for window: UIWindow?) -> UIInterfaceOrientationMask {
+    if Self.followsSystemRotation { return .all }
     guard landscapeView != nil, let activeWindow,
       window == nil || window === activeWindow
     else { return .portrait }
@@ -22,7 +27,7 @@ final class ComputerOrientation {
 
   func rotate(_ view: UIView, landscape: Bool, failed: @escaping @MainActor () -> Void) {
     let window = view.window ?? (landscapeView === view ? activeWindow : nil)
-    guard let window, let scene = window.windowScene else {
+    guard !Self.followsSystemRotation, let window, let scene = window.windowScene else {
       failed()
       return
     }

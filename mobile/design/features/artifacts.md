@@ -210,8 +210,9 @@ failures.
     content.
 - **iOS:**
   - **Modal sheet presentation:** Every artifact preview opens in a native modal
-    navigation sheet with an inline filename title and trailing `x` close button
-    rather than a bottom-rise full-screen page or `840dp` two-pane split.
+    navigation sheet with an inline filename title and trailing `x` close button.
+    Use the system page size for documents and attachments so iPad previews
+    can use the wider reading area.
   - **Direct toolbar actions (no overflow menu):** Places contextual icon
     buttons directly before the trailing `x`: `copy` (accessible label
     `Copy content`) for ready text documents, `share` (`Share or save to Files`
