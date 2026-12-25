@@ -11,6 +11,13 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.115.12](https://github.com/okou-ai/okou/compare/api-v3.115.11...api-v3.115.12) (2026-12-25)
+
+
+### Performance Improvements
+
+* **api:** reduce browser open cdp churn, failure cleanup amplification, and reconcile overhead ([#59757](https://github.com/okou-ai/okou/issues/59757)) ([bec925e](https://github.com/okou-ai/okou/commit/bec925eae5283ceaeb3ee1d136aa6ae5e0aa7d59))
+
 ## [3.115.11](https://github.com/okou-ai/okou/compare/api-v3.115.10...api-v3.115.11) (2026-12-25)
 
 

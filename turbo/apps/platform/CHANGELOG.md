@@ -14,6 +14,13 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1365.0](https://github.com/okou-ai/okou/compare/app-v0.1364.0...app-v0.1365.0) (2026-12-25)
+
+
+### Features
+
+* **platform:** add holiday 20% off promo modal, flat gold pill, and fold referral entry ([#59565](https://github.com/okou-ai/okou/issues/59565)) ([5e9abae](https://github.com/okou-ai/okou/commit/5e9abae00e61e70e374ad84f9b95aa81b0aa1359))
+
 ## [0.1364.0](https://github.com/okou-ai/okou/compare/app-v0.1363.0...app-v0.1364.0) (2026-12-25)
 
 
