@@ -507,13 +507,14 @@ internal fun ChatComposerField(
         blockHandles.values.forEach { it.controller.synchronize() }
     }
     val latestSynchronizeAll by rememberUpdatedState(::synchronizeAll)
-    val captureDestinationReturn = rememberUpdatedState<() -> Unit> {
-        synchronizeAll()
-        destinationReturnFocus.value =
-            if (anyEditorFocused) latestActiveInputState.value.draftPosition() to imeVisible
-            else null
-        destinationPicker?.open()
-    }
+    val captureDestinationReturn =
+        rememberUpdatedState<() -> Unit> {
+            synchronizeAll()
+            destinationReturnFocus.value =
+                if (anyEditorFocused) latestActiveInputState.value.draftPosition() to imeVisible
+                else null
+            destinationPicker?.open()
+        }
     val openDestination: () -> Unit = remember(target.key) { { captureDestinationReturn.value() } }
     val workspaceSendPending = state.workspaceSendPending
     val canChooseDestination =

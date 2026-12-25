@@ -291,7 +291,7 @@ internal fun ChatConnectorOptionsButton(
         when {
             request != null -> stringResource(R.string.composer_chrome_profiles)
             showingTemplates -> stringResource(R.string.composer_templates)
-            showingModels -> modelControls?.listPageTitle.orEmpty()
+            showingModels -> modelControls.listPageTitle
             showingModel -> stringResource(R.string.composer_model_settings)
             showingVisualization -> stringResource(R.string.visualization_title)
             else -> stringResource(R.string.chat_options_title)

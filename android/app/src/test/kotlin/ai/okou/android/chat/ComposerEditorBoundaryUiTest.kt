@@ -130,13 +130,14 @@ internal class ComposerEditorBoundaryUiTest : ActivityFileFixture() {
                 label = "GPT Test",
                 needsAttention = true,
                 listPageTitle = "Pick a model",
-                sendPolicy = DraftModelPolicy {
-                    ResolvedDraftModel(
-                        model = "resolved-model",
-                        reasoningEffort = CreateThreadRequestReasoningEffort.HIGH,
-                        fast = true,
-                    )
-                },
+                sendPolicy =
+                    DraftModelPolicy {
+                        ResolvedDraftModel(
+                            model = "resolved-model",
+                            reasoningEffort = CreateThreadRequestReasoningEffort.HIGH,
+                            fast = true,
+                        )
+                    },
             )
         withDraftComposer(
             compose.activity,
