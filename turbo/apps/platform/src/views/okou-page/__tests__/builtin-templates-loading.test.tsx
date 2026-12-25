@@ -1,7 +1,7 @@
 import { builtinTemplatesContract } from "@okouai/api-contracts/contracts/builtin-templates";
 import { buildBuiltinTemplatesResponse } from "@okouai/core/builtin-templates-catalog";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test } from "vitest";
 import { click, fill, setupPage } from "../../../__tests__/page-helper.ts";
@@ -95,6 +95,107 @@ test("built-in template shelves load on demand with two-row skeletons and stay r
   ).resolves.toBeInTheDocument();
   expect(loadedPresentationShelf).not.toHaveAttribute("aria-busy");
   expect(countSkeletons(loadedPresentationShelf)).toBe(0);
+});
+
+async function openDocuments() {
+  await clickComposerAddMenuItem("Create");
+  const types = await screen.findByRole("tablist", { name: "Create" });
+  click(await within(types).findByText("Document"));
+  return screen.findByRole("group", { name: "Document templates" });
+}
+
+async function openPendingCatalog() {
+  const app = createTestRuntime(context);
+  const catalog = buildBuiltinTemplatesResponse();
+  const title = catalog.documents[0]!.title;
+  const started = context.mocks.deferred<AbortSignal>();
+  const release = context.mocks.deferred<void>();
+  const delivered = context.mocks.deferred<void>();
+  let reads = 0;
+  context.mocks.api(
+    builtinTemplatesContract.get,
+    async ({ request, respond }) => {
+      reads += 1;
+      if (reads === 1) {
+        started.resolve(request.signal);
+        await release.promise;
+        delivered.resolve();
+        return respond(200, {
+          ...catalog,
+          documents: catalog.documents.map((item) => {
+            return { ...item, title: "Former " + item.title };
+          }),
+        });
+      }
+      return respond(200, catalog);
+    },
+  );
+
+  await setupPage({ context: app, path: "/" });
+  expect(reads).toBe(0);
+  const shelf = await openDocuments();
+  const request = await started.promise;
+  expect(shelf).toHaveAttribute("aria-busy", "true");
+
+  async function checkLateResponse() {
+    await findAction("button", "Use template " + title);
+    release.resolve();
+    await delivered.promise;
+
+    const types = await screen.findByRole("tablist", { name: "Create" });
+    click(await within(types).findByText("Image"));
+    await screen.findByRole("group", { name: "Image styles" });
+    click(await within(types).findByText("Document"));
+    const latest = await screen.findByRole("group", {
+      name: "Document templates",
+    });
+    await expect(
+      findAction("button", "Use template " + title, latest),
+    ).resolves.toBeEnabled();
+    expect(
+      queryAction("button", "Use template Former " + title, latest),
+    ).toBeNull();
+    expect(reads).toBe(2);
+  }
+  return { app, request, checkLateResponse };
+}
+
+test("Switching workspaces keeps the new document templates when the old catalog arrives late", async () => {
+  const pending = await openPendingCatalog();
+  expect(pending.request.aborted).toBeFalsy();
+  const clerk = context.mocks.clerk();
+  act(() => {
+    clerk.organization({
+      activeOrg: { id: "org_next", name: "New workspace" },
+      memberships: [{ id: "org_next" }],
+    });
+    clerk.stateChanged();
+  });
+  await pending.checkLateResponse();
+});
+
+test("Switching accounts in the same workspace ignores the former member's pending catalog", async () => {
+  const pending = await openPendingCatalog();
+  expect(pending.request.aborted).toBeFalsy();
+  const clerk = context.mocks.clerk();
+  act(() => {
+    clerk.user(
+      { id: "next-member", fullName: "Next member" },
+      { token: "next-session" },
+    );
+    clerk.stateChanged();
+  });
+  await pending.checkLateResponse();
+});
+
+test("A replacement app cannot receive a late document catalog from the disposed app", async () => {
+  const { app, request, checkLateResponse } = await openPendingCatalog();
+  app.dispose();
+  expect(request.aborted).toBeTruthy();
+  cleanup();
+  await setupPage({ context: createTestRuntime(context), path: "/" });
+  await openDocuments();
+  await checkLateResponse();
 });
 
 test("A failed built-in catalog can be retried in the same session without losing the draft", async () => {
