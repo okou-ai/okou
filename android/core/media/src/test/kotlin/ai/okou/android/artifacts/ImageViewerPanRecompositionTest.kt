@@ -205,12 +205,10 @@ class ImageViewerPanRecompositionTest {
         assertEquals(ScrollEdge(Edge.NONE, Edge.NONE), harness.zoom.zoomable.scrollEdge)
     }
 
-    private fun slowDrag(deltaX: Float, deltaY: Float, steps: Int = 8) {
+    private fun slowDrag(deltaX: Float, deltaY: Float, steps: Int = 10) {
         imageNode().performTouchInput {
             down(center)
-            repeat(steps) { moveBy(Offset(deltaX / steps, deltaY / steps), delayMillis = 16L) }
-            advanceEventTime(200L)
-            moveBy(Offset.Zero)
+            repeat(steps) { moveBy(Offset(deltaX / steps, deltaY / steps), delayMillis = 160L) }
             up()
         }
         compose.waitForIdle()
@@ -276,7 +274,7 @@ class ImageViewerPanRecompositionTest {
         compose.runOnIdle { assertTrue(fitAction.action()) }
         compose.waitForIdle()
         assertFalse(harness.zoom.zoomable.isZoomed)
-        assertEquals("Fitted", stateDescription())
+        assertEquals("Fitted to screen", stateDescription())
         assertTrue(harness.lockScopeExecutions() > beforeLocks)
 
         dragDownPreview(distance = 200f)
@@ -336,7 +334,7 @@ class ImageViewerPanRecompositionTest {
             compose.runOnIdle { assertTrue(fitAction.action()) }
             compose.waitForIdle()
             assertFalse(harness.zoom.zoomable.isZoomed)
-            assertEquals("Fitted", stateDescription())
+            assertEquals("Fitted to screen", stateDescription())
 
             compose.onNodeWithTag("image_viewer_pager").performTouchInput { swipeLeft() }
             compose.waitForIdle()
@@ -360,25 +358,25 @@ class ImageViewerPanRecompositionTest {
             )
 
             // Drag right to the left image edge: Pan left disappears while Pan right remains.
-            slowDrag(deltaX = 260f, deltaY = 0f, steps = 12)
+            slowDrag(deltaX = 260f, deltaY = 0f, steps = 16)
             assertEquals(Edge.START, harness.zoom.zoomable.scrollEdge.horizontal)
             assertFalse("Pan left" in actionLabels())
             assertTrue("Pan right" in actionLabels())
 
             // Drag left to the right image edge: Pan right disappears while Pan left remains.
-            slowDrag(deltaX = -520f, deltaY = 0f, steps = 16)
+            slowDrag(deltaX = -520f, deltaY = 0f, steps = 26)
             assertEquals(Edge.END, harness.zoom.zoomable.scrollEdge.horizontal)
             assertTrue("Pan left" in actionLabels())
             assertFalse("Pan right" in actionLabels())
 
             // Return to horizontal interior: both horizontal pan actions are available again.
-            slowDrag(deltaX = 200f, deltaY = 0f, steps = 10)
+            slowDrag(deltaX = 160f, deltaY = 0f, steps = 16)
             assertEquals(Edge.NONE, harness.zoom.zoomable.scrollEdge.horizontal)
             assertTrue("Pan left" in actionLabels())
             assertTrue("Pan right" in actionLabels())
 
             // Drag down to the top image edge: Pan up disappears and pull-to-dismiss stays locked.
-            slowDrag(deltaX = 0f, deltaY = 260f, steps = 12)
+            slowDrag(deltaX = 0f, deltaY = 260f, steps = 16)
             assertEquals(Edge.START, harness.zoom.zoomable.scrollEdge.vertical)
             assertFalse("Pan up" in actionLabels())
             assertTrue("Pan down" in actionLabels())
@@ -387,13 +385,13 @@ class ImageViewerPanRecompositionTest {
             assertTrue(harness.pull.releases.isEmpty())
 
             // Drag up to the bottom image edge: Pan down disappears while Pan up remains.
-            slowDrag(deltaX = 0f, deltaY = -520f, steps = 16)
+            slowDrag(deltaX = 0f, deltaY = -520f, steps = 26)
             assertEquals(Edge.END, harness.zoom.zoomable.scrollEdge.vertical)
             assertTrue("Pan up" in actionLabels())
             assertFalse("Pan down" in actionLabels())
 
             // Return to vertical interior: all four pan directions are available again.
-            slowDrag(deltaX = 0f, deltaY = 200f, steps = 10)
+            slowDrag(deltaX = 0f, deltaY = 160f, steps = 16)
             assertEquals(ScrollEdge(Edge.NONE, Edge.NONE), harness.zoom.zoomable.scrollEdge)
             assertTrue(
                 actionLabels().containsAll(listOf("Pan left", "Pan right", "Pan up", "Pan down")),
@@ -411,7 +409,7 @@ class ImageViewerPanRecompositionTest {
         val harness =
             renderViewer(pageCount = 2, keepNeighbors = true) { solid(360, 360, Color.BLUE) }
         imageNode().assertIsFocused()
-        assertEquals("Fitted", stateDescription())
+        assertEquals("Fitted to screen", stateDescription())
         assertTrue("Zoom in" in actionLabels())
         assertFalse("Fit image" in actionLabels())
 
@@ -424,13 +422,15 @@ class ImageViewerPanRecompositionTest {
         assertTrue("Zoom out" in actionLabels())
         assertTrue("Fit image" in actionLabels())
 
+        compose.mainClock.advanceTimeBy(500L)
         imageNode().performTouchInput { doubleClick(center) }
         compose.waitForIdle()
         assertFalse(harness.zoom.zoomable.isZoomed)
-        assertEquals("Fitted", stateDescription())
+        assertEquals("Fitted to screen", stateDescription())
         assertFalse("Fit image" in actionLabels())
 
         // Pinch zooms in and updates scale semantics and locks.
+        compose.mainClock.advanceTimeBy(500L)
         imageNode().performTouchInput {
             pinch(
                 start0 = Offset(140f, 180f),
@@ -442,7 +442,7 @@ class ImageViewerPanRecompositionTest {
         }
         compose.waitForIdle()
         assertTrue(harness.zoom.zoomable.isZoomed)
-        assertNotEquals("Fitted", stateDescription())
+        assertNotEquals("Fitted to screen", stateDescription())
         assertTrue("Fit image" in actionLabels())
 
         // Keyboard + reaches maxScale (removing Zoom in), arrow pans while zoomed, - restores
@@ -472,7 +472,7 @@ class ImageViewerPanRecompositionTest {
         imageNode().performKeyInput { pressKey(Key.Zero) }
         compose.waitForIdle()
         assertFalse(harness.zoom.zoomable.isZoomed)
-        assertEquals("Fitted", stateDescription())
+        assertEquals("Fitted to screen", stateDescription())
         assertFalse("Fit image" in actionLabels())
 
         compose.onNodeWithTag("image_viewer_pager").performKeyInput { pressKey(Key.DirectionRight) }
@@ -529,6 +529,6 @@ class ImageViewerPanRecompositionTest {
             compose.runOnIdle { assertTrue(fitAction.action()) }
             compose.waitForIdle()
             assertFalse(harness.zoom.zoomable.isZoomed)
-            assertEquals("Fitted", stateDescription())
+            assertEquals("Fitted to screen", stateDescription())
         }
 }
