@@ -57,6 +57,7 @@ final class ComputerDesktopInput {
     }
   }
 
+  private(set) var privacy: ComputerPrivacy?
   private var format: DesktopFormat
   private(set) var displays: ComputerDisplays?
   private var pending: (id: Int, selection: Int)?
@@ -96,9 +97,10 @@ final class ComputerDesktopInput {
   @ObservationIgnored private var previousTouch: CGPoint?
 
   init(
-    format: DesktopFormat, watching: Bool,
+    format: DesktopFormat, watching: Bool, privacy: ComputerPrivacy? = nil,
     write: @escaping @Sendable (Data) async throws -> Void, disconnected: @escaping () -> Void
   ) {
+    self.privacy = privacy
     self.format = format
     controlling = !watching
     self.write = write
@@ -130,8 +132,35 @@ final class ComputerDesktopInput {
     enqueue(.command(bytes))
   }
 
+  func setPrivacyScreen(_ style: ComputerPrivacy.Style) {
+    guard !closed, !awaitingSelection, privacy?.request(style) == true else { return }
+    enqueue(.command(Data([8, style.rawValue])))
+  }
+
+  func receivePrivacy(_ data: Data) throws {
+    guard !closed else { throw CancellationError() }
+    guard privacy != nil else { throw ComputerConnectionFailure.invalidVideo }
+    try privacy?.receive(data)
+    if privacy?.event == .locked {
+      control(false)
+      privacy?.locked()
+    }
+  }
+
+  func changeQuality(_ quality: DesktopQuality) -> Bool {
+    guard !closed, let privacy, privacy.pending == nil, pending == nil,
+      let displays, displays.active != 0
+    else { return false }
+    control(false)
+    hasVideo = false
+    pending = (displays.active, displays.selection + 1)
+    enqueue(.command(Data([9, quality.rawValue])))
+    return true
+  }
+
   func select(_ id: Int) -> Bool {
-    guard let displays, id != selected?.id, displays.displays.contains(where: { $0.id == id })
+    guard privacy?.pending == nil, let displays, id != selected?.id,
+      displays.displays.contains(where: { $0.id == id })
     else { return false }
     control(false)
     hasVideo = false
@@ -141,10 +170,15 @@ final class ComputerDesktopInput {
   }
 
   /// The menu follows the latest request. Only its reply can replace the capture.
-  func configure(_ next: ComputerDisplays) throws -> DisplayChange {
+  func configure(_ next: ComputerDisplays, quality: DesktopQuality = .fullHD) throws
+    -> DisplayChange
+  {
     let selection = pending?.selection ?? displays?.selection ?? 0
     guard next.selection <= selection else { throw ComputerConnectionFailure.invalidVideo }
     if next.selection < selection { return .unchanged }
+    // A quality change can overtake an in-flight read. Validate only its current selection.
+    guard next.active == 0 || quality.accepts(width: next.width, height: next.height)
+    else { throw ComputerConnectionFailure.invalidVideo }
     if let old = displays, old.epoch == next.epoch {
       guard old.active == next.active, old.width == next.width, old.height == next.height,
         old.selection == next.selection

@@ -225,7 +225,7 @@ final class ComputerStream: Identifiable {
   var hasVideo: Bool { desktop?.hasVideo == true }
   var displays: ComputerDisplays? { desktop?.displays }
   var selectedDisplay: ComputerDisplays.Monitor? { desktop?.selected }
-  let quality: DesktopQuality
+  private(set) var quality: DesktopQuality
   let performance = DesktopPerformance()
   private(set) var clipboard: ComputerClipboard?
   var scale: CGFloat = 1
@@ -400,17 +400,37 @@ final class ComputerStream: Identifiable {
 
   private func enable(
     _ format: DesktopFormat, write: @escaping @Sendable (Data) async throws -> Void,
-    link: DesktopLink? = nil
+    link: DesktopLink? = nil, supportsPrivacy: Bool = false
   ) throws -> ComputerDesktopInput {
     try Task.checkCancellation()
     guard let viewport, isActive(viewport) else { throw CancellationError() }
+    let viewer = resources?.viewer
+    let host = selection.id
+    let saved = viewer?.privacyScreens[host]
+    let privacy =
+      (link?.privacy ?? supportsPrivacy)
+      ? ComputerPrivacy(
+        saved: saved,
+        remember: { [weak viewer] style in
+          viewer?.privacyScreens[host] = style == .off ? nil : style
+        },
+        locked: { [weak self] in self?.update(ComputerFrame(phase: "watching")) })
+      : nil
     let desktop = ComputerDesktopInput(
-      format: format, watching: true, write: write,
+      format: format, watching: true, privacy: privacy, write: write,
       disconnected: { [weak self] in self?.update(ComputerFrame(phase: "disconnected")) })
     self.desktop = desktop
+    if let saved { desktop.setPrivacyScreen(saved) }
     performance.path = link?.path
     if let connect = link?.clipboard { clipboard = ComputerClipboard(connect: connect) }
     return desktop
+  }
+
+  func changeQuality(_ next: DesktopQuality) {
+    guard acceptsInput, quality != next, desktop?.changeQuality(next) == true else { return }
+    quality = next
+    update(ComputerFrame(phase: "watching"))
+    viewport?.resetDisplay()
   }
 
   func selectDisplay(_ id: Int) {
@@ -419,19 +439,11 @@ final class ComputerStream: Identifiable {
     else { return }
     clipboard?.close()
     viewport.resetDisplay()
-    #if DEBUG || STAGING
-      if ComputerPicturePreview.enabled, let displays {
-        do {
-          _ = try configure(
-            ComputerPicturePreview.displays(id: id, selection: displays.selection + 1))
-        } catch { fail(error) }
-      }
-    #endif
   }
 
   private func configure(_ next: ComputerDisplays) throws -> ComputerDesktopInput.DisplayChange {
     guard !closed, let desktop else { throw CancellationError() }
-    let change = try desktop.configure(next)
+    let change = try desktop.configure(next, quality: quality)
     if change != .unchanged {
       clipboard?.close()
       viewport?.resetDisplay()
@@ -441,10 +453,34 @@ final class ComputerStream: Identifiable {
   }
 
   #if DEBUG || STAGING
+    private func previewCommand(_ packet: Data) throws {
+      guard ComputerPicturePreview.enabled, let displays, let desktop else { return }
+      if packet.count == 2, packet.first == 8, let style = packet.last {
+        if desktop.privacy?.current == .off && style != 0 {
+          _ = try configure(
+            ComputerPicturePreview.displays(
+              id: displays.active, selection: displays.selection, epoch: displays.epoch + 1))
+        }
+        try desktop.receivePrivacy(Data([style, 0]))
+      } else if packet.first == 4 || packet.first == 9 {
+        let id =
+          packet.first == 4 ? packet.dropFirst().reduce(0) { $0 << 8 | Int($1) } : displays.active
+        _ = try configure(
+          ComputerPicturePreview.displays(
+            id: id, selection: displays.selection + 1, epoch: displays.epoch + 1))
+      }
+    }
+
     private func preview() async throws {
       let format = DesktopFormat(width: 112, height: 64, codec: 1, pixelScroll: true)
       guard let viewport else { throw CancellationError() }
-      _ = try enable(format, write: ComputerPicturePreview.input(on: viewport))
+      let input = ComputerPicturePreview.input(on: viewport)
+      _ = try enable(
+        format,
+        write: { [weak self] packet in
+          await input(packet)
+          try await self?.previewCommand(packet)
+        }, supportsPrivacy: ComputerPicturePreview.enabled)
       if ComputerPicturePreview.enabled {
         _ = try configure(ComputerPicturePreview.displays(id: 1, selection: 0))
         performance.path = { ComputerPath(direct: true, milliseconds: 22) }
