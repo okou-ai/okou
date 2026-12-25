@@ -121,28 +121,35 @@ internal class AssistantRecoveryRefreshTest : AssistantRecoveryTestFixture() {
             val reconnected = f.recovery.uiState.first { it.data?.account?.accountEmail == email }
             assertEquals(listOf(resetAt), reconnected.data?.resetTimes)
 
-            // A transient 503 during in-place refresh preserves the previously displayed data.
+            // A transient 503 during in-place refresh exhausts three reads and preserves the
+            // previously displayed data.
+            val transientReads = AtomicInteger()
+            val exhausted = CompletableDeferred<Unit>()
+            val deniedReads = AtomicInteger()
+            f.api.interceptCommand { request ->
+                val path = request.requestUrl?.encodedPath.orEmpty()
+                if (path == "/api/v2/models" || path == "/api/me/3rd-party-subscriptions") {
+                    when (f.remote.readStatus) {
+                        503 -> if (transientReads.incrementAndGet() == 3) exhausted.complete(Unit)
+                        403 -> deniedReads.incrementAndGet()
+                    }
+                }
+                null
+            }
             f.remote.readStatus = 503
-            settleAfter { cycleForeground(foreground) }
+            cycleForeground(foreground)
+            exhausted.await()
+            advanceUntilIdle()
+            assertEquals(3, transientReads.get())
             assertEquals(ChatReadPhase.Ready, f.recovery.uiState.value.phase)
             assertEquals(email, f.recovery.uiState.value.data?.account?.accountEmail)
 
             // A 403 during in-place refresh clears stale details without retrying or retiring the
             // session, and a later 200 restores them.
-            val deniedReads = AtomicInteger()
-            f.api.interceptCommand { request ->
-                val path = request.requestUrl?.encodedPath.orEmpty()
-                if (
-                    f.remote.readStatus == 403 &&
-                        (path == "/api/v2/models" || path == "/api/me/3rd-party-subscriptions")
-                ) {
-                    deniedReads.incrementAndGet()
-                }
-                null
-            }
+            runStep { foreground.value = false }
             f.composer.edit(target, "Keep foreground draft")
             f.remote.readStatus = 403
-            cycleForeground(foreground)
+            foreground.value = true
             val denied = f.recovery.uiState.first { it.phase == ChatReadPhase.Failed }
             advanceUntilIdle()
             assertNull(denied.data)
@@ -154,8 +161,9 @@ internal class AssistantRecoveryRefreshTest : AssistantRecoveryTestFixture() {
             assertTrue(f.remote.inputs.isEmpty())
             assertTrue(f.remote.resets.isEmpty())
 
+            runStep { foreground.value = false }
             f.remote.readStatus = 200
-            cycleForeground(foreground)
+            foreground.value = true
             val restored = f.recovery.uiState.first { it.phase == ChatReadPhase.Ready }
             assertEquals(email, restored.data?.account?.accountEmail)
             assertEquals(listOf(resetAt), restored.data?.resetTimes)
