@@ -2,6 +2,7 @@ import { and, eq, exists, inArray, sql } from "drizzle-orm";
 import {
   connectorCatalog,
   connectorCatalogEntries,
+  connectorEnvironmentNames,
 } from "@okouai/db/runtime/connector-catalog";
 import type {
   CatalogEntry,
@@ -377,10 +378,7 @@ export const readEnvironmentRuntimeSelection$ = command(
         and(
           eq(connectorCatalogEntries.hash, connectorCatalog.hash),
           canBind
-            ? sql`EXISTS (
-                SELECT 1 FROM jsonb_array_elements(${connectorCatalogEntries.authMethods}) AS method
-                WHERE (method->'access'->'envBindings') ? ${environmentName}
-              )`
+            ? sql`${connectorEnvironmentNames(connectorCatalogEntries.authMethods)} ? ${environmentName}`
             : sql`false`,
         ),
       )
