@@ -105,6 +105,12 @@ internal sealed interface ForYouAction {
     data object DismissEvent : ForYouAction
 }
 
+private sealed interface SourceResolution {
+    data class Accepted(val chat: ChatThreadMetadata?) : SourceResolution
+
+    data object Denied : SourceResolution
+}
+
 class ForYouModel
 internal constructor(
     private val service: ForYouService,
@@ -121,6 +127,7 @@ internal constructor(
     private var summaryDirty = false
     private var deck: Job? = null
     private var deckDirty = false
+    private var skipUnverifiedSourceId: String? = null
     private var actionJob: Job? = null
     private val read = mutableSetOf<String>()
     private val reading = mutableMapOf<String, Job>()
@@ -139,6 +146,7 @@ internal constructor(
         else {
             summaryDirty = false
             deckDirty = false
+            skipUnverifiedSourceId = null
             summary?.cancel()
             summary = null
             deck?.cancel()
@@ -206,12 +214,16 @@ internal constructor(
         job.start()
     }
 
-    internal fun load() {
+    internal fun load() = load(skipUnverifiedId = null)
+
+    private fun load(skipUnverifiedId: String?) {
         if (!canReadDeck()) return
         if (deck?.isActive == true || mutable.value.busy) {
+            if (skipUnverifiedId == null) skipUnverifiedSourceId = null
             deckDirty = true
             return
         }
+        skipUnverifiedSourceId = skipUnverifiedId
         val job =
             viewModelScope.launch(start = CoroutineStart.LAZY) {
                 val owner = currentCoroutineContext()[Job]
@@ -233,7 +245,10 @@ internal constructor(
                         }
                     } while (isActive && deck === owner && deckDirty && canReadDeck())
                 } finally {
-                    if (deck === owner) deck = null
+                    if (deck === owner) {
+                        deck = null
+                        skipUnverifiedSourceId = null
+                    }
                     val started = burstStartedAt
                     if (started != null) {
                         mutable.update {
@@ -294,8 +309,15 @@ internal constructor(
             }
             return
         }
-        // A changed destination has its own retry budget and cannot invalidate this deck.
-        mutable.value.unverifiedChatId?.let(::checkSource)
+        // Destination checks have their own retry budget and cannot invalidate this deck.
+        val skip = skipUnverifiedSourceId
+        skipUnverifiedSourceId = null
+        val direction = mutable.value.direction
+        val directionChatId =
+            direction?.chat?.id?.takeUnless { responses.attempt(direction.cardId).submitted }
+        if (directionChatId != null && directionChatId != skip) {
+            checkSource(directionChatId)
+        }
     }
 
     private fun ForYouState.refreshedDirection(responses: ForYouResponses): ForYouDirection? {
@@ -305,8 +327,9 @@ internal constructor(
         val id = updated.content.customOption.threadId
         if (id == editor.card.content.customOption.threadId) return editor.copy(card = updated)
         if (id == null) return ForYouDirection(updated, null)
-        val chat = ChatThreadMetadata(id, sourceTitles[id] ?: responses.sourceTitle(id))
-        return ForYouDirection(updated, chat, verified = false)
+        val title =
+            if (id in unavailableSources) null else sourceTitles[id] ?: responses.sourceTitle(id)
+        return ForYouDirection(updated, ChatThreadMetadata(id, title), verified = false)
     }
 
     private fun pruneForDeck(cards: List<ForYouCard>): ForYouState {
@@ -445,12 +468,14 @@ internal constructor(
         deckDirty = deckDirty || deck?.isActive == true
         deck?.cancel()
         deck = null
+        skipUnverifiedSourceId = null
         mutable.value = state.copy(pendingAction = action, feedbackOpen = false, notice = null)
         val job =
             viewModelScope.launch(start = CoroutineStart.LAZY) {
                 val owner = currentCoroutineContext()[Job]
                 val responses = responsesReady.await()
                 var sendingDirection = action is ForYouAction.SendDirection
+                var deniedDirectionId: String? = null
                 try {
                     val attempt =
                         if (action is ForYouAction.Source) ForYouAttempt()
@@ -481,12 +506,12 @@ internal constructor(
                             val suggestion = card as ForYouCard.Suggestion
                             val id = suggestion.content.customOption.threadId
                             val chat =
-                                if (attempt.pendingEventId == null) id?.let { source(it) }
+                                if (!attempt.submitted) id?.let { source(it) }
                                 else
                                     attempt.pendingThreadId?.let { threadId ->
                                         ChatThreadMetadata(
                                             threadId,
-                                            state.sourceTitles[threadId]
+                                            mutable.value.sourceTitles[threadId]
                                                 ?: responses.sourceTitle(threadId),
                                         )
                                     }
@@ -503,6 +528,7 @@ internal constructor(
                                 action.direction.card,
                                 attempt,
                                 action.submit,
+                                action.direction.chat?.id,
                             )
                         is ForYouAction.Choose ->
                             choose(responses, card as ForYouCard.Suggestion, action.option, attempt)
@@ -549,11 +575,21 @@ internal constructor(
                     if (authorized()) {
                         if (sendingDirection) {
                             if (!responses.attempt(card.id).submitted) {
+                                val targetId =
+                                    (action as? ForYouAction.SendDirection)?.direction?.chat?.id
+                                if (
+                                    error is ApiFailure.Http &&
+                                        error.status == 403 &&
+                                        targetId != null &&
+                                        mutable.value.unverifiedChatId == targetId
+                                ) {
+                                    deniedDirectionId = targetId
+                                }
                                 deckDirty = true
-                                announce(
-                                    UiR.string.composer_first_send_rejected,
-                                    cardId = card.id,
-                                )
+                                val message =
+                                    if (deniedDirectionId != null) R.string.for_you_chat_failed
+                                    else UiR.string.composer_first_send_rejected
+                                announce(message, cardId = card.id)
                             }
                             return@launch
                         }
@@ -578,7 +614,7 @@ internal constructor(
                         actionJob = null
                         if (authorized()) {
                             mutable.update { it.copy(pendingAction = null) }
-                            if (deckDirty) load()
+                            if (deckDirty) load(skipUnverifiedId = deniedDirectionId)
                         }
                     }
                 }
@@ -591,11 +627,10 @@ internal constructor(
         card: ForYouCard.Suggestion,
         attempt: ForYouAttempt,
         submit: SubmitDirection,
+        targetThreadId: String? = null,
     ) {
-        val chat =
-            if (!attempt.submitted) card.content.customOption.threadId?.let { source(it) } else null
+        val chat = if (!attempt.submitted) targetThreadId?.let { source(it) } else null
         requireCurrent()
-        if (!attempt.submitted) mutable.update { it.copy(direction = ForYouDirection(card, chat)) }
         submit(card, chat?.id)
         remove(card, retainReceipt = true)
     }
@@ -659,6 +694,7 @@ internal constructor(
         id: String,
         canRead: () -> Boolean = authorized,
     ): ChatThreadMetadata? {
+        val responses = responsesReady.await()
         val job = currentCoroutineContext().job
         // An action replaces the background lookup before publishing fresh metadata.
         sourceReads.put(id, job)?.takeIf { it !== job }?.cancel()
@@ -666,29 +702,53 @@ internal constructor(
             val result = readWithBoundedRetry(canRead) { service.source(id) }
             requireCurrent()
             checkedSources += id
-            mutable.update {
-                it.copy(
-                    direction =
-                        if (it.unverifiedChatId == id)
-                            it.direction?.copy(chat = result, verified = true)
-                        else it.direction,
-                    unavailableSources =
-                        if (result == null || result.hidden == true) it.unavailableSources + id
-                        else it.unavailableSources - id,
-                    sourceTitles =
-                        result?.title?.takeIf(String::isNotBlank)?.let { title ->
-                            it.sourceTitles + (id to title)
-                        } ?: (it.sourceTitles - id),
-                )
-            }
+            mutable.update { it.reconcileSource(id, SourceResolution.Accepted(result), responses) }
             return result
         } catch (error: ApiFailure.Http) {
             requireCurrent()
-            if (error.status == 403)
-                mutable.update { it.copy(unavailableSources = it.unavailableSources + id) }
+            if (error.status == 403) {
+                checkedSources -= id
+                mutable.update { it.reconcileSource(id, SourceResolution.Denied, responses) }
+            }
             throw error
         } finally {
             if (sourceReads[id] === job) sourceReads.remove(id)
+        }
+    }
+
+    private fun ForYouState.reconcileSource(
+        id: String,
+        resolution: SourceResolution,
+        responses: ForYouResponses,
+    ): ForYouState {
+        val nextDirection = direction?.let { editor ->
+            when {
+                editor.chat?.id != id || responses.attempt(editor.cardId).submitted -> editor
+                resolution is SourceResolution.Accepted ->
+                    editor.copy(chat = resolution.chat, verified = true)
+                else -> editor.copy(chat = ChatThreadMetadata(id, null), verified = false)
+            }
+        }
+        return when (resolution) {
+            is SourceResolution.Accepted -> {
+                val result = resolution.chat
+                copy(
+                    direction = nextDirection,
+                    unavailableSources =
+                        if (result == null || result.hidden == true) unavailableSources + id
+                        else unavailableSources - id,
+                    sourceTitles =
+                        result?.title?.takeIf(String::isNotBlank)?.let { title ->
+                            sourceTitles + (id to title)
+                        } ?: (sourceTitles - id),
+                )
+            }
+            SourceResolution.Denied ->
+                copy(
+                    direction = nextDirection,
+                    unavailableSources = unavailableSources + id,
+                    sourceTitles = sourceTitles - id,
+                )
         }
     }
 
@@ -747,6 +807,7 @@ internal constructor(
         if (!authorized()) return
         summaryDirty = false
         deckDirty = false
+        skipUnverifiedSourceId = null
         val retiringSummary = summary?.takeIf { it !== callerJob }
         summary = null
         val retiringDeck = deck?.takeIf { it !== callerJob }
