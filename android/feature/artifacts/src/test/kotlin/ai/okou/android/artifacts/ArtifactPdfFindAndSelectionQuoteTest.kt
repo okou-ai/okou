@@ -837,18 +837,17 @@ internal class ArtifactPdfFindAndSelectionQuoteTest : ArtifactPreviewFixture() {
             var lastChunkSnapshot: PdfSearchResults? = null
 
             for (chunk in pdfSearchChunks(pageCount)) {
-                val chunkPages =
-                    chunk.map { page ->
-                        val pageMatches =
-                            List(hitsPerPage) { hit ->
-                                val y = hit * 18f
-                                PdfSearchMatch(page, listOf(RectF(10f, y, 90f, y + 12f)))
-                            }
-                        PdfPageSearchMatches(
-                            pageNum = page,
-                            matches = CountingMatchList(pageMatches) { matchReads += 1 },
-                        )
-                    }
+                val chunkPages = chunk.map { page ->
+                    val pageMatches =
+                        List(hitsPerPage) { hit ->
+                            val y = hit * 18f
+                            PdfSearchMatch(page, listOf(RectF(10f, y, 90f, y + 12f)))
+                        }
+                    PdfPageSearchMatches(
+                        pageNum = page,
+                        matches = CountingMatchList(pageMatches) { matchReads += 1 },
+                    )
+                }
                 val snapshot = builder.appendPages(chunkPages)
                 if (firstChunkSnapshot == null) firstChunkSnapshot = snapshot
                 lastChunkSnapshot = snapshot
@@ -931,14 +930,13 @@ internal class ArtifactPdfFindAndSelectionQuoteTest : ArtifactPreviewFixture() {
     fun buildScopedPdfHighlightsHandlesSparseOffscreenOverlappingMultiRectAndBoundaryCases() {
         var matchReads = 0
         fun tracked(page: Int, vararg rectCounts: Int): PdfPageSearchMatches {
-            val matches =
-                rectCounts.mapIndexed { idx, count ->
-                    val rects =
-                        List(count) { r ->
-                            RectF(10f, idx * 40f + r * 12f, 80f, idx * 40f + r * 12f + 10f)
-                        }
-                    PdfSearchMatch(page, rects)
-                }
+            val matches = rectCounts.mapIndexed { idx, count ->
+                val rects =
+                    List(count) { r ->
+                        RectF(10f, idx * 40f + r * 12f, 80f, idx * 40f + r * 12f + 10f)
+                    }
+                PdfSearchMatch(page, rects)
+            }
             return PdfPageSearchMatches(page, CountingMatchList(matches) { matchReads += 1 })
         }
 

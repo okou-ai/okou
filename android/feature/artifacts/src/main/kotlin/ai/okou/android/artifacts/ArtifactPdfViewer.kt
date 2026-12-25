@@ -518,7 +518,9 @@ fun PdfViewerPage(
         pdfFindState = PdfFindState("", PdfSearchResults.Empty)
         activeFind.updateStatus(PreviewFindStatus.Searching)
         val resultsBuilder = PdfSearchResultsBuilder()
+        fun isCurrent(): Boolean = activeFind.isOpen && activeFind.debouncedQuery == findQuery
         fun publishFinal() {
+            if (!isCurrent()) return
             val finalResults = resultsBuilder.snapshot()
             pdfFindState = PdfFindState(findQuery, finalResults)
             val activeIdx =
@@ -535,12 +537,14 @@ fun PdfViewerPage(
         try {
             for (chunk in pdfSearchChunks(readyDocument.pageCount)) {
                 ensureActive()
+                if (!isCurrent()) return@LaunchedEffect
                 val chunkPages =
                     withContext(Dispatchers.Default) {
                         val chunkResults = readyDocument.searchDocument(findQuery, chunk)
                         collectPdfSearchChunkPages(chunk, chunkResults)
                     }
                 ensureActive()
+                if (!isCurrent()) return@LaunchedEffect
                 if (chunkPages.isNotEmpty()) {
                     val snapshot = resultsBuilder.appendPages(chunkPages)
                     pdfFindState = PdfFindState(findQuery, snapshot)

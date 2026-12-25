@@ -463,8 +463,9 @@ internal fun buildScopedPdfHighlights(
     val activePage = activeGroup?.pageNum
     val activeInVisible =
         !visibleEmpty && activePage != null && activePage in visibleStart..visibleEnd
-    val activeBefore =
-        activeGroup?.takeIf { !activeInVisible && (visibleEmpty || it.pageNum < visibleStart) }
+    val activeBefore = activeGroup?.takeIf {
+        !activeInVisible && (visibleEmpty || it.pageNum < visibleStart)
+    }
     val activeAfter = activeGroup?.takeIf { !activeInVisible && activeBefore == null }
     return buildList {
         fun appendGroup(group: PdfPageMatchGroup) {
