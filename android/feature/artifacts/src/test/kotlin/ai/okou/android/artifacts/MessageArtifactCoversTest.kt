@@ -674,12 +674,10 @@ class MessageArtifactCoversTest {
                 activeA.first { it.status == MessageCoverStatus.Denied }.status,
             )
             val activeB =
-                covers
-                    .observe(chatB)
-                    .stateIn(backgroundScope, SharingStarted.Eagerly, covers.get(chatB))
+                covers.observe(chatB).stateIn(backgroundScope, SharingStarted.Eagerly, null)
             assertEquals(
                 MessageCoverStatus.Denied,
-                activeB.first { it.status == MessageCoverStatus.Denied }.status,
+                activeB.first { it?.status == MessageCoverStatus.Denied }?.status,
             )
             assertEquals(1, lookups.get())
 
@@ -693,9 +691,9 @@ class MessageArtifactCoversTest {
                 assertEquals(900_000L, wide.sizeBytes)
                 assertNotNull(wide.bitmap)
             }
-            val restoredB = activeB.first { it.status == MessageCoverStatus.Ready }
-            assertEquals("restored.pdf", restoredB.filename)
-            assertNotNull(restoredB.bitmap)
+            val restoredB = activeB.first { it?.status == MessageCoverStatus.Ready }
+            assertEquals("restored.pdf", restoredB?.filename)
+            assertNotNull(restoredB?.bitmap)
 
             val restoredA = activeA.first { it.status == MessageCoverStatus.Ready }
             assertEquals("restored.pdf", restoredA.filename)

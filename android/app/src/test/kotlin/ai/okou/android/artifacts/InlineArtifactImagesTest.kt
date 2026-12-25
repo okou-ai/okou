@@ -323,12 +323,10 @@ class InlineArtifactImagesTest : AppFilesFixture() {
             val pdfCallsAfterRevoke = pdfCalls.get()
             val csvCallsAfterRevoke = csvCalls.get()
             val docPdfState =
-                covers
-                    .observe(docPdfNarrow)
-                    .stateIn(backgroundScope, SharingStarted.Eagerly, covers.get(docPdfNarrow))
+                covers.observe(docPdfNarrow).stateIn(backgroundScope, SharingStarted.Eagerly, null)
             assertEquals(
                 MessageCoverStatus.Denied,
-                docPdfState.first { it.status == MessageCoverStatus.Denied }.status,
+                docPdfState.first { it?.status == MessageCoverStatus.Denied }?.status,
             )
             assertEquals(
                 MessageCoverStatus.Unavailable,
@@ -350,8 +348,8 @@ class InlineArtifactImagesTest : AppFilesFixture() {
                 assertNotNull(wide.bitmap)
                 assertEquals(emptySet<String>(), images.unavailableSources(documentScope))
             }
-            val restoredDocPdf = docPdfState.first { it.status == MessageCoverStatus.Ready }
-            assertNotNull(restoredDocPdf.bitmap)
+            val restoredDocPdf = docPdfState.first { it?.status == MessageCoverStatus.Ready }
+            assertNotNull(restoredDocPdf?.bitmap)
             val restoredChatAPdf = activeAPdf.first { it.status == MessageCoverStatus.Ready }
             assertEquals("quarterly.pdf", restoredChatAPdf.filename)
             assertEquals(245_760L, restoredChatAPdf.sizeBytes)
