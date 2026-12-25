@@ -34,7 +34,7 @@ internal class ChatListReadSwipeTest : ChatListInteractionFixture() {
                     { id, action ->
                         requests += id to action
                         state.value =
-                            state.value.copy(
+                            state.value.withUpdates(
                                 pendingRowActions = state.value.pendingRowActions + (id to action),
                             )
                         true
@@ -91,10 +91,8 @@ internal class ChatListReadSwipeTest : ChatListInteractionFixture() {
             }
             val unreadInk = pendingExitPixels.titleInk()
             val readInk = readExitPixels.titleInk()
-            assertTrue(
-                "Expected unread weight to clear on release: $unreadInk -> $readInk",
-                readInk > 0f && readInk < unreadInk,
-            )
+            val diagnostic = "Expected unread weight to clear on release: $unreadInk -> $readInk"
+            assertTrue(diagnostic, readInk > 0f && readInk < unreadInk)
 
             advance(96)
             val during = neighbor.bounds().top
@@ -218,7 +216,7 @@ internal class ChatListReadSwipeTest : ChatListInteractionFixture() {
             chatNode(MENU_CHAT_A).assertDoesNotExist()
             uiState.update {
                 val current = indicators ?: Indicators(emptyMap(), emptyMap())
-                copy(
+                withUpdates(
                     threads = threads + incoming,
                     indicators =
                         current.copy(
@@ -242,7 +240,7 @@ internal class ChatListReadSwipeTest : ChatListInteractionFixture() {
         val positions =
             swipeAndTrackNextRow(swipeRight = true, interruptAt = 4) {
                 uiState.update {
-                    copy(
+                    withUpdates(
                         threads =
                             threads.map {
                                 if (it.id == MENU_CHAT_A) it.copy(muted = true) else it
@@ -267,9 +265,9 @@ internal class ChatListReadSwipeTest : ChatListInteractionFixture() {
         val positions =
             swipeAndTrackNextRow(swipeRight = true, interruptAt = 4) {
                 uiState.update {
-                    copy(
+                    withUpdates(
                         projectList =
-                            projectList.copy(
+                            projectList.withUpdates(
                                 rows = projectList.rows.map { it.copy(archived = true) },
                             ),
                     )
@@ -328,7 +326,7 @@ internal class ChatListReadSwipeTest : ChatListInteractionFixture() {
                             ),
                             filter = filter,
                         )
-                        .copy(indicators = indicators),
+                        .withUpdates(indicators = indicators),
                 )
             val opened = mutableListOf<String>()
             val requests = mutableListOf<Pair<String, ChatRowAction>>()
@@ -339,7 +337,7 @@ internal class ChatListReadSwipeTest : ChatListInteractionFixture() {
                     requests += id to action
                     uiState.setUnread(id, action == ChatRowAction.MarkUnread)
                     uiState.value =
-                        uiState.value.copy(
+                        uiState.value.withUpdates(
                             pendingRowActions = uiState.value.pendingRowActions + (id to action),
                         )
                     true
@@ -360,10 +358,8 @@ internal class ChatListReadSwipeTest : ChatListInteractionFixture() {
                 }
                 advance(48)
                 val releaseStart = row.bounds().left
-                assertTrue(
-                    "$filter release=$releaseStart rest=$restingStart",
-                    releaseStart > restingStart,
-                )
+                val diagnostic = "$filter release=$releaseStart rest=$restingStart"
+                assertTrue(diagnostic, releaseStart > restingStart)
                 row.performTouchInput { up() }
                 advance(32)
                 assertEquals(listOf(MENU_CHAT_A to expectedAction), requests)
@@ -382,7 +378,7 @@ internal class ChatListReadSwipeTest : ChatListInteractionFixture() {
                 assertEquals(restingStart, row.bounds().left)
                 assertEquals(neighborTop, neighbor.bounds().top)
             }
-            uiState.update { copy(pendingRowActions = emptyMap()) }
+            uiState.update { withUpdates(pendingRowActions = emptyMap()) }
             row.performTouchInput { click() }
             compose.runOnIdle { assertEquals(listOf(MENU_CHAT_A), opened) }
         }
@@ -477,7 +473,9 @@ internal class ChatListReadSwipeTest : ChatListInteractionFixture() {
         val nextUnreadAt =
             if (unread) current.unreadAt + (id to MENU_TEST_DATE) else current.unreadAt - id
         value =
-            value.copy(indicators = current.copy(threads = nextThreads, unreadAt = nextUnreadAt))
+            value.withUpdates(
+                indicators = current.copy(threads = nextThreads, unreadAt = nextUnreadAt),
+            )
     }
 
     private fun showUnreadProject(newChat: (String?) -> Unit = {}): MutableState<ChatListUiState> {
@@ -508,7 +506,7 @@ internal class ChatListReadSwipeTest : ChatListInteractionFixture() {
     ): MutableState<ChatListUiState> {
         val state =
             mutableStateOf(
-                (if (includeProject) projectList(*threads) else networkList(*threads)).copy(
+                (if (includeProject) projectList(*threads) else networkList(*threads)).withUpdates(
                     filter = ChatListFilter.Unread,
                     indicators = threads.toList().unreadIndicators(),
                 ),
@@ -539,12 +537,11 @@ internal class ChatListReadSwipeTest : ChatListInteractionFixture() {
         return compose.runWithManualClockResult {
             chatNode(MENU_CHAT_A).swipeRight()
             val positions = mutableListOf<Dp>()
-            fun advanceFrames(count: Int) {
+            fun advanceFrames(count: Int) =
                 repeat(count) {
                     advanceFrame()
                     positions.add(next.bounds().top)
                 }
-            }
             if (duringExit != null) {
                 advanceFrames(interruptAt)
                 duringExit(::advanceFrames)
@@ -555,7 +552,7 @@ internal class ChatListReadSwipeTest : ChatListInteractionFixture() {
     }
 
     private fun unreadList(vararg threads: ConfirmedChat, includeProject: Boolean = false) =
-        (if (includeProject) projectList(*threads) else networkList(*threads)).copy(
+        (if (includeProject) projectList(*threads) else networkList(*threads)).withUpdates(
             filter = ChatListFilter.Unread,
             indicators = threads.toList().unreadIndicators(),
         )

@@ -2,6 +2,7 @@ mod attribution;
 
 use std::sync::Arc;
 
+use guest_control_client::test_support::ConnectionScope;
 use guest_control_proto::{
     GuestDnsReadinessTermination, MSG_GUEST_DNS_READINESS, MSG_GUEST_DNS_READINESS_RESULT,
     RawMessage,
@@ -46,34 +47,34 @@ async fn read_message(stream: &mut UnixStream) -> RawMessage {
         .expect("read DNS readiness request")
 }
 
-async fn connect_mock_guest(vsock_path: &str) -> UnixStream {
-    let listener_path = format!("{vsock_path}_{}", guest_control_proto::VSOCK_PORT);
-    let deadline = Instant::now() + Duration::from_secs(1);
-    loop {
-        match UnixStream::connect(&listener_path).await {
-            Ok(stream) => return stream,
-            Err(error) if error.kind() == io::ErrorKind::NotFound && Instant::now() < deadline => {
-                tokio::task::yield_now().await;
-            }
-            Err(error) => panic!("connect mock guest: {error}"),
-        }
-    }
-}
-
 async fn setup_host_and_guest() -> (Arc<GuestControlClient>, UnixStream) {
+    const SANDBOX_ID: &str = "guest-dns-readiness";
     let temp_dir = tempfile::tempdir().unwrap();
     let vsock_path = temp_dir
         .path()
-        .join("guest-dns-readiness")
+        .join(SANDBOX_ID)
         .to_string_lossy()
         .into_owned();
+    let scope = ConnectionScope::new(SANDBOX_ID.to_string(), Ok).unwrap();
+    let host_scope = scope.clone();
     let wait_path = vsock_path.clone();
     let host_task = tokio::spawn(async move {
-        GuestControlClient::wait_for_connection(&wait_path, Duration::from_secs(1))
+        host_scope
+            .scope(GuestControlClient::wait_for_connection_for_sandbox(
+                &wait_path,
+                Duration::from_secs(1),
+                SANDBOX_ID,
+            ))
             .await
             .unwrap()
     });
-    let mut guest = connect_mock_guest(&vsock_path).await;
+    tokio::time::timeout(Duration::from_secs(1), scope.wait_for_listener())
+        .await
+        .expect("timed out waiting for mock guest listener bind");
+    let listener_path = format!("{vsock_path}_{}", guest_control_proto::VSOCK_PORT);
+    let mut guest = UnixStream::connect(&listener_path)
+        .await
+        .expect("connect mock guest");
     mock_vsock_handshake(&mut guest, FRAME_TIMEOUTS).await;
     (Arc::new(host_task.await.unwrap()), guest)
 }

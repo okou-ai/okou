@@ -55,13 +55,7 @@ internal class FormAndChoiceControlsTest : ActivityComposeFixture() {
         val showDialog = mutableStateOf(false)
         compose.setOkouContent {
             if (showDialog.value) {
-                CreateProjectDialog(
-                    createEditor,
-                    null,
-                    create = {},
-                    dismiss = {},
-                    useNameOnly = true,
-                )
+                CreateProjectNameDialog(createEditor, create = {}, dismiss = {})
             } else {
                 Column(Modifier.padding(16.dp)) {
                     OkouActionButton(
@@ -160,7 +154,7 @@ internal class FormAndChoiceControlsTest : ActivityComposeFixture() {
         }
 
     @Test
-    fun connectorRenameKeepsNewerInFlightEditsOpen() {
+    fun connectorRenameKeepsNewerInFlightEditsOpen(): Unit =
         ConnectorApiFixture().use { fixture ->
             val store = ViewModelStore()
             val releaseRename = CountDownLatch(1)
@@ -183,17 +177,13 @@ internal class FormAndChoiceControlsTest : ActivityComposeFixture() {
                             )[ConnectorModel::class]
                     }
                     compose.setOkouContent {
-                        WorkspaceHubStandalone(
-                            initialType = WorkspaceSearchType.Connectors,
-                            connectors = model,
-                        )
+                        WorkspaceHubStandalone(WorkspaceSearchType.Connectors, connectors = model)
                     }
                     waitAny(hasText("Google Calendar"))
                     tag("connector-$CONNECTOR_CALENDAR").performClick()
                     waitAny(hasText("工作日历"))
                     text("工作日历").performClick()
-                    val rename = hasText("Rename") and isEnabled()
-                    awaitAnyMatch(rename).performClick()
+                    awaitAnyMatch(hasText("Rename") and isEnabled()).performClick()
                     val input = tag("connector-input")
                     val save = text("Save")
                     save.assertIsNotEnabled()
@@ -220,10 +210,9 @@ internal class FormAndChoiceControlsTest : ActivityComposeFixture() {
                 compose.runOnUiThread { store.clear() }
             }
         }
-    }
 
     @Test
-    fun connectorAuthorizationMultipleMethodsUseSharedRadioRows() {
+    fun connectorAuthorizationMultipleMethodsUseSharedRadioRows(): Unit =
         ConnectorApiFixture().use { fixture ->
             val model = ConnectorModel(fixture.service, authorized = { true }, sessionFailure = {})
             val detail =
@@ -267,7 +256,6 @@ internal class FormAndChoiceControlsTest : ActivityComposeFixture() {
             oauth.assertIsNotSelected()
             assertSameRowGround(apiKey, oauth)
         }
-    }
 
     @Test
     fun firstInputDestinationSheetUsesSharedChoiceRowsWrapsLongNamesAndSkipsTouchFocus() {
@@ -302,75 +290,6 @@ internal class FormAndChoiceControlsTest : ActivityComposeFixture() {
         } finally {
             instrumentation.resetInTouchMode()
         }
-    }
-
-    @Test
-    fun projectMovePickerChecksTheChatsProjectAndOffersTheWayOut() = compose.withKeyboardInput {
-        val moves = mutableListOf<String?>()
-        var dismissed = false
-        compose.setOkouContent {
-            EditorPanel(
-                projectMovePage(
-                    projects =
-                        listOf(
-                            confirmedProject("p-1", "Operations"),
-                            confirmedProject("p-2", "Research"),
-                        ),
-                    currentProjectId = "p-1",
-                    dismiss = { dismissed = true },
-                    move = { moves += it },
-                    nameProject = {},
-                ),
-                dismiss = { dismissed = true },
-            )
-        }
-        val current = dialogText("Operations").assertIsDisplayed()
-        current.assertRadioButton(selected = true).assertIsFocused()
-        val rowBounds = current.bounds()
-        val label = unmergedText("Operations").bounds()
-        // iOS row: 16 dp edge, the 28 dp leading slot and a 12 dp gap before the title.
-        assertEquals(56f, (label.left - rowBounds.left).value, 1f)
-        // Every row sits on one card: the check alone marks the project it is in.
-        val other = dialogText("Research").assertRadioButton(selected = false)
-        assertSameRowGround(current, other)
-        tag("project_move_search").assertDoesNotExist()
-        dialogText("New project")
-            .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button))
-            .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.Selected))
-        other.performClick()
-        dialogText("Remove from project")
-            .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button))
-            .performClick()
-        compose.runOnIdle { assertEquals(listOf("p-2", null), moves) }
-        current.performClick()
-        compose.runOnIdle {
-            assertTrue(dismissed)
-            assertEquals(2, moves.size)
-        }
-    }
-
-    @Test
-    fun projectMovePickerSearchesALongListAndHidesRemoveOutsideAProject() {
-        compose.setOkouContent {
-            EditorPanel(
-                projectMovePage(
-                    projects = (1..9).map { confirmedProject("p-$it", "Launch $it") },
-                    currentProjectId = null,
-                    dismiss = {},
-                    move = {},
-                    nameProject = {},
-                ),
-                dismiss = {},
-            )
-        }
-        dialogText("Remove from project").assertDoesNotExist()
-        val search = tag("project_move_search")
-        search.performTextReplacement("launch 7")
-        dialogText("Launch 7").assertIsDisplayed()
-        dialogText("Launch 1").assertDoesNotExist()
-        search.performTextReplacement("nothing like it")
-        dialogText("No projects found").assertIsDisplayed()
-        dialogText("New project").assertIsDisplayed()
     }
 
     @Test
@@ -805,10 +724,8 @@ internal class FormAndChoiceControlsTest : ActivityComposeFixture() {
             pendingImage.toPixelMap().assertHasColor(colors.onBackground, "focus ring")
             val pendingAppearance = pendingImage.asAndroidBitmap()
             progress.performMouseInput { moveTo(center) }
-            assertTrue(
-                "Pending confirmation should keep focus appearance on hover",
-                pendingAppearance.sameAs(progress.bitmap()),
-            )
+            val diagnostic = "Pending confirmation should keep focus appearance on hover"
+            assertTrue(diagnostic, pendingAppearance.sameAs(progress.bitmap()))
             progress.performMouseInput { press() }
             advance(150)
             assertTrue(

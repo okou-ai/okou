@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="for_you">Pour vous</string>
     <string name="for_you_write">Écrire votre propre consigne</string>
     <string name="for_you_feedback_title">Dites à Okou pourquoi. Cela oriente la suite.</string>
     <string name="for_you_feedback_done">Terminé</string>
@@ -24,11 +23,6 @@
     <string name="for_you_loading">Chargement des suggestions</string>
     <string name="for_you_draft_option">Préparer un brouillon dans la conversation existante</string>
     <string name="for_you_new_option">Envoyer dans une nouvelle conversation</string>
-    <plurals name="for_you_unread">
-        <item quantity="one">%s carte non lue</item>
-        <item quantity="many">%s de cartes non lues</item>
-        <item quantity="other">%s cartes non lues</item>
-    </plurals>
     <plurals name="for_you_automation_failures"><item quantity="one">Nous avons mis cette automatisation en pause après %d exécution consécutive qui n’a pas abouti. Vous avez ainsi le temps de voir ce qui s’est passé avant qu’elle ne reprenne.</item><item quantity="many">Nous avons mis cette automatisation en pause après %d exécutions consécutives qui n’ont pas abouti. Vous avez ainsi le temps de voir ce qui s’est passé avant qu’elle ne reprenne.</item><item quantity="other">Nous avons mis cette automatisation en pause après %d exécutions consécutives qui n’ont pas abouti. Vous avez ainsi le temps de voir ce qui s’est passé avant qu’elle ne reprenne.</item></plurals>
     <string name="for_you_credit_expiry_week">Vos crédits achetés expirent dans les 7 prochains jours</string>
     <string name="for_you_credit_expiry_last_day">Vos crédits achetés expirent dans les 24 prochaines heures</string>

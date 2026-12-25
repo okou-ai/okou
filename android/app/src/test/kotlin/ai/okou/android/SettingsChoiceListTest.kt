@@ -7,6 +7,7 @@ import ai.okou.android.chat.*
 import ai.okou.android.connectors.ConnectorCloseAction
 import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.feature.chatlist.R as ChatListR
 import ai.okou.android.feature.connectors.R as ConnectorsR
 import ai.okou.android.instructions.PersonalInstructionsSettings
 import ai.okou.android.preferences.TimezonePicker
@@ -397,20 +398,6 @@ internal class SettingsChoiceListTest : ActivityComposeFixture() {
     }
 
     @Test
-    @Config(qualifiers = "en-rUS-w480dp-h260dp")
-    fun shortProjectDialogKeepsItsTitleAndCanSubmitAtLargeTextSize() = largeText {
-        val editor = ProjectCreationEditor(restoreFocus = false)
-        var submitted: String? = null
-        compose.setSystemThemedContent {
-            CreateProjectDialog(editor, null, create = { submitted = it }, dismiss = {})
-        }
-        text("New project").assertIsDisplayed()
-        desc("Project name").performTextReplacement("Field notes")
-        text("Create").performScrollTo().assertIsDisplayed().performClick()
-        compose.runOnIdle { assertEquals("Field notes", submitted) }
-    }
-
-    @Test
     @Config(qualifiers = "en-rUS-w480dp-h180dp")
     fun shortModelPickerKeepsItsSelectionAndOffersKeyboardBackAtLargeTextSize() = largeText {
         val selected = mutableStateOf<String?>("model-12")
@@ -461,10 +448,8 @@ internal class SettingsChoiceListTest : ActivityComposeFixture() {
             row.assertTextContains("Okou")
             assertEquals(rowBounds, row.getUnclippedBoundsInRoot())
             val noticeBounds = notice.getUnclippedBoundsInRoot()
-            assertTrue(
-                "Notice $noticeBounds covers the model row $rowBounds",
-                noticeBounds.top >= rowBounds.bottom,
-            )
+            val diagnostic = "Notice $noticeBounds covers the model row $rowBounds"
+            assertTrue(diagnostic, noticeBounds.top >= rowBounds.bottom)
         }
 
     @Test
@@ -501,10 +486,8 @@ internal class SettingsChoiceListTest : ActivityComposeFixture() {
             pickModel(label)
             val notice = text(failure)
             notice.performScrollTo().assertIsDisplayed()
-            assertTrue(
-                "Notice ${notice.getUnclippedBoundsInRoot()} covers Back $backBounds",
-                notice.getUnclippedBoundsInRoot().top >= backBounds.bottom,
-            )
+            val diagnostic = "Notice ${notice.getUnclippedBoundsInRoot()} covers Back $backBounds"
+            assertTrue(diagnostic, notice.getUnclippedBoundsInRoot().top >= backBounds.bottom)
             back.performTouchInput { click() }
             compose.runOnIdle { assertTrue(dismissed) }
         }
@@ -717,7 +700,7 @@ internal class SettingsChoiceListTest : ActivityComposeFixture() {
         val choice = DefaultModelChoice("model", "Another model", true, emptyList(), null, null)
         val selected = mutableStateOf<String?>(null)
         val snackbar = SnackbarHostState()
-        val failure = compose.activity.getString(R.string.chat_model_save_failed)
+        val failure = compose.activity.getString(ChatListR.string.chat_model_save_failed)
         compose.setOkouContent {
             ModelPickerSheet(
                 title = "Model",

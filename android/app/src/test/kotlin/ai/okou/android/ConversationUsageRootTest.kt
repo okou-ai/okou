@@ -450,10 +450,8 @@ internal class ConversationUsageRootTest : ArtifactCatalogRootTestFixture() {
             listOf("Open summary again", "/artifacts/artifacts2.md").forEach { label ->
                 text(label).performFirstLinkClick()
                 awaitText(summaryFirstLine, partial = true)
-                assertNull(
-                    "Expected in-app preview for $label",
-                    shadowOf(compose.activity).nextStartedActivity,
-                )
+                val diagnostic = "Expected in-app preview for $label"
+                assertNull(diagnostic, shadowOf(compose.activity).nextStartedActivity)
                 clickBack()
                 awaitText(label)
                 unmergedNode(linkMatcher(label)).assertIsFocused()
@@ -566,9 +564,7 @@ internal class ConversationUsageRootTest : ArtifactCatalogRootTestFixture() {
                 if ((request.requestUrl?.queryParameter("sinceSeqId")?.toLong() ?: 0L) == 0L)
                     "$launch,${completedEventWire()}"
                 else ""
-            jsonResponse(
-                """{"rows":[$rows],"cursor":{"lastEventId":"$HISTORY_LAST_EVENT","lastSeqId":37},"hasMore":false}""",
-            )
+            historyRowsResponse(rows)
         }
         interceptCommands { request, respond ->
             when (request.requestUrl?.encodedPath) {

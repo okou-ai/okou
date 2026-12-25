@@ -2,6 +2,7 @@ package ai.okou.android.chat
 
 import ai.okou.android.*
 import ai.okou.android.artifacts.*
+import ai.okou.android.artifacts.ArtifactKind as Kind
 import ai.okou.android.auth.WorkspaceFeatureSwitches
 import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
@@ -85,11 +86,7 @@ internal class PackageOpenConfirmationTest : ActivityFileFixture() {
     @Test
     fun chatAttachmentFilePreviewOpensNonPackageOfficeFileDirectlyWithConcreteMimeAndClipData() {
         val docxFile =
-            cacheFile(
-                "report.docx",
-                "PK\u0003\u0004docx".toByteArray(),
-                subdir = "chat-attachments",
-            )
+            cacheFile("report.docx", "PK\u0003\u0004docx".toByteArray(), "chat-attachments")
         withCacheFiles(docxFile) {
             mountChatAttachmentPreview("report.docx", docxFile.length()) {
                 LocalFileState.Ready(docxFile)
@@ -242,19 +239,8 @@ internal class PackageOpenConfirmationTest : ActivityFileFixture() {
     fun chatMessageAttachmentsRoutesPdfWithLocalFileAndPdfSummary() {
         val localPdf = temporary.newFile("sent-report.pdf").apply { writeText("%PDF-sent") }
         val pdfAttachment =
-            ChatAttachmentReference(
-                id = "att-pdf-1",
-                filename = "Quarterly.pdf",
-                contentType = "application/octet-stream",
-                size = 2048L,
-            )
-        val imageAttachment =
-            ChatAttachmentReference(
-                id = "att-img-1",
-                filename = "cover.png",
-                contentType = "image/png",
-                size = 1024L,
-            )
+            ChatAttachmentReference("att-pdf-1", "Quarterly.pdf", "application/octet-stream", 2048L)
+        val imageAttachment = ChatAttachmentReference("att-img-1", "cover.png", "image/png", 1024L)
         var openedVisit: ArtifactPreviewVisit? = null
         val actions =
             ChatArtifactActions(
@@ -279,7 +265,7 @@ internal class PackageOpenConfirmationTest : ActivityFileFixture() {
         assertEquals(1, visit.selectedIndex)
         val pdfEntry = visit.entries[1]
         assertEquals(pdfAttachment.attachmentPreviewId(), pdfEntry.source)
-        assertEquals(ArtifactKind.Pdf, pdfEntry.item?.kind)
+        assertEquals(Kind.Pdf, pdfEntry.item?.kind)
         assertTrue(pdfEntry.isPdf)
         assertEquals(localPdf, pdfEntry.localFile)
         assertFalse(visit.consumeInitialAutoPlay(1))
@@ -397,21 +383,10 @@ internal class PackageOpenConfirmationTest : ActivityFileFixture() {
                 ArtifactPreviewEntry(
                     source = fixture.image.id,
                     description = fixture.image.title,
-                    item =
-                        ArtifactItem(
-                            fixture.image.id,
-                            fixture.image.title,
-                            ArtifactKind.Image,
-                            null,
-                        ),
+                    item = ArtifactItem(fixture.image.id, fixture.image.title, Kind.Image, null),
                 )
             val pdfEntry = pdfPreviewEntry("att-seq-pdf", "Sequence.pdf", localPdf)
-            val visit =
-                ArtifactPreviewVisit(
-                    CHAT_PERSONAL,
-                    entries = listOf(imageEntry, pdfEntry),
-                    start = 1,
-                )
+            val visit = ArtifactPreviewVisit(CHAT_PERSONAL, listOf(imageEntry, pdfEntry), start = 1)
             model.showArtifactVisit(visit)
             mountArtifactSequence(model, visit, opener, unlockSupported = true)
             // Password dialog opens on the PDF page and stays on page 1.
@@ -479,10 +454,8 @@ internal class PackageOpenConfirmationTest : ActivityFileFixture() {
                 model.resume()
             }
             waitText(str(MediaR.string.artifact_access_denied))
-            assertEquals(
-                ArtifactProblem.Denied,
-                model.observePreview(pdfEntry.source).value?.problem,
-            )
+            val actualProblem = model.observePreview(pdfEntry.source).value?.problem
+            assertEquals(ArtifactProblem.Denied, actualProblem)
             assertNull(model.observePreview(pdfEntry.source).value?.content)
             assertNull(model.observePreview(pdfEntry.source).value?.access)
         }
@@ -532,7 +505,7 @@ internal class PackageOpenConfirmationTest : ActivityFileFixture() {
                 }
             },
         ) { _, model ->
-            model.select(pdfId, ArtifactItem(pdfId, "Rotate.pdf", ArtifactKind.Pdf, null))
+            model.select(pdfId, ArtifactItem(pdfId, "Rotate.pdf", Kind.Pdf, null))
             val opener = PdfDocumentOpener { _, uri, _ -> FakePdfDocumentHandle(uri).document }
             val mounted = mutableStateOf(true)
             val previewFlow = model.observePreview(pdfId)
@@ -745,7 +718,7 @@ internal class PackageOpenConfirmationTest : ActivityFileFixture() {
             source = previewId,
             description = filename,
             localFile = localFile,
-            item = ArtifactItem(previewId, filename, ArtifactKind.Pdf, null),
+            item = ArtifactItem(previewId, filename, Kind.Pdf, null),
         )
     }
 

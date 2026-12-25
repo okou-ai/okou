@@ -1,5 +1,6 @@
 package ai.okou.android
 
+import ai.okou.android.StubDirectoryService as DirectoryStub
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.*
 import ai.okou.android.api.httpError
@@ -9,6 +10,7 @@ import ai.okou.android.auth.workspaceChats
 import ai.okou.android.chat.*
 import ai.okou.android.entry.*
 import ai.okou.android.remotedevices.*
+import ai.okou.android.remotedevices.RemoteDeviceHostLiveState as HostState
 import ai.okou.android.state.ComputersDirectoryScope
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -47,7 +49,7 @@ internal class WorkspaceComputersModalsScreenTest : ActivityFileFixture() {
         )
 
     @Composable
-    private fun ComputersHub(model: RemoteDeviceDirectoryModel, selected: String? = null) {
+    private fun ComputersHub(model: RemoteDeviceDirectoryModel, selected: String? = null) =
         OkouTheme(false) {
             WorkspaceHubStandalone(
                 initialType = WorkspaceSearchType.Computers,
@@ -56,10 +58,9 @@ internal class WorkspaceComputersModalsScreenTest : ActivityFileFixture() {
                 currentUserId = "user-1",
             )
         }
-    }
 
     private fun openSetup(
-        service: StubDirectoryService,
+        service: DirectoryStub,
         action: String,
         largeText: Boolean = false,
     ) {
@@ -86,7 +87,7 @@ internal class WorkspaceComputersModalsScreenTest : ActivityFileFixture() {
     @Test
     fun recreatingTheActivityKeepsTheLinuxSelectionAndTheOriginalConnectionBaseline() {
         var devices = emptyList<RemoteDeviceItem>()
-        val model = buildModel(StubDirectoryService(listHandler = { devices }))
+        val model = buildModel(DirectoryStub(listHandler = { devices }))
         fun attach() =
             compose.activityRule.scenario.onActivity { activity ->
                 activity.setContent {
@@ -121,13 +122,10 @@ internal class WorkspaceComputersModalsScreenTest : ActivityFileFixture() {
                 presenceByHostId =
                     mapOf(
                         device.connections.single().id to
-                            RemoteDeviceHostPresence(
-                                RemoteDeviceHostLiveState.Online,
-                                "2026-12-18T12:00:00Z",
-                            ),
+                            RemoteDeviceHostPresence(HostState.Online, "2026-12-18T12:00:00Z"),
                     ),
             )
-        val model = buildModel(StubDirectoryService(listOf(device)))
+        val model = buildModel(DirectoryStub(listOf(device)))
         val showDetail = mutableStateOf(true)
         compose.setOkouContent(dark = true) {
             OkouNavDisplay(
@@ -150,11 +148,11 @@ internal class WorkspaceComputersModalsScreenTest : ActivityFileFixture() {
                 } else Text("Computers")
             }
         }
-        val labels = listOf("Computer access", "Sharing")
-        val colors = labels.associateWith { label ->
-            text(label).assertIsEnabled()
-            unmergedText(label).textLayoutResult().layoutInput.style.color
-        }
+        val colors =
+            listOf("Computer access", "Sharing").associateWith { label ->
+                text(label).assertIsEnabled()
+                unmergedText(label).textLayoutResult().layoutInput.style.color
+            }
         compose.runWithManualClock {
             clickBack()
             advance(64)
@@ -172,8 +170,7 @@ internal class WorkspaceComputersModalsScreenTest : ActivityFileFixture() {
     @Test
     fun offlineComputerCanSeedAChatButCannotStartLiveMonitoring() {
         val device = ownedDevice().copy(supportsResources = true, supportsTunnelV3 = true)
-        val model =
-            buildModel(StubDirectoryService(listOf(device), RemoteDeviceHostLiveState.Offline))
+        val model = buildModel(DirectoryStub(listOf(device), HostState.Offline))
         var selected: Pair<String, String>? = null
         compose.setOkouContent {
             WorkspaceHubStandalone(
@@ -206,7 +203,7 @@ internal class WorkspaceComputersModalsScreenTest : ActivityFileFixture() {
                 connections = listOf(RemoteDeviceConnectionInfo("host", "Pixel", null)),
                 isAndroidHost = true,
             )
-        val model = buildModel(StubDirectoryService(listOf(phone)))
+        val model = buildModel(DirectoryStub(listOf(phone)))
         compose.setOkouContent {
             WorkspaceHubStandalone(
                 initialType = WorkspaceSearchType.Computers,
@@ -225,10 +222,7 @@ internal class WorkspaceComputersModalsScreenTest : ActivityFileFixture() {
     fun firstRegistrationFillingTheLimitOpensOfflineMacHelpAndReturnsToItsRow() {
         var devices = emptyList<RemoteDeviceItem>()
         openSetup(
-            StubDirectoryService(
-                listHandler = { devices },
-                presence = RemoteDeviceHostLiveState.Offline,
-            ),
+            DirectoryStub(listHandler = { devices }, presence = HostState.Offline),
             "Connect a computer",
         )
         text("Mac").assertIsSelected()
@@ -250,7 +244,7 @@ internal class WorkspaceComputersModalsScreenTest : ActivityFileFixture() {
         val shared = ownedDevice().copy(sharedWithMe = true)
         var failed = false
         openSetup(
-            StubDirectoryService(
+            DirectoryStub(
                 listHandler = {
                     if (failed) throw httpError(400, message = "Failed")
                     listOf(shared)
@@ -280,7 +274,7 @@ internal class WorkspaceComputersModalsScreenTest : ActivityFileFixture() {
     @Config(qualifiers = "en-rUS-w1000dp-h800dp")
     fun fullWorkspaceExplainsTheLimitAndRestoresKeyboardFocusToConnect() =
         compose.withKeyboardInput {
-            openSetup(StubDirectoryService(), "Connect")
+            openSetup(DirectoryStub(), "Connect")
             partialText("You’ve reached the computer limit").assertIsDisplayed()
             assertMissing("Check connection")
             text("Close").performClick()
@@ -295,7 +289,7 @@ internal class WorkspaceComputersModalsScreenTest : ActivityFileFixture() {
             var attempts = 0
             val model =
                 buildModel(
-                    StubDirectoryService(
+                    DirectoryStub(
                         renameHandler = { _, name ->
                             attempts++
                             if (failFirst) {
@@ -356,7 +350,7 @@ internal class WorkspaceComputersModalsScreenTest : ActivityFileFixture() {
         val writes = mutableListOf<String>()
         val model =
             buildModel(
-                StubDirectoryService(
+                DirectoryStub(
                     renameHandler = { _, name ->
                         writes += name
                         reply.await()
@@ -385,7 +379,7 @@ internal class WorkspaceComputersModalsScreenTest : ActivityFileFixture() {
         val writes = mutableListOf<RemoteDeviceSharingAudience>()
         val model =
             buildModel(
-                StubDirectoryService(
+                DirectoryStub(
                     setSharingHandler = { _, audience ->
                         writes += audience
                         reply.await()
@@ -415,7 +409,7 @@ internal class WorkspaceComputersModalsScreenTest : ActivityFileFixture() {
             var failSave = true
             val model =
                 buildModel(
-                    StubDirectoryService(
+                    DirectoryStub(
                         orgMembersHandler = { membersGate.await() },
                         setSharingHandler = { _, _ ->
                             if (failSave) {
@@ -466,7 +460,7 @@ internal class WorkspaceComputersModalsScreenTest : ActivityFileFixture() {
         compose.withKeyboardInput {
             val model =
                 buildModel(
-                    StubDirectoryService(
+                    DirectoryStub(
                         deleteHandler = {
                             throw httpError(409, "REVOCATION_PENDING", message = "pending")
                         },
@@ -495,7 +489,7 @@ internal class WorkspaceComputersModalsScreenTest : ActivityFileFixture() {
     fun unavailableDirectoryShowsPunctuatedNotice() {
         val model =
             buildModel(
-                StubDirectoryService(
+                DirectoryStub(
                     listHandler = { throw httpError(403, "FORBIDDEN", message = "denied") },
                 ),
             )
@@ -604,10 +598,7 @@ internal class WorkspaceComputersModalsScreenTest : ActivityFileFixture() {
                     }
 
                 override suspend fun indicators() =
-                    Indicators(
-                        threads = mapOf(CHAT_PERSONAL to IndicatorsThreadsValue.ACTIVE),
-                        unreadAt = emptyMap(),
-                    )
+                    Indicators(mapOf(CHAT_PERSONAL to IndicatorsThreadsValue.ACTIVE), emptyMap())
 
                 override suspend fun deleteThread(threadId: String, eventId: String) {
                     deletedEventId = eventId
@@ -660,7 +651,7 @@ internal class WorkspaceComputersModalsScreenTest : ActivityFileFixture() {
                         list.activityForegroundChanged(true)
                         Triple(list, history, provider[ChatComposerModel::class.java])
                     }
-                val computers = buildModel(StubDirectoryService())
+                val computers = buildModel(DirectoryStub())
                 val pendingAppEntry = mutableStateOf<WorkspaceAppEntry?>(null)
                 compose.setOkouContent {
                     OkouApp(

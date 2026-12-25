@@ -6,6 +6,7 @@ use tokio::sync::oneshot;
 
 use super::*;
 use crate::axiom_layer::{init_with_base_url, with_ingest_filter};
+use crate::test_fixtures::tracing_notify::NotifyingCapturedEvents;
 
 #[derive(Clone, Copy)]
 enum SendFailure {
@@ -27,7 +28,7 @@ fn exhaust_resets(actions: Vec<RawHttpAction>) -> Vec<RawHttpAction> {
 
 async fn final_attempt_request(
     server: &mut RawHttpTestServer,
-    captured: &CapturedEvents,
+    captured: &NotifyingCapturedEvents,
     first: String,
 ) -> String {
     let recoveries = captured
@@ -127,41 +128,43 @@ fn timeout_action() -> (RawHttpAction, oneshot::Sender<()>) {
     )
 }
 
-async fn advance_interval(captured: &CapturedEvents) {
+async fn advance_interval(captured: &NotifyingCapturedEvents) {
     captured.clear();
     tokio::time::pause();
     tokio::time::advance(BUILTIN_FIREWALL_CATALOG_REFRESH_INTERVAL).await;
     tokio::time::resume();
 }
 
-async fn outcome(captured: &CapturedEvents) -> CapturedEvent {
-    let deadline = std::time::Instant::now() + Duration::from_secs(5);
-    loop {
-        let events: Vec<_> = captured
-            .entries()
-            .into_iter()
-            .filter(|event| {
-                event.fields.get("message").is_some_and(|message| {
-                    message.starts_with("periodic builtin firewall catalog refresh")
-                        || message.starts_with("builtin firewall catalog refresh ")
-                })
-            })
-            .collect();
-        if !events.is_empty() {
-            assert_eq!(events.len(), 1, "one refresh outcome: {events:?}");
-            return events.into_iter().next().unwrap();
-        }
-        assert!(
-            std::time::Instant::now() < deadline,
-            "missing refresh outcome"
-        );
-        tokio::task::yield_now().await;
-    }
+async fn outcome(captured: &NotifyingCapturedEvents) -> CapturedEvent {
+    captured
+        .wait_for(
+            Duration::from_secs(5),
+            "missing refresh outcome",
+            |entries| {
+                let events: Vec<_> = entries
+                    .iter()
+                    .filter(|event| {
+                        event.fields.get("message").is_some_and(|message| {
+                            message.starts_with("periodic builtin firewall catalog refresh")
+                                || message.starts_with("builtin firewall catalog refresh ")
+                        })
+                    })
+                    .cloned()
+                    .collect();
+                if events.is_empty() {
+                    None
+                } else {
+                    assert_eq!(events.len(), 1, "one refresh outcome: {events:?}");
+                    Some(events.into_iter().next().unwrap())
+                }
+            },
+        )
+        .await
 }
 
 async fn next_send_failure(
     server: &mut RawHttpTestServer,
-    captured: &CapturedEvents,
+    captured: &NotifyingCapturedEvents,
     release: Option<oneshot::Sender<()>>,
 ) -> (CapturedEvent, String) {
     advance_interval(captured).await;
@@ -181,7 +184,10 @@ async fn next_send_failure(
     (event, request)
 }
 
-async fn next_response(server: &mut RawHttpTestServer, captured: &CapturedEvents) -> CapturedEvent {
+async fn next_response(
+    server: &mut RawHttpTestServer,
+    captured: &NotifyingCapturedEvents,
+) -> CapturedEvent {
     advance_interval(captured).await;
     let request = server.next_request("next periodic catalog refresh").await;
     let event = outcome(captured).await;
@@ -214,7 +220,7 @@ async fn assert_send_failure_recovers_unchanged_cache_without_axiom_warning(
         })
         .await;
     let (layer, guard) = init_with_base_url(&axiom.base_url(), "test", "test").unwrap();
-    let captured = CapturedEvents::default();
+    let captured = NotifyingCapturedEvents::default();
     let _subscriber = tracing::subscriber::set_default(
         tracing_subscriber::registry()
             .with(captured.clone())
@@ -327,7 +333,7 @@ async fn send_failures_share_degradation_with_body_reads_and_preserve_genuine_wa
         let _ = finished.blocking_recv();
         axiom_runtime.block_on(guard.shutdown());
     });
-    let captured = CapturedEvents::default();
+    let captured = NotifyingCapturedEvents::default();
     let _subscriber = tracing::subscriber::set_default(
         tracing_subscriber::registry()
             .with(captured.clone())
@@ -473,7 +479,7 @@ async fn assert_send_failure_warns_immediately_when_published_cache_is_no_longer
         CacheDamage::Corrupt,
         CacheDamage::Untrusted,
     ] {
-        let captured = CapturedEvents::default();
+        let captured = NotifyingCapturedEvents::default();
         let _subscriber =
             tracing::subscriber::set_default(tracing_subscriber::registry().with(captured.clone()));
         let (action, release) = send_failure.action();
@@ -512,19 +518,22 @@ async fn assert_send_failure_warns_immediately_when_published_cache_is_no_longer
         // Successful publication must still repair the unusable cache.
         advance_interval(&captured).await;
         server.next_request("catalog repair").await;
-        let deadline = std::time::Instant::now() + Duration::from_secs(5);
-        while !captured.entries().iter().any(|event| {
-            event
-                .fields
-                .get("message")
-                .is_some_and(|message| message == "builtin firewall catalog cache refreshed")
-        }) {
-            assert!(
-                std::time::Instant::now() < deadline,
-                "cache repair did not finish"
-            );
-            tokio::task::yield_now().await;
-        }
+        captured
+            .wait_for(
+                Duration::from_secs(5),
+                "cache repair did not finish",
+                |entries| {
+                    entries
+                        .iter()
+                        .any(|event| {
+                            event.fields.get("message").is_some_and(|message| {
+                                message == "builtin firewall catalog cache refreshed"
+                            })
+                        })
+                        .then_some(())
+                },
+            )
+            .await;
         let cache: BuiltinFirewallCatalogCache =
             serde_json::from_slice(&tokio::fs::read(&refresh.cache_path).await.unwrap()).unwrap();
         assert_eq!(cache.firewalls, catalog("github").firewalls);
@@ -549,7 +558,7 @@ async fn cancellation_after_send_connection_reset_does_not_fabricate_recovery() 
 async fn assert_cancellation_after_send_failure_does_not_fabricate_recovery(
     send_failure: SendFailure,
 ) {
-    let captured = CapturedEvents::default();
+    let captured = NotifyingCapturedEvents::default();
     let _subscriber =
         tracing::subscriber::set_default(tracing_subscriber::registry().with(captured.clone()));
     let (action, release) = send_failure.action();

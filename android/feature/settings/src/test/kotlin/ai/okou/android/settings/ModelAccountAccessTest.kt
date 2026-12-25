@@ -56,10 +56,8 @@ class ModelAccountAccessTest {
         assertEquals("POST", request.method)
         assertEquals("/api/model-providers/$path", request.path)
         assertEquals("Bearer workspace-token", request.getHeader("Authorization"))
-        assertEquals(
-            Json.parseToJsonElement(body),
-            Json.parseToJsonElement(request.body.readUtf8()),
-        )
+        val expected = Json.parseToJsonElement(body)
+        assertEquals(expected, Json.parseToJsonElement(request.body.readUtf8()))
     }
 
     private suspend fun ModelAccountAccess.awaitLink(phase: LinkPhase) =
@@ -124,9 +122,7 @@ class ModelAccountAccessTest {
             access.connect(ModelAccountProvider.GoogleAi, null)
             assertNull(access.prompt.value)
             server.enqueue(googleSession())
-            server.enqueue(
-                errorResponse("BAD_REQUEST", "Invalid redirect", 400),
-            )
+            server.enqueue(errorResponse("BAD_REQUEST", "Invalid redirect", 400))
             server.enqueueJson("""{"status":"complete","created":false}""")
             access.connect(ModelAccountProvider.GoogleAi, google.id)
             access.awaitLink(LinkPhase.Waiting)

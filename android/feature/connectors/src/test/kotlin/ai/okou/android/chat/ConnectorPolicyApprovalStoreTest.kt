@@ -523,9 +523,7 @@ class ConnectorPolicyApprovalStoreTest {
             val visible = policy.observeEntry(id, request).stateIn(backgroundScope)
             assertFalse(ready.needsPolicyChange)
 
-            fun advanceMinute() {
-                runStep { advanceTimeBy(60.seconds) }
-            }
+            fun advanceMinute() = runStep { advanceTimeBy(60.seconds) }
 
             advanceMinute()
             assertEquals(setOf(calendar), visible.value?.permissionsNeedingChange)

@@ -87,10 +87,8 @@ internal class WorkspaceFileDeliveryTest : ComposerJournalTestFixture() {
                 model.uiState.first { it.draft(target)?.draftDocument() == changed }.draft(target),
             )
         assertEquals(original.textGaps.first().text, updated.textGaps.first().text)
-        assertEquals(
-            original.feedbackBlocks.single().noteText,
-            updated.feedbackBlocks.single().noteText,
-        )
+        val expectedNoteText = original.feedbackBlocks.single().noteText
+        assertEquals(expectedNoteText, updated.feedbackBlocks.single().noteText)
         assertEquals(1, updated.textGaps.first().mentions.size)
         assertTrue(f.api.requests.none { it.method == "PATCH" })
         model.send(target)

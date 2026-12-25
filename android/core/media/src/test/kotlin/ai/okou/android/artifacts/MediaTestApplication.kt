@@ -82,9 +82,7 @@ open class MediaTestApplication : Application(), ArtifactMediaHost, SingletonIma
         SingletonImageLoader.reset()
         super.onCreate()
         // FileProvider caches paths statically across Robolectric tests despite fresh cacheDirs.
-        checkNotNull(
-                contentResolver.acquireContentProviderClient("$packageName.artifact-shares"),
-            )
+        checkNotNull(contentResolver.acquireContentProviderClient("$packageName.artifact-shares"))
             .close()
     }
 

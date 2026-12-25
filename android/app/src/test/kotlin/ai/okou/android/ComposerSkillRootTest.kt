@@ -104,10 +104,8 @@ internal class ComposerSkillRootTest : ChatComposerRootTestFixture() {
         awaitConversation { fixture.inputs.isNotEmpty() }
         val document = fixture.inputs.values.single().getValue("userMessage").jsonObject
         assertEquals(workspace.messagePart(), document.getValue("parts").jsonArray.single())
-        assertEquals(
-            HistoryInlineReference.Skill(CHAT_PROJECT, workspace.path, "workspace"),
-            projectUserMessageBlocks(document).first().inlineReference,
-        )
+        val expected = HistoryInlineReference.Skill(CHAT_PROJECT, workspace.path, "workspace")
+        assertEquals(expected, projectUserMessageBlocks(document).first().inlineReference)
         assertTrue(app.commands.recentWrites.isEmpty())
     }
 
@@ -148,17 +146,14 @@ internal class ComposerSkillRootTest : ChatComposerRootTestFixture() {
             openProjectChat()
             input().performClick().performTextInput("/rev")
             val row = awaitLabel("Workflow")
-            val bounds = row.getUnclippedBoundsInRoot()
+            val bounds = row.bounds()
             gate.release.countDown()
             waitExists(hasText("Workspace skill"))
-            assertEquals(bounds, row.getUnclippedBoundsInRoot())
-            assertTrue(bounds.top < text("Workspace skill").getUnclippedBoundsInRoot().top)
+            assertEquals(bounds, row.bounds())
+            assertTrue(bounds.top < text("Workspace skill").bounds().top)
             input().performTextReplacement("/re")
             input().performTextReplacement("/rev")
-            assertTrue(
-                text("Workspace skill").getUnclippedBoundsInRoot().top <
-                    text("Workflow").getUnclippedBoundsInRoot().top,
-            )
+            assertTrue(text("Workspace skill").bounds().top < text("Workflow").bounds().top)
             text("Workflow").performClick()
             input().assertTextContains("/review ")
             assertTrue(checkNotNull(editor).uiState.value.mentions(target).isEmpty())
@@ -189,13 +184,13 @@ internal class ComposerSkillRootTest : ChatComposerRootTestFixture() {
             // The popup is anchored at its bottom. A shorter popup moves even the first row.
             val popup = tag("composer-workflow-popup")
             val workflow = awaitLabel("Workflow")
-            val height = popup.getUnclippedBoundsInRoot().height
-            val bounds = workflow.getUnclippedBoundsInRoot()
+            val height = popup.bounds().height
+            val bounds = workflow.bounds()
             gate.release.countDown()
             waitGone(hasText("Personal skill"))
             assertMissing("Workspace skill", "/review-new")
-            assertEquals(height, popup.getUnclippedBoundsInRoot().height)
-            assertEquals(bounds, workflow.getUnclippedBoundsInRoot())
+            assertEquals(height, popup.bounds().height)
+            assertEquals(bounds, workflow.bounds())
             input().performTextReplacement("/revi")
             awaitLabel("Workspace skill").performClick()
             assertEquals(
@@ -213,13 +208,13 @@ internal class ComposerSkillRootTest : ChatComposerRootTestFixture() {
         waitExists(hasText("Personal skill"))
         input().performTextReplacement("/review-m")
         val row = awaitLabel("Personal skill")
-        val bounds = row.getUnclippedBoundsInRoot()
+        val bounds = row.bounds()
         app.fixture.chats.interceptCommandPath(SKILLS) {
             errorResponse("BAD_REQUEST", "Unavailable", 400)
         }
         (app.realtimeService as TestRealtimeService).invalidate(ChatChanges(workspaceSkills = true))
         waitExists(hasText("Couldn’t load skills"))
-        assertEquals(bounds, row.getUnclippedBoundsInRoot())
+        assertEquals(bounds, row.bounds())
         row.performClick()
         assertEquals(personal, checkNotNull(editor).uiState.value.mentions(target).single().target)
     }
@@ -232,14 +227,14 @@ internal class ComposerSkillRootTest : ChatComposerRootTestFixture() {
         waitExists(hasText("Workspace skill"))
         input().performTextReplacement("/review")
         val popup = tag("composer-workflow-popup")
-        val height = popup.getUnclippedBoundsInRoot().height
+        val height = popup.bounds().height
         app.fixture.chats.interceptCommandPath(SKILLS) {
             errorResponse("FORBIDDEN", "Unavailable", 403)
         }
         (app.realtimeService as TestRealtimeService).invalidate(ChatChanges(workspaceSkills = true))
         waitExists(hasText("Couldn’t load skills"))
         text("Workspace skill").assertDoesNotExist()
-        assertEquals(height, popup.getUnclippedBoundsInRoot().height)
+        assertEquals(height, popup.bounds().height)
         awaitLabel("Workflow").performClick()
         input().assertTextContains("/review ")
         assertTrue(checkNotNull(editor).uiState.value.mentions(target).isEmpty())
@@ -367,10 +362,10 @@ internal class ComposerSkillRootTest : ChatComposerRootTestFixture() {
             waitExists(hasText("Workflows and skills") and popup)
             val rows =
                 listOf("/review", "/review-pr").map { awaitMatch(hasText(it) and hasClickAction()) }
-            val before = rows.map { it.getUnclippedBoundsInRoot() }
+            val before = rows.map { it.bounds() }
             gate.release.countDown()
             waitExists(hasText("Workflows") and popup)
-            assertEquals(before, rows.map { it.getUnclippedBoundsInRoot() })
+            assertEquals(before, rows.map { it.bounds() })
             input().performTextReplacement("Use /other")
             waitExists(hasText("No matching workflows"))
             input().performTextReplacement("Use /rev")

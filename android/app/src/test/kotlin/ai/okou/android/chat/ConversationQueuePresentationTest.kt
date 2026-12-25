@@ -160,10 +160,8 @@ internal class ConversationQueuePresentationTest : ActivityComposeFixture() {
             queue().performScrollToIndex(2)
             val lastRowBounds = queueItem(2).displayedBounds()
             val noticeBounds = tag("queue_control_feedback").displayedBounds()
-            assertTrue(
-                "Notice $noticeBounds covers the last queue row $lastRowBounds",
-                lastRowBounds.bottom <= noticeBounds.top,
-            )
+            val diagnostic = "Notice $noticeBounds covers the last queue row $lastRowBounds"
+            assertTrue(diagnostic, lastRowBounds.bottom <= noticeBounds.top)
             compose.runOnIdle { checkNotNull(feedback.currentSnackbarData).dismiss() }
             text(message).assertDoesNotExist()
             row.assertIsFocused()

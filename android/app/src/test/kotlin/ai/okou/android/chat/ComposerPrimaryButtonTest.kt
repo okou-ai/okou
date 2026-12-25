@@ -48,19 +48,13 @@ internal class ComposerPrimaryButtonTest : ComposeRuleFixture {
             expectedContainer = okou.tonalFill.compositeOver(okou.composerFill)
             surfaceVariant = colors.surfaceVariant
             Box(Modifier.background(colors.surface)) {
-                ComposerPrimaryButton(
-                    ComposerPrimaryRole.Send,
-                    enabled = false,
-                    onClick = {},
-                )
+                ComposerPrimaryButton(ComposerPrimaryRole.Send, enabled = false, onClick = {})
             }
         }
         val pixels = descRes(UiR.string.composer_send).pixels()
         val actual = pixels[pixels.width / 2, with(compose.density) { 8.dp.roundToPx() }]
-        assertTrue(
-            "Expected the disabled container $expectedContainer, saw $actual",
-            isColorClose(actual, expectedContainer, tolerance = 2f / 255f),
-        )
+        val diagnostic = "Expected the disabled container $expectedContainer, saw $actual"
+        assertTrue(diagnostic, isColorClose(actual, expectedContainer, tolerance = 2f / 255f))
         assertFalse(
             "Disabled action button must not use surfaceVariant ($surfaceVariant)",
             isColorClose(actual, surfaceVariant, tolerance = 2f / 255f),
@@ -77,11 +71,7 @@ internal class ComposerPrimaryButtonTest : ComposeRuleFixture {
         compose.setOkouContent {
             CompositionLocalProvider(LocalInputModeManager provides keyboardMode) {
                 Box(Modifier.background(colors.surface).padding(8.dp)) {
-                    ComposerPrimaryButton(
-                        ComposerPrimaryRole.Send,
-                        enabled = true,
-                        onClick = {},
-                    )
+                    ComposerPrimaryButton(ComposerPrimaryRole.Send, enabled = true, onClick = {})
                 }
             }
         }
@@ -101,9 +91,6 @@ internal class ComposerPrimaryButtonTest : ComposeRuleFixture {
             }
             if (added) break
         }
-        assertTrue(
-            "Enabled Send should draw an onPrimaryAction keyboard focus outline",
-            added,
-        )
+        assertTrue("Enabled Send should draw an onPrimaryAction keyboard focus outline", added)
     }
 }

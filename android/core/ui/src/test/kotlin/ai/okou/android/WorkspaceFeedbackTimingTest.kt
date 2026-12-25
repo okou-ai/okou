@@ -198,10 +198,8 @@ class WorkspaceFeedbackTimingTest : CoreUiActivityFixture() {
             compose.runOnIdle { round.value = 2 }
             compose.onNodeWithText("Open").assertIsDisplayed().performClick()
             compose.runOnIdle {
-                assertEquals(
-                    listOf(SnackbarResult.Dismissed, SnackbarResult.ActionPerformed),
-                    outcomes,
-                )
+                val expected = listOf(SnackbarResult.Dismissed, SnackbarResult.ActionPerformed)
+                assertEquals(expected, outcomes)
             }
         } finally {
             accessibility.setInteractiveUiTimeout(0)
@@ -245,12 +243,7 @@ class WorkspaceFeedbackTimingTest : CoreUiActivityFixture() {
         val shortMessage = "Saved"
         val content =
             mutableStateOf(
-                ChatFeedbackContent(
-                    message = longMessage,
-                    actionLabel = "Undo",
-                    enabled = true,
-                    showDismiss = true,
-                ),
+                ChatFeedbackContent(longMessage, "Undo", enabled = true, showDismiss = true),
             )
         compose.setContent {
             OkouTheme {
@@ -330,10 +323,8 @@ class WorkspaceFeedbackTimingTest : CoreUiActivityFixture() {
             val shrinkHeights = sampleTransition(shortMessage, shortText, "shrinking")
             val shortBounds = surface.getUnclippedBoundsInRoot()
             val shortHeight = shortBounds.bottom - shortBounds.top
-            assertTrue(
-                "Expected snackbar to shrink: $tallHeight -> $shortHeight",
-                shortHeight < tallHeight,
-            )
+            val diagnostic = "Expected snackbar to shrink: $tallHeight -> $shortHeight"
+            assertTrue(diagnostic, shortHeight < tallHeight)
             assertTrue(
                 "Expected intermediate shrinking height between $shortHeight and $tallHeight, saw $shrinkHeights",
                 shrinkHeights.any { it < tallHeight - 2.dp && it > shortHeight + 2.dp },
@@ -391,12 +382,7 @@ class WorkspaceFeedbackTimingTest : CoreUiActivityFixture() {
     private fun undoSnackbar(threadId: String): ChatFeedbackSnackbar =
         ChatFeedbackSnackbar(
             mutableStateOf(
-                ChatFeedbackContent(
-                    message = "Chat archived",
-                    actionLabel = "Undo",
-                    enabled = true,
-                    showDismiss = true,
-                ),
+                ChatFeedbackContent("Chat archived", "Undo", enabled = true, showDismiss = true),
             ),
             UndoSnackbarTime(),
             undoThreadId = threadId,

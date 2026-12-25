@@ -265,12 +265,7 @@ abstract class MailReviewPanelFixture {
                 fun openUrl(url: String, focusKey: String) {
                     val review = fixture.model.reviewLink(url, TestWebOrigin, TestApiOrigin)
                     if (review != null) {
-                        open =
-                            TestMailVisit(
-                                review = review,
-                                focusKey = focusKey,
-                                url = url,
-                            )
+                        open = TestMailVisit(review, focusKey, url)
                     } else {
                         fixture.externalLinks += url
                     }
@@ -537,11 +532,7 @@ open class MailDraftServiceFixture(
             ids.map { id ->
                 val updated = checkNotNull(draftFor(id)).copy(status = MailDraftStatus.SENT)
                 storeDraft(id, updated)
-                MailDraftBatchSendResult(
-                    mailDraftId = id,
-                    outcome = MailDraftBatchSendOutcome.SENT,
-                    mailDraft = updated,
-                )
+                MailDraftBatchSendResult(id, MailDraftBatchSendOutcome.SENT, updated)
             },
         )
     }

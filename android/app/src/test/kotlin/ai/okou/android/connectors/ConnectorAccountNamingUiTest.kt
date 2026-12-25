@@ -289,12 +289,7 @@ internal class ConnectorAccountNamingUiTest : ActivityComposeFixture() {
                 expiresAt = Clock.System.now() + 1.hours,
             )
         compose.setOkouContent {
-            ConnectorAccountPolicyRow(
-                title = "Access policy",
-                policy = policy,
-                enabled = true,
-                update = {},
-            )
+            ConnectorAccountPolicyRow("Access policy", policy, enabled = true, update = {})
         }
         policyNode("Access expired").assertIsDisplayed().assertIsEnabled().performClick()
         val choices =

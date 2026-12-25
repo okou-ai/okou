@@ -778,14 +778,10 @@ class BrowserUserActionCardTest {
             compose.tapCardAction("Continue", fromDialog = true)
             compose.waitForCardText("Follow-up sent")
             assertEquals(1, approvals.get())
-            assertEquals(
-                listOf(authorizationId, authorizationId),
-                continuation.sends.map { it.actionId },
-            )
-            assertEquals(
-                listOf(authorizationId, authorizationId),
-                continuation.sends.map { it.sortEventId },
-            )
+            val expected = listOf(authorizationId, authorizationId)
+            assertEquals(expected, continuation.sends.map { it.actionId })
+            val expectedList = listOf(authorizationId, authorizationId)
+            assertEquals(expectedList, continuation.sends.map { it.sortEventId })
             assertTrue(
                 continuation.sends.all {
                     it.threadId == authThreadId && it.prompt == "Continue the task"

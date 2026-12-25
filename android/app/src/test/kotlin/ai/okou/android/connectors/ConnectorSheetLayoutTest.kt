@@ -91,7 +91,7 @@ internal class ConnectorSheetLayoutTest : ActivityComposeFixture() {
         }
 
     @Test
-    fun searchSkeletonWaitsForDispatchAndDisappearsWhenTheReadIsRetired() {
+    fun searchSkeletonWaitsForDispatchAndDisappearsWhenTheReadIsRetired() =
         compose.withConnectorHub(snapshotClock = TestTimeSource()) { fixture, model ->
             val row = hasTestTag("connector-$CONNECTOR_CALENDAR")
             waitAny(row)
@@ -152,7 +152,6 @@ internal class ConnectorSheetLayoutTest : ActivityComposeFixture() {
                 }
             }
         }
-    }
 
     @Test
     fun coldConnectedCategoryWaitsForBothReadsAndKeepsItsSkeleton() {
@@ -248,9 +247,7 @@ internal class ConnectorSheetLayoutTest : ActivityComposeFixture() {
             tag("connector-gmail").assertHeightIsAtLeast(72.dp)
             val filter = selectConnectedOnlyFilter()
             text("Meetings").performClick()
-            filter.assert(
-                stateDesc("Connected only · Meetings"),
-            )
+            filter.assert(stateDesc("Connected only · Meetings"))
             tag("chat_search_query").performTextReplacement("calendar@example.com")
             waitAny(confirmedRow)
             assertMissing(unmergedText("查看日程、查找空闲时间和创建会议。"))
@@ -258,11 +255,10 @@ internal class ConnectorSheetLayoutTest : ActivityComposeFixture() {
             val addAccount = compose.awaitNode(hasText("Add account"))
             val touchBounds = addAccount.fetchSemanticsNode().touchBoundsInRoot
             assertTrue(touchBounds.height >= with(compose.density) { 48.dp.toPx() })
-            val action = addAccount.getUnclippedBoundsInRoot()
-            val accountRow =
-                compose.onNodeWithTag("connector-account-$CONNECTOR_CALENDAR_PRIMARY").bounds()
+            val action = addAccount.bounds()
+            val accountRow = tag("connector-account-$CONNECTOR_CALENDAR_PRIMARY").bounds()
             val permissions = text("Permissions")
-            val permissionsBounds = permissions.getUnclippedBoundsInRoot()
+            val permissionsBounds = permissions.bounds()
             // The hero card's actions share one row inside its 20dp padding, at equal widths 8dp
             // apart, above the accounts card, which spans the same width as the hero card.
             assertEquals(accountRow.left + 20.dp, action.left)
@@ -279,7 +275,7 @@ internal class ConnectorSheetLayoutTest : ActivityComposeFixture() {
     }
 
     @Test
-    fun deviceSetupUsesACurrentChoiceAndWaitsAfterOpeningTheProvider() {
+    fun deviceSetupUsesACurrentChoiceAndWaitsAfterOpeningTheProvider() =
         compose.withConnectorHub(
             includeGrantExamples = true,
             requireDeviceEnvironment = true,
@@ -355,7 +351,6 @@ internal class ConnectorSheetLayoutTest : ActivityComposeFixture() {
             compose.waitText("Device account")
             assertEquals(2, fixture.devicePollRequests.get())
         }
-    }
 
     @Test
     fun directAuthorizationKeepsTheFormThroughAccountConfirmation() =
@@ -582,8 +577,7 @@ internal class ConnectorSheetLayoutTest : ActivityComposeFixture() {
             awaitAnyMatch(rename).performClick()
             input.assertTextContains("工作日历").performTextReplacement("  Team calendar  ")
             text("Save").assertIsEnabled().performClick()
-            val confirmedName = hasText("Team calendar") and panel
-            awaitAnyMatch(confirmedName).assertIsDisplayed()
+            awaitAnyMatch(hasText("Team calendar") and panel).assertIsDisplayed()
             assertEquals(1, fixture.renameRequests.get())
         }
     }
@@ -723,8 +717,7 @@ internal class ConnectorSheetLayoutTest : ActivityComposeFixture() {
 
     private fun openCalendarRename() {
         openCalendarAccount()
-        val rename = hasText("Rename") and isEnabled()
-        awaitAnyMatch(rename).performClick()
+        awaitAnyMatch(hasText("Rename") and isEnabled()).performClick()
     }
 
     private fun openCalendarAccount() {

@@ -76,9 +76,7 @@ class MarkdownFootnoteReaderTest {
         // Wide enough that the fitted columns still run past the page.
         val wide = "W".repeat(150)
         val stream =
-            render(
-                "| $wide | $wide | $wide | Last |\n" + "| --- | --- | --- | --- |\n\nSee[^n]",
-            )
+            render("| $wide | $wide | $wide | Last |\n" + "| --- | --- | --- | --- |\n\nSee[^n]")
         val last = compose.onNodeWithText("Last")
         last.assertIsNotDisplayed()
         last.performScrollTo().assertIsDisplayed()

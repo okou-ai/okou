@@ -1,5 +1,6 @@
 package ai.okou.android
 
+import ai.okou.android.WorkspacePageDirection as Direction
 import android.graphics.Insets
 import android.view.WindowInsets
 import androidx.activity.ComponentActivity
@@ -96,10 +97,8 @@ internal class OkouNavDisplayTest : OkouNavDisplayFixture() {
         val original = pageUnclipped(1)
         drag(progress = 0.8f)
         val dragged = pageUnclipped(1)
-        assertTrue(
-            "Expected page 1 to slide right from $original, saw $dragged",
-            dragged.left > original.left,
-        )
+        val diagnostic = "Expected page 1 to slide right from $original, saw $dragged"
+        assertTrue(diagnostic, dragged.left > original.left)
         assertEquals(original.width.value, dragged.width.value, 0.5f)
         assertEquals(Lifecycle.State.RESUMED, lifecycles[1])
         pageNode(0, unmerged = true).assertExists()
@@ -398,10 +397,8 @@ internal class OkouNavDisplayTest : OkouNavDisplayFixture() {
             val frame = capturePixels("non-prefix")
             assertDimmedRed(frame.sample(0.02f), 0.75f..1.0f, maxBlue = 0.1f)
             val rightSide = frame.sample(0.85f)
-            assertTrue(
-                "Expected opaque exiting blue page above red underlay, saw $rightSide",
-                rightSide.blue > 0.95f && rightSide.red < 0.05f,
-            )
+            val diagnostic = "Expected opaque exiting blue page above red underlay, saw $rightSide"
+            assertTrue(diagnostic, rightSide.blue > 0.95f && rightSide.red < 0.05f)
             compose.mainClock.advanceTimeBy(WholeSlideMillis)
             compose.onNodeWithTag("non-prefix-page-1").assertIsDisplayed()
             compose.onNodeWithTag("non-prefix-page-2", useUnmergedTree = true).assertDoesNotExist()
@@ -500,8 +497,7 @@ internal class OkouNavDisplayTest : OkouNavDisplayFixture() {
                     contentKey = { route -> route.substringBefore(':') },
                     onBack = if (stack.size > 1) ({ stack = stack.dropLast(1) }) else null,
                     transition = { from, to, _ ->
-                        if (from == to) null
-                        else WorkspacePageTransition(WorkspacePageDirection.Push)
+                        if (from == to) null else WorkspacePageTransition(Direction.Push)
                     },
                 ) { route ->
                     val localToken = remember { ++mountCount }
@@ -714,11 +710,8 @@ internal abstract class OkouNavDisplayFixture {
         }
     }
 
-    protected fun pushPopTransition(from: Int, to: Int, stackDirection: WorkspacePageDirection?) =
-        WorkspacePageTransition(
-            stackDirection
-                ?: if (to > from) WorkspacePageDirection.Push else WorkspacePageDirection.Pop,
-        )
+    protected fun pushPopTransition(from: Int, to: Int, stackDirection: Direction?) =
+        WorkspacePageTransition(stackDirection ?: if (to > from) Direction.Push else Direction.Pop)
 
     protected fun setThemedContent(
         registerBackInput: Boolean = true,
@@ -744,39 +737,37 @@ internal abstract class OkouNavDisplayFixture {
         pageNode(pages.last()).assertIsDisplayed()
     }
 
-    protected fun render() {
-        setThemedContent {
-            val tick = hostTick
-            CompositionLocalProvider(LocalLayoutDirection provides layoutDirection) {
-                BackHandler { outerBacks++ }
-                Box(Modifier.size(containerWidth, 240.dp).testTag(CONTAINER_TAG)) {
-                    OkouNavDisplay(
-                        backStack = backStack,
-                        modifier = Modifier.fillMaxSize(),
-                        onBack =
-                            if (allowBack && backStack.size > 1) {
-                                { backStack = backStack.dropLast(1) }
-                            } else {
-                                null
-                            },
-                        pauseOnDrag = pauseOnDrag,
-                        transition = ::pushPopTransition,
-                    ) { page ->
-                        observePage?.invoke(page)
-                        val color =
-                            when (page) {
-                                0 -> Color.Red
-                                1 -> Color.Blue
-                                else -> Color.Green
-                            }
-                        Box(
-                            Modifier.fillMaxSize()
-                                .then(pageModifier?.invoke(page) ?: Modifier)
-                                .background(color)
-                                .testTag(pageTag(page)),
-                        ) {
-                            Text(if (tick == 0) "Page $page: $label" else "Page $page #$tick")
+    protected fun render() = setThemedContent {
+        val tick = hostTick
+        CompositionLocalProvider(LocalLayoutDirection provides layoutDirection) {
+            BackHandler { outerBacks++ }
+            Box(Modifier.size(containerWidth, 240.dp).testTag(CONTAINER_TAG)) {
+                OkouNavDisplay(
+                    backStack = backStack,
+                    modifier = Modifier.fillMaxSize(),
+                    onBack =
+                        if (allowBack && backStack.size > 1) {
+                            { backStack = backStack.dropLast(1) }
+                        } else {
+                            null
+                        },
+                    pauseOnDrag = pauseOnDrag,
+                    transition = ::pushPopTransition,
+                ) { page ->
+                    observePage?.invoke(page)
+                    val color =
+                        when (page) {
+                            0 -> Color.Red
+                            1 -> Color.Blue
+                            else -> Color.Green
                         }
+                    Box(
+                        Modifier.fillMaxSize()
+                            .then(pageModifier?.invoke(page) ?: Modifier)
+                            .background(color)
+                            .testTag(pageTag(page)),
+                    ) {
+                        Text(if (tick == 0) "Page $page: $label" else "Page $page #$tick")
                     }
                 }
             }

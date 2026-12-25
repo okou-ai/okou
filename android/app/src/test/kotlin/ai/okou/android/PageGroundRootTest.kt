@@ -181,8 +181,6 @@ internal class PageGroundRootTest : ArtifactCatalogRootTestFixture() {
         val hasAnyText = SemanticsMatcher.keyIsDefined(SemanticsProperties.Text)
         val hasVerticalScroll: SemanticsMatcher =
             hasScrollAction() and
-                SemanticsMatcher.keyIsDefined(
-                    SemanticsProperties.VerticalScrollAxisRange,
-                )
+                SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange)
     }
 }

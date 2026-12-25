@@ -302,8 +302,7 @@ internal class ConversationInlineImageRootTest : InlineImageRootTestFixture() {
     @Test
     fun refreshesTheAuthorizedFilenameWithoutDownloadingTheSameThumbnailAgain() {
         val fixture = installInlineImage { "![](/artifacts/$readyReference)" }
-        val initial = loadedImage(fixture.filename)
-        val frame = awaitMatch(initial).displayedBounds()
+        val frame = awaitMatch(loadedImage(fixture.filename)).displayedBounds()
         val updatedName = "verified-rollout.png"
         fixture.filename = updatedName
         resumeArtifactRoute()
@@ -338,8 +337,7 @@ internal class ConversationInlineImageRootTest : InlineImageRootTestFixture() {
             installInlineImage(configure = { missingThumbnail = true }) {
                 "![](/artifacts/$readyReference)"
             }
-        val missingThumbnail = noThumbnailImage(fixture.filename)
-        val frame = awaitMatch(missingThumbnail).displayedBounds()
+        val frame = awaitMatch(noThumbnailImage(fixture.filename)).displayedBounds()
         fixture.readyReferenceDenied = true
         resumeArtifactRoute()
         assertUnavailableStatic("Image", frame, timeoutMillis = 5_000)
@@ -445,8 +443,7 @@ internal class ConversationInlineImageRootTest : InlineImageRootTestFixture() {
     fun hiddenImageLoadsAndGetsFocusOnlyWhenTheFindResultOpens() = compose.withKeyboardInput {
         val fixture = installInlineImage(earlier = true)
         awaitText("The release is ready for review.")
-        val latestImage = hasContentDescription(fixture.readyAlt) and noImageState
-        awaitAnyMatch(latestImage).assertIsDisplayed()
+        awaitAnyMatch(hasContentDescription(fixture.readyAlt) and noImageState).assertIsDisplayed()
         assertTrue(fixture.earlierReference !in fixture.references)
         openFind("Staging baseline")
         waitExists(hasFindMatchCount(1))
@@ -477,10 +474,8 @@ internal class ConversationInlineImageRootTest : InlineImageRootTestFixture() {
         node(ready).performScrollTo()
         waitAny(ready and noImageState)
         assertEquals(listOf(fixture.readyReference), fixture.thumbnails.toList())
-        assertEquals(
-            setOf(fixture.readyReference, fixture.deniedReference),
-            fixture.references.toSet(),
-        )
+        val expected = setOf(fixture.readyReference, fixture.deniedReference)
+        assertEquals(expected, fixture.references.toSet())
         assertEquals(2, fixture.references.size)
         assertTrue(fixture.originals.isEmpty())
     }

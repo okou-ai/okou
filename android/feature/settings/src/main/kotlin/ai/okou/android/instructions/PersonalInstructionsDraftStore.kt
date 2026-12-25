@@ -2,6 +2,7 @@ package ai.okou.android.instructions
 
 import ai.okou.android.MemorySnapshotClock
 import ai.okou.android.TimedLruSnapshots
+import ai.okou.android.api.OkouPersistenceJson
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.auth.workspaceStorageKey
 import ai.okou.android.monotonicTimeSource
@@ -22,7 +23,6 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.decodeFromStream
 import kotlinx.serialization.json.encodeToStream
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -73,10 +73,6 @@ class PersonalInstructionsDraftStore(
             clock,
         )
     private var closed = false
-    private val json = Json {
-        encodeDefaults = true
-        explicitNulls = true
-    }
 
     // Like the editor registry, the confirmed snapshots are accessed on Main.
     private fun WorkspaceIdentity.withCanonicalOrigin() =
@@ -201,7 +197,7 @@ class PersonalInstructionsDraftStore(
         val file = AtomicFile(directory.resolve("$key.json"))
         if (!file.baseFile.exists() && !File(file.baseFile.path + ".bak").exists()) return null
         return file.openRead().use { stream ->
-            val value = json.decodeFromStream<InstructionsDocument>(stream)
+            val value = OkouPersistenceJson.decodeFromStream<InstructionsDocument>(stream)
             check(value.format == 1) { "Unsupported Instructions draft format" }
             value.draft
         }
@@ -214,7 +210,7 @@ class PersonalInstructionsDraftStore(
         val file = AtomicFile(directory.resolve("$key.json"))
         val stream = file.startWrite()
         try {
-            json.encodeToStream(InstructionsDocument(1, value), stream)
+            OkouPersistenceJson.encodeToStream(InstructionsDocument(1, value), stream)
             // AtomicFile logs some sync/commit failures instead of throwing them.
             stream.fd.sync()
             file.finishWrite(stream)

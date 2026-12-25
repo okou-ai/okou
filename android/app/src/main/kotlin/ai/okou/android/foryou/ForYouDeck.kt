@@ -14,6 +14,7 @@ import ai.okou.android.designsystem.foundations.OkouIconSize
 import ai.okou.android.designsystem.foundations.OkouMotion
 import ai.okou.android.designsystem.foundations.OkouRadius
 import ai.okou.android.designsystem.foundations.OkouSpace
+import ai.okou.android.rememberAnimationActive
 import ai.okou.android.rememberReducedMotion
 import ai.okou.android.updateFocusOutline
 import androidx.annotation.DrawableRes
@@ -559,7 +560,7 @@ private fun ForYouOptionProgress(sends: Boolean, modifier: Modifier) {
     // Amber is the commit's color (`primaryAction`), not Material's ink `primary`.
     val color = if (sends) okou.primaryAction else okou.tokens.controlBorder
     val line = Modifier.fillMaxWidth().height(OkouSpace.two).clearAndSetSemantics {}
-    if (rememberReducedMotion()) {
+    if (!rememberAnimationActive()) {
         Box(modifier.then(line).background(color.copy(alpha = 0.6f)))
         return
     }
@@ -755,7 +756,7 @@ internal fun ForYouDock(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         OkouFloatingCapsule(
-            icon = R.drawable.ic_edit_square,
+            icon = UiR.drawable.okou_ic_edit_square,
             label = stringResource(R.string.for_you_note),
             onClick = openDirection,
             enabled = enabled,

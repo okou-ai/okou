@@ -53,7 +53,6 @@ antigravity_guest_auth_floor=$(<"${repo_root}/.github/rollback-floors/antigravit
 run_events_floor=$(<"${repo_root}/.github/rollback-floors/run-events-release-1")
 sandbox_lease_floor=$(<"${repo_root}/.github/rollback-floors/sandbox-lease-independent-api")
 api_task_floor=$(<"${repo_root}/.github/rollback-floors/api-task-retirement")
-remote_directory_api_floor=$(<"${repo_root}/.github/rollback-floors/remote-directory-kinds-api")
 thread_nodes_runner_floor=$(<"${repo_root}/.github/rollback-floors/thread-nodes-runner")
 node_v3_callers=$(<"${repo_root}/.github/rollback-floors/node-v3-callers-runner")
 node_v3_hosts_floor=$(<"${repo_root}/.github/rollback-floors/node-v3-hosts")
@@ -276,7 +275,7 @@ case "${1:-}" in
         ;;
       "a0d1a0d1a0d1a0d1a0d1a0d1a0d1a0d1a0d1a0d1")
         case "${4:-}" in
-          origin/main) exit 0 ;;
+          origin/main) [ "${MOCK_REMOTE_AUDIT_API_ON_MAIN:-1}" = "1" ] ;;
           "$TARGET_COMMIT") [ "${MOCK_REMOTE_AUDIT_API_VALID:-1}" = "1" ] ;;
           *) exit 1 ;;
         esac
@@ -291,13 +290,6 @@ case "${1:-}" in
         case "${4:-}" in
           origin/main) [ "${MOCK_API_TASK_ON_MAIN:-1}" = "1" ] ;;
           *) [ "${MOCK_API_TASK_VALID:-1}" = "1" ] ;;
-        esac
-        ;;
-      "$MOCK_REMOTE_DIRECTORY_API_FLOOR")
-        case "${4:-}" in
-          origin/main) [ "${MOCK_REMOTE_DIRECTORY_API_ON_MAIN:-1}" = "1" ] ;;
-          "$TARGET_COMMIT") [ "${MOCK_REMOTE_DIRECTORY_API_VALID:-1}" = "1" ] ;;
-          *) exit 1 ;;
         esac
         ;;
       "$MOCK_THREAD_NODES_RUNNER_FLOOR")
@@ -1248,10 +1240,6 @@ case "${1:-}" in
         [ "${MOCK_API_TASK_AVAILABLE:-1}" = "1" ] || exit 128
         printf '%s\n' "$MOCK_API_TASK_FLOOR"
         ;;
-      "origin/main:.github/rollback-floors/remote-directory-kinds-api")
-        [ "${MOCK_REMOTE_DIRECTORY_API_AVAILABLE:-1}" = "1" ] || exit 128
-        printf '%s\n' "$MOCK_REMOTE_DIRECTORY_API_FLOOR"
-        ;;
       "origin/main:.github/rollback-floors/thread-nodes-runner")
         printf '%s\n' "$MOCK_THREAD_NODES_RUNNER_FLOOR"
         ;;
@@ -1458,7 +1446,6 @@ run_resolver() {
     MOCK_RUN_EVENTS_FLOOR="$run_events_floor" \
     MOCK_SANDBOX_LEASE_FLOOR="$sandbox_lease_floor" \
     MOCK_API_TASK_FLOOR="$api_task_floor" \
-    MOCK_REMOTE_DIRECTORY_API_FLOOR="$remote_directory_api_floor" \
     MOCK_THREAD_NODES_RUNNER_FLOOR="$thread_nodes_runner_floor" \
     MOCK_NODE_V3_CALLERS="$node_v3_callers" \
     MOCK_NODE_V3_HOSTS_FLOOR="$node_v3_hosts_floor" \
@@ -2062,6 +2049,10 @@ queue_rejection "Rollback target predates Thread nodes GA" '^(curl|ssh) ' '' '' 
   MOCK_THREAD_NODES_GA_API_VALID=0
 queue_rejection "Cannot resolve the remote audit API floor" '^(curl|ssh) ' '' '' \
   MOCK_REMOTE_AUDIT_API_COMMIT=
+queue_rejection "Cannot resolve the remote audit API floor" '^(curl|ssh) ' '' '' \
+  MOCK_REMOTE_AUDIT_API_COMMIT=invalid
+queue_rejection "Cannot resolve the remote audit API floor" '^(curl|ssh) ' '' '' \
+  MOCK_REMOTE_AUDIT_API_ON_MAIN=0
 queue_rejection "Rollback target predates the remote audit App minimum" '^(curl|ssh) ' '' '' \
   MOCK_REMOTE_AUDIT_API_VALID=0
 queue_rejection "Cannot resolve the sandbox lease independent API floor" '^(curl|ssh) ' '' '' \
@@ -2078,14 +2069,6 @@ queue_rejection "Cannot resolve the API task retirement floor" '^(curl|ssh) ' ''
   MOCK_API_TASK_ON_MAIN=0
 queue_rejection "Rollback target predates API task retirement" '^(curl|ssh) ' '' '' \
   MOCK_API_TASK_VALID=0
-queue_rejection "Rollback target predates canonical remote directory kinds" '^(curl|ssh) ' '' '' \
-  MOCK_REMOTE_DIRECTORY_API_VALID=0
-queue_rejection "Cannot resolve the remote directory API floor" '^(curl|ssh) ' '' '' \
-  MOCK_REMOTE_DIRECTORY_API_AVAILABLE=0
-queue_rejection "Cannot resolve the remote directory API floor" '^(curl|ssh) ' '' '' \
-  MOCK_REMOTE_DIRECTORY_API_FLOOR=invalid
-queue_rejection "Cannot resolve the remote directory API floor" '^(curl|ssh) ' '' '' \
-  MOCK_REMOTE_DIRECTORY_API_ON_MAIN=0
 queue_rejection "Cannot resolve the Thread nodes Runner floor" '^curl .*releases/tags/|^ssh ' '' '' \
   MOCK_THREAD_NODES_RUNNER_FLOOR=invalid
 queue_rejection "requires the retired Thread node selector" '^curl .*releases/tags/|^ssh ' '' '' \

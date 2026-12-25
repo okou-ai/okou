@@ -113,12 +113,7 @@ class AndroidPushRegistrarTest {
         val auth = defaultAuth()
         val service = RecordingPushService()
         var channelCalls = 0
-        val (_, registrar) =
-            createRegistrar(
-                auth = auth,
-                service = service,
-                ensureChannel = { channelCalls++ },
-            )
+        val (_, registrar) = createRegistrar(auth, service, ensureChannel = { channelCalls++ })
 
         registrar.syncNow()
         assertEquals(1L, service.registered.single().second.revision)
@@ -291,10 +286,8 @@ class AndroidPushRegistrarTest {
             service.registerAction = { _, _ -> throw failure }
             registrar.syncNow()
             assertEquals(PushRegistrationState.TransientFailure, registrar.state.value)
-            assertEquals(
-                PushRegistrationOutcome.Failed,
-                diagnostics.snapshots.first().registration?.outcome,
-            )
+            val actualOutcome = diagnostics.snapshots.first().registration?.outcome
+            assertEquals(PushRegistrationOutcome.Failed, actualOutcome)
 
             val (started, release) = service.holdRegister { throw failure }
             val registration = launch { registrar.syncNow() }
@@ -353,10 +346,8 @@ class AndroidPushRegistrarTest {
         runCurrent()
 
         assertEquals(1L, service.registered.single().second.revision)
-        assertEquals(
-            PushRegistrationState.Registered("install-coalesce", 1L),
-            registrar.state.value,
-        )
+        val expected = PushRegistrationState.Registered("install-coalesce", 1L)
+        assertEquals(expected, registrar.state.value)
 
         // If OS notifications were revoked while a rotated-token POST was in flight, the coalesced
         // foreground pass reconciles to DELETE once the in-flight POST completes.

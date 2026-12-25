@@ -232,10 +232,8 @@ internal class ArtifactDocumentOverlayTest : ActivityFileFixture() {
                 // A second tap from the outgoing document must not replace its successor.
                 actions.media.open("/artifacts/seconddoc1.md", "link:second")
                 assertSame(replaced, model.overlay)
-                assertEquals(
-                    CopyFeedbackNotice(UiR.string.okou_link_unavailable, true),
-                    feedback.last(),
-                )
+                val expected = CopyFeedbackNotice(UiR.string.okou_link_unavailable, true)
+                assertEquals(expected, feedback.last())
             }
         }
     }
@@ -319,9 +317,7 @@ internal class ArtifactDocumentOverlayTest : ActivityFileFixture() {
             val second = f.summary.asItem()
             val gallery = visit(first, second)
             val single = visit(first)
-            fun show(v: ArtifactPreviewVisit?) {
-                updateAndSettle { model.showArtifactVisit(v) }
-            }
+            fun show(v: ArtifactPreviewVisit?) = updateAndSettle { model.showArtifactVisit(v) }
             setVisitContent {
                 val holder = rememberArtifactPageHolder()
                 val v = model.previewVisit
@@ -516,10 +512,8 @@ internal class ArtifactDocumentOverlayTest : ActivityFileFixture() {
             focus.launch(compose.activity, url, onLaunchFailure = onFailure)
         }
         launch()
-        assertEquals(
-            Intent.ACTION_VIEW,
-            checkNotNull(shadowOf(compose.activity).nextStartedActivity).action,
-        )
+        val actualAction = checkNotNull(shadowOf(compose.activity).nextStartedActivity).action
+        assertEquals(Intent.ACTION_VIEW, actualAction)
         assertTrue(focus.restorePending)
         assertFalse(focus.returned)
         // Transient null resetKey (e.g. while preview reloads) preserves pending browser return.
@@ -863,13 +857,7 @@ class ArtifactDocumentOverlayStoreTest : AppFilesFixture() {
                 documentVisit(targetId, threadId = threadId)
             }
         assertTrue(previewStore.openDocumentVisit(openerId, openingFocus, visit))
-        previewStore.selectForVisit(
-            visit,
-            targetId,
-            item = item,
-            sourceChatId = sourceChatId,
-            overlay = overlay,
-        )
+        previewStore.selectForVisit(visit, targetId, item, sourceChatId, overlay = overlay)
         return visit
     }
 
@@ -906,6 +894,11 @@ class ArtifactDocumentOverlayStoreTest : AppFilesFixture() {
             model.preview(fixture.checklist.id) == null &&
             extra()
     }
+
+    private suspend fun TestScope.startProjectChecklist(
+        model: ArtifactCatalogModel,
+        fixture: ArtifactApiFixture,
+    ) = openChecklistOverlay(model, fixture, CHAT_IN_PROJECT, overlay = false, awaitLoaded = false)
 
     private suspend fun TestScope.openChecklistOverlay(
         model: ArtifactCatalogModel,
@@ -1012,7 +1005,6 @@ class ArtifactDocumentOverlayStoreTest : AppFilesFixture() {
             model.closeOverlay()
             assertNull(model.overlay)
             val codeReturn = model.docReturn
-            assertNotNull(codeReturn?.codeReturn)
             assertEquals(42, codeReturn?.codeReturn?.previewOffsetPx)
             reconcile(doc.revision)
             assertEquals(codeReturn, model.docReturn)
@@ -1059,13 +1051,7 @@ class ArtifactDocumentOverlayStoreTest : AppFilesFixture() {
             // Shared-model overlay tracks unavailable threads immediately and recovers cleanly.
             resumeWithUnavailable(model, unavailable, setOf(CHAT_IN_PROJECT))
             awaitCondition { model.markdown(fixture.summary.id) != null }
-            openChecklistOverlay(
-                model,
-                fixture,
-                threadId = CHAT_IN_PROJECT,
-                overlay = false,
-                awaitLoaded = false,
-            )
+            startProjectChecklist(model, fixture)
             awaitMissingPreview(model, fixture.checklist.id)
             resumeWithUnavailable(model, unavailable)
             awaitCondition { model.hasText(fixture.checklist.id) }
@@ -1096,13 +1082,7 @@ class ArtifactDocumentOverlayStoreTest : AppFilesFixture() {
             fun memoryKey() =
                 api.service.artifacts.uploadedPreviewMemoryKey(attachment.attachmentPreviewId())
             assertNotNull(memoryKey())
-            openChecklistOverlay(
-                model,
-                fixture,
-                threadId = CHAT_IN_PROJECT,
-                overlay = false,
-                awaitLoaded = false,
-            )
+            startProjectChecklist(model, fixture)
             awaitMissingPreview(model, fixture.checklist.id)
             assertNotNull(memoryKey())
             assertTrue(model.hasText(fixture.summary.id))
@@ -1310,11 +1290,7 @@ class ArtifactDocumentOverlayStoreTest : AppFilesFixture() {
             },
         ) { _, model, fixture ->
             val v1Revision = checkNotNull(model.markdown(fixture.summary.id)).revision
-            openChecklistOverlay(
-                model,
-                fixture,
-                threadId = artifactDocumentImageScope(fixture.summary.id),
-            )
+            openChecklistOverlay(model, fixture, artifactDocumentImageScope(fixture.summary.id))
             // Replace the opener's underlying resource while its document-scoped overlay is open.
             replaceResource.set(true)
             summaryMarkdown.set("# Summary v2")

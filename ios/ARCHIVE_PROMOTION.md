@@ -168,7 +168,9 @@ can expire. A missing object triggers the normal cold build and refill path.
 Readers use the latest receipt. SwiftPM requires an exact toolchain, destination
 and lockfile match. Xcode can reuse compatible entries from previous revisions
 within the same target, Xcode/SDK builds and architecture. Staging selects an
-exact seed using the lockfile and non-test Swift sources. Xcode validates each
+exact seed using the lockfile, `Config/Staging.xcconfig` and non-test Swift
+sources. Staging uses per-file compilation with the Release optimization level
+(`-O`). Release archives retain whole-module optimization. Xcode validates each
 compilation's inputs on replay. `IOS_BUILD_CACHE_ENABLED=true` enables the
 official compiler cache for both simulator validation and warming.
 

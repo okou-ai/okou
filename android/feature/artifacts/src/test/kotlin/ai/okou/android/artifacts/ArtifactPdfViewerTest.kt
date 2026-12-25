@@ -491,11 +491,7 @@ internal class ArtifactPdfViewerTest : ArtifactPreviewFixture() {
 
         compose.runOnIdle {
             preview.value =
-                ArtifactPreviewState(
-                    item.id,
-                    item = item,
-                    content = ArtifactContent.Text("Not a PDF"),
-                )
+                ArtifactPreviewState(item.id, item, content = ArtifactContent.Text("Not a PDF"))
         }
         waitForText("No preview is available for this file")
         assertNoTag("artifact_pdf_loading_skeleton")
@@ -619,10 +615,10 @@ internal class ArtifactPdfViewerTest : ArtifactPreviewFixture() {
                 .callActivityOnSaveInstanceState(compose.activity, savedState)
         }
         SavedStatePolicy.verify(savedState)
-        val hierarchy = savedState.getBundle("android:viewHierarchyState")
-        val views = hierarchy?.let {
-            BundleCompat.getSparseParcelableArray(it, "android:views", Parcelable::class.java)
-        }
+        val views =
+            savedState.getBundle("android:viewHierarchyState")?.let {
+                BundleCompat.getSparseParcelableArray(it, "android:views", Parcelable::class.java)
+            }
         assertNull(views?.get(pdfView.id))
     }
 

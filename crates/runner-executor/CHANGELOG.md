@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.39.0](https://github.com/okou-ai/okou/compare/runner-executor-v0.38.15...runner-executor-v0.39.0) (2026-12-24)
+
+
+### Features
+
+* **runner:** record and upload network details only for debug runs ([#59458](https://github.com/okou-ai/okou/issues/59458)) ([3c14bf8](https://github.com/okou-ai/okou/commit/3c14bf803f9fcd7f27e6f276c9112740323bd665))
+
 ## [0.38.15](https://github.com/okou-ai/okou/compare/runner-executor-v0.38.14...runner-executor-v0.38.15) (2026-12-24)
 
 

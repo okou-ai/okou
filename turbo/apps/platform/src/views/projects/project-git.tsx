@@ -1,3 +1,4 @@
+import { NodeTunnelError } from "@okouai/core/node-tunnel/session";
 import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import type { Project } from "@okouai/api-contracts/validators/projects";
 import { Collapsible } from "@base-ui/react/collapsible";
@@ -483,7 +484,10 @@ function resolveGitStatus(
   if (result.state === "hasData") {
     return result.data;
   }
-  return result.state === "hasError" ? "failed" : null;
+  if (result.state === "hasError") {
+    return result.error instanceof NodeTunnelError ? "offline" : "failed";
+  }
+  return null;
 }
 
 function Review({ project, reader }: { project: Project; reader: Reader }) {

@@ -6,6 +6,7 @@ import ai.okou.android.api.httpError
 import ai.okou.android.auth.*
 import ai.okou.android.chat.SearchArtifactPage
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.feature.chatlist.R as ChatListR
 import ai.okou.android.feature.settings.R as SettingsR
 import ai.okou.android.instructions.PersonalInstructions
 import ai.okou.android.settings.ConfirmedSetting
@@ -387,7 +388,7 @@ internal class ColdStartEntryRootTest : PendingWorkspaceStartupFixture() {
         val query = tag("chat_search_query")
         query.performTextReplacement("quarterly")
         val searching = label(R.string.chat_search_messages_loading)
-        val loadingChats = label(R.string.chat_loading)
+        val loadingChats = label(ChatListR.string.chat_loading)
         waitExists(hasText(searching))
         failAccessCheck()
         val workspaceFailure = label(R.string.auth_unavailable)
@@ -410,10 +411,7 @@ internal class ColdStartEntryRootTest : PendingWorkspaceStartupFixture() {
             .forEach { (tabTag, skeletonTag) ->
                 tag(tabTag).performScrollTo().performClick().assertIsSelected()
                 compose.mainClock.advanceTimeBy(ContentReadFeedbackDelayMillis + 48)
-                assertEquals(
-                    1,
-                    nodeCount(hasText(workspaceFailure)),
-                )
+                assertEquals(1, nodeCount(hasText(workspaceFailure)))
                 assertEquals(searchBarBounds, tag("chat_search_bar").getUnclippedBoundsInRoot())
                 tag(skeletonTag).assertDoesNotExist()
             }

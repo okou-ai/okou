@@ -95,10 +95,8 @@ internal class ForYouRetainedActionRootTest : ForYouRootFixture() {
         awaitText(NEXT_SUGGESTION_TITLE)
         assertEquals(1, feed.consumes.size)
         assertEquals(1, feed.composer.created.size)
-        assertEquals(
-            "Organize the interview notes.",
-            feed.composer.inputs.values.single().string("prompt"),
-        )
+        val actual = feed.composer.inputs.values.single().string("prompt")
+        assertEquals("Organize the interview notes.", actual)
     }
 
     @Test
@@ -364,7 +362,7 @@ internal class ForYouComposerAndChromeRootTest : ForYouRootFixture() {
         assertConversationTitleStyle(node(newChatTitle))
         desc(label(UiR.string.okou_back)).performClick()
         awaitTagNode("for_you_entry").performClick()
-        val forYouTitle = hasText(label(R.string.for_you)).and(hasClickAction().not())
+        val forYouTitle = hasText(label(UiR.string.for_you)).and(hasClickAction().not())
         compose.waitUntilExactlyOneExists(forYouTitle, 10_000)
         assertTitleStyle(node(forYouTitle), OkouTypography.titleLarge)
         desc(label(UiR.string.okou_back)).performClick()
@@ -384,7 +382,7 @@ internal class ForYouComposerAndChromeRootTest : ForYouRootFixture() {
         compose.waitUntilExactlyOneExists(welcomeTitle, 10_000)
         assertConversationTitleStyle(node(welcomeTitle))
         tag("for_you_entry").performClick()
-        val forYouTitle = hasText(label(R.string.for_you)).and(hasClickAction().not())
+        val forYouTitle = hasText(label(UiR.string.for_you)).and(hasClickAction().not())
         compose.waitUntilExactlyOneExists(forYouTitle, 10_000)
         assertTitleStyle(node(forYouTitle), OkouTypography.titleLarge)
     }

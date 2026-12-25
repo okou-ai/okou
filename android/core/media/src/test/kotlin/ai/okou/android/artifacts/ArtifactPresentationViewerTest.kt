@@ -139,11 +139,7 @@ class ArtifactPresentationViewerTest {
 
     private fun WebViewClient.certificateError(view: WebView, address: String = url.toString()) {
         val handler = Shadow.newInstanceOf(SslErrorHandler::class.java)
-        onReceivedSslError(
-            view,
-            handler,
-            SslError(SslError.SSL_UNTRUSTED, certificate, address),
-        )
+        onReceivedSslError(view, handler, SslError(SslError.SSL_UNTRUSTED, certificate, address))
         assertTrue(Shadow.extract<PresentationSslHandlerShadow>(handler).cancelled)
     }
 

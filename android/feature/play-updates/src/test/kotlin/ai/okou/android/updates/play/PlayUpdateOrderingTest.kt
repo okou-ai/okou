@@ -281,10 +281,8 @@ internal class PlayUpdateOrderingTest : PlayUpdateOrderingFixture() {
         play.setBytesDownloaded(150)
         play.userCancelsDownload()
         play.setUpdateAvailable(43)
-        assertEquals(
-            UpdateAvailability.UPDATE_AVAILABLE,
-            play.appUpdateInfo.result.updateAvailability(),
-        )
+        val actualUpdateAvailability = play.appUpdateInfo.result.updateAvailability()
+        assertEquals(UpdateAvailability.UPDATE_AVAILABLE, actualUpdateAvailability)
         refreshDuring { deliverProgress() }
         assertEquals(43, flow.status.versionCode)
         assertEquals(PlayCheck.Available, flow.status.step)

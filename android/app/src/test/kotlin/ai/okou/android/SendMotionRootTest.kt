@@ -97,22 +97,10 @@ internal class SendMotionRootTest : ChatComposerRootTestFixture() {
     private fun openHistory() {
         val rows =
             rowIds.mapIndexed { index, id ->
-                historyEventWire(
-                    id,
-                    index + 1L,
-                    type = "input.prompt",
-                    payload =
-                        """{"userMessage":{"version":1,"parts":[{"type":"text","text":"Prompt $index"}]}}""",
-                )
-            } +
-                historyEventWire(
-                    UUID.randomUUID().toString(),
-                    rowIds.size + 1L,
-                    type = "run.completed",
-                    payload = "null",
-                )
+                promptEventWire(id, index + 1L, "Prompt $index")
+            } + completedEventWire(UUID.randomUUID().toString(), rowIds.size + 1L)
         val api = app.fixture.chats
-        api.historyCatchUp = { jsonResponse("""{"events":{},"notFoundThreads":[]}""") }
+        api.historyCatchUp = { emptyCatchUpResponse() }
         val original = api.historyRows
         api.historyRows = { request ->
             val url = checkNotNull(request.requestUrl)

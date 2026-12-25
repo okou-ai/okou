@@ -170,7 +170,6 @@ readonly COMPUTER_USE_COMMAND_NOTIFICATIONS_PATH=.github/rollback-floors/compute
 readonly THREAD_NODES_GA_API_PATH=.github/rollback-floors/thread-nodes-ga-api
 readonly SANDBOX_LEASE_INDEPENDENT_API_PATH=.github/rollback-floors/sandbox-lease-independent-api
 readonly API_TASK_RETIREMENT_PATH=.github/rollback-floors/api-task-retirement
-readonly REMOTE_DIRECTORY_API_PATH=.github/rollback-floors/remote-directory-kinds-api
 readonly REMOTE_AUDIT_API_PATH=.github/rollback-floors/remote-audit-host-kinds-api
 readonly THREAD_NODES_RUNNER_PATH=.github/rollback-floors/thread-nodes-runner
 readonly SANDBOX_NETWORK_API_PATH=.github/rollback-floors/sandbox-network-api
@@ -1846,18 +1845,9 @@ if ! git merge-base --is-ancestor "$api_task_floor" "$TARGET_COMMIT"; then
   fail "Rollback target predates API task retirement: ${api_task_floor}."
 fi
 
-# Current clients rely on kind alone to distinguish phones from computers (#59009).
-if ! remote_directory_api_floor=$(git show "origin/main:${REMOTE_DIRECTORY_API_PATH}") ||
-  [[ ! "$remote_directory_api_floor" =~ ^[0-9a-f]{40}$ ]] ||
-  ! git merge-base --is-ancestor "$remote_directory_api_floor" origin/main; then
-  fail "Cannot resolve the remote directory API floor on main."
-fi
-if ! git merge-base --is-ancestor "$remote_directory_api_floor" "$TARGET_COMMIT"; then
-  fail "Rollback target predates canonical remote directory kinds: ${remote_directory_api_floor}."
-fi
-
 # Persisted host kinds survive rollback. Keep both the API reader and the
 # Web minimum that prevents older tabs from requesting those audit pages.
+# This floor also covers canonical remote directory kinds (#59009).
 remote_audit_api_floor=$(git log --reverse --first-parent --diff-filter=A --format=%H \
   origin/main -- "$REMOTE_AUDIT_API_PATH" | sed -n '1p')
 if [[ ! "$remote_audit_api_floor" =~ ^[0-9a-f]{40}$ ]] ||

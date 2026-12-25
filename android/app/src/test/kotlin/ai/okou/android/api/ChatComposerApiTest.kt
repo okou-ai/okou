@@ -78,10 +78,7 @@ class ChatComposerApiTest {
             }
             val transfers = requests.filter { it.method == "PUT" }
             assertEquals(listOf(3L, chunk, 3L), transfers.map { it.bodySize })
-            assertEquals(
-                listOf(42, 0, 42),
-                transfers.map { it.body[it.bodySize - 1].toInt() },
-            )
+            assertEquals(listOf(42, 0, 42), transfers.map { it.body[it.bodySize - 1].toInt() })
             assertEquals("android", transfers.first().getHeader("x-amz-meta-chat"))
             assertTrue(transfers.all { it.getHeader("Authorization") == null })
             assertTrue(
@@ -277,15 +274,11 @@ class ChatComposerApiTest {
             val cold = listOf(CHAT_PERSONAL, simulated, seeded).associateWith { HistoryCursor() }
             val batch = fixture.service.historyCatchUp(cold)
             assertTrue(batch.notFoundThreads.isEmpty())
-            assertEquals(
-                listOf("input", "output", HISTORY_LAST_EVENT),
-                batch.events.getValue(CHAT_PERSONAL).map { it.id },
-            )
+            val expected = listOf("input", "output", HISTORY_LAST_EVENT)
+            assertEquals(expected, batch.events.getValue(CHAT_PERSONAL).map { it.id })
             assertEquals(listOf(sent.clientEventId), batch.events.getValue(simulated).map { it.id })
-            assertEquals(
-                listOf(HISTORY_RUN, HISTORY_LAST_EVENT),
-                batch.events.getValue(seeded).map { it.id },
-            )
+            val expectedList = listOf(HISTORY_RUN, HISTORY_LAST_EVENT)
+            assertEquals(expectedList, batch.events.getValue(seeded).map { it.id })
             val tails = cold.mapValues { (id, cursor) ->
                 val page = fixture.service.historyRows(id, cursor)
                 assertEquals(batch.events.getValue(id), page.rows)
@@ -308,10 +301,8 @@ class ChatComposerApiTest {
             assertNull(fixture.service.threadDetail(seeded).lastReadAt)
             assertEquals(CHAT_DATE, fixture.service.markRead(seeded, null).lastReadAt)
             assertEquals(1, fixture.chats.readRequests.get())
-            assertEquals(
-                BrowserSessionStatus.Stopped,
-                fixture.service.browserSessions.read(seeded).status,
-            )
+            val actualStatus = fixture.service.browserSessions.read(seeded).status
+            assertEquals(BrowserSessionStatus.Stopped, actualStatus)
         }
 
     @Test

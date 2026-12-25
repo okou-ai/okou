@@ -5,7 +5,7 @@ import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.CanonicalInteger1
 import ai.okou.android.api.generated.HistorySnapshot
 import ai.okou.android.api.generated.Indicators
-import ai.okou.android.api.generated.IndicatorsThreadsValue
+import ai.okou.android.api.generated.IndicatorsThreadsValue as IndicatorValue
 import ai.okou.android.api.generated.ReadState
 import ai.okou.android.api.generated.SettledRunUsage
 import ai.okou.android.api.generated.ThreadDetail
@@ -69,15 +69,7 @@ internal class ChatRecompositionTest : ContentComposeFixture() {
         fun output(text: String) =
             RunOutputState(
                 CHAT_PERSONAL,
-                listOf(
-                    HistoryMessage(
-                        "reply",
-                        HISTORY_RUN,
-                        HistoryRole.Assistant,
-                        blocks(text),
-                        streaming = true,
-                    ),
-                ),
+                listOf(testReply(text, runId = HISTORY_RUN, streaming = true)),
             )
         val live = mutableStateOf(output(" "))
         val held = mutableStateOf<List<ConversationTimelineRow>?>(null)
@@ -136,7 +128,7 @@ internal class ChatRecompositionTest : ContentComposeFixture() {
                 modelChange =
                     HistoryModelChange(HistoryModelChangeKind.Model, HistoryModelSelection("auto")),
             )
-        val first = HistoryMessage("first", HISTORY_RUN, HistoryRole.Assistant, blocks("Answer"))
+        val first = testReply("Answer", "first", HISTORY_RUN)
         val steer =
             prompt.copy(
                 id = "steer",
@@ -208,23 +200,11 @@ internal class ChatRecompositionTest : ContentComposeFixture() {
     fun retainedTextUpdatesTheReplyAndFeedbackActionsWithoutLosingTheSavedCard() {
         val prompt = HistoryMessage("input", HISTORY_RUN, HistoryRole.User, blocks("Question"))
         val card = projectEvents(recapEvent(1)).messages.single()
-        val live =
-            HistoryMessage(
-                "reply",
-                HISTORY_RUN,
-                HistoryRole.Assistant,
-                blocks("Draft"),
-                streaming = true,
-            )
+        val live = testReply("Draft", runId = HISTORY_RUN, streaming = true)
         val output = mutableStateOf(RunOutputState(CHAT_PERSONAL, listOf(live)))
         val history =
             mutableStateOf(
-                HistoryTranscript(
-                    listOf(prompt, card),
-                    HistoryExecution.Running,
-                    workSteps = 0,
-                    activeRunId = HISTORY_RUN,
-                ),
+                HistoryTranscript(listOf(prompt, card), HistoryExecution.Running, 0, HISTORY_RUN),
             )
         lateinit var shown: ConversationContent
         compose.setContent {
@@ -294,22 +274,23 @@ internal class ChatRecompositionTest : ContentComposeFixture() {
         val before = compose.runOnIdle { compositions }
         compose.runOnIdle {
             list.value =
-                list.value.copy(
+                list.value.withUpdates(
                     indicators =
                         Indicators(
-                            mapOf(CHAT_IN_PROJECT to IndicatorsThreadsValue.UNREAD),
-                            emptyMap(),
+                            mapOf(CHAT_IN_PROJECT to IndicatorValue.UNREAD),
+                            mapOf(CHAT_IN_PROJECT to CHAT_DATE),
                         ),
-                    readIntents =
-                        mapOf(CHAT_IN_PROJECT to ChatReadIntent(ChatRowAction.MarkUnread, null)),
                 )
         }
         compose.runOnIdle {
             assertEquals(before, compositions)
             list.value =
-                list.value.copy(
-                    readIntents =
-                        mapOf(CHAT_PERSONAL to ChatReadIntent(ChatRowAction.MarkUnread, null)),
+                list.value.withUpdates(
+                    indicators =
+                        Indicators(
+                            mapOf(CHAT_PERSONAL to IndicatorValue.UNREAD),
+                            mapOf(CHAT_PERSONAL to CHAT_DATE),
+                        ),
                 )
         }
         assertDisplayed("Unread")
@@ -345,11 +326,7 @@ internal class ChatRecompositionTest : ContentComposeFixture() {
                         cleared to EditableComposerDraft(),
                     ),
             )
-        val saving =
-            ComposerState(
-                journal = journal,
-                synchronization = mapOf(cleared to ComposerSync.Saving),
-            )
+        val saving = ComposerState(journal, synchronization = mapOf(cleared to ComposerSync.Saving))
         assertEquals(confirmed, compose.runOnIdle { markers })
         assertEquals(confirmed, after { composer.value = saving })
         val clear = SavedDraftMarker(hasContent = false)
@@ -520,10 +497,10 @@ internal class ChatRecompositionTest : ContentComposeFixture() {
         compose.runOnIdle {
             reads = 0
             list.value =
-                list.value.copy(
+                list.value.withUpdates(
                     indicators =
                         Indicators(
-                            mapOf(selected.value to IndicatorsThreadsValue.UNREAD),
+                            mapOf(selected.value to IndicatorValue.UNREAD),
                             mapOf(selected.value to CHAT_DATE),
                         ),
                 )
@@ -535,7 +512,8 @@ internal class ChatRecompositionTest : ContentComposeFixture() {
         }
         assertDisplayed("Chat 1", "Chat 1 is read")
         compose.runOnIdle {
-            list.value = list.value.copy(threads = listOf(rows.first().copy(title = "Renamed")))
+            list.value =
+                list.value.withUpdates(threads = listOf(rows.first().copy(title = "Renamed")))
         }
         assertDisplayed("Renamed", "Renamed is read")
     }
@@ -564,100 +542,39 @@ internal class ChatRecompositionTest : ContentComposeFixture() {
         val baseline = compose.runOnIdle { navigationRenders }
         compose.runOnIdle {
             list.value =
-                list.value.copy(
+                list.value.withUpdates(
                     indicators =
                         Indicators(
-                            mapOf(thread to IndicatorsThreadsValue.UNREAD),
+                            mapOf(thread to IndicatorValue.UNREAD),
                             mapOf(thread to "2026-11-22T00:00:00Z"),
                         ),
                     pendingRowActions = mapOf(thread to ChatRowAction.MarkRead),
-                    readIntents =
-                        mapOf(
-                            thread to
-                                ChatReadIntent(ChatRowAction.MarkRead, "2026-11-22T00:00:00Z"),
-                        ),
-                    markAllReadFailures = listOf(ChatMarkAllReadFailure()),
+                    markingAllRead = true,
                 )
         }
-        assertDisplayed("false 1 1")
+        assertDisplayed("true 1 true")
         compose.runOnIdle {
             assertEquals(baseline, navigationRenders)
             list.value =
-                list.value.copy(
+                list.value.withUpdates(
                     listPhase = ChatReadPhase.Ready,
                     acceptedNewChats = listOf(ProvisionalChat(thread, null)),
                 )
         }
         assertDisplayed("Awaiting creation")
         compose.runOnIdle {
-            list.value = list.value.copy(threads = listOf(chat), acceptedNewChats = emptyList())
+            list.value =
+                list.value.withUpdates(threads = listOf(chat), acceptedNewChats = emptyList())
         }
         assertDisplayed("Created chat")
         onIdle {
-            list.value = list.value.copy(threads = listOf(chat.copy(title = "New name")))
+            list.value = list.value.withUpdates(threads = listOf(chat.copy(title = "New name")))
         }
         assertDisplayed("New name")
         onIdle {
-            list.value = list.value.copy(threads = listOf(chat.copy(hidden = true)))
+            list.value = list.value.withUpdates(threads = listOf(chat.copy(hidden = true)))
         }
         assertDisplayed("Missing")
-    }
-
-    @Test
-    fun inboxKeepsGroupsWhileUnreadFilterFollowsEffectiveMembership() {
-        val timestamp = "2026-11-13T00:00:00Z"
-        val thread = testConfirmedChat(id = "chat", sortAt = timestamp, pinnedAt = timestamp)
-        val state = mutableStateOf(ChatListUiState(threads = listOf(thread)))
-        lateinit var renderedGroups: List<ChatListGroup>
-        compose.setContent {
-            val current = state.value
-            val groups =
-                rememberChatListGroups(
-                    current.threads,
-                    current.projects,
-                    current.filter,
-                    current.unreadChatIds(),
-                    emptySet(),
-                )
-            SideEffect { renderedGroups = groups }
-        }
-
-        val inbox = compose.runOnIdle { renderedGroups }
-        val unread =
-            Indicators(
-                mapOf(thread.id to IndicatorsThreadsValue.UNREAD),
-                mapOf(thread.id to timestamp),
-            )
-        val running = Indicators(mapOf(thread.id to IndicatorsThreadsValue.ACTIVE), emptyMap())
-        val markRead = mapOf(thread.id to ChatReadIntent(ChatRowAction.MarkRead, timestamp))
-
-        compose.runOnIdle { state.value = state.value.copy(indicators = unread) }
-        compose.runOnIdle {
-            assertSame(inbox, renderedGroups)
-            state.value = state.value.copy(indicators = running, readIntents = markRead)
-        }
-        compose.runOnIdle {
-            assertSame(inbox, renderedGroups)
-            state.value = state.value.copy(filter = ChatListFilter.Unread, readIntents = emptyMap())
-        }
-        compose.runOnIdle { assertTrue(renderedGroups.single().threads.isEmpty()) }
-        compose.runOnIdle { state.value = state.value.copy(indicators = unread) }
-        compose.runOnIdle {
-            assertEquals(listOf(thread), renderedGroups.single().threads)
-            state.value = state.value.copy(readIntents = markRead)
-        }
-        val optimisticGroups = compose.runOnIdle {
-            assertTrue(renderedGroups.single().threads.isEmpty())
-            renderedGroups
-        }
-        compose.runOnIdle {
-            state.value =
-                state.value.copy(
-                    indicators = Indicators(emptyMap(), emptyMap()),
-                    readIntents = emptyMap(),
-                )
-        }
-        compose.runOnIdle { assertSame(optimisticGroups, renderedGroups) }
     }
 
     @Test
@@ -1207,7 +1124,5 @@ private class StaticConversationHistoryService(private val events: List<HistoryE
 @Composable
 private fun ListFeedback(list: State<ChatListUiState>, thread: String) {
     val state = list.value
-    Text(
-        "${state.isUnread(thread)} ${state.pendingRowActions.size} ${state.markAllReadFailures.size}",
-    )
+    Text("${state.isUnread(thread)} ${state.pendingRowActions.size} ${state.markingAllRead}")
 }

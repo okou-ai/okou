@@ -40,10 +40,12 @@ internal class ComposerMentionResourceTest {
                 new.copy(destination = DraftSendDestination(projectName = "Research")),
             ),
         )
-        assertNull(chats.copy(projectList = ProjectListUiState()).mentionProject(existing))
+        assertNull(chats.withUpdates(projectList = ProjectListUiState()).mentionProject(existing))
         val hidden = thread.copy(hidden = true)
-        assertNull(chats.copy(confirmedThreads = listOf(other, hidden)).mentionProject(existing))
-        assertNull(chats.copy(confirmedThreads = listOf(hidden)).mentionProject(new))
+        assertNull(
+            chats.withUpdates(confirmedThreads = listOf(other, hidden)).mentionProject(existing),
+        )
+        assertNull(chats.withUpdates(confirmedThreads = listOf(hidden)).mentionProject(new))
     }
 
     @Test
@@ -140,12 +142,7 @@ internal class ComposerMentionResourceTest {
         val untitledMember =
             testConfirmedChat(CHAT_IN_PROJECT, title = null, projectId = CHAT_PROJECT)
         val hiddenMember =
-            testConfirmedChat(
-                hiddenThreadId,
-                title = "Hidden note",
-                projectId = CHAT_PROJECT,
-                hidden = true,
-            )
+            testConfirmedChat(hiddenThreadId, "Hidden note", CHAT_PROJECT, hidden = true)
         val secondMember =
             testConfirmedChat(CHAT_PERSONAL, title = "Design chat", projectId = secondProjectId)
         val projectOne = ConfirmedProject(CHAT_PROJECT, "Research", CHAT_DATE, CHAT_DATE)
@@ -171,10 +168,8 @@ internal class ComposerMentionResourceTest {
                 MentionProject(CHAT_PROJECT, CHAT_IN_PROJECT, setOf(CHAT_IN_PROJECT)),
                 observed.single().project,
             )
-            assertEquals(
-                listOf(ComposerMentionTarget.Chat(CHAT_PERSONAL, "Design chat")),
-                observed.single().chats,
-            )
+            val expectedList = listOf(ComposerMentionTarget.Chat(CHAT_PERSONAL, "Design chat"))
+            assertEquals(expectedList, observed.single().chats)
             assertEquals(
                 MentionProject(secondProjectId, CHAT_PERSONAL, setOf(CHAT_PERSONAL)),
                 directory.currentCatalog(secondDest).project,
@@ -182,12 +177,12 @@ internal class ComposerMentionResourceTest {
             assertNull(directory.currentCatalog(secondDest.copy(unavailable = true)).project)
 
             // Unrelated chat-list state updates must not emit duplicate mention snapshots.
-            listState.value = listState.value.copy(filter = ChatListFilter.Archived)
+            listState.value = listState.value.withUpdates(filter = ChatListFilter.Archived)
             assertEquals(1, observed.size)
 
             // Hiding the only visible member clears the derived project anchor immediately.
             listState.value =
-                listState.value.copy(
+                listState.value.withUpdates(
                     confirmedThreads =
                         listOf(hiddenMember, untitledMember.copy(hidden = true), secondMember),
                 )
@@ -270,34 +265,18 @@ internal class ComposerMentionResourceTest {
             assertNull(workspaces.current(newChatDest.copy(unavailable = true)))
 
             // Unrelated filter changes do not re-emit the skill workspace.
-            listState.value = listState.value.copy(filter = ChatListFilter.Archived)
+            listState.value = listState.value.withUpdates(filter = ChatListFilter.Archived)
             assertEquals(1, observed.size)
 
-            // An in-flight move hides the existing chat's skill workspace until confirmed.
-            listState.value =
-                listState.value.copy(
-                    inFlightProjectMoves = mapOf(CHAT_IN_PROJECT to setOf(CHAT_PROJECT)),
-                )
+            // Removing the project clears availability for both existing and new chats.
+            listState.value = listState.value.withUpdates(projectList = ProjectListUiState())
             assertEquals(listOf(expected, null), observed)
-            assertNull(workspaces.current(existingDest))
-
-            // Deleting the project also clears availability.
-            listState.value =
-                listState.value.copy(
-                    inFlightProjectMoves = emptyMap(),
-                    projectList =
-                        ProjectListUiState(
-                            rows = listOf(project),
-                            pendingDeletes = mapOf(CHAT_PROJECT to "op-1"),
-                        ),
-                )
-            assertEquals(2, observed.size)
             assertNull(workspaces.current(existingDest))
             assertNull(workspaces.current(newChatDest))
 
             // Archiving blocks new-chat skills while keeping existing chats accessible.
             listState.value =
-                listState.value.copy(
+                listState.value.withUpdates(
                     projectList = ProjectListUiState(rows = listOf(project.copy(archived = true))),
                 )
             assertEquals(listOf(expected, null, expected), observed)

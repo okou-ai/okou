@@ -100,10 +100,8 @@ internal class ConnectorAccountNamingModelTest : ConnectorModelTestFixture() {
             model.submitRename(editor, "gmail@example.com")
             val renamed = model.await { it.action?.result == ConnectorResult.Renamed }
             assertEquals(1, fixture.renameRequests.get())
-            assertEquals(
-                "gmail@example.com",
-                renamed.account("gmail", CONNECTOR_GMAIL_ACCOUNT).displayName,
-            )
+            val actual = renamed.account("gmail", CONNECTOR_GMAIL_ACCOUNT).displayName
+            assertEquals("gmail@example.com", actual)
         }
 
     @Test
@@ -179,10 +177,7 @@ internal class ConnectorAccountNamingModelTest : ConnectorModelTestFixture() {
             model.dismissAction()
 
             // Proactive reconnect on the saved account must not mark addedAccount.
-            model.openCustomAuthorization(
-                connectionId = httpAccountId,
-                proactiveReconnect = true,
-            )
+            model.openCustomAuthorization(httpAccountId, proactiveReconnect = true)
             model.customAuthorization.submitValues(mapOf("api_key" to "secret-2"))
             assertFalse(model.awaitAuthorized().action?.addedAccount == true)
             model.dismissAction()

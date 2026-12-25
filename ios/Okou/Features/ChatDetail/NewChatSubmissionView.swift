@@ -55,6 +55,7 @@ final class NewChatSubmission {
     finishIfReady()
     composer.close()
     viewer.close()
+    viewer.artifacts.close()
   }
 }
 
@@ -103,6 +104,8 @@ struct NewChatSubmissionView: View {
       .frame(maxWidth: .infinity)
     }
     .messageAttachmentPreview(viewer: submission.viewer)
+    .messageArtifactPreview(
+      viewer: submission.viewer.artifacts, markdown: submission.viewer.artifacts.markdown)
   }
 }
 

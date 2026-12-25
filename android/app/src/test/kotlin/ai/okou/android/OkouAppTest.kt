@@ -65,12 +65,7 @@ internal class OkouAppTest : ActivityComposeFixture() {
     private val contentHeight = mutableStateOf(Dp.Infinity)
     private val release = updateRelease("99.0.0")
     private val availableUpdate =
-        UpdateUiState(
-            installedVersion = "0.31.0",
-            info = UpdateInfo(null, release),
-            transfer = UpdateTransfer.Idle,
-            sdk = 35,
-        )
+        UpdateUiState("0.31.0", UpdateInfo(null, release), transfer = UpdateTransfer.Idle, sdk = 35)
 
     private fun str(@StringRes id: Int, vararg args: Any) = compose.activity.getString(id, *args)
 
@@ -481,9 +476,7 @@ internal class OkouAppTest : ActivityComposeFixture() {
         compose.openChatListSettings()
         text("Appearance").performScrollTo().assertIsDisplayed()
         val title = unmergedText("Appearance")
-        assertTrue(
-            unmergedText("System").displayedBounds().top >= title.bounds().bottom,
-        )
+        assertTrue(unmergedText("System").displayedBounds().top >= title.bounds().bottom)
     }
 
     @Test
@@ -503,9 +496,7 @@ internal class OkouAppTest : ActivityComposeFixture() {
         }
         clickBack()
         settings.assertIsDisplayed().assertIsNotFocused()
-        settings.assert(
-            stateDesc(str(UiR.string.updates_needed)),
-        )
+        settings.assert(stateDesc(str(UiR.string.updates_needed)))
         compose.runOnIdle { mode = InputMode.Keyboard }
         settings.assertIsNotFocused()
     }
@@ -555,8 +546,7 @@ internal class OkouAppTest : ActivityComposeFixture() {
         text("New project").performClick()
         desc("Project name").assertIsDisplayed()
         text("Cancel").performClick()
-        filter.assertIsFocused()
-        filter.performClick()
+        filter.assertIsFocused().performClick()
         text("Chats").assertIsSelected()
         text("Mark all as read").assertIsNotEnabled()
         text("Muted").performClick()
@@ -570,11 +560,11 @@ internal class OkouAppTest : ActivityComposeFixture() {
 
     private fun assertProjectFilterMenu() {
         tag("workspace_popup").assertWidthIsEqualTo(244.dp).assertHeightIsEqualTo(326.dp)
-        val project = text("New project").getUnclippedBoundsInRoot()
-        val bulk = text("Mark all as read").assertIsNotEnabled().getUnclippedBoundsInRoot()
+        val project = text("New project").bounds()
+        val bulk = text("Mark all as read").assertIsNotEnabled().bounds()
         // As iOS orders the list menu: the filters, Mark all as read, then New Project.
-        val inbox = text("Chats").getUnclippedBoundsInRoot()
-        val muted = text("Muted").getUnclippedBoundsInRoot()
+        val inbox = text("Chats").bounds()
+        val muted = text("Muted").bounds()
         assertTrue(inbox.top < muted.top)
         assertEquals(11.dp, bulk.top - muted.bottom)
         assertEquals(11.dp, project.top - bulk.bottom)
@@ -583,11 +573,11 @@ internal class OkouAppTest : ActivityComposeFixture() {
                 .onAllNodesWithTag("workspace_menu_leading_icon", useUnmergedTree = true)[5]
                 .assertWidthIsEqualTo(24.dp)
                 .assertHeightIsEqualTo(24.dp)
-        val labelStart = unmergedText("New project").getUnclippedBoundsInRoot().left
+        val labelStart = unmergedText("New project").bounds().left
         for (label in listOf("Mark all as read", "Chats", "Unread", "Archived", "Muted")) {
-            assertEquals(labelStart, unmergedText(label).getUnclippedBoundsInRoot().left)
+            assertEquals(labelStart, unmergedText(label).bounds().left)
         }
-        assertEquals(12.dp, labelStart - projectIcon.getUnclippedBoundsInRoot().right)
+        assertEquals(12.dp, labelStart - projectIcon.bounds().right)
     }
 
     @Test
@@ -826,7 +816,7 @@ internal class OkouAppTest : ActivityComposeFixture() {
         for (height in listOf(300.dp, 270.dp, 240.dp, 210.dp)) {
             compose.runOnIdle { contentHeight.value = height }
         }
-        val bounds = input.getUnclippedBoundsInRoot()
+        val bounds = input.bounds()
         val editorHeight = bounds.bottom - bounds.top
         assertTrue(editorHeight > 48.dp && editorHeight < 156.dp)
         val send = desc("Send").assertIsDisplayed().assertIsEnabled()
@@ -882,16 +872,14 @@ internal class OkouAppTest : ActivityComposeFixture() {
         val filter = desc("Filter")
         filter.assertIsDisplayed().performClick()
         text("Archiviert").assertIsDisplayed().performClick()
-        filter.assert(
-            stateDesc("Archiviert"),
-        )
+        filter.assert(stateDesc("Archiviert"))
         val showAll = "Alle Chats anzeigen"
         val labelLayout = unmergedText(showAll).textLayoutResult()
         val lastLine = labelLayout.lineCount - 1
         assertEquals(showAll.length, labelLayout.getLineEnd(lastLine, visibleEnd = true))
         assertTrue(labelLayout.getLineBottom(lastLine) <= labelLayout.size.height)
         val action = text(showAll).assertIsDisplayed()
-        val bounds = action.getUnclippedBoundsInRoot()
+        val bounds = action.bounds()
         assertTrue(bounds.bottom - bounds.top >= 48.dp)
         action.performClick()
         text(showAll).assertDoesNotExist()

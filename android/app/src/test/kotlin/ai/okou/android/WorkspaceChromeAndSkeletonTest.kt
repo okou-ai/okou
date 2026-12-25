@@ -1,6 +1,7 @@
 package ai.okou.android
 
 import ai.okou.android.artifacts.*
+import ai.okou.android.artifacts.ArtifactPreviewMode as PreviewMode
 import ai.okou.android.chat.*
 import ai.okou.android.connectors.ConnectorDetails
 import ai.okou.android.connectors.ConnectorDirectorySkeleton
@@ -9,11 +10,12 @@ import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.foundations.OkouControl
 import ai.okou.android.designsystem.foundations.OkouLightColors
 import ai.okou.android.feature.artifacts.R as ArtifactsR
+import ai.okou.android.feature.chatlist.R as ChatListR
 import ai.okou.android.settings.*
 import ai.okou.android.state.ArtifactPageState
 import ai.okou.android.state.ChatSearchState
 import ai.okou.android.state.rememberChatSearchHost
-import ai.okou.android.workflows.*
+import ai.okou.android.workflows.WorkflowDirectorySkeleton
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -40,8 +42,8 @@ import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.ViewModelStore
-import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.annotation.Config
@@ -154,7 +156,7 @@ internal class WorkspaceChromeAndSkeletonTest : ActivityFileFixture() {
             }
         }
         val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
-        val barBounds = tag("settings_top_bar").getUnclippedBoundsInRoot()
+        val barBounds = tag("settings_top_bar").bounds()
         val pixels = compose.onRoot().pixels()
         val sampleX = pixels.width / 2
         val barBottomY = with(compose.density) { barBounds.bottom.roundToPx() }
@@ -186,10 +188,8 @@ internal class WorkspaceChromeAndSkeletonTest : ActivityFileFixture() {
             assertEquals(expectedWidth.dp, detailBounds.left)
             val pixels = compose.onRoot().pixels()
             val dividerX = with(compose.density) { (expectedWidth - 1).dp.roundToPx() }
-            assertEquals(
-                colors.outlineVariant.toArgb(),
-                pixels[dividerX, pixels.height / 2].toArgb(),
-            )
+            val expectedColor = colors.outlineVariant.toArgb()
+            assertEquals(expectedColor, pixels[dividerX, pixels.height / 2].toArgb())
         }
         assertSplit(320)
         compose.runOnIdle { listWidth = 344 }
@@ -318,10 +318,9 @@ internal class WorkspaceChromeAndSkeletonTest : ActivityFileFixture() {
 
     @Test
     fun composerWorkflowPickerRetainsQuerySnapshotThroughCompositionRangeChanges() {
-        val alpha = ComposerWorkflow("alpha", "deploy-alpha", "Alpha workflow", null)
+        val alpha = ComposerWorkflowChoice("alpha", "deploy-alpha", "Alpha workflow", null)
         val updated = alpha.copy(displayName = "Updated workflow")
-        val unrelated = ComposerWorkflow("other", "aaa-triage", "Other workflow", null)
-        val currentRows = AtomicReference(listOf(unrelated, alpha))
+        val unrelated = ComposerWorkflowChoice("other", "aaa-triage", "Other workflow", null)
         val project = SkillProject(CHAT_PROJECT, "host", "/project")
         val skill =
             ComposerSkill(
@@ -333,114 +332,90 @@ internal class WorkspaceChromeAndSkeletonTest : ActivityFileFixture() {
                 ),
             )
         var skills by mutableStateOf<ComposerSkills>(ComposerSkills.Loading)
-        val job = SupervisorJob()
-        val scope = CoroutineScope(job + Dispatchers.Main.immediate)
         val ime = TestImeController()
-        try {
-            val catalog =
-                WorkflowRepository(
-                    service =
-                        object : ComposerWorkflowService {
-                            override suspend fun composerWorkflows(): List<ComposerWorkflow> =
-                                currentRows.get()
+        val state =
+            MutableStateFlow(
+                ComposerWorkflowState(
+                    ComposerWorkflowCatalogSnapshot(listOf(unrelated, alpha), emptyList()),
+                ),
+            )
+        val catalog =
+            object : ComposerWorkflowCatalog {
+                override val updates = state
 
-                            override suspend fun recentComposerWorkflows(): List<String> =
-                                emptyList()
+                override fun current() = state.value
 
-                            override suspend fun recordComposerWorkflowUse(
-                                ids: List<String>,
-                            ): List<String> = ids
-                        },
-                    file = temporary.newFile(),
-                    scope = scope,
-                    authorized = { true },
-                    report = { throw it },
-                )
-            var remountGeneration by mutableIntStateOf(0)
-            compose.setOkouContent {
-                InterceptPlatformTextInput(ime.interceptor) {
-                    val pickerState = rememberComposerSuggestionPickerState()
-                    key(remountGeneration) {
-                        ComposerWorkflowPickerContent(
-                            catalog = catalog,
-                            pickerState = pickerState,
-                            skills = SkillSuggestions(project, skills),
-                            select = {},
-                        )
-                    }
+                override suspend fun showSuggestions(threadId: String?) = awaitCancellation()
+            }
+        var remountGeneration by mutableIntStateOf(0)
+        compose.setOkouContent {
+            InterceptPlatformTextInput(ime.interceptor) {
+                val pickerState = rememberComposerSuggestionPickerState()
+                key(remountGeneration) {
+                    ComposerWorkflowPickerContent(
+                        catalog = catalog,
+                        pickerState = pickerState,
+                        skills = SkillSuggestions(project, skills),
+                        select = {},
+                    )
                 }
             }
-            fun awaitCatalogIdle(condition: () -> Boolean = { true }) =
-                waitMainIdle(5_000) {
-                    job.children.none { it.isActive } && condition()
-                }
-            awaitCatalogIdle {
-                nodeCount(hasText("/aaa-triage")) == 1
-            }
-            tag("composer-workflow-search").performTouchInput { click() }.assertIsFocused()
-            compose.waitUntil(5_000) { ime.connection != null }
-            ime.runConnection { commitText("deploy", 1) }
-            waitGone(hasText("/aaa-triage"), 5_000)
-            assertDisplayed("/deploy-alpha", "Alpha workflow")
-            ime.runConnection { setComposingText("xyz", 1) }
-            compose.waitForIdle()
-            awaitCatalogIdle()
-            compose.runOnIdle {
-                // Removing another command must not reset the committed result during composition.
-                currentRows.set(listOf(updated))
-                skills = ComposerSkills.Loaded(listOf(skill))
-                catalog.refresh()
-            }
-            awaitCatalogIdle { catalog.state.value.snapshot?.workflows == listOf(updated) }
-            assertDisplayed("/deploy-alpha", "Alpha workflow")
-            assertMissing("Updated workflow")
-            // Outside a sheet, only one row fits. Check the second row in the viewport.
-            val results = node(hasScrollToIndexAction())
-            results.performScrollToIndex(1)
-            assertDisplayedWithout("Loading skills", "/deploy-now")
-            results.performScrollToIndex(0)
-            compose.runOnIdle { remountGeneration++ }
-            awaitCatalogIdle {
-                nodeCount(hasText("Updated workflow")) == 1
-            }
-            assertMissing("Alpha workflow")
-            tag("composer-workflow-search").assertTextContains("deploy")
-            tag("composer-workflow-search").performTouchInput { click() }.assertIsFocused()
-            compose.waitUntil(5_000) { ime.connection != null }
-            val remountedConnection = checkNotNull(ime.connection)
-            val latest = alpha.copy(displayName = "Latest workflow")
-            compose.runOnIdle { assertTrue(remountedConnection.setComposingRegion(0, 6)) }
-            awaitCatalogIdle()
-            compose.runOnIdle {
-                currentRows.set(listOf(unrelated, latest))
-                skills = ComposerSkills.Loaded(listOf(skill.copy(description = "New detail")))
-                catalog.refresh()
-            }
-            awaitCatalogIdle {
-                catalog.state.value.snapshot?.workflows == listOf(unrelated, latest)
-            }
-            assertDisplayedWithout("Updated workflow", "Latest workflow")
-            results.performScrollToIndex(1)
-            assertDisplayedWithout("/deploy-now", "New detail")
-            compose.runOnIdle { assertTrue(remountedConnection.commitText("deploy-", 1)) }
-            waitExists(hasText("Latest workflow"), 5_000)
-            results.performScrollToIndex(1)
-            assertDisplayed("New detail")
-        } finally {
-            scope.cancel()
         }
+        waitMainIdle(5_000) { nodeCount(hasText("/aaa-triage")) == 1 }
+        tag("composer-workflow-search").performTouchInput { click() }.assertIsFocused()
+        compose.waitUntil(5_000) { ime.connection != null }
+        ime.runConnection { commitText("deploy", 1) }
+        waitGone(hasText("/aaa-triage"), 5_000)
+        assertDisplayed("/deploy-alpha", "Alpha workflow")
+        ime.runConnection { setComposingText("xyz", 1) }
+        compose.waitForIdle()
+        compose.runOnIdle {
+            // Removing another command must not reset the committed result during composition.
+            state.value =
+                ComposerWorkflowState(ComposerWorkflowCatalogSnapshot(listOf(updated), emptyList()))
+            skills = ComposerSkills.Loaded(listOf(skill))
+        }
+        compose.waitForIdle()
+        assertDisplayed("/deploy-alpha", "Alpha workflow")
+        assertMissing("Updated workflow")
+        // Outside a sheet, only one row fits. Check the second row in the viewport.
+        val results = node(hasScrollToIndexAction())
+        results.performScrollToIndex(1)
+        assertDisplayedWithout("Loading skills", "/deploy-now")
+        results.performScrollToIndex(0)
+        compose.runOnIdle { remountGeneration++ }
+        waitMainIdle(5_000) { nodeCount(hasText("Updated workflow")) == 1 }
+        assertMissing("Alpha workflow")
+        tag("composer-workflow-search").assertTextContains("deploy")
+        tag("composer-workflow-search").performTouchInput { click() }.assertIsFocused()
+        compose.waitUntil(5_000) { ime.connection != null }
+        val remountedConnection = checkNotNull(ime.connection)
+        val latest = alpha.copy(displayName = "Latest workflow")
+        compose.runOnIdle { assertTrue(remountedConnection.setComposingRegion(0, 6)) }
+        compose.waitForIdle()
+        compose.runOnIdle {
+            state.value =
+                ComposerWorkflowState(
+                    ComposerWorkflowCatalogSnapshot(listOf(unrelated, latest), emptyList()),
+                )
+            skills = ComposerSkills.Loaded(listOf(skill.copy(description = "New detail")))
+        }
+        compose.waitForIdle()
+        assertDisplayedWithout("Updated workflow", "Latest workflow")
+        results.performScrollToIndex(1)
+        assertDisplayedWithout("/deploy-now", "New detail")
+        compose.runOnIdle { assertTrue(remountedConnection.commitText("deploy-", 1)) }
+        waitExists(hasText("Latest workflow"), 5_000)
+        results.performScrollToIndex(1)
+        assertDisplayed("New detail")
     }
 
     @Test
     fun searchFocusLossCancelsUncommittedImeCompositionAcrossSearchSurfaces() {
         lateinit var search: ChatSearchState
         val findPrompt =
-            testHistoryEvent(
-                id = "77777777-7777-4777-8777-777777777777",
-                seq = 36,
-                type = "input.prompt",
-                payload =
-                    """{"userMessage":{"version":1,"parts":[{"type":"text","text":"Hello"}]}}""",
+            HistoryEvent.decode(
+                promptEventWire("77777777-7777-4777-8777-777777777777", 36, "Hello"),
             )
         val findReply = testHistoryEvent()
         val findRows = listOf(findPrompt, findReply)
@@ -462,11 +437,7 @@ internal class WorkspaceChromeAndSkeletonTest : ActivityFileFixture() {
                 InterceptPlatformTextInput(ime.interceptor) {
                     if (!showFind) {
                         search = rememberChatSearchHost().visit
-                        WorkspaceSearchScreen(
-                            state = ChatListUiState(confirmedAt = 1),
-                            search = search,
-                            onOpen = {},
-                        )
+                        WorkspaceSearchScreen(ChatListUiState(confirmedAt = 1), search, onOpen = {})
                     } else if (findVisit.target == null) {
                         ConversationFind(findVisit) {}
                     }
@@ -584,10 +555,8 @@ internal class WorkspaceChromeAndSkeletonTest : ActivityFileFixture() {
                 iconHasColor(colors.onSurface.toArgb()),
         )
         compose.runOnIdle { isSelected = true }
-        assertTrue(
-            "Selected artifact icon should inherit onSecondaryContainer",
-            iconHasColor(colors.onSecondaryContainer.toArgb()),
-        )
+        val diagnostic = "Selected artifact icon should inherit onSecondaryContainer"
+        assertTrue(diagnostic, iconHasColor(colors.onSecondaryContainer.toArgb()))
     }
 
     @Test
@@ -704,7 +673,7 @@ internal class WorkspaceChromeAndSkeletonTest : ActivityFileFixture() {
         )
         assertDrawsKeyboardFocusOutline(
             hostTag = "conversation_overflow_host",
-            target = desc(compose.activity.getString(R.string.chat_actions)),
+            target = desc(compose.activity.getString(ChatListR.string.chat_actions)),
             targetArgb = onSurfaceArgb,
             message =
                 "ConversationToolbarActions overflow button should draw a keyboard focus outline",
@@ -796,15 +765,13 @@ internal class WorkspaceChromeAndSkeletonTest : ActivityFileFixture() {
             more.performClick()
             text("Reset all").assertIsDisplayed().press(Key.Escape)
             compose.waitForIdle()
-            more.assertIsFocused()
-            more.performClick()
+            more.assertIsFocused().performClick()
             text("Reset all").assertIsDisplayed().performClick()
             assertDisplayed("Reset all feature switches?")
             compose.runOnIdle { focusManager.clearFocus(force = true) }
             more.assertIsNotFocused()
             text("Cancel").clickAndSettle()
-            more.assertIsFocused()
-            more.performClick()
+            more.assertIsFocused().performClick()
             assertDisplayed("Reset all")
             updateAndSettle { activeModel = nextModel }
             assertMissing("Reset all")
@@ -815,41 +782,25 @@ internal class WorkspaceChromeAndSkeletonTest : ActivityFileFixture() {
     fun everyStartupFallbackPaintsItsOwnGround() {
         compose.setOkouContent {
             Column(Modifier.background(StartupFallbackBackdrop)) {
-                StartupFallbackArtifactDetailHost(
-                    "image_startup_host",
-                    "img-1",
-                    ArtifactPreviewMode.Image,
-                )
-                StartupFallbackArtifactDetailHost(
-                    "video_startup_host",
-                    "vid-1",
-                    ArtifactPreviewMode.Video,
-                )
-                StartupFallbackArtifactDetailHost(
-                    "doc_startup_host",
-                    "doc-1",
-                    ArtifactPreviewMode.Standard,
-                )
+                StartupFallbackArtifactDetailHost("image_startup_host", "img-1", PreviewMode.Image)
+                StartupFallbackArtifactDetailHost("video_startup_host", "vid-1", PreviewMode.Video)
+                StartupFallbackArtifactDetailHost("doc_startup_host", "doc-1", PreviewMode.Standard)
             }
         }
         val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
         assertNotEquals(colors.surface.toArgb(), StartupFallbackBackdrop.toArgb())
         val imagePixels = tag("image_startup_host").pixels()
         assertEquals(colors.surface.toArgb(), imagePixels[imagePixels.width - 4, 4].toArgb())
-        assertEquals(
-            colors.surface.toArgb(),
-            imagePixels[imagePixels.width / 2, imagePixels.height - 4].toArgb(),
-        )
+        val expected = colors.surface.toArgb()
+        assertEquals(expected, imagePixels[imagePixels.width / 2, imagePixels.height - 4].toArgb())
         val videoPixels = tag("video_startup_host").pixels()
         assertEquals(
             colors.surface.toArgb(),
             videoPixels[videoPixels.width / 2, videoPixels.height - 4].toArgb(),
         )
         val docPixels = tag("doc_startup_host").pixels()
-        assertEquals(
-            colors.surface.toArgb(),
-            docPixels[docPixels.width / 2, docPixels.height - 4].toArgb(),
-        )
+        val expectedColor = colors.surface.toArgb()
+        assertEquals(expectedColor, docPixels[docPixels.width / 2, docPixels.height - 4].toArgb())
     }
 
     // A backdrop no palette role uses, so it shows wherever a page leaves its ground unpainted.
@@ -859,7 +810,7 @@ internal class WorkspaceChromeAndSkeletonTest : ActivityFileFixture() {
     private fun StartupFallbackArtifactDetailHost(
         tag: String,
         selectedId: String,
-        openingMode: ArtifactPreviewMode,
+        openingMode: PreviewMode,
     ) {
         Box(Modifier.fillMaxWidth().height(120.dp).testTag(tag)) {
             ArtifactDetailPane(

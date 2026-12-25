@@ -30,10 +30,8 @@ class ChatCommandBindingsTest {
             json.decodeFromJsonElement<CreateThreadRequest>(fixture.wire("createDefaults"))
         assertSame(CanonicalOptional.Absent, defaults.model)
         val explicitAuto = defaults.copy(model = CanonicalOptional.Present(null))
-        assertEquals(
-            JsonObject(fixture.wire("createDefaults").jsonObject + ("model" to JsonNull)),
-            json.encodeToJsonElement(explicitAuto),
-        )
+        val expected = JsonObject(fixture.wire("createDefaults").jsonObject + ("model" to JsonNull))
+        assertEquals(expected, json.encodeToJsonElement(explicitAuto))
         val created = json.decodeFromJsonElement<CreatedThread>(fixture.wire("created"))
         assertNull(created.selectedModel)
         assertNull(created.serviceTier)
@@ -153,10 +151,8 @@ class ChatCommandBindingsTest {
                 val input = json.decodeFromJsonElement<SendRequest>(fixture.wire(name))
                 val accepted = api.sendInput("Bearer fixture", input)
                 assertEquals(201, accepted.code())
-                assertEquals(
-                    checkNotNull(created.body()).id,
-                    checkNotNull(accepted.body()).threadId,
-                )
+                val expectedId = checkNotNull(created.body()).id
+                assertEquals(expectedId, checkNotNull(accepted.body()).threadId)
                 val sent = server.requireRequest("POST", "/api/chat/events")
                 assertEquals("Bearer fixture", sent.getHeader("Authorization"))
                 assertEquals(fixture.wire(name), json.parseToJsonElement(sent.body.readUtf8()))
@@ -247,10 +243,8 @@ class ChatCommandBindingsTest {
             repeat(2) {
                 val request = server.requireRequest()
                 assertEquals("/api/voice-io/transcribe/segment", request.path)
-                assertEquals(
-                    "multipart/form-data",
-                    request.getHeader("Content-Type")?.substringBefore(';'),
-                )
+                val actual = request.getHeader("Content-Type")?.substringBefore(';')
+                assertEquals("multipart/form-data", actual)
                 assertEquals("Bearer test-session", request.getHeader("Authorization"))
             }
         }

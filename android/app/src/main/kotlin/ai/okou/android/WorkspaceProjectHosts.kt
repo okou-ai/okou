@@ -8,11 +8,9 @@ import ai.okou.android.chat.ChatRowAction
 import ai.okou.android.chat.ComposerState
 import ai.okou.android.chat.ComposerTarget
 import ai.okou.android.chat.ConfirmedChat
-import ai.okou.android.chat.CreateProjectDialog
 import ai.okou.android.chat.ForYouEntry
 import ai.okou.android.chat.NewProjectChild
 import ai.okou.android.chat.ProjectChildStatus
-import ai.okou.android.chat.ProjectCreatePhase
 import ai.okou.android.chat.ProjectExpansionModel
 import ai.okou.android.chat.ProjectMoveFocus
 import ai.okou.android.chat.ProvisionalChat
@@ -29,7 +27,6 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -40,36 +37,7 @@ import androidx.compose.runtime.structuralEqualityPolicy
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.InputMode
-import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
-
-@Composable
-internal fun WorkspaceProjectCreationHost(
-    chats: ChatListModel?,
-    names: WorkspaceNamePresentation?,
-    expansion: ProjectExpansionModel?,
-    listState: State<ChatListUiState>,
-    workspaceReady: Boolean,
-) {
-    val creation =
-        remember(listState) { derivedStateOf { listState.value.projectList.creation } }.value
-    val editor = names?.projectCreation
-    val keyboard = LocalSoftwareKeyboardController.current
-    if (editor != null) {
-        CreateProjectDialog(
-            editor,
-            creation?.takeIf { it.fromThreadId == editor.fromThreadId }?.phase,
-            canSubmit = workspaceReady && chats != null,
-            create = { name -> chats?.createProject(name, editor.fromThreadId) },
-            dismiss = { names.dismissProjectCreation(editor, chats) },
-        )
-    }
-    LaunchedEffect(chats, names, creation) {
-        if (chats == null || creation?.phase != ProjectCreatePhase.Confirmed) return@LaunchedEffect
-        if (names == null) chats.settleProjectCreation(creation, expand = false, expansion)
-        else if (names.settleProjectCreation(chats, creation, expansion)) keyboard?.hide()
-    }
-}
 
 @Composable
 internal fun WorkspaceProjectDraftRecovery(
@@ -166,15 +134,9 @@ internal fun WorkspaceChatListPane(
     val list =
         if (hiddenGroups.isEmpty()) observed
         else
-            observed.copy(
-                threads =
-                    observed.threads.filterNot {
-                        hiddenGroups.values.any { child -> child.threadId == it.id }
-                    },
-                projectList =
-                    observed.projectList.copy(
-                        rows = observed.projects.filterNot { it.id in hiddenGroups },
-                    ),
+            observed.withoutHiddenProjectEntries(
+                hiddenProjectIds = hiddenGroups.keys,
+                hiddenThreadIds = hiddenGroups.values.mapTo(hashSetOf()) { it.threadId },
             )
     val forYouUnreadCount by
         remember(forYouState) {

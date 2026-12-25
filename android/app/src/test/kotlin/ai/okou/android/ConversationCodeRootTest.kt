@@ -305,8 +305,7 @@ internal class ConversationCodeRootTest : ArtifactCatalogRootTestFixture() {
                 )
                 .assertExists()
         // The finished chart takes the source into its own frame at the same place.
-        val framed = horizontalCodeScroll("conversation_diagram")
-        assertEquals(offset, framed.horizontalOffset(), 1f)
+        assertEquals(offset, horizontalCodeScroll("conversation_diagram").horizontalOffset(), 1f)
         hide.performClick()
         tag("conversation_code_source").assertDoesNotExist()
     }

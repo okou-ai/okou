@@ -257,6 +257,7 @@ jobs:
           android/feature/artifacts/build/test-results/testDebugUnitTest
           android/feature/banking/build/test-results/testDebugUnitTest
           android/feature/browser/build/test-results/testDebugUnitTest
+          android/feature/chat-list/build/test-results/testDebugUnitTest
           android/feature/connectors/build/test-results/testDebugUnitTest
           android/feature/mail/build/test-results/testDebugUnitTest
           android/feature/play-updates/build/test-results/testDebugUnitTest

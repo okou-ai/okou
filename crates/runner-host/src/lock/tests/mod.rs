@@ -2,10 +2,41 @@ use super::*;
 use std::future::{Future as _, poll_fn};
 use std::os::unix::fs::{PermissionsExt, symlink};
 use std::sync::mpsc;
-use std::time::Instant;
 
 fn mode(path: &Path) -> u32 {
     std::fs::metadata(path).unwrap().permissions().mode() & 0o777
+}
+
+fn wait_for_lock_mode(
+    runtime: &tokio::runtime::Runtime,
+    path: &Path,
+    expected_mode: u32,
+    timeout: Duration,
+) -> bool {
+    #[cfg(any(target_os = "linux", target_os = "android"))]
+    {
+        runtime
+            .block_on(crate::test_fixtures::file_events::wait_for_attrib_change(
+                path,
+                timeout,
+                || async { Ok((mode(path) == expected_mode).then_some(())) },
+            ))
+            .expect("watch lock file mode change")
+            .is_some()
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "android")))]
+    {
+        let _ = runtime;
+        let deadline = std::time::Instant::now() + timeout;
+        while mode(path) != expected_mode {
+            let remaining = deadline.saturating_duration_since(std::time::Instant::now());
+            if remaining.is_zero() {
+                return false;
+            }
+            std::thread::sleep(remaining.min(Duration::from_millis(1)));
+        }
+        true
+    }
 }
 
 fn replace_lock_path(path: &Path) -> HostResult<()> {
@@ -70,14 +101,11 @@ fn cancelled_acquire_does_not_occupy_blocking_pool() {
 
     release_blocker_tx.send(()).unwrap();
     runtime.block_on(blocker).unwrap();
-    let open_deadline = Instant::now() + WAIT_TIMEOUT;
-    while mode(&path) != 0o600 {
-        assert!(
-            Instant::now() < open_deadline,
-            "lock waiter did not open and tighten the lock file"
-        );
-        std::thread::yield_now();
-    }
+    let tightened = wait_for_lock_mode(&runtime, &path, 0o600, WAIT_TIMEOUT);
+    assert!(
+        tightened,
+        "lock waiter did not open and tighten the lock file"
+    );
 
     waiter.abort();
     let waiter_error = runtime.block_on(waiter).unwrap_err();

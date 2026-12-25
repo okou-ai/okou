@@ -8,6 +8,10 @@ import ai.okou.android.remotedevices.ChromeProfileGrant
 import ai.okou.android.remotedevices.RemoteDeviceDirectoryService
 import ai.okou.android.remotedevices.chromeProfileGrant
 import ai.okou.android.settings.SubscriptionResetOutcome
+import ai.okou.android.workflows.ComposerWorkflow
+import ai.okou.android.workflows.ComposerWorkflowSnapshot
+import ai.okou.android.workflows.WorkflowDirectoryState
+import ai.okou.android.workflows.WorkflowRepository
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.time.Clock
@@ -426,19 +430,9 @@ internal fun ChatListUiState.skillWorkspace(
     entry: ComposerEntry,
 ): ConfirmedProject? = skillWorkspace(entry.mentionDestination(target))
 
-private fun ChatListUiState.skillWorkspace(destination: MentionDestination): ConfirmedProject? {
-    if (destination.unavailable) return null
-    val threadId = destination.threadId
-    val projectId =
-        if (threadId == null) destination.destination.projectId
-        else {
-            if (threadId in inFlightProjectMoves) return null
-            confirmedThreads.firstOrNull { it.id == threadId }?.projectId
-        }
-    if (projectId == null || projectList.isDeleting(projectId)) return null
-    // Archiving removes a new chat destination, but keeps existing conversations accessible.
-    return projects.firstOrNull { it.id == projectId && (threadId != null || it.archived != true) }
-}
+private fun ChatListUiState.skillWorkspace(destination: MentionDestination): ConfirmedProject? =
+    if (destination.unavailable) null
+    else skillWorkspaceProject(destination.threadId, destination.destination.projectId)
 
 internal fun StateFlow<ChatListUiState>.composerSkillWorkspaces(): ComposerSkillWorkspaces =
     object : ComposerSkillWorkspaces {
@@ -526,4 +520,36 @@ internal fun composerWorkspaceFiles(
         invalidations = changes.filter { it.remoteDevices || it.resync }.map { Unit },
         authorized = authorized,
         onFailure = onFailure,
+    )
+
+internal fun WorkflowRepository.composerWorkflowCatalog(): ComposerWorkflowCatalog =
+    object : ComposerWorkflowCatalog {
+        override val updates: Flow<ComposerWorkflowState> =
+            state.map(WorkflowDirectoryState::toComposerState).distinctUntilChanged()
+
+        override fun current(): ComposerWorkflowState = state.value.toComposerState()
+
+        override suspend fun showSuggestions(threadId: String?) =
+            this@composerWorkflowCatalog.showSuggestions(threadId)
+    }
+
+private fun WorkflowDirectoryState.toComposerState(): ComposerWorkflowState =
+    ComposerWorkflowState(
+        snapshot = snapshot?.toComposerSnapshot(),
+        failed = failed,
+        accessGeneration = accessGeneration,
+    )
+
+private fun ComposerWorkflowSnapshot.toComposerSnapshot(): ComposerWorkflowCatalogSnapshot =
+    ComposerWorkflowCatalogSnapshot(
+        workflows = workflows.map(ComposerWorkflow::toComposerChoice),
+        recent = recent,
+    )
+
+private fun ComposerWorkflow.toComposerChoice(): ComposerWorkflowChoice =
+    ComposerWorkflowChoice(
+        id = id,
+        name = name,
+        displayName = displayName,
+        description = description,
     )

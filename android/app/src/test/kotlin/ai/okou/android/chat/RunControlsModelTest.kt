@@ -367,10 +367,8 @@ internal class RunControlsModelTest : RunControlsModelTestFixture() {
             f.controls.stop(CHAT_PERSONAL, runs)
             f.controls.stop(CHAT_PERSONAL, runs)
             f.controls.awaitAllAccepted(2)
-            assertEquals(
-                setOf(HISTORY_RUN, secondRun),
-                f.remote.posts.map { it.str("interruptsRunId") }.toSet(),
-            )
+            val expected = setOf(HISTORY_RUN, secondRun)
+            assertEquals(expected, f.remote.posts.map { it.str("interruptsRunId") }.toSet())
             f.assertPosts(2)
             assertEquals(2, f.remote.posts.map { it.str("clientEventId") }.distinct().size)
             assertTrue(
@@ -515,10 +513,8 @@ internal class RunControlsModelTest : RunControlsModelTestFixture() {
             f.controls.checkUnknown(CHAT_PERSONAL)
             val checked = f.controls.awaitAllPhase(Phase.Retryable)
             assertEquals(submitted.pending, checked.actionFailures.map { it.value })
-            assertEquals(
-                setOf(earlier, automation),
-                checked.visibleQueueIds(f.history.state, CHAT_PERSONAL),
-            )
+            val expectedSet = setOf(earlier, automation)
+            assertEquals(expectedSet, checked.visibleQueueIds(f.history.state, CHAT_PERSONAL))
             f.assertPosts(2)
         }
     }
@@ -672,10 +668,8 @@ internal class RunControlsModelTest : RunControlsModelTestFixture() {
             f.refresh()
             assertEquals(HistoryPhase.Ready, f.history.state.phase)
             assertEquals(Phase.Checking, f.controls.state.phases[intent.id])
-            assertEquals(
-                "Keep all input",
-                f.history.state.transcript!!.messages.single().blocks.single().text,
-            )
+            val actual = f.history.state.transcript!!.messages.single().blocks.single().text
+            assertEquals("Keep all input", actual)
             f.api.historyDetail = { errorResponse("UNAVAILABLE", "Metadata unavailable", 503) }
             f.history.refreshDetail { it.detailPhase == ChatReadPhase.Failed }
             val failed = f.controls.state

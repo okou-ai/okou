@@ -209,7 +209,7 @@ class NativeRealtimeTest {
             condition("Disconnect keeps the conversation visible without a retry action") {
                 updates?.phase?.value == RealtimePhase.Unavailable &&
                     device.findObject(reply)?.visibleBounds == replyBounds &&
-                    listOf(UiR.string.okou_retry, R.string.recovery_retry).none {
+                    listOf(UiR.string.okou_retry, UiR.string.recovery_retry).none {
                         device.hasObject(label(app.getString(it)))
                     }
             }

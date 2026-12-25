@@ -175,8 +175,7 @@ internal class ChatOptionsModelNavigationTest : ChatComposerRootTestFixture() {
         assertTrue(feedback.bottom + 8.dp <= tag("chat_composer").bounds().top)
         advance(2_000)
         node(picker).performClick()
-        val inPicker = failure and inTag("model-picker")
-        awaitMatch(inPicker).assertIsDisplayed()
+        awaitMatch(failure and inTag("model-picker")).assertIsDisplayed()
         compose.onAllNodes(failure).assertCountEquals(1)
         dismissByDragHandle()
         waitGone(hasTestTag("model-picker"))
@@ -204,12 +203,10 @@ internal class ChatOptionsModelNavigationTest : ChatComposerRootTestFixture() {
             }
         compose.withKeyboardInput {
             awaitLabel("Personal chat").performClick()
-            val input = hasTestTag("message_input") and isEnabled()
-            val editor = awaitMatch(input)
+            val editor = awaitMatch(hasTestTag("message_input") and isEnabled())
             editor.performClick().assertIsFocused().performTextInput("Model draft")
             editor.performTextInputSelection(TextRange(5))
-            val mark = hasTestTag("composer-model") and isEnabled()
-            awaitMatch(mark).performClick()
+            awaitMatch(hasTestTag("composer-model") and isEnabled()).performClick()
             waitExists(hasTestTag("chat-model-list") and isEnabled())
             val sheetDialog = compose.runOnIdle { ShadowDialog.getLatestDialog() }
             tag("chat-model-list").performClick()
@@ -244,12 +241,10 @@ internal class ChatOptionsModelNavigationTest : ChatComposerRootTestFixture() {
     @Config(qualifiers = "en-rUS-w1180dp-h820dp")
     fun wideCenteredModelDialogSeparatesOutsideDismissFromSystemBack() {
         val _ = startDraftApp(releaseSend = true)
-        val input = hasTestTag("message_input") and isEnabled()
-        val editor = awaitMatch(input)
+        val editor = awaitMatch(hasTestTag("message_input") and isEnabled())
         editor.performClick().assertIsFocused().performTextInput("Wide model")
         editor.performTextInputSelection(TextRange(4))
-        val mark = hasTestTag("composer-model") and isEnabled()
-        awaitMatch(mark).performClick()
+        awaitMatch(hasTestTag("composer-model") and isEnabled()).performClick()
         val row = hasTestTag("chat-model-list") and isEnabled()
         waitExists(row)
         val dialog = compose.runOnIdle { ShadowDialog.getLatestDialog() }

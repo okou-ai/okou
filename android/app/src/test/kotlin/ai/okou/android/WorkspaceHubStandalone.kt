@@ -486,10 +486,7 @@ internal fun WorkspaceHubStandalone(
         list = { listModifier ->
             Column(
                 listModifier
-                    .observeReturnFocus(
-                        searchState.returnFocus,
-                        active = selectedDetail == null,
-                    )
+                    .observeReturnFocus(searchState.returnFocus, active = selectedDetail == null)
                     .testTag("chat_search"),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {

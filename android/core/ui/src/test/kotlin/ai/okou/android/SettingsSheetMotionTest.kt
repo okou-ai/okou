@@ -283,10 +283,8 @@ class SettingsSheetMotionTest : CoreUiActivityFixture() {
             val (shrinkHeights, shortBounds) =
                 sample("shrinking", workflowHeading, optionsHeading) { detail.value = true }
             val shortHeight = shortBounds.height
-            assertTrue(
-                "Expected sheet to shrink: $tallHeight -> $shortHeight",
-                shortHeight < tallHeight,
-            )
+            val diagnostic = "Expected sheet to shrink: $tallHeight -> $shortHeight"
+            assertTrue(diagnostic, shortHeight < tallHeight)
             assertTrue(
                 "Expected intermediate shrinking height between $shortHeight and $tallHeight, saw $shrinkHeights",
                 shrinkHeights.any { it < tallHeight - 2.dp && it > shortHeight + 2.dp },
@@ -302,14 +300,13 @@ class SettingsSheetMotionTest : CoreUiActivityFixture() {
     }
 
     @Composable
-    private fun ColorBox(height: Dp, color: Color, tag: String? = null) {
+    private fun ColorBox(height: Dp, color: Color, tag: String? = null) =
         Box(
             Modifier.fillMaxWidth()
                 .height(height)
                 .background(color)
                 .then(if (tag != null) Modifier.testTag(tag) else Modifier),
         )
-    }
 
     private fun probePoint(
         container: SemanticsNodeInteraction,
@@ -441,10 +438,8 @@ class SettingsSheetMotionTest : CoreUiActivityFixture() {
             rootBack.dispatchOnBackProgressed(backEvent(0.85f))
         }
         val dragged = panel.fetchSemanticsNode().boundsInRoot
-        assertTrue(
-            "Expected native sheet scaling from $bounds, saw $dragged",
-            dragged.width < bounds.width,
-        )
+        val diagnostic = "Expected native sheet scaling from $bounds, saw $dragged"
+        assertTrue(diagnostic, dragged.width < bounds.width)
         compose.runOnIdle { rootBack.onBackPressed() }
         assertDismissed()
     }
@@ -661,10 +656,7 @@ class SettingsSheetMotionTest : CoreUiActivityFixture() {
                                 }
                                 longChild && entryPage > 0 -> Spacer(Modifier.height(984.dp))
                                 else -> {
-                                    TextButton(
-                                        { depth++ },
-                                        Modifier.testTag("action-$entryPage"),
-                                    ) {
+                                    TextButton({ depth++ }, Modifier.testTag("action-$entryPage")) {
                                         Text("Open next")
                                     }
                                     Spacer(Modifier.height(64.dp))

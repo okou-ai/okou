@@ -107,13 +107,7 @@ class SignedTransferClientTest {
             assertEquals("fixture", upload.getHeader("x-amz-meta-file"))
             assertEquals("text/plain", upload.getHeader("Content-Type"))
             for (name in
-                listOf(
-                    "Authorization",
-                    "Cookie",
-                    "X-Client-Type",
-                    "Proxy-Authorization",
-                    "Host",
-                )) {
+                listOf("Authorization", "Cookie", "X-Client-Type", "Proxy-Authorization", "Host")) {
                 expectFailure<IllegalArgumentException> {
                     transfers.upload(url("/upload"), byteArrayOf(), mapOf(name to "secret"))
                 }
@@ -143,11 +137,7 @@ class SignedTransferClientTest {
     fun loopbackCleartextRequiresExplicitOptIn() = runTest {
         assertTrue(isAllowedTransportUrl("https://api.example/".toHttpUrl()))
         for (loopback in
-            listOf(
-                "http://localhost:8080/",
-                "http://127.0.0.1:8080/",
-                "http://[::1]:8080/",
-            )) {
+            listOf("http://localhost:8080/", "http://127.0.0.1:8080/", "http://[::1]:8080/")) {
             val url = loopback.toHttpUrl()
             assertFalse(isAllowedTransportUrl(url))
             assertTrue(isAllowedTransportUrl(url, allowLoopbackCleartext = true))

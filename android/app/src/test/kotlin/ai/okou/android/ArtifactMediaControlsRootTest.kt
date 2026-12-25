@@ -430,10 +430,8 @@ internal class ArtifactMediaControlsRootTest : ContentComposeFixture() {
             "Expected play and slider on same horizontal row ($playLandscape vs $sliderLandscape)",
             abs((playLandscape.top - sliderLandscape.top).value) <= 12f,
         )
-        assertTrue(
-            "Expected mute on same horizontal row ($muteLandscape vs $sliderLandscape)",
-            abs((muteLandscape.top - sliderLandscape.top).value) <= 12f,
-        )
+        val diagnostic = "Expected mute on same horizontal row ($muteLandscape vs $sliderLandscape)"
+        assertTrue(diagnostic, abs((muteLandscape.top - sliderLandscape.top).value) <= 12f)
 
         // Narrow phone at 200% font scale (320x640dp): reflowed with >= 48dp touch targets and
         // unclipped time inside the control bar.
@@ -467,10 +465,7 @@ internal class ArtifactMediaControlsRootTest : ContentComposeFixture() {
         val audioBounds = tag("artifact_audio_player").bounds()
         val audioSlider = desc(sliderLabel).bounds()
         val audioDuration = partialText("1:02:03").bounds()
-        assertTrue(
-            "Expected scrubbable audio slider, got $audioSlider",
-            audioSlider.width >= 96.dp,
-        )
+        assertTrue("Expected scrubbable audio slider, got $audioSlider", audioSlider.width >= 96.dp)
         assertTrue(
             "Expected audio time inside player ($audioDuration vs $audioBounds)",
             audioDuration.bottom <= audioBounds.bottom + 1.dp &&
@@ -512,9 +507,7 @@ internal class ArtifactMediaControlsRootTest : ContentComposeFixture() {
     }
 
     private fun audioSource(url: String, cacheKey: String) =
-        MediaAudioSource(
-            stream = MediaStream(url = url.toHttpUrl(), video = false, cacheKey = cacheKey),
-        )
+        MediaAudioSource(MediaStream(url = url.toHttpUrl(), video = false, cacheKey = cacheKey))
 
     private fun videoSource(
         url: String,
@@ -605,10 +598,8 @@ internal class ArtifactMediaControlsRootTest : ContentComposeFixture() {
         val touch = node.fetchSemanticsNode().touchBoundsInRoot
         val minWidth = with(compose.density) { touch.width.toDp() }
         val minHeight = with(compose.density) { touch.height.toDp() }
-        assertTrue(
-            "Expected touch target >= 48dp, got ${minWidth}x$minHeight",
-            minWidth >= 48.dp && minHeight >= 48.dp,
-        )
+        val diagnostic = "Expected touch target >= 48dp, got ${minWidth}x$minHeight"
+        assertTrue(diagnostic, minWidth >= 48.dp && minHeight >= 48.dp)
     }
 
     private fun string(resId: Int, vararg args: Any): String = app.getString(resId, *args)

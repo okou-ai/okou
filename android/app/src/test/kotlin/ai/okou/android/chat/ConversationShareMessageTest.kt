@@ -55,14 +55,7 @@ internal class ConversationShareMessageTest : ContentComposeFixture() {
             Unsupported: [Script](javascript:alert(1)).
             """
                 .trimIndent()
-        val message =
-            shareMessage(
-                "reply-markdown",
-                HistoryRole.Assistant,
-                textBlock(markdown),
-                runId = "run-1",
-                sourceSeqId = 2L,
-            )
+        val message = testReply(markdown, id = "reply-markdown", runId = "run-1", sourceSeqId = 2L)
         var dark by mutableStateOf(false)
         compose.setContent {
             OkouTheme(dark = dark) {
@@ -81,10 +74,8 @@ internal class ConversationShareMessageTest : ContentComposeFixture() {
             listOf(linksLine, artifactsLine, contactLine, imagesLine, unsupportedLine)) {
             val text =
                 unmergedText(expected).assertIsDisplayed().textLayoutResult().layoutInput.text
-            assertTrue(
-                "Expected no link annotations on read-only share text: $expected",
-                text.getLinkAnnotations(0, text.length).isEmpty(),
-            )
+            val diagnostic = "Expected no link annotations on read-only share text: $expected"
+            assertTrue(diagnostic, text.getLinkAnnotations(0, text.length).isEmpty())
             assertTrue(
                 "Expected no conversation link annotations on read-only share text: $expected",
                 text.getStringAnnotations(ConversationLinkAnnotation, 0, text.length).isEmpty(),
@@ -121,11 +112,7 @@ internal class ConversationShareMessageTest : ContentComposeFixture() {
     @Test
     fun shareChoiceKeepsTheMessageInPlaceAndTogglesAsOneNamedRow() {
         val message =
-            shareMessage(
-                "choice",
-                HistoryRole.Assistant,
-                textBlock("Read the [plan](https://example.org/plan)."),
-            )
+            testReply("Read the [plan](https://example.org/plan).", id = "choice", runId = "run")
         var selected by mutableStateOf(false)
         compose.setSystemThemedContent {
             ConversationShareChoice(message, selected, onClick = { selected = !selected })
@@ -152,7 +139,7 @@ internal class ConversationShareMessageTest : ContentComposeFixture() {
             "Before\n\n```html-preview\n$html\n```\n\n[After](https://example.org)\n\n" +
                 "```html\n<p>Code</p>\n```"
         val prompt = shareMessage("prompt", HistoryRole.User, textBlock(example), sourceSeqId = 1)
-        val reply = shareMessage("reply", HistoryRole.Assistant, textBlock(source), sourceSeqId = 2)
+        val reply = testReply(source, runId = "run", sourceSeqId = 2)
         val history =
             HistoryTranscript(listOf(prompt, reply), HistoryExecution.Completed, workSteps = 0)
         var host by
@@ -187,9 +174,7 @@ internal class ConversationShareMessageTest : ContentComposeFixture() {
             waitTag(preview)
             val visual = tag(preview).assertHasNoClickAction().getUnclippedBoundsInRoot()
             assertTrue(text("Before").getUnclippedBoundsInRoot().bottom <= visual.top)
-            assertTrue(
-                visual.bottom <= text("After").assertHasNoClickAction().bounds().top,
-            )
+            assertTrue(visual.bottom <= text("After").assertHasNoClickAction().bounds().top)
             assertDisplayedWithout(text("<p>Code</p>"), partialText(html))
             compose.runOnIdle { host = null }
             assertDisplayedWithout(text(html), tag(preview))
@@ -342,9 +327,7 @@ internal class ConversationShareMessageTest : ContentComposeFixture() {
                         "Mac",
                         HistoryInlineReference.Computer(
                             CHAT_PERSONAL,
-                            listOf(
-                                ComputerChromeProfile(CHAT_PERSONAL, "Private profile"),
-                            ),
+                            listOf(ComputerChromeProfile(CHAT_PERSONAL, "Private profile")),
                         ),
                     ),
                 ),
@@ -498,12 +481,9 @@ internal class ConversationShareMessageTest : ContentComposeFixture() {
                 sourceSeqId = 9L,
             )
         val assistantMessage =
-            shareMessage(
-                "compact-reply",
-                HistoryRole.Assistant,
-                textBlock(
-                    "Reviewed [quarterly rollout milestone documentation](https://example.org/long/rollout/plan) and ![launch architecture overview](https://example.org/arch.png).",
-                ),
+            testReply(
+                "Reviewed [quarterly rollout milestone documentation](https://example.org/long/rollout/plan) and ![launch architecture overview](https://example.org/arch.png).",
+                id = "compact-reply",
                 runId = "run-8",
                 sourceSeqId = 10L,
             )
@@ -535,10 +515,8 @@ internal class ConversationShareMessageTest : ContentComposeFixture() {
             val node = unmergedText(label).assertIsDisplayed()
             assertFalse("$label overflowed vertically", node.textLayoutResult().didOverflowHeight)
             val bounds = node.getUnclippedBoundsInRoot()
-            assertTrue(
-                "$label exceeded container width: $bounds vs $container",
-                bounds.left >= container.left && bounds.right <= container.right,
-            )
+            val diagnostic = "$label exceeded container width: $bounds vs $container"
+            assertTrue(diagnostic, bounds.left >= container.left && bounds.right <= container.right)
         }
     }
 
@@ -622,9 +600,7 @@ internal class ConversationShareMessageTest : ContentComposeFixture() {
                 LocalConversationBrowserUnavailable provides { unavailableCount += 1 },
             ) {
                 OkouTheme {
-                    ConversationReplyActions(
-                        actions = ResolvedTurnActions(debugRunId = SAMPLE_RUN_ID),
-                    )
+                    ConversationReplyActions(ResolvedTurnActions(debugRunId = SAMPLE_RUN_ID))
                 }
             }
         }

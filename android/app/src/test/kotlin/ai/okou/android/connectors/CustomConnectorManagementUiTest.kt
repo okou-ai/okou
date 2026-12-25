@@ -142,10 +142,8 @@ internal class CustomConnectorManagementUiTest : ActivityComposeFixture() {
                 compose.waitGoneTag("connector-detail")
                 compose.waitGoneTag(billingTag)
                 tag(docsTag).assertIsDisplayed().assertIsFocused()
-                assertEquals(
-                    listOf(MGMT_OWNER_HTTP_ID, MGMT_OWNER_HTTP_ID),
-                    fixture.customDeleteRequests.toList(),
-                )
+                val expected = listOf(MGMT_OWNER_HTTP_ID, MGMT_OWNER_HTTP_ID)
+                assertEquals(expected, fixture.customDeleteRequests.toList())
                 // Deleted connector also disappears from All search.
                 clickTag("search_type_All")
                 tag("chat_search_query").performTextReplacement("Billing")
@@ -197,10 +195,7 @@ internal class CustomConnectorManagementUiTest : ActivityComposeFixture() {
             assertMissing(tag(feishuTag), text("Feishu Sync"))
             // Switching filter to Custom shows both connected and unconnected custom connectors.
             compose.selectPopupOption("connector_filter", "Custom")
-            tag("connector_filter")
-                .assert(
-                    stateDesc("Custom"),
-                )
+            tag("connector_filter").assert(stateDesc("Custom"))
             assertDisplayed(tag(httpTag), tag(mcpTag))
             assertMissing(text("Google Calendar"), tag(feishuTag))
             // Switching filter to Connected only keeps connected custom and built-in connectors.
@@ -323,10 +318,8 @@ internal class CustomConnectorManagementUiTest : ActivityComposeFixture() {
             // Reconnect succeeds and returns to the account sheet.
             waitAny(hasText("Rename") and onSheet)
             val (_, payload) = fixture.customValuesWrites.single()
-            assertEquals(
-                "reconnect",
-                payload["account"]?.jsonObject?.get("intent")?.jsonPrimitive?.content,
-            )
+            val actual = payload["account"]?.jsonObject?.get("intent")?.jsonPrimitive?.content
+            assertEquals("reconnect", actual)
             assertEquals("b3BzOnB3MTIz", singleArrayField(payload, "values", "value"))
         }
 
@@ -397,10 +390,8 @@ internal class CustomConnectorManagementUiTest : ActivityComposeFixture() {
             assertDisplayed("Billing API", "HTTP · billing.example.com/v1")
             assertEquals(2, fixture.customCreateWrites.size)
             val createdPayload = fixture.customCreateWrites.last()
-            assertEquals(
-                "Bearer {{secrets.secret}}",
-                singleArrayField(createdPayload, "headerInjections", "valueTemplate"),
-            )
+            val actual = singleArrayField(createdPayload, "headerInjections", "valueTemplate")
+            assertEquals("Bearer {{secrets.secret}}", actual)
             assertEquals("env", singleArrayField(createdPayload, "queryInjections", "name"))
             clickBack()
             compose.waitText("Billing API")
@@ -408,7 +399,7 @@ internal class CustomConnectorManagementUiTest : ActivityComposeFixture() {
     }
 
     @Test
-    fun createMcpAutomaticAndEditToCustomOAuthWithBreakingDisconnectConfirmation() {
+    fun createMcpAutomaticAndEditToCustomOAuthWithBreakingDisconnectConfirmation() =
         compose.withConnectorHub { fixture, _ ->
             compose.waitTag("connector-new-custom")
             // Start with an active search keyword that matches Gmail; creating Docs MCP clears the
@@ -468,7 +459,6 @@ internal class CustomConnectorManagementUiTest : ActivityComposeFixture() {
             clickBack()
             compose.waitText("Docs MCP")
         }
-    }
 
     @Test
     @Config(qualifiers = "en-rUS-w900dp-h720dp")
@@ -490,12 +480,7 @@ internal class CustomConnectorManagementUiTest : ActivityComposeFixture() {
                                 FixtureCustomField("tenant", "Tenant", kind = "variable"),
                             ),
                         headerInjections =
-                            listOf(
-                                FixtureCustomInjection(
-                                    "X-Api-Key",
-                                    "{{secrets.api_key}}",
-                                ),
-                            ),
+                            listOf(FixtureCustomInjection("X-Api-Key", "{{secrets.api_key}}")),
                     ),
                 )
                 fixture.addCustomConnector(
@@ -528,7 +513,7 @@ internal class CustomConnectorManagementUiTest : ActivityComposeFixture() {
 
     @Test
     @Config(qualifiers = "en-rUS-w320dp-h640dp")
-    fun compactWidthAt200PercentFontScaleAndDarkThemeKeepsEditorActionsAndDirtyBackUsable() {
+    fun compactWidthAt200PercentFontScaleAndDarkThemeKeepsEditorActionsAndDirtyBackUsable() =
         compose.withConnectorHub(dark = true, fontScale = 2f) { _, _ ->
             openNewCustomEditor()
             val createButton = editorButton("Create")
@@ -544,7 +529,6 @@ internal class CustomConnectorManagementUiTest : ActivityComposeFixture() {
             compose.waitGoneTag("custom-connector-editor")
             compose.waitTag("connector-new-custom")
         }
-    }
 
     @Test
     fun confidentialOAuthEditorSetsFlagSecureAndRestoresOnPublicAndExit() =
@@ -576,7 +560,7 @@ internal class CustomConnectorManagementUiTest : ActivityComposeFixture() {
         }
 
     @Test
-    fun editorSurfacesBlurValidationMissingSecretOAuthReentryAndKeptSaveErrors() {
+    fun editorSurfacesBlurValidationMissingSecretOAuthReentryAndKeptSaveErrors() =
         compose.withConnectorHub(
             configure = { fixture ->
                 fixture.addCustomConnector(
@@ -657,7 +641,6 @@ internal class CustomConnectorManagementUiTest : ActivityComposeFixture() {
             confirmDisconnectOAuthDialog()
             compose.waitText("Couldn’t save. Your changes are kept.")
         }
-    }
 
     @Test
     fun automaticOAuthErrorDisplaysActionableCopyAndRemainsRetryableInSheet() =
@@ -713,9 +696,7 @@ internal class CustomConnectorManagementUiTest : ActivityComposeFixture() {
     }
 
     private fun authorizationAction(label: String) =
-        node(
-            hasText(label) and hasClickAction() and inTag("connector-authorization-actions"),
-        )
+        node(hasText(label) and hasClickAction() and inTag("connector-authorization-actions"))
 
     private fun openMoreMenu() {
         compose.waitTag("connector-more-actions")
@@ -755,9 +736,7 @@ internal class CustomConnectorManagementUiTest : ActivityComposeFixture() {
     }
 
     private fun editorButton(label: String) =
-        node(
-            hasText(label) and hasClickAction() and inTag("custom-connector-editor"),
-        )
+        node(hasText(label) and hasClickAction() and inTag("custom-connector-editor"))
 
     private fun openCustomDeleteDialog(
         targetTag: String,
@@ -855,12 +834,7 @@ internal class CustomConnectorManagementUiTest : ActivityComposeFixture() {
                 accessMode = "viewer",
                 accessOwner = false,
                 headerInjections =
-                    listOf(
-                        FixtureCustomInjection(
-                            name = "Authorization",
-                            valueTemplate = "Basic {{secrets.api_key}}",
-                        ),
-                    ),
+                    listOf(FixtureCustomInjection("Authorization", "Basic {{secrets.api_key}}")),
             ),
         )
         fixture.addCustomAccount(

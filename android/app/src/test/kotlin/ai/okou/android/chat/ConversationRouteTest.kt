@@ -7,6 +7,7 @@ import ai.okou.android.api.generated.*
 import ai.okou.android.auth.WorkspaceChatModels
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.foundations.okouColors
+import ai.okou.android.feature.chatlist.R as ChatListR
 import ai.okou.android.httpStatusResponse
 import ai.okou.android.runWithManualClock
 import android.os.Looper
@@ -361,7 +362,7 @@ internal class ConversationRouteTest : ConversationRouteTestFixture() {
         val bounds = reply.bounds()
         withStaleRefresh(model, { now += 600_001 }) {
             onIdle { recovering.value = false }
-            text(str(R.string.chat_sync_failed)).assertDoesNotExist()
+            text(str(ChatListR.string.chat_sync_failed)).assertDoesNotExist()
             assertEquals(bounds, reply.bounds())
         }
         assertEquals(bounds, reply.bounds())
@@ -465,9 +466,7 @@ internal class ConversationRouteTest : ConversationRouteTestFixture() {
         onIdle { queueOpen.value = true }
         val queue = awaitTagNode("conversation_queue").assertIsDisplayed()
         assertDisplayed("Queue (5)", "Morning brief")
-        unmergedNode(
-                hasText(str(R.string.conversation_queue_automation)) and inTag(messageTag(41)),
-            )
+        unmergedNode(hasText(str(R.string.conversation_queue_automation)) and inTag(messageTag(41)))
             .assertIsDisplayed()
         desc("Skip this automation, Morning brief").assertIsDisplayed()
         queue.performScrollToIndex(3)
@@ -623,7 +622,7 @@ internal class ConversationRouteTest : ConversationRouteTestFixture() {
                         jsonResponse(
                             """{"threads":{"$CHAT_IN_PROJECT":"unread"},"unreadAt":{"$CHAT_IN_PROJECT":"$CHAT_DATE"}}""",
                         )
-                    else jsonResponse("""{"threads":{},"unreadAt":{}}""")
+                    else emptyIndicatorsResponse()
                 },
             )
         val jump = hasTestTag("conversation_jump")
@@ -718,10 +717,8 @@ internal class ConversationRouteTest : ConversationRouteTestFixture() {
             val settledStart = replyAvatar.pixels().buffer.copyOf()
             advanceAndSettle(2_000)
             val settledAfter = replyAvatar.pixels().buffer
-            assertFalse(
-                "Expected the newest answer's avatar to keep moving after its run ends",
-                settledStart.contentEquals(settledAfter),
-            )
+            val diagnostic = "Expected the newest answer's avatar to keep moving after its run ends"
+            assertFalse(diagnostic, settledStart.contentEquals(settledAfter))
         }
     }
 
@@ -787,9 +784,7 @@ internal class ConversationRouteTest : ConversationRouteTestFixture() {
         request.requestUrl?.queryParameter("sinceSeqId")?.toLongOrNull() ?: 0L
 
     private fun rowsJson(rows: String, lastSeqId: Int) =
-        jsonResponse(
-            """{"rows":[$rows],"cursor":{"lastEventId":"${scrollEventId(lastSeqId)}","lastSeqId":$lastSeqId},"hasMore":false}""",
-        )
+        historyRowsResponse(rows, scrollEventId(lastSeqId), lastSeqId.toLong())
 
     private fun setRouteContent(
         model: WorkspaceChatModels,
@@ -900,7 +895,7 @@ internal class ConversationRouteTest : ConversationRouteTestFixture() {
         received: AtomicInteger = AtomicInteger(12),
         showConversation: State<Boolean>? = null,
         wallMillis: () -> Long = System::currentTimeMillis,
-        indicators: () -> MockResponse = { jsonResponse("""{"threads":{},"unreadAt":{}}""") },
+        indicators: () -> MockResponse = { emptyIndicatorsResponse() },
         feedback: SnackbarHostState? = null,
     ): WorkspaceChatModels {
         fixture.indicators = indicators

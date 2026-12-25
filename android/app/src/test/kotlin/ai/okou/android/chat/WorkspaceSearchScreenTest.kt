@@ -787,10 +787,8 @@ internal class WorkspaceSearchScreenTest : WorkspaceSearchScreenTestFixture() {
         assertTrue(actionBounds.right - actionBounds.left >= 48.dp)
         fun assertDefaultActionTypography(node: SemanticsNodeInteraction) {
             val style = node.textLayoutResult().layoutInput.style
-            assertEquals(
-                resolvePalette(OkouColorPalette.DEFAULT, dark = false).primary,
-                style.color,
-            )
+            val expectedPrimary = resolvePalette(OkouColorPalette.DEFAULT, dark = false).primary
+            assertEquals(expectedPrimary, style.color)
             // A compact text button's label: iOS Subheadline semibold (15 sp at the 1.3 ratio).
             assertEquals(15.sp, style.fontSize)
             assertEquals(19.5.sp, style.lineHeight)
@@ -1232,11 +1230,11 @@ internal class WorkspaceSearchScreenTest : WorkspaceSearchScreenTestFixture() {
         assertDisplayedWithout(failure, text("No results"))
         all.assertIsSelected()
         query.assertTextContains("Missing")
-        setChats(chats.copy(listReadFailure = ChatListReadFailure.NeedsRetry))
+        setChats(chats.withUpdates(listReadFailure = ChatListReadFailure.NeedsRetry))
         typeTab("Chats").performClick()
         assertMissing(text("Try another search."), partial)
         compose.runOnIdle {
-            chats = chats.copy(listReadFailure = null)
+            chats = chats.withUpdates(listReadFailure = null)
             remote = remoteResults("Missing", messages = ready(), artifacts = ready())
         }
         assertDisplayedWithout(text("Try another search."), partial)
@@ -1316,7 +1314,7 @@ internal class WorkspaceSearchScreenTest : WorkspaceSearchScreenTestFixture() {
             loading.assertIsDisplayed()
             updateFrame {
                 chats =
-                    chats.copy(
+                    chats.withUpdates(
                         listPhase = ChatReadPhase.Loading,
                         listSkeletonStartedAt = readClock.markNow(),
                     )
@@ -1364,10 +1362,8 @@ internal class WorkspaceSearchScreenTest : WorkspaceSearchScreenTestFixture() {
         val pixels = loading.pixels()
         advance(600)
         val later = loading.pixels()
-        assertTrue(
-            "Reduced motion holds the spinner still",
-            pixels.buffer.contentEquals(later.buffer),
-        )
+        val diagnostic = "Reduced motion holds the spinner still"
+        assertTrue(diagnostic, pixels.buffer.contentEquals(later.buffer))
         // The first match takes the row's place under the same heading.
         val messagesTop = heading("Messages").top
         onIdle {

@@ -52,11 +52,7 @@ class ModelUsageApplication : TestOkouApplication() {
     }
 }
 
-@Config(
-    sdk = [35],
-    qualifiers = "en-rUS-w400dp-h800dp",
-    application = ModelUsageApplication::class,
-)
+@Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp", application = ModelUsageApplication::class)
 internal class ModelUsageUiTest : MainActivityFixture() {
     private val app
         get() = compose.activity.application as ModelUsageApplication
@@ -179,10 +175,8 @@ internal class ModelUsageUiTest : MainActivityFixture() {
         compose.waitForIdle()
         compose.waitUntil(10_000) { app.fixture.modelUsageReads.size >= 2 }
         awaitText("170K")
-        assertEquals(
-            listOf("today" to "Asia/Tokyo", "today" to "America/Los_Angeles"),
-            app.fixture.modelUsageReads.toList(),
-        )
+        val expectedList = listOf("today" to "Asia/Tokyo", "today" to "America/Los_Angeles")
+        assertEquals(expectedList, app.fixture.modelUsageReads.toList())
     }
 
     @Test

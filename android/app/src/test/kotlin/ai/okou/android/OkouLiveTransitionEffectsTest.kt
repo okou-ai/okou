@@ -1,5 +1,6 @@
 package ai.okou.android
 
+import ai.okou.android.WorkspacePageDirection as Direction
 import ai.okou.android.artifacts.*
 import ai.okou.android.chat.*
 import androidx.compose.foundation.clickable
@@ -131,10 +132,7 @@ internal class OkouLiveTransitionEffectsTest : OkouLiveTransitionFixture() {
                     modifier = Modifier.size(360.dp, 640.dp),
                     onBack = { page = parent },
                     transition = { from, to, _ ->
-                        WorkspacePageTransition(
-                            if (to > from) WorkspacePageDirection.Push
-                            else WorkspacePageDirection.Pop,
-                        )
+                        WorkspacePageTransition(if (to > from) Direction.Push else Direction.Pop)
                     },
                 ) { current ->
                     Box(Modifier.fillMaxSize().testTag("page-$current"))
@@ -210,9 +208,7 @@ internal class OkouLiveTransitionEffectsTest : OkouLiveTransitionFixture() {
                         { showingConversation = false }
                     } else null,
                 transition = { _, to, _ ->
-                    WorkspacePageTransition(
-                        if (to) WorkspacePageDirection.Push else WorkspacePageDirection.Pop,
-                    )
+                    WorkspacePageTransition(if (to) Direction.Push else Direction.Pop)
                 },
             ) { conversation ->
                 Box(Modifier.fillMaxSize().testTag(if (conversation) "conversation" else "home"))
@@ -473,7 +469,7 @@ internal class OkouLiveTransitionEffectsTest : OkouLiveTransitionFixture() {
     }
 
     @Test
-    fun bankingActionCardDoesNotConsumeConnectLaunchWhileInactiveAndConsumesOnCommit() {
+    fun bankingActionCardDoesNotConsumeConnectLaunchWhileInactiveAndConsumesOnCommit(): Unit =
         BankingApiFixture().use { api ->
             api.status = bankingStatusFixture(connected = false)
             withViewModels { store ->
@@ -514,14 +510,11 @@ internal class OkouLiveTransitionEffectsTest : OkouLiveTransitionFixture() {
                 updateAndSettle { interactive = true }
                 compose.runOnIdle {
                     assertNull(model.state.value.connectLaunch)
-                    assertEquals(
-                        "https://connect.finicity.com/fixture",
-                        shadowOf(compose.activity).nextStartedActivity?.dataString,
-                    )
+                    val actual = shadowOf(compose.activity).nextStartedActivity?.dataString
+                    assertEquals("https://connect.finicity.com/fixture", actual)
                 }
             }
         }
-    }
 
     @Test
     fun settingsTriggerDoesNotMountSheetWhileInactive() {

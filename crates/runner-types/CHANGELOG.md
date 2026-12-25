@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.28.0](https://github.com/okou-ai/okou/compare/runner-types-v0.27.9...runner-types-v0.28.0) (2026-12-24)
+
+
+### Features
+
+* **runner:** record and upload network details only for debug runs ([#59458](https://github.com/okou-ai/okou/issues/59458)) ([3c14bf8](https://github.com/okou-ai/okou/commit/3c14bf803f9fcd7f27e6f276c9112740323bd665))
+
 ## [0.27.9](https://github.com/okou-ai/okou/compare/runner-types-v0.27.8...runner-types-v0.27.9) (2026-12-24)
 
 ## [0.27.8](https://github.com/okou-ai/okou/compare/runner-types-v0.27.7...runner-types-v0.27.8) (2026-12-23)

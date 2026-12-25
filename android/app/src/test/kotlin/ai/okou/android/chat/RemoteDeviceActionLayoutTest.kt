@@ -167,11 +167,7 @@ internal class RemoteDeviceActionLayoutTest : ComposeRuleFixture {
                     ApprovedRemoteDevice(id, deviceName, true)
                 },
             )
-        setNarrowDarkMarkdown(
-            service,
-            source = "Before. $approval After.",
-            messageId = "remote-device",
-        )
+        setNarrowDarkMarkdown(service, "Before. $approval After.", "remote-device")
         partialText("Before.").assertIsDisplayed()
         partialText("After.").performScrollTo().assertIsDisplayed()
         openCard()
@@ -516,12 +512,7 @@ internal class RemoteDeviceActionLayoutTest : ComposeRuleFixture {
                 if (failDirectory) throw ApiFailure.IncompatibleResponse()
                 device(accessAllowed = true)
             })
-        setApprovalCard(
-            service,
-            request = request(followup = "Continue"),
-            composer = composer,
-            changes = changes,
-        )
+        setApprovalCard(service, request(followup = "Continue"), composer, changes)
         val checkFailed = str(UiR.string.conversation_action_check_failed)
         val followupFailed = str(UiR.string.conversation_action_access_followup_failed)
         val continueLabel = str(UiR.string.conversation_action_continue)
@@ -601,11 +592,7 @@ internal class RemoteDeviceActionLayoutTest : ComposeRuleFixture {
                     releaseRetrySend.await()
                     AcceptedInput(threadId, "2026-11-18T00:00:00.000Z")
                 }
-                setApprovalCard(
-                    service,
-                    request = request(followup = "Continue"),
-                    composer = composer,
-                )
+                setApprovalCard(service, request(followup = "Continue"), composer)
                 openCard()
                 compose.onApprovalText("Allow for 1 hour").focusAndClick()
                 compose.onApprovalText("Allowing access…").assertIsNotEnabled().assertIsFocused()

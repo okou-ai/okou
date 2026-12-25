@@ -22,10 +22,8 @@ class HistoryProjectionTest {
                 ev("ASSISTANT", 4, "output.message", revoke = "OUTPUT"),
                 ev("AUTOMATION", 5, "input.automation"),
             )
-        assertEquals(
-            setOf("current", "replaced", "rejected", "revoked"),
-            projected.inputReceipts.keys,
-        )
+        val expected = setOf("current", "replaced", "rejected", "revoked")
+        assertEquals(expected, projected.inputReceipts.keys)
         assertEquals(FollowupDelivery.Rejected, projected.inputReceipts["rejected"])
         assertEquals(FollowupDelivery.Revoked, projected.inputReceipts["revoked"])
         assertEquals(FollowupDelivery.Sent, projected.inputReceipts["replaced"])
@@ -135,19 +133,15 @@ class HistoryProjectionTest {
         assertEquals("Related chat", forwarded.blocks[1].title)
         assertEquals("release.txt", forwarded.blocks.last().attachment?.filename)
         assertNull(triggerMessage(mention, textPart(text), type = "input.prompt").trigger)
-        assertEquals(
-            ConversationLink.Chat(CHAT_IN_PROJECT, MessageLinkAnchor(nextRun, true)),
-            expectedSource.destination(),
-        )
+        val expected = ConversationLink.Chat(CHAT_IN_PROJECT, MessageLinkAnchor(nextRun, true))
+        assertEquals(expected, expectedSource.destination())
         val output = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
         val fork =
             """{"type":"chat_fork","threadId":"$CHAT_IN_PROJECT","runId":"$nextRun","eventId":"$output","titleSnapshot":"Release planning"}"""
         val branch = triggerMessage(textPart(text), fork, type = "input.prompt")
         assertEquals(text, branch.blocks.single().text)
-        assertEquals(
-            ConversationLink.Chat(CHAT_IN_PROJECT, MessageLinkAnchor(output, false)),
-            branch.trigger?.origin?.destination(),
-        )
+        val expectedChat = ConversationLink.Chat(CHAT_IN_PROJECT, MessageLinkAnchor(output, false))
+        assertEquals(expectedChat, branch.trigger?.origin?.destination())
         assertNull(
             triggerMessage(fork.replace(output, "invalid"), textPart(text), type = "input.prompt")
                 .trigger,
@@ -162,10 +156,8 @@ class HistoryProjectionTest {
         val integration =
             checkNotNull(triggerMessage(slack, textPart(body), type = "input.prompt").trigger)
         assertFalse(integration.singleLine)
-        assertEquals(
-            "https://app.slack.com/archives/C123/p456",
-            (integration.origin.destination() as? ConversationLink.Web)?.url.toString(),
-        )
+        val actual = (integration.origin.destination() as? ConversationLink.Web)?.url.toString()
+        assertEquals("https://app.slack.com/archives/C123/p456", actual)
         val msg = triggerMessage(mcp, textPart(body), type = "input.prompt")
         val source = checkNotNull(msg.trigger).origin as HistoryTriggerOrigin.Integration
         assertEquals("Release tools", source.source.clientName)
@@ -223,10 +215,8 @@ class HistoryProjectionTest {
         val mention = chatThreadPart("Prior chat")
         val forwarded = chatThreadPart("Origin", nextRun)
         val launch = ev(HISTORY_RUN, 1, "input.prompt", payload = userPayload(mention, forwarded))
-        assertEquals(
-            ChatResourceOrigin.Forwarded(CHAT_IN_PROJECT, nextRun),
-            projectEvents(launch).resources?.origin,
-        )
+        val expected = ChatResourceOrigin.Forwarded(CHAT_IN_PROJECT, nextRun)
+        assertEquals(expected, projectEvents(launch).resources?.origin)
         val plain = ev(HISTORY_RUN, 1, "input.prompt", payload = userPayload(mention))
         val steer = ev("steer", 2, "input.prompt", payload = userPayload(forwarded))
         assertNull(projectEvents(plain, steer).resources?.origin)
@@ -342,10 +332,8 @@ class HistoryProjectionTest {
                 ev("completed", 3, "run.completed"),
                 ev("late-interrupt", 4, "control.interrupt"),
             )
-        assertEquals(
-            listOf("run.completed", "run.cancelled"),
-            lateStop.messages.mapNotNull { it.status },
-        )
+        val expected = listOf("run.completed", "run.cancelled")
+        assertEquals(expected, lateStop.messages.mapNotNull { it.status })
         assertEquals(Cancelled, lateStop.execution)
     }
 
@@ -369,10 +357,8 @@ class HistoryProjectionTest {
         val auto1 = auto("scheduled", 3, textPart("Scheduled work"), run = null)
         val auto2 = auto("a-later-automation", 4, textPart("Next scheduled work"), run = null)
         val result = projectEvents(waiting, reply, auto1, auto2)
-        assertEquals(
-            listOf("waiting", "reply", "scheduled", "a-later-automation"),
-            result.messages.map { it.id },
-        )
+        val expected = listOf("waiting", "reply", "scheduled", "a-later-automation")
+        assertEquals(expected, result.messages.map { it.id })
         assertFalse(result.messages.first().queued)
         assertTrue(result.messages.last().queued)
         assertEquals(setOf(waiting.id, auto1.id, auto2.id), result.pendingInputIds)
@@ -415,10 +401,8 @@ class HistoryProjectionTest {
                 ev("automation-rejected", 6, "input.rejected", null, rejectedPayload, "automation"),
                 err("automation-error", 7, "Automation unavailable", null),
             )
-        assertEquals(
-            listOf("request", "reply", "completed", "automation-error"),
-            result.messages.map { it.id },
-        )
+        val expected = listOf("request", "reply", "completed", "automation-error")
+        assertEquals(expected, result.messages.map { it.id })
         assertEquals("Automation unavailable", result.messages.last().blocks.single().text)
     }
 

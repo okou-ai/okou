@@ -129,10 +129,7 @@ class HistoryWarmingTest : AppFilesFixture() {
             """{"events":{},"notFoundThreads":[${threads.joinToString(",") { "\"$it\"" }}]}""",
         )
 
-    private fun emptyRows(id: String, seq: Long) =
-        jsonResponse(
-            """{"rows":[],"cursor":{"lastEventId":"$id","lastSeqId":$seq},"hasMore":false}""",
-        )
+    private fun emptyRows(id: String, seq: Long) = historyRowsResponse("", id, seq)
 
     private fun statusResponse(code: Int) = MockResponse().setResponseCode(code).setBody("{}")
 
@@ -421,8 +418,10 @@ class HistoryWarmingTest : AppFilesFixture() {
             api.historyRows = { request ->
                 if (request.requestUrl!!.pathSegments[2] == CHAT_IN_PROJECT) {
                     val fresh = request.requestUrl!!.queryParameter("sinceSeqId")!!.toLong() < 52
-                    jsonResponse(
-                        """{"rows":[${if (fresh) event(52, "Foreground 52") else ""}],"cursor":{"lastEventId":"${seqId(52)}","lastSeqId":52},"hasMore":false}""",
+                    historyRowsResponse(
+                        if (fresh) event(52, "Foreground 52") else "",
+                        seqId(52),
+                        52,
                     )
                 } else emptyRows("88888888-8888-4888-8888-888888888888", 37)
             }
@@ -799,10 +798,7 @@ class HistoryCatchUpCodecTest {
     @Test
     fun canonicalTupleCodecRetainsArrayPositionsAndRejectsTruncatedOrExtendedArrays() {
         val wire = """[["$CHAT_IN_PROJECT",37]]"""
-        assertEquals(
-            wire,
-            Json.encodeToString<HistoryCatchUpRequest>(Json.decodeFromString(wire)),
-        )
+        assertEquals(wire, Json.encodeToString<HistoryCatchUpRequest>(Json.decodeFromString(wire)))
         for (invalid in
             listOf("""[["$CHAT_IN_PROJECT"]]""", """[["$CHAT_IN_PROJECT",37,99]]""")) assertThrows(
             SerializationException::class.java,
@@ -903,11 +899,7 @@ internal fun withReadyChatListModel(
     val dispatcher = StandardTestDispatcher(testScheduler)
     withTestMain(dispatcher) {
         val jobs = mutableListOf<Job>()
-        ChatCacheStore(
-                ApplicationProvider.getApplicationContext(),
-                directory,
-                dispatcher,
-            )
+        ChatCacheStore(ApplicationProvider.getApplicationContext(), directory, dispatcher)
             .useCache { cache ->
                 try {
                     ChatListApiFixture().use { api ->

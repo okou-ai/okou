@@ -64,10 +64,8 @@ class VoiceMessageTest {
         assertEquals(listOf(clip), draft.attachments)
         val updated: ComposerDraft =
             plainDraftDocument("Edited", draft.attachments, draft.structuredParts, draft.mentions)
-        assertEquals(
-            listOf("voice", "additional_info", "text"),
-            checkNotNull(updated.messageParts()).map { it.stringField("type") },
-        )
+        val expected = listOf("voice", "additional_info", "text")
+        assertEquals(expected, checkNotNull(updated.messageParts()).map { it.stringField("type") })
         assertEquals(listOf(clip), updated.structuredContent()?.attachments)
     }
 
@@ -103,10 +101,8 @@ class VoiceMessageTest {
         assertEquals(VoiceAction.Text, targets.hit(targets.text))
         assertEquals(VoiceAction.Send, targets.hit(targets.send))
         assertEquals(VoiceAction.Draft, targets.hit(targets.send + Offset(0f, targets.radius + 1)))
-        assertEquals(
-            VoiceAction.Send,
-            voiceActionAtStop(VoiceAction.Send, 59_999, MaxVoiceCaptureBytes - 2),
-        )
+        val actual = voiceActionAtStop(VoiceAction.Send, 59_999, MaxVoiceCaptureBytes - 2)
+        assertEquals(VoiceAction.Send, actual)
         for (action in VoiceAction.entries) {
             assertEquals(VoiceAction.Draft, voiceActionAtStop(action, 60_000, 8192))
             assertEquals(VoiceAction.Draft, voiceActionAtStop(action, 59_999, MaxVoiceCaptureBytes))

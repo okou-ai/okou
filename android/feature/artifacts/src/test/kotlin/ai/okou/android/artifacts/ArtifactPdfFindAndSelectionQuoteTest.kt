@@ -228,10 +228,8 @@ internal class ArtifactPdfFindAndSelectionQuoteTest : ArtifactPreviewFixture() {
         tag("artifact_find_input").performTextInput("budget")
         compose.waitUntilExactlyOneExists(hasText("1 / 2"), 5_000)
 
-        assertEquals(
-            listOf("budget" to (0..15), "budget" to (16..19)),
-            handle.searchedRanges.toList(),
-        )
+        val expected = listOf("budget" to (0..15), "budget" to (16..19))
+        assertEquals(expected, handle.searchedRanges.toList())
         awaitActiveHighlight(pageNum = 0)
 
         // Navigate to second match on page 18 (outside initial viewport -> still highlighted).
@@ -270,12 +268,7 @@ internal class ArtifactPdfFindAndSelectionQuoteTest : ArtifactPreviewFixture() {
     fun zeroPagePdfOpensAndDisposesWithoutCallingHighlights() {
         val mounted = mutableStateOf(true)
         val (controller, handle) =
-            openPdf(
-                "empty-pages.pdf",
-                pageCount = 0,
-                withToolbar = false,
-                mounted = { mounted.value },
-            )
+            openPdf("empty-pages.pdf", 0, withToolbar = false, mounted = { mounted.value })
 
         assertFalse(controller.canFind)
         compose.runOnIdle { mounted.value = false }
@@ -365,18 +358,12 @@ internal class ArtifactPdfFindAndSelectionQuoteTest : ArtifactPreviewFixture() {
 
         dispatchSelection(
             pdfView,
-            GoToLinkSelection(
-                GoToLinkSelection.Destination(1, 0f, 0f, 1f),
-                "Appendix B",
-                bounds,
-            ),
+            GoToLinkSelection(GoToLinkSelection.Destination(1, 0f, 0f, 1f), "Appendix B", bounds),
         )
         clickQuoteItem(checkNotNull(quoteItem(prepareMenu(pdfView))))
 
-        assertEquals(
-            listOf("Quarterly margin rose 14%.", "Architecture Guide", "Appendix B"),
-            quoted,
-        )
+        val expected = listOf("Quarterly margin rose 14%.", "Architecture Guide", "Appendix B")
+        assertEquals(expected, quoted)
     }
 
     @Test

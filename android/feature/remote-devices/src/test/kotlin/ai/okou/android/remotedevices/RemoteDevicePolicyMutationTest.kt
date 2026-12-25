@@ -3,7 +3,9 @@ package ai.okou.android.remotedevices
 import ai.okou.android.DirectoryReturnFocus.RowPosition
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.httpError
-import ai.okou.android.chat.RemoteDeviceAccessTarget
+import ai.okou.android.chat.RemoteDeviceAccessTarget as Target
+import ai.okou.android.remotedevices.RemoteDeviceDetailFeedback as DetailFeedback
+import ai.okou.android.remotedevices.RemoteDeviceFeedbackKind as FeedbackKind
 import ai.okou.android.remotedevices.RemoteDeviceFeedbackKind.RevocationPending
 import ai.okou.android.remotedevices.RemoteDeviceFeedbackKind.SharingSaveFailed
 import ai.okou.android.remotedevices.RemoteDeviceMutationResult.Cancelled
@@ -43,12 +45,8 @@ internal class RemoteDevicePolicyMutationTest : RemoteDeviceDirectoryFixture() {
         runStep { h.model.changePolicy(macDevice.id, StopNetwork) }
         assertEquals(
             listOf(
-                Triple(
-                    controlDevice.id,
-                    RemoteDeviceAccessTarget.CONTROL,
-                    Allow(RemoteDeviceDuration.HOURS_24),
-                ),
-                Triple(macDevice.id, RemoteDeviceAccessTarget.MAC, StopNetwork),
+                Triple(controlDevice.id, Target.CONTROL, Allow(RemoteDeviceDuration.HOURS_24)),
+                Triple(macDevice.id, Target.MAC, StopNetwork),
             ),
             h.service.policyCalls,
         )
@@ -67,10 +65,8 @@ internal class RemoteDevicePolicyMutationTest : RemoteDeviceDirectoryFixture() {
         h.model.changePolicy(device.id, Allow(RemoteDeviceDuration.ALWAYS))
         runCurrent()
         assertEquals(2, h.service.listCalls)
-        assertEquals(
-            listOf(RemoteDeviceDetailFeedback(device.id, RemoteDeviceFeedbackKind.AccessLimit)),
-            h.ui.detailFeedback.map { it.value },
-        )
+        val expectedList = listOf(DetailFeedback(device.id, FeedbackKind.AccessLimit))
+        assertEquals(expectedList, h.ui.detailFeedback.map { it.value })
     }
 
     @Test
@@ -82,18 +78,14 @@ internal class RemoteDevicePolicyMutationTest : RemoteDeviceDirectoryFixture() {
         }
         runStep { h.model.changePolicy(device.id, Ask) }
         val firstReceipt = h.ui.detailFeedback.single()
-        assertEquals(RemoteDeviceDetailFeedback(device.id, RevocationPending), firstReceipt.value)
+        assertEquals(DetailFeedback(device.id, RevocationPending), firstReceipt.value)
         h.model.dismissFeedback(firstReceipt)
         h.service.setServiceAccessHandler = { _, _, _ ->
             throw httpError(500, message = "Server error")
         }
         runStep { h.model.changePolicy(device.id, Deny) }
-        assertEquals(
-            listOf(
-                RemoteDeviceDetailFeedback(device.id, RemoteDeviceFeedbackKind.PolicySaveFailed),
-            ),
-            h.ui.detailFeedback.map { it.value },
-        )
+        val expectedList = listOf(DetailFeedback(device.id, FeedbackKind.PolicySaveFailed))
+        assertEquals(expectedList, h.ui.detailFeedback.map { it.value })
     }
 
     @Test
@@ -237,12 +229,8 @@ internal class RemoteDevicePolicyMutationTest : RemoteDeviceDirectoryFixture() {
         runCurrent()
         assertEquals(1, h.service.reverifyCalls)
         assertTrue(h.service.policyCalls.isEmpty())
-        assertEquals(
-            listOf(
-                RemoteDeviceDetailFeedback(device.id, RemoteDeviceFeedbackKind.PolicySaveFailed),
-            ),
-            h.ui.detailFeedback.map { it.value },
-        )
+        val expectedList = listOf(DetailFeedback(device.id, FeedbackKind.PolicySaveFailed))
+        assertEquals(expectedList, h.ui.detailFeedback.map { it.value })
         val sharingResult = saveSharingAndRun(h, device.id, Organization)
         advanceTimeBy(10_000)
         runCurrent()
@@ -269,10 +257,8 @@ internal class RemoteDevicePolicyMutationTest : RemoteDeviceDirectoryFixture() {
         val key = computerRowKey(shared.id)
         val all = computersCatalogSections(state, ComputersDirectoryScope.All, "")
         // My computers with Connect, then Shared with me.
-        assertEquals(
-            RowPosition(key, 2),
-            computersReturnRowPosition(all, true, key, showConnect = true),
-        )
+        val expected = RowPosition(key, 2)
+        assertEquals(expected, computersReturnRowPosition(all, true, key, showConnect = true))
         assertEquals(
             RowPosition(key, 1),
             computersReturnRowPosition(all, true, key, showConnect = false),
@@ -368,11 +354,7 @@ internal class RemoteDevicePolicyMutationTest : RemoteDeviceDirectoryFixture() {
             // Allow request body encodes target service, action, and duration without
             // calling reverify inside the transport write.
             server.enqueueCode(204)
-            service.setServiceAccess(
-                deviceId,
-                RemoteDeviceAccessTarget.CONTROL,
-                Allow(RemoteDeviceDuration.DAYS_7),
-            )
+            service.setServiceAccess(deviceId, Target.CONTROL, Allow(RemoteDeviceDuration.DAYS_7))
             val allowReq = server.requireRequest()
             assertEquals("/api/remote-devices/$deviceId/service-access", allowReq.path)
             val allowBody = allowReq.bodyJson()
@@ -382,7 +364,7 @@ internal class RemoteDevicePolicyMutationTest : RemoteDeviceDirectoryFixture() {
             assertEquals(1, reverifyCount())
             // Stop network encodes forward/ask (HTTP 204)
             server.enqueueCode(204)
-            service.setServiceAccess(deviceId, RemoteDeviceAccessTarget.CONTROL, StopNetwork)
+            service.setServiceAccess(deviceId, Target.CONTROL, StopNetwork)
             val stopBody = server.requireRequest().bodyJson()
             assertEquals("forward", stopBody["service"]?.jsonPrimitive?.content)
             assertEquals("ask", stopBody["action"]?.jsonPrimitive?.content)
@@ -416,11 +398,7 @@ internal class RemoteDevicePolicyMutationTest : RemoteDeviceDirectoryFixture() {
             }
         withMockApiTransport(tokens = { "session-token" }) { server, transport ->
             val service =
-                CanonicalRemoteDeviceDirectoryService(
-                    transport = transport,
-                    reverify = { reverifyCount++ },
-                    workspaceResources = resources,
-                )
+                CanonicalRemoteDeviceDirectoryService(transport, { reverifyCount++ }, resources)
             block(server, service) { reverifyCount }
         }
     }

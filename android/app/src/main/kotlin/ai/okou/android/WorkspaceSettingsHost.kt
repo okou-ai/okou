@@ -13,7 +13,9 @@ import ai.okou.android.chat.LocalMarkdownHtmlPreview
 import ai.okou.android.chat.LocalReplyMarkdownCache
 import ai.okou.android.chat.LocalWorkflowRecapCatalog
 import ai.okou.android.chat.MarkdownHtmlPreviewHost
+import ai.okou.android.chat.ProjectCreationHost
 import ai.okou.android.chat.ProjectRename
+import ai.okou.android.chat.ProjectRenameDialogHost
 import ai.okou.android.chat.deleteWorkspaceProject
 import ai.okou.android.chat.observeComposerWorkflowOutsidePress
 import ai.okou.android.chat.rememberReplyMarkdownCache
@@ -448,7 +450,7 @@ internal fun WorkspaceOverlayHost(
             }
         }
     }
-    WorkspaceProjectCreationHost(
+    ProjectCreationHost(
         chats,
         models.namePresentation,
         models.projectExpansion,
@@ -471,7 +473,7 @@ internal fun WorkspaceOverlayHost(
             key(editor) {
                 when (editor) {
                     is ProjectRename ->
-                        WorkspaceProjectRenameForm(chats, models.listState.value, editor) {
+                        ProjectRenameDialogHost(chats, models.listState.value, editor) {
                             names.dismiss(editor)
                         }
                     is ChatManagement -> {
@@ -485,7 +487,6 @@ internal fun WorkspaceOverlayHost(
                             setStatus = {
                                 chats.setChatStatus(target.id, it, target.fromConversation)
                             },
-                            clearFailure = chats::dismissRowActionFailure,
                             move = { destination ->
                                 val focusingProject = actions.moveChat(target, destination)
                                 names.dismiss(
@@ -500,6 +501,7 @@ internal fun WorkspaceOverlayHost(
                                     fromThreadId = target.id,
                                 )
                             },
+                            chats = chats,
                         )
                     }
                 }

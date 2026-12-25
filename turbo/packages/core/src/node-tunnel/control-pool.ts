@@ -1,4 +1,4 @@
-import type { NodeTunnelSession } from "./session";
+import { NodeTunnelError, type NodeTunnelSession } from "./session";
 
 type Open = (
   owner: AbortSignal,
@@ -101,6 +101,18 @@ export function createControlPool(now: () => number) {
           signal.throwIfAborted();
         },
       };
+    },
+    async tryAcquire(id: string, signal: AbortSignal, open: Open) {
+      try {
+        const lease = await this.acquire(id, signal, open);
+        return { kind: "ok" as const, lease };
+      } catch (error) {
+        signal.throwIfAborted();
+        if (error instanceof NodeTunnelError) {
+          return { kind: "error" as const, error };
+        }
+        throw error;
+      }
     },
   };
 }

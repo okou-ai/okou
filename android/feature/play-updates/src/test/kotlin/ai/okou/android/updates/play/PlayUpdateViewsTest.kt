@@ -54,10 +54,7 @@ class PlayUpdateViewsTest {
     private val snackbar = SnackbarHostState()
 
     private val downloading =
-        PlayUpdateStatus(
-            delivery = PlayDelivery.Downloading,
-            progress = UpdateProgress(53, 100),
-        )
+        PlayUpdateStatus(delivery = PlayDelivery.Downloading, progress = UpdateProgress(53, 100))
 
     private fun acceptRestart() {
         compose.runOnIdle { status.value = PlayUpdateStatus(delivery = PlayDelivery.Downloaded) }
@@ -76,18 +73,16 @@ class PlayUpdateViewsTest {
         }
     }
 
-    private fun render(required: Boolean = false) {
-        compose.setContent {
-            CompositionLocalProvider(LocalContext provides context) {
-                PlayUpdateContent(
-                    "ai.okou.android",
-                    "1.0.0",
-                    required,
-                    status.value,
-                    { requests += it },
-                ) { settings, _, _ ->
-                    settings(snackbar)
-                }
+    private fun render(required: Boolean = false) = compose.setContent {
+        CompositionLocalProvider(LocalContext provides context) {
+            PlayUpdateContent(
+                "ai.okou.android",
+                "1.0.0",
+                required,
+                status.value,
+                { requests += it },
+            ) { settings, _, _ ->
+                settings(snackbar)
             }
         }
     }

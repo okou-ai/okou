@@ -218,7 +218,7 @@ internal class SavedUiStateTest : ActivityComposeFixture() {
         advance(280)
         progress.assertIsDisplayed()
         assertEquals(top, row.fetchSemanticsNode().boundsInRoot.top)
-        idle { list = list.copy(threadsByRecency = listOf(knownChat, missingChat)) }
+        idle { list = list.withUpdates(threadsByRecency = listOf(knownChat, missingChat)) }
         assertDisplayed(text(message.content), progress)
         idle { assertEquals(1, catchUps) }
         idle {
@@ -227,7 +227,9 @@ internal class SavedUiStateTest : ActivityComposeFixture() {
         progress.assertDoesNotExist()
         notice.assertIsDisplayed()
         idle { assertEquals(1, catchUps) }
-        idle { list = list.copy(threadsByRecency = listOf(knownChat, missingChat, otherChat)) }
+        idle {
+            list = list.withUpdates(threadsByRecency = listOf(knownChat, missingChat, otherChat))
+        }
         assertMissing(progress, notice)
         assertDisplayed(row, text(otherMessage.content))
     }
@@ -258,12 +260,12 @@ internal class SavedUiStateTest : ActivityComposeFixture() {
         progress.assertIsDisplayed()
         focusSearchWithIme(ime)
         idle { ime.compose("bu") }
-        idle { list = list.copy(confirmedAt = 2, threadsByRecency = listOf(known, indexed)) }
+        idle { list = list.withUpdates(confirmedAt = 2, threadsByRecency = listOf(known, indexed)) }
         text(hit.content).assertDoesNotExist()
         idle {
             val _ = firstRead.complete(emptySet())
         }
-        idle { list = list.copy(confirmedAt = 3, threadsByRecency = listOf(known)) }
+        idle { list = list.withUpdates(confirmedAt = 3, threadsByRecency = listOf(known)) }
         progress.assertIsDisplayed()
         idle { ime.commit("") }
         progress.assertDoesNotExist()
@@ -412,10 +414,8 @@ internal class SavedUiStateTest : ActivityComposeFixture() {
                 val offsetTop = target.fetchSemanticsNode().boundsInRoot.top
                 restoration.emulateSavedInstanceStateRestore()
                 field.assert(hasText(query))
-                assertEquals(
-                    offsetTop,
-                    text(replacementTitle).fetchSemanticsNode().boundsInRoot.top,
-                )
+                val actualTop = text(replacementTitle).fetchSemanticsNode().boundsInRoot.top
+                assertEquals(offsetTop, actualTop)
                 idle { assertEquals(12, currentSearch.position.firstVisibleItemScrollOffset) }
             }
         } else {
@@ -506,10 +506,7 @@ internal class SavedUiStateTest : ActivityComposeFixture() {
         field.assertIsNotEnabled()
         idle { text = "Journal-owned draft" }
         field.assertTextContains("Journal-owned draft")
-        assertEquals(
-            TextRange(7),
-            field.fetchSemanticsNode().config[SemanticsProperties.TextSelectionRange],
-        )
+        assertEquals(TextRange(7), field.selectionRange())
     }
 
     @Test

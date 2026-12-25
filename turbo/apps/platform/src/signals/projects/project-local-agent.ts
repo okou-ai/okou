@@ -15,7 +15,7 @@ import {
 } from "zod";
 
 import {
-  acquireControl$,
+  tryAcquireControl$,
   ControlRefused,
   postNodeLocalAgentJson,
 } from "../node-tunnel-transport.ts";
@@ -411,19 +411,10 @@ async function consumeSummaryFrames(
   body: ReadableStream<Uint8Array>,
   onSnapshot: (snapshot: LocalAgentSummarySnapshot) => void,
   signal: AbortSignal,
-): Promise<"ended" | "error"> {
-  const reader = readSseFrames(body)[Symbol.asyncIterator]();
-  for (;;) {
-    const [step] = await Promise.allSettled([reader.next()]);
+): Promise<void> {
+  for await (const frame of readSseFrames(body)) {
     signal.throwIfAborted();
-    if (step.status === "rejected") {
-      return step.reason instanceof NodeTunnelError ? "error" : "ended";
-    }
-    if (step.value.done) {
-      return "ended";
-    }
-    const snapshot = summarySnapshotSchema.parse(step.value.value);
-    onSnapshot(snapshot);
+    onSnapshot(summarySnapshotSchema.parse(frame));
   }
 }
 
@@ -433,18 +424,16 @@ const readSummaryConnection$ = command(
     connectionId: string,
     signal: AbortSignal,
   ): Promise<boolean> => {
-    const [acquired] = await Promise.allSettled([
-      set(acquireControl$, connectionId, signal),
-    ]);
+    const acquired = await set(tryAcquireControl$, connectionId, signal);
     signal.throwIfAborted();
-    if (acquired.status === "rejected") {
-      if (isHostUnsupported(acquired.reason)) {
+    if (acquired.kind === "error") {
+      if (isHostUnsupported(acquired.error)) {
         set(markSummaryUnsupported$, connectionId);
         return true;
       }
       return false;
     }
-    const { session, release } = acquired.value;
+    const { session, release } = acquired.lease;
     const outcome = await (async (): Promise<
       "ended" | "unsupported" | "error"
     > => {
@@ -456,13 +445,14 @@ const readSummaryConnection$ = command(
       if (opened.kind !== "stream") {
         return opened.kind;
       }
-      return await consumeSummaryFrames(
+      await consumeSummaryFrames(
         opened.body,
         (snapshot) => {
           set(applySummarySnapshot$, connectionId, snapshot);
         },
         signal,
       );
+      return "ended";
     })().finally(release);
     signal.throwIfAborted();
     if (outcome === "unsupported") {
@@ -546,19 +536,10 @@ async function consumePanelFrames(
   body: ReadableStream<Uint8Array>,
   onSnapshot: (snapshot: LocalAgentSessionsSnapshot) => void,
   signal: AbortSignal,
-): Promise<"ended" | "error"> {
-  const reader = readSseFrames(body)[Symbol.asyncIterator]();
-  for (;;) {
-    const [step] = await Promise.allSettled([reader.next()]);
+): Promise<void> {
+  for await (const frame of readSseFrames(body)) {
     signal.throwIfAborted();
-    if (step.status === "rejected") {
-      return step.reason instanceof NodeTunnelError ? "error" : "ended";
-    }
-    if (step.value.done) {
-      return "ended";
-    }
-    const snapshot = sessionsSnapshotSchema.parse(step.value.value);
-    onSnapshot(snapshot);
+    onSnapshot(sessionsSnapshotSchema.parse(frame));
   }
 }
 
@@ -737,12 +718,8 @@ export function createLocalAgentPanel(
       tunnel: PanelTunnel,
       signal: AbortSignal,
     ): Promise<boolean> => {
-      const [fresh] = await Promise.allSettled([tunnel.ensureFresh()]);
+      await tunnel.ensureFresh();
       signal.throwIfAborted();
-      if (fresh.status === "rejected") {
-        set(setUnavailable$, "offline");
-        return false;
-      }
       const query = new URLSearchParams({ path });
       const opened = await openLocalAgentSse(
         tunnel.session,
@@ -758,7 +735,7 @@ export function createLocalAgentPanel(
         set(setUnavailable$, "offline");
         return false;
       }
-      const outcome = await consumePanelFrames(
+      await consumePanelFrames(
         opened.body,
         (snapshot) => {
           set(applySnapshot$, snapshot);
@@ -766,9 +743,6 @@ export function createLocalAgentPanel(
         signal,
       );
       signal.throwIfAborted();
-      if (outcome === "error") {
-        set(setUnavailable$, "offline");
-      }
       return false;
     },
   );

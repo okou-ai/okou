@@ -4,6 +4,7 @@ import ai.okou.android.*
 import ai.okou.android.api.generated.*
 import ai.okou.android.auth.WorkspaceChatModels
 import ai.okou.android.auth.workspaceChats
+import ai.okou.android.chat.ConversationLink as Link
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.*
@@ -480,7 +481,7 @@ internal class ConversationFollowupRouteTest : ConversationRouteTestFixture() {
 
     @Test
     fun nonMatchingTableAndUserMessageLinksStayOutOfNativeCardAndKeepChatLinksWorking() {
-        val opened = mutableListOf<ConversationLink>()
+        val opened = mutableListOf<Link>()
         val markdown =
             """
             | Attachment |
@@ -538,17 +539,11 @@ internal class ConversationFollowupRouteTest : ConversationRouteTestFixture() {
         partialText("Open run").performFirstLinkClick()
         compose.runOnIdle {
             assertEquals(5, opened.size)
-            assertTrue(opened[0] is ConversationLink.Web)
-            assertTrue(opened[1] is ConversationLink.Web)
-            assertEquals(ConversationLink.Chat(CHAT_IN_PROJECT, null), opened[2])
-            assertEquals(
-                ConversationLink.Chat(CHAT_IN_PROJECT, MessageLinkAnchor("evt-1", false)),
-                opened[3],
-            )
-            assertEquals(
-                ConversationLink.Chat(CHAT_IN_PROJECT, MessageLinkAnchor("run-1", true)),
-                opened[4],
-            )
+            assertTrue(opened[0] is Link.Web)
+            assertTrue(opened[1] is Link.Web)
+            assertEquals(Link.Chat(CHAT_IN_PROJECT, null), opened[2])
+            assertEquals(Link.Chat(CHAT_IN_PROJECT, MessageLinkAnchor("evt-1", false)), opened[3])
+            assertEquals(Link.Chat(CHAT_IN_PROJECT, MessageLinkAnchor("run-1", true)), opened[4])
         }
     }
 

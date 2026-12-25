@@ -568,10 +568,8 @@ internal class UpdateRootTest : UpdateRootTestFixture() {
             compose.runOnIdle { app.fixture.failCheck = true }
             check.performClick()
             val error = detailStr(UiR.string.updates_error_check).assertExists()
-            assertEquals(
-                LiveRegionMode.Polite,
-                error.fetchSemanticsNode().config[SemanticsProperties.LiveRegion],
-            )
+            val actual = error.fetchSemanticsNode().config[SemanticsProperties.LiveRegion]
+            assertEquals(LiveRegionMode.Polite, actual)
             val retry = updateDetailText("Retry check").assertIsDisplayed().assertIsEnabled()
             assertEquals(checkBounds, retry.bounds())
             assertChromeStationary(true)
@@ -623,10 +621,8 @@ internal class UpdateRootTest : UpdateRootTestFixture() {
         returnFrom(granted.requestCode)
         val install = nextInstall()
         assertEquals(apkName, install.payload)
-        assertEquals(
-            PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED,
-            app.requestedUserAction,
-        )
+        val expected = PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED
+        assertEquals(expected, app.requestedUserAction)
         install.finish(PackageInstaller.STATUS_FAILURE_STORAGE)
         assertDisplayed("Android couldn’t install the update.")
         text("Continue installation").assertIsEnabled().performClick()
@@ -833,10 +829,8 @@ internal class RequiredUpdateRootTest : UpdateRootTestFixture() {
         update.performClick()
         waitForState { it.transfer is UpdateTransfer.Downloading }
         assertEquals(bounds, progress.displayedBounds())
-        assertFalse(
-            "Preparing the download keeps the full-screen action shape",
-            progressFillsCorner(),
-        )
+        val diagnostic = "Preparing the download keeps the full-screen action shape"
+        assertFalse(diagnostic, progressFillsCorner())
         text("Preparing…").assertHasNoClickAction()
     }
 

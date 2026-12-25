@@ -55,6 +55,18 @@ internal fun AndroidComposeTestRule<ActivityScenarioRule<ComponentActivity>, Com
     }
 }
 
+internal fun calendarCard(
+    threadId: String,
+    connectionId: String? = null,
+): ConversationActionBlock.Connector {
+    val path = if (connectionId == null) "connect" else "reconnect/$connectionId"
+    val action = ConnectorConversationAction.Authorize(CONNECTOR_CALENDAR, connectionId)
+    return ConversationActionBlock.Connector(
+        "/connectors/$CONNECTOR_CALENDAR/$path?threadId=$threadId",
+        ConnectorConversationRequest(threadId, null, action),
+    )
+}
+
 internal class ConnectorConversationFixture(
     private val rule:
         AndroidComposeTestRule<ActivityScenarioRule<ComponentActivity>, ComponentActivity>,
@@ -153,10 +165,8 @@ internal class ConnectorConversationCardTest : ActivityComposeFixture() {
             waitText("Follow-up sent")
             node(hasTestTag("connector-sheet")).assertDoesNotExist()
             assertEquals(threadId, sent.single().threadId)
-            assertEquals(
-                List(2) { "/api/connector-accounts/connections" to CONNECTOR_CALENDAR },
-                fixture.chatConnectorReads.toList(),
-            )
+            val expected = List(2) { "/api/connector-accounts/connections" to CONNECTOR_CALENDAR }
+            assertEquals(expected, fixture.chatConnectorReads.toList())
         }
 
     @Test
@@ -187,10 +197,8 @@ internal class ConnectorConversationCardTest : ActivityComposeFixture() {
     fun builtinConnectOpensReconnectForTheExistingDefaultWhenItNeedsAttention() =
         compose.withConnectorApi {
             val sent = renderBuiltinConnect("slack")
-            val reauthorize = card and hasText("Reconnect", substring = true)
-            awaitAnyMatch(reauthorize).performClick()
-            val accountInSheet = hasText("示例团队") and inTag("connector-sheet")
-            awaitAnyMatch(accountInSheet).assertIsDisplayed()
+            awaitAnyMatch(card and hasText("Reconnect", substring = true)).performClick()
+            awaitAnyMatch(hasText("示例团队") and inTag("connector-sheet")).assertIsDisplayed()
             assertEquals(0, sent.size)
         }
 
@@ -218,15 +226,7 @@ internal class ConnectorConversationCardTest : ActivityComposeFixture() {
     fun satisfiedConnectWithoutPromptRefreshesForItsSlugResyncAndForeground() =
         compose.withConnectorApi { fixture ->
             val changes = MutableSharedFlow<ChatChanges>(extraBufferCapacity = 1)
-            val block =
-                ConversationActionBlock.Connector(
-                    "/connectors/$CONNECTOR_CALENDAR/connect?threadId=$threadId",
-                    ConnectorConversationRequest(
-                        threadId,
-                        null,
-                        ConnectorConversationAction.Authorize(CONNECTOR_CALENDAR, null),
-                    ),
-                )
+            val block = calendarCard(threadId)
             renderCard(block, invalidations = changes)
             waitText("Connected")
             tag("connector-conversation-card").assert(politeLiveRegion)
@@ -328,7 +328,7 @@ internal class ConnectorConversationCardTest : ActivityComposeFixture() {
         }
 
     @Test
-    fun visibleMemberCardRefreshesPolicyAndSettlesFromTheSameChatReceipt() {
+    fun visibleMemberCardRefreshesPolicyAndSettlesFromTheSameChatReceipt() =
         compose.withConnectorApi { fixture ->
             val requestId = "30000000-0000-4000-8000-000000000001"
             val account = CONNECTOR_CALENDAR_PRIMARY
@@ -392,7 +392,6 @@ internal class ConnectorConversationCardTest : ActivityComposeFixture() {
             assertMissing(node(allow), text(scope))
             assertEquals(emptyList<String>(), fixture.memberApprovals.toList())
         }
-    }
 
     @Test
     fun revokedPermissionUpdatesOpenReviewAndDurationMenuSupportsKeyboardNavigation() =
@@ -757,9 +756,7 @@ internal class ConnectorConversationCardTest : ActivityComposeFixture() {
             check(changes.tryEmit(change))
         }
 
-    private fun selectDuration(label: String) {
-        clickThrough(text("Access duration"), text(label))
-    }
+    private fun selectDuration(label: String) = clickThrough(text("Access duration"), text(label))
 
     private fun openManualConnectSheet(sent: List<SendRequestVariant1>? = null) {
         awaitAnyMatch(connectAction).performClick()
@@ -845,10 +842,7 @@ internal class ConnectorConversationCardTest : ActivityComposeFixture() {
                 AcceptedInput(checkNotNull(request.threadId))
             },
         ) {
-            ActionCardMarkdown(
-                source = "[Connect]($link)",
-                actionContext = ConversationActionContext(threadId),
-            )
+            ActionCardMarkdown("[Connect]($link)", ConversationActionContext(threadId))
         }
         return sent
     }

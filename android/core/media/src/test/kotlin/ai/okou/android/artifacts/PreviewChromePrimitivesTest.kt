@@ -1,6 +1,7 @@
 package ai.okou.android.artifacts
 
 import ai.okou.android.*
+import ai.okou.android.artifacts.ArtifactSaveResult as SaveResult
 import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
 import android.app.Activity
@@ -48,20 +49,13 @@ class PreviewChromePrimitivesTest {
     @Test
     fun viewerFeedbackFallbackAndDocumentIntentInvalidMimeNormalizeSafely() {
         val fallback = MediaR.string.artifact_preview_only
-        assertNull(ArtifactSaveResult.Saved.toShareFailureMessageRes())
-        assertNull(ArtifactSaveResult.Saving.toShareFailureMessageRes())
-        for (result in
-            listOf(
-                ArtifactSaveResult.Saved,
-                ArtifactSaveResult.Denied,
-                ArtifactSaveResult.Failed,
-            )) {
+        assertNull(SaveResult.Saved.toShareFailureMessageRes())
+        assertNull(SaveResult.Saving.toShareFailureMessageRes())
+        for (result in listOf(SaveResult.Saved, SaveResult.Denied, SaveResult.Failed)) {
             assertEquals(fallback, resolveViewerActionFeedback(false, result, fallback))
         }
-        assertEquals(
-            MediaR.string.artifact_share_preparing,
-            resolveViewerActionFeedback(true, ArtifactSaveResult.Failed, fallback),
-        )
+        val expected = MediaR.string.artifact_share_preparing
+        assertEquals(expected, resolveViewerActionFeedback(true, SaveResult.Failed, fallback))
         val textIntent = createDocumentIntent("report.txt", "text/plain; charset=utf-8")
         assertTrue(textIntent.hasCategory(Intent.CATEGORY_OPENABLE))
         assertEquals("text/plain", textIntent.type)
@@ -162,8 +156,8 @@ class PreviewChromePrimitivesTest {
 
     @Test
     fun localPreviewExportGatesBusyActionsAndSeparatesSaveAndShareChannels() {
-        val writeGate = CompletableDeferred<ArtifactSaveResult>()
-        val shareGate = CompletableDeferred<ArtifactSaveResult>()
+        val writeGate = CompletableDeferred<SaveResult>()
+        val shareGate = CompletableDeferred<SaveResult>()
         var shareStarts = 0
         val export =
             setExportContent({ "item-1" }, showFullOverlay = true) { _, _ -> writeGate.await() }
@@ -178,7 +172,7 @@ class PreviewChromePrimitivesTest {
             export().save("item-1", "second.txt", "text/plain")
             export().share("item-1") {
                 shareStarts++
-                ArtifactSaveResult.Saved
+                SaveResult.Saved
             }
         }
         assertNull(shadowOf(compose.activity).nextStartedActivityForResult)
@@ -188,14 +182,14 @@ class PreviewChromePrimitivesTest {
         waitForText(str(MediaR.string.artifact_saving))
         textRes(MediaR.string.artifact_saving).assertIsDisplayed().assert(politeLiveRegion)
         compose.runOnIdle {
-            assertEquals(ArtifactSaveResult.Saving, export().saveResultFor("item-1"))
+            assertEquals(SaveResult.Saving, export().saveResultFor("item-1"))
             assertFalse(export().enabled)
         }
 
-        writeGate.complete(ArtifactSaveResult.Saved)
+        writeGate.complete(SaveResult.Saved)
         waitForText(str(MediaR.string.artifact_saved))
         compose.runOnIdle {
-            assertEquals(ArtifactSaveResult.Saved, export().saveResultFor("item-1"))
+            assertEquals(SaveResult.Saved, export().saveResultFor("item-1"))
             assertTrue(export().enabled)
             export().share("item-1") {
                 shareStarts++
@@ -205,7 +199,7 @@ class PreviewChromePrimitivesTest {
         waitForText(str(MediaR.string.artifact_share_preparing))
         compose.runOnIdle { assertFalse(export().enabled) }
 
-        shareGate.complete(ArtifactSaveResult.Denied)
+        shareGate.complete(SaveResult.Denied)
         waitForText(str(MediaR.string.artifact_share_denied))
         tag("artifact_action_feedback").assertIsDisplayed()
         textRes(MediaR.string.artifact_save_denied).assertDoesNotExist()
@@ -228,7 +222,7 @@ class PreviewChromePrimitivesTest {
             compose.runOnIdle {
                 assertNull(pickerTarget.value)
                 assertTrue(export().enabled)
-                assertEquals(ArtifactSaveResult.Failed, export().saveResultFor("item-2"))
+                assertEquals(SaveResult.Failed, export().saveResultFor("item-2"))
             }
         } finally {
             appShadow.checkActivities(false)
@@ -237,7 +231,7 @@ class PreviewChromePrimitivesTest {
 
     @Test
     fun localPreviewExportShareFailureRetiresPendingCopyNotice() {
-        val shareGate = CompletableDeferred<ArtifactSaveResult>()
+        val shareGate = CompletableDeferred<SaveResult>()
         val export = setExportContent({ "doc" }, feedbackKey = { "doc" }, showSnackbarOnly = true)
         val copiedLabel = str(UiR.string.conversation_code_copied)
         val shareFailedLabel = str(MediaR.string.artifact_share_failed)
@@ -245,7 +239,7 @@ class PreviewChromePrimitivesTest {
         compose.runOnIdle {
             export().share("doc") { shareGate.await() }
             export().reportFeedback(CopyFeedbackNotice(UiR.string.conversation_code_copied))
-            shareGate.complete(ArtifactSaveResult.Failed)
+            shareGate.complete(SaveResult.Failed)
         }
         waitForText(shareFailedLabel)
         compose.onNodeWithText(copiedLabel).assertDoesNotExist()
@@ -258,7 +252,7 @@ class PreviewChromePrimitivesTest {
 
     @Test
     fun localPreviewExportSaveFailureRoutesThroughSnackbarAndRetiresCopyNotice() {
-        val writeGate = CompletableDeferred<ArtifactSaveResult>()
+        val writeGate = CompletableDeferred<SaveResult>()
         val export =
             setExportContent({ "doc" }, feedbackKey = { "doc" }, showFullOverlay = true) { _, _ ->
                 writeGate.await()
@@ -280,7 +274,7 @@ class PreviewChromePrimitivesTest {
         waitForText(str(MediaR.string.artifact_saving))
         compose.runOnIdle {
             export().reportFeedback(CopyFeedbackNotice(UiR.string.conversation_code_copied))
-            writeGate.complete(ArtifactSaveResult.Denied)
+            writeGate.complete(SaveResult.Denied)
         }
         waitForText(saveDeniedLabel)
         compose.onNodeWithText(copiedLabel).assertDoesNotExist()
@@ -352,7 +346,7 @@ class PreviewChromePrimitivesTest {
         assertCancelsHandoffSynchronously(
             export(),
             MediaR.string.artifact_share_preparing,
-            ArtifactSaveResult.Denied,
+            SaveResult.Denied,
             { isSharing("doc") },
         ) { awaitGate ->
             export().share("doc") { awaitGate() }
@@ -428,12 +422,11 @@ class PreviewChromePrimitivesTest {
         compose.onNodeWithText(title).assertDoesNotExist()
     }
 
-    private fun withKeyboardInput(block: () -> Unit) {
+    private fun withKeyboardInput(block: () -> Unit) =
         withTouchMode(false) {
             compose.activityRule.scenario.recreate()
             block()
         }
-    }
 
     @Composable
     private fun InteractiveTheme(
@@ -563,8 +556,8 @@ class PreviewChromePrimitivesTest {
         showSnackbarOnly: Boolean = false,
         onPicker: (MutableState<String?>) -> Unit = {},
         shouldReportShareFailure: (String) -> Boolean = { true },
-        writeSave: suspend (String, Uri) -> ArtifactSaveResult = { _, _ ->
-            ArtifactSaveResult.Saved
+        writeSave: suspend (String, Uri) -> SaveResult = { _, _ ->
+            SaveResult.Saved
         },
     ): () -> LocalPreviewExport {
         lateinit var export: LocalPreviewExport

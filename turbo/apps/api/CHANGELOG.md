@@ -11,6 +11,45 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.115.2](https://github.com/okou-ai/okou/compare/api-v3.115.1...api-v3.115.2) (2026-12-25)
+
+
+### Refactoring
+
+* **api:** remove expired onboarding checkpoint compatibility ([#59540](https://github.com/okou-ai/okou/issues/59540)) ([cf59579](https://github.com/okou-ai/okou/commit/cf595790c20d7e923a8409f36138df61840d04c5))
+
+## [3.115.1](https://github.com/okou-ai/okou/compare/api-v3.115.0...api-v3.115.1) (2026-12-24)
+
+
+### Bug Fixes
+
+* **api:** exclude archived project replies from ios badges ([#59477](https://github.com/okou-ai/okou/issues/59477)) ([b5dc5d6](https://github.com/okou-ai/okou/commit/b5dc5d6530ad83c4151fec339319763cae62aae8))
+* **api:** pin codex member identity on active runs ([#59503](https://github.com/okou-ai/okou/issues/59503)) ([d081afd](https://github.com/okou-ai/okou/commit/d081afd16e1184497e4a84d56f9d9fe77156cf1a))
+* **api:** preserve workflow schedule edits across queued and running tasks ([#59486](https://github.com/okou-ai/okou/issues/59486)) ([d166ba0](https://github.com/okou-ai/okou/commit/d166ba0912ee9877b93fffa867c94e7b7c0aa654))
+* **api:** record the host kind in remote device audit events ([#59353](https://github.com/okou-ai/okou/issues/59353)) ([c87fea7](https://github.com/okou-ai/okou/commit/c87fea7c52d00cef557e5c3a1b2fd7747e26e029))
+* **ios:** keep submitted drafts out of the composer during delivery recovery ([#59483](https://github.com/okou-ai/okou/issues/59483)) ([dc3e9f9](https://github.com/okou-ai/okou/commit/dc3e9f9223e5a4151e25b6c9eea9b8e4404bb69e))
+
+
+### Refactoring
+
+* **api:** remove redundant remote device audit and rollback checks ([#59519](https://github.com/okou-ai/okou/issues/59519)) ([8d80b3f](https://github.com/okou-ai/okou/commit/8d80b3f214df5d99f5c900f0b51ad6b21c724cf8))
+
+
+### Performance Improvements
+
+* **api:** load github webhook rules and installation in one query ([#59485](https://github.com/okou-ai/okou/issues/59485)) ([42d2782](https://github.com/okou-ai/okou/commit/42d27827751d7bafe4daffe68a72a3a0111fa329))
+* **ci:** merge prepare into preflight and trim deploy-api overhead ([#59484](https://github.com/okou-ai/okou/issues/59484)) ([a1a5074](https://github.com/okou-ai/okou/commit/a1a5074059f0ee9e17a560c60776c8fbe8d73910))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.110.1
+    * @okouai/core bumped to 8.1033.1
+    * @okouai/db bumped to 3.53.1
+    * @okouai/pi-agent-runtime bumped to 1.59.57
+
 ## [3.115.0](https://github.com/okou-ai/okou/compare/api-v3.114.5...api-v3.115.0) (2026-12-24)
 
 

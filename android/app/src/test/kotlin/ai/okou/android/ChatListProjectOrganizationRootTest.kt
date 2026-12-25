@@ -23,6 +23,15 @@ import org.junit.Test
 import org.robolectric.annotation.Config
 
 internal class ChatListProjectOrganizationRootTest : ChatListRootTestFixture() {
+    private fun archiveEvent(id: String, seq: Long, archived: Boolean) =
+        researchEvent(id, seq, "renamed", ""","archived":$archived,"lastArchivedAt":"$CHAT_DATE"""")
+
+    private fun sortEvent(id: String, seq: Long, order: String) =
+        researchEvent(id, seq, "sort_updated", ""","sortOrder":"$order"""")
+
+    private fun researchEvent(id: String, seq: Long, kind: String, extra: String) =
+        projectEventJson(id, seq, CHAT_PROJECT, kind, "Research", extra)
+
     @Test
     fun sideEffectFreeArchiveAndRestoreKeepExpansionAndReturnFocusToTheList() =
         withKeyboardMode { app ->
@@ -34,16 +43,7 @@ internal class ChatListProjectOrganizationRootTest : ChatListRootTestFixture() {
                 writes += body
                 val archived = body.getValue("archived").jsonPrimitive.boolean
                 val seq = writes.size.toLong()
-                events +=
-                    seq to
-                        projectEventJson(
-                            body.str("eventId"),
-                            seq,
-                            CHAT_PROJECT,
-                            "renamed",
-                            "Research",
-                            ""","archived":$archived,"lastArchivedAt":"$CHAT_DATE"""",
-                        )
+                events += seq to archiveEvent(body.str("eventId"), seq, archived = archived)
                 jsonResponse(projectJson(CHAT_PROJECT, "Research", "a0", archived))
             }
             val archivedChat = "99999999-9999-4999-8999-999999999999"
@@ -61,12 +61,7 @@ internal class ChatListProjectOrganizationRootTest : ChatListRootTestFixture() {
                         extra = ""","projectId":"$CHAT_PROJECT"""",
                         title = "Archived chat",
                     ),
-                    chatEventWire(
-                        id = archivedChat,
-                        seq = 20,
-                        thread = archivedChat,
-                        kind = "archived",
-                    ),
+                    chatEventWire(archivedChat, seq = 20, thread = archivedChat, kind = "archived"),
                 ),
             )
             app.responseGate.countDown()
@@ -101,10 +96,8 @@ internal class ChatListProjectOrganizationRootTest : ChatListRootTestFixture() {
             text("Show all chats").performClick()
             assertDisplayedWithout("Pinned chat", "Archived chat")
             assertEquals(before, currentList()?.threads)
-            assertEquals(
-                listOf(true, false),
-                writes.map { it.getValue("archived").jsonPrimitive.boolean },
-            )
+            val expectedList = listOf(true, false)
+            assertEquals(expectedList, writes.map { it.getValue("archived").jsonPrimitive.boolean })
             writes.forEach {
                 assertEquals(setOf("archived", "eventId"), it.keys)
                 assertEquals(7, UUID.fromString(it.str("eventId")).version())
@@ -131,16 +124,7 @@ internal class ChatListProjectOrganizationRootTest : ChatListRootTestFixture() {
                 val body = request.jsonCommandBody()
                 writes += body
                 if (writes.size == 1) {
-                    events +=
-                        1L to
-                            projectEventJson(
-                                body.str("eventId"),
-                                1,
-                                CHAT_PROJECT,
-                                "sort_updated",
-                                "Research",
-                                ""","sortOrder":"a3"""",
-                            )
+                    events += 1L to sortEvent(body.str("eventId"), 1, "a3")
                     httpStatusResponse(204)
                 } else {
                     check(releaseRejection.await(10, TimeUnit.SECONDS))
@@ -223,16 +207,7 @@ internal class ChatListProjectOrganizationRootTest : ChatListRootTestFixture() {
             val body = request.jsonCommandBody()
             val seq = events.size + 1L
             val sortOrder = if (body.str("side") == "after") "a2" else "a0"
-            events +=
-                seq to
-                    projectEventJson(
-                        body.str("eventId"),
-                        seq,
-                        CHAT_PROJECT,
-                        "sort_updated",
-                        "Research",
-                        ""","sortOrder":"$sortOrder"""",
-                    )
+            events += seq to sortEvent(body.str("eventId"), seq, sortOrder)
             httpStatusResponse(204)
         }
         startList()
@@ -252,10 +227,8 @@ internal class ChatListProjectOrganizationRootTest : ChatListRootTestFixture() {
         val research = text("Research").assertIsDisplayed().assertIsFocused()
         val row = research.bounds()
         val list = rows.bounds()
-        assertTrue(
-            "Moved header should stay near the bottom of the viewport",
-            row.top > (list.top + list.bottom) / 2,
-        )
+        val diagnostic = "Moved header should stay near the bottom of the viewport"
+        assertTrue(diagnostic, row.top > (list.top + list.bottom) / 2)
         assertTrue(row.bottom <= list.bottom)
 
         openProjectMenu("Research")
@@ -274,24 +247,14 @@ internal class ChatListProjectOrganizationRootTest : ChatListRootTestFixture() {
         fixture.interceptCommandPath("/api/projects/$CHAT_PROJECT", "PATCH") { request ->
             requestGate.hold(10)
             events +=
-                1L to
-                    projectEventJson(
-                        request.jsonCommandBody().str("eventId"),
-                        1,
-                        CHAT_PROJECT,
-                        "renamed",
-                        "Research",
-                        ""","archived":true,"lastArchivedAt":"$CHAT_DATE"""",
-                    )
+                1L to archiveEvent(request.jsonCommandBody().str("eventId"), 1, archived = true)
             jsonResponse(projectJson(CHAT_PROJECT, "Research", "a0", archived = true))
         }
         releaseLatches(requestGate.release) {
             startList()
             waitFor { currentList()?.projectList?.canOrganize(CHAT_PROJECT) == true }
             val research = text("Research")
-            research.assert(
-                stateDesc("Unread 1"),
-            )
+            research.assert(stateDesc("Unread 1"))
             research.performSemanticsAction(SemanticsActions.OnLongClick)
             text("Archive project").performClick()
             waitFor { requestGate.started.count == 0L }
@@ -301,10 +264,7 @@ internal class ChatListProjectOrganizationRootTest : ChatListRootTestFixture() {
                 .assertIsDisplayed()
                 .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.StateDescription))
             research.performSemanticsAction(SemanticsActions.Expand)
-            text("Project chat")
-                .assert(
-                    stateDesc("Unread"),
-                )
+            text("Project chat").assert(stateDesc("Unread"))
         }
     }
 
@@ -615,7 +575,7 @@ internal class ChatListProjectOrganizationRootTest : ChatListRootTestFixture() {
         refreshWorkspaceChats()
         waitFor {
             val state = currentList() ?: return@waitFor false
-            state.projectList.creation == null && state.projects.count { it.id == id.get() } == 1
+            !state.projectList.hasCreation && state.projects.count { it.id == id.get() } == 1
         }
         field.assertTextContains("Another draft")
         confirmCreate().assertIsEnabled()

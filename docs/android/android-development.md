@@ -275,7 +275,7 @@ Material-era drawables stay, so a resource name need not match its glyph:
 `okou_ic_more_vert` draws `ellipsis-vertical`, the app-wide overflow `⋮` that
 replaces iOS's `•••`. The script copies Lucide's ISC license to
 `app/src/main/assets/licenses`; the license generator lists it. The animated
-Project folder (`avd_project_folder`) adapts the Lucide `folder` and
+Project folder (`okou_avd_project_folder`) adapts the Lucide `folder` and
 `folder-open` paths. Launcher shortcuts are also generated from the `shortcuts`
 section of `icons.json` as `108dp` adaptive foreground VectorDrawables (centered
 `44dp` Lucide glyphs in `#653E00`).

@@ -118,10 +118,8 @@ internal class ComposerChromeProfileRootTest : ChatComposerRootTestFixture() {
         start(listOf(chrome.work))
         openProfiles()
         waitExists(hasText(str(R.string.composer_chrome_unavailable)))
-        assertEquals(
-            computer.copy(chromeProfiles = listOf(chrome.work)),
-            checkNotNull(editor).uiState.value.mentions(target).single().target,
-        )
+        val expected = computer.copy(chromeProfiles = listOf(chrome.work))
+        assertEquals(expected, checkNotNull(editor).uiState.value.mentions(target).single().target)
         chrome.discover = { listOf(chrome.work, chrome.second) }
         text("Try again").performClick()
         waitExists(hasText("112233"))
@@ -148,10 +146,8 @@ internal class ComposerChromeProfileRootTest : ChatComposerRootTestFixture() {
         awaitLabel("Try again").performClick()
         waitExists(hasText(str(R.string.composer_chrome_unavailable)))
         assertEquals(listOf(MentionDeviceId), chrome.hosts)
-        assertEquals(
-            computer.copy(chromeProfiles = listOf(chrome.work)),
-            checkNotNull(editor).uiState.value.mentions(target).single().target,
-        )
+        val expected = computer.copy(chromeProfiles = listOf(chrome.work))
+        assertEquals(expected, checkNotNull(editor).uiState.value.mentions(target).single().target)
         assertTrue(app.fixture.inputs.isEmpty())
     }
 

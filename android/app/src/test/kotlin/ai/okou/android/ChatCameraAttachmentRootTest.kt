@@ -298,10 +298,7 @@ internal class ChatCameraAttachmentRootTest : EmptyComposeFixture() {
             waitMainIdle { captureDirCount() == 0 }
             input.assertTextContains(draft).assertIsFocused()
             if (selection != null) {
-                assertEquals(
-                    selection,
-                    input.selectionRange(),
-                )
+                assertEquals(selection, input.selectionRange())
             }
             scenario.onActivity { it.assertNoNewChatAttachments() }
         }
@@ -525,10 +522,8 @@ internal class ChatCameraAttachmentRootTest : EmptyComposeFixture() {
                     captureDirCount() == 0
             }
             val ready = checkNotNull(activity.sessionModel().uiState.value.ready)
-            assertEquals(
-                scopeHash(listOf("org:admin", "org:admin", "known")),
-                ready.identity.authorizationScope,
-            )
+            val expected = scopeHash(listOf("org:admin", "org:admin", "known"))
+            assertEquals(expected, ready.identity.authorizationScope)
             val filename = uploadedNames.single()
             assertEquals(
                 filename,

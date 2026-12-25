@@ -1,3 +1,5 @@
+import { Buffer } from "node:buffer";
+import { createHmac, hkdfSync, timingSafeEqual } from "node:crypto";
 import {
   modelProviderAccounts,
   modelProviderSubscriptionUsage as usage,
@@ -13,8 +15,44 @@ import {
   type SQLWrapper,
 } from "drizzle-orm";
 
+import { env, envSingleton } from "../../lib/env";
+
 export type AccountRow = typeof modelProviderAccounts.$inferSelect;
 type Usage = typeof usage.$inferSelect;
+
+const CODEX_MEMBER_DIGEST_KEY_INFO = "okou-codex-member-identity-v1";
+
+const getCodexMemberDigestKey = envSingleton((): Buffer => {
+  const masterKey = Buffer.from(env("SECRETS_ENCRYPTION_KEY"), "hex");
+  return Buffer.from(
+    hkdfSync("sha256", masterKey, "", CODEX_MEMBER_DIGEST_KEY_INFO, 32),
+  );
+});
+
+export interface CodexMemberIdentity {
+  readonly externalAccountId: string | null;
+  readonly accountEmail: string | null;
+}
+
+export function codexMemberDigest(account: CodexMemberIdentity): string {
+  const workspace = account.externalAccountId?.trim() || null;
+  const email = account.accountEmail?.trim().toLowerCase() || null;
+  return createHmac("sha256", getCodexMemberDigestKey())
+    .update(JSON.stringify([workspace, email]), "utf8")
+    .digest("hex");
+}
+
+export function matchesCodexMemberDigest(
+  account: CodexMemberIdentity,
+  expectedDigest: string | null | undefined,
+): boolean {
+  if (!expectedDigest) {
+    return false;
+  }
+  const actual = Buffer.from(codexMemberDigest(account), "utf8");
+  const expected = Buffer.from(expectedDigest, "utf8");
+  return actual.length === expected.length && timingSafeEqual(actual, expected);
+}
 
 export function resetColumns() {
   return {

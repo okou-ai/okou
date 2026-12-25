@@ -4,6 +4,7 @@ import ai.okou.android.auth.AccountAvatar
 import ai.okou.android.auth.LocalWorkspaceAccount
 import ai.okou.android.chat.SidebarPageEdge
 import ai.okou.android.chat.WorkspaceHubSearchField
+import ai.okou.android.chat.chatSearchRowFailureError
 import ai.okou.android.chat.financialActions
 import ai.okou.android.connectors.ConnectorPermissionSave
 import ai.okou.android.core.ui.R as UiR
@@ -324,13 +325,7 @@ internal fun WorkspaceListPaneHost(
                                 }
                             },
                         models.chats?.let {
-                            chatRowFailureError(
-                                it,
-                                models.listState.value.rowActionFailures.firstOrNull { failure ->
-                                    failure.feedbackInSearch
-                                },
-                                searchSnackbar,
-                            )
+                            chatSearchRowFailureError(it, models.listState.value, searchSnackbar)
                         },
                     )
                 },

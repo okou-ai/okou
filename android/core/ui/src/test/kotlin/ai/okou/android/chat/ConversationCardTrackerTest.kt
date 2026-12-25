@@ -211,10 +211,8 @@ class ConversationCardTrackerTest {
         assertNull(followupStatusCopy(FollowupState.Idle, failedRes = failedRes))
         assertNull(followupStatusCopy(FollowupState.Sending, failedRes = failedRes))
         assertNull(followupStatusCopy(FollowupState.Failed))
-        assertEquals(
-            ActionStatusNote(failedRes, error = true),
-            followupStatusCopy(FollowupState.Failed, failedRes = failedRes),
-        )
+        val expected = ActionStatusNote(failedRes, error = true)
+        assertEquals(expected, followupStatusCopy(FollowupState.Failed, failedRes = failedRes))
         assertEquals(
             ActionStatusNote(UiR.string.conversation_action_followup_sent, error = false),
             followupStatusCopy(FollowupState.Sent),

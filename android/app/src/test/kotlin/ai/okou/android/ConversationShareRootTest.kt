@@ -302,10 +302,8 @@ internal class ConversationShareRootTest : ArtifactCatalogRootTestFixture() {
         awaitText("Link created")
         linkAccess("People in this workspace · Workspace A").assertIsDisplayed()
         assertShown(url, "Share link")
-        assertEquals(
-            UpdateConversationShareVisibilityRequestAudience.ORGANIZATION,
-            sharing.edits.single().audience,
-        )
+        val actualAudience = sharing.edits.single().audience
+        assertEquals(UpdateConversationShareVisibilityRequestAudience.ORGANIZATION, actualAudience)
         closeToDraft()
         desc("Chat actions").assertIsDisplayed()
         assertEquals(1, sharing.creates.size)
@@ -408,10 +406,7 @@ internal class ConversationShareRootTest : ArtifactCatalogRootTestFixture() {
     @Test
     @Config(qualifiers = "en-rUS-w320dp-h460dp")
     fun returningToThePreviewChoicesKeepsFocusOnTheCurrentAction() {
-        ConversationShareApiFixture(
-            app.fixture,
-            precedingPrompts = List(8) { "Earlier request ${it + 1}" },
-        )
+        ConversationShareApiFixture(app.fixture, List(8) { "Earlier request ${it + 1}" })
         withEnvironment(nonTouch = true, fontScale = 2f) {
             openReplyPreview()
             val onlyMe = text("Only me").assertIsFocused()

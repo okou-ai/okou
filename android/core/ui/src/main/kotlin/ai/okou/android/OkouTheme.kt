@@ -1,12 +1,6 @@
 package ai.okou.android
 
 import ai.okou.android.core.ui.R
-import ai.okou.android.designsystem.components.statusandfeedback.LocalOkouRunningSpinnerClock
-import ai.okou.android.designsystem.components.statusandfeedback.LocalOkouShimmerClock
-import ai.okou.android.designsystem.components.statusandfeedback.OkouRunningSpinnerClock
-import ai.okou.android.designsystem.components.statusandfeedback.OkouRunningSpinnerClockDriver
-import ai.okou.android.designsystem.components.statusandfeedback.OkouShimmerClock
-import ai.okou.android.designsystem.components.statusandfeedback.OkouShimmerClockDriver
 import ai.okou.android.designsystem.foundations.LocalOkouColors
 import ai.okou.android.designsystem.foundations.OkouShapes
 import ai.okou.android.designsystem.foundations.okouCallout
@@ -218,11 +212,10 @@ fun OkouTheme(
     content: @Composable () -> Unit,
 ) {
     val colors = remember(dark, palette) { resolvePalette(palette, dark) }
-    val shimmerClock = remember { OkouShimmerClock() }
-    val parentSpinnerClock = LocalOkouRunningSpinnerClock.current
-    val ownSpinnerClock =
-        if (parentSpinnerClock == null) remember { OkouRunningSpinnerClock() } else null
-    val spinnerClock = parentSpinnerClock ?: checkNotNull(ownSpinnerClock)
+    val parentAnimationClock = LocalOkouAnimationClock.current
+    val ownAnimationClock =
+        if (parentAnimationClock == null) remember { OkouAnimationClock() } else null
+    val animationClock = parentAnimationClock ?: checkNotNull(ownAnimationClock)
     MaterialTheme(
         colorScheme = colors,
         motionScheme = MotionScheme.standard(),
@@ -234,11 +227,9 @@ fun OkouTheme(
                 LocalOkouColors provides okouColors(dark),
                 LocalContentColor provides colors.onSurface,
                 LocalPlatformAnimationScale provides rememberPlatformAnimationScale(),
-                LocalOkouShimmerClock provides shimmerClock,
-                LocalOkouRunningSpinnerClock provides spinnerClock,
+                LocalOkouAnimationClock provides animationClock,
             ) {
-                OkouShimmerClockDriver(shimmerClock)
-                if (ownSpinnerClock != null) OkouRunningSpinnerClockDriver(ownSpinnerClock)
+                if (ownAnimationClock != null) OkouAnimationClockDriver(ownAnimationClock)
                 WithButtonFocusOutline(colors.onSurface, content = content)
             }
         },

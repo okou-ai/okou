@@ -224,8 +224,35 @@ function createControlAcquisition(dedicated: boolean) {
     return lease;
   });
 }
+function createControlAttempt(dedicated: boolean) {
+  return command(async ({ get }, connectionId: string, signal: AbortSignal) => {
+    const started = monotonicNow();
+    signal.throwIfAborted();
+    const api = get(apiClient$)(nodeTunnelContract);
+    const pureBrowserDialer = get(pureBrowserIrohDialer$);
+
+    const pool = dedicated ? createControlPool(now) : get(controlPool$);
+    const result = await pool.tryAcquire(
+      connectionId,
+      signal,
+      async (owner, existing) => {
+        return await acquireControlV3({
+          api,
+          connectionId,
+          started,
+          owner,
+          existing,
+          pureBrowserDialer,
+        });
+      },
+    );
+    signal.throwIfAborted();
+    return result;
+  });
+}
 export const acquireControl$ = createControlAcquisition(false);
-export const acquireDedicatedControl$ = createControlAcquisition(true);
+export const tryAcquireControl$ = createControlAttempt(false);
+export const tryAcquireDedicatedControl$ = createControlAttempt(true);
 
 /** Sends one `svc:fs` GET and returns the decoded JSON body. */
 export const requestNodeFs$ = command(

@@ -9,7 +9,7 @@ import { array, number, object, string, type infer as Infer } from "zod";
 import type { Project } from "@okouai/api-contracts/validators/projects";
 import {
   requestNodeFs$,
-  acquireDedicatedControl$,
+  tryAcquireDedicatedControl$,
   fetchNodeJson,
   errorCode,
 } from "../node-tunnel-transport.ts";
@@ -112,11 +112,8 @@ const openStatusReader$ = createDemandReader(
     { folder, tunnel }: { folder: Folder; tunnel: PanelTunnel },
     signal,
   ): Promise<GitStatus | GitStatusError> => {
-    const [fresh] = await Promise.allSettled([tunnel.ensureFresh()]);
+    await tunnel.ensureFresh();
     signal.throwIfAborted();
-    if (fresh.status === "rejected") {
-      return "offline";
-    }
     const query = new URLSearchParams({ path: folder.path });
     const response = await fetchNodeJson(
       tunnel.session,
@@ -162,13 +159,15 @@ function createLocalPanelSignals(folder: Folder) {
 
   const runTunnelRound$ = command(
     async ({ set }, signal: AbortSignal): Promise<boolean> => {
-      const [acquired] = await Promise.allSettled([
-        set(acquireDedicatedControl$, folder.connectionId, signal),
-      ]);
+      const acquired = await set(
+        tryAcquireDedicatedControl$,
+        folder.connectionId,
+        signal,
+      );
       signal.throwIfAborted();
-      if (acquired.status === "rejected") {
+      if (acquired.kind === "error") {
         set(tunnelState$, null);
-        if (isHostUnsupported(acquired.reason)) {
+        if (isHostUnsupported(acquired.error)) {
           set(tunnelPhase$, "unsupported");
           set(localAgent.markUnsupported$);
           return true;
@@ -177,7 +176,7 @@ function createLocalPanelSignals(folder: Folder) {
         set(localAgent.markOffline$);
         return false;
       }
-      const lease = acquired.value;
+      const { lease } = acquired;
       const tunnel: PanelTunnel = {
         session: lease.session,
         ensureFresh: () => {
@@ -186,8 +185,7 @@ function createLocalPanelSignals(folder: Folder) {
       };
       set(tunnelState$, tunnel);
       set(tunnelPhase$, "connected");
-      const leaseLifetime = AbortSignal.any([signal, lease.signal]);
-      set(localAgent.streamOnTunnel$, tunnel, leaseLifetime);
+      set(localAgent.streamOnTunnel$, tunnel, lease.signal);
       await waitForSignal(lease.signal, signal).finally(() => {
         lease.release();
       });

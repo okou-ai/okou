@@ -205,11 +205,7 @@ internal class MainActivityAppEntryTest : EmptyComposeFixture() {
     ): RecordingWidgetSnapshotStore {
         app.widgetSnapshotStoreOverride = widgets
         app.widgetSnapshotPublisherOverride =
-            StatusChatsWidgetPublisher(
-                store = widgets,
-                untitledLabel = { "New chat" },
-                onChanged = {},
-            )
+            StatusChatsWidgetPublisher(widgets, untitledLabel = { "New chat" }, onChanged = {})
         return widgets
     }
 

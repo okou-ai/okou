@@ -116,10 +116,8 @@ class DesignSystemTest {
             val d = OkouMonoFontFamily
             val e = "FontFamily.Monospace"
             """
-        assertEquals(
-            listOf("Example.kt:2", "Example.kt:4", "Example.kt:5", "Example.kt:6"),
-            references("Example.kt", parse(source), SYSTEM_MONOSPACE),
-        )
+        val expected = listOf("Example.kt:2", "Example.kt:4", "Example.kt:5", "Example.kt:6")
+        assertEquals(expected, references("Example.kt", parse(source), SYSTEM_MONOSPACE))
     }
 
     private fun mainSources(): List<Pair<String, KtFile>> {

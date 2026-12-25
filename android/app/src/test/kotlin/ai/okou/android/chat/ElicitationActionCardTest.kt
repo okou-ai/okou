@@ -226,10 +226,8 @@ internal class ElicitationActionCardTest : ConversationActionCardTestFixture() {
         awaitSubmitted()
         compose.runOnIdle {
             assertEquals(2, api.writes.size)
-            assertEquals(
-                listOf(form.requestId, form.requestId),
-                api.writes.map { it.clientEventId },
-            )
+            val expected = listOf(form.requestId, form.requestId)
+            assertEquals(expected, api.writes.map { it.clientEventId })
             assertTrue(api.writes.last().prompt.orEmpty().contains(""""name":"Ada""""))
         }
     }

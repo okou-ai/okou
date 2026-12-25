@@ -21,8 +21,6 @@ import ai.okou.android.rememberDestinationResumed
 import ai.okou.android.rememberReducedMotion
 import ai.okou.android.searchClearAction
 import ai.okou.android.settingsRowRipple
-import ai.okou.android.workflows.WorkflowDirectoryState
-import ai.okou.android.workflows.WorkflowRepository
 import android.view.WindowManager
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.background
@@ -410,8 +408,16 @@ internal fun rememberComposerSuggestionPickerState(
 }
 
 @Composable
+internal fun ComposerWorkflowCatalog.collectWorkflowStateWithLifecycle(): ComposerWorkflowState =
+    key(this) {
+        val flow = remember(this) { updates }
+        val initial = remember(this) { current() }
+        flow.collectAsStateWithLifecycle(initialValue = initial).value
+    }
+
+@Composable
 internal fun ComposerWorkflowPickerContent(
-    catalog: WorkflowRepository,
+    catalog: ComposerWorkflowCatalog,
     pickerState: ComposerSuggestionPickerState,
     refreshOnOpen: Boolean = true,
     threadId: String? = null,
@@ -422,7 +428,7 @@ internal fun ComposerWorkflowPickerContent(
     val committedQuery = pickerState.committedQuery
     if (refreshOnOpen)
         LaunchedWhileInteractive(catalog, threadId) { catalog.showSuggestions(threadId) }
-    val state = key(catalog) { catalog.state.collectAsStateWithLifecycle().value }
+    val state = catalog.collectWorkflowStateWithLifecycle()
     val presentation =
         remember(catalog, pickerState, committedQuery, skills?.project) {
             WorkflowSuggestionPresentation(committedQuery)
@@ -498,7 +504,7 @@ internal fun ComposerSuggestionPickerLayout(
 
 @Composable
 internal fun ComposerWorkflowRows(
-    state: WorkflowDirectoryState,
+    state: ComposerWorkflowState,
     candidates: WorkflowCandidates,
     position: LazyListState,
     highlighted: String?,

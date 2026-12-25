@@ -3,6 +3,7 @@ package ai.okou.android
 import ai.okou.android.auth.AuthenticationState
 import ai.okou.android.auth.NativeAccount
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.feature.chatlist.R as ChatListR
 import ai.okou.android.preferences.resetApplicationLocale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
@@ -53,10 +54,8 @@ internal class MainActivityTest : MainActivityComposeFixture {
         signOut.performScrollTo().performSemanticsAction(SemanticsActions.RequestFocus)
         signOut.assertIsFocused()
         val destructive = resolvePalette(OkouColorPalette.DEFAULT, dark = false).error
-        assertEquals(
-            destructive,
-            unmergedText("Sign out").textLayoutResult().layoutInput.style.color,
-        )
+        val actualColor = unmergedText("Sign out").textLayoutResult().layoutInput.style.color
+        assertEquals(destructive, actualColor)
         signOut.performClick()
         text("Sign out of Okou?").assertIsDisplayed()
         text("Cancel").performClick()
@@ -172,13 +171,11 @@ internal class MainActivityTest : MainActivityComposeFixture {
             compose.waitForIdle()
             compose.activityRule.scenario.recreate()
             text("設定").assertExists()
-            assertEquals(
-                "ja",
-                LocaleManagerCompat.getApplicationLocales(compose.activity)[0]?.language,
-            )
+            val actual = LocaleManagerCompat.getApplicationLocales(compose.activity)[0]?.language
+            assertEquals("ja", actual)
             assertEquals("en", LocaleManagerCompat.getSystemLocales(compose.activity)[0]?.language)
             compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
-            desc(compose.activity.getString(R.string.chat_list_title)).assertExists()
+            desc(compose.activity.getString(ChatListR.string.chat_list_title)).assertExists()
         } finally {
             compose.runOnUiThread { resetApplicationLocale() }
         }

@@ -1,6 +1,8 @@
 package ai.okou.android.artifacts
 
 import ai.okou.android.*
+import ai.okou.android.artifacts.ArtifactItem as Item
+import ai.okou.android.artifacts.ArtifactKind as Kind
 import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.artifacts.R as ArtifactsR
@@ -60,7 +62,7 @@ internal class ArtifactPresentationAndAvatarTest : ActivityFileFixture() {
 
     private class SlidesEnv(
         val api: ChatListApiFixture,
-        val slides: ArtifactItem,
+        val slides: Item,
         val visit: ArtifactPreviewVisit,
         val model: ArtifactCatalogModel,
         val lifecycle: TestLifecycleOwner,
@@ -69,7 +71,7 @@ internal class ArtifactPresentationAndAvatarTest : ActivityFileFixture() {
 
     @Test
     fun avatarVideoPreviewRendersInVideoViewerInsteadOfBlank() {
-        val avatar = ArtifactItem("avatar-1", "Host avatar intro", ArtifactKind.Avatar, null)
+        val avatar = Item("avatar-1", "Host avatar intro", Kind.Avatar, null)
         val media = ArtifactContent.Media("https://cdn.example.test/avatar.mp4".toHttpUrl(), true)
         val preview = ArtifactPreviewState(avatar.id, avatar, content = media)
         assertTrue(preview.isVideo)
@@ -110,7 +112,7 @@ internal class ArtifactPresentationAndAvatarTest : ActivityFileFixture() {
                     )
             }
             val info = runBlocking { api.service.artifacts.info(pptxId) }
-            assertEquals(ArtifactKind.PresentationFile, info.item.kind)
+            assertEquals(Kind.PresentationFile, info.item.kind)
             assertEquals(MediaR.string.artifact_presentation, info.item.kind.label())
             assertEquals(UiR.drawable.okou_ic_slideshow, info.item.kind.icon())
             assertEquals(ArtifactPreviewMode.Standard, info.item.kind.previewMode())
@@ -125,10 +127,7 @@ internal class ArtifactPresentationAndAvatarTest : ActivityFileFixture() {
             compose.withViewModelStore { viewModels ->
                 val model =
                     createCatalogModel(viewModels, api) {
-                        select(
-                            pptxId,
-                            ArtifactItem(pptxId, "Board slides.pptx", ArtifactKind.File, null),
-                        )
+                        select(pptxId, Item(pptxId, "Board slides.pptx", Kind.File, null))
                     }
                 val page = ArtifactPageState(selectedId = pptxId)
                 compose.setOkouContent {
@@ -149,17 +148,17 @@ internal class ArtifactPresentationAndAvatarTest : ActivityFileFixture() {
                 }
                 val loaded =
                     waitForPreview(model, pptxId) { it.content == ArtifactContent.Unsupported }
-                assertEquals(ArtifactKind.PresentationFile, loaded.item?.kind)
+                assertEquals(Kind.PresentationFile, loaded.item?.kind)
                 assertFalse(loaded.isHosted)
-                assertEquals(ArtifactKind.PresentationFile, model.knownArtifactKind(pptxId))
+                assertEquals(Kind.PresentationFile, model.knownArtifactKind(pptxId))
                 tag("artifact_preview_title").assertIsDisplayed()
                 revokeDetail = true
                 compose.runOnIdle(model::pauseAndResume)
                 val revoked = waitForPreview(model, pptxId) { it.problem == ArtifactProblem.Denied }
-                assertEquals(ArtifactKind.PresentationFile, revoked.item?.kind)
+                assertEquals(Kind.PresentationFile, revoked.item?.kind)
                 assertNull(revoked.info)
                 assertFalse(revoked.isHosted)
-                assertEquals(ArtifactKind.PresentationFile, model.knownArtifactKind(pptxId))
+                assertEquals(Kind.PresentationFile, model.knownArtifactKind(pptxId))
                 tag("artifact_preview_title").assertIsDisplayed()
             }
         }
@@ -220,7 +219,7 @@ internal class ArtifactPresentationAndAvatarTest : ActivityFileFixture() {
     fun failClosedPresentationInSequenceKeepsFullViewportPresentationViewer(): Unit =
         ChatListApiFixture().use { api ->
             val slidesId = "10000000-1000-4000-8000-000000000077"
-            val slides = ArtifactItem(slidesId, "Quarterly deck", ArtifactKind.Presentation, null)
+            val slides = Item(slidesId, "Quarterly deck", Kind.Presentation, null)
             val visit = ArtifactPreviewVisit("thread-1", listOf(slides.previewEntry()), start = 0)
             compose.withViewModelStore { viewModels ->
                 val model =
@@ -240,7 +239,7 @@ internal class ArtifactPresentationAndAvatarTest : ActivityFileFixture() {
 
     @Test
     fun standaloneAvatarVideoUsesAvatarFallbackAccessibilityLabelWhenTitleBlank() {
-        val avatar = ArtifactItem("avatar-2", "", ArtifactKind.Avatar, null)
+        val avatar = Item("avatar-2", "", Kind.Avatar, null)
         val preview = ArtifactPreviewState(avatar.id, avatar)
         compose.setOkouContent {
             VideoViewerPage(
@@ -620,10 +619,8 @@ internal class ArtifactPresentationAndAvatarTest : ActivityFileFixture() {
                 assertTrue(it(0f, 300f))
             }
             val expandedOffset = scrollOffset()
-            assertTrue(
-                "Expected document to scroll further while expanded",
-                expandedOffset > beforeExpand,
-            )
+            val diagnostic = "Expected document to scroll further while expanded"
+            assertTrue(diagnostic, expandedOffset > beforeExpand)
             collapsePreview(preview, paneWidth)
             assertDisplayed("Workspace list item")
             assertEquals(expandedOffset, scrollOffset(), 1f)
@@ -664,8 +661,8 @@ internal class ArtifactPresentationAndAvatarTest : ActivityFileFixture() {
                         .setBody("%PDF-1.7 locked")
                 }
                 listOf(
-                    ArtifactItem(pdfId, "Locked report.pdf", ArtifactKind.Pdf, null),
-                    fixture.image.asItem(ArtifactKind.Image),
+                    Item(pdfId, "Locked report.pdf", Kind.Pdf, null),
+                    fixture.image.asItem(Kind.Image),
                 )
             },
         ) { _ ->
@@ -704,8 +701,8 @@ internal class ArtifactPresentationAndAvatarTest : ActivityFileFixture() {
                 detailOverlay = { LiveDestinationBackHandler(onBack = { onBackCount++ }) },
                 configure = { _, fixture ->
                     listOf(
-                        fixture.video.asItem(ArtifactKind.Video),
-                        fixture.slides.asItem(ArtifactKind.Presentation),
+                        fixture.video.asItem(Kind.Video),
+                        fixture.slides.asItem(Kind.Presentation),
                     )
                 },
             ) { fixture ->
@@ -796,12 +793,12 @@ internal class ArtifactPresentationAndAvatarTest : ActivityFileFixture() {
             ChatListApiFixture().use { api ->
                 compose.withViewModelStore { viewModels ->
                     val fixture = ArtifactApiFixture(api).apply { install() }
-                    val slides = fixture.slides.asItem(ArtifactKind.Presentation)
+                    val slides = fixture.slides.asItem(Kind.Presentation)
                     val entries =
                         if (includeImage) {
                             listOf(
                                 slides.previewEntry(),
-                                fixture.image.asItem(ArtifactKind.Image).previewEntry(),
+                                fixture.image.asItem(Kind.Image).previewEntry(),
                             )
                         } else listOf(slides.previewEntry())
                     val visit = ArtifactPreviewVisit(threadId = null, entries = entries, start = 0)
@@ -983,7 +980,7 @@ internal class ArtifactPresentationAndAvatarTest : ActivityFileFixture() {
         onBack: () -> Unit = {},
         detailOverlay: @Composable () -> Unit = {},
         beforeContent: () -> Unit = {},
-        configure: (ChatListApiFixture, ArtifactApiFixture) -> List<ArtifactItem>,
+        configure: (ChatListApiFixture, ArtifactApiFixture) -> List<Item>,
         block: (ArtifactApiFixture) -> Unit,
     ) {
         ChatListApiFixture().use { api ->
@@ -994,7 +991,7 @@ internal class ArtifactPresentationAndAvatarTest : ActivityFileFixture() {
                 val visit =
                     ArtifactPreviewVisit(
                         threadId = null,
-                        entries = items.map(ArtifactItem::previewEntry),
+                        entries = items.map(Item::previewEntry),
                         start = 0,
                     )
                 val model = createCatalogModel(viewModels, api) { showArtifactVisit(visit) }

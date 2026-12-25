@@ -57,50 +57,42 @@ internal class NewConversationWelcomeTest {
             compose.mainClock.advanceTimeByFrame()
             compose.waitForIdle()
 
-            assertEquals(
-                1,
-                compose.onAllNodesWithText("Welcome back, Mia.").fetchSemanticsNodes().size,
-            )
-            assertTrue(
-                "Expected visible greeting pixels immediately under reduced motion",
-                nonWhitePixelCount(capturePixels("greeting-host")) > 200,
-            )
+            val actual = compose.onAllNodesWithText("Welcome back, Mia.").fetchSemanticsNodes().size
+            assertEquals(1, actual)
+            val diagnostic = "Expected visible greeting pixels immediately under reduced motion"
+            assertTrue(diagnostic, nonWhitePixelCount(capturePixels("greeting-host")) > 200)
         }
     }
 
     @Test
-    fun sharedEntranceStaggersWordsAndSettlesVisibly() {
-        compose.runWithManualClock {
-            showGreeting { "Hello brave new world" }
-            compose.mainClock.advanceTimeByFrame()
-            compose.waitForIdle()
-            val start = capturePixels("greeting-host")
+    fun sharedEntranceStaggersWordsAndSettlesVisibly() = compose.runWithManualClock {
+        showGreeting { "Hello brave new world" }
+        compose.mainClock.advanceTimeByFrame()
+        compose.waitForIdle()
+        val start = capturePixels("greeting-host")
 
-            compose.mainClock.advanceTimeBy(180L)
-            compose.waitForIdle()
-            val mid = capturePixels("greeting-host")
+        compose.mainClock.advanceTimeBy(180L)
+        compose.waitForIdle()
+        val mid = capturePixels("greeting-host")
 
-            compose.mainClock.advanceTimeBy(1_200L)
-            compose.waitForIdle()
-            val settled = capturePixels("greeting-host")
+        compose.mainClock.advanceTimeBy(1_200L)
+        compose.waitForIdle()
+        val settled = capturePixels("greeting-host")
 
-            assertFalse(
-                "Expected visible entrance progress during greeting stagger",
-                start.buffer.contentEquals(mid.buffer),
-            )
-            assertFalse(
-                "Expected greeting to continue settling after mid-entrance frame",
-                mid.buffer.contentEquals(settled.buffer),
-            )
-            assertTrue(
-                "Expected settled greeting to render avatar and words",
-                nonWhitePixelCount(settled) > nonWhitePixelCount(start) + 200,
-            )
-            assertEquals(
-                1,
-                compose.onAllNodesWithText("Hello brave new world").fetchSemanticsNodes().size,
-            )
-        }
+        val diagnostic = "Expected visible entrance progress during greeting stagger"
+        assertFalse(diagnostic, start.buffer.contentEquals(mid.buffer))
+        assertFalse(
+            "Expected greeting to continue settling after mid-entrance frame",
+            mid.buffer.contentEquals(settled.buffer),
+        )
+        assertTrue(
+            "Expected settled greeting to render avatar and words",
+            nonWhitePixelCount(settled) > nonWhitePixelCount(start) + 200,
+        )
+        assertEquals(
+            1,
+            compose.onAllNodesWithText("Hello brave new world").fetchSemanticsNodes().size,
+        )
     }
 
     @Test
@@ -122,10 +114,8 @@ internal class NewConversationWelcomeTest {
                     .fetchSemanticsNodes()
                     .size,
             )
-            assertTrue(
-                "Expected extended tagline to finish settling cleanly",
-                nonWhitePixelCount(capturePixels("greeting-host")) > 200,
-            )
+            val diagnostic = "Expected extended tagline to finish settling cleanly"
+            assertTrue(diagnostic, nonWhitePixelCount(capturePixels("greeting-host")) > 200)
         }
     }
 

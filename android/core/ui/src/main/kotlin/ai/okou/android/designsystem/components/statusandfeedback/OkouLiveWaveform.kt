@@ -3,7 +3,7 @@ package ai.okou.android.designsystem.components.statusandfeedback
 import ai.okou.android.designsystem.foundations.LocalOkouColors
 import ai.okou.android.designsystem.foundations.OkouControl
 import ai.okou.android.designsystem.foundations.OkouSpace
-import ai.okou.android.rememberReducedMotion
+import ai.okou.android.rememberAnimationActive
 import androidx.compose.animation.core.withInfiniteAnimationFrameNanos
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.runtime.Composable
@@ -42,7 +42,7 @@ fun OkouLiveWaveform(
     val tokens = LocalOkouColors.current.tokens
     val foreground = tokens.foreground
     val idleColor = tokens.mutedForeground.copy(alpha = 0.35f)
-    val moving = isLive && !rememberReducedMotion()
+    val moving = isLive && rememberAnimationActive()
     val now = remember { mutableLongStateOf(lastSampleNanos) }
     if (moving) {
         LaunchedEffect(Unit) { while (true) withInfiniteAnimationFrameNanos { now.longValue = it } }

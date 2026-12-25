@@ -483,7 +483,7 @@ internal class ChatListWorkspaceIntegrationTest : ChatListWorkspaceTestFixture()
             val awaitingReadback = model.state
             assertFalse(awaitingReadback.isUnread(CHAT_PERSONAL))
             assertNull(awaitingReadback.rowUndo)
-            assertTrue(awaitingReadback.rowActionFailures.single().fromUndo)
+            assertTrue(awaitingReadback.hasRowActionFailures)
             assertEquals(HistoryReadState.Confirmed, openAndDisplayPersonal(model).readState.value)
             assertFalse(model.isUnread())
             assertNull(model.state.rowUndo)
@@ -518,10 +518,8 @@ internal class ChatListWorkspaceIntegrationTest : ChatListWorkspaceTestFixture()
                 runRowAction(model, Action.MarkRead, CHAT_IN_PROJECT, settle = true)
                 val otherUndo = checkNotNull(model.state.rowUndo)
                 assertEquals(CHAT_IN_PROJECT, otherUndo.threadId)
-                assertEquals(
-                    HistoryReadState.Confirmed,
-                    openAndDisplayPersonal(model).readState.value,
-                )
+                val actual = openAndDisplayPersonal(model).readState.value
+                assertEquals(HistoryReadState.Confirmed, actual)
                 if (!readbackFirst) release(readbackGate.release, settle = true)
                 val settled = model.state
                 settled.assertRowIdle()
@@ -557,7 +555,7 @@ internal class ChatListWorkspaceIntegrationTest : ChatListWorkspaceTestFixture()
             val visit = openAndDisplayPersonal(model, settle = false)
             assertEquals(HistoryReadState.Pending, visit.readState.value)
             undoRow(model, offer)
-            assertEquals(ChatUndoPhase.Applying, model.state.rowUndo?.phase)
+            assertTrue(model.state.rowUndo?.isApplying == true)
             assertTrue(model.isUnread())
             assertEquals(0, inverseWrites)
             release(displayedRead, settle = true)
@@ -640,11 +638,11 @@ internal class ChatListWorkspaceIntegrationTest : ChatListWorkspaceTestFixture()
                 state.assertRowIdle(checkUndo = true, checkFailed = false)
                 if (status == 400) {
                     assertEquals(CHAT_PERSONAL, state.threads.single().id)
-                    assertEquals(Action.Delete, state.failedRowAction?.action)
+                    assertTrue(state.hasRowActionFailures)
                 } else {
                     if (status == 204) assertTrue(state.threads.single().hidden == true)
                     else assertTrue(state.threads.isEmpty())
-                    assertNull(state.failedRowAction)
+                    assertFalse(state.hasRowActionFailures)
                     refreshAll(model, settle = true)
                     assertTrue(model.state.threads.isEmpty())
                 }
@@ -755,7 +753,7 @@ internal class ChatListWorkspaceIntegrationTest : ChatListWorkspaceTestFixture()
             val held = service.holdNextDetail { workspaceHistory.invalidateDetail(CHAT_PERSONAL) }
             assertEquals(Phase.Loading, workspaceHistory.uiState.value.detailPhase)
             runRowAction(model, Action.MarkUnread)
-            assertTrue(model.state.readIntents.isEmpty())
+            assertFalse(model.isUnread(CHAT_PERSONAL))
             assertEquals(Phase.Ready, workspaceHistory.uiState.value.detailPhase)
             assertEquals(ThreadDetail(null), workspaceHistory.uiState.value.detail)
             held.completeExceptionally(httpError(403))

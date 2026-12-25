@@ -57,12 +57,9 @@ internal class ArtifactMarkdownRootTest : ArtifactMarkdownRootFixture() {
     @Test
     fun documentImagesPageInOrderAndRefocusTheOpeningOccurrence() = compose.withKeyboardInput {
         val fixture = openDocument()
-        val badge = hasContentDescription("Release badge") and hasClickAction()
-        awaitMatch(badge).performClick()
-        assertEquals(
-            "https://example.com/report",
-            shadowOf(compose.activity).nextStartedActivity.dataString,
-        )
+        awaitMatch(hasContentDescription("Release badge") and hasClickAction()).performClick()
+        val actualDataString = shadowOf(compose.activity).nextStartedActivity.dataString
+        assertEquals("https://example.com/report", actualDataString)
         val first = hasContentDescription("Launch measurement") and hasClickAction()
         awaitMatch(first).performClick()
         val transform = hasTestTag("artifact_image_transform")
@@ -107,8 +104,7 @@ internal class ArtifactMarkdownRootTest : ArtifactMarkdownRootFixture() {
         withQualifiers("+xhdpi", recreate = ::recreate) {
             text(fixture.summary.title).performClick()
             val image = hasContentDescription("Launch measurement")
-            val clickable = image and hasClickAction()
-            awaitMatch(clickable).performClick()
+            awaitMatch(image and hasClickAction()).performClick()
             waitExists(image and hasTestTag("artifact_image_transform"))
         }
     }
@@ -293,9 +289,7 @@ internal class ArtifactMarkdownRootTest : ArtifactMarkdownRootFixture() {
     }
 
     private fun awaitUnavailableImage() =
-        waitExists(
-            hasContentDescription("Launch measurement") and stateDesc("Image unavailable"),
-        )
+        waitExists(hasContentDescription("Launch measurement") and stateDesc("Image unavailable"))
 }
 
 @GraphicsMode(GraphicsMode.Mode.NATIVE)

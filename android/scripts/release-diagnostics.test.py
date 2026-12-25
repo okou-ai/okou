@@ -856,6 +856,96 @@ while True:
                             runner.kill()
                             runner.wait()
 
+    def test_runner_reports_lost_instrumentation_and_separates_app_failures(self):
+        startup = (
+            "12-24 16:17:01.000   534  1490 I am_anr  : [0,870,com.android.systemui,818462221,"
+            "Process ProcessRecord{1e7678a 870:com.android.systemui/u0a123} failed to complete startup]\n"
+        )
+        dialog = (
+            "12-24 16:17:02.000   534   654 I input_focus: [Focus entering 85470df "
+            "Application Not Responding: com.android.systemui (server),reason=setFocusedWindow]\n"
+        )
+        start = "12-24 16:17:40.946  2271  2290 I TestRunner: started: gallery(CaptureScenario)\n"
+        failure = "12-24 16:17:45.000  2271  2290 E TestRunner: failed: gallery(CaptureScenario)\n"
+        finished = "12-24 16:17:58.000  2271  2290 I TestRunner: finished: gallery(CaptureScenario)\n"
+        start_second = "12-24 16:17:59.000  2271  2290 I TestRunner: started: paging(CaptureScenario)\n"
+        other_died = "12-24 16:17:50.000   534   614 I am_proc_died: [0,1322,com.android.inputmethod.latin,0,7]\n"
+        app_died = "12-24 16:17:50.000   534   614 I am_proc_died: [0,2271,ai.okou.android.debug,0,7]\n"
+        app_crash = "12-24 16:17:50.000   534   614 I am_crash: [0,2271,ai.okou.android.debug,1,RuntimeException,boom]\n"
+        app_anr = "12-24 16:17:50.000   534   614 I am_anr  : [0,2271,ai.okou.android.debug,1,Input dispatching timed out]\n"
+        fatal_java = "12-24 16:17:50.000  2271  2290 E AndroidRuntime: FATAL EXCEPTION: main\n"
+        fatal_native = "12-24 16:17:50.000  2271  2365 F libc    : Fatal signal 11 (SIGSEGV), code 1\n"
+        for outcome, streams, expected_markers in (
+            ("lost", [start], (b"Android instrumentation lost", b"gallery(CaptureScenario)")),
+            ("lost-after-reconnect", [start, ""], (b"Android instrumentation lost", b"gallery(CaptureScenario)")),
+            ("lost-with-unrelated-death", [start + other_died], (b"Android instrumentation lost", b"gallery(CaptureScenario)")),
+            ("second-test-lost", [start + finished + start_second], (b"Android instrumentation lost", b"paging(CaptureScenario)")),
+            ("system-ui-precedence", [startup + dialog + start + failure + start_second], (b"System UI",)),
+            ("stale-preexisting-only", [""], ()),
+            ("finished-then-teardown-fail", [start + finished], ()),
+            ("later-stream-finished", [start, start + finished], ()),
+            ("app-proc-died", [start + app_died], ()),
+            ("app-crash", [start + app_crash], ()),
+            ("app-anr", [start + app_anr], ()),
+            ("fatal-java", [start + fatal_java], ()),
+            ("fatal-native", [start + fatal_native], ()),
+        ):
+            with self.subTest(outcome=outcome), tempfile.TemporaryDirectory() as temporary:
+                root = Path(temporary)
+                for index, contents in enumerate(streams):
+                    (root / f"logcat-{index}").write_text(contents)
+                logs = root / "logs"
+                logs.mkdir()
+                # Pre-existing logcat data before this run must never trigger a diagnostic.
+                (logs / "emulator-5554.log").write_text(start)
+                tools = root / "platform-tools"
+                tools.mkdir()
+                adb = tools / "adb"
+                adb.write_text('''#!/usr/bin/env python3
+import os
+from pathlib import Path
+import signal
+import sys
+import time
+root = Path(os.environ['ANDROID_HOME'])
+if sys.argv[1] == 'devices':
+    print('List of devices attached\\nemulator-5554\\tdevice')
+else:
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
+    stream, *remaining = sorted(root.glob('logcat-*'))
+    print(stream.read_text(), end='', flush=True)
+    if remaining:
+        stream.unlink()
+        sys.exit(0)
+    (root / 'reader-ready').touch()
+    while True:
+        time.sleep(0.1)
+''')
+                adb.chmod(0o755)
+                command = root / "command.py"
+                command.write_text('''import os
+from pathlib import Path
+import sys
+import time
+root = Path(os.environ['ANDROID_HOME'])
+while not (root / 'reader-ready').exists():
+    time.sleep(0.01)
+sys.exit(7)
+''')
+                result = subprocess.run(
+                    [sys.executable, str(SCRIPTS / "run-native-tests.py"),
+                     "--timeout-seconds", "30", str(logs), "--", sys.executable, str(command)],
+                    env=dict(os.environ, ANDROID_HOME=str(root)),
+                    capture_output=True, timeout=15,
+                )
+                self.assertEqual(result.returncode, 7, (result.stdout, result.stderr))
+                self.assertEqual((logs / "emulator-5554.log").read_text(), start + "".join(streams))
+                self.assertEqual(result.stderr.count(b"::error"), int(bool(expected_markers)), result.stderr)
+                for marker in expected_markers:
+                    self.assertIn(marker, result.stderr)
+                if expected_markers:
+                    self.assertIn(b"emulator-5554.log", result.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()

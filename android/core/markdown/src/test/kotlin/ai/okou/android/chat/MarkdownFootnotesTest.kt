@@ -1,5 +1,6 @@
 package ai.okou.android.chat
 
+import ai.okou.android.chat.MarkdownBlock as Block
 import androidx.compose.ui.text.style.BaselineShift
 import java.util.Locale
 import org.commonmark.ext.gfm.tables.TableBlock
@@ -16,7 +17,7 @@ class MarkdownFootnotesTest {
             "[**Report**[^a] here[^b]](https://example.org) and ![Chart[^a]](chart.png)\n\n" +
                 "[^b]: Second note\n[^a]: First note"
         val blocks = markdownBlocks(source, interactiveLinks = true, inlineImages = true)
-        val body = (blocks.first() as MarkdownBlock.Paragraph).content
+        val body = (blocks.first() as Block.Paragraph).content
         val text = body.text
         assertEquals("Report here[1][2] and Chart[1]", text.text)
         val link = text.inlineLinks("body").single().range
@@ -42,7 +43,7 @@ class MarkdownFootnotesTest {
             "[![Chart[^n]](img.png)](https://example.org) and " +
                 "[\\[^n\\] `[^n]` [^missing]][site]\n\n[site]: https://example.net\n[^n]: Image note"
         val blocks = markdownBlocks(source, interactiveLinks = true, inlineImages = true)
-        val body = (blocks.first() as MarkdownBlock.Paragraph).content
+        val body = (blocks.first() as Block.Paragraph).content
         assertEquals("Chart[1] and [^n] [^n] [^missing]", body.text.text)
         assertEquals("https://example.org", body.images.single().outerLink)
         assertEquals("https://example.net", body.text.inlineLinks("body").single().range.item)
@@ -56,12 +57,10 @@ class MarkdownFootnotesTest {
             "[Report [draft] v2[^a]][site] and [https://example.org[^b]](https://example.net)\n\n" +
                 "[site]: https://example.com\n[^a]: First note\n[^b]: Second note"
         val blocks = markdownBlocks(source, interactiveLinks = true)
-        val body = (blocks.first() as MarkdownBlock.Paragraph).text
+        val body = (blocks.first() as Block.Paragraph).text
         assertEquals("Report [draft] v2[1] and https://example.org[2]", body.text)
-        assertEquals(
-            listOf("https://example.com", "https://example.net"),
-            body.inlineLinks("body").map { it.range.item },
-        )
+        val expectedList = listOf("https://example.com", "https://example.net")
+        assertEquals(expectedList, body.inlineLinks("body").map { it.range.item })
         assertEquals("First note Second note", blocks.markdownFindPassages().last().text)
     }
 
@@ -70,14 +69,10 @@ class MarkdownFootnotesTest {
         val source =
             "[A \\] B[^n]](https://example.org) and \\[ [report[^n]](https://example.org/[^n])\n\n" +
                 "[^n]: Source"
-        val body =
-            (markdownBlocks(source, interactiveLinks = true).first() as MarkdownBlock.Paragraph)
-                .text
+        val body = (markdownBlocks(source, interactiveLinks = true).first() as Block.Paragraph).text
         assertEquals("A ] B[1] and [ report[1]", body.text)
-        assertEquals(
-            listOf("https://example.org", "https://example.org/[^n]"),
-            body.inlineLinks("body").map { it.range.item },
-        )
+        val expectedList = listOf("https://example.org", "https://example.org/[^n]")
+        assertEquals(expectedList, body.inlineLinks("body").map { it.range.item })
         assertEquals(
             "A ] B (https://example.org)[1] and [ report (https://example.org/[^n])[1]\n\n────────\n1. Source",
             copyText(source),
@@ -110,15 +105,15 @@ class MarkdownFootnotesTest {
                     "${indent}$$\n${indent}x = 1\n${indent}$$\n$prefix\n" +
                     "${indent}~~~kt\n${indent}val answer = 42\n${indent}~~~\n\nAfter"
             val blocks = markdownBlocks(source, interactiveLinks = true, showCode = true)
-            val note = (blocks.last() as MarkdownBlock.ListItems).items.single()
-            assertEquals("x = 1", (note.blocks[1] as MarkdownBlock.Math).formula.source)
+            val note = (blocks.last() as Block.ListItems).items.single()
+            assertEquals("x = 1", (note.blocks[1] as Block.Math).formula.source)
             val start = source.indexOf("val answer")
             val path =
                 parseSearchMarkdown(source).workspaceSearchReadingBlock(start until start + 3)
             val code = conversationMarkdownCode(source, checkNotNull(path).first)
             assertEquals("kt", code?.language)
             assertEquals("val answer = 42\n", code?.text)
-            assertEquals("After", (blocks[1] as MarkdownBlock.Paragraph).text.text)
+            assertEquals("After", (blocks[1] as Block.Paragraph).text.text)
         }
     }
 
@@ -155,9 +150,9 @@ class MarkdownFootnotesTest {
                 "Read[^a]\n\n[^a]: Formula\n\n    $opening\n    x = 1\n    $closing\n\n" +
                     "Body once\n\n$opening\ny = 2\n$closing"
             val blocks = markdownBlocks(source, interactiveLinks = true)
-            val note = (blocks.last() as MarkdownBlock.ListItems).items.single()
-            assertEquals("x = 1", (note.blocks.last() as MarkdownBlock.Math).formula.source)
-            assertEquals("y = 2", (blocks[2] as MarkdownBlock.Math).formula.source)
+            val note = (blocks.last() as Block.ListItems).items.single()
+            assertEquals("x = 1", (note.blocks.last() as Block.Math).formula.source)
+            assertEquals("y = 2", (blocks[2] as Block.Math).formula.source)
             assertEquals(
                 "Read[1]\n\nBody once\n\n$opening\ny = 2\n$closing\n\n────────\n1. Formula\n$opening\nx = 1\n$closing",
                 copyText(source),
@@ -184,18 +179,15 @@ class MarkdownFootnotesTest {
                 "> - $site\n> - $note",
             )) {
             val source = "Read[^a] and [site]\n\n$definitions"
-            assertEquals(
-                "Read[1] and site (https://example.org)\n\n────────\n1. Detail",
-                copyText(source),
-            )
+            val expectedText = "Read[1] and site (https://example.org)\n\n────────\n1. Detail"
+            assertEquals(expectedText, copyText(source))
             val start = source.indexOf("Detail")
             val path =
                 parseSearchMarkdown(source).workspaceSearchReadingBlock(start until start + 6)
             assertEquals("2/0/0", path?.first)
         }
         val empty = "Read[^a] and [site]\n\n[^a]: > - [site]: https://example.org"
-        val body =
-            markdownBlocks(empty, interactiveLinks = true).single() as MarkdownBlock.Paragraph
+        val body = markdownBlocks(empty, interactiveLinks = true).single() as Block.Paragraph
         assertEquals("Read[^a] and site", body.text.text)
         assertEquals("https://example.org", body.text.inlineLinks("body").single().range.item)
     }
@@ -211,14 +203,12 @@ class MarkdownFootnotesTest {
                 interactiveLinks = true,
                 timeFormat = MarkdownTimeFormat(Locale.US, "UTC", "HH:mm"),
             )
-        val text = (blocks.first() as MarkdownBlock.Paragraph).text
+        val text = (blocks.first() as Block.Paragraph).text
         assertEquals("Read https://example.org/q[1][1] at 16:15[1].", text.text)
         assertEquals("https://example.org/q[1]", text.inlineLinks("body").single().range.item)
         assertEquals(2, text.getStringAnnotations(MarkdownFootnoteAnnotation, 0, text.length).size)
-        assertEquals(
-            2,
-            (blocks.last() as MarkdownBlock.ListItems).items.single().footnote?.references,
-        )
+        val actual = (blocks.last() as Block.ListItems).items.single().footnote?.references
+        assertEquals(2, actual)
     }
 
     @Test
@@ -236,7 +226,7 @@ class MarkdownFootnotesTest {
             """
                 .trimIndent()
         val blocks = markdownBlocks(source, interactiveLinks = true)
-        val text = (blocks.first() as MarkdownBlock.Paragraph).content.text
+        val text = (blocks.first() as Block.Paragraph).content.text
         assertEquals("甲[1]、乙[2][1]，另见 来源。", text.text)
         assertEquals(
             "https://example.org/",
@@ -250,8 +240,8 @@ class MarkdownFootnotesTest {
             3,
             text.spanStyles.count { it.item.baselineShift == BaselineShift.Superscript },
         )
-        assertEquals(MarkdownBlock.Divider, blocks[1])
-        val items = (blocks.last() as MarkdownBlock.ListItems).items
+        assertEquals(Block.Divider, blocks[1])
+        val items = (blocks.last() as Block.ListItems).items
         assertEquals(listOf(2, 1), items.map { it.footnote?.references })
         assertEquals(2, items.last().blocks.size)
         assertEquals("已排除缺失数据。 Second note More detail.", blocks.markdownFindPassages().last().text)
@@ -265,14 +255,13 @@ class MarkdownFootnotesTest {
     fun readOnlyCopyAndSeparateDocumentsKeepLiteralContent() {
         val source = "A[^a] `[^a]` \\[^a] [^missing]\n\n[^a]: 详情。"
         val blocks = markdownBlocks(source)
-        val text = (blocks.first() as MarkdownBlock.Paragraph).content.text
+        val text = (blocks.first() as Block.Paragraph).content.text
         assertEquals("A[1] [^a] [^a] [^missing]", text.text)
         assertTrue(text.getStringAnnotations(MarkdownFootnoteAnnotation, 0, text.length).isEmpty())
         assertEquals("详情。", blocks.markdownFindPassages().last().text)
         for (unresolved in listOf("A[^a]", "A[^a]\n\n[^a]:")) {
             val plain =
-                markdownBlocks(unresolved, interactiveLinks = true).single()
-                    as MarkdownBlock.Paragraph
+                markdownBlocks(unresolved, interactiveLinks = true).single() as Block.Paragraph
             assertEquals("A[^a]", plain.content.text.text)
         }
         val code = "```md\nA[^a]\n[^a]: literal\n```"
@@ -350,14 +339,10 @@ class MarkdownFootnotesTest {
     fun movingDefinitionsKeepsOnlyTheSurroundingContentInTheBodyAndCopy() {
         val source = "Read[^a][^b]\n\n> - [^a]: Alpha\n\n1. First\n2. [^b]: Beta\n3. Last"
         val blocks = markdownBlocks(source)
-        assertEquals(
-            listOf("Read[1][2]", "First Last", "", "Alpha Beta"),
-            blocks.markdownFindPassages().map { it.text },
-        )
-        assertEquals(
-            "Read[1][2]\n\n1. First\n2. Last\n────────\n1. Alpha\n2. Beta",
-            copyText(source),
-        )
+        val expectedList = listOf("Read[1][2]", "First Last", "", "Alpha Beta")
+        assertEquals(expectedList, blocks.markdownFindPassages().map { it.text })
+        val expectedText = "Read[1][2]\n\n1. First\n2. Last\n────────\n1. Alpha\n2. Beta"
+        assertEquals(expectedText, copyText(source))
         val index = source.indexOf("Beta")
         assertEquals(
             "3/1/0",
@@ -365,7 +350,7 @@ class MarkdownFootnotesTest {
         )
 
         val siblings = "Read[^a]\n\n- [^a]: Detail\n-\n- [site]: https://example.org\n- Last"
-        val list = markdownBlocks(siblings)[1] as MarkdownBlock.ListItems
+        val list = markdownBlocks(siblings)[1] as Block.ListItems
         assertEquals(listOf("•", "•"), list.items.map { it.marker })
         val last = siblings.indexOf("Last")
         assertEquals(
@@ -379,8 +364,7 @@ class MarkdownFootnotesTest {
         val source =
             "Read[^a] and [^b] with [the link][site]\n\n" +
                 "[^a]: > [^inner]: Nested\n\n[^b]: [site]: https://example.org"
-        val body =
-            markdownBlocks(source, interactiveLinks = true).single() as MarkdownBlock.Paragraph
+        val body = markdownBlocks(source, interactiveLinks = true).single() as Block.Paragraph
         assertEquals("Read[^a] and [^b] with the link", body.text.text)
         assertEquals("https://example.org", body.text.inlineLinks("body").single().range.item)
     }
@@ -388,7 +372,7 @@ class MarkdownFootnotesTest {
     @Test
     fun followsReferencesInsideNotesOnceEvenForACycle() {
         val source = "Read[^a]\n\n[^a]: See [^b].\n[^b]: Also [^a]."
-        val notes = markdownBlocks(source).last() as MarkdownBlock.ListItems
+        val notes = markdownBlocks(source).last() as Block.ListItems
         assertEquals(listOf(2, 1), notes.items.map { it.footnote?.references })
         assertEquals("See [2]. Also [1].", listOf(notes).markdownFindPassages().single().text)
     }

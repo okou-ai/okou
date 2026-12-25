@@ -4,6 +4,7 @@ import ai.okou.android.api.generated.ChatThreadMetadata
 import ai.okou.android.chat.*
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.foundations.OkouControl
+import ai.okou.android.feature.chatlist.R as ChatListR
 import ai.okou.android.feature.settings.R as SettingsR
 import ai.okou.android.foryou.ForYouCard
 import ai.okou.android.foryou.ForYouModel
@@ -224,9 +225,7 @@ internal abstract class ForYouRootFixture : MainActivityFixture() {
 
     protected fun label(id: Int, vararg args: Any) = str(id, *args)
 
-    protected fun withHardwareKeyboard(run: () -> Unit) {
-        compose.withKeyboardInput(block = run)
-    }
+    protected fun withHardwareKeyboard(run: () -> Unit) = compose.withKeyboardInput(block = run)
 }
 
 @Config(qualifiers = "en-rUS-w400dp-h800dp")
@@ -242,13 +241,18 @@ internal class ForYouChromeAndNavigationRootTest : ForYouRootFixture() {
         val inboxProject = awaitProjectBounds()
         assertEquals(OkouControl.listRow, forYou.bottom - forYou.top)
         assertEquals(0.dp, inboxProject.top - forYou.bottom)
-        val showAll = text(label(R.string.chat_show_all))
+        val showAll = text(label(ChatListR.string.chat_show_all))
         showAll.assertDoesNotExist()
-        for (filter in listOf(R.string.chat_unread, R.string.chat_archived, R.string.chat_muted)) {
+        for (filter in
+            listOf(
+                ChatListR.string.chat_unread,
+                ChatListR.string.chat_archived,
+                ChatListR.string.chat_muted,
+            )) {
             selectFilter(filter)
             assertEquals(forYou, awaitForYouEntry())
             showAll.assertIsDisplayed()
-            if (filter == R.string.chat_unread)
+            if (filter == ChatListR.string.chat_unread)
                 assertEquals(inboxProject.top, awaitProjectBounds().top)
         }
         showAll.performClick()
@@ -263,15 +267,16 @@ internal class ForYouChromeAndNavigationRootTest : ForYouRootFixture() {
         application.releaseSummary.countDown()
         val forYou = awaitForYouEntry()
         val inboxProject = awaitProjectBounds()
-        assertTrue(
-            "Expected a scaled For You row at 2x font scale: $forYou",
-            forYou.bottom - forYou.top > OkouControl.listRow,
-        )
+        val diagnostic = "Expected a scaled For You row at 2x font scale: $forYou"
+        assertTrue(diagnostic, forYou.bottom - forYou.top > OkouControl.listRow)
         assertEquals(0.dp, inboxProject.top - forYou.bottom)
-        selectFilter(R.string.chat_unread)
+        selectFilter(ChatListR.string.chat_unread)
         assertEquals(forYou, awaitForYouEntry())
         assertEquals(inboxProject.top, awaitProjectBounds().top)
-        assertEquals(1, unmergedText(label(R.string.chat_show_all)).textLayoutResult().lineCount)
+        assertEquals(
+            1,
+            unmergedText(label(ChatListR.string.chat_show_all)).textLayoutResult().lineCount,
+        )
     }
 
     @Test
@@ -491,10 +496,8 @@ internal class ForYouChromeAndNavigationRootTest : ForYouRootFixture() {
             fixture.requests.mapNotNull {
                 it.path?.takeIf { p -> p.endsWith("/status") && "/inputs/" in p }
             }
-        assertEquals(
-            List(2) { "/api/chat-threads/$CHAT_PERSONAL/inputs/$event/status" },
-            statusPaths,
-        )
+        val expectedList = List(2) { "/api/chat-threads/$CHAT_PERSONAL/inputs/$event/status" }
+        assertEquals(expectedList, statusPaths)
         assertEquals(CHAT_PERSONAL, accepted.string("threadId"))
         assertEquals(SUGGESTION_NOTE, accepted.note())
         assertTrue(accepted.parts().first().string("text").contains(FIRST_SUGGESTION))
@@ -575,10 +578,8 @@ internal class ForYouChromeAndNavigationRootTest : ForYouRootFixture() {
         notesAttachment.performClick()
         waitTag("artifact_preview_title")
         awaitText("Interview notes")
-        assertTrue(
-            "Expected For You draft preview in detail route rather than Dialog",
-            !hasAny(isDialog()),
-        )
+        val diagnostic = "Expected For You draft preview in detail route rather than Dialog"
+        assertTrue(diagnostic, !hasAny(isDialog()))
         withComposer { composer ->
             val visit = checkNotNull(composer.draftPreviewVisit)
             assertFalse(visit.inModal)
@@ -613,10 +614,8 @@ internal class ForYouChromeAndNavigationRootTest : ForYouRootFixture() {
         val accepted = feed.composer.inputs.values.single()
         assertEquals(CHAT_PERSONAL, accepted.string("threadId"))
         assertEquals(SUGGESTION_NOTE, accepted.note())
-        assertEquals(
-            CHAT_EVENT,
-            accepted.parts().single { it.string("type") == "file" }.string("fileId"),
-        )
+        val actual = accepted.parts().single { it.string("type") == "file" }.string("fileId")
+        assertEquals(CHAT_EVENT, actual)
     }
 
     private fun awaitForYouEntry(): DpRect {
@@ -802,11 +801,7 @@ internal class ForYouRootTest : ForYouRootFixture() {
         desc(label(UiR.string.okou_back)).performClick()
         entryNode.awaitStateDescription("1 unread card")
         assertEquals(entryBounds, entryNode.getUnclippedBoundsInRoot())
-        entryNode
-            .assert(
-                stateDesc("1 unread card"),
-            )
-            .performClick()
+        entryNode.assert(stateDesc("1 unread card")).performClick()
         awaitText(NEXT_SUGGESTION_TITLE)
         assertEquals(listOf(FIRST_SUGGESTION, NEXT_SUGGESTION), fixture.reads)
     }
@@ -865,10 +860,8 @@ internal class ForYouRootTest : ForYouRootFixture() {
         dismissReminder.assertIsEnabled().performClick()
         awaitText(NEXT_SUGGESTION_TITLE)
         assertActionRow(dockWrite, dockDismiss)
-        assertEquals(
-            listOf(EXPIRING_CREDITS, PAUSED_AUTOMATION, PAUSED_AUTOMATION),
-            feed.dismissals,
-        )
+        val expected = listOf(EXPIRING_CREDITS, PAUSED_AUTOMATION, PAUSED_AUTOMATION)
+        assertEquals(expected, feed.dismissals)
         assertTrue(feed.consumes.isEmpty())
         assertEquals(
             listOf(FIRST_SUGGESTION to "later"),
@@ -1172,10 +1165,8 @@ internal class ForYouDirectionRootTest : ForYouRootFixture() {
         val destination = unmergedTag("composer_destination")
         val destinationBounds = destination.getUnclippedBoundsInRoot()
         val inputCard = tag("chat_input_card").getUnclippedBoundsInRoot()
-        assertTrue(
-            "Destination crosses the status bar: $destinationBounds",
-            destinationBounds.top >= 24.dp,
-        )
+        val diagnostic = "Destination crosses the status bar: $destinationBounds"
+        assertTrue(diagnostic, destinationBounds.top >= 24.dp)
         assertEquals(6f, (inputCard.top - destinationBounds.bottom).value, 1f)
         if (keepListPane) tag("for_you_entry").assertIsDisplayed()
         if (attachment != null) {
@@ -1581,10 +1572,8 @@ internal class ForYouDirectionRootTest : ForYouRootFixture() {
                     .single {
                         it.getValue("type").jsonPrimitive.content == "additional_info"
                     }
-            assertEquals(
-                "Suggested action source context: $presetSource",
-                suggestionContext.getValue("text").jsonPrimitive.content,
-            )
+            val expectedText = "Suggested action source context: $presetSource"
+            assertEquals(expectedText, suggestionContext.getValue("text").jsonPrimitive.content)
             assertTrue(
                 parts.none { it.jsonObject.getValue("type").jsonPrimitive.content == "source" },
             )
@@ -1592,10 +1581,8 @@ internal class ForYouDirectionRootTest : ForYouRootFixture() {
             assertEquals("My revised next step", tail[0].getValue("text").jsonPrimitive.content)
             assertEquals(CHAT_IN_PROJECT, tail[1].getValue("threadId").jsonPrimitive.content)
             assertEquals(HISTORY_RUN, tail[1].getValue("runId").jsonPrimitive.content)
-            assertEquals(
-                " after the call this week",
-                tail[2].getValue("text").jsonPrimitive.content,
-            )
+            val actualContent = tail[2].getValue("text").jsonPrimitive.content
+            assertEquals(" after the call this week", actualContent)
             assertEquals(CHAT_EVENT, tail[3].getValue("fileId").jsonPrimitive.content)
         }
         val merged = checkNotNull(fixture.composer.drafts[path])

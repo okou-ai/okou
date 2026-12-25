@@ -788,15 +788,27 @@ if endpoint.startswith('repos/owner/repo/contents/android/scripts/r2-ci-cache.py
     if config.get('empty_content'):
         sys.exit(0)
     print(
-        'import os, sys\\n'
+        'import os, pathlib, sys\\n'
         'assert sys.argv[1:] == ["start-gradle-proxy"]\\n'
         'assert "GH_TOKEN" not in os.environ, "GH_TOKEN leaked to proxy"\\n'
+        'core_file = pathlib.Path(__file__).with_name("r2_cache_core.py")\\n'
+        f'assert core_file.is_file() and core_file.read_text().strip() == "CORE_REF = {ref}", core_file\\n'
         'gh_env = os.environ.get("GITHUB_ENV")\\n'
         'if gh_env:\\n'
         '    with open(gh_env, "a", encoding="utf-8") as env_out:\\n'
         '        env_out.write("OKOU_GRADLE_REMOTE_CACHE_PUSH=true\\\\n")\\n'
         f'print("trusted r2-proxy:{ref}")'
     )
+    sys.exit(0)
+if endpoint.startswith('repos/owner/repo/contents/.github/scripts/r2_cache_core.py?ref='):
+    assert 'Accept: application/vnd.github.raw+json' in sys.argv, sys.argv
+    ref = endpoint.split('?ref=', 1)[1]
+    if ref != config.get('expected_ref') or config.get('core_content_exit', 0):
+        sys.stderr.write('gh: Not Found (HTTP 404)\\n')
+        sys.exit(config.get('core_content_exit', 1) or 1)
+    if config.get('empty_core_content'):
+        sys.exit(0)
+    print(f'CORE_REF = {ref}')
     sys.exit(0)
 if endpoint.startswith('repos/owner/repo/contents/.github/actions/setup-r2-sccache/action.yml?ref='):
     assert 'Accept: application/vnd.github.raw+json' in sys.argv, sys.argv
@@ -815,7 +827,7 @@ raise AssertionError(f'unexpected gh api endpoint: {endpoint}')
     def run_restore(script, cwd, extra_env, config):
         log_file = work / 'gh-calls.log'
         log_file.write_text('')
-        for name in ('gradle-cache.py', 'r2-ci-cache.py'):
+        for name in ('gradle-cache.py', 'r2-ci-cache.py', 'r2_cache_core.py'):
             helper_copy = runner_temp / name
             if helper_copy.exists():
                 helper_copy.unlink()
@@ -958,6 +970,7 @@ raise AssertionError(f'unexpected gh api endpoint: {endpoint}')
     assert calls == [
         f'repos/owner/repo/git/commits/{merge_sha}',
         f'repos/owner/repo/contents/android/scripts/r2-ci-cache.py?ref={tested_base}',
+        f'repos/owner/repo/contents/.github/scripts/r2_cache_core.py?ref={tested_base}',
     ], calls
     gh_env_lines = gh_env_log.read_text().splitlines()
     assert gh_env_lines == [
@@ -1020,10 +1033,13 @@ raise AssertionError(f'unexpected gh api endpoint: {endpoint}')
     for fail_cfg in (
         {'commit_stdout': valid_merge_json, 'expected_ref': tested_base, 'content_exit': 1},
         {'commit_stdout': valid_merge_json, 'expected_ref': tested_base, 'empty_content': True},
+        {'commit_stdout': valid_merge_json, 'expected_ref': tested_base, 'core_content_exit': 1},
+        {'commit_stdout': valid_merge_json, 'expected_ref': tested_base, 'empty_core_content': True},
     ):
         out, calls = run_restore(capture_proxy['run'], capture_checkout, capture_proxy_env, fail_cfg)
         assert '::warning::Unable to fetch the Android build cache helper' in out, out
         assert not (runner_temp / 'r2-ci-cache.py').exists()
+        assert not (runner_temp / 'r2_cache_core.py').exists()
 
     out, calls = run_restore(
         capture_proxy['run'], capture_checkout,
@@ -3080,6 +3096,7 @@ PY
 python3 "$root/.github/scripts/tests/android-update-publication.test.py"
 python3 "$root/.github/scripts/tests/android-play-upload.test.py"
 python3 "$root/android/scripts/gradle-cache.test.py"
+python3 -I -W error "$root/.github/scripts/tests/r2-cache-core.test.py"
 python3 -I "$root/android/scripts/r2-ci-cache.test.py"
 python3 "$root/android/scripts/release-avd.test.py"
 python3 "$root/android/scripts/check-release-dex.test.py"

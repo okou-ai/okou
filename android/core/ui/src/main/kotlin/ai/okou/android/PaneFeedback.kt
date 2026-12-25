@@ -1,8 +1,10 @@
 package ai.okou.android
 
+import ai.okou.android.core.ui.R as UiR
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Box
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -207,5 +209,39 @@ fun PaneFeedbackFailure(
     LaunchedEffect(snackbar, receipt, message) {
         snackbar.showFeedbackFailure(message)
         acknowledge.value()
+    }
+}
+
+/**
+ * A read that keeps failing under content that stays on screen. The notice waits for the reader: it
+ * offers [retry] and a close button rather than timing out, and stays up behind a dialog.
+ */
+@Composable
+fun PaneFeedbackRetry(
+    snackbar: SnackbarHostState,
+    receipt: Any,
+    message: String,
+    retry: () -> Unit,
+    onDismissed: () -> Unit,
+) {
+    val content =
+        rememberUpdatedState(
+            ChatFeedbackContent(
+                message,
+                actionLabel = stringResource(UiR.string.recovery_retry),
+                enabled = true,
+                showDismiss = true,
+                icon = UiR.drawable.okou_ic_circle_alert,
+            ),
+        )
+    val latestRetry = rememberUpdatedState(retry)
+    val acknowledge = rememberUpdatedState(onDismissed)
+    LaunchedEffect(snackbar, receipt) {
+        try {
+            val result = snackbar.showFeedbackVisuals(ChatFeedbackSnackbar(content))
+            if (result == SnackbarResult.ActionPerformed) latestRetry.value()
+        } finally {
+            acknowledge.value()
+        }
     }
 }

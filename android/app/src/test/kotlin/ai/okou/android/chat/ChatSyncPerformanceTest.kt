@@ -134,10 +134,8 @@ class ChatSyncPerformanceTest {
                 "2026-11-13T00:00:00.001Z",
             )
         for (i in 0 until ordered.lastIndex) {
-            assertTrue(
-                "${ordered[i]} < ${ordered[i + 1]}",
-                chatTimestamp(ordered[i]) < chatTimestamp(ordered[i + 1]),
-            )
+            val diagnostic = "${ordered[i]} < ${ordered[i + 1]}"
+            assertTrue(diagnostic, chatTimestamp(ordered[i]) < chatTimestamp(ordered[i + 1]))
         }
     }
 
@@ -332,7 +330,9 @@ class ChatSyncPerformanceTest {
             val mutedThreads =
                 incremental.threads.map { if (it.id == uuid(2)) it.copy(muted = true) else it }
             assertFalse(
-                state.copy(threads = mutedThreads, indicators = unread(uuid(2))).canMarkAllRead(),
+                state
+                    .withUpdates(threads = mutedThreads, indicators = unread(uuid(2)))
+                    .canMarkAllRead(),
             )
             assertEquals(
                 setOf(uuid(1), uuid(2)),

@@ -250,15 +250,10 @@ class MessageArtifactLinkTest {
     @Test
     fun legacyFilePathsNormalizeToEnvironmentCdnOrigin() {
         val prod = pub("/f/reader/id/report.pdf#page=2")
-        assertEquals(
-            "https://cdn.vm0.io/artifacts/user_reader/id/report.pdf#page=2",
-            prod?.canonicalLink,
-        )
+        val expectedText = "https://cdn.vm0.io/artifacts/user_reader/id/report.pdf#page=2"
+        assertEquals(expectedText, prod?.canonicalLink)
         val stg = pub("/f/user_reader/id/slide.pptx", stagingWeb, stagingApi)
-        assertEquals(
-            "https://cdn.vm7.io/artifacts/user_reader/id/slide.pptx",
-            stg?.canonicalLink,
-        )
+        assertEquals("https://cdn.vm7.io/artifacts/user_reader/id/slide.pptx", stg?.canonicalLink)
         assertEquals(ArtifactKind.PresentationFile, stg?.kind)
     }
 
@@ -277,10 +272,8 @@ class MessageArtifactLinkTest {
 
         val plus = auth("${fileApi}file-789&filename=Quarterly+Chart+%2B+Notes.png")
         assertEquals("Quarterly Chart + Notes.png", plus?.filename)
-        assertEquals(
-            "${fileApi}file-789&filename=Quarterly%20Chart%20%2B%20Notes.png",
-            plus?.canonicalLink,
-        )
+        val expectedText = "${fileApi}file-789&filename=Quarterly%20Chart%20%2B%20Notes.png"
+        assertEquals(expectedText, plus?.canonicalLink)
 
         for (bad in
             listOf(
@@ -315,10 +308,8 @@ class MessageArtifactLinkTest {
             assertEquals(url, ArtifactKind.Image, pub(url)?.kind)
         }
         val vidUrl = "$tpl/video/df99de74-8eea-420c-86d1-c104ba5ba6b6/video-df99de74.mp4"
-        assertEquals(
-            ArtifactKind.Video,
-            (parseMessageArtifact(vidUrl) as? MessageArtifact.PublishedFile)?.kind,
-        )
+        val actualKind = (parseMessageArtifact(vidUrl) as? MessageArtifact.PublishedFile)?.kind
+        assertEquals(ArtifactKind.Video, actualKind)
         for (url in
             listOf(
                 "$tpl/presentation/920c6119-1833-4902-bda9-327af1bd8f7f/data-report-presentation.html",
