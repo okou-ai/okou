@@ -2075,15 +2075,16 @@ class MailDraftModel(
         if (member == null || !member.isAvailable) {
             return MailDraftBatchSendResult(id, MailDraftBatchSendOutcome.SKIPPED)
         }
+        val effectiveStatus = member.effectiveStatus(fresh)
         if (
             fresh.toReviewDraft() != expected ||
                 cached != null && cached != fresh ||
-                member.effectiveStatus(fresh) != MailDraftStatus.DRAFT ||
+                effectiveStatus != MailDraftStatus.DRAFT ||
                 !Entry(fresh).canSend ||
                 fresh.provider == MailDraftProvider.GMAIL && fresh.gmailMessageId.isNullOrBlank()
         ) {
             acceptRead(id, fresh)
-            if (fresh.status == MailDraftStatus.DRAFT)
+            if (effectiveStatus == MailDraftStatus.DRAFT)
                 setMemberError(batchId, id, Error.ReviewChanged)
             return MailDraftBatchSendResult(id, MailDraftBatchSendOutcome.SKIPPED)
         }
@@ -2216,6 +2217,7 @@ class MailDraftModel(
                                 mutable.value[id]?.draft ?: permits.withPermit { service.get(id) }
                             currentCoroutineContext().ensureActive()
                             val currentMember = currentBatchMember(batchId, id)
+                            val effectiveStatus = currentMember.effectiveStatus(fresh)
                             if (batchReviewGeneration(batchId) != generation) {
                                 notStarted++
                                 stopLoop = true
@@ -2224,11 +2226,11 @@ class MailDraftModel(
                             } else if (
                                 fresh.toReviewDraft() != (reviewed[id] ?: summary) ||
                                     fresh.gmailReview != GmailReviewState.READY ||
-                                    currentMember.effectiveStatus(fresh) != MailDraftStatus.DRAFT ||
+                                    effectiveStatus != MailDraftStatus.DRAFT ||
                                     !Entry(fresh).canDelete
                             ) {
                                 acceptRead(id, fresh)
-                                if (fresh.status == MailDraftStatus.DRAFT) {
+                                if (effectiveStatus == MailDraftStatus.DRAFT) {
                                     setMemberError(batchId, id, Error.ReviewChanged)
                                 }
                                 skipped++
