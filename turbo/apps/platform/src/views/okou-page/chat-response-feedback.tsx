@@ -216,7 +216,7 @@ export function ChatResponseFeedbackDialog({
       open={open}
       onOpenChange={(nextOpen, details) => {
         if (pending) {
-          // Keep a submitted form attached until the server confirms it.
+          // Keep a submitted form attached until the rating is saved.
           details.cancel();
         } else if (!nextOpen) {
           close();
@@ -313,7 +313,7 @@ export function ChatResponseFeedbackActions({
   const like = useSet(signals.like$);
   const [removing, remove] = useLoadableSet(signals.remove$);
   const open = useSet(signals.open$);
-  const rating = feedback?.get(runId)?.rating;
+  const rating = feedback?.get(runId);
   const pending = activeMutation !== undefined && mutation.state === "loading";
   const pendingLike = pending && choice?.runId === runId ? choice : undefined;
   const liked = pendingLike?.liked ?? rating === "up";
