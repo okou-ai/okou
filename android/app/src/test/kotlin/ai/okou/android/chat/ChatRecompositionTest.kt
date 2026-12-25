@@ -1349,7 +1349,7 @@ internal class ChatRecompositionTest : ContentComposeFixture() {
                 }
                 repeat(3) { compose.mainClock.advanceTimeByFrame() }
 
-                fun emitChunk(index: Long, delta: String, expectedText: String? = delta) {
+                fun sendChunk(index: Long, delta: String) {
                     compose.runOnUiThread {
                         model.output.receive(
                             checkNotNull(model.output.target.value),
@@ -1366,8 +1366,9 @@ internal class ChatRecompositionTest : ContentComposeFixture() {
                             ),
                         )
                     }
-                    shadowOf(Looper.getMainLooper())
-                        .idleFor(OkouMotion.streamFlushMillis.toLong(), TimeUnit.MILLISECONDS)
+                }
+
+                fun awaitPublished(expectedText: String?, requiredDelta: String) {
                     awaitFrame {
                         if (expectedText != null) hasAny(hasText(expectedText, substring = true))
                         else
@@ -1377,9 +1378,16 @@ internal class ChatRecompositionTest : ContentComposeFixture() {
                                     ?.blocks
                                     ?.singleOrNull()
                                     ?.text
-                                    ?.contains(delta) == true
+                                    ?.contains(requiredDelta) == true
                             }
                     }
+                }
+
+                fun emitChunk(index: Long, delta: String, expectedText: String? = delta) {
+                    sendChunk(index, delta)
+                    shadowOf(Looper.getMainLooper())
+                        .idleFor(OkouMotion.streamFlushMillis.toLong(), TimeUnit.MILLISECONDS)
+                    awaitPublished(expectedText, delta)
                 }
 
                 // First visible chunk enters with lift motion.
@@ -1407,6 +1415,21 @@ internal class ChatRecompositionTest : ContentComposeFixture() {
                 // shifting the pinned bottom status row.
                 emitChunk(1, "\n\nAppended paragraph 1", "Appended paragraph 1")
                 emitChunk(2, "\n\nAppended paragraph 2", "Appended paragraph 2")
+
+                // Multiple chunks arriving inside one flush window coalesce until the window ends.
+                val flushMillis = OkouMotion.streamFlushMillis.toLong()
+                val stepMillis = flushMillis / 3
+                sendChunk(3, "\n\nCoalesced ")
+                shadowOf(Looper.getMainLooper()).idleFor(stepMillis, TimeUnit.MILLISECONDS)
+                sendChunk(4, "window ")
+                shadowOf(Looper.getMainLooper()).idleFor(stepMillis, TimeUnit.MILLISECONDS)
+                sendChunk(5, "reply")
+                shadowOf(Looper.getMainLooper()).idle()
+                compose.mainClock.advanceTimeByFrame()
+                assertFalse(hasAny(hasText("Coalesced", substring = true)))
+                shadowOf(Looper.getMainLooper())
+                    .idleFor(flushMillis - stepMillis * 2, TimeUnit.MILLISECONDS)
+                awaitPublished("Coalesced window reply", "\n\nCoalesced window reply")
                 assertEquals(
                     settledCountBefore,
                     compose.runOnUiThread { find.counts["Settled reply 6"] },
@@ -1435,7 +1458,12 @@ internal class ChatRecompositionTest : ContentComposeFixture() {
                     hasAny(hasTestTag("message_${eventId(11)}"))
                 }
                 val anchorBoundsBefore = tag("message_${eventId(11)}").bounds()
-                emitChunk(3, "\n\nAppended while scrolled", expectedText = null)
+                sendChunk(6, "\n\nAppended ")
+                shadowOf(Looper.getMainLooper()).idleFor(stepMillis, TimeUnit.MILLISECONDS)
+                sendChunk(7, "while scrolled")
+                shadowOf(Looper.getMainLooper())
+                    .idleFor(flushMillis - stepMillis, TimeUnit.MILLISECONDS)
+                awaitPublished(expectedText = null, requiredDelta = "\n\nAppended while scrolled")
                 repeat(2) { compose.mainClock.advanceTimeByFrame() }
                 assertEquals(anchorBoundsBefore, tag("message_${eventId(11)}").bounds())
 

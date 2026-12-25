@@ -30,7 +30,31 @@ class RunOutputModel(
     private val authorized: () -> Boolean,
     private val catchUp: () -> Unit,
 ) {
-    private data class Buffer(val threadId: String, val runId: String, val text: String)
+    private class Buffer(val threadId: String, val runId: String, initial: String) {
+        private val text = StringBuilder(initial)
+        private var published: HistoryMessage? = null
+
+        fun append(chunk: String) {
+            if (chunk.isEmpty()) return
+            text.append(chunk)
+            published = null
+        }
+
+        fun snapshot(id: String): HistoryMessage {
+            val current = published
+            if (current != null) return current
+            val message =
+                HistoryMessage(
+                    id,
+                    runId,
+                    HistoryRole.Assistant,
+                    listOf(HistoryBlock(HistoryBlockKind.Text, text.toString())),
+                    streaming = true,
+                )
+            published = message
+            return message
+        }
+    }
 
     private val buffers = linkedMapOf<String, Buffer>()
     private val mutable = MutableStateFlow(RunOutputState())
@@ -114,8 +138,11 @@ class RunOutputModel(
         // Match Web: chunk zero creates a block; later arrivals append in delivery order.
         if (previous == null && delta.chunkIndex != 0L) return
         if (previous != null && (previous.runId != delta.runId || delta.chunkIndex == 0L)) return
-        buffers[delta.eventId] =
-            Buffer(delta.threadId, delta.runId, previous?.text.orEmpty() + delta.delta)
+        if (previous == null) {
+            buffers[delta.eventId] = Buffer(delta.threadId, delta.runId, delta.delta)
+        } else {
+            previous.append(delta.delta)
+        }
         mutable.value = mutable.value.copy(phase = RunOutputPhase.Live)
         publishSoon()
     }
@@ -146,21 +173,18 @@ class RunOutputModel(
     }
 
     private fun publish() {
-        mutable.value =
-            mutable.value.copy(
-                messages =
-                    buffers
-                        .filterValues { it.threadId == mutable.value.threadId }
-                        .map { (id, value) ->
-                            HistoryMessage(
-                                id,
-                                value.runId,
-                                HistoryRole.Assistant,
-                                listOf(HistoryBlock(HistoryBlockKind.Text, value.text)),
-                                streaming = true,
-                            )
-                        },
-            )
+        val threadId = mutable.value.threadId
+        val messages =
+            if (threadId == null || buffers.isEmpty()) {
+                emptyList()
+            } else {
+                buildList {
+                    for ((id, buffer) in buffers) {
+                        if (buffer.threadId == threadId) add(buffer.snapshot(id))
+                    }
+                }
+            }
+        mutable.value = mutable.value.copy(messages = messages)
     }
 
     fun close() {
