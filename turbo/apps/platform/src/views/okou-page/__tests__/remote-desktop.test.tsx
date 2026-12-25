@@ -658,7 +658,8 @@ test("a Mac confirms the cover after restarting video and keeps it through a liv
   const menu = within(await screen.findByRole("menu"));
   const toggle = menu.getByText("Privacy screen");
   expect(toggle).not.toBeChecked();
-  click(menu.getByText("Black screen"));
+  const black = menu.getByText("Black screen");
+  click(within(black).getByAltText(""));
   await expect(receive()).resolves.toStrictEqual(Buffer.of(8, 4));
   expect(toggle).not.toBeChecked();
   expect(menu.getByText("Waiting for the remote Mac…")).toBeInTheDocument();
@@ -668,7 +669,7 @@ test("a Mac confirms the cover after restarting video and keeps it through a liv
   await paint();
   await waitFor(() => {
     expect(toggle).toBeChecked();
-    expect(menu.getByText("Black screen")).toBeChecked();
+    expect(black).toBeChecked();
   });
   expect(screen.getByLabelText("Privacy screen on")).toBeInTheDocument();
   click(menu.getByText("1440p"));
@@ -749,7 +750,8 @@ test("the compact menu restores only the confirmed cover and waits for the next 
   await controlledCanvas();
   click(await findFastControl("button", "Desktop options"));
   click(await findFastControl("menuitem", "Privacy screen"));
-  click(await screen.findByText("No peeking"));
+  const peek = await screen.findByText("No peeking");
+  click(within(peek).getByAltText(""));
   await expect(receive()).resolves.toStrictEqual(Buffer.of(8, 3));
   await send(Buffer.of(6, 0, 0, 0, 2, 3, 0));
   await expect(
