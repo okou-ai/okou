@@ -116,10 +116,11 @@ sessions](../features/remote-sessions.md#recovery-and-back),
 [System usage](../features/computers.md#new-chat-and-system-usage)),
 [authenticated in-app
 WebView](layout-and-navigation.md#authenticated-first-party-in-app-webview)
-page reloads, expired provider sign-in restarts ([Model
-accounts](../features/models.md#subscriptions-and-limits)),
-and explicit setup checks ([Connect a
-computer](../features/computers.md#connect-a-computer)).
+page reloads, launch-time session initialization retries without a session
+([Workspace](../features/workspace.md#restore-or-select-a-workspace)), expired
+provider sign-in restarts ([Model
+accounts](../features/models.md#subscriptions-and-limits)), and explicit setup
+checks ([Connect a computer](../features/computers.md#connect-a-computer)).
 
 Forms reuse `Save` whenever edits are submittable. A bounded manual **status
 check** (`Check status` / `Check original reset`) is used where a feature

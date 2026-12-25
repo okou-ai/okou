@@ -440,8 +440,9 @@ clearing automatically once the run settles.
     (or the avatar's `28dp` line when shared), `16dp` status slot (animated
     thinking logomark in both queued and active states, cycling a brand
     palette—amber/coral, coral/pink, blue/light blue, teal/lime, `1.44s` hold
-    and `0.56s` blend—with a `1.4s` breathing brush-stroke ink and a sheen sweep
-    every `5.6s`; held still in amber at reduced motion and paused
+    and `0.56s` blend—with a `2.8s` breathing brush-stroke ink (`1.4s` each way)
+    and a sheen sweep every `5.6s`; held still in amber at reduced motion and
+    paused
     offscreen/background), `8dp` gaps, single-line `bodyMedium`
     `OnSurfaceVariant` status, and `24dp` optical clearance from final activity,
     stopped status, failure card border, reply actions, or completion footer to
