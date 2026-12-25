@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.*
@@ -505,13 +506,14 @@ internal class DirectoryReturnFocusTest : ActivityComposeFixture() {
             assertEquals("initial", collectedFlow)
             assertTrue("Expected initial list draw", listDraws > 0)
 
-            compose.runOnIdle { incrementCounter?.invoke() }
+            compose.runOnIdle { Snapshot.withMutableSnapshot { incrementCounter?.invoke() } }
             nextFrameAndSettle()
             assertEquals(1, observedCounter)
 
             val host = checkNotNull(expandHost)
-            compose.runOnIdle { token = host.acquire() }
-            repeat(2) { nextFrameAndSettle() }
+            compose.runOnIdle { Snapshot.withMutableSnapshot { token = host.acquire() } }
+            assertTrue(host.expanded)
+            repeat(3) { nextFrameAndSettle() }
             assertEquals(Lifecycle.State.CREATED, listLifecycle)
             assertEquals(false, listInteractive)
             assertEquals(false, listResumed)
@@ -521,8 +523,10 @@ internal class DirectoryReturnFocusTest : ActivityComposeFixture() {
 
             val drawsWhileCovered = listDraws
             compose.runOnIdle {
-                sourceFlow.value = "while-covered"
-                listTick++
+                Snapshot.withMutableSnapshot {
+                    sourceFlow.value = "while-covered"
+                    listTick++
+                }
             }
             repeat(2) { nextFrameAndSettle() }
             compose.onRoot().captureToImage()
@@ -536,8 +540,11 @@ internal class DirectoryReturnFocusTest : ActivityComposeFixture() {
         compose.runWithManualClock {
             val drawsBeforeRestore = listDraws
             val host = checkNotNull(expandHost)
-            compose.runOnIdle { host.release(checkNotNull(token)) }
-            repeat(2) { nextFrameAndSettle() }
+            compose.runOnIdle {
+                Snapshot.withMutableSnapshot { host.release(checkNotNull(token)) }
+            }
+            assertFalse(host.expanded)
+            repeat(3) { nextFrameAndSettle() }
             compose.onRoot().captureToImage()
             assertEquals(Lifecycle.State.RESUMED, listLifecycle)
             assertEquals(true, listInteractive)
@@ -550,7 +557,7 @@ internal class DirectoryReturnFocusTest : ActivityComposeFixture() {
                 listDraws > drawsBeforeRestore,
             )
 
-            compose.runOnIdle { platformScale.floatValue = 0f }
+            compose.runOnIdle { Snapshot.withMutableSnapshot { platformScale.floatValue = 0f } }
             nextFrameAndSettle()
         }
         compose.waitForIdle()
