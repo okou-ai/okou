@@ -384,6 +384,18 @@ test("a wide cover and eight squares stay together in message and viewer order",
   });
 });
 
+test("portrait thumbnails without preset dimensions narrow the gallery to the widest image", async () => {
+  await reply(`![A](${prefix}a.png)\n\n![B](${prefix}b.png)`);
+  const first = await findAction("button", "1 / 2 · A");
+  const second = getAction("button", "2 / 2 · B");
+  loaded(second.querySelector("img"), 150, 200);
+  loaded(first.querySelector("img"), 100, 200);
+  const preview = screen.getByRole("img", { name: "A" });
+  expect(preview.closest("[style*='aspect-ratio']")).toHaveStyle({
+    aspectRatio: "0.75",
+  });
+});
+
 test("late thumbnails preserve the selection and swipe order across different shapes", async () => {
   await reply(
     `![A](${prefix}a.png)\n\n![B](${prefix}b.png)\n\n![C](${prefix}c.png)`,

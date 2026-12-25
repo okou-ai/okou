@@ -177,7 +177,7 @@ async function selectImageModelDuringSave(outcome: "saved" | "rejected") {
     expect(picker).toHaveTextContent("Qwen Image 3");
     expect(picker).toBeEnabled();
   });
-  return { prompt, chat, release };
+  return { prompt, chat, picker, release };
 }
 
 async function openToolsModelPicker() {
@@ -204,18 +204,24 @@ test("Sending captures the selected image model before the default preference sa
   );
 });
 
-test("A rejected preference save keeps the selected image model for the run", async () => {
-  const { chat, prompt, release } =
+test("A rejected image model save reports the error and restores the saved model for the next run", async () => {
+  const { chat, prompt, picker, release } =
     await selectImageModelDuringSave("rejected");
   release.resolve();
+  await expect(
+    screen.findByText("Image model save failed"),
+  ).resolves.toBeInTheDocument();
+  await waitFor(() => {
+    expect(picker).toHaveTextContent("Nano Banana 3");
+    expect(picker).toBeEnabled();
+  });
   click(await findFastControl("button", "Send"));
   await waitFor(() => {
     expect(chat.runPrompts).toContainEqual(expect.stringContaining(prompt));
     expect(chat.sentMessages[0]?.parts).toContainEqual(
-      imageModelContextPart("alibaba/qwen-image-3/text-to-image"),
+      imageModelContextPart("google/gemini-nano-banana-3"),
     );
   });
-  expect(screen.queryByText("Image model save failed")).toBeNull();
 });
 
 test("Rapid image model changes display immediately and save in selection order", async () => {
