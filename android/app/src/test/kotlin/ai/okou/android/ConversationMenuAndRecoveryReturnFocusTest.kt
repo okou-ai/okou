@@ -177,7 +177,9 @@ internal class ConversationMenuAndRecoveryReturnFocusTest : ActivityComposeFixtu
                                                     destination == SettingsDestination.ModelAccounts
                                             ) {
                                                 Button(
-                                                    onClick = { openChat(CHAT_IN_PROJECT) },
+                                                    onClick = {
+                                                        assertTrue(openChat(CHAT_IN_PROJECT))
+                                                    },
                                                     modifier =
                                                         Modifier.testTag("settings_open_second"),
                                                 ) {
