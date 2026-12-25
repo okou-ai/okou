@@ -42,7 +42,7 @@ internal data class MessageResult(
         ),
         Image(UiR.drawable.okou_ic_image, ArtifactsR.string.artifact_image),
         Video(UiR.drawable.okou_ic_video, MediaR.string.artifact_video),
-        Audio(R.drawable.ic_speech_to_text, ArtifactsR.string.artifact_audio),
+        Audio(R.drawable.ic_speech_to_text, MediaR.string.artifact_audio),
         Pdf(UiR.drawable.okou_ic_description, null, OkouCoverShape.Document),
         /** A word processor's file, whose first page is worth a cover. */
         Document(
@@ -53,8 +53,8 @@ internal data class MessageResult(
         Text(UiR.drawable.okou_ic_description, R.string.result_document),
         Data(ArtifactsR.drawable.okou_ic_table_chart, null),
         Spreadsheet(ArtifactsR.drawable.okou_ic_table_chart, R.string.result_spreadsheet),
-        Archive(UiR.drawable.okou_ic_folder_zip, ArtifactsR.string.artifact_zip),
-        Database(UiR.drawable.okou_ic_database, ArtifactsR.string.artifact_database),
+        Archive(UiR.drawable.okou_ic_folder_zip, MediaR.string.artifact_zip),
+        Database(UiR.drawable.okou_ic_database, MediaR.string.artifact_database),
         File(UiR.drawable.okou_ic_description, null),
     }
 
@@ -75,7 +75,7 @@ internal data class MessageResult(
         val format = format.uppercase(Locale.ROOT)
         val name =
             kind.label?.let { stringResource(it) }
-                ?: format.ifEmpty { stringResource(ArtifactsR.string.artifact_file) }
+                ?: format.ifEmpty { stringResource(MediaR.string.artifact_file) }
         return listOfNotNull(
                 name,
                 if (kind == Kind.Website) host?.takeIf { it != title }

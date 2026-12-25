@@ -32,7 +32,6 @@
     <string name="artifact_filter_sites">網站</string>
     <string name="artifact_filter_images">圖片</string>
     <string name="artifact_filter_presentations">簡報</string>
-    <string name="artifact_file">檔案</string>
     <string name="artifact_site">網站</string>
     <string name="artifact_image">圖片</string>
     <string name="artifact_shared_chat">共享對話</string>
@@ -90,8 +89,6 @@
     <string name="artifact_role_editor_hint">可以編輯原件。</string>
     <string name="artifact_access_changed">存取權限已變更，請確認目前的設定。</string>
     <string name="artifact_website_cover_description">網站封面</string>
-    <string name="artifact_audio">音訊</string>
-    <string name="artifact_pdf">PDF</string>
     <string name="artifact_pdf_load_failed">暫時無法載入 PDF</string>
     <string name="artifact_pdf_open_failed">無法開啟 PDF</string>
     <string name="artifact_pdf_unavailable">PDF 無法使用</string>
@@ -103,7 +100,6 @@
     <string name="artifact_pdf_password_unsupported">此裝置不支援開啟受密碼保護的 PDF</string>
     <string name="artifact_pdf_link_title">開啟連結？</string>
     <string name="artifact_pdf_link_unsupported">無法開啟此連結。</string>
-    <string name="artifact_zip">壓縮檔</string>
     <plurals name="artifact_zip_file_count">
         <item quantity="other">%d 個檔案</item>
     </plurals>
@@ -147,7 +143,6 @@
     <plurals name="artifact_find_filtered_rows">
         <item quantity="other">共 %2$d 列中的 %1$d 列</item>
     </plurals>
-    <string name="artifact_database">SQLite 資料庫</string>
     <plurals name="artifact_sqlite_table_count">
         <item quantity="other">%d 個資料表</item>
     </plurals>

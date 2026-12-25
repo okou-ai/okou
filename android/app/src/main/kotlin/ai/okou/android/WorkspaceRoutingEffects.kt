@@ -19,6 +19,7 @@ import ai.okou.android.chat.DraftSendDestination
 import ai.okou.android.chat.ForYouRowKey
 import ai.okou.android.chat.HistoryPhase
 import ai.okou.android.chat.NewProjectChild
+import ai.okou.android.chat.PendingComposerEntry
 import ai.okou.android.chat.RunControlsModel
 import ai.okou.android.chat.ThreadResolution
 import ai.okou.android.chat.WorkspaceRenameTarget
@@ -28,7 +29,6 @@ import ai.okou.android.chat.conversationRunControls
 import ai.okou.android.chat.rememberConversationReadVisit
 import ai.okou.android.connectors.ConnectorVisibilityLifecycle
 import ai.okou.android.entry.AppEntryAction
-import ai.okou.android.entry.PendingComposerEntry
 import ai.okou.android.entry.WorkspaceAppEntry
 import ai.okou.android.entry.toComposerEntryKind
 import ai.okou.android.push.WorkspaceNotificationTap

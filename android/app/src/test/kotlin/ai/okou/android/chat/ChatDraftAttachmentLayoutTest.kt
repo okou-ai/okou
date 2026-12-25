@@ -1,6 +1,7 @@
 package ai.okou.android.chat
 
 import ai.okou.android.*
+import ai.okou.android.artifacts.LocalFileState
 import ai.okou.android.chat.AttachmentFailure as Failure
 import ai.okou.android.chat.EditableComposerDraft as Draft
 import ai.okou.android.runWithManualClock
@@ -115,8 +116,9 @@ internal class ChatDraftAttachmentLayoutTest : ComposeRuleFixture {
     private fun withAttachment(
         attachment: DraftChatAttachment,
         fontScale: Float = 1f,
-        check: (ChatComposerModel) -> Unit,
-    ): Unit =
+        check: (ChatComposerModel, FakeComposerAttachmentPreviews) -> Unit,
+    ) {
+        val previews = FakeComposerAttachmentPreviews(openUploaded = { opened += it })
         withDraft(Draft(attachments = listOf(attachment))) { model ->
             restoration.setContent {
                 OkouTheme {
@@ -124,16 +126,22 @@ internal class ChatDraftAttachmentLayoutTest : ComposeRuleFixture {
                         LocalDensity provides Density(LocalDensity.current.density, fontScale),
                         LocalDestinationInteractive provides interactive.value,
                     ) {
-                        DraftAttachmentPreviewHost(
+                        ChatDraftAttachments(
                             model = model,
                             attachments = listOf(attachment),
-                            openUploaded = { opened += it },
+                            progress = emptyMap(),
+                            reselect = {},
+                            previews = previews,
+                            openLocalPreview = { error("Unexpected local preview") },
+                            restoreImage = null,
+                            onImageFocusRestored = {},
                         )
                     }
                 }
             }
-            check(model)
+            check(model, previews)
         }
+    }
 
     // Flush layout after each frame so the paused host measures the transition as it draws.
     private fun advanceVoiceFrames() =
@@ -447,7 +455,11 @@ internal class ChatDraftAttachmentLayoutTest : ComposeRuleFixture {
                         // The space left between the top bar and keyboard in a narrow window.
                         val modifier = Modifier.width(320.dp).height(204.dp).testTag("viewport")
                         Box(modifier, Alignment.BottomCenter) {
-                            ChatComposerField(model, it, sendProjects = emptyList())
+                            ChatComposerField(
+                                model,
+                                it,
+                                destinationPicker = remember { FakeComposerDestinationPicker() },
+                            )
                         }
                     }
                 }
@@ -478,7 +490,7 @@ internal class ChatDraftAttachmentLayoutTest : ComposeRuleFixture {
     @Test
     fun returningToTheDraftDoesNotReplayAnUploadedFileTap() {
         val reference = ChatAttachmentReference("file-1", "notes.txt", "text/plain")
-        withAttachment(reference.restoredAttachment()) {
+        withAttachment(reference.restoredAttachment()) { _, _ ->
             val file = desc(reference.filename)
             file.performSemanticsAction(SemanticsActions.OnClick) { click ->
                 assertTrue(click())
@@ -498,15 +510,22 @@ internal class ChatDraftAttachmentLayoutTest : ComposeRuleFixture {
     fun restoringAnOpenFileAfterEvictionDoesNotNavigateToTheUpload() {
         val reference = ChatAttachmentReference("file-1", "archive.bin", "application/octet-stream")
         val attachment = reference.restoredAttachment().copy(staged = true)
-        withAttachment(attachment) { model ->
+        withAttachment(attachment) { model, previews ->
             withLocalFile(model, attachment.key, byteArrayOf(0x7F, 0x45, 0x4C, 0x46)) { local ->
                 val file = desc(reference.filename)
                 file.performClick()
-                waitExists(hasText("Open with"))
-                assertDisplayed("Save")
+                waitExists(hasText("Local file ready"))
+                assertEquals(
+                    LocalFileState.Ready(local),
+                    previews.unsupportedCalls.last().file,
+                )
                 assertTrue(local.delete())
                 restoration.emulateSavedInstanceStateRestore()
                 waitExists(hasText("Preview unavailable"))
+                assertEquals(
+                    LocalFileState.Unavailable,
+                    previews.unsupportedCalls.last().file,
+                )
                 compose.runOnIdle { assertTrue(opened.isEmpty()) }
                 node(SemanticsMatcher.keyIsDefined(SemanticsActions.Dismiss))
                     .performSemanticsAction(SemanticsActions.Dismiss)
@@ -526,7 +545,7 @@ internal class ChatDraftAttachmentLayoutTest : ComposeRuleFixture {
                 "image/png",
                 failure = Failure.TooLarge,
             )
-        withAttachment(oversized, fontScale = 2f) {
+        withAttachment(oversized, fontScale = 2f) { _, _ ->
             val filename = unmergedText("cover.png")
             val status = unmergedText("File exceeds 512 MiB")
             assertFalse(status.textLayoutResult().multiParagraph.didExceedMaxLines)

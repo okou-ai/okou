@@ -471,7 +471,7 @@ internal class ArtifactPreviewFindHostTest : ArtifactPreviewUiFixture() {
             }
             waitTag("artifact_zip_summary", 5_000)
             compose
-                .onAllNodesWithText(str(ArtifactsR.string.artifact_zip), substring = true)
+                .onAllNodesWithText(str(MediaR.string.artifact_zip), substring = true)
                 .onFirst()
                 .assertIsDisplayed()
             tag("artifact_zip_dir_nested").assertIsDisplayed()

@@ -32,7 +32,6 @@
     <string name="artifact_filter_sites">Sites</string>
     <string name="artifact_filter_images">Imagens</string>
     <string name="artifact_filter_presentations">Apresentações</string>
-    <string name="artifact_file">Arquivo</string>
     <string name="artifact_site">Site</string>
     <string name="artifact_image">Imagem</string>
     <string name="artifact_shared_chat">Conversa compartilhada</string>
@@ -90,8 +89,6 @@
     <string name="artifact_role_editor_hint">Pode editar o original.</string>
     <string name="artifact_access_changed">O acesso mudou. Confira as configurações atuais.</string>
     <string name="artifact_website_cover_description">Capa do site</string>
-    <string name="artifact_audio">Áudio</string>
-    <string name="artifact_pdf">PDF</string>
     <string name="artifact_pdf_load_failed">Não foi possível carregar o PDF</string>
     <string name="artifact_pdf_open_failed">Não foi possível abrir o PDF</string>
     <string name="artifact_pdf_unavailable">PDF indisponível</string>
@@ -103,7 +100,6 @@
     <string name="artifact_pdf_password_unsupported">PDFs protegidos por senha não são compatíveis com este dispositivo</string>
     <string name="artifact_pdf_link_title">Abrir link?</string>
     <string name="artifact_pdf_link_unsupported">Não foi possível abrir este link.</string>
-    <string name="artifact_zip">Arquivo compactado</string>
     <plurals name="artifact_zip_file_count">
         <item quantity="one">%d arquivo</item>
         <item quantity="many">%d arquivos</item>
@@ -155,7 +151,6 @@
         <item quantity="many">%1$d de %2$d linhas</item>
         <item quantity="other">%1$d de %2$d linhas</item>
     </plurals>
-    <string name="artifact_database">Banco de dados SQLite</string>
     <plurals name="artifact_sqlite_table_count">
         <item quantity="one">%d tabela</item>
         <item quantity="many">%d tabelas</item>

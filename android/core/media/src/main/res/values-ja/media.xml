@@ -58,7 +58,12 @@
     <string name="artifact_share_image">画像を共有</string>
     <string name="artifact_share_preparing">共有の準備中…</string>
     <string name="artifact_unmute">ミュート解除</string>
+    <string name="artifact_audio">音声</string>
+    <string name="artifact_database">SQLite データベース</string>
+    <string name="artifact_file">ファイル</string>
+    <string name="artifact_pdf">PDF</string>
     <string name="artifact_video">動画</string>
+    <string name="artifact_zip">アーカイブ</string>
     <string name="artifact_view_source">元の会話を表示</string>
     <string name="inline_video_loading">動画を読み込み中…</string>
     <string name="inline_video_unavailable">動画を表示できません</string>

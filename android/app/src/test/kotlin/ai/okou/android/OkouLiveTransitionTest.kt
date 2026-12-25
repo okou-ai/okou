@@ -529,9 +529,13 @@ internal class OkouLiveTransitionTest : OkouLiveTransitionFixture() {
                             attachments = listOf(attachment),
                             progress = emptyMap(),
                             reselect = {},
-                            openUploaded = {},
-                            remoteImages = null,
-                            threadId = CHAT_PERSONAL,
+                            previews =
+                                remember {
+                                    object : ComposerAttachmentPreviews {
+                                        override val openUploaded:
+                                            (ChatAttachmentReference) -> Unit = {}
+                                    }
+                                },
                             openLocalPreview = {},
                             restoreImage = if (imageFocusRestored == 0) attachment.key else null,
                             onImageFocusRestored = { imageFocusRestored++ },

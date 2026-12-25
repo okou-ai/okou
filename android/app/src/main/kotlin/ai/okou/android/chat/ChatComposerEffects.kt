@@ -3,15 +3,9 @@ package ai.okou.android.chat
 import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.OkouConfirmationDialog
 import ai.okou.android.R
-import ai.okou.android.core.ui.R as UiR
-import ai.okou.android.entry.PendingComposerEntry
-import ai.okou.android.entry.PendingComposerEntryKind
-import ai.okou.android.feature.chatlist.R as ChatListR
 import ai.okou.android.showFeedbackFailure
-import ai.okou.android.state.ComposerDestinationPanel
 import ai.okou.android.state.JournalEditor
 import ai.okou.android.state.UploadedAttachmentReturn
-import ai.okou.android.state.rememberComposerDestinationPanel
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -22,11 +16,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
-import androidx.compose.runtime.Stable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -52,138 +44,33 @@ internal class AttachmentSendConfirmation(
     val restoreKeyboard: Boolean,
 )
 
-@Stable
-internal class ComposerDestinationState(
-    val panel: MutableState<ComposerDestinationPanel?>,
-    val returnFocus: MutableState<Pair<ComposerDraftPosition, Boolean>?>,
-) {
-    fun clear() {
-        panel.value = null
-        returnFocus.value = null
-    }
-}
-
 @Composable
-internal fun rememberComposerDestinationState(
-    targetKey: String,
-    hasProjects: Boolean,
-): ComposerDestinationState {
-    val panel =
-        if (hasProjects) rememberComposerDestinationPanel(targetKey)
-        else remember { mutableStateOf<ComposerDestinationPanel?>(null) }
-    val returnFocus =
-        remember(targetKey) { mutableStateOf<Pair<ComposerDraftPosition, Boolean>?>(null) }
-    return remember(panel, returnFocus) { ComposerDestinationState(panel, returnFocus) }
-}
-
-@Composable
-internal fun resolveComposerDestination(
-    entry: ComposerEntry,
-    selectedDestination: DraftSendDestination,
-    hasDraft: Boolean,
-    workspaceSendPending: Boolean,
-    sendProjects: List<ConfirmedProject>?,
-    sendDestination: ComposerDestination?,
-    openDestination: () -> Unit,
-): ComposerDestination? =
-    sendDestination
-        ?: sendProjects
-            ?.takeIf { entry.pending?.firstInput == null && entry.createdThreadId == null }
-            ?.let { projects ->
-                val projectId = selectedDestination.projectId
-                val name =
-                    selectedDestination.projectName
-                        ?: if (projectId == null) {
-                            stringResource(R.string.composer_no_project)
-                        } else {
-                            projects.firstOrNull { it.id == projectId }?.name
-                                ?: stringResource(ChatListR.string.chat_project_name)
-                        }
-                ComposerDestination(
-                    name,
-                    when {
-                        selectedDestination.projectName != null ->
-                            UiR.drawable.okou_ic_create_new_folder
-                        projectId != null -> UiR.drawable.okou_ic_folder
-                        else -> null
-                    },
-                    onSelect = openDestination,
-                    selectionEnabled = !workspaceSendPending && hasDraft,
-                    isProject = projectId != null || selectedDestination.projectName != null,
-                )
-            }
-
-@Composable
-internal fun ComposerDestinationHost(
-    model: ChatComposerModel,
-    target: ComposerTarget,
-    selectedDestination: DraftSendDestination,
+internal fun ComposerDestinationEffects(
+    destinationPicker: ComposerDestinationPicker?,
+    returnFocus: MutableState<Pair<ComposerDraftPosition, Boolean>?>,
     hasDraft: Boolean,
     canChooseDestination: Boolean,
-    sendProjects: List<ConfirmedProject>?,
-    destinationState: ComposerDestinationState,
-    dismissOverlaysToken: Int,
-    dismissChatOptions: Boolean,
     latestActiveInput: State<JournalEditor>,
     latestActiveFocus: State<FocusRequester>,
 ) {
     val keyboard = LocalSoftwareKeyboardController.current
-    LaunchedWhenInteractive(
-        destinationState.panel.value == null,
-        destinationState.returnFocus.value,
-    ) {
-        val (original, restoreIme) =
-            destinationState.returnFocus.value ?: return@LaunchedWhenInteractive
-        if (destinationState.panel.value == null) {
+    val pickerOpen = destinationPicker?.isOpen == true
+    LaunchedWhenInteractive(!pickerOpen, returnFocus.value) {
+        val (original, restoreIme) = returnFocus.value ?: return@LaunchedWhenInteractive
+        if (!pickerOpen) {
             withFrameNanos {}
             latestActiveFocus.value.requestFocus()
             if (latestActiveInput.value.text == original.text) {
                 latestActiveInput.value.select(original.selection)
             }
             if (restoreIme) keyboard?.show()
-            destinationState.returnFocus.value = null
+            returnFocus.value = null
         }
     }
-    LaunchedEffect(hasDraft, canChooseDestination) {
-        if (hasDraft && !canChooseDestination) destinationState.clear()
-    }
-    if (
-        canChooseDestination &&
-            sendProjects != null &&
-            hasDraft &&
-            dismissOverlaysToken == 0 &&
-            !dismissChatOptions
-    ) {
-        when (val panel = destinationState.panel.value) {
-            ComposerDestinationPanel.Picker ->
-                FirstInputDestinationSheet(
-                    sendProjects,
-                    selectedDestination,
-                    dismiss = { destinationState.panel.value = null },
-                    select = {
-                        model.selectDestination(target, it)
-                        destinationState.panel.value = null
-                    },
-                    nameProject = {
-                        destinationState.panel.value =
-                            ComposerDestinationPanel.NewProject(
-                                ProjectCreationEditor(
-                                    restoreFocus = false,
-                                    initialName = selectedDestination.projectName.orEmpty(),
-                                ),
-                            )
-                    },
-                )
-            is ComposerDestinationPanel.NewProject ->
-                CreateProjectNameDialog(
-                    panel.editor,
-                    create = {
-                        model.selectDestination(target, DraftSendDestination(projectName = it))
-                        destinationState.panel.value = null
-                    },
-                    dismiss = { destinationState.panel.value = null },
-                )
-            null -> Unit
+    LaunchedEffect(destinationPicker, hasDraft, canChooseDestination) {
+        if (hasDraft && !canChooseDestination) {
+            destinationPicker?.dismiss()
+            returnFocus.value = null
         }
     }
 }
@@ -523,24 +410,15 @@ internal fun ComposerAttachmentConfirmationDialog(
 @Composable
 internal fun ComposerDraftPreviewModal(
     model: ChatComposerModel,
-    target: ComposerTarget,
     previewVisit: ChatDraftPreviewVisit?,
     hostDraftPreviewInRoute: Boolean,
     attachments: List<DraftChatAttachment>,
+    previews: ComposerAttachmentPreviews?,
 ) {
-    if (hostDraftPreviewInRoute || previewVisit == null) return
-    val closePreview = { model.closeDraftPreview(restoreFocus = true) }
-    ModalLocalFileViewerDialog(onBack = closePreview) { dismiss ->
-        key(previewVisit) {
-            ChatDraftPreviewViewer(
-                model = model,
-                target = target,
-                visit = previewVisit,
-                attachments = attachments,
-                wide = false,
-                handleSystemBack = false,
-                onBack = dismiss,
-            )
-        }
-    }
+    if (hostDraftPreviewInRoute || previewVisit == null || previews == null) return
+    previews.ModalPreview(
+        visit = previewVisit,
+        attachments = attachments,
+        onClose = { model.closeDraftPreview(restoreFocus = true) },
+    )
 }

@@ -32,7 +32,6 @@
     <string name="artifact_filter_sites">ウェブサイト</string>
     <string name="artifact_filter_images">画像</string>
     <string name="artifact_filter_presentations">プレゼンテーション</string>
-    <string name="artifact_file">ファイル</string>
     <string name="artifact_site">ウェブサイト</string>
     <string name="artifact_image">画像</string>
     <string name="artifact_shared_chat">共有した会話</string>
@@ -90,8 +89,6 @@
     <string name="artifact_role_editor_hint">原本を編集できます。</string>
     <string name="artifact_access_changed">アクセス権が変更されました。現在の設定を確認してください。</string>
     <string name="artifact_website_cover_description">ウェブサイトのカバー</string>
-    <string name="artifact_audio">音声</string>
-    <string name="artifact_pdf">PDF</string>
     <string name="artifact_pdf_load_failed">PDF を読み込めませんでした</string>
     <string name="artifact_pdf_open_failed">PDF を開けませんでした</string>
     <string name="artifact_pdf_unavailable">PDF を利用できません</string>
@@ -103,7 +100,6 @@
     <string name="artifact_pdf_password_unsupported">このデバイスではパスワード保護された PDF に対応していません</string>
     <string name="artifact_pdf_link_title">リンクを開きますか？</string>
     <string name="artifact_pdf_link_unsupported">このリンクを開けませんでした。</string>
-    <string name="artifact_zip">アーカイブ</string>
     <plurals name="artifact_zip_file_count">
         <item quantity="other">%d 件のファイル</item>
     </plurals>
@@ -147,7 +143,6 @@
     <plurals name="artifact_find_filtered_rows">
         <item quantity="other">%2$d 行中 %1$d 行</item>
     </plurals>
-    <string name="artifact_database">SQLite データベース</string>
     <plurals name="artifact_sqlite_table_count">
         <item quantity="other">%d 個のテーブル</item>
     </plurals>

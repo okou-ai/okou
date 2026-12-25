@@ -13,7 +13,6 @@ import ai.okou.android.chat.ComposerEntry as Entry
 import ai.okou.android.chat.ComposerInlineMention as Mention
 import ai.okou.android.chat.ComposerPrefillResult as PrefillResult
 import ai.okou.android.chat.TextDisposition as Disposition
-import ai.okou.android.settings.*
 import android.content.ContentProvider
 import android.content.ContentValues
 import android.content.pm.ProviderInfo
@@ -2202,33 +2201,25 @@ internal class ChatComposerFirstInputModelTest : ChatComposerModelTestFixture() 
     @Test
     fun aReplacedModelCannotOverrideTheCurrentModelsSavedEffort() =
         checkOpened(homeTarget) { service, _, model ->
-            val options =
-                DefaultModelOptions(
-                    listOf(
-                        DefaultModelChoice(
-                            id = "current-model",
-                            label = "Current model",
-                            canSelect = true,
-                            efforts = listOf(ModelEffort.LOW, ModelEffort.MEDIUM, ModelEffort.HIGH),
-                            defaultEffort = ModelEffort.MEDIUM,
-                            fastMultiplier = null,
-                        ),
-                    ),
-                )
-            val confirmed =
-                DefaultModelPreference(
-                    selectedModel = "current-model",
-                    serviceTier = null,
-                    modelSettings =
+            val selection =
+                DraftModelSelection(
+                    model = "current-model",
+                    efforts =
                         mapOf(
-                            "current-model" to ModelSetting(ModelEffort.LOW),
-                            "retired-model" to ModelSetting(ModelEffort.HIGH),
+                            "current-model" to ReasoningEffort.LOW,
+                            "retired-model" to ReasoningEffort.HIGH,
                         ),
                 )
-            val defaults = DefaultModelState(DefaultModelRecord(confirmed), options = options)
+            val policy = DraftModelPolicy { draft ->
+                ResolvedDraftModel(
+                    model = draft.model,
+                    reasoningEffort = draft.model?.let(draft.efforts::get),
+                    fast = false,
+                )
+            }
             model.edit(homeTarget, "Use the current model's effort")
-            model.editDraftModel(homeTarget, defaults.draftDefaults())
-            runStep { model.send(homeTarget, options.asDraftModelPolicy()) }
+            model.editDraftModel(homeTarget, selection)
+            runStep { model.send(homeTarget, policy) }
             assertEquals(ReasoningEffort.LOW, service.creates.single().reasoningEffort)
         }
 

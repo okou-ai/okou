@@ -391,14 +391,20 @@ internal class AnimatedImageBadgeTest : ActivityFileFixture() {
                 model.writeStagedBytes(initial.key, png)
                 var currentAttachment by mutableStateOf(initial)
                 setInteractiveContent {
+                    val previews =
+                        rememberWorkspaceComposerAttachmentPreviews(
+                            model = model,
+                            target = ComposerTarget(CHAT_PERSONAL),
+                            threadId = CHAT_PERSONAL,
+                            inlineImages = images,
+                            openUploadedAttachment = {},
+                        )
                     ChatDraftAttachments(
                         model,
                         listOf(currentAttachment),
                         emptyMap(),
                         reselect = {},
-                        openUploaded = {},
-                        remoteImages = images,
-                        threadId = CHAT_PERSONAL,
+                        previews = previews,
                         openLocalPreview = {},
                         restoreImage = null,
                         onImageFocusRestored = {},

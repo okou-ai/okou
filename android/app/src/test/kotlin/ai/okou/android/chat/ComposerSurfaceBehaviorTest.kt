@@ -52,14 +52,14 @@ class ComposerSurfaceBehaviorTest {
     }
 
     private fun withField(
-        link: ConversationComposerLink? = null,
+        conversationHost: ComposerConversationHost? = null,
         test: (ChatComposerModel, ComposerTarget) -> Unit,
     ) =
         withDraftComposer(compose.activity, temporary.root) { model ->
             val target = ComposerTarget()
             compose.runOnUiThread { model.open(target) }
             compose.setSystemThemedContent {
-                ChatComposerField(model, target, conversationLink = link)
+                ChatComposerField(model, target, conversationHost = conversationHost)
             }
             test(model, target)
         }
@@ -102,8 +102,8 @@ class ComposerSurfaceBehaviorTest {
     @Test
     fun acceptingTheSuggestionFillsTheDraftWithoutSendingIt() {
         val prompt = "Draft the release date"
-        val link = ConversationComposerLink().apply { publish(null, prompt) }
-        withField(link) { model, target ->
+        val host = FakeComposerConversationHost(followup = prompt)
+        withField(host) { model, target ->
             val accept = compose.activity.getString(R.string.composer_accept_followup)
             compose.onNodeWithContentDescription(accept).assertDisplayedAndClick()
             editor.assertTextContains(prompt)
@@ -134,12 +134,13 @@ class ComposerSurfaceBehaviorTest {
         withDraftComposer(compose.activity, temporary.root, draft) { model ->
             val target = ComposerTarget()
             compose.runOnUiThread { model.open(target) }
+            val destinationPicker = FakeComposerDestinationPicker()
             compose.setSystemThemedContent {
                 ChatComposerField(
                     model,
                     target,
                     compactForIme = compact.value,
-                    sendProjects = emptyList(),
+                    destinationPicker = destinationPicker,
                 )
             }
             compose.onNodeWithTag("chat-draft-attachment").assertIsDisplayed()

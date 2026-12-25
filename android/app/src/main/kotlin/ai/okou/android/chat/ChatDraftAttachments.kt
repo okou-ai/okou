@@ -8,9 +8,7 @@ import ai.okou.android.OkouCircularProgressIndicator
 import ai.okou.android.R
 import ai.okou.android.SettingsSheet
 import ai.okou.android.artifacts.AnimatedImageBadge
-import ai.okou.android.artifacts.InlineArtifactImages
 import ai.okou.android.artifacts.LocalFileState
-import ai.okou.android.artifacts.localFilePreviewKind
 import ai.okou.android.artifacts.localVideoFrameRequest
 import ai.okou.android.artifacts.rememberLocalAnimatedImage
 import ai.okou.android.core.media.R as MediaR
@@ -21,7 +19,6 @@ import ai.okou.android.designsystem.foundations.OkouControl
 import ai.okou.android.designsystem.foundations.OkouIconSize
 import ai.okou.android.designsystem.foundations.OkouRadius
 import ai.okou.android.designsystem.foundations.OkouSpace
-import ai.okou.android.feature.artifacts.R as ArtifactsR
 import ai.okou.android.rememberDestinationActivated
 import ai.okou.android.rememberDestinationResumed
 import ai.okou.android.rememberPendingInteraction
@@ -100,10 +97,8 @@ internal fun ChatDraftAttachments(
     attachments: List<DraftChatAttachment>,
     progress: Map<String, Int>,
     reselect: (DraftChatAttachment) -> Unit,
-    openUploaded: ((ChatAttachmentReference) -> Unit)?,
-    remoteImages: InlineArtifactImages?,
-    threadId: String,
-    openLocalPreview: (ChatDraftPreviewTarget) -> Unit,
+    previews: ComposerAttachmentPreviews?,
+    openLocalPreview: ((ChatDraftPreviewTarget) -> Unit)?,
     restoreImage: String?,
     onImageFocusRestored: () -> Unit,
     editAvailable: Boolean = true,
@@ -140,8 +135,7 @@ internal fun ChatDraftAttachments(
                     progress[attachment.key],
                     local,
                     attachmentWidth,
-                    remoteImages,
-                    threadId,
+                    previews?.uploadedImageThumbnail,
                     open = { requestedKey = attachment.key },
                     restoreFocus = resumed && restoreImage == attachment.key,
                     onFocusRestored = onImageFocusRestored,
@@ -172,24 +166,22 @@ internal fun ChatDraftAttachments(
             val available =
                 if (images != null) start >= 0
                 else preview.staged && withContext(Dispatchers.IO) { file.isFile && file.canRead() }
-            val previewKind =
-                if (request != null && images == null && available) {
-                    localFilePreviewKind(
-                        contentType = resolvedType,
-                        filename = preview.filename,
-                    )
-                } else null
+            val canPreviewFile =
+                request != null &&
+                    images == null &&
+                    available &&
+                    previews?.canPreviewLocalFile(resolvedType, preview.filename) == true
             if (request != requestedKey) return@LaunchedWhenInteractive
             requestedKey = null
             val reference = preview.reference
+            val openUploaded = previews?.openUploaded
             when {
-                images != null && available ->
+                images != null && available && openLocalPreview != null ->
                     openLocalPreview(ChatDraftPreviewTarget.Images(images, start))
-                previewKind != null ->
+                canPreviewFile && openLocalPreview != null ->
                     openLocalPreview(
                         ChatDraftPreviewTarget.File(
                             key = preview.key,
-                            kind = previewKind,
                             filename = preview.filename,
                             contentType = resolvedType,
                             size = preview.size,
@@ -197,20 +189,20 @@ internal fun ChatDraftAttachments(
                     )
                 request != null && !available && reference != null && openUploaded != null ->
                     openUploaded(reference)
-                else -> {
+                previews != null -> {
                     openFileKey = preview.key
                     cached = available
                 }
             }
         }
         cached?.let { available ->
-            ChatAttachmentFilePreview(
+            previews?.UnsupportedFileSheet(
                 filename = preview.filename,
                 contentType = preview.resolvedContentType(),
                 size = preview.size,
                 file = if (available) LocalFileState.Ready(file) else LocalFileState.Unavailable,
                 tooLarge = preview.failure == AttachmentFailure.TooLarge,
-                close = { openFileKey = null },
+                onClose = { openFileKey = null },
             )
         }
     }
@@ -296,8 +288,7 @@ private fun ChatDraftAttachmentCard(
     percent: Int?,
     local: File?,
     availableWidth: Dp,
-    remoteImages: InlineArtifactImages?,
-    threadId: String,
+    uploadedImageThumbnail: (@Composable (ChatAttachmentReference, Modifier) -> Unit)?,
     open: () -> Unit,
     restoreFocus: Boolean,
     onFocusRestored: () -> Unit,
@@ -365,7 +356,7 @@ private fun ChatDraftAttachmentCard(
                 horizontalArrangement = Arrangement.spacedBy(OkouSpace.sm),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                AttachmentThumbnail(attachment, local, uploading, remoteImages, threadId)
+                AttachmentThumbnail(attachment, local, uploading, uploadedImageThumbnail)
                 Column(
                     Modifier.weight(1f).semantics { hideFromAccessibility() },
                     verticalArrangement = Arrangement.spacedBy(OkouSpace.two),
@@ -445,8 +436,7 @@ private fun AttachmentThumbnail(
     attachment: DraftChatAttachment,
     local: File?,
     uploading: Boolean,
-    remoteImages: InlineArtifactImages?,
-    threadId: String,
+    uploadedImageThumbnail: (@Composable (ChatAttachmentReference, Modifier) -> Unit)?,
 ) {
     val okou = LocalOkouColors.current
     val type = attachment.resolvedContentType()
@@ -473,15 +463,8 @@ private fun AttachmentThumbnail(
                         Modifier.align(Alignment.BottomStart).testTag("chat_draft_animated_badge"),
                     )
             }
-            type.isAttachmentImage && reference != null && remoteImages != null ->
-                ChatAttachmentImage(
-                    reference,
-                    remoteImages,
-                    threadId,
-                    localFile = null,
-                    Modifier.matchParentSize(),
-                    describe = false,
-                )
+            type.isAttachmentImage && reference != null && uploadedImageThumbnail != null ->
+                uploadedImageThumbnail(reference, Modifier.matchParentSize())
             else -> {
                 if (video && local != null && !localFailed) {
                     val context = LocalContext.current
@@ -526,13 +509,13 @@ internal fun attachmentSummary(type: String, size: Long?, filename: String = "")
         stringResource(
             when {
                 type.isAttachmentVideo -> MediaR.string.artifact_video
-                type.isAttachmentAudio -> ArtifactsR.string.artifact_audio
+                type.isAttachmentAudio -> MediaR.string.artifact_audio
                 type.isAttachmentImage -> R.string.chat_attachment_type_image
-                type.isAttachmentPdf -> ArtifactsR.string.artifact_pdf
-                isAttachmentArchive(type, filename) -> ArtifactsR.string.artifact_zip
-                isAttachmentSqlite(type, filename) -> ArtifactsR.string.artifact_database
+                type.isAttachmentPdf -> MediaR.string.artifact_pdf
+                isAttachmentArchive(type, filename) -> MediaR.string.artifact_zip
+                isAttachmentSqlite(type, filename) -> MediaR.string.artifact_database
                 type.startsWith("text/", ignoreCase = true) -> R.string.chat_attachment_type_text
-                else -> ArtifactsR.string.artifact_file
+                else -> MediaR.string.artifact_file
             },
         )
     return if (size == null) label

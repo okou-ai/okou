@@ -55,6 +55,9 @@ import ai.okou.android.chat.conversationAttachmentPickerAction
 import ai.okou.android.chat.rememberChatModelPicker
 import ai.okou.android.chat.rememberConversationInteraction
 import ai.okou.android.chat.rememberConversationQueueCount
+import ai.okou.android.chat.rememberWorkspaceComposerAttachmentPreviews
+import ai.okou.android.chat.rememberWorkspaceComposerDestination
+import ai.okou.android.chat.rememberWorkspaceComposerModelControls
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.foundations.OkouSpace
 import ai.okou.android.feature.browser.R as BrowserR
@@ -1563,6 +1566,32 @@ private fun WorkspaceConversationBottomBar(
         } else if (pageContext.hasComposer && composer != null && composerTarget != null) {
             val composerId = chatTarget?.id ?: composerTarget.key
             chrome.conversations.ComposerContent(composerId) {
+                val modelControls =
+                    rememberWorkspaceComposerModelControls(
+                        defaultModel =
+                            models.defaultModel.takeIf {
+                                pageDraft != null || confirmedTarget != null
+                            },
+                        modelPicker = detailBarMetrics.modelPicker.takeIf { currentMain },
+                        composer = composer,
+                        target = composerTarget,
+                    )
+                val attachmentPreviews =
+                    rememberWorkspaceComposerAttachmentPreviews(
+                        model = composer,
+                        target = composerTarget,
+                        threadId = composerTarget.threadId.orEmpty(),
+                        inlineImages = models.chatArtifacts?.inlineImages,
+                        openUploadedAttachment = frame.openComposerAttachment,
+                        hostDraftPreviewInRoute = true,
+                    )
+                val destinationPicker =
+                    if (pageDraft != null) {
+                        rememberWorkspaceComposerDestination(
+                            targetKey = composerTarget.key,
+                            projects = models.projectsState,
+                        )
+                    } else null
                 ChatComposerField(
                     composer,
                     composerTarget,
@@ -1571,7 +1600,7 @@ private fun WorkspaceConversationBottomBar(
                         Modifier.widthIn(max = ConversationContentMaxWidth).pointerInput(Unit) {},
                     followup = followup,
                     onFollowupInserted = onFollowupInserted,
-                    conversationLink = LocalConversationComposerLink.current,
+                    conversationHost = LocalConversationComposerLink.current,
                     isCurrentDestination = pageContext.interaction::canAct,
                     beforeSend = {
                         if (session.wideWelcome) {
@@ -1581,9 +1610,7 @@ private fun WorkspaceConversationBottomBar(
                     sendAvailable =
                         frame.workspaceReady && (pageDraft != null || confirmedTarget != null),
                     workspacePreparing = !frame.workspaceReady,
-                    defaultModel =
-                        models.defaultModel.takeIf { pageDraft != null || confirmedTarget != null },
-                    modelPicker = detailBarMetrics.modelPicker.takeIf { currentMain },
+                    modelControls = modelControls,
                     conversationSnackbar =
                         session.conversationSnackbar.takeIf {
                             currentMain &&
@@ -1594,11 +1621,10 @@ private fun WorkspaceConversationBottomBar(
                         },
                     onOptionsFeedbackInOverlay = { chrome.conversationFeedbackInOptions = it },
                     attachmentPicker = frame.attachmentPicker,
-                    openUploadedAttachment = frame.openComposerAttachment,
-                    attachmentImages = models.chatArtifacts?.inlineImages,
+                    attachmentPreviews = attachmentPreviews,
                     workflowOverlay = chrome.workflowOverlay,
                     appBarHeight = detailBarMetrics.appBarHeight,
-                    sendProjects = if (pageDraft != null) models.projectsState.value else null,
+                    destinationPicker = destinationPicker,
                     dismissOverlaysToken = chrome.composerOverlayDismiss,
                     dismissChatOptions =
                         currentMain && composerTarget.key in frame.dismissedComposerOptions,

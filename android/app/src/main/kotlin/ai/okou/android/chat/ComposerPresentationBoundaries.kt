@@ -1,0 +1,149 @@
+package ai.okou.android.chat
+
+import ai.okou.android.artifacts.LocalFileState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.Stable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+
+/**
+ * Host-supplied model status, picker content, and send-time policy for the composer. Provider
+ * capabilities, account checks, and per-chat writes remain with their owners outside the editor.
+ */
+@Stable
+internal interface ComposerModelControls {
+    val mark: ComposerModelMark
+    val label: String
+    val selectionKnown: Boolean
+    val visible: Boolean
+    val enabled: Boolean
+    val opens: Boolean
+    val needsAttention: Boolean
+    val catalogUnavailable: Boolean
+    val hasPicker: Boolean
+        get() = true
+    val listPageTitle: String
+    val optionsOwner: Any?
+
+    fun setOptionsVisible(visible: Boolean)
+
+    fun resolveSendPolicy(): DraftModelPolicy?
+
+    @Composable
+    fun PickerContent(
+        listPage: Boolean,
+        openList: (Boolean) -> Unit,
+        focusedModel: MutableState<String?>,
+        backFocus: FocusRequester,
+    )
+}
+
+internal sealed interface ChatDraftPreviewTarget {
+    val returnKey: String
+
+    data class Images(val keys: List<String>, val start: Int) : ChatDraftPreviewTarget {
+        override val returnKey: String
+            get() = keys[start]
+    }
+
+    data class File(
+        val key: String,
+        val filename: String,
+        val contentType: String,
+        val size: Long?,
+    ) : ChatDraftPreviewTarget {
+        override val returnKey: String
+            get() = key
+    }
+}
+
+internal data class ChatDraftPreviewVisit(
+    val composerTarget: ComposerTarget = ComposerTarget(),
+    val targetKey: String = composerTarget.key,
+    val draftKey: String,
+    val target: ChatDraftPreviewTarget,
+    val restoreKeyboard: Boolean,
+    val inModal: Boolean = false,
+)
+
+internal data class ChatDraftPreviewReturn(
+    val targetKey: String,
+    val draftKey: String,
+    val returnKey: String,
+    val restoreKeyboard: Boolean,
+)
+
+/**
+ * Host-supplied external attachment previews and file actions. Local attachment editing, staging,
+ * uploads, and focus restoration remain inside the composer.
+ */
+@Stable
+internal interface ComposerAttachmentPreviews {
+    val openUploaded: ((ChatAttachmentReference) -> Unit)?
+        get() = null
+
+    val uploadedImageThumbnail: (@Composable (ChatAttachmentReference, Modifier) -> Unit)?
+        get() = null
+
+    fun canPreviewLocalFile(contentType: String, filename: String): Boolean = false
+
+    @Composable
+    fun UnsupportedFileSheet(
+        filename: String,
+        contentType: String,
+        size: Long?,
+        file: LocalFileState,
+        tooLarge: Boolean,
+        onClose: () -> Unit,
+    ) {}
+
+    @Composable
+    fun ModalPreview(
+        visit: ChatDraftPreviewVisit,
+        attachments: List<DraftChatAttachment>,
+        onClose: () -> Unit,
+    ) {}
+}
+
+/**
+ * Host-supplied first-send destination picker and new-project name dialog. The editor owns chip
+ * layout, draft synchronization, send blocking while open, and focus/IME restoration.
+ */
+@Stable
+internal interface ComposerDestinationPicker {
+    val isOpen: Boolean
+
+    fun open()
+
+    fun dismiss()
+
+    @Composable
+    fun destination(
+        selected: DraftSendDestination,
+        selectionEnabled: Boolean,
+        onSelect: () -> Unit,
+    ): ComposerDestination
+
+    @Composable
+    fun Overlay(
+        selected: DraftSendDestination,
+        visible: Boolean,
+        onSelect: (DraftSendDestination) -> Unit,
+    )
+}
+
+/**
+ * Host-supplied conversation link read by the editor for Stop, suggested follow-up, and active
+ * editor binding. Concrete run controls and transcript recovery actions remain with the host.
+ */
+@Stable
+internal interface ComposerConversationHost {
+    val canStop: Boolean
+    val stopping: Boolean
+    val followup: String?
+
+    fun stop()
+
+    fun bindEditor(activeEditor: (() -> ChatComposerModel?)?, changeModel: (() -> Unit)?)
+}

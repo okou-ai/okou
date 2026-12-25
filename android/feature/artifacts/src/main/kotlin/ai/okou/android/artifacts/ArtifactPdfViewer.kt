@@ -412,7 +412,8 @@ fun PdfViewerPage(
 
     val needsViewportFocus =
         pagingFocus.focusForPaging || pagingFocus.onViewportFocusRestored != null
-    val label = description?.takeIf { it.isNotBlank() } ?: stringResource(R.string.artifact_pdf)
+    val label =
+        description?.takeIf { it.isNotBlank() } ?: stringResource(MediaR.string.artifact_pdf)
     val pagingModifier =
         Modifier.viewportPagingFocus(
             enabled = needsViewportFocus,

@@ -2,9 +2,9 @@ package ai.okou.android.entry
 
 import ai.okou.android.MainActivity
 import ai.okou.android.R
+import ai.okou.android.chat.PendingComposerEntryKind as EntryKind
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.entry.AppEntryAction as Action
-import ai.okou.android.entry.PendingComposerEntryKind as EntryKind
 import android.app.PendingIntent
 import android.content.ComponentName
 import android.content.Context

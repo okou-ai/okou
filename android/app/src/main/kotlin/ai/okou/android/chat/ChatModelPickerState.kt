@@ -2,18 +2,26 @@ package ai.okou.android.chat
 
 import ai.okou.android.api.generated.ChatArchiveChatThreadsItemServiceTier
 import ai.okou.android.api.generated.CreateThreadRequestReasoningEffort
+import ai.okou.android.api.generated.SetThreadModelRequestReasoningEffort
 import ai.okou.android.feature.settings.R as SettingsR
 import ai.okou.android.settings.DefaultModelChoice
 import ai.okou.android.settings.DefaultModelOptions
 import ai.okou.android.settings.DefaultModelSettings
 import ai.okou.android.settings.DefaultModelState
 import ai.okou.android.settings.ModelEffort
+import ai.okou.android.settings.ModelPickerContent
+import ai.okou.android.settings.ModelPickerPage
+import ai.okou.android.settings.ModelProvider
+import ai.okou.android.settings.modelProviderIcon
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.structuralEqualityPolicy
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
@@ -172,3 +180,185 @@ internal fun DefaultModelOptions.asDraftModelPolicy(): DraftModelPolicy =
             fast = selected != null && selection.fast && capability?.fastMultiplier != null,
         )
     }
+
+internal fun composerModelMark(picker: ChatModelPickerState?): ComposerModelMark {
+    val choice = picker?.choice
+    return when {
+        picker == null -> ComposerModelMark.Default
+        picker.selectedId == null ->
+            ComposerModelMark(
+                modelProviderIcon(ModelProvider.BUILT_IN),
+                company = false,
+                brand = true,
+            )
+        choice == null -> ComposerModelMark.Default
+        else ->
+            ComposerModelMark(
+                modelProviderIcon(choice.provider),
+                company = choice.provider != ModelProvider.BUILT_IN,
+                brand = choice.provider == ModelProvider.BUILT_IN,
+            )
+    }
+}
+
+@Composable
+internal fun rememberWorkspaceComposerModelControls(
+    defaultModel: DefaultModelSettings?,
+    modelPicker: ChatModelPickerState?,
+    composer: ChatComposerModel,
+    target: ComposerTarget,
+): ComposerModelControls? {
+    if (defaultModel == null && modelPicker == null) return null
+    val label = modelPicker?.label().orEmpty()
+    val listPageTitle =
+        if (modelPicker != null) stringResource(SettingsR.string.settings_model_list) else ""
+    return remember(defaultModel, modelPicker, composer, target, label, listPageTitle) {
+        WorkspaceComposerModelControls(
+            defaultModel = defaultModel,
+            picker = modelPicker,
+            composer = composer,
+            target = target,
+            label = label,
+            listPageTitle = listPageTitle,
+        )
+    }
+}
+
+@Stable
+private class WorkspaceComposerModelControls(
+    private val defaultModel: DefaultModelSettings?,
+    private val picker: ChatModelPickerState?,
+    private val composer: ChatComposerModel,
+    private val target: ComposerTarget,
+    override val label: String,
+    override val listPageTitle: String,
+) : ComposerModelControls {
+    override val mark: ComposerModelMark = composerModelMark(picker)
+    override val selectionKnown: Boolean = picker?.selectionKnown == true
+    override val visible: Boolean = picker?.visible == true
+    override val enabled: Boolean = picker?.enabled == true
+    override val opens: Boolean = picker?.opens == true
+    override val needsAttention: Boolean = picker?.needsAttention == true
+    override val catalogUnavailable: Boolean =
+        picker?.defaults?.let { it.catalogUnavailable && it.options == null } == true
+    override val hasPicker: Boolean = picker != null
+    override val optionsOwner: Any? = defaultModel
+
+    override fun setOptionsVisible(visible: Boolean) {
+        defaultModel?.showComposerOptions(visible)
+    }
+
+    override fun resolveSendPolicy(): DraftModelPolicy? =
+        defaultModel?.state?.value?.options?.asDraftModelPolicy()
+
+    @Composable
+    override fun PickerContent(
+        listPage: Boolean,
+        openList: (Boolean) -> Unit,
+        focusedModel: MutableState<String?>,
+        backFocus: FocusRequester,
+    ) {
+        ChatOptionsModelPage(
+            page = if (listPage) ModelPickerPage.List else ModelPickerPage.Settings,
+            openPage = { next -> openList(next == ModelPickerPage.List) },
+            focusedModel = focusedModel,
+            composer = composer,
+            target = target,
+            picker = picker,
+            backFocus = backFocus,
+        )
+    }
+}
+
+@Composable
+private fun ChatOptionsModelPage(
+    page: ModelPickerPage,
+    openPage: (ModelPickerPage) -> Unit,
+    focusedModel: MutableState<String?>,
+    composer: ChatComposerModel,
+    target: ComposerTarget,
+    picker: ChatModelPickerState?,
+    backFocus: FocusRequester,
+) {
+    if (picker == null) return
+    val modelState = picker.defaults
+    val catalogUnavailable = modelState.catalogUnavailable && modelState.options == null
+    val conversationModel = picker.conversation
+    val selectedId = picker.selectedId
+    val choice = picker.choice
+    val modelChoices = picker.choices
+    val selection = picker.selection
+    ModelPickerContent(
+        page = page,
+        openPage = openPage,
+        choices = modelChoices,
+        selectedId = selectedId,
+        selectionKnown = picker.selectionKnown,
+        effort = choice?.let { selection.effortFor(it) },
+        fast = selection.fast && choice?.fastMultiplier != null,
+        select = { id ->
+            val selectedChoice = modelChoices?.firstOrNull { it.id == id && it.canSelect }
+            if (id == null || selectedChoice != null) {
+                if (conversationModel != null) {
+                    if (id != selectedId)
+                        conversationModel.chats.saveConversationModel(
+                            conversationModel.confirmed.id,
+                            id,
+                            null,
+                            false,
+                            selectingModel = true,
+                        )
+                } else {
+                    val next =
+                        selectedChoice?.let {
+                            selection.withModel(it, fast = id == selectedId && selection.fast)
+                        } ?: selection.copy(model = null, fast = false)
+                    composer.editDraftModel(target, next)
+                }
+            }
+        },
+        selectEffort = { effort ->
+            if (choice != null && effort in choice.efforts) {
+                if (conversationModel == null)
+                    composer.editDraftModel(
+                        target,
+                        selection.withModel(choice, selection.fast, effort),
+                    )
+                else if (effort != selection.effortFor(choice)) {
+                    val preserveServerTier =
+                        when (picker.tier) {
+                            ChatArchiveChatThreadsItemServiceTier.ULTRAFAST ->
+                                choice.supportsUltrafast
+                            ChatArchiveChatThreadsItemServiceTier.PRIORITY ->
+                                choice.fastMultiplier != null
+                            // Another client may have selected a speed since we saw Standard.
+                            null -> choice.fastMultiplier != null || choice.supportsUltrafast
+                        }
+                    conversationModel.chats.saveConversationModel(
+                        conversationModel.confirmed.id,
+                        choice.id,
+                        SetThreadModelRequestReasoningEffort.valueOf(effort.name),
+                        fast = if (preserveServerTier) null else false,
+                    )
+                }
+            }
+        },
+        selectFast = { enabled ->
+            if (choice?.fastMultiplier != null) {
+                if (conversationModel == null)
+                    composer.editDraftModel(target, selection.withModel(choice, fast = enabled))
+                else if (enabled != selection.fast)
+                    conversationModel.chats.saveConversationModel(
+                        conversationModel.confirmed.id,
+                        choice.id,
+                        null,
+                        enabled,
+                    )
+            }
+        },
+        focusedModel = focusedModel,
+        backFocus = backFocus,
+        catalogUnavailable = catalogUnavailable,
+        catalogReadStartedAt = modelState.catalogReadStartedAt,
+    )
+}
