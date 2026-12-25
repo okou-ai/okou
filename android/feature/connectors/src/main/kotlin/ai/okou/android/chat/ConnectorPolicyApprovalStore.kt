@@ -23,7 +23,9 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
@@ -168,12 +170,14 @@ internal constructor(
         )
     val entries = book.entries
     private val actions = service.conversation
+    private val activePermissionBatches = mutableSetOf<PermissionBatchSession>()
 
     init {
         scope.launch {
             permissionInvalidations.collect { change ->
                 if (change == ConnectorPermissionInvalidation.Refresh) return@collect
                 val sourceCardId = (change as? ConnectorPermissionInvalidation.CardApplied)?.cardId
+                invalidatePermissionBatches(excludedCardId = sourceCardId)
                 book.refreshActive { id, entry ->
                     id != sourceCardId && entry.action is Permissions
                 }
@@ -251,6 +255,11 @@ internal constructor(
         ) {
             return
         }
+        if (changes.resync || changes.connectorPermissions) {
+            invalidatePermissionBatches()
+        } else if (changes.connectorSlugs.isNotEmpty()) {
+            invalidatePermissionBatches(all = false, slugs = changes.connectorSlugs)
+        }
         book.refreshActive { _, entry ->
             changes.resync ||
                 when (val action = entry.action) {
@@ -311,46 +320,104 @@ internal constructor(
             Phase.Reading,
             Phase.Applying -> return
         }
-        book.launchRead(id, entry) { load(id, it) }
+        book.launchReadWithRetry(id, entry) { current, canRead ->
+            loadWithRetry(id, current, canRead)
+        }
     }
 
-    private suspend fun load(id: String, entry: Entry): Entry {
+    private class PermissionUnavailable : Exception()
+
+    private class PermissionBatchSession(val cardId: String, slugs: Set<String>) {
+        private data class CompletedGroup(val version: Long, val rows: List<PermissionRow>)
+
+        private val lock = Any()
+        private val versions =
+            HashMap<String, Long>(slugs.size).apply {
+                for (slug in slugs) put(slug, 0L)
+            }
+        private val completed = HashMap<String, CompletedGroup>(slugs.size)
+        private var trackedInvalidation = false
+
+        private fun resetAll() {
+            for (slug in versions.keys) {
+                versions[slug] = versions.getValue(slug) + 1L
+            }
+            completed.clear()
+        }
+
+        fun invalidateAll() {
+            synchronized(lock) {
+                resetAll()
+                trackedInvalidation = true
+            }
+        }
+
+        fun invalidateSlugs(affected: Set<String>) {
+            synchronized(lock) {
+                var matched = false
+                for (slug in affected) {
+                    val current = versions[slug] ?: continue
+                    versions[slug] = current + 1L
+                    completed.remove(slug)
+                    matched = true
+                }
+                if (matched) trackedInvalidation = true
+            }
+        }
+
+        fun reconcilePending() {
+            synchronized(lock) {
+                if (trackedInvalidation) {
+                    trackedInvalidation = false
+                } else {
+                    resetAll()
+                }
+            }
+        }
+
+        fun versionOf(slug: String): Long = synchronized(lock) { versions.getValue(slug) }
+
+        fun record(slug: String, startedVersion: Long, rows: List<PermissionRow>) {
+            synchronized(lock) {
+                if (versions[slug] == startedVersion) {
+                    completed[slug] = CompletedGroup(startedVersion, rows)
+                }
+            }
+        }
+
+        fun cached(slug: String, now: Instant): List<PermissionRow>? =
+            synchronized(lock) {
+                val saved = completed[slug]
+                when {
+                    saved == null -> null
+                    saved.version != versions[slug] ||
+                        saved.rows.any { it.grant?.isActive(now) == false } -> {
+                        completed.remove(slug)
+                        null
+                    }
+                    else -> saved.rows
+                }
+            }
+    }
+
+    private fun invalidatePermissionBatches(
+        all: Boolean = true,
+        slugs: Set<String> = emptySet(),
+        excludedCardId: String? = null,
+    ) {
+        val snapshot = synchronized(activePermissionBatches) { activePermissionBatches.toList() }
+        for (batch in snapshot) {
+            if (batch.cardId == excludedCardId) continue
+            if (all) batch.invalidateAll() else batch.invalidateSlugs(slugs)
+        }
+    }
+
+    private suspend fun loadWithRetry(id: String, entry: Entry, canRead: () -> Boolean): Entry {
         val review =
             when (val action = entry.action) {
-                is MemberApproval -> {
-                    val (account, branding) =
-                        if (entry.branding == null) {
-                            coroutineScope {
-                                val resolvedBranding = async { memberConnectorBranding(action) }
-                                actions.memberApproval(action.target()) to resolvedBranding.await()
-                            }
-                        } else {
-                            actions.memberApproval(action.target()) to entry.branding
-                        }
-                    val current = entries.value[id] ?: entry
-                    entry.copy(
-                        review =
-                            Review.Member(
-                                account,
-                                branding,
-                                chosenDuration = current.chosenDuration.takeIf { !account.enabled },
-                            ),
-                    )
-                }
-                is Permissions ->
-                    loadPermissions(action.items)?.let {
-                        val current = entries.value[id] ?: entry
-                        val updated =
-                            entry
-                                .withChosenDuration(current.chosenDuration)
-                                .withPermissions(it.withActiveGrants(clock.now()))
-                        // A read can confirm the last group of a previously partial save.
-                        if (!updated.needsPolicyChange) {
-                            updated.withDuration(null).withChosenDuration(null)
-                        } else {
-                            updated
-                        }
-                    }
+                is MemberApproval ->
+                    readWithBoundedRetry(canRead) { loadMember(id, entry, action) }
+                is Permissions -> loadPermissionsWithRetry(id, entry, action, canRead)
             } ?: return entry.withChosenDuration(null).copy(phase = Phase.Unavailable)
         return review.copy(
             phase =
@@ -365,35 +432,120 @@ internal constructor(
         )
     }
 
-    private suspend fun loadPermissions(items: List<Permission>): List<PermissionRow>? =
-        coroutineScope {
-            val reads = Semaphore(4)
-            val groups =
-                items
-                    .groupBy { it.slug }
-                    .map { (slug, requests) ->
-                        async {
-                            reads.withPermit {
-                                val review =
-                                    actions.permissionReview(slug) ?: return@withPermit null
-                                if (requests.any { !review.supports(it.name) })
-                                    return@withPermit null
-                                requests.map { item ->
-                                    PermissionRow(
-                                        item,
-                                        review.label,
-                                        review.icon,
-                                        review.description(item.name),
-                                        review.defaultDecision(item.name),
-                                        review.grants[item.name],
-                                    )
+    private suspend fun loadMember(id: String, entry: Entry, action: MemberApproval): Entry {
+        val (account, branding) =
+            if (entry.branding == null) {
+                coroutineScope {
+                    val resolvedBranding = async { memberConnectorBranding(action) }
+                    actions.memberApproval(action.target()) to resolvedBranding.await()
+                }
+            } else {
+                actions.memberApproval(action.target()) to entry.branding
+            }
+        val current = entries.value[id] ?: entry
+        return entry.copy(
+            review =
+                Review.Member(
+                    account,
+                    branding,
+                    chosenDuration = current.chosenDuration.takeIf { !account.enabled },
+                ),
+        )
+    }
+
+    private suspend fun loadPermissionsWithRetry(
+        id: String,
+        entry: Entry,
+        action: Permissions,
+        canRead: () -> Boolean,
+    ): Entry? {
+        val grouped = action.items.groupBy { it.slug }
+        val session = PermissionBatchSession(id, grouped.keys)
+        synchronized(activePermissionBatches) { activePermissionBatches.add(session) }
+        var attempt = 0
+        val rows =
+            try {
+                readWithBoundedRetry(canRead) {
+                    if (attempt++ > 0 && book.cards.takePending(id)) {
+                        session.reconcilePending()
+                    }
+                    loadPermissionsAttempt(grouped, session)
+                }
+            } finally {
+                synchronized(activePermissionBatches) { activePermissionBatches.remove(session) }
+            } ?: return null
+        val current = entries.value[id] ?: entry
+        val updated =
+            entry
+                .withChosenDuration(current.chosenDuration)
+                .withPermissions(rows.withActiveGrants(clock.now()))
+        // A read can confirm the last group of a previously partial save.
+        return if (!updated.needsPolicyChange) {
+            updated.withDuration(null).withChosenDuration(null)
+        } else {
+            updated
+        }
+    }
+
+    private suspend fun loadPermissionsAttempt(
+        grouped: Map<String, List<Permission>>,
+        session: PermissionBatchSession,
+    ): List<PermissionRow>? {
+        val now = clock.now()
+        val results = LinkedHashMap<String, List<PermissionRow>>(grouped.size)
+        val pending = mutableListOf<Pair<String, List<Permission>>>()
+        for ((slug, requests) in grouped) {
+            val cached = session.cached(slug, now)
+            if (cached != null) {
+                results[slug] = cached
+            } else {
+                pending.add(slug to requests)
+            }
+        }
+        if (pending.isNotEmpty()) {
+            val fetched =
+                try {
+                    coroutineScope {
+                        val reads = Semaphore(4)
+                        pending
+                            .map { (slug, requests) ->
+                                async {
+                                    reads.withPermit {
+                                        val startedVersion = session.versionOf(slug)
+                                        val review =
+                                            actions.permissionReview(slug)
+                                                ?: throw PermissionUnavailable()
+                                        if (requests.any { !review.supports(it.name) }) {
+                                            throw PermissionUnavailable()
+                                        }
+                                        val groupRows =
+                                            requests.map { item ->
+                                                PermissionRow(
+                                                    item,
+                                                    review.label,
+                                                    review.icon,
+                                                    review.description(item.name),
+                                                    review.defaultDecision(item.name),
+                                                    review.grants[item.name],
+                                                )
+                                            }
+                                        session.record(slug, startedVersion, groupRows)
+                                        slug to groupRows
+                                    }
                                 }
                             }
-                        }
+                            .awaitAll()
                     }
-                    .awaitAll()
-            if (groups.any { it == null }) null else groups.filterNotNull().flatten()
+                } catch (_: PermissionUnavailable) {
+                    currentCoroutineContext().ensureActive()
+                    return null
+                }
+            for ((slug, groupRows) in fetched) {
+                results[slug] = groupRows
+            }
         }
+        return grouped.keys.flatMap { results.getValue(it) }
+    }
 
     private fun syncEntry(id: String): Entry? {
         val raw = entries.value[id] ?: return null
@@ -488,7 +640,8 @@ internal constructor(
         }
     }
 
-    fun retryFollowup(id: String) = book.retryFollowup(id) { load(id, it) }
+    fun retryFollowup(id: String) =
+        book.retryFollowup(id) { current, canRead -> loadWithRetry(id, current, canRead) }
 
     // Only the request builder can signal this, before handing a write to the HTTP client.
     private class ReviewChanged : Exception()
@@ -589,7 +742,7 @@ internal constructor(
         val current = entries.value.getValue(id)
         val refreshed =
             try {
-                readWithBoundedRetry({ scope.isActive }) { load(id, current) }
+                loadWithRetry(id, current) { scope.isActive }
             } catch (error: ApiFailure) {
                 book.report(error)
                 val phase =

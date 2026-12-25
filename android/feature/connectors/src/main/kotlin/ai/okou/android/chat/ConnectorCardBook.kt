@@ -130,12 +130,12 @@ internal class ConnectorCardBook<E : ConnectorCardEntry>(
         return true
     }
 
-    fun retryFollowup(id: String, load: suspend (E) -> E) {
+    fun retryFollowup(id: String, load: suspend (E, () -> Boolean) -> E) {
         val raw = entries.value[id] ?: return
         if (raw.followup != FollowupState.Failed) return
         val entry = put(id, raw)
         if (!entry.canRetryFollowup) return
-        launchRead(id, entry, ReadPurpose.Retry, load)
+        launchReadWithRetry(id, entry, ReadPurpose.Retry, load)
     }
 
     fun launchRead(
@@ -143,6 +143,17 @@ internal class ConnectorCardBook<E : ConnectorCardEntry>(
         entry: E,
         purpose: ReadPurpose = ReadPurpose.Refresh,
         load: suspend (E) -> E,
+    ) {
+        launchReadWithRetry(id, entry, purpose) { target, canRead ->
+            readWithBoundedRetry(canRead) { load(target) }
+        }
+    }
+
+    fun launchReadWithRetry(
+        id: String,
+        entry: E,
+        purpose: ReadPurpose = ReadPurpose.Refresh,
+        load: suspend (E, () -> Boolean) -> E,
     ) {
         launchExclusive(
             id,
@@ -156,10 +167,8 @@ internal class ConnectorCardBook<E : ConnectorCardEntry>(
                 var loaded: E
                 do {
                     loaded =
-                        readWithBoundedRetry({
+                        load(entry) {
                             scope.isActive && (isConfirming(id) || cards.isVisible(id))
-                        }) {
-                            load(entry)
                         }
                     ensureActive()
                 } while (cards.takePending(id))
