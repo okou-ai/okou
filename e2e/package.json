@@ -22,6 +22,7 @@
   },
   "devDependencies": {
     "standardwebhooks": "1.4.2",
+    "stripe": "20.4.1",
     "tsx": "^4.23.16",
     "typescript": "7.0.2"
   }

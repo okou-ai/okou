@@ -24,6 +24,9 @@ importers:
       standardwebhooks:
         specifier: 1.4.2
         version: 1.4.2
+      stripe:
+        specifier: 20.4.1
+        version: 20.4.1(@types/node@26.6.12)
       tsx:
         specifier: ^4.23.16
         version: 4.23.16
@@ -345,6 +348,15 @@ packages:
   standardwebhooks@1.4.2:
     resolution: {integrity: sha512-o+vfJtMhDfyEYh9d8qdPcr4OWN7uhru7CARM+sGaGtvc4c8+Sc/tCCFIsixuZK+lGFexM1TRXY4rAKUe7QUHbA==}
 
+  stripe@20.4.1:
+    resolution: {integrity: sha512-axCguHItc8Sxt0HC6aSkdVRPffjYPV7EQqZRb2GkIa8FzWDycE7nHJM19C6xAIynH1Qp1/BHiopSi96jGBxT0w==}
+    engines: {node: '>=16'}
+    peerDependencies:
+      '@types/node': '>=16'
+    peerDependenciesMeta:
+      '@types/node':
+        optional: true
+
   tsx@4.23.16:
     resolution: {integrity: sha512-AdAQF29QXfohymtFo7DAJVTfkiWrfPNVxlfs0vrS9Sly/FZfPBJRG308k51LNHY6lxPCdjIlxKwCGVY2kyqmKA==}
     engines: {node: '>=18.0.0'}
@@ -551,6 +563,10 @@ snapshots:
       playwright-core: 1.66.0
 
   standardwebhooks@1.4.2: {}
+
+  stripe@20.4.1(@types/node@26.6.12):
+    optionalDependencies:
+      '@types/node': 26.6.12
 
   tsx@4.23.16:
     dependencies:
