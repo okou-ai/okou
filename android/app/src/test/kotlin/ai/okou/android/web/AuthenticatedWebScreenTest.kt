@@ -319,10 +319,8 @@ internal class AuthenticatedWebScreenTest : ActivityComposeFixture() {
                 "transfer:$destination",
             )
         assertEquals(expected, backend.events)
-        assertTrue(view.settings.javaScriptEnabled)
-        assertTrue(view.settings.domStorageEnabled)
-        assertFalse(view.settings.allowFileAccess)
-        assertFalse(view.settings.allowContentAccess)
+        assertAllTrue(view.settings.javaScriptEnabled, view.settings.domStorageEnabled)
+        assertAllFalse(view.settings.allowFileAccess, view.settings.allowContentAccess)
         assertEquals(WebSettings.MIXED_CONTENT_NEVER_ALLOW, view.settings.mixedContentMode)
         assertTrue(view.settings.supportMultipleWindows())
         // Overflow "Open in browser" uses the safe destination URL, never the Clerk transfer URL.

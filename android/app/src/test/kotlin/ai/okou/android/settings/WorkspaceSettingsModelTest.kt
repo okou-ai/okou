@@ -542,14 +542,12 @@ internal class WorkspaceSettingsModelTest : WorkspaceSettingsModelTestFixture() 
                 m.creditBalance.state.first {
                     it.usagePack.value != null && it.workspaceCredits.value != null
                 }
-            assertEquals(1, usagePackReads)
-            assertEquals(1, billingReads)
+            assertEachCount(1, usagePackReads, billingReads)
 
             invalidations.emit(WorkspaceSettingsRealtimeInvalidation(billing = true))
             usagePackSecond.await()
             billingSecond.await()
-            assertEquals(2, usagePackReads)
-            assertEquals(2, billingReads)
+            assertEachCount(2, usagePackReads, billingReads)
 
             val _ = m.openAccounts()
             assertEquals(1, accountReads)
@@ -619,18 +617,14 @@ internal class WorkspaceSettingsModelTest : WorkspaceSettingsModelTestFixture() 
             accountsSecond.await()
             usageSecond.await()
             modelsSecond.await()
-            assertEquals(2, accountReads)
-            assertEquals(2, usageReads)
-            assertEquals(2, modelReads)
+            assertEachCount(2, accountReads, usageReads, modelReads)
             assertNotNull(m.defaultModel.state.value.options)
 
             invalidations.emit(WorkspaceSettingsRealtimeInvalidation(resync = true))
             accountsThird.await()
             usageThird.await()
             modelsThird.await()
-            assertEquals(3, accountReads)
-            assertEquals(3, usageReads)
-            assertEquals(3, modelReads)
+            assertEachCount(3, accountReads, usageReads, modelReads)
         }
 
     @Test
@@ -931,8 +925,7 @@ internal class WorkspaceSettingsModelTest : WorkspaceSettingsModelTestFixture() 
                 assertEquals(initialOrder, updated.map { it.id })
                 assertTrue(expected, updated.all { it.planType == expected })
                 assertNull(model.accts.refreshFailure)
-                assertFalse(model.accts.unavailable)
-                assertFalse(model.accts.refreshing)
+                assertAllFalse(model.accts.unavailable, model.accts.refreshing)
                 store.clear()
                 assertCached(api, seed, cache, updated)
             }
@@ -1048,8 +1041,7 @@ internal class WorkspaceSettingsModelTest : WorkspaceSettingsModelTestFixture() 
                 assertEquals(11, reads)
                 assertTrue(m.accts.unavailable)
                 assertNotNull(m.accts.refreshFailure)
-                assertFalse(m.accts.initialFailure)
-                assertFalse(m.accts.refreshing)
+                assertAllFalse(m.accts.initialFailure, m.accts.refreshing)
                 assertTrue(checkNotNull(m.accts.value).all { it.planType == "plus" })
             } finally {
                 collector.cancel()

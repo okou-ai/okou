@@ -245,8 +245,7 @@ internal class ConnectorAccountNamingModelTest : ConnectorModelTestFixture() {
                     it.action == null &&
                     it.accounts.data?.none { saved -> saved.id == CONNECTOR_GMAIL_ACCOUNT } == true
             }
-            assertNull(afterNotFound.action)
-            assertNull(model.renameEditor)
+            assertAllNull(afterNotFound.action, model.renameEditor)
             assertEquals(1, fixture.renameRequests.get())
         }
 

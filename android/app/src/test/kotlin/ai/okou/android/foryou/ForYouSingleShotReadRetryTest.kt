@@ -502,11 +502,8 @@ class ForYouSingleShotReadRetryTest : AppFilesFixture() {
         assertTrue(state.readFailed)
         assertEquals(0L, state.unreadCount)
         assertFalse(state.busy)
-        assertNull(state.refreshFailure)
-        assertNull(state.notice)
-        assertNull(state.initialReadStartedAt)
-        assertTrue(state.sourceTitles.isEmpty())
-        assertTrue(state.unavailableSources.isEmpty())
+        assertAllNull(state.refreshFailure, state.notice, state.initialReadStartedAt)
+        assertAllTrue(state.sourceTitles.isEmpty(), state.unavailableSources.isEmpty())
     }
 
     private fun TestScope.seedDeck(
@@ -821,8 +818,7 @@ class ForYouSingleShotReadRetryTest : AppFilesFixture() {
             withHeldDeck(service, model, resetAttempts = true) { heldSession ->
                 model.load()
                 fail(heldSession, ApiFailure.UpdateRequired(RequiredUpdate("2.0.0")))
-                assertEquals(1, service.cardAttempts)
-                assertEquals(1, sessionFailures.size)
+                assertEachCount(1, service.cardAttempts, sessionFailures.size)
                 assertEvicted(model.state.value)
             }
         }
@@ -940,12 +936,10 @@ class ForYouSingleShotReadRetryTest : AppFilesFixture() {
             }
             cancelAll(staleDeck, staleSummary) {
                 seedDeck(service, model)
-                assertEquals(1, service.cardAttempts)
-                assertEquals(1, service.unreadAttempts)
+                assertEachCount(1, service.cardAttempts, service.unreadAttempts)
                 // Cancel first deck & summary via foreground(false), then start replacement reads.
                 seedDeck(service, model, reopen = true)
-                assertEquals(2, service.cardAttempts)
-                assertEquals(2, service.unreadAttempts)
+                assertEachCount(2, service.cardAttempts, service.unreadAttempts)
                 // Late 403 failures from the cancelled deck and summary must be ignored.
                 val _ = staleDeck.completeExceptionally(httpError(403))
                 fail(staleSummary, httpError(403))

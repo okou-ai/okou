@@ -718,8 +718,7 @@ internal class ComposerFeedbackUiTest : TextSelectionFixture() {
             assertFalse(items.hasKey(MenuKeys.Fork))
             invokeMenuItem(provider, quoteItem)
             val selection = checkNotNull(captured)
-            assertNull(selection.eventId)
-            assertNull(selection.range)
+            assertAllNull(selection.eventId, selection.range)
             val expected =
                 ComposerFeedbackSource.Mail("mail-1", MailStatus.SENT, sentId = "gmail-msg-99")
             assertEquals(expected, selection.source)

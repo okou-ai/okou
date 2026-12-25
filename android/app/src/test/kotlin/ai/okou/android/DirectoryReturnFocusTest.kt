@@ -355,12 +355,8 @@ internal class DirectoryReturnFocusTest : ActivityComposeFixture() {
         // and resets scroll positions to index 0.
         updateAndSettle { keyword = "beta" }
         compose.runOnIdle {
-            assertEquals(null, workflowFocus.pending)
-            assertEquals(null, connectorFocus.pending)
-            assertEquals(null, computersFocus.pending)
-            assertEquals(null, workflowOpening)
-            assertEquals(null, connectorOpening)
-            assertEquals(null, computersOpening)
+            assertAllNull(workflowFocus.pending, connectorFocus.pending, computersFocus.pending)
+            assertAllNull(workflowOpening, connectorOpening, computersOpening)
             assertEquals(0, workflowPos.firstVisibleItemIndex)
             assertEquals(0, connectorPos.firstVisibleItemIndex)
             assertEquals(0, computersPos.firstVisibleItemIndex)

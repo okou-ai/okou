@@ -620,8 +620,7 @@ internal class ComposerDraftReadTest : ComposerJournalTestFixture() {
             runStep { model.open(target) }
         }
         val draft = checkNotNull(model.awaitSync(durable = true).draft(target))
-        assertFalse(draft.hasContent)
-        assertFalse(draft.needsSave)
+        assertAllFalse(draft.hasContent, draft.needsSave)
         val requests = f.api.requests.filter { it.requestUrl?.encodedPath == path }
         assertEquals(listOf("GET", "PUT", "GET", "PUT"), requests.map { it.method })
         val clear = requests.last().jsonBody()

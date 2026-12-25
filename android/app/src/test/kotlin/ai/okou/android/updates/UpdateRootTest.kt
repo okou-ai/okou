@@ -340,8 +340,7 @@ internal class UpdateRootTest : UpdateRootTestFixture() {
         val version =
             strText(UiR.string.updates_installed, app.installedVersion.name, unmerged = true)
                 .displayedBounds()
-        assertTrue(version.top >= title.bottom)
-        assertTrue(status.left >= title.right)
+        assertAllTrue(version.top >= title.bottom, status.left >= title.right)
         assertTrue(status.top >= title.top && status.bottom <= version.bottom)
     }
 

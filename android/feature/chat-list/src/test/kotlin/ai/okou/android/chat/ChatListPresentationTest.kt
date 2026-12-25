@@ -191,8 +191,7 @@ internal class ChatListPresentationTest : ChatListTestFixture() {
         assertFalse(ChatRowAction.Pin in state.rowActions(unpinned, unresolvedGroup, 0))
         val actions = state.rowActions(member, projectGroup, 0)
         assertTrue(ChatRowAction.Unpin in actions)
-        assertFalse(ChatRowAction.MovePinUp in actions)
-        assertFalse(ChatRowAction.MovePinDown in actions)
+        assertAllFalse(ChatRowAction.MovePinUp in actions, ChatRowAction.MovePinDown in actions)
 
         val mutedMember = member.copy(muted = true)
         val mutedPeer = hidden.copy(id = "muted-peer", hidden = false, muted = true)

@@ -573,13 +573,11 @@ internal class ForYouChromeAndNavigationRootTest : ForYouRootFixture() {
         assertTrue(diagnostic, !hasAny(isDialog()))
         withComposer { composer ->
             val visit = checkNotNull(composer.draftPreviewVisit)
-            assertFalse(visit.inModal)
-            assertFalse(visit.restoreKeyboard)
+            assertAllFalse(visit.inModal, visit.restoreKeyboard)
         }
         returnAndAssertDraft(caret, expectUnfocused = true)
         withComposer { composer ->
-            assertNull(composer.draftPreviewVisit)
-            assertNull(composer.draftPreviewReturn)
+            assertAllNull(composer.draftPreviewVisit, composer.draftPreviewReturn)
         }
     }
 
@@ -1388,8 +1386,7 @@ internal class ForYouDirectionRootTest : ForYouRootFixture() {
             awaitText("Updated interview follow-up")
             option.scrollAndClick()
             waitUntilMainIdle { fixture.consumes.size >= 2 || fixture.composer.inputs.isNotEmpty() }
-            assertTrue(fixture.composer.inputs.isEmpty())
-            assertTrue(fixture.composer.created.isEmpty())
+            assertAllTrue(fixture.composer.inputs.isEmpty(), fixture.composer.created.isEmpty())
             awaitConversation("Personal chat")
             input.assertTextContains("Sort the interview notes into next steps.")
         }
@@ -1414,8 +1411,7 @@ internal class ForYouDirectionRootTest : ForYouRootFixture() {
         option.scrollAndClick()
         awaitText(NEXT_SUGGESTION_TITLE)
         assertEquals(2, fixture.consumes.size)
-        assertTrue(fixture.composer.created.isEmpty())
-        assertTrue(fixture.composer.inputs.isEmpty())
+        assertAllTrue(fixture.composer.created.isEmpty(), fixture.composer.inputs.isEmpty())
     }
 
     @Test
@@ -1549,8 +1545,7 @@ internal class ForYouDirectionRootTest : ForYouRootFixture() {
 
         tag("composer_destination").assertDoesNotExist()
         input.assertTextContains(SUGGESTION_NOTE)
-        assertTrue(feed.composer.created.isEmpty())
-        assertTrue(feed.composer.inputs.isEmpty())
+        assertAllTrue(feed.composer.created.isEmpty(), feed.composer.inputs.isEmpty())
         send.assertEnabledAndClick()
         awaitText(NEXT_SUGGESTION_TITLE)
         val accepted = feed.composer.inputs.values.single()
@@ -1613,8 +1608,7 @@ internal class ForYouDirectionRootTest : ForYouRootFixture() {
         assertTrue(fixture.consumes.isEmpty())
         option.scrollAndClick()
         waitUntilMainIdle { fixture.consumes.isNotEmpty() || fixture.composer.inputs.isNotEmpty() }
-        assertTrue(fixture.composer.inputs.isEmpty())
-        assertTrue(fixture.composer.created.isEmpty())
+        assertAllTrue(fixture.composer.inputs.isEmpty(), fixture.composer.created.isEmpty())
         awaitConversation("Personal chat")
         input.assertTextContains("Sort the interview notes into next steps.")
     }

@@ -835,8 +835,7 @@ internal class ArtifactPdfFindAndSelectionQuoteTest : ArtifactPreviewFixture() {
                 )
             matchReads = 0
             val offscreenHighlights = highlights(0)
-            assertEquals(200, offscreenHighlights.size)
-            assertEquals(200, matchReads)
+            assertEachCount(200, offscreenHighlights.size, matchReads)
             assertEquals(0, offscreenHighlights.first().area.pageNum)
             assertEquals(PdfHighlightActiveColor, offscreenHighlights.first().color)
             assertEquals(1, offscreenHighlights.count { it.color == PdfHighlightActiveColor })
@@ -845,8 +844,7 @@ internal class ArtifactPdfFindAndSelectionQuoteTest : ArtifactPreviewFixture() {
             val middleHitIndex = middlePage * hitsPerPage + 5
             matchReads = 0
             val overlapHighlights = highlights(middleHitIndex)
-            assertEquals(160, overlapHighlights.size)
-            assertEquals(160, matchReads)
+            assertEachCount(160, overlapHighlights.size, matchReads)
             assertEquals(1, overlapHighlights.count { it.color == PdfHighlightActiveColor })
             assertEquals(
                 middlePage,
@@ -861,8 +859,7 @@ internal class ArtifactPdfFindAndSelectionQuoteTest : ArtifactPreviewFixture() {
 
             matchReads = 0
             val tailHighlights = highlights(prevWrapIdx)
-            assertEquals(200, tailHighlights.size)
-            assertEquals(200, matchReads)
+            assertEachCount(200, tailHighlights.size, matchReads)
             assertEquals(pageCount - 1, tailHighlights.last().area.pageNum)
             assertEquals(PdfHighlightActiveColor, tailHighlights.last().color)
         }

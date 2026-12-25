@@ -522,13 +522,11 @@ internal class CreditBalanceSettingsTest : WorkspaceSettingsModelTestFixture() {
             assertNotNull(m.credit.memberCredits.value)
             nowMonotonic += 660_000L
             m.visible(Dest.MemberCreditBalances)
-            assertNull(m.credit.orgMembers.value)
-            assertNull(m.credit.memberCredits.value)
+            assertAllNull(m.credit.orgMembers.value, m.credit.memberCredits.value)
             val expiredFailure = m.awaitCredit {
                 it.orgMembers.initialFailure && it.memberCredits.initialFailure
             }
-            assertNull(expiredFailure.orgMembers.value)
-            assertNull(expiredFailure.memberCredits.value)
+            assertAllNull(expiredFailure.orgMembers.value, expiredFailure.memberCredits.value)
             assertFalse(expiredFailure.showMemberCreditBalances)
             assertNull(expiredFailure.refreshFailure)
 
@@ -545,8 +543,7 @@ internal class CreditBalanceSettingsTest : WorkspaceSettingsModelTestFixture() {
             m.reopen(Dest.MemberCreditBalances)
             val revoked = m.awaitCredit { !it.showWorkspaceCredits }
             assertFalse(revoked.showMemberCreditBalances)
-            assertNull(revoked.orgMembers.value)
-            assertNull(revoked.memberCredits.value)
+            assertAllNull(revoked.orgMembers.value, revoked.memberCredits.value)
             assertNull(revoked.workspaceCredits.value)
             assertEquals(860L, revoked.usagePack.value?.totalCredits)
         }
@@ -625,8 +622,7 @@ internal class CreditBalanceSettingsTest : WorkspaceSettingsModelTestFixture() {
                 releaseRetry.complete(Unit)
                 val recovered = admin.awaitCredit { it.showMemberCreditBalances }
                 assertNotNull(recovered.memberCredits.value)
-                assertFalse(recovered.memberCredits.unavailable)
-                assertFalse(recovered.usagePack.unavailable)
+                assertAllFalse(recovered.memberCredits.unavailable, recovered.usagePack.unavailable)
             }
 
             // A non-admin never populates memberCredits or requests workspace billing.
@@ -673,8 +669,7 @@ internal class CreditBalanceSettingsTest : WorkspaceSettingsModelTestFixture() {
                 it.orgMembers.value == null && it.memberCredits.value == null
             }
             assertFalse(cleared.showMemberCreditBalances)
-            assertNull(cleared.orgMembers.value)
-            assertNull(cleared.memberCredits.value)
+            assertAllNull(cleared.orgMembers.value, cleared.memberCredits.value)
         }
 
     @Test

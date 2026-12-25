@@ -227,8 +227,7 @@ internal class MemberConfirmationElicitationModelTest : MemberConfirmationModelT
             assertNull(state.inlineWriteIn)
             model.selectInlineChoice(request, JsonPrimitive("other"))
             submit()
-            assertTrue(backend.answers.isEmpty())
-            assertTrue(composer.writes.isEmpty())
+            assertAllTrue(backend.answers.isEmpty(), composer.writes.isEmpty())
         }
         runWithModel(switches = switches) {
             val grant = activateGrant()
@@ -236,8 +235,7 @@ internal class MemberConfirmationElicitationModelTest : MemberConfirmationModelT
             model.selectInlineChoice(grant, JsonPrimitive("other"))
             submit(grant)
             assertEquals(0, backend.reverifyCount)
-            assertTrue(backend.answers.isEmpty())
-            assertTrue(composer.writes.isEmpty())
+            assertAllTrue(backend.answers.isEmpty(), composer.writes.isEmpty())
         }
     }
 
@@ -451,8 +449,7 @@ internal class MemberConfirmationElicitationModelTest : MemberConfirmationModelT
             assertEquals(Idle, reconciled.entry)
             val expected = Answered(memberGrantForm().payload, savedCallback.toElicitation())
             assertEquals(expected, reconciled.memberConfirmation)
-            assertEquals(1, backend.reverifyCount)
-            assertEquals(1, backend.answers.size)
+            assertEachCount(1, backend.reverifyCount, backend.answers.size)
             assertTrue(composer.writes.isEmpty())
         }
         runWithModel {
@@ -513,8 +510,7 @@ internal class MemberConfirmationElicitationModelTest : MemberConfirmationModelT
         onRead { memberGrantForm() }
         submit(grant)
         assertTrue(card(grant).isUnavailable)
-        assertEquals(1, backend.reverifyCount)
-        assertEquals(1, backend.answers.size)
+        assertEachCount(1, backend.reverifyCount, backend.answers.size)
         assertTrue(composer.writes.isEmpty())
     }
 
@@ -556,8 +552,7 @@ internal class MemberConfirmationElicitationModelTest : MemberConfirmationModelT
         model.edit(second, "note", JsonPrimitive("Shared edit"))
         submit(second)
 
-        assertEquals(1, backend.reads.size)
-        assertEquals(1, backend.answers.size)
+        assertEachCount(1, backend.reads.size, backend.answers.size)
         assertEquals(Sent, card(request).entry)
         assertEquals(Sent, card(second).entry)
     }
@@ -597,8 +592,7 @@ internal class MemberConfirmationElicitationModelTest : MemberConfirmationModelT
         runStep { history.value = ConversationUiState() }
         assertEquals(Revoked, card(grant).entry)
         assertEquals(1, backend.reverifyCount)
-        assertTrue(backend.answers.isEmpty())
-        assertTrue(composer.writes.isEmpty())
+        assertAllTrue(backend.answers.isEmpty(), composer.writes.isEmpty())
     }
 
     @Test
@@ -614,8 +608,7 @@ internal class MemberConfirmationElicitationModelTest : MemberConfirmationModelT
 
         assertEquals(1, backend.reads.size)
         assertEquals(Unavailable, card(spoofed).memberConfirmation)
-        assertTrue(backend.answers.isEmpty())
-        assertTrue(composer.writes.isEmpty())
+        assertAllTrue(backend.answers.isEmpty(), composer.writes.isEmpty())
         assertNull(card(spoofed).editor)
     }
 
@@ -1085,8 +1078,7 @@ internal class MemberConfirmationRefreshModelTest : MemberConfirmationModelTestF
                 assertEquals(2, backend.reads.size)
                 submit(grant)
                 assertEquals(Sent, card(grant).entry)
-                assertEquals(1, backend.reverifyCount)
-                assertEquals(1, backend.answers.size)
+                assertEachCount(1, backend.reverifyCount, backend.answers.size)
                 assertEquals(1, composer.writes.size)
             }
             runCurrent()
@@ -1110,8 +1102,7 @@ internal class MemberConfirmationRefreshModelTest : MemberConfirmationModelTestF
             }
             runCurrent()
             assertEquals(Sent, card().entry)
-            assertEquals(1, backend.answers.size)
-            assertEquals(1, composer.writes.size)
+            assertEachCount(1, backend.answers.size, composer.writes.size)
         }
         // Rejected answer cannot be re-enabled by resync; unconfirmed preserves reconciliation.
         runWithModel {
@@ -1153,8 +1144,7 @@ internal class MemberConfirmationRefreshModelTest : MemberConfirmationModelTestF
             assertEquals(Idle, card(grant).entry)
             val expected = Answered(memberGrantForm().payload, callback.toElicitation())
             assertEquals(expected, card(grant).memberConfirmation)
-            assertEquals(1, backend.reverifyCount)
-            assertEquals(1, backend.answers.size)
+            assertEachCount(1, backend.reverifyCount, backend.answers.size)
             assertTrue(composer.writes.isEmpty())
         }
     }

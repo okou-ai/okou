@@ -256,8 +256,7 @@ internal class VoiceInputTest : VoiceInputTestFixture() {
             startVoice(voice, holding = true)
             assertFalse(editor.keyboardRequested)
             runStep { release.complete(VoiceResult(wave, VoiceAction.Text)) }
-            assertTrue(voice.converting)
-            assertTrue(editor.keyboardRequested)
+            assertAllTrue(voice.converting, editor.keyboardRequested)
             editor.keyboardRequested = false
             settleAfter { transcript.complete("Hello") }
             assertFalse(editor.keyboardRequested)
@@ -532,8 +531,7 @@ internal class VoiceInputTest : VoiceInputTestFixture() {
             checkNotNull(service.drafts.getValue(existingRemote).editableContent())
                 .attachments
                 .single()
-        assertTrue(clip.voice)
-        assertTrue(service.requests.isEmpty())
+        assertAllTrue(clip.voice, service.requests.isEmpty())
         val restored = openIdle(create, replace = true)
         val saved = restored.attachments().single()
         assertEquals(clip, saved.reference)
@@ -744,8 +742,7 @@ internal class VoiceComposerTargetTest : VoiceInputTestFixture() {
             assertEquals(TextRange(11), editor.selection)
             assertTrue(model.attachments(target).isEmpty())
             assertTrue(model.entry().text.isEmpty())
-            assertTrue(service.requests.isEmpty())
-            assertTrue(service.firstInputs.isEmpty())
+            assertAllTrue(service.requests.isEmpty(), service.firstInputs.isEmpty())
         }
 
     @Test

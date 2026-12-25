@@ -212,8 +212,7 @@ internal class ModelProviderIconsTest : SettingsLayoutFixture() {
         val weeklyBar = text("Weekly limit").getUnclippedBoundsInRoot()
         val fableBar = text("Fable weekly limit").getUnclippedBoundsInRoot()
         // As iOS draws allowances: one full-width meter per row, shortest window first.
-        assertTrue(shortBar.bottom <= weeklyBar.top)
-        assertTrue(fableBar.top >= weeklyBar.bottom)
+        assertAllTrue(shortBar.bottom <= weeklyBar.top, fableBar.top >= weeklyBar.bottom)
         assertEquals(shortBar.left, weeklyBar.left)
         assertEquals(shortBar.left, fableBar.left)
         assertEquals(shortBar.right, weeklyBar.right)

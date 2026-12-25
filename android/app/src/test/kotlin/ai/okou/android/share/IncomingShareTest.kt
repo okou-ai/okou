@@ -185,8 +185,7 @@ class IncomingShareTest {
                 }
             try {
                 controller.create()
-                assertTrue(activity.isFinishing)
-                assertTrue(publishedBeforeLaunch)
+                assertAllTrue(activity.isFinishing, publishedBeforeLaunch)
 
                 val pending = app.incomingShares.pending.value
                 assertEquals("Review this spec", pending?.text)

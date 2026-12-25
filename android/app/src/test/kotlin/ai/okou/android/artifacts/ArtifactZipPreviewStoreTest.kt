@@ -520,8 +520,7 @@ class ArtifactZipPreviewStoreTest : AppFilesFixture() {
             model.previewStore.prepareNeighbors(visit, index = 1, ready = true)
             assertNull(model.await<ArtifactContent.PreparedFile>(localId).access?.save)
             assertNull(model.await<ArtifactContent.PreparedFile>(corruptId).access?.save)
-            assertEquals(0, localDownloads.get())
-            assertEquals(0, corruptDownloads.get())
+            assertEachCount(0, localDownloads.get(), corruptDownloads.get())
 
             visit.selectedIndex = 0
             model.select(localId, localItem)

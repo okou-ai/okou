@@ -2982,8 +2982,7 @@ internal class ArtifactPreviewRootTest : ArtifactCatalogRootTestFixture() {
             assertMissing(actions, text("Original image unavailable"))
             assertEquals(0, extraInfoReads.get())
             assertEquals(listOf(cover.readyReference), cover.originals.toList())
-            assertTrue(cover.thumbnails.isEmpty())
-            assertTrue(fixture.requestedDownloads.isEmpty())
+            assertAllTrue(cover.thumbnails.isEmpty(), fixture.requestedDownloads.isEmpty())
         }
     }
 

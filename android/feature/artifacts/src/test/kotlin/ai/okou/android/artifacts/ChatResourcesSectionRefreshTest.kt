@@ -217,11 +217,9 @@ class ChatResourcesSectionRefreshTest {
                 }
                 assertNull(cache.relatedSaved.receive())
                 runCurrent()
-                assertNull(denied.relatedChats.confirmed)
-                assertNull(denied.relatedChats.refreshFailure)
+                assertAllNull(denied.relatedChats.confirmed, denied.relatedChats.refreshFailure)
                 assertFalse(catalog.value.relatedChats.checking)
-                assertEquals(1, childrenRequests.get())
-                assertEquals(1, communicationsRequests.get())
+                assertEachCount(1, childrenRequests.get(), communicationsRequests.get())
                 if (status == 401) {
                     assertEquals(401, (sessionFailures.single() as ApiFailure.Http).status)
                 } else assertTrue(sessionFailures.isEmpty())
@@ -254,8 +252,7 @@ class ChatResourcesSectionRefreshTest {
                 assertTrue(api.cancelledRequests.tryReceive().isFailure)
                 assertTrue(interim.checking)
                 assertEquals(listOf("Workflow v1"), interim.confirmed?.items?.map { it.title })
-                assertFalse(interim.failed)
-                assertFalse(interim.denied)
+                assertAllFalse(interim.failed, interim.denied)
                 assertNull(interim.refreshFailure)
                 assertTrue(failures.isEmpty())
 
@@ -347,29 +344,23 @@ class ChatResourcesSectionRefreshTest {
 
                 val interim = catalog.value
                 assertTrue(interim.relatedChats.checking)
-                assertNull(interim.relatedChats.confirmed)
-                assertNull(interim.relatedChats.failure)
+                assertAllNull(interim.relatedChats.confirmed, interim.relatedChats.failure)
                 assertNull(interim.relatedChats.refreshFailure)
                 assertTrue(interim.workflows.checking)
                 assertNull(interim.workflows.confirmed)
-                assertFalse(interim.workflows.failed)
-                assertFalse(interim.workflows.denied)
+                assertAllFalse(interim.workflows.failed, interim.workflows.denied)
                 assertNull(interim.workflows.refreshFailure)
-                assertTrue(relatedFailures.isEmpty())
-                assertTrue(workflowFailures.isEmpty())
+                assertAllTrue(relatedFailures.isEmpty(), workflowFailures.isEmpty())
 
                 rounds.releaseFollowUp.countDown()
                 val settled = catalog.first { !it.relatedChats.checking && !it.workflows.checking }
                 assertNull(settled.relatedChats.confirmed)
                 assertEquals(RelatedChatReadFailure.Temporary, settled.relatedChats.failure)
-                assertNull(settled.relatedChats.refreshFailure)
-                assertNull(settled.workflows.confirmed)
+                assertAllNull(settled.relatedChats.refreshFailure, settled.workflows.confirmed)
                 assertTrue(settled.workflows.failed)
                 assertNull(settled.workflows.refreshFailure)
-                assertTrue(relatedFailures.isEmpty())
-                assertTrue(workflowFailures.isEmpty())
-                assertEquals(6, childrenAttempts.get())
-                assertEquals(6, communicationsAttempts.get())
+                assertAllTrue(relatedFailures.isEmpty(), workflowFailures.isEmpty())
+                assertEachCount(6, childrenAttempts.get(), communicationsAttempts.get())
                 assertEquals(6, workflowAttempts.get())
             }
         }

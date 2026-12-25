@@ -79,8 +79,7 @@ class ArtifactLinkAccessTest {
                 editor.refreshReady()
                 editor.refresh()
                 val revoked = editor.state.first { it.phase == ArtifactLinkPhase.Unavailable }
-                assertNull(revoked.confirmed)
-                assertNull(revoked.usable)
+                assertAllNull(revoked.confirmed, revoked.usable)
                 assertFalse(revoked.refreshing)
             }
         }
@@ -110,8 +109,7 @@ class ArtifactLinkAccessTest {
 
             editor.refresh()
             val failed = editor.state.first { it.phase == ArtifactLinkPhase.ReadFailed }
-            assertNull(failed.confirmed)
-            assertNull(failed.usable)
+            assertAllNull(failed.confirmed, failed.usable)
             assertFalse(failed.refreshing)
         }
     }

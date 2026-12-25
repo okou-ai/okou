@@ -289,8 +289,7 @@ class SessionWorkspaceSetupModelTest : SessionModelTestFixture() {
             val empty = model.uiState.value
             assertEquals(0, createCalls())
             assertEquals(SessionStage.ChooseWorkspace, empty.stage)
-            assertTrue(empty.memberships.isEmpty())
-            assertTrue(empty.canCreateWorkspace)
+            assertAllTrue(empty.memberships.isEmpty(), empty.canCreateWorkspace)
             act(model) { retry(it) }
             assertEquals(0, createCalls())
             model.assertStage(SessionStage.ChooseWorkspace)
@@ -401,8 +400,7 @@ class SessionWorkspaceSetupModelTest : SessionModelTestFixture() {
             model.acceptInvitation(invitation.id, checking.generation)
             runStep { model.chooseWorkspace(existing.id, checking.generation) }
             assertEquals(0, createCalls())
-            assertEquals(0, acceptCalls)
-            assertEquals(0, selectCalls)
+            assertEachCount(0, acceptCalls, selectCalls)
             completeAndRun(checkGate, Unit)
             assertFalse(model.uiState.value.checkingWorkspace)
         }

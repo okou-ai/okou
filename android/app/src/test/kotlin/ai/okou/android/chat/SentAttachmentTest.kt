@@ -438,8 +438,7 @@ internal class SentAttachmentTest : ActivityFileFixture() {
         val beforeBack = requests.size
         compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
         waitExists(thumbnail, useUnmergedTree = true)
-        assertTrue(beforeBack >= 4)
-        assertTrue(requests.size > beforeBack)
+        assertAllTrue(beforeBack >= 4, requests.size > beforeBack)
         assertEquals(setOf(marked.id), requests.toSet())
     }
 

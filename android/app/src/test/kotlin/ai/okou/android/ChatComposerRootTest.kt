@@ -692,8 +692,7 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
                 val unsupportedTierWrite = requests.elementAt(4)
                 assertEquals("medium", unsupportedTierWrite.str("reasoningEffort"))
                 assertEquals(JsonNull, unsupportedTierWrite.getValue("codexServiceTier"))
-                assertTrue(app.fixture.created.isEmpty())
-                assertTrue(app.modelFixture.writes.isEmpty())
+                assertAllTrue(app.fixture.created.isEmpty(), app.modelFixture.writes.isEmpty())
                 waitGone(saveNotice)
                 chooseEffort("High")
                 waitSingleNotice(saveFailure, inPicker)
@@ -1295,8 +1294,7 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
             tag("open_conversation_queue").gone()
             input().assertTextContains("Newer draft 你好")
             sendButton().assertIsEnabled()
-            assertEquals(1, app.fixture.inputs.size)
-            assertEquals(1, app.fixture.created.size)
+            assertEachCount(1, app.fixture.inputs.size, app.fixture.created.size)
             val actualValue =
                 app.fixture.requests.count { it.requestUrl?.encodedPath == "/api/chat/events" }
             assertEquals(1, actualValue)

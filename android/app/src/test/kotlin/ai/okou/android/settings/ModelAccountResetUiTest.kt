@@ -359,8 +359,7 @@ internal class ModelAccountResetUiTest : ActivityFileFixture() {
         val shortQuota = text("5-hour limit")
         val weeklyQuota = text("Weekly limit")
         assertTrue(shortQuota.bounds().bottom <= weeklyQuota.bounds().top)
-        assertTrue(inlineAction.top >= inlineMeta.bottom)
-        assertTrue(inlineAction.height >= 48.dp)
+        assertAllTrue(inlineAction.top >= inlineMeta.bottom, inlineAction.height >= 48.dp)
         compose.runOnIdle {
             width.intValue = 320
             fontScale.floatValue = 2.0f
@@ -375,15 +374,12 @@ internal class ModelAccountResetUiTest : ActivityFileFixture() {
         val stackedMeta = textBounds("Resets available")
         val stackedExpiry = textBounds("Expires", substring = true)
         val stackedAction = textBounds("Reset usage", displayed = true)
-        assertTrue(email.bottom <= plan.top)
-        assertTrue(plan.left >= email.left)
+        assertAllTrue(email.bottom <= plan.top, plan.left >= email.left)
         assertEquals(email.left, short.left)
         assertEquals(short.left, weekly.left)
-        assertTrue(shortLabel.bottom <= weeklyLabel.top)
-        assertTrue(weeklyLabel.bottom <= credits.top)
+        assertAllTrue(shortLabel.bottom <= weeklyLabel.top, weeklyLabel.bottom <= credits.top)
         assertTrue(stackedExpiry.top >= stackedMeta.bottom)
-        assertTrue(stackedAction.top >= stackedExpiry.bottom)
-        assertTrue(stackedAction.right <= 296.dp)
+        assertAllTrue(stackedAction.top >= stackedExpiry.bottom, stackedAction.right <= 296.dp)
         assertTrue(stackedAction.height >= 48.dp)
         val dualQuota = weeklyQuota.bounds()
         compose.runOnIdle {

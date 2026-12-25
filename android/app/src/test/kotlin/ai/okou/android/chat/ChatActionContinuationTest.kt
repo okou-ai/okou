@@ -130,10 +130,8 @@ class ChatActionContinuationTest {
         assertEquals(Followup.Rejected, Followup.Sent.reconcile(Delivery.Rejected))
         assertEquals(Followup.Rejected, Followup.Rejected.reconcile(Delivery.Sent))
         assertEquals(Followup.Revoked, Followup.Revoked.reconcile(Delivery.Sent))
-        assertTrue(Followup.Idle.canSend)
-        assertTrue(Followup.Failed.canSend)
-        assertFalse(Followup.Sending.canSend)
-        assertFalse(Followup.Sent.canSend)
+        assertAllTrue(Followup.Idle.canSend, Followup.Failed.canSend)
+        assertAllFalse(Followup.Sending.canSend, Followup.Sent.canSend)
     }
 
     @Test

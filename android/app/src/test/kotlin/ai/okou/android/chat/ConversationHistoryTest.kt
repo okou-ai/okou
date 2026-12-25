@@ -1241,8 +1241,7 @@ internal class ConversationHistoryReadStateTest : ConversationHistoryTestFixture
             assertEquals(0, service.markCount)
             visit.confirmCurrent(model)
             runStep { service.marked.await() }
-            assertEquals(1, service.markCount)
-            assertEquals(1, indicators)
+            assertEachCount(1, service.markCount, indicators)
             visit.close()
             service.threadStatus = 404
             model.refresh()

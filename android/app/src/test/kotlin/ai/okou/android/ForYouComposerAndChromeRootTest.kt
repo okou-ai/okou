@@ -81,15 +81,13 @@ internal class ForYouRetainedActionRootTest : ForYouRootFixture() {
             assertTrue(oldSend())
         }
         waitDesc(str(ComposerR.string.composer_message))
-        assertTrue(feed.composer.inputs.isEmpty())
-        assertTrue(feed.consumes.isEmpty())
+        assertAllTrue(feed.composer.inputs.isEmpty(), feed.consumes.isEmpty())
 
         tag("for_you_entry").performClick()
         awaitText(FIRST_SUGGESTION_TITLE)
         preset.scrollAndClick()
         awaitText(NEXT_SUGGESTION_TITLE)
-        assertEquals(1, feed.consumes.size)
-        assertEquals(1, feed.composer.created.size)
+        assertEachCount(1, feed.consumes.size, feed.composer.created.size)
         val actual = feed.composer.inputs.values.single().str("prompt")
         assertEquals("Organize the interview notes.", actual)
     }
@@ -111,8 +109,7 @@ internal class ForYouRetainedActionRootTest : ForYouRootFixture() {
         }
         send.assertEnabledAndClick()
         awaitText(NEXT_SUGGESTION_TITLE)
-        assertTrue(feed.consumes.isEmpty())
-        assertTrue(feed.feedback.isEmpty())
+        assertAllTrue(feed.consumes.isEmpty(), feed.feedback.isEmpty())
         val accepted = feed.composer.inputs.values.single()
         assertEquals(CHAT_PERSONAL, accepted.str("threadId"))
         assertEquals("Write a different note", accepted.str("prompt"))
@@ -388,8 +385,7 @@ internal class ForYouComposerAndChromeRootTest : ForYouRootFixture() {
         val titleBounds = titleNode.bounds()
         val subtitleBounds = subtitleNode.bounds()
         val composerTop = tag("chat_input_card").bounds().top
-        assertTrue(titleBounds.top >= 0.dp)
-        assertTrue(subtitleBounds.top >= titleBounds.bottom)
+        assertAllTrue(titleBounds.top >= 0.dp, subtitleBounds.top >= titleBounds.bottom)
         assertTrue(subtitleBounds.bottom > subtitleBounds.top)
         assertTrue(subtitleBounds.bottom < composerTop)
     }

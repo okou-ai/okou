@@ -246,8 +246,7 @@ class ElicitationActionModelTest {
             val failed = card()
             assertEquals(Failed, failed.entry)
             assertEquals(JsonPrimitive("Ada"), failed.editor?.draft?.get("name"))
-            assertTrue(failed.entry.canSend)
-            assertTrue(accepted.isEmpty())
+            assertAllTrue(failed.entry.canSend, accepted.isEmpty())
 
             api.send = {}
             submit()
@@ -403,8 +402,7 @@ class ElicitationActionModelTest {
         submit()
         val firstAttempt = checkNotNull(editor())
         assertEquals(1, firstAttempt.validationAttempt)
-        assertTrue(firstAttempt.showValidation)
-        assertTrue(api.writes.isEmpty())
+        assertAllTrue(firstAttempt.showValidation, api.writes.isEmpty())
 
         submit()
         assertEquals(2, editor()?.validationAttempt)

@@ -384,8 +384,7 @@ class ChatResourcesRefreshTest {
                 assertEquals(listOf("new-first", "new-second"), updated.page?.items?.map { it.id })
                 assertEquals("new-second", pages.receive())
                 runCurrent()
-                assertNull(catalog.value.reading)
-                assertNull(catalog.value.refreshFailure)
+                assertAllNull(catalog.value.reading, catalog.value.refreshFailure)
                 assertTrue(api.cancelledRequests.tryReceive().isFailure)
                 assertTrue(pages.tryReceive().isFailure)
             }

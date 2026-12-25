@@ -545,8 +545,7 @@ internal class CustomConnectorDirectoryModelTest : ConnectorModelTestFixture() {
                 assertEquals(listOf(CUSTOM_HTTP_ID), fixture.customDeleteRequests.toList())
                 assertFalse(target in checkNotNull(deleted.userCustomByTarget))
                 assertFalse(target in checkNotNull(deleted.visibleConnected))
-                assertNull(deleted.permissions.failure)
-                assertNull(deleted.permissions.confirmedAt)
+                assertAllNull(deleted.permissions.failure, deleted.permissions.confirmedAt)
                 assertEquals(listOf(target to null), changed)
             }
         }

@@ -379,8 +379,7 @@ class ArtifactActionsTest {
             val catalog = directory.observeCatalog(favorites)
             val unavailable = checkNotNull(catalog.first { it.page != null }.page).items.single()
             assertEquals(ArtifactKind.Unavailable, unavailable.kind)
-            assertNull(preview.value)
-            assertNull(root.value)
+            assertAllNull(preview.value, root.value)
             assertTrue(chat.observePreview(other).value?.content is Content.HostedWeb)
             directory.actions.setFavorite(unavailable, false) { error("Could not remove favorite") }
             catalog.first { it.page?.items?.isEmpty() == true }
@@ -474,8 +473,7 @@ class ArtifactActionsTest {
 
             model.setActive(true, favorites)
             model.observeCatalog(favorites).first { it.page != null }
-            assertNull(preview.value)
-            assertNull(editor.state.value.usable)
+            assertAllNull(preview.value, editor.state.value.usable)
         }
 
     @Test

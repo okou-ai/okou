@@ -391,8 +391,7 @@ internal class ComposerAndSearchMotionTest : ComposeRuleFixture {
             setDestination(project, appliedDestination, "Research")
             advance(48)
             val returning = hint.assertHasClickAction().fetchSemanticsNode().boundsInRoot
-            assertTrue(returning.bottom > initial.bottom)
-            assertTrue(returning.bottom < exiting.bottom)
+            assertAllTrue(returning.bottom > initial.bottom, returning.bottom < exiting.bottom)
             advance(200)
             assertEquals(initial, hint.fetchSemanticsNode().boundsInRoot)
         }
@@ -650,8 +649,7 @@ internal class ComposerAndSearchMotionTest : ComposeRuleFixture {
         }
         text("/release-check").assertIsDisplayed().assertHasNoClickAction()
         desc("Design, Project").assertIsDisplayed().assertHasNoClickAction()
-        assertFalse(workflowClicks > 0)
-        assertFalse(mentionClicks > 0)
+        assertAllFalse(workflowClicks > 0, mentionClicks > 0)
     }
 
     @Test

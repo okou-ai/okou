@@ -619,8 +619,7 @@ internal class MainActivityAppEntryTest : EmptyComposeFixture() {
 
                 clearGate.release.complete(Unit)
                 assertTrue(clearCompleted.await(5, TimeUnit.SECONDS))
-                assertTrue(store.clearCount >= 1)
-                assertTrue(widgetStore.clearCount >= 1)
+                assertAllTrue(store.clearCount >= 1, widgetStore.clearCount >= 1)
                 assertTrue(store.latest.isEmpty())
                 assertNull(widgetStore.latest)
             }
@@ -739,8 +738,7 @@ internal class MainActivityAppEntryTest : EmptyComposeFixture() {
                 putExtra(Intent.EXTRA_TEXT, "From share sheet")
             }
         Robolectric.buildActivity(ShareEntryActivity::class.java, shareIntent).create().destroy()
-        assertNull(app.notificationTaps.pending.value)
-        assertNull(app.appEntries.pending.value)
+        assertAllNull(app.notificationTaps.pending.value, app.appEntries.pending.value)
         assertEquals("From share sheet", app.incomingShares.pending.value?.text)
         app.incomingShares.clear()
 

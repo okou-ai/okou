@@ -191,8 +191,7 @@ internal class BrowserUserActionModelTest : BrowserUserActionModelFixture() {
             assertNull(refreshed.problem)
             assertFalse(refreshed.showsCheck)
             model.continueRequest(request)
-            assertTrue(continuation.sends.isEmpty())
-            assertTrue(accepted.isEmpty())
+            assertAllTrue(continuation.sends.isEmpty(), accepted.isEmpty())
         }
     }
 
@@ -205,8 +204,7 @@ internal class BrowserUserActionModelTest : BrowserUserActionModelFixture() {
             }
             model.editPasswordAndSubmit()
             val reconciled = model.settled { it.action?.state == ActionState.STALE }
-            assertNull(reconciled.editor)
-            assertNull(reconciled.problem)
+            assertAllNull(reconciled.editor, reconciled.problem)
         }
         val sessionFailures = mutableListOf<ApiFailure>()
         withModel(
@@ -255,8 +253,7 @@ internal class BrowserUserActionModelTest : BrowserUserActionModelFixture() {
             }
             model.open(request)
             val stale = model.settled { it.action?.state == ActionState.STALE }
-            assertNull(stale.editor)
-            assertNull(stale.problem)
+            assertAllNull(stale.editor, stale.problem)
         }
     }
 

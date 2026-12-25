@@ -338,8 +338,7 @@ class ConnectorConversationModelTest {
             assertEquals(Phase.Ready, expired.phase)
             assertEquals(setOf(calendarPermission), expired.permissionsNeedingChange)
             assertNull(expired.selectedDuration)
-            assertEquals(1, fixture.firewallReads.size)
-            assertEquals(1, fixture.firewallWrites.size)
+            assertEachCount(1, fixture.firewallReads.size, fixture.firewallWrites.size)
         }
     }
 

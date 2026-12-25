@@ -325,8 +325,7 @@ internal class OkouLiveTransitionEffectsTest : OkouLiveTransitionFixture() {
             }
         }
         compose.runOnIdle {
-            assertFalse(resumedNow)
-            assertFalse(activated)
+            assertAllFalse(resumedNow, activated)
             assertEquals(0, oneShotRuns)
             assertEquals(Lifecycle.State.STARTED, nestedLifecycle?.currentState)
         }
@@ -346,8 +345,7 @@ internal class OkouLiveTransitionEffectsTest : OkouLiveTransitionFixture() {
             advanceUntilState(Lifecycle.State.RESUMED)
             assertTrue(resumedStatesWhileInteractive.isNotEmpty())
             assertTrue(resumedStatesWhileInteractive.all { it })
-            assertTrue(resumedNow)
-            assertTrue(activated)
+            assertAllTrue(resumedNow, activated)
             assertEquals(1, oneShotRuns)
             compose.runOnIdle { maxState = Lifecycle.State.STARTED }
             advanceUntilState(Lifecycle.State.STARTED)

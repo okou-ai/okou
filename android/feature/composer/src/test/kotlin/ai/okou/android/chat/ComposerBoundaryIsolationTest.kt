@@ -800,14 +800,12 @@ internal class ComposerWorkflowBoundaryUiTest : ActivityFileFixture() {
         val initial = ComposerWorkflowState(CatalogSnapshot(listOf(alpha, beta), listOf(beta.id)))
         val catalog = FakeWorkflowCatalog(initial)
         withWorkflowComposer(workflowCatalog = catalog) { _ ->
-            assertEquals(0, catalog.activeSubscribers)
-            assertEquals(0, catalog.showSuggestionsCalls)
+            assertEachCount(0, catalog.activeSubscribers, catalog.showSuggestionsCalls)
 
             val input = tag("message_input")
             input.performClick().performTextInput("/")
             assertDisplayed("Recently used", "/deploy-beta", "/deploy-alpha")
-            assertEquals(1, catalog.showSuggestionsCalls)
-            assertEquals(1, catalog.activeSubscribers)
+            assertEachCount(1, catalog.showSuggestionsCalls, catalog.activeSubscribers)
 
             input.performTextInput("deploy")
             compose.waitForIdle()
@@ -957,8 +955,7 @@ internal class ComposerWorkflowBoundaryUiTest : ActivityFileFixture() {
             val search = hasTestTag("composer-workflow-search") and hasAnyAncestor(isDialog())
             waitExists(search, 5_000)
             compose.waitForIdle()
-            assertEquals(1, catalog.showSuggestionsCalls)
-            assertEquals(1, catalog.activeSubscribers)
+            assertEachCount(1, catalog.showSuggestionsCalls, catalog.activeSubscribers)
 
             val row = hasText("/deploy-alpha") and hasAnyAncestor(isDialog())
             waitExists(row, 5_000)

@@ -56,8 +56,7 @@ internal class ComposerVisualizationTest : ChatComposerModelTestFixture() {
                     home.key to DraftVisualization(report),
                 )
             assertEquals(expected, store.journal().visualizations)
-            assertTrue(service.drafts.isEmpty())
-            assertTrue(service.requests.isEmpty())
+            assertAllTrue(service.drafts.isEmpty(), service.requests.isEmpty())
 
             service.draftRead = { throw networkError() }
             val reopened = openIdle(create, replace = true)

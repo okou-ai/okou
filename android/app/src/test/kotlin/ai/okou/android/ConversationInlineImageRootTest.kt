@@ -337,8 +337,7 @@ internal class ConversationInlineImageRootTest : InlineImageRootTestFixture() {
         assertUnavailableStatic("Image", frame, timeoutMillis = 5_000)
         desc(fixture.filename).assertDoesNotExist()
         assertEquals(listOf(fixture.readyReference, fixture.readyReference), fixture.references)
-        assertTrue(fixture.thumbnails.isEmpty())
-        assertTrue(fixture.originals.isEmpty())
+        assertAllTrue(fixture.thumbnails.isEmpty(), fixture.originals.isEmpty())
     }
 
     @Test

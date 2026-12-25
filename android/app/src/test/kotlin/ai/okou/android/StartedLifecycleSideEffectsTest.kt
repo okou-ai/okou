@@ -52,8 +52,7 @@ internal class StartedLifecycleSideEffectsTest : ActivityFileFixture() {
         fun assertBackIgnored() {
             input.backStarted(NavigationEvent(swipeEdge = NavigationEvent.EDGE_LEFT))
             input.backCompleted()
-            assertEquals(0, backCalls)
-            assertEquals(0, dismissCalls)
+            assertEachCount(0, backCalls, dismissCalls)
         }
         val lifecycle = mountScoped {
             SettingsModal({ dismissCalls++ }, fullScreen = true, onBack = { backCalls++ }) {
@@ -170,8 +169,7 @@ internal class StartedLifecycleSideEffectsTest : ActivityFileFixture() {
             InlineImageRequest(CHAT_PERSONAL, "/artifacts/${inlineFixture.readyReference}", 240)
         val lifecycle = mountScoped(ScopedTheme.None) { images.visibleImageState(request) }
         lifecycle.onIdleThenResume {
-            assertEquals(0, inlineFixture.references.size)
-            assertEquals(0, inlineFixture.thumbnails.size)
+            assertEachCount(0, inlineFixture.references.size, inlineFixture.thumbnails.size)
         }
         awaitCondition { inlineFixture.references.isNotEmpty() }
     }
@@ -343,8 +341,7 @@ internal class StartedLifecycleSideEffectsTest : ActivityFileFixture() {
                 }
             }
             lifecycle.onIdleThenResume {
-                assertEquals(0, draftReads.get())
-                assertEquals(0, partReads.get())
+                assertEachCount(0, draftReads.get(), partReads.get())
             }
             awaitCondition { draftReads.get() == 1 && partReads.get() == 1 }
             compose.waitUntilAtLeastOneExists(hasContentDescription("Inline chart"), 5_000)
@@ -658,8 +655,7 @@ internal class StartedLifecycleSideEffectsTest : ActivityFileFixture() {
                 }
             }
         lifecycle.onIdleThenResume {
-            assertEquals(0, toolsReads.get())
-            assertEquals(0, fixture.labReads.get())
+            assertEachCount(0, toolsReads.get(), fixture.labReads.get())
             assertTrue(fixture.modelUsageReads.isEmpty())
             assertNull(modelUsage.state.value.timezone)
         }
@@ -829,8 +825,7 @@ internal class StartedLifecycleSideEffectsTest : ActivityFileFixture() {
         lifecycle.onIdleThenResume {
             assertEquals(3, checkingCount())
             assertEquals("row-1", returnFocus.pending?.rowKey)
-            assertNull(renameFinished)
-            assertNull(focusedChoice.value)
+            assertAllNull(renameFinished, focusedChoice.value)
         }
         awaitCondition { checkingCount() == 0 }
         compose.runOnIdle {

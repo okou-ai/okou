@@ -493,8 +493,7 @@ internal class ChatComposerShareTest : ChatComposerModelTestFixture() {
 
     private fun assertRejected(clip: ClipData) {
         val partition = partitionReceivedClipData(app, clip)
-        assertTrue(partition.attachments.isEmpty())
-        assertTrue(partition.consumedItemIndices.isEmpty())
+        assertAllTrue(partition.attachments.isEmpty(), partition.consumedItemIndices.isEmpty())
     }
 
     private fun singleHint(clip: ClipData): String? =

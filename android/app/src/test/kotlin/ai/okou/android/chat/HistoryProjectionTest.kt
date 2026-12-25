@@ -361,13 +361,11 @@ class HistoryProjectionTest {
         assertEquals(setOf(queued.id), pending.pendingInputIds)
         val msg = pending.messages.single()
         assertEquals(queued.id, msg.id)
-        assertTrue(msg.queued)
-        assertTrue(msg.blocks.isEmpty())
+        assertAllTrue(msg.queued, msg.blocks.isEmpty())
 
         val consumed =
             projectEvents(queued, ev("delivered", 2, "input.automation", revoke = queued.id))
-        assertTrue(consumed.pendingInputIds.isEmpty())
-        assertTrue(consumed.messages.isEmpty())
+        assertAllTrue(consumed.pendingInputIds.isEmpty(), consumed.messages.isEmpty())
     }
 
     @Test

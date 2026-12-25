@@ -89,8 +89,7 @@ class ApiClientTest {
             )
             val value = api.renameProject(projectId, "Renamed", eventId)
             assertEquals("Renamed", value.name)
-            assertNull(value.sortOrder)
-            assertNull(value.archived)
+            assertAllNull(value.sortOrder, value.archived)
             val request = assertRequest("PATCH", "/api/projects/$projectId", auth = null)
             assertJsonBody(request, """{"eventId":"$eventId","name":"Renamed"}""")
         }

@@ -150,8 +150,7 @@ internal class ComposerChromeProfileAdapterTest {
         ) { adapter, _, _, failures ->
             assertFalse(adapter.isEnabledNow())
             adapter.ensureEnabled()
-            assertEquals(1, reads.get())
-            assertEquals(1, failures.size)
+            assertEachCount(1, reads.get(), failures.size)
             assertFalse(adapter.isEnabledNow())
 
             adapter.ensureEnabled()

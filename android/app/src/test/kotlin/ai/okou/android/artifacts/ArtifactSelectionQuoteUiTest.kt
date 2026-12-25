@@ -203,15 +203,13 @@ internal class ArtifactSelectionQuoteUiTest : TextSelectionFixture() {
         }
         assertTrue(copyIndex >= 0)
         assertEquals(copyIndex + 1, quoteIndex)
-        assertTrue(selectAllIndex > quoteIndex)
-        assertTrue(translateIndex > selectAllIndex)
+        assertAllTrue(selectAllIndex > quoteIndex, translateIndex > selectAllIndex)
         assertFalse(items.any { it.key == MenuKeys.Fork })
         invokeMenuItem(provider, items[quoteIndex])
         val selectionQuote = quoted.single()
         assertEquals(1, acceptedCount)
         assertEquals(target.source, selectionQuote.source)
-        assertNull(selectionQuote.eventId)
-        assertNull(selectionQuote.range)
+        assertAllNull(selectionQuote.eventId, selectionQuote.range)
         assertTrue(selectionQuote.quote.isNotEmpty())
     }
 
@@ -742,9 +740,7 @@ internal class ArtifactSelectionQuoteUiTest : TextSelectionFixture() {
             compose.runOnIdle { staleQuoteItem.onClick.invoke(session) }
             assertTrue(session.closed)
             assertNull(composer.uiState.value.draft(ComposerTarget(threadId = CHAT_PERSONAL)))
-            assertEquals(0, chatAccepted)
-            assertEquals(0, modifierAccepted)
-            assertEquals(0, pdfAccepted)
+            assertEachCount(0, chatAccepted, modifierAccepted, pdfAccepted)
         }
 
     @Test

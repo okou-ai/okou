@@ -116,8 +116,7 @@ class ConnectorPolicyCommitTest {
             onChatChanges(change)
             val restored = awaitCheckedEntry()
             assertEquals(Phase.Ready, restored.phase)
-            assertTrue(restored.needsPolicyChange)
-            assertTrue(fixture.memberApprovals.isEmpty())
+            assertAllTrue(restored.needsPolicyChange, fixture.memberApprovals.isEmpty())
             assertTrue(messages.accepted.isEmpty())
         }
 

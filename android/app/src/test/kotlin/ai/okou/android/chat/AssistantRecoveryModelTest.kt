@@ -445,8 +445,7 @@ internal class AssistantRecoveryModelTest : AssistantRecoveryTestFixture() {
         f.composer.edit(target, "Keep this draft")
         f.recoverAndWait()
         val original = f.entry.recovery!!
-        assertNull(original.reset)
-        assertNull(f.entry.pending)
+        assertAllNull(original.reset, f.entry.pending)
         assertTrue(f.remote.inputs.isEmpty())
         f.api.commandResponse = previous
         f.recoverAndWait(reset = true)
@@ -728,8 +727,7 @@ internal class AssistantRecoveryModelTest : AssistantRecoveryTestFixture() {
                 posted.await()
                 abandonedEventId = f.singleInputId
                 val onDisk = f.journal.load(f.api.identity).journal.entries.getValue(target.key)
-                assertNull(onDisk.pending)
-                assertNull(onDisk.recovery?.send)
+                assertAllNull(onDisk.pending, onDisk.recovery?.send)
                 assertEquals(ResetOutcome.RESET, onDisk.recovery?.outcome)
                 f.owners.clear()
             }

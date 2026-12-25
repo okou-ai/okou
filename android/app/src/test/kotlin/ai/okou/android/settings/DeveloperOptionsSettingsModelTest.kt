@@ -464,8 +464,7 @@ internal class DeveloperOptionsSettingsModelTest : WorkspaceSettingsModelTestFix
             model.setForeground(false)
             model.setForeground(true)
             val readDenied = model.state.first { it.catalog.initialFailure }
-            assertNull(readDenied.catalog.value)
-            assertNull(readDenied.catalog.refreshFailure)
+            assertAllNull(readDenied.catalog.value, readDenied.catalog.refreshFailure)
             assertTrue(notices.isEmpty())
         }
 
@@ -492,10 +491,8 @@ internal class DeveloperOptionsSettingsModelTest : WorkspaceSettingsModelTestFix
             val settled = model.state.value
             assertNull(settled.catalog.value)
             assertTrue(settled.catalog.initialFailure)
-            assertNull(settled.catalog.initialReadStartedAt)
-            assertNull(settled.catalog.refreshFailure)
-            assertEquals(1, labReads)
-            assertEquals(1, fixture.labReads.get())
+            assertAllNull(settled.catalog.initialReadStartedAt, settled.catalog.refreshFailure)
+            assertEachCount(1, labReads, fixture.labReads.get())
         }
     }
 

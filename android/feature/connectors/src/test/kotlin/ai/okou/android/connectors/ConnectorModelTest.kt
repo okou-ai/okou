@@ -332,8 +332,7 @@ internal class ConnectorModelTest : ConnectorModelTestFixture() {
             assertEquals(restored.detail, model.uiState.value.detail)
 
             model.enterDirectoryTab(ConnectorDirectoryScope.All)
-            assertNull(model.uiState.value.browse.data)
-            assertNull(model.uiState.value.connected.data)
+            assertAllNull(model.uiState.value.browse.data, model.uiState.value.connected.data)
             assertEquals(restored.detail, model.uiState.value.detail)
 
             model.hidePermissions()
@@ -342,9 +341,7 @@ internal class ConnectorModelTest : ConnectorModelTestFixture() {
             assertNull(model.uiState.value.permissionGrants.data)
             model.reopen()
             val expired = model.uiState.value
-            assertNull(expired.browse.data)
-            assertNull(expired.connected.data)
-            assertNull(expired.detail.data)
+            assertAllNull(expired.browse.data, expired.connected.data, expired.detail.data)
             assertTrue(expired.accountsFor(CONNECTOR_CALENDAR).isEmpty())
 
             model.resume()
@@ -479,14 +476,12 @@ internal class ConnectorModelTest : ConnectorModelTestFixture() {
             model.select(gmailTarget)
             assertEquals("gmail", model.uiState.value.detail.data?.entry?.slug)
             val unavailable = model.await { it.detail.failure != null }
-            assertNull(unavailable.detail.data)
-            assertNull(unavailable.permissions.data)
+            assertAllNull(unavailable.detail.data, unavailable.permissions.data)
 
             model.select(slackTarget)
             model.pause()
             model.select(gmailTarget)
-            assertNull(model.uiState.value.detail.data)
-            assertNull(model.uiState.value.permissions.data)
+            assertAllNull(model.uiState.value.detail.data, model.uiState.value.permissions.data)
             assertEquals(ConnectorReadFailure.Unavailable, model.uiState.value.detail.failure)
             assertEquals(ConnectorReadFailure.Unavailable, model.uiState.value.permissions.failure)
         }
@@ -671,8 +666,7 @@ internal class ConnectorModelTest : ConnectorModelTestFixture() {
         ) { fixture, model ->
             assertNull(model.await { it.browse.failureRound != null }.browse.data)
             resumeWithGatedDiscovery(fixture, model) { pending ->
-                assertNull(pending.browse.failure)
-                assertNull(pending.browse.data)
+                assertAllNull(pending.browse.failure, pending.browse.data)
             }
             assertNull(model.await { it.browse.data != null }.browse.failureRound)
         }
@@ -743,8 +737,7 @@ internal class ConnectorModelTest : ConnectorModelTestFixture() {
                     it.connected.startedAt == null &&
                     it.customConnectors.startedAt == null
             }
-            assertNull(settled.browse.data)
-            assertNull(settled.connected.data)
+            assertAllNull(settled.browse.data, settled.connected.data)
             assertNull(settled.customConnectors.data)
             assertEquals(1, fixture.defaultDiscoveryRequests.get())
             assertEquals(1, fixture.overviewRequests.get())

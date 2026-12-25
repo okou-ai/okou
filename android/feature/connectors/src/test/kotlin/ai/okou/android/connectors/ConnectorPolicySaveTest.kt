@@ -222,8 +222,7 @@ class ConnectorPolicySaveTest {
             assertTrue(primaryKey in store.state.value.pendingPolicies)
             store.awaitPendingCleared(primaryKey)
             assertEquals(1, reverifyAttempts.get())
-            assertTrue(store.state.value.policyFailures.isEmpty())
-            assertTrue(saved.isEmpty())
+            assertAllTrue(store.state.value.policyFailures.isEmpty(), saved.isEmpty())
             assertTrue(fixture.policyWriteChoices.isEmpty())
 
             fixture.onReverify = null

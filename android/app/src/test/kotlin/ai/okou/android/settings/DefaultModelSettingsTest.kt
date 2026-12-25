@@ -263,8 +263,7 @@ internal class DefaultModelSettingsTest : DefaultModelSettingsTestFixture() {
             entered.await()
             m.showSettings(Dest.CreditBalance)
             runStep { release.complete(Unit) }
-            assertNull(m.ui.selectedModel)
-            assertNull(m.ui.record?.lastRefreshMillis)
+            assertAllNull(m.ui.selectedModel, m.ui.record?.lastRefreshMillis)
             assertEquals(listOf(0L), attempts)
             runStep { m.showSettings(null) }
             assertEquals(CLAUDE, m.ui.selectedModel)
@@ -362,8 +361,7 @@ internal class DefaultModelSettingsTest : DefaultModelSettingsTestFixture() {
             val m = model(api, reopened, identity = api.identity.copy(sessionId = "renewed"))
             val restored = m.await { it.record != null }
             assertEquals(GPT, restored.selectedModel)
-            assertNull(restored.record?.confirmedLabel)
-            assertNull(restored.pending)
+            assertAllNull(restored.record?.confirmedLabel, restored.pending)
             m.openOverview()
             val cached = m.await { it.options != null }
             assertEquals(GPT, cached.selected?.id)
@@ -649,8 +647,7 @@ internal class DefaultModelSettingsTest : DefaultModelSettingsTestFixture() {
             m.showSettings(Dest.Overview)
             val hasUltra =
                 Effort.ULTRA in checkNotNull(m.await { it.effort == Effort.ULTRA }.selected).efforts
-            assertTrue(hasUltra)
-            assertTrue(fixture.writes.isEmpty())
+            assertAllTrue(hasUltra, fixture.writes.isEmpty())
         }
 
     @Test
@@ -706,8 +703,7 @@ internal class DefaultModelAccountRefreshTest : DefaultModelSettingsTestFixture(
 
         restoreGate.release.complete(Unit)
         advanceAndRun(599_999)
-        assertNull(m.ui.record)
-        assertNull(m.ui.options)
+        assertAllNull(m.ui.record, m.ui.options)
         assertEquals(1, reads)
 
         advanceAndRun(1)
@@ -995,8 +991,7 @@ internal class DefaultModelAccountRefreshTest : DefaultModelSettingsTestFixture(
                 saveGate.release.complete(Unit)
             }
             runCurrent()
-            assertNull(m.ui.pending)
-            assertNull(m.ui.saveFeedback)
+            assertAllNull(m.ui.pending, m.ui.saveFeedback)
             assertTrue(checkNotNull(m.ui.options).choices.isEmpty())
             assertEquals("auto", m.ui.selectedModel)
             assertEquals("auto", store.load(api.identity).confirmed.selectedModel)
@@ -1097,11 +1092,8 @@ internal class DefaultModelAccountRefreshTest : DefaultModelSettingsTestFixture(
         m.foreground(true)
         val evicted = m.await { it.catalogUnavailable && it.record == null }
         runStep { release.complete(Unit) }
-        assertNull(evicted.options)
-        assertNull(evicted.settingsCatalogRefreshFailure)
-        assertNull(m.ui.pending)
-        assertNull(m.ui.record)
-        assertNull(m.ui.settingsCatalogRefreshFailure)
+        assertAllNull(evicted.options, evicted.settingsCatalogRefreshFailure, m.ui.pending)
+        assertAllNull(m.ui.record, m.ui.settingsCatalogRefreshFailure)
         assertNull(store.load(api.identity).confirmed.selectedModel)
     }
 }

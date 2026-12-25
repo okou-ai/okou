@@ -230,8 +230,7 @@ internal class RemoteDevicePolicyMutationTest : DirectoryFixture() {
         h.service.reverifyHandler = { throw CancellationException("reverify cancelled") }
         openWith(h, device)
         assertEquals(Cancelled, saveSharingAndRun(h, device.id, Organization))
-        assertTrue(h.service.sharingCalls.isEmpty())
-        assertTrue(h.ui.detailFeedback.isEmpty())
+        assertAllTrue(h.service.sharingCalls.isEmpty(), h.ui.detailFeedback.isEmpty())
     }
 
     @Test

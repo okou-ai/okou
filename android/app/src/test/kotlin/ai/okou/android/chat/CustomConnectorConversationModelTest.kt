@@ -464,8 +464,7 @@ class CustomConnectorConversationModelTest {
             model.activate(reconnectId, reconnectRequest("Reconnect Feishu"))
             awaitPhase(reconnectId, Phase.Unavailable)
             model.deactivate(reconnectId)
-            assertEquals(0, api.connectionsReadCount.get())
-            assertEquals(0, api.listReadCount.get())
+            assertEachCount(0, api.connectionsReadCount.get(), api.listReadCount.get())
             assertEquals(listOf("/api/custom-connectors/$customId"), api.getReadPaths.toList())
 
             val connectId = "feishu-connect"
@@ -549,8 +548,7 @@ class CustomConnectorConversationModelTest {
             )
             val reconciling = awaitReceiptIdle()
             assertTrue(reconciling?.reconciling == true)
-            assertFalse(customAuth.canDismiss)
-            assertFalse(overlay.canDismiss)
+            assertAllFalse(customAuth.canDismiss, overlay.canDismiss)
             model.closeAuthorization()
             assertTrue(model.authorizing.value?.custom == true)
 
@@ -857,8 +855,7 @@ class CustomConnectorConversationModelTest {
             assertEquals(readsAfterFailure, api.connectionsReadCount.get())
 
             model.closeAuthorization()
-            assertNull(model.authorizing.value)
-            assertNull(customAuth.state.value)
+            assertAllNull(model.authorizing.value, customAuth.state.value)
         }
 
     @Test
@@ -1022,8 +1019,7 @@ class CustomConnectorConversationModelTest {
             assertNull(settled?.step)
             assertFalse(settled?.reconciling == true)
             assertEquals(ConnectorProblem.AuthorizationUnconfirmed, settled?.problem)
-            assertTrue(customAuth.canDismiss)
-            assertTrue(overlay.canDismiss)
+            assertAllTrue(customAuth.canDismiss, overlay.canDismiss)
         }
     }
 

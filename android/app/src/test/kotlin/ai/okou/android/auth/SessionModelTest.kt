@@ -459,8 +459,7 @@ class SessionWorkspaceSendTest : SessionModelTestFixture() {
 
             step { session.chooseWorkspace("org-b") }
             assertTrue(cancelled.isCompleted)
-            assertNull(history.uiState.value.thread)
-            assertNull(history.uiState.value.transcript)
+            assertAllNull(history.uiState.value.thread, history.uiState.value.transcript)
             assertEquals("org-b", session.readyWorkspaceId)
             assertNull(session.readyWorkspace().history.uiState.value.thread)
         }
@@ -1359,8 +1358,7 @@ class SessionWorkspaceIntegrationTest : SessionModelTestFixture() {
                 auth.state.value = signedOut()
             }
             step { model.signOut() }
-            assertTrue(signOutGate.started.isCompleted)
-            assertTrue(model.uiState.value.signingOut)
+            assertAllTrue(signOutGate.started.isCompleted, model.uiState.value.signingOut)
             assertFalse(foreground.shouldSuppress("user-a", "org-a"))
             assertNull(foreground.warmerFor("user-a", "org-a"))
 
@@ -1423,8 +1421,7 @@ class SessionWorkspaceIntegrationTest : SessionModelTestFixture() {
             }
             auth.signOutAction = { auth.state.value = signedOut() }
             step { model.signOut() }
-            assertTrue(hangingDelete.isCompleted)
-            assertTrue(model.uiState.value.signingOut)
+            assertAllTrue(hangingDelete.isCompleted, model.uiState.value.signingOut)
             advanceAndRun(1_500L)
             assertEquals(SessionStage.SignIn, model.uiState.value.stage)
 
@@ -2154,8 +2151,7 @@ class SessionModelTest : SessionModelTestFixture() {
             step { model.chooseWorkspace("org-b", generation) }
             val next = model.readyWorkspace()
             assertEquals("org-b", next.identity.workspaceId)
-            assertTrue(original.entries !== next.entries)
-            assertTrue(original.settings !== next.settings)
+            assertAllTrue(original.entries !== next.entries, original.settings !== next.settings)
             assertTrue(original.search !== next.search)
             assertTrue(resources.first().closed)
             assertNull(model.state.workspaceSwitch)
@@ -2363,8 +2359,7 @@ class SessionModelTest : SessionModelTestFixture() {
             assertSame(opened.chats, model.readyWorkspace().chats)
             assertSame(opened.history, model.readyWorkspace().history)
             assertSame(lease, model.workspaceCache)
-            assertEquals(2, organizations)
-            assertEquals(2, preferences)
+            assertEachCount(2, organizations, preferences)
             assertFalse(resources.single().closed)
         }
     }

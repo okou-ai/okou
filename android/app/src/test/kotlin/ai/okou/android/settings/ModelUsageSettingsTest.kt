@@ -623,8 +623,7 @@ class ModelUsageSettingsTest {
             model.loadMore()
             val denied = model.state.first { it.myData.initialFailure }
             assertNull(denied.myData.value)
-            assertFalse(denied.loadingMore)
-            assertFalse(denied.loadMoreFailed)
+            assertAllFalse(denied.loadingMore, denied.loadMoreFailed)
 
             // Reopening within 10 minutes must not restore evicted rows from the memory cache.
             model.hide()

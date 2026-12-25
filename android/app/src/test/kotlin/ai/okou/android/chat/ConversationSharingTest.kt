@@ -181,11 +181,9 @@ class ConversationSharingTest {
             assertEquals(ConversationSharePanel.Review, unavailable.panel)
             assertEquals(problem, unavailable.problem)
             if (expectClearedSelection) {
-                assertTrue(unavailable.selected.isEmpty())
-                assertTrue(unavailable.rows.isEmpty())
+                assertAllTrue(unavailable.selected.isEmpty(), unavailable.rows.isEmpty())
             }
-            assertFalse(unavailable.canCreate)
-            assertFalse(unavailable.canSelectAudience)
+            assertAllFalse(unavailable.canCreate, unavailable.canSelectAudience)
             visit.selectAudience(ShareAudience.PUBLIC)
             assertEquals(ShareAudience.PRIVATE, visit.state.value.audience)
             assertEquals(problem, visit.state.value.problem)

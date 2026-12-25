@@ -276,8 +276,7 @@ class AndroidNodeHostControllerTest {
         assertStatus(controller, AndroidNodeHostStatus.Idle)
         assertNull(controller.state.value.hostId)
         assertFalse(dir.exists())
-        assertTrue(api.registerCalls.isEmpty())
-        assertTrue(engine.createdIdentities.isEmpty())
+        assertAllTrue(api.registerCalls.isEmpty(), engine.createdIdentities.isEmpty())
 
         // Background notification while idle is a zero-cost no-op.
         val phone = ThisPhone(controller)
@@ -376,8 +375,7 @@ class AndroidNodeHostControllerTest {
         reopened.restoreLink()
         assertEquals("late-host", reopened.state.value.hostId)
         assertStatus(reopened, AndroidNodeHostStatus.Idle)
-        assertTrue(coldApi.registerCalls.isEmpty())
-        assertTrue(coldEngine.createdIdentities.isEmpty())
+        assertAllTrue(coldApi.registerCalls.isEmpty(), coldEngine.createdIdentities.isEmpty())
         reopened.close()
 
         // Also verify a late realtimeToken response from a retired session never calls reply().
@@ -840,8 +838,7 @@ class AndroidNodeHostControllerTest {
         startAndDrain(controller)
         assertStatus(controller, AndroidNodeHostStatus.Error)
         assertEquals(HostError.Network, controller.state.value.error)
-        assertTrue(api.registerCalls.isEmpty())
-        assertTrue(engine.createdIdentities.isEmpty())
+        assertAllTrue(api.registerCalls.isEmpty(), engine.createdIdentities.isEmpty())
         assertEquals(corruptJson, file.readText(Charsets.UTF_8))
 
         // Explicit unlink() clears a corrupt identity file cleanly so the user can recover.
@@ -1016,8 +1013,7 @@ class AndroidNodeHostControllerTest {
     @Test
     fun explicitPhoneSessionRequiresReadyAndKeepsItsDeadlineAcrossPauseAndResume() = runTest {
         withPhone { phone, api, engine ->
-            assertTrue(api.registerCalls.isEmpty())
-            assertTrue(engine.createdIdentities.isEmpty())
+            assertAllTrue(api.registerCalls.isEmpty(), engine.createdIdentities.isEmpty())
             assertEquals(60, phone.minutes)
             phone.chooseDuration(30)
             val first = TestNotification()
@@ -1186,8 +1182,7 @@ class AndroidNodeHostControllerTest {
         withPhone { phone, api, engine ->
             assertEquals("host-1", phone.state.value.hostId)
             assertEquals(AndroidNodeHostStatus.Idle, phone.state.value.status)
-            assertTrue(engine.createdIdentities.isEmpty())
-            assertTrue(api.registerCalls.isEmpty())
+            assertAllTrue(engine.createdIdentities.isEmpty(), api.registerCalls.isEmpty())
             api.deleteHandler = { throw ApiFailure.Network(IOException("offline")) }
             runStep { phone.unlink { fail("Unconfirmed unlink") } }
             assertEquals("host-1", phone.state.value.hostId)
@@ -1213,8 +1208,7 @@ class AndroidNodeHostControllerTest {
         controller.close()
 
         assertStatus(controller, AndroidNodeHostStatus.Idle)
-        assertEquals(1, engine.discardedHandles.size)
-        assertEquals(1, engine.networkWatchersClosed.get())
+        assertEachCount(1, engine.discardedHandles.size, engine.networkWatchersClosed.get())
     }
 
     @Test

@@ -272,8 +272,7 @@ class ImageViewerPagerContainmentTest {
         assertNotNull("Expected HostedArtifactWebView to mount on active page 0", webView)
         val view = checkNotNull(webView)
         val childView = compose.runOnIdle {
-            assertTrue(view.isFocusable)
-            assertTrue(view.isFocusableInTouchMode)
+            assertAllTrue(view.isFocusable, view.isFocusableInTouchMode)
             assertEquals(ViewGroup.FOCUS_BEFORE_DESCENDANTS, view.descendantFocusability)
             View(view.context)
                 .apply {
@@ -293,8 +292,7 @@ class ImageViewerPagerContainmentTest {
         compose.runOnIdle {
             assertFalse(childView.hasFocus())
             assertFalse(view.hasFocus())
-            assertFalse(view.isFocusable)
-            assertFalse(view.isFocusableInTouchMode)
+            assertAllFalse(view.isFocusable, view.isFocusableInTouchMode)
             assertEquals(ViewGroup.FOCUS_BLOCK_DESCENDANTS, view.descendantFocusability)
             assertFalse(childView.requestFocus())
             assertFalse(view.hasFocus())
@@ -304,8 +302,7 @@ class ImageViewerPagerContainmentTest {
         compose.runOnIdle { runBlocking { pager.scrollToPage(0) } }
         compose.waitForIdle()
         compose.runOnIdle {
-            assertTrue(view.isFocusable)
-            assertTrue(view.isFocusableInTouchMode)
+            assertAllTrue(view.isFocusable, view.isFocusableInTouchMode)
             assertEquals(ViewGroup.FOCUS_BEFORE_DESCENDANTS, view.descendantFocusability)
             assertTrue(childView.requestFocus())
             assertTrue(view.hasFocus())

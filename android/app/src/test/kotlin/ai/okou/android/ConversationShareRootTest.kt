@@ -504,8 +504,7 @@ internal class ConversationShareRootTest : ArtifactCatalogRootTestFixture() {
         awaitText("Link created")
         linkAccess("Anyone with the link").assertIsDisplayed()
         assertShown("Copy link", "Share link")
-        assertEquals(1, sharing.edits.size)
-        assertEquals(1, sharing.creates.size)
+        assertEachCount(1, sharing.edits.size, sharing.creates.size)
     }
 
     @Test

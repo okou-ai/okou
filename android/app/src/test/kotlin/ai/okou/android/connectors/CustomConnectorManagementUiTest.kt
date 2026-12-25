@@ -653,8 +653,7 @@ internal class CustomConnectorManagementUiTest : ActivityComposeFixture() {
             saveButton.assertIsNotEnabled()
             val optionsToggle = tag("custom-connector-oauth-options-toggle")
             val toggleBounds = optionsToggle.performScrollTo().displayedBounds()
-            assertTrue(toggleBounds.width >= 48.dp)
-            assertTrue(toggleBounds.height >= 48.dp)
+            assertAllTrue(toggleBounds.width >= 48.dp, toggleBounds.height >= 48.dp)
             // Over-limit optional OAuth param error persists across collapsing/re-expanding.
             optionsToggle.performClick()
             replaceEditorField("custom-connector-oauth-resource", "x".repeat(2049))

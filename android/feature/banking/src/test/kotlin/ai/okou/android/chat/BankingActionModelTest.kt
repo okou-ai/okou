@@ -169,8 +169,7 @@ class BankingActionModelTest {
                     it.followup == Sent && !it.workspace.reading
                 }
             next.model.continueRequest(key, bankingRequest)
-            assertEquals(1, api.continuation.inputs.size)
-            assertEquals(1, accepted.get())
+            assertEachCount(1, api.continuation.inputs.size, accepted.get())
             next.revoke()
             assertNull(next.st().activeGrant)
             assertFalse(next.st().writeFailed)

@@ -590,8 +590,7 @@ internal class ArtifactPdfViewerTest : ArtifactPreviewFixture() {
     fun largePdfDisablesPdfViewSavedStateAndStaysWithinActivityBudget() {
         val _ = openReadyPdf("large.pdf", pages = 2_500)
         val pdfView = compose.requirePdfView()
-        assertFalse(pdfView.isSaveEnabled)
-        assertFalse(pdfView.isSaveFromParentEnabled)
+        assertAllFalse(pdfView.isSaveEnabled, pdfView.isSaveFromParentEnabled)
 
         val savedState = Bundle()
         compose.runOnIdle {

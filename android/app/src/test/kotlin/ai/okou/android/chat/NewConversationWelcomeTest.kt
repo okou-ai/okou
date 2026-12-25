@@ -153,8 +153,7 @@ internal class NewConversationWelcomeTest : ComposeRuleFixture {
         assertEquals(OkouMotion.greetingWordStepMillis, greetingStepMillis(6))
         assertEquals(OkouMotion.greetingWordStepMillis, greetingStepMillis(8))
         val tenStep = greetingStepMillis(10)
-        assertTrue(tenStep < OkouMotion.greetingWordStepMillis)
-        assertTrue(tenStep * 10 <= 560)
+        assertAllTrue(tenStep < OkouMotion.greetingWordStepMillis, tenStep * 10 <= 560)
     }
 
     @Test

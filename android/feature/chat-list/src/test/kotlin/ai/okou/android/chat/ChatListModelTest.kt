@@ -926,8 +926,7 @@ internal class ChatListRowActionsModelTest : ChatListTestFixture() {
             assertAtBoundary(2_000, 1) { archiveWrites.size }
             assertEquals(listOf(0L, 2_000L), archiveWrites.map { it.first - archiveStart })
             assertEquals(1, archiveWrites.map { it.second }.distinct().size)
-            assertTrue(model.singleThread.archived)
-            assertTrue(model.state.rowActionFailures.isEmpty())
+            assertAllTrue(model.singleThread.archived, model.state.rowActionFailures.isEmpty())
         }
     }
 
@@ -955,8 +954,7 @@ internal class ChatListRowActionsModelTest : ChatListTestFixture() {
             advanceAndRun(3_000)
             assertEquals(listOf(0L, 2_000L, 5_000L), deletes.map { it.first - started })
             assertEquals(1, deletes.map { it.second }.distinct().size)
-            assertTrue(model.state.threads.isEmpty())
-            assertTrue(model.state.rowActionFailures.isEmpty())
+            assertAllTrue(model.state.threads.isEmpty(), model.state.rowActionFailures.isEmpty())
         }
 
         // Concurrent canonical deletion during backoff settles without retrying the delete write.
@@ -977,8 +975,7 @@ internal class ChatListRowActionsModelTest : ChatListTestFixture() {
             refreshList(model)
             advanceAndRun(3_000)
             assertEquals(1, concurrentDeletes.size)
-            assertTrue(model.state.threads.isEmpty())
-            assertTrue(model.state.rowActionFailures.isEmpty())
+            assertAllTrue(model.state.threads.isEmpty(), model.state.rowActionFailures.isEmpty())
         }
     }
 
@@ -1494,8 +1491,7 @@ internal class ChatListProjectMembershipModelTest : ChatListTestFixture() {
             val waiting = model.state
             assertTrue(waiting.projectList.pendingDeletes.isEmpty())
             assertTrue(waiting.projectList.isDeleting(CHAT_PROJECT))
-            assertTrue(waiting.projectList.deleteFeedback.isEmpty())
-            assertTrue(waiting.projects.isEmpty())
+            assertAllTrue(waiting.projectList.deleteFeedback.isEmpty(), waiting.projects.isEmpty())
             assertNull(waiting.thread(CHAT_IN_PROJECT).projectId)
             assertEquals(CHAT_PROJECT, waiting.confirmedThread(CHAT_IN_PROJECT).projectId)
             assertEquals(listOf(CHAT_PERSONAL, CHAT_IN_PROJECT), waiting.singleGroupIds())
@@ -2044,8 +2040,7 @@ internal class ChatListProjectMetadataModelTest : ChatListTestFixture() {
             val state = model.state
             assertEquals(ChatListSource.Network, state.projectsSource)
             assertEquals("After", state.projects.single().name)
-            assertNull(state.renamingProjectId)
-            assertNull(state.projectRenameRejection)
+            assertAllNull(state.renamingProjectId, state.projectRenameRejection)
             assertNull(state.projectList.confirmedRenameIds[CHAT_PROJECT])
             assertEquals(eventId, checkNotNull(cache.loadProjects()).checkpoint.cursor.eventId)
             assertEquals("After", cache.savedProjectName())
@@ -2107,8 +2102,7 @@ internal class ChatListProjectMetadataModelTest : ChatListTestFixture() {
             release(service.response, settle = true)
             val state = model.state
             assertEquals("Second name", state.projects.single().name)
-            assertNull(state.projectRenameRejection)
-            assertNull(state.renamingProjectId)
+            assertAllNull(state.projectRenameRejection, state.renamingProjectId)
         }
 
     @Test
@@ -3500,8 +3494,7 @@ internal class ChatListRefreshModelTest : ChatListTestFixture() {
             assertTrue(model.state.listRetryProgressVisible)
             complete(recovery, page())
             assertEquals(Phase.Ready, model.state.listPhase)
-            assertNull(model.state.listReadFailure)
-            assertNull(model.state.listRefreshFailureOrder)
+            assertAllNull(model.state.listReadFailure, model.state.listRefreshFailureOrder)
             assertFalse(model.state.listRetryProgressVisible)
             var subsequentAttempts = 0
             service.listRead = {
@@ -3558,8 +3551,7 @@ internal class ChatListRefreshModelTest : ChatListTestFixture() {
             // Only Unread depends on this read, so the inbox does not report it.
             assertNull(model.state.indicatorsRefreshFailureOrder)
             advanceAndRun(1_999)
-            assertEquals(3, listAttempts.size)
-            assertEquals(3, indicatorAttempts.size)
+            assertEachCount(3, listAttempts.size, indicatorAttempts.size)
             advanceAndRun(1)
             assertEquals(listOf(0L, 1_000L, 1_000L, 4_000L), listAttempts)
             assertNull(model.state.listRefreshFailureOrder)
@@ -3593,45 +3585,38 @@ internal class ChatListRefreshModelTest : ChatListTestFixture() {
                 Indicators(emptyMap(), unread)
             }
         }) { _, model ->
-            assertEquals(1, attempts)
-            assertEquals(1, indicatorAttempts)
+            assertEachCount(1, attempts, indicatorAttempts)
             assertEquals(ChatListReadFailure.Retrying, model.state.listReadFailure)
             assertEquals(Phase.Loading, model.state.indicatorsPhase)
             advanceTimeBy(1_000)
             model.selectFilter(Filter.Archived)
             runStep { model.selectFilter(Filter.Unread) }
-            assertEquals(1, attempts)
-            assertEquals(1, indicatorAttempts)
+            assertEachCount(1, attempts, indicatorAttempts)
             model.listVisibilityChanged(false)
             assertNull(model.state.listReadFailure)
             assertEquals(Phase.Idle, model.state.indicatorsPhase)
             advanceTimeBy(4_000)
             runStep { model.listVisibilityChanged(true) }
-            assertEquals(2, attempts)
-            assertEquals(2, indicatorAttempts)
+            assertEachCount(2, attempts, indicatorAttempts)
             model.assertPhases(list = Phase.Ready, indicators = Phase.Ready)
             assertEquals(unread, model.state.displayUnreadAt)
             advanceAndRun(20_000)
-            assertEquals(2, attempts)
-            assertEquals(2, indicatorAttempts)
+            assertEachCount(2, attempts, indicatorAttempts)
             // Reopening after backoff starts restarts backoff while keeping confirmed unread.
             failing = true
             refreshAll(model)
             advanceAndRun(6_000)
-            assertEquals(5, attempts)
-            assertEquals(5, indicatorAttempts)
+            assertEachCount(5, attempts, indicatorAttempts)
             assertEquals(Phase.Loading, model.state.indicatorsPhase)
             assertTrue(model.state.listRetryProgressVisible)
             model.listVisibilityChanged(false)
             advanceAndRun(60_000)
-            assertEquals(5, attempts)
-            assertEquals(5, indicatorAttempts)
+            assertEachCount(5, attempts, indicatorAttempts)
             assertEquals(Phase.Ready, model.state.indicatorsPhase)
             assertFalse(model.state.listRetryProgressVisible)
             assertEquals(unread, model.state.displayUnreadAt)
             runStep { model.listVisibilityChanged(true) }
-            assertEquals(6, attempts)
-            assertEquals(6, indicatorAttempts)
+            assertEachCount(6, attempts, indicatorAttempts)
             assertFalse(model.state.listRetryProgressVisible)
             assertEquals(unread, model.state.displayUnreadAt)
             failing = false
@@ -3878,15 +3863,13 @@ internal class ChatListRefreshModelTest : ChatListTestFixture() {
             failing = true
             refreshAll(model)
             advanceAndRun(6_000)
-            assertEquals(3, listAttempts)
-            assertEquals(3, indicatorAttempts)
+            assertEachCount(3, listAttempts, indicatorAttempts)
             val list = checkNotNull(model.state.listRefreshFailureOrder)
             val indicators = checkNotNull(model.state.indicatorsRefreshFailureOrder)
             model.dismissListRefreshFailure(list)
             model.dismissListRefreshFailure(indicators)
             runStep { model.retryListReads() }
-            assertEquals(4, listAttempts)
-            assertEquals(4, indicatorAttempts)
+            assertEachCount(4, listAttempts, indicatorAttempts)
             assertTrue(checkNotNull(model.state.listRefreshFailureOrder) > list)
             assertTrue(checkNotNull(model.state.indicatorsRefreshFailureOrder) > indicators)
             failing = false

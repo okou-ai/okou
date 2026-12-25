@@ -25,10 +25,8 @@ internal class ConnectorReadTimingAndCacheTest : ConnectorModelTestFixture() {
             accounts.data != null
 
     private fun assertModelSnapshotsCleared(model: ConnectorModel) {
-        assertNull(model.uiState.value.browse.data)
-        assertNull(model.uiState.value.connected.data)
-        assertNull(model.uiState.value.detail.data)
-        assertNull(model.uiState.value.accounts.data)
+        assertAllNull(model.uiState.value.browse.data, model.uiState.value.connected.data)
+        assertAllNull(model.uiState.value.detail.data, model.uiState.value.accounts.data)
     }
 
     @Test
@@ -191,8 +189,7 @@ internal class ConnectorReadTimingAndCacheTest : ConnectorModelTestFixture() {
                     fixture.unauthenticated = true
                     assertTrue(model.rename(CONNECTOR_CALENDAR_PRIMARY, "Unauthorized rename"))
                     model.await { !isAuthorized && it.action == null }
-                    assertNull(model.uiState.value.action)
-                    assertNull(model.uiState.value.accounts.data)
+                    assertAllNull(model.uiState.value.action, model.uiState.value.accounts.data)
                     assertTrue(policies.state.value.pendingPolicies.isEmpty())
                 } finally {
                     fixture.unauthenticated = false
@@ -643,8 +640,7 @@ internal class ConnectorReadTimingAndCacheTest : ConnectorModelTestFixture() {
                     it.permissions.startedAt == null &&
                     it.permissionGrants.startedAt == null
             }
-            assertNull(catalogDenied.permissions.data)
-            assertNull(catalogDenied.permissionGrants.data)
+            assertAllNull(catalogDenied.permissions.data, catalogDenied.permissionGrants.data)
             assertTrue(catalogDenied.permissionDraft.edits.isEmpty())
         }
 

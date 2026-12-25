@@ -304,8 +304,7 @@ class MailReviewBatchBulkTest : MailReviewPanelFixture() {
             waitFor = hasText("Fourth note"),
         ) { fixture ->
             onIdle {
-                assertTrue(secondMailId !in fixture.reads)
-                assertTrue(thirdId !in fixture.reads)
+                assertAllTrue(secondMailId !in fixture.reads, thirdId !in fixture.reads)
             }
             // 1 selected draft shows To/Cc lines.
             checkbox(firstMailId).performClick()

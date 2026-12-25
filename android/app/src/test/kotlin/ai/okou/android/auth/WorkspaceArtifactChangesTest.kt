@@ -241,8 +241,7 @@ class WorkspaceArtifactChangesTest : SessionModelTestFixture() {
         }
         val next = session.readyWorkspace()
         assertEquals("org-b", next.identity.workspaceId)
-        assertNull(next.sharing.visit.value)
-        assertNull(visit.state.value.link)
+        assertAllNull(next.sharing.visit.value, visit.state.value.link)
     }
 
     private fun TestScope.startRealtime(ready: ReadyWorkspace) = ready.run {

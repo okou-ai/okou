@@ -387,8 +387,7 @@ internal class ChatCardSheetDesignConformanceTest : ActivityComposeFixture() {
                 card.assertIsNotFocused()
             }
             clickThrough(clickableCard, artifactCard)
-            assertEquals(0, cardClicks)
-            assertEquals(0, restored)
+            assertEachCount(0, cardClicks, restored)
             assertTrue(openedArtifacts.isEmpty())
 
             compose.runOnIdle { interactive = true }

@@ -146,12 +146,10 @@ internal class ComposerWorkflowRootTest : ChatComposerRootTestFixture() {
             text("/release-check").performClick()
             input.assertIsFocused().assertTextContains("Please run /release-check ")
             absentTags(POPUP_TAG)
-            assertTrue(app.fixture.inputs.isEmpty())
-            assertTrue(workflows.recentWrites.isEmpty())
+            assertAllTrue(app.fixture.inputs.isEmpty(), workflows.recentWrites.isEmpty())
             desc("Send").performClick()
             awaitConversation { sendStarted.count == 0L }
-            assertTrue(app.fixture.inputs.isEmpty())
-            assertTrue(workflows.recentWrites.isEmpty())
+            assertAllTrue(app.fixture.inputs.isEmpty(), workflows.recentWrites.isEmpty())
             app.sendGate.countDown()
             awaitConversation { workflows.recentWrites.isNotEmpty() }
             val actual = app.fixture.inputs.values.single()["prompt"]?.jsonPrimitive?.content
@@ -539,8 +537,7 @@ internal class ComposerWorkflowRootTest : ChatComposerRootTestFixture() {
             waitExists(auto and isEnabled(), 8_000)
             input.assertDisplayedAndEnabled().assertTextContains(updated)
             send.assertIsEnabled()
-            assertEquals(1, app.fixture.created.size)
-            assertEquals(1, app.fixture.inputs.size)
+            assertEachCount(1, app.fixture.created.size, app.fixture.inputs.size)
         }
     }
 

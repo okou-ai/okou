@@ -135,8 +135,7 @@ class OkouDynamicShortcutPublisherTest {
             )
 
         publisher.publish(identity, ChatListUiState(threads = threads))
-        assertEquals(0, store.publishCalls.size)
-        assertEquals(0, store.clearCount)
+        assertEachCount(0, store.publishCalls.size, store.clearCount)
 
         val confirmed =
             ChatListUiState(
@@ -242,8 +241,7 @@ class OkouDynamicShortcutPublisherTest {
 
         publisher.publish(identity, nonEmpty)
         publisher.publish(identity, empty)
-        assertEquals(1, store.publishCalls.size)
-        assertEquals(1, store.clearCount)
+        assertEachCount(1, store.publishCalls.size, store.clearCount)
     }
 
     @Test

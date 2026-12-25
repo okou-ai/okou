@@ -182,8 +182,7 @@ internal class ArtifactDocumentOverlayTest : ActivityFileFixture() {
             }
             compose.runOnIdle {
                 val actions = checkNotNull(captured)
-                assertNull(actions.media.openPreview)
-                assertNull(actions.media.openInlineImage)
+                assertAllNull(actions.media.openPreview, actions.media.openInlineImage)
                 assertNull(actions.media.openInlineVideo)
                 assertFalse(actions.media.canOpenInlineMedia)
                 assertNull(actions.code.open)
@@ -499,14 +498,12 @@ internal class ArtifactDocumentOverlayTest : ActivityFileFixture() {
             hasBrowserUrl.value = true
             focus.consume()
         }
-        assertFalse(focus.returned)
-        assertFalse(focus.restorePending)
+        assertAllFalse(focus.returned, focus.restorePending)
         // Switching to a different resetKey clears stale pending return.
         launch()
         assertTrue(focus.restorePending)
         updateAndSettle { resetKey.value = "slides-2" }
-        assertFalse(focus.restorePending)
-        assertFalse(focus.returned)
+        assertAllFalse(focus.restorePending, focus.returned)
         // Disabling clears pending return.
         launch()
         assertTrue(focus.restorePending)
@@ -956,8 +953,7 @@ class ArtifactDocumentOverlayStoreTest : AppFilesFixture() {
             assertNotNull(model.overlay)
             // Selecting another root clears both overlay and document return.
             model.select(fixture.checklist.id)
-            assertNull(model.overlay)
-            assertNull(model.docReturn)
+            assertAllNull(model.overlay, model.docReturn)
         }
 
     @Test
@@ -1031,8 +1027,7 @@ class ArtifactDocumentOverlayStoreTest : AppFilesFixture() {
                 model.saveResult.value == (fixture.checklist.id to ArtifactSaveResult.Saved)
             }
             model.closeOverlay()
-            assertNull(model.overlay)
-            assertNull(model.saveResult.value)
+            assertAllNull(model.overlay, model.saveResult.value)
             assertTrue(model.hasText(fixture.summary.id))
             // Closing an overlay that viewed the same ID as the root keeps the root preview intact.
             model.openAndSelectOverlay(

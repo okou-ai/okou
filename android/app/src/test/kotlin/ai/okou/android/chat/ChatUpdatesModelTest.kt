@@ -144,19 +144,16 @@ class ChatUpdatesModelTest {
         assertEquals(1, closed)
         assertEquals(Phase.Unavailable, owner.phase.value)
         advanceAndRun(4_999)
-        assertEquals(1, opened)
-        assertEquals(1, reads)
+        assertEachCount(1, opened, reads)
         advanceAndRun(1)
-        assertEquals(2, opened)
-        assertEquals(2, reads)
+        assertEachCount(2, opened, reads)
         assertEquals(Phase.Connected, owner.phase.value)
 
         runStep { nextFailure.complete(Unit) }
         assertEquals(2, errors.size)
         owner.foreground(false)
         advanceAndRun(48_000)
-        assertEquals(2, opened)
-        assertEquals(2, closed)
+        assertEachCount(2, opened, closed)
         assertEquals(Phase.Stopped, owner.phase.value)
         owner.close()
     }

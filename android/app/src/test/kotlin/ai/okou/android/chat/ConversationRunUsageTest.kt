@@ -457,8 +457,7 @@ class ConversationRunUsageTest {
         val encoded = runDebugUrl("run/1?env=dev#frag")
         assertEquals("https://debug.okou.ai/runs/run%2F1%3Fenv=dev%23frag", encoded.toString())
         assertEquals(listOf("runs", "run/1?env=dev#frag"), encoded.pathSegments)
-        assertNull(encoded.query)
-        assertNull(encoded.fragment)
+        assertAllNull(encoded.query, encoded.fragment)
 
         val blankDebug = ResolvedTurnActions(debugRunId = "   ")
         assertNull(blankDebug.activeDebugRunId)

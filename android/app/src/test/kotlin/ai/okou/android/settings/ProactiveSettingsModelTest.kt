@@ -497,8 +497,7 @@ class ForYouSourceSettingsTest {
                     )
                 assertEquals(expected, fixture.writes)
                 assertTrue(fixture.cardsEnabled)
-                assertFalse(fixture.offers)
-                assertFalse(fixture.systemUpdates)
+                assertAllFalse(fixture.offers, fixture.systemUpdates)
             }
         }
 

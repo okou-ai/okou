@@ -167,8 +167,7 @@ class ArtifactPdfDetectionTest {
         val chatAttachment = AttachmentRef("f-1", "brief.pdf", "application/octet-stream")
         assertEquals(Kind.Pdf, parsePreviewTarget(chatAttachment.attachmentPreviewId()).directKind)
         val previewState = ArtifactPreviewState(chatAttachment.attachmentPreviewId(), item = null)
-        assertTrue(previewState.isPdf)
-        assertTrue(previewState.isFullScreenMedia)
+        assertAllTrue(previewState.isPdf, previewState.isFullScreenMedia)
 
         val mimeDraft = DraftChatAttachment("k1", "unnamed", "application/pdf")
         assertTrue(mimeDraft.isAttachmentPdf)
@@ -238,8 +237,7 @@ class ArtifactPdfDetectionTest {
 
             val preview = model.await<Content.Pdf>(pdfId)
             assertEquals(Kind.Pdf, preview.item?.kind)
-            assertTrue(preview.isPdf)
-            assertTrue(preview.isFullScreenMedia)
+            assertAllTrue(preview.isPdf, preview.isFullScreenMedia)
             assertTrue(preview.access?.previewOnly == true)
             assertNull(preview.access?.save)
             assertEquals("%PDF-1.7 spec", (preview.content as Content.Pdf).source.file.readText())
@@ -278,8 +276,7 @@ class ArtifactPdfDetectionTest {
             // app-owned disk cache intact (matching image and video cache policy).
             unavailableThreads.value = setOf(CHAT_PERSONAL)
             val missing = model.awaitProblem(pdfId, ArtifactProblem.Missing)
-            assertNull(missing?.content)
-            assertNull(missing?.access)
+            assertAllNull(missing?.content, missing?.access)
             assertTrue(cachedFile.isFile)
 
             // Re-open, then revoke access with 403 and confirm UI/access retirement.
@@ -293,8 +290,7 @@ class ArtifactPdfDetectionTest {
             model.pause()
             model.resume()
             val revoked = model.awaitProblem(pdfId, ArtifactProblem.Denied)
-            assertNull(revoked?.content)
-            assertNull(revoked?.access)
+            assertAllNull(revoked?.content, revoked?.access)
             assertTrue(reopenedFile.isFile)
         }
     }
@@ -800,8 +796,7 @@ class ArtifactPdfDetectionTest {
             model.pause()
             model.resume()
             val revoked = model.awaitProblem(pdfId, ArtifactProblem.Denied)
-            assertNull(revoked?.content)
-            assertNull(revoked?.access)
+            assertAllNull(revoked?.content, revoked?.access)
         }
     }
 

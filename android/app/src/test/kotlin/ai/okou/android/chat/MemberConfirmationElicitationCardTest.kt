@@ -500,9 +500,7 @@ internal class MemberConfirmationElicitationCardTest : ConversationActionCardTes
         render(history = history) { ElicitationActionCard(request) }
         await("Response submitted")
         onIdle {
-            assertTrue(backend.reads.isEmpty())
-            assertTrue(backend.answers.isEmpty())
-            assertTrue(api.writes.isEmpty())
+            assertAllTrue(backend.reads.isEmpty(), backend.answers.isEmpty(), api.writes.isEmpty())
         }
     }
 
@@ -555,8 +553,7 @@ internal class MemberConfirmationElicitationCardTest : ConversationActionCardTes
         onIdle {
             assertEquals(3, backend.reads.size)
             assertNull(cards.activeOverlay)
-            assertTrue(backend.answers.isEmpty())
-            assertTrue(api.writes.isEmpty())
+            assertAllTrue(backend.answers.isEmpty(), api.writes.isEmpty())
         }
     }
 
@@ -579,8 +576,7 @@ internal class MemberConfirmationElicitationCardTest : ConversationActionCardTes
         assertMissing("Submit", "Decline")
         onIdle {
             assertEquals(2, backend.reads.size)
-            assertTrue(backend.answers.isEmpty())
-            assertTrue(api.writes.isEmpty())
+            assertAllTrue(backend.answers.isEmpty(), api.writes.isEmpty())
         }
     }
 }

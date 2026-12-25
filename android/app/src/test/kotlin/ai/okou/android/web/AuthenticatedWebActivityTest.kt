@@ -190,8 +190,7 @@ class AuthenticatedWebActivityTest {
             val controller = Robolectric.buildActivity(AuthenticatedWebActivity::class.java, intent)
             try {
                 controller.create()
-                assertTrue(controller.get().isFinishing)
-                assertTrue(app.transferCalls.isEmpty())
+                assertAllTrue(controller.get().isFinishing, app.transferCalls.isEmpty())
             } finally {
                 controller.destroy()
             }

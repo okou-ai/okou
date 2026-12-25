@@ -500,8 +500,7 @@ class ConnectorPolicyApprovalStoreTest {
             assertEquals(Dur.Day, visible.value?.chosenDuration)
             policy.clearAndAssert(id)
             policy.deactivate(id)
-            assertEquals(1, fixture.firewallReads.size)
-            assertEquals(1, fixture.firewallWrites.size)
+            assertEachCount(1, fixture.firewallReads.size, fixture.firewallWrites.size)
             assertTrue(continuation.accepted.isEmpty())
         }
     }
@@ -528,8 +527,7 @@ class ConnectorPolicyApprovalStoreTest {
             policy.confirmPolicy(id, ready)
             runCurrent()
             assertEquals(2, fixture.firewallReads.size)
-            assertTrue(fixture.firewallWrites.isEmpty())
-            assertTrue(continuation.accepted.isEmpty())
+            assertAllTrue(fixture.firewallWrites.isEmpty(), continuation.accepted.isEmpty())
         }
 
     @Test
@@ -661,8 +659,7 @@ class ConnectorPolicyApprovalStoreTest {
             setGmail("allow")
             val satisfied = policy.awaitPhase(id, Phase.Ready)
             assertFalse(satisfied.needsPolicyChange)
-            assertNull(satisfied.selectedDuration)
-            assertNull(satisfied.chosenDuration)
+            assertAllNull(satisfied.selectedDuration, satisfied.chosenDuration)
             setGmail("deny")
             val _ = policy.awaitEntry(id) { it.phase == Phase.Ready && it.needsPolicyChange }
             policy.chooseAndAssert(id, Dur.Day)
@@ -707,8 +704,7 @@ class ConnectorPolicyApprovalStoreTest {
             assertEquals(1, reverifyAttempts.get())
             assertNull(restored.selectedDuration)
             assertEquals(Dur.Week, restored.chosenDuration)
-            assertTrue(fixture.firewallWrites.isEmpty())
-            assertTrue(continuation.accepted.isEmpty())
+            assertAllTrue(fixture.firewallWrites.isEmpty(), continuation.accepted.isEmpty())
 
             fixture.onReverify = null
             policy.confirmPolicy(id, restored)
