@@ -98,8 +98,9 @@ struct ComputerTunnel: Sendable {
       try await connected(channel)
     case .desktop(let display, let connected, let configure):
       let format = try await startVideo(channel, welcome: welcome, close: close)
+      let privacy = switching && welcome.screenFeatures?.contains("privacyScreen") == true
       let link = DesktopLink(
-        connection: connection, grant: grantID,
+        connection: connection, grant: grantID, privacy: privacy,
         clipboard: welcome.screenFeatures?.contains("clipboard") == true)
       let desktop = try await connected(format, channel, link)
       var needsCatalog = switching
@@ -107,7 +108,8 @@ struct ComputerTunnel: Sendable {
       while true {
         let read: @Sendable () async throws -> ComputerDisplays? = { [first, needsCatalog] in
           try await channel.receivePicture(
-            first: first, displaySwitch: switching, quality: quality,
+            first: first, displaySwitch: switching, quality: privacy ? .ultraHD : quality,
+            privacy: { try await desktop.receivePrivacy($0) },
             display: { bytes, key in
               guard !needsCatalog else { throw ComputerConnectionFailure.invalidVideo }
               try await display(format, bytes, key)
@@ -211,10 +213,12 @@ struct ComputerPath: Sendable {
 }
 
 struct DesktopLink: Sendable {
+  let privacy: Bool
   let path: @Sendable () -> ComputerPath?
   let clipboard: (@Sendable () async throws -> ComputerClipboard.Pipe)?
 
-  init(connection: IrohLib.Connection, grant: UUID, clipboard: Bool) {
+  init(connection: IrohLib.Connection, grant: UUID, privacy: Bool, clipboard: Bool) {
+    self.privacy = privacy
     path = { ComputerPath.current(connection) }
     guard clipboard else {
       self.clipboard = nil

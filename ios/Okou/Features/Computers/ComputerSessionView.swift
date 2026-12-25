@@ -142,7 +142,10 @@ struct ComputerSessionView: View {
           }
           if !wide {
             if controls {
-              panel.frame(height: min(proxy.size.height * 0.52, 378))
+              // Reserve room for both lines of the privacy warning on a portrait phone.
+              let height = min(proxy.size.height * 0.52, 378)
+              let extra = stream.desktop?.privacy == nil ? 0 : OkouSpace.xxl
+              panel.frame(height: height + extra)
                 .padding(.horizontal, OkouSpace.sm)
             } else {
               desktopTools
@@ -239,8 +242,13 @@ struct ComputerSessionView: View {
 
   @ViewBuilder private var centerButton: some View {
     if mode == .desktop, sessionState.failure == nil, stream.hasVideo || stream.displays != nil {
-      icon("sliders-horizontal", computerText("Control Center"), action: toggleControls)
-        .accessibilityIdentifier("computer-controls")
+      let covered = stream.desktop?.privacy.map { $0.current != .off } ?? false
+      icon(
+        covered ? "shield-check" : "sliders-horizontal", computerText("Control Center"),
+        action: toggleControls
+      )
+      .accessibilityValue(covered ? computerText("Privacy screen on") : "")
+      .accessibilityIdentifier("computer-controls")
     }
   }
 
