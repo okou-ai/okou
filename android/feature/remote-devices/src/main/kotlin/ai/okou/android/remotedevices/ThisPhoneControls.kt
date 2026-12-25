@@ -90,6 +90,11 @@ internal fun AndroidNodeHostState.dotColor() =
     if (status == AndroidNodeHostStatus.Online) LocalOkouColors.current.success
     else MaterialTheme.colorScheme.onSurfaceVariant
 
+private enum class PhoneStartMode(@StringRes val description: Int) {
+    Background(R.string.phone_background),
+    InApp(R.string.phone_visible_only),
+}
+
 @Composable
 internal fun PhoneActions(
     phone: ThisPhone,
@@ -98,7 +103,7 @@ internal fun PhoneActions(
     enabled: Boolean,
 ) {
     val context = LocalContext.current
-    var confirm by remember(phone, phone.deadline) { mutableStateOf<(() -> Unit)?>(null) }
+    var confirm by remember(phone, phone.deadline) { mutableStateOf<PhoneStartMode?>(null) }
     var requesting by remember(phone, phone.deadline) { mutableStateOf(false) }
     val permission =
         rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -108,8 +113,10 @@ internal fun PhoneActions(
                 else phone.notificationDenied()
             }
         }
-    val start: () -> Unit = {
-        if (
+    fun start(mode: PhoneStartMode) {
+        if (mode == PhoneStartMode.InApp) {
+            model.startPhone(null)
+        } else if (
             Build.VERSION.SDK_INT >= 33 &&
                 context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) !=
                     PackageManager.PERMISSION_GRANTED
@@ -118,8 +125,17 @@ internal fun PhoneActions(
             permission.launch(Manifest.permission.POST_NOTIFICATIONS)
         } else model.startPhone(PhoneServiceConnection(context))
     }
+
+    fun requestStart(mode: PhoneStartMode) {
+        // On first use the owner confirmed the slot before notification denial.
+        // An existing link can instead disappear while the in-app option is visible.
+        if (state.hostId == null && (mode == PhoneStartMode.Background || phone.hasSavedLink)) {
+            confirm = mode
+        } else start(mode)
+    }
+
     val canStart = enabled && phone.activationEnabled && phone.prepared && !requesting
-    val goOnline: () -> Unit = { if (state.hostId == null) confirm = start else start() }
+    val goOnline = { requestStart(PhoneStartMode.Background) }
     val status = state.status
     val paused = status == AndroidNodeHostStatus.Paused
     val active = status == AndroidNodeHostStatus.Online || status == AndroidNodeHostStatus.Offline
@@ -189,17 +205,13 @@ internal fun PhoneActions(
         PhoneNote(R.string.phone_no_background)
         OkouActionButton(
             stringResource(R.string.phone_foreground),
-            {
-                if (state.hostId == null && phone.hasSavedLink) {
-                    confirm = { model.startPhone(null) }
-                } else model.startPhone(null)
-            },
+            { requestStart(PhoneStartMode.InApp) },
             Modifier.fillMaxWidth(),
             enabled = canStart,
             treatment = OkouActionTreatment.Outline,
         )
     }
-    confirm?.let { activate ->
+    confirm?.let { mode ->
         SettingsSheet(
             title = stringResource(R.string.phone_start_title),
             onDismiss = { confirm = null },
@@ -210,7 +222,7 @@ internal fun PhoneActions(
                     cancel = { confirm = null },
                     confirm = {
                         confirm = null
-                        activate()
+                        start(mode)
                     },
                     confirmEnabled = canStart,
                 )
@@ -219,7 +231,7 @@ internal fun PhoneActions(
             Column(verticalArrangement = Arrangement.spacedBy(OkouSpace.md)) {
                 SettingsSheetDescription(stringResource(R.string.phone_first))
                 if (phone.deadline == null) DurationOptions(phone.minutes, phone::chooseDuration)
-                SettingsSheetDescription(stringResource(R.string.phone_background))
+                SettingsSheetDescription(stringResource(mode.description))
             }
         }
     }

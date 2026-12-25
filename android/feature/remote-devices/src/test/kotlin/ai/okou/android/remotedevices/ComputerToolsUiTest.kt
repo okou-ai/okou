@@ -246,6 +246,7 @@ internal class ComputerToolsUiTest {
                     RemoteDeviceReadFailure.Transient,
                     model.uiState.value.directoryFailure,
                 )
+                phone.notificationDenied()
                 service.listDevicesHandler = { emptyList() }
                 model.onExternalChange()
             }
@@ -257,13 +258,27 @@ internal class ComputerToolsUiTest {
             slot.assertDoesNotExist()
             compose.onNodeWithText("Go online").performClick()
             compose.onNodeWithText("Bring this phone online").assertExists()
+            val background =
+                compose.onNodeWithText("Okou will run in the background", substring = true)
+            background.assertExists()
             compose.onNodeWithText("Cancel").performClick()
             compose.runOnIdle {
                 assertTrue(api.registerCalls.isEmpty())
                 assertEquals(oldId, store.read()?.hostId)
-                service.listDevicesHandler = { listOf(phoneRow("host-1")) }
-                model.startPhone(null)
             }
+            compose.onNodeWithText("Stay online only in the app").performScrollTo().performClick()
+            compose.onNodeWithText("Bring this phone online").assertExists()
+            compose
+                .onNodeWithText(
+                    "Leaving the app or locking the screen will take this phone offline.",
+                )
+                .assertExists()
+            background.assertDoesNotExist()
+            compose.runOnIdle {
+                assertTrue(api.registerCalls.isEmpty())
+                service.listDevicesHandler = { listOf(phoneRow("host-1")) }
+            }
+            compose.onNode(hasText("Go online") and hasAnyAncestor(isDialog())).performClick()
             compose.runOnIdle { runBlocking { engine.sendEvent(EmbeddedHostEvent.Ready) } }
             compose.onNodeWithText("Go offline").performClick()
             slot.assertExists()

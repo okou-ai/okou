@@ -69,7 +69,9 @@ gets local controls. The active workspace is implicit.
   notifications for Okou or for **This phone** also ends the session. The
   detail only explains that Okou keeps running when switching apps or locking
   the screen. If the notification cannot be shown, offer an explicit in-app
-  session that ends when the last window leaves the foreground.
+  session that ends when the last window leaves the foreground. If this
+  choice needs a slot confirmation, the sheet explains that leaving the
+  app or locking the screen takes the phone offline.
 - Going offline needs no confirmation. It retains the link and slot. The
   inline **Unlink** action in the offline slot note opens the same destructive
   confirmation as the overflow menu. Keep a failed removal retryable. Remove
