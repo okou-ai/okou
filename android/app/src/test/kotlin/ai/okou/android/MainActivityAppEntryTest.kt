@@ -513,21 +513,40 @@ internal class MainActivityAppEntryTest : EmptyComposeFixture() {
     fun rateLimitedDynamicShortcutRetriesOnForegroundResumeWithoutRetryingOnKeystrokes() {
         val shortcutStore = RecordingShortcutStore()
         val (_, widgetStore) = installHomeScreenStores(shortcuts = shortcutStore)
-        val thirdReadEntered = CompletableDeferred<Unit>()
-        val allowThirdEvents = CompletableDeferred<Unit>()
+        val allowThreadB = AtomicBoolean(false)
+        val holdResumeRead = AtomicBoolean(false)
+        val resumeReadEntered = CompletableDeferred<Unit>()
+        val allowResumeEvents = CompletableDeferred<Unit>()
+        val threadA = defaultThreadA()
+        val threadB = defaultThreadB()
         val service =
             workspaceChatService(
-                threads = listOf(defaultThreadA()),
-                delayedThread = defaultThreadB(),
-                beforeEvents = { callCount ->
-                    if (callCount >= 3) {
-                        thirdReadEntered.complete(Unit)
-                        allowThirdEvents.await()
+                threads = listOf(threadA),
+                delayedThread = threadB,
+                onChatEvents = { since ->
+                    if (holdResumeRead.get()) {
+                        resumeReadEntered.complete(Unit)
+                        allowResumeEvents.await()
                     }
+                    val floor = since ?: 0L
+                    val rawEvents = buildList {
+                        if (1L > floor) add(createdChatEvent(1L, threadA.threadId, threadA.title))
+                        if (allowThreadB.get() && 2L > floor) {
+                            add(
+                                createdChatEvent(
+                                    2L,
+                                    threadB.threadId,
+                                    threadB.title,
+                                    "77777777-7777-4777-8777-777777777777",
+                                ),
+                            )
+                        }
+                    }
+                    decodeChatEvents(rawEvents)
                 },
             )
         app.chatServicesByWorkspace = mapOf("org-a" to service)
-        completeOnExit(allowThirdEvents) {
+        completeOnExit(allowResumeEvents) {
             withManualDestroyController { controller, _ ->
                 controller.setup()
                 waitMainIdle {
@@ -538,6 +557,7 @@ internal class MainActivityAppEntryTest : EmptyComposeFixture() {
 
                 // Rate-limit the update introducing chat B.
                 shortcutStore.acceptSet = false
+                allowThreadB.set(true)
                 val ready = requireNotNull(controller.get().sessionModel().uiState.value.ready)
                 ready.chats.refreshList()
                 waitMainIdle {
@@ -561,18 +581,20 @@ internal class MainActivityAppEntryTest : EmptyComposeFixture() {
 
                 // Returning to the foreground retries while the next list refresh is still held.
                 shortcutStore.acceptSet = true
+                holdResumeRead.set(true)
                 val writesBeforeResume = widgetStore.writeCount
                 controller.pause()
                 controller.resume()
                 waitMainIdle {
-                    thirdReadEntered.isCompleted &&
+                    resumeReadEntered.isCompleted &&
                         shortcutStore.setCount == 3 &&
                         shortcutStore.threadIds() == listOf(THREAD_A, THREAD_B)
                 }
                 assertEquals(writesBeforeResume, widgetStore.writeCount)
 
                 // Releasing the pending confirmation completes without duplicating shortcut writes.
-                allowThirdEvents.complete(Unit)
+                holdResumeRead.set(false)
+                allowResumeEvents.complete(Unit)
                 waitMainIdle {
                     requireNotNull(ready.chats.uiState.value.confirmedAt) > confirmedBeforeDraft
                 }
