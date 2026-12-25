@@ -107,6 +107,33 @@ test("Keyboard preview still starts when the pointer passes over another present
   expect(skipped.querySelector("video")).not.toHaveAttribute("src");
 });
 
+test("opening a template preview stops active hover clips and reopens with the saved theme", async () => {
+  await setupPage({ context, path: "/", host: "app.okou.ai" });
+  click(await findAction("button", "Presentation"));
+  const tideCover = await findAction("button", "Tide");
+  await userEvent.hover(tideCover);
+  const clip = tideCover.querySelector("video")!;
+  await waitFor(() => {
+    expect(clip).toHaveAttribute("data-active");
+  });
+
+  click(await findAction("button", "Preview template " + deck.title));
+  const modal = await screen.findByRole("dialog");
+  expect(clip).not.toHaveAttribute("data-active");
+
+  click(await findAction("button", "Deep dive", modal));
+  click(await findAction("button", "Use this template", modal));
+  await waitFor(() => {
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  click(await findAction("button", "Preview template " + deck.title));
+  const reopened = await screen.findByRole("dialog");
+  await expect(
+    findAction("button", "Deep dive", reopened),
+  ).resolves.toHaveAttribute("aria-pressed", "true");
+});
+
 test("presentation tabs filter the available designs and keep import in All", async () => {
   await setupPage({
     context,
@@ -142,13 +169,22 @@ test("presentation tabs filter the available designs and keep import in All", as
       expect.stringContaining("/in-motion-v1/ambient-tide-hover-v2.mp4"),
     );
   });
-  click(getAction("tab", "In Motion", tray));
+  const viewport = () => {
+    return getAction("button", "Tide", tray).closest<HTMLElement>(
+      '[data-slot="scroll-area-viewport"]',
+    )!;
+  };
+  getAction("tab", "All", tray).focus();
+  viewport().scrollTop = 180;
+  fireEvent.scroll(viewport());
+  await userEvent.keyboard("{ArrowRight}");
   await waitFor(() => {
     expect(getAction("tab", "In Motion", tray)).toHaveAttribute(
       "aria-selected",
       "true",
     );
   });
+  expect(viewport().scrollTop).toBe(0);
   for (const title of [
     "Tide",
     "Soundings",

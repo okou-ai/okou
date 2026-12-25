@@ -1,5 +1,5 @@
 import { BRAND_GUIDES } from "@okouai/core/brand-guide-templates";
-import { useSet } from "ccstate-react";
+import { useGet, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import { Image } from "lucide-react";
 import { cn, TabsContent } from "@okouai/ui";
@@ -773,20 +773,24 @@ export function ComposerDocumentTemplateCategories({
       return $.templates.custom;
     }),
   };
+  const category = useGet(signals.taskChips.documentCategory$);
+  const selectCategory = useSet(signals.taskChips.selectDocumentCategory$);
+  const activePanel =
+    panels.find((panel) => {
+      return panel.category === category;
+    }) ?? panels[0]!;
   const query = templatePageQuery(page);
-  const shown = panels.map((panel) => {
-    return {
-      ...panel,
-      templates: panel.templates.filter((template) => {
-        return matchesTemplateQuery(query, template.title);
-      }),
-      items: panel.items.filter((item) => {
-        return matchesTemplateQuery(query, item.title, [
-          categoryLabels[item.category],
-        ]);
-      }),
-    };
-  });
+  const shownPanel = {
+    ...activePanel,
+    templates: activePanel.templates.filter((template) => {
+      return matchesTemplateQuery(query, template.title);
+    }),
+    items: activePanel.items.filter((item) => {
+      return matchesTemplateQuery(query, item.title, [
+        categoryLabels[item.category],
+      ]);
+    }),
+  };
   return (
     <div
       role="group"
@@ -799,7 +803,8 @@ export function ComposerDocumentTemplateCategories({
       <BuiltinTemplateError />
       <TemplateCategoryFilter
         page={page}
-        defaultValue="all"
+        value={shownPanel.category}
+        onValueChange={selectCategory}
         label={t(($) => {
           return $.ideation.categoryFilter;
         })}
@@ -807,33 +812,28 @@ export function ComposerDocumentTemplateCategories({
           return { value: category, label: categoryLabels[category] };
         })}
       >
-        {shown.map((panel) => {
-          return (
-            <TabsContent
-              key={panel.category}
-              value={panel.category}
-              className={cn(
-                "min-w-0 @max-sm:[&_[data-rail-track]]:grid-cols-2",
-                page && TEMPLATE_PAGE_FILL,
-              )}
+        <TabsContent
+          value={shownPanel.category}
+          className={cn(
+            "min-w-0 @max-sm:[&_[data-rail-track]]:grid-cols-2",
+            page && TEMPLATE_PAGE_FILL,
+          )}
+        >
+          <TemplateCategoryBody page={page}>
+            <TemplateSearchResults
+              page={page}
+              catalogReady={catalog !== null}
+              count={shownPanel.templates.length + shownPanel.items.length}
             >
-              <TemplateCategoryBody page={page}>
-                <TemplateSearchResults
-                  page={page}
-                  catalogReady={catalog !== null}
-                  count={panel.templates.length + panel.items.length}
-                >
-                  <ComposerDocumentTemplateRail
-                    page={!!page}
-                    signals={signals}
-                    searching={query !== ""}
-                    {...panel}
-                  />
-                </TemplateSearchResults>
-              </TemplateCategoryBody>
-            </TabsContent>
-          );
-        })}
+              <ComposerDocumentTemplateRail
+                page={!!page}
+                signals={signals}
+                searching={query !== ""}
+                {...shownPanel}
+              />
+            </TemplateSearchResults>
+          </TemplateCategoryBody>
+        </TabsContent>
       </TemplateCategoryFilter>
     </div>
   );
