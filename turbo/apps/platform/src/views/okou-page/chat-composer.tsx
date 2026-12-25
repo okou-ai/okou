@@ -50,6 +50,7 @@ import {
   TabsContent,
   ElapsedTime,
   getShortcutLabel,
+  IconButton,
   ScrollArea,
   ScrollBar,
 } from "@okouai/ui";
@@ -1822,6 +1823,43 @@ export function ComposerPresentationRecommendations({
   );
 }
 
+function PresentationColorSwatches({
+  item,
+  onPreview,
+}: {
+  readonly item: PresentationTemplateItem;
+  readonly onPreview: () => void;
+}) {
+  const { t } = useTranslation();
+  const theme = findPresentationTemplateTheme(
+    defaultPresentationTemplateThemeId(item),
+  );
+  const label = t(($) => {
+    return $.chat.taskChips.colorPlay;
+  });
+  return (
+    <IconButton
+      aria-label={[label, item.title].join(" · ")}
+      aria-haspopup="dialog"
+      className="h-7 w-full -space-x-0.5 border border-border bg-background"
+      onClick={onPreview}
+    >
+      {presentationTemplateThemePreviewSwatches(theme)
+        .slice(1)
+        .map(({ id, color }) => {
+          return (
+            <span
+              key={id}
+              aria-hidden
+              className="size-3 rounded-full border border-background"
+              style={{ backgroundColor: color }}
+            />
+          );
+        })}
+    </IconButton>
+  );
+}
+
 function PresentationRail({
   signals,
   items,
@@ -1842,6 +1880,10 @@ function PresentationRail({
   const { t } = useTranslation();
   const selection = useComposerTemplateSelection(signals);
   const previewRecommendation = useSet(signals.template.previewRecommendation$);
+  const showSwatches =
+    useLastResolved(featureSwitches$)?.[
+      FeatureSwitchKey.PresentationColorSwatches
+    ];
   const clipEvents = useAmbientClipEvents();
   const leading = all
     ? [
@@ -1896,26 +1938,35 @@ function PresentationRail({
         })
       : items.map((item) => {
           const showcase = ambientShowcase(item);
+          const onPreview = () => {
+            previewRecommendation({
+              type: "presentation",
+              select: (themeIdBySlug) => {
+                return presentationTemplatePreviewSelection(
+                  item,
+                  themeIdBySlug,
+                );
+              },
+            });
+          };
           return (
             <TemplateSuggestionCard
               key={item.slug}
               title={item.title}
               page={page}
+              captionAction={
+                showSwatches && hasPresentationTemplateThemes(item) ? (
+                  <PresentationColorSwatches
+                    item={item}
+                    onPreview={onPreview}
+                  />
+                ) : undefined
+              }
               previewEvents={showcase ? clipEvents : undefined}
               previewTone={
                 lightPresentationCovers.has(item.slug) ? "light" : "dark"
               }
-              onPreview={() => {
-                previewRecommendation({
-                  type: "presentation",
-                  select: (themeIdBySlug) => {
-                    return presentationTemplatePreviewSelection(
-                      item,
-                      themeIdBySlug,
-                    );
-                  },
-                });
-              }}
+              onPreview={onPreview}
               onSelect={() => {
                 selection.onChange(toPresentationGenerationTemplate(item));
               }}

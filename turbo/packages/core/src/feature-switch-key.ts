@@ -50,6 +50,7 @@ export enum FeatureSwitchKey {
   UnarchiveIntegrationReplies = "unarchiveIntegrationReplies",
   CloudBrowserPanel = "cloudBrowserPanel",
   PresentationTemplatePage = "presentationTemplatePage",
+  PresentationColorSwatches = "presentationColorSwatches",
   AuditPermissions = "auditPermissions",
   AuditPermissionSearch = "auditPermissionSearch",
   UsageSubscriptionTokens = "usageSubscriptionTokens",
