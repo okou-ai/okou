@@ -1386,12 +1386,20 @@ pub fn read_session_messages(
             messages: Vec::new(),
         };
     };
-    let len = file.metadata().ok().map_or(0, |m| m.len());
+    let Some(meta) = file.metadata().ok().filter(std::fs::Metadata::is_file) else {
+        return SessionMessagesSnapshot {
+            session: target.session.clone(),
+            transcript_available: false,
+            truncated: false,
+            messages: Vec::new(),
+        };
+    };
+    let len = meta.len();
     let seeked = len > MAX_TRANSCRIPT_READ_BYTES;
     if seeked {
         let _ = file.seek(SeekFrom::Start(len - MAX_TRANSCRIPT_READ_BYTES));
     }
-    let mut reader = BufReader::new(file);
+    let mut reader = BufReader::new(file.take(MAX_TRANSCRIPT_READ_BYTES));
     if seeked {
         let mut discard = String::new();
         let _ = reader.read_line(&mut discard);

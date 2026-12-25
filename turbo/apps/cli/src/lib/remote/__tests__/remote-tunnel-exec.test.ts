@@ -266,13 +266,15 @@ function tryRespondControlHttp(
   const length = Number(/Content-Length: (\d+)/i.exec(head)?.[1] ?? 0);
   if (body.length < length) return "need_more";
   const requestLine = head.split("\r\n")[0] ?? "";
-  const data = JSON.stringify({
-    requestLine,
-    body:
-      length > 0
-        ? (JSON.parse(body.toString("utf8", 0, length)) as unknown)
-        : null,
-  });
+  const data = requestLine.includes("/large")
+    ? JSON.stringify({ payload: "x".repeat(300 * 1024) })
+    : JSON.stringify({
+        requestLine,
+        body:
+          length > 0
+            ? (JSON.parse(body.toString("utf8", 0, length)) as unknown)
+            : null,
+      });
   stream.send(
     encoder.encode(
       `HTTP/1.1 200 OK\r\nContent-Length: ${data.length}\r\n\r\n${data}`,
@@ -388,6 +390,21 @@ describe("okou remote exec over the node tunnel", () => {
           body: { decision: "allow" },
         },
       });
+      const largeLocalAgentRes = await requestLocalAgentDaemon(
+        CONNECTION_ID,
+        "control",
+        {
+          type: "local-agent",
+          method: "GET",
+          path: "/v1/local-agent/sessions/large/messages",
+          reason: "Read large transcript",
+        },
+      );
+      expect(largeLocalAgentRes.status).toBe(200);
+      expect(
+        (largeLocalAgentRes.body as { readonly payload: string }).payload
+          .length,
+      ).toBe(300 * 1024);
       expect(node.clients.size).toBe(2);
       await forward.close();
       await expect(snapshot()).resolves.toStrictEqual({ cores: 8 });

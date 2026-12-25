@@ -100,6 +100,8 @@ export type DaemonExecEvent =
 
 const DAEMON_START_TIMEOUT_MS = 95_000;
 const DAEMON_POLL_INTERVAL_MS = 50;
+const DEFAULT_DAEMON_LINE_MAX_BYTES = 256 * 1024;
+const LOCAL_AGENT_REPLY_MAX_BYTES = 4 * 1024 * 1024;
 
 function writeLine(socket: Socket | null, payload: unknown): void {
   if (!socket || socket.destroyed || !socket.writable) return;
@@ -112,6 +114,7 @@ function writeLine(socket: Socket | null, payload: unknown): void {
 
 function parseFirstLine(
   socket: Socket,
+  maxBytes = DEFAULT_DAEMON_LINE_MAX_BYTES,
 ): Promise<{ readonly line: string; readonly rest: Buffer }> {
   return new Promise((resolve, reject) => {
     let buffered = Buffer.alloc(0);
@@ -119,7 +122,7 @@ function parseFirstLine(
       buffered = Buffer.concat([buffered, chunk]);
       const newline = buffered.indexOf(0x0a);
       if (newline === -1) {
-        if (buffered.byteLength > 256 * 1024) {
+        if (buffered.byteLength > maxBytes) {
           cleanup();
           reject(new Error("Daemon request header too large"));
         }
@@ -726,7 +729,7 @@ export async function requestLocalAgentDaemon(
   process.once("SIGTERM", stop);
   try {
     socket.write(JSON.stringify(req) + "\n");
-    const { line } = await parseFirstLine(socket);
+    const { line } = await parseFirstLine(socket, LOCAL_AGENT_REPLY_MAX_BYTES);
     const reply = JSON.parse(line) as {
       ok: boolean;
       error?: string;
@@ -761,7 +764,7 @@ export async function requestDaemon(
   process.once("SIGTERM", stop);
   try {
     socket.write(JSON.stringify(req) + "\n");
-    const { line } = await parseFirstLine(socket);
+    const { line } = await parseFirstLine(socket, LOCAL_AGENT_REPLY_MAX_BYTES);
     const reply = JSON.parse(line) as {
       ok: boolean;
       error?: string;

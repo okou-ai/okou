@@ -1979,6 +1979,29 @@ async fn local_agent_service_reads_transcript_messages_over_cli_control_ticket()
         )
         .await;
     assert!(bad_limit.starts_with("HTTP/1.1 400"), "{bad_limit}");
+
+    // Add a second harness sharing `cli-s1` so raw sessionId lookup returns 409.
+    node.ctx.local_agent.ingest_status(&RelayEnvelope {
+        v: 1,
+        harness: Harness::Codex,
+        event: "Stop".to_string(),
+        expects_decision: false,
+        pid: std::process::id(),
+        ppid: std::process::id(),
+        observed_at_ms: 1_700_000_002_000,
+        payload: json!({
+            "session_id": "cli-s1",
+            "cwd": repo_str,
+        }),
+    });
+    let ambiguous = cli
+        .http(
+            "svc:local-agent",
+            "GET /v1/local-agent/sessions/cli-s1/messages HTTP/1.1\r\n\r\n".to_owned(),
+        )
+        .await;
+    assert!(ambiguous.starts_with("HTTP/1.1 409"), "{ambiguous}");
+    assert!(ambiguous.contains("ambiguous_session"), "{ambiguous}");
 }
 
 #[tokio::test]
