@@ -11,6 +11,24 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.115.13](https://github.com/okou-ai/okou/compare/api-v3.115.12...api-v3.115.13) (2026-12-25)
+
+
+### Bug Fixes
+
+* **api:** refresh stale codex oauth bindings on runtime 401 and scope cron ([#59766](https://github.com/okou-ai/okou/issues/59766)) ([03d65bd](https://github.com/okou-ai/okou/commit/03d65bd1f3ae6b74e84c7aeacfc9357a0367905c))
+* **connectors:** route managed feishu/lark reconnects to custom connector landing pages ([#59686](https://github.com/okou-ai/okou/issues/59686)) ([6667fac](https://github.com/okou-ai/okou/commit/6667faca215cd2198f6d46a6f15f40d44ce4a7bf))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.111.0
+    * @okouai/core bumped to 8.1037.0
+    * @okouai/db bumped to 3.53.9
+    * @okouai/pi-agent-runtime bumped to 1.59.65
+
 ## [3.115.12](https://github.com/okou-ai/okou/compare/api-v3.115.11...api-v3.115.12) (2026-12-25)
 
 

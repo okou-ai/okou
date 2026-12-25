@@ -14,6 +14,30 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1365.1](https://github.com/okou-ai/okou/compare/app-v0.1365.0...app-v0.1365.1) (2026-12-25)
+
+
+### Bug Fixes
+
+* **app:** restore clerk's default sign-in dialog width ([#59788](https://github.com/okou-ai/okou/issues/59788)) ([7657ad0](https://github.com/okou-ai/okou/commit/7657ad0f00beccdfb16a189da7c95c95b891a0ec))
+* **connectors:** route managed feishu/lark reconnects to custom connector landing pages ([#59686](https://github.com/okou-ai/okou/issues/59686)) ([6667fac](https://github.com/okou-ai/okou/commit/6667faca215cd2198f6d46a6f15f40d44ce4a7bf))
+* **eslint-rules:** block clock-driven busy waits and real-time test clock mocks ([#59624](https://github.com/okou-ai/okou/issues/59624)) ([1a567db](https://github.com/okou-ai/okou/commit/1a567dbad2253b5805dc92f5a92ccc07f8249165))
+
+
+### Refactoring
+
+* **app:** bind onboarding and voice plans to explicit lifetimes ([#59658](https://github.com/okou-ai/okou/issues/59658)) ([d192dfe](https://github.com/okou-ai/okou/commit/d192dfebe05c4cc34eb53810a3903aa659fa286d))
+* **app:** propagate requests and isolate platform protocol errors ([#59651](https://github.com/okou-ai/okou/issues/59651)) ([1313264](https://github.com/okou-ai/okou/commit/13132646965167e9a429d6c032fe75878219de85))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.111.0
+    * @okouai/core bumped to 8.1037.0
+    * @okouai/ui bumped to 1.38.1
+
 ## [0.1365.0](https://github.com/okou-ai/okou/compare/app-v0.1364.0...app-v0.1365.0) (2026-12-25)
 
 

@@ -1,5 +1,34 @@
 # Changelog
 
+## [0.215.0](https://github.com/okou-ai/okou/compare/android-v0.214.16...android-v0.215.0) (2026-12-25)
+
+
+### Features
+
+* **android:** control timed phone node sessions from computers ([#59632](https://github.com/okou-ai/okou/issues/59632)) ([3dae897](https://github.com/okou-ai/okou/commit/3dae897e3c913ee36b163cf155d9eba1d424d7e8))
+* **android:** use native google sign-in with browser oauth fallback ([#59783](https://github.com/okou-ai/okou/issues/59783)) ([bfca5ba](https://github.com/okou-ai/okou/commit/bfca5ba960680487bb12aa4879407a4a7e30adef))
+
+
+### Bug Fixes
+
+* **android:** defer related chat and workflow refresh errors until final refresh ([#59724](https://github.com/okou-ai/okou/issues/59724)) ([e5318e0](https://github.com/okou-ai/okou/commit/e5318e0ce9b93301a063e449e14695c4dd582b4a))
+* **android:** fix attachment upload timeouts, retries, and progress ([#59785](https://github.com/okou-ai/okou/issues/59785)) ([2877f54](https://github.com/okou-ai/okou/commit/2877f5449aebac41cd938c10ff00cb98ec31c6e0))
+* **android:** recheck pending member confirmations on resume and resync ([#59725](https://github.com/okou-ai/okou/issues/59725)) ([4cbe48f](https://github.com/okou-ai/okou/commit/4cbe48f136550f4d3cb9043761eb05e3b576331d))
+
+
+### Refactoring
+
+* **android:** use standard page slide-over transitions for previews ([#59782](https://github.com/okou-ai/okou/issues/59782)) ([127f3c1](https://github.com/okou-ai/okou/commit/127f3c1e6c0471c58835432369cf715514de45ba))
+
+
+### Performance Improvements
+
+* **android:** avoid cumulative pdf find copies and full-result highlight scans ([#59775](https://github.com/okou-ai/okou/issues/59775)) ([d11d547](https://github.com/okou-ai/okou/commit/d11d54742fe94f666729176938eefed0aee24d88))
+* **android:** avoid duplicate apk update state writes when the minimum version rises ([#59774](https://github.com/okou-ai/okou/issues/59774)) ([0fea7ce](https://github.com/okou-ai/okou/commit/0fea7cefb5d247f4c8862abc89f5e346ee30a3eb))
+* **android:** avoid rereading successful connector groups on permission batch retry ([#59780](https://github.com/okou-ai/okou/issues/59780)) ([c17b081](https://github.com/okou-ai/okou/commit/c17b081ccf5c267d7371d2951f25bba59d02be73))
+* **android:** fetch one custom connector by id for chat actions ([#59776](https://github.com/okou-ai/okou/issues/59776)) ([104c407](https://github.com/okou-ai/okou/commit/104c407edd4f82f6a26c7b7aa4c34d97f0167f08))
+* **android:** prune redundant instrumentation tests and lint native test inefficiencies ([#59755](https://github.com/okou-ai/okou/issues/59755)) ([5289a0c](https://github.com/okou-ai/okou/commit/5289a0c843be7b7d0219219c900fd72f367eaa1d))
+
 ## [0.214.16](https://github.com/okou-ai/okou/compare/android-v0.214.15...android-v0.214.16) (2026-12-25)
 
 
