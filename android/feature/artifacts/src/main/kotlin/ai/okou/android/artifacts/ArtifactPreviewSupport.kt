@@ -4,7 +4,6 @@ import ai.okou.android.CopyFeedbackNotice
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
-import ai.okou.android.feature.artifacts.R
 import ai.okou.android.state.ArtifactImageViewerState
 import ai.okou.android.state.ArtifactPageState
 import ai.okou.android.state.rememberArtifactImageViewerState
@@ -104,7 +103,7 @@ internal fun artifactPreviewDescription(
                 else MediaR.string.artifact_video
             ArtifactPreviewMode.Pdf -> MediaR.string.artifact_pdf
             ArtifactPreviewMode.HostedWeb ->
-                if (kind == ArtifactKind.Website) R.string.artifact_site
+                if (kind == ArtifactKind.Website) MediaR.string.artifact_site
                 else MediaR.string.artifact_presentation
             ArtifactPreviewMode.Standard -> MediaR.string.artifact_file
         },

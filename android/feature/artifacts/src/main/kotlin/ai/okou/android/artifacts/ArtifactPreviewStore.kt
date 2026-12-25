@@ -1637,16 +1637,15 @@ class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
         loaded: ArtifactContent,
     ): ArtifactPreviewState {
         if (loaded is ArtifactContent.HostedWeb) {
-            val updatedInfo =
-                info?.let { current ->
-                    current.copy(
-                        item =
-                            current.item.copy(
-                                thumbnail = loaded.coverUrl ?: current.item.thumbnail,
-                            ),
-                        browserUrl = loaded.browserUrl,
-                    )
-                }
+            val updatedInfo = info?.let { current ->
+                current.copy(
+                    item =
+                        current.item.copy(
+                            thumbnail = loaded.coverUrl ?: current.item.thumbnail,
+                        ),
+                    browserUrl = loaded.browserUrl,
+                )
+            }
             return copy(
                 item = updatedInfo?.item ?: item,
                 content = loaded,
@@ -2018,17 +2017,14 @@ class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
         }
     }
 
-    private suspend fun optionalPreviewThumbnail(
-        url: String?,
-        retained: ArtifactContent.Image? = null,
-    ): ArtifactContent.Image? =
+    private suspend fun optionalPreviewThumbnail(url: String?): ArtifactContent.Image? =
         try {
             service.thumbnail(url, edge = 1440)?.image
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {
             catalog.handleSessionFailure(error)
-            retained.takeIf { artifactProblem(error) == ArtifactProblem.Temporary }
+            null
         }
 
     private suspend fun updatePreview(

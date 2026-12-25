@@ -457,8 +457,7 @@ class HostedWebHorizontalTouchCoordinator(private val touchSlopPx: Float) {
                 owner = HostedWebTouchOwner.WebView
             } else if (absDx > touchSlopPx && absDx >= absDy) {
                 val webCanScroll = if (dx > 0f) initialCanScrollLeft else initialCanScrollRight
-                owner =
-                    if (webCanScroll) HostedWebTouchOwner.WebView else HostedWebTouchOwner.Pager
+                owner = if (webCanScroll) HostedWebTouchOwner.WebView else HostedWebTouchOwner.Pager
             }
         }
         return when (owner) {
