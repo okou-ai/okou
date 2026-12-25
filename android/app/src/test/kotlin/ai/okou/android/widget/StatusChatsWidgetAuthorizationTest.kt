@@ -64,11 +64,10 @@ class StatusChatsWidgetAuthorizationTest {
 
     private fun privateSnapshot(): StatusChatsWidgetSnapshot =
         StatusChatsWidgetSnapshot(
+            version = STATUS_CHATS_SNAPSHOT_VERSION,
             userId = "user-a",
             sessionId = "session-a",
             workspaceId = "org-a",
-            unreadCount = 1,
-            workingCount = 0,
             updatedAtMillis = 1_765_972_800_000L,
             chats =
                 listOf(
@@ -80,6 +79,8 @@ class StatusChatsWidgetAuthorizationTest {
                         sortAtMillis = 1_765_972_740_000L,
                     ),
                 ),
+            unreadThreadIds = setOf("11111111-1111-4111-8111-111111111111"),
+            workingThreadIds = emptySet(),
         )
 
     private suspend fun persistWithFailedClear(file: File, snapshot: StatusChatsWidgetSnapshot) {

@@ -52,10 +52,16 @@ internal data class PriorityChat(
 )
 
 internal data class PriorityChatProjection(
-    val unreadCount: Int,
-    val workingCount: Int,
+    val unreadThreadIds: Set<String>,
+    val workingThreadIds: Set<String>,
     val chats: List<PriorityChat>,
-)
+) {
+    val unreadCount: Int
+        get() = unreadThreadIds.size
+
+    val workingCount: Int
+        get() = workingThreadIds.size
+}
 
 /**
  * Projects eligible chats and status counts for home-screen surfaces in a single pass using the
@@ -71,12 +77,16 @@ internal fun projectPriorityChats(
     limit: Int,
 ): PriorityChatProjection {
     if (threads.isEmpty()) {
-        return PriorityChatProjection(unreadCount = 0, workingCount = 0, chats = emptyList())
+        return PriorityChatProjection(
+            unreadThreadIds = emptySet(),
+            workingThreadIds = emptySet(),
+            chats = emptyList(),
+        )
     }
     val archivedProjectIds =
         projects.asSequence().filter { it.archived == true }.mapTo(hashSetOf()) { it.id }
-    var unreadCount = 0
-    var workingCount = 0
+    val unreadThreadIds = linkedSetOf<String>()
+    val workingThreadIds = linkedSetOf<String>()
     val eligible = ArrayList<PriorityChat>(if (limit > 0) threads.size else 0)
     for (thread in threads) {
         val isEligible =
@@ -89,11 +99,11 @@ internal fun projectPriorityChats(
         val state =
             when {
                 !isActive && thread.id in unreadChatIds -> {
-                    unreadCount++
+                    unreadThreadIds.add(thread.id)
                     PriorityChatState.Unread
                 }
                 isActive -> {
-                    workingCount++
+                    workingThreadIds.add(thread.id)
                     PriorityChatState.Working
                 }
                 else -> PriorityChatState.Idle
@@ -110,8 +120,8 @@ internal fun projectPriorityChats(
     }
     if (limit <= 0 || eligible.isEmpty()) {
         return PriorityChatProjection(
-            unreadCount = unreadCount,
-            workingCount = workingCount,
+            unreadThreadIds = unreadThreadIds,
+            workingThreadIds = workingThreadIds,
             chats = emptyList(),
         )
     }
@@ -141,8 +151,8 @@ internal fun projectPriorityChats(
             }
         }
     return PriorityChatProjection(
-        unreadCount = unreadCount,
-        workingCount = workingCount,
+        unreadThreadIds = unreadThreadIds,
+        workingThreadIds = workingThreadIds,
         chats = selected,
     )
 }

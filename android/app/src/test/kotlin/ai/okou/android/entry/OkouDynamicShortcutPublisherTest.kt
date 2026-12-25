@@ -170,6 +170,8 @@ class OkouDynamicShortcutPublisherTest {
             )
         assertEquals(3, projection.unreadCount)
         assertEquals(1, projection.workingCount)
+        assertEquals(setOf("unread-1", "unread-2", "unread-3"), projection.unreadThreadIds)
+        assertEquals(setOf("working-1"), projection.workingThreadIds)
         assertEquals(listOf("unread-3", "unread-2"), projection.chats.map { it.thread.id })
         val expected = listOf(PriorityChatState.Unread, PriorityChatState.Unread)
         assertEquals(expected, projection.chats.map { it.state })
