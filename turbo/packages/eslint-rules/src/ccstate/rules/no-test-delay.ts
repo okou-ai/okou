@@ -1,6 +1,10 @@
 /** Disallow tests that depend on a real delay, fake timer, or elapsed wall time. */
 
-import { AST_NODE_TYPES, type TSESTree } from "@typescript-eslint/utils";
+import {
+  AST_NODE_TYPES,
+  ASTUtils,
+  type TSESTree,
+} from "@typescript-eslint/utils";
 import { createRule } from "../utils.ts";
 
 type DelayKind = "delay" | "fakeTimer" | "elapsedTime";
@@ -19,7 +23,8 @@ type MessageIds =
   | "noSetTimeout"
   | "noSetInterval"
   | "noFakeTimer"
-  | "noElapsedTime";
+  | "noElapsedTime"
+  | "noRealClockMock";
 
 const DELAY_MESSAGE =
   "Do not sleep in tests. Control async work with an owned deferred gate or wait for an observable result.";
@@ -50,14 +55,19 @@ function memberName(node: TSESTree.MemberExpression): string | undefined {
   return undefined;
 }
 
-function isWallClockNow(node: TSESTree.Expression): boolean {
+function isWallClockMethod(node: TSESTree.Node): boolean {
   return (
-    node.type === AST_NODE_TYPES.CallExpression &&
-    node.callee.type === AST_NODE_TYPES.MemberExpression &&
-    node.callee.object.type === AST_NODE_TYPES.Identifier &&
-    (node.callee.object.name === "Date" ||
-      node.callee.object.name === "performance") &&
-    memberName(node.callee) === "now"
+    node.type === AST_NODE_TYPES.MemberExpression &&
+    node.object.type === AST_NODE_TYPES.Identifier &&
+    (node.object.name === "Date" || node.object.name === "performance") &&
+    memberName(node) === "now"
+  );
+}
+
+function isWallClockNow(node: TSESTree.Node | undefined): boolean {
+  return (
+    node?.type === AST_NODE_TYPES.CallExpression &&
+    isWallClockMethod(node.callee)
   );
 }
 
@@ -115,6 +125,8 @@ export default createRule<Options, MessageIds>({
         "Do not use fake timers in tests. Use the scoped application clock or synchronize on observable behavior.",
       noElapsedTime:
         "Do not assert elapsed wall-clock time. Assert the observable outcome or use the scoped application clock.",
+      noRealClockMock:
+        "Do not read the real clock in a clock mock. Return a test-controlled value and advance it explicitly.",
     },
   },
   create(context, [options]) {
@@ -126,6 +138,46 @@ export default createRule<Options, MessageIds>({
           allowedKinds.add(kind);
         }
       }
+    }
+
+    function isRealClockMock(node: TSESTree.CallExpression): boolean {
+      const { callee } = node;
+      const name =
+        callee.type === AST_NODE_TYPES.Identifier
+          ? callee.name
+          : callee.type === AST_NODE_TYPES.MemberExpression
+            ? memberName(callee)
+            : undefined;
+      let reader: TSESTree.Node | null = node.arguments[0];
+      if (!reader || (name !== "mockNow" && name !== "mockMonotonicNow")) {
+        return false;
+      }
+      if (reader.type === AST_NODE_TYPES.Identifier) {
+        const definition = ASTUtils.findVariable(
+          context.sourceCode.getScope(reader),
+          reader.name,
+        )?.defs[0];
+        if (definition?.type === "FunctionName") {
+          reader = definition.node;
+        } else if (
+          definition?.type === "Variable" &&
+          definition.parent.kind === "const"
+        ) {
+          reader = definition.node.init;
+        }
+      }
+      if (!ASTUtils.isFunction(reader)) {
+        return reader !== null && isWallClockMethod(reader);
+      }
+
+      // Reuse the callback's external references, excluding nested functions.
+      const scope = context.sourceCode.getScope(reader);
+      return scope.through.some(({ from, identifier }) => {
+        return (
+          from.variableScope === scope &&
+          isWallClockNow(identifier.parent.parent)
+        );
+      });
     }
 
     function isElapsedAssertion(
@@ -192,6 +244,9 @@ export default createRule<Options, MessageIds>({
         }
       },
       CallExpression(node) {
+        if (isRealClockMock(node)) {
+          context.report({ node, messageId: "noRealClockMock" });
+        }
         if (node.callee.type === AST_NODE_TYPES.Identifier) {
           if (!allowedKinds.has("delay") && node.callee.name === "setTimeout") {
             context.report({ node, messageId: "noSetTimeout" });
