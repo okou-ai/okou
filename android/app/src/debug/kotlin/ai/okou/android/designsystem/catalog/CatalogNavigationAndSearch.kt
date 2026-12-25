@@ -19,8 +19,8 @@ import ai.okou.android.designsystem.components.navigationandsearch.OkouTopAppBar
 import ai.okou.android.designsystem.components.navigationandsearch.OkouTopAppBarIconButton
 import ai.okou.android.designsystem.components.statusandfeedback.OkouEmptyState
 import ai.okou.android.designsystem.foundations.OkouSpace
-import ai.okou.android.state.rememberCatalogFilter
-import ai.okou.android.state.rememberCatalogFlag
+import ai.okou.android.state.rememberSavedBoolean
+import ai.okou.android.state.rememberSavedEnum
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -61,7 +61,7 @@ import androidx.compose.ui.text.style.TextOverflow
  */
 @Composable
 internal fun CatalogNavigationAndSearch() {
-    var showsSearchPage by rememberCatalogFlag()
+    var showsSearchPage by rememberSavedBoolean()
     OkouCatalogPage(CatalogPage.NavigationAndSearch) {
         OkouCatalogSection("Search bar", source = "Okou") {
             // The same capsule wraps the search page's native input.
@@ -201,10 +201,16 @@ private fun CatalogResultsSample() {
     }
 }
 
+private enum class CatalogSearchFilter {
+    All,
+    Chats,
+    Messages,
+}
+
 @Composable
 private fun CatalogSearchSheet(onDismiss: () -> Unit) {
     val query = rememberTextFieldState()
-    var filter by rememberCatalogFilter("All")
+    var filter by rememberSavedEnum(CatalogSearchFilter.All)
     val close = {
         query.clearText()
         onDismiss()
@@ -223,10 +229,10 @@ private fun CatalogSearchSheet(onDismiss: () -> Unit) {
                 OkouCloseButton(close)
             }
             WorkspaceFilterRow(
-                options = listOf("All", "Chats", "Messages"),
+                options = CatalogSearchFilter.entries,
                 selected = filter,
                 role = Role.RadioButton,
-                label = { it },
+                label = { it.name },
                 modifier = Modifier.padding(vertical = OkouSpace.sm),
                 contentPadding = PaddingValues(horizontal = OkouSpace.lg),
                 onSelect = { filter = it },

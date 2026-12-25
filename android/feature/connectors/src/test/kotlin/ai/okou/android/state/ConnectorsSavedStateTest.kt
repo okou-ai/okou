@@ -2,6 +2,7 @@ package ai.okou.android.state
 
 import ai.okou.android.connectors.ConnectorTarget
 import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.key
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import org.junit.Assert.*
@@ -24,7 +25,7 @@ class ConnectorsSavedStateTest {
         lateinit var open: MutableState<Boolean>
         restoration.setContent {
             directory = rememberConnectorDirectory(initialTarget = ConnectorTarget.Builtin("slack"))
-            open = rememberConnectorPermissionsOpen(ConnectorTarget.Builtin("github").wireKey)
+            open = key(ConnectorTarget.Builtin("github").wireKey) { rememberSavedBoolean() }
         }
 
         compose.runOnIdle {

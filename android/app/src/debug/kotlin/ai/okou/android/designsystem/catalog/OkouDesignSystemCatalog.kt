@@ -20,8 +20,8 @@ import ai.okou.android.designsystem.foundations.OkouSpace
 import ai.okou.android.enableOkouEdgeToEdge
 import ai.okou.android.feature.artifacts.R as ArtifactsR
 import ai.okou.android.feature.settings.R as SettingsR
-import ai.okou.android.state.rememberCatalogFlag
 import ai.okou.android.state.rememberCatalogPages
+import ai.okou.android.state.rememberSavedBoolean
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.LocalActivity
 import androidx.annotation.DrawableRes
@@ -265,7 +265,7 @@ private const val CatalogIndexKey = "index"
 
 @Composable
 fun OkouDesignSystemCatalog(initialDark: Boolean) {
-    var dark by rememberCatalogFlag(initialDark)
+    var dark by rememberSavedBoolean(initialDark)
     var pages by rememberCatalogPages<CatalogPage>()
     val activity = LocalActivity.current as? ComponentActivity
     LaunchedEffect(activity, dark) { activity?.enableOkouEdgeToEdge(dark) }

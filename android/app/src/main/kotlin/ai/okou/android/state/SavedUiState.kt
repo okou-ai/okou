@@ -80,11 +80,6 @@ internal enum class SearchRoute {
 }
 
 @Composable
-internal fun rememberWorkspaceSwitchTarget(): MutableState<String?> = rememberSaveable {
-    mutableStateOf(null)
-}
-
-@Composable
 internal fun rememberWorkspacePresentationState(): SaveableStateHolder =
     rememberSaveableStateHolder()
 
@@ -92,36 +87,6 @@ internal enum class ForYouFocusReturn {
     Source,
     Feedback,
     Direction,
-}
-
-@Composable
-internal fun rememberForYouFocusReturn(): MutableState<ForYouFocusReturn?> = rememberSaveable {
-    mutableStateOf(null)
-}
-
-/** The greeting drawn for a new chat, kept while the page is. */
-@Composable internal fun rememberTaglineDraw(draw: () -> Int): Int = rememberSaveable { draw() }
-
-/** Whether a message has been sending long enough to say so. */
-@Composable
-internal fun rememberSlowSendShown(messageId: String): MutableState<Boolean> =
-    rememberSaveable(messageId) { mutableStateOf(false) }
-
-/** The id of the shared link that was last copied. */
-@Composable
-internal fun rememberCopiedShareLink(): MutableState<String?> = rememberSaveable {
-    mutableStateOf(null)
-}
-
-/** Whether a reply lists every result it made. */
-@Composable
-internal fun rememberAllReplyArtifacts(): MutableState<Boolean> = rememberSaveable {
-    mutableStateOf(false)
-}
-
-@Composable
-internal fun rememberForYouEntryReturn(): MutableState<Boolean> = rememberSaveable {
-    mutableStateOf(false)
 }
 
 @Composable
@@ -225,14 +190,6 @@ internal fun rememberUploadedAttachmentReturn(
     ) {
         mutableStateOf<UploadedAttachmentReturn?>(null)
     }
-
-@Composable
-internal fun rememberConversationQueueFlag(threadId: String?): MutableState<Boolean> =
-    key(threadId) { rememberSaveable { mutableStateOf(false) } }
-
-@Composable
-internal fun rememberConversationShareFocus(threadId: String?): MutableState<Boolean> =
-    key(threadId) { rememberSaveable { mutableStateOf(false) } }
 
 internal data class ConversationSharePosition(
     val key: String?,
@@ -359,16 +316,6 @@ internal fun rememberPendingCameraCapture(): MutableState<PendingCameraCapture?>
             ),
     )
 
-@Composable
-internal fun rememberDraftAttachmentPreview(): MutableState<String?> = rememberSaveable {
-    mutableStateOf(null)
-}
-
-@Composable
-internal fun rememberDraftAttachmentsOpen(): MutableState<Boolean> = rememberSaveable {
-    mutableStateOf(false)
-}
-
 internal enum class ComposerOptionsPage {
     Closed,
     Options,
@@ -466,9 +413,6 @@ internal fun rememberWorkspacePageState(): WorkspacePageState {
     val holder = rememberSaveableStateHolder()
     return remember(holder) { WorkspacePageState(holder) }
 }
-
-@Composable
-internal fun rememberEarlierRepliesExpanded() = rememberSaveable { mutableStateOf(false) }
 
 internal data class SearchResultAnchor(val key: String, val offset: Int, val index: Int)
 

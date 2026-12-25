@@ -1,8 +1,8 @@
 package ai.okou.android.artifacts
 
 import ai.okou.android.rememberPreparationSkeleton
-import ai.okou.android.state.rememberArtifactMediaMuted
-import ai.okou.android.state.rememberArtifactMediaSpeed
+import ai.okou.android.state.rememberSavedBoolean
+import ai.okou.android.state.rememberSavedFloat
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -22,8 +22,8 @@ fun AudioArtifactPreview(
     playbackPosition: MutableLongState,
     onPlaybackFailure: () -> Unit,
     paging: Boolean = false,
-    playbackSpeed: MutableFloatState = rememberArtifactMediaSpeed(),
-    muted: MutableState<Boolean> = rememberArtifactMediaMuted(),
+    playbackSpeed: MutableFloatState = rememberSavedFloat(1f),
+    muted: MutableState<Boolean> = rememberSavedBoolean(),
 ) {
     val content = source.stream?.takeIf { !it.video }
     val controller =

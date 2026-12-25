@@ -17,8 +17,7 @@ import ai.okou.android.designsystem.foundations.OkouSpace
 import ai.okou.android.rememberPendingInteraction
 import ai.okou.android.rememberReducedMotion
 import ai.okou.android.restoreFocusIfKeyboard
-import ai.okou.android.state.rememberEarlierRepliesExpanded
-import ai.okou.android.state.rememberSlowSendShown
+import ai.okou.android.state.rememberSavedBoolean
 import ai.okou.android.updateFocusOutline
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
@@ -191,7 +190,7 @@ internal fun ConversationMessageRow(
                 val summary = entry.summary
                 val work = entry.work
                 val shownSummary = summary?.takeIf { it.hasContent(work.size) }
-                var expanded by rememberEarlierRepliesExpanded()
+                var expanded by rememberSavedBoolean()
                 // Search and returning from a page show the work at once; only the reader's own
                 // tap unfolds it, on the chevron's motion.
                 var unfolds by remember { mutableStateOf(false) }
@@ -1326,7 +1325,7 @@ private fun LegacyFailureCard(message: HistoryMessage, content: @Composable () -
 /** Most sends are confirmed at once, so only a slow one says that it is still on its way. */
 @Composable
 private fun rememberSlowSend(messageId: String): Boolean {
-    var slow by rememberSlowSendShown(messageId)
+    var slow by key(messageId) { rememberSavedBoolean() }
     LaunchedEffect(messageId) {
         delay(OkouMotion.sendingIndicatorDelayMillis.toLong())
         slow = true

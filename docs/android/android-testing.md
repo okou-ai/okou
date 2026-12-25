@@ -199,7 +199,7 @@ check. Keep raw saveable APIs inside the explicit per-module boundary files list
 `android/scripts/check-saved-state.py` (`SavedUiState.kt` in `:app`, `MediaSavedState.kt` in
 `:core:media`, `CoreUiSavedState.kt` in `:core:ui`, `ArtifactsSavedState.kt` in
 `:feature:artifacts`, `ConnectorsSavedState.kt` in
-`:feature:connectors`, `RemoteDevicesSavedState.kt` in `:feature:remote-devices`, `SettingsSavedState.kt` in `:feature:settings`, `UpdatesSavedState.kt` in `:feature:updates`, `WorkflowsSavedState.kt` in `:feature:workflows`). Do not add independent per-feature byte thresholds or treat a supported Saver type
+`:feature:connectors`, `RemoteDevicesSavedState.kt` in `:feature:remote-devices`, `SettingsSavedState.kt` in `:feature:settings`, `WorkflowsSavedState.kt` in `:feature:workflows`, and debug-only `CatalogSavedState.kt` in `:app`). Use the shared bounded primitives in `CoreUiSavedState.kt` for scalar, enum, and capped-key UI metadata instead of adding forwarding wrappers. Do not add independent per-feature byte thresholds or treat a supported Saver type
 as proof of size.
 
 Use a real registered saved-state provider to establish that oversized nested

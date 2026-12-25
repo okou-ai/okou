@@ -9,7 +9,7 @@ import ai.okou.android.SettingsSheetScroll
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.chatlist.R
 import ai.okou.android.settingsRowClickable
-import ai.okou.android.state.rememberSettingsChoiceFocus
+import ai.okou.android.state.rememberSavedKey
 import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -117,7 +117,7 @@ fun ChatManagementPanel(
         failure?.let(clearFailure)
         dismiss()
     }
-    val focusedAction = rememberSettingsChoiceFocus()
+    val focusedAction = rememberSavedKey()
     val page =
         when (current) {
             ChatManagementPage.Actions -> {

@@ -312,12 +312,18 @@ in `:feature:connectors`,
 [`RemoteDevicesSavedState.kt`](../../android/feature/remote-devices/src/main/kotlin/ai/okou/android/state/RemoteDevicesSavedState.kt)
 in `:feature:remote-devices`,
 [`SettingsSavedState.kt`](../../android/feature/settings/src/main/kotlin/ai/okou/android/state/SettingsSavedState.kt)
-in `:feature:settings`,
-[`UpdatesSavedState.kt`](../../android/feature/updates/src/main/kotlin/ai/okou/android/state/UpdatesSavedState.kt)
-in `:feature:updates`, and
+in `:feature:settings`, and
 [`WorkflowsSavedState.kt`](../../android/feature/workflows/src/main/kotlin/ai/okou/android/state/WorkflowsSavedState.kt)
-in `:feature:workflows` (with future `:feature:*` modules adding a single reviewed
+in `:feature:workflows` (plus debug-only
+[`CatalogSavedState.kt`](../../android/app/src/debug/kotlin/ai/okou/android/state/CatalogSavedState.kt)
+in `:app`; future `:feature:*` modules that need custom `Saver`s add a single reviewed
 `<Feature>SavedState.kt` path to `BOUNDARIES`).
+For bounded scalar, enum, or capped-key UI flags (`Boolean`, `Int`, `Long`, `Float`, `Enum`,
+capped `String?` keys), reuse the shared primitives in `CoreUiSavedState.kt`
+(`rememberSavedBoolean`, `rememberSavedNullableBoolean`, `rememberSavedInt`, `rememberSavedLong`,
+`rememberSavedFloat`, `rememberSavedEnum`, `rememberSavedNullableEnum`, `rememberSavedKey`, and
+`rememberPageStateHolder`) with Compose `key(...)` when scoping by ID, rather than adding new
+forwarding wrappers.
 Use those native metadata/editor adapters and explicit collection retention policy.
 The source audit rejects direct saved-state API imports (`androidx.compose.runtime.saveable`,
 `androidx.savedstate.compose`, `androidx.savedstate.serialization`, `SavedStateHandle`,

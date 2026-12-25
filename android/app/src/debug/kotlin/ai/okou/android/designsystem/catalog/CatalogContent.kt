@@ -28,7 +28,7 @@ import ai.okou.android.designsystem.components.content.OkouResultCard
 import ai.okou.android.designsystem.components.content.OkouResultTile
 import ai.okou.android.designsystem.foundations.OkouSpace
 import ai.okou.android.feature.artifacts.R as ArtifactsR
-import ai.okou.android.state.rememberCatalogFlag
+import ai.okou.android.state.rememberSavedBoolean
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -59,7 +59,7 @@ import androidx.compose.ui.unit.dp
  */
 @Composable
 internal fun CatalogContent() {
-    var showsApprovalSheet by rememberCatalogFlag()
+    var showsApprovalSheet by rememberSavedBoolean()
     val open = LocalCatalogOpen.current
     OkouCatalogPage(CatalogPage.Content) {
         OkouCatalogSection("Markdown", source = "Okou") {

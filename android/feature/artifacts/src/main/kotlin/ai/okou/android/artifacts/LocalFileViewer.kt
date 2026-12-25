@@ -9,8 +9,8 @@ import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.artifacts.R
 import ai.okou.android.rememberPagerSettlement
 import ai.okou.android.rememberPreparationSkeleton
-import ai.okou.android.state.rememberImageViewerExpanded
 import ai.okou.android.state.rememberLocalFileSaveTarget
+import ai.okou.android.state.rememberSavedBoolean
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -112,7 +112,7 @@ fun LocalFilePreviewScreen(
     }
     fun canExport(key: String): Boolean = currentCanAccess(key) && targetFileFor(key) != null
 
-    val expandedState = rememberImageViewerExpanded()
+    val expandedState = rememberSavedBoolean()
     val pickerTargetState = rememberLocalFileSaveTarget()
     val hasOverlayHost = items.any {
         it.kind == LocalFilePreviewKind.Zip || it.kind == LocalFilePreviewKind.Database

@@ -13,7 +13,7 @@ import ai.okou.android.feature.chatlist.R as ChatListR
 import ai.okou.android.feature.workflows.R as WorkflowsR
 import ai.okou.android.isAtLeastMediumWindowWidth
 import ai.okou.android.restoreFocusIfKeyboard
-import ai.okou.android.state.rememberTaglineDraw
+import ai.okou.android.state.rememberSavedInt
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -221,7 +221,7 @@ internal fun ConversationProjectSubtitle(project: String) {
  */
 @Composable
 private fun newChatTagline(): String {
-    val index = rememberTaglineDraw { Random.nextInt(TaglineDraws) }
+    val index by rememberSavedInt { Random.nextInt(TaglineDraws) }
     val name = LocalWorkspaceAccount.current?.firstName?.trim().orEmpty()
     if (name.isEmpty()) {
         val taglines = stringArrayResource(R.array.conversation_taglines)

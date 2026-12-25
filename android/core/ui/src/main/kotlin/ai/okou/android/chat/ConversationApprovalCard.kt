@@ -13,7 +13,7 @@ import ai.okou.android.designsystem.components.content.OkouApprovalStatusRow
 import ai.okou.android.designsystem.components.content.OkouApprovalTone
 import ai.okou.android.designsystem.foundations.OkouControl
 import ai.okou.android.designsystem.foundations.OkouSpace
-import ai.okou.android.state.rememberApprovalDetails
+import ai.okou.android.state.rememberSavedBoolean
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -63,7 +63,7 @@ fun ConversationApprovalCard(
     onOpen: (() -> Unit)? = null,
     sheet: (@Composable (close: () -> Unit) -> Unit)? = null,
 ) {
-    var showsDetails by rememberApprovalDetails()
+    var showsDetails by rememberSavedBoolean()
     val interactive = LocalDestinationInteractive.current
     val latestInteractive by rememberUpdatedState(interactive)
     val opens = enabled && (onOpen != null || sheet != null)

@@ -10,8 +10,8 @@ import ai.okou.android.core.media.R
 import ai.okou.android.rememberDestinationActivated
 import ai.okou.android.rememberDestinationResumed
 import ai.okou.android.rememberReducedMotion
-import ai.okou.android.state.rememberArtifactMediaMuted
-import ai.okou.android.state.rememberArtifactMediaSpeed
+import ai.okou.android.state.rememberSavedBoolean
+import ai.okou.android.state.rememberSavedFloat
 import android.content.Context
 import android.net.Uri
 import androidx.annotation.OptIn
@@ -136,8 +136,8 @@ fun rememberArtifactMediaPlayer(
     failed: Boolean,
     onRenewMediaAccess: (suspend () -> HttpUrl?)?,
     onPlaybackFailure: () -> Unit,
-    playbackSpeed: MutableFloatState = rememberArtifactMediaSpeed(),
-    muted: MutableState<Boolean> = rememberArtifactMediaMuted(),
+    playbackSpeed: MutableFloatState = rememberSavedFloat(1f),
+    muted: MutableState<Boolean> = rememberSavedBoolean(),
 ): ArtifactMediaController {
     val playbackActive = active && LocalDestinationInteractive.current
     val resumed = rememberDestinationResumed()

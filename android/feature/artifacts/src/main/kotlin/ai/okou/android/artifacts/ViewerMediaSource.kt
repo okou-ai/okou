@@ -2,11 +2,10 @@ package ai.okou.android.artifacts
 
 import ai.okou.android.rememberSystemAnimationScale
 import ai.okou.android.state.ArtifactImageViewerState
-import ai.okou.android.state.rememberArtifactMediaMuted
-import ai.okou.android.state.rememberArtifactMediaOpened
-import ai.okou.android.state.rememberArtifactMediaPosition
-import ai.okou.android.state.rememberArtifactMediaSpeed
-import ai.okou.android.state.rememberArtifactWebScroll
+import ai.okou.android.state.rememberSavedBoolean
+import ai.okou.android.state.rememberSavedFloat
+import ai.okou.android.state.rememberSavedInt
+import ai.okou.android.state.rememberSavedLong
 import android.content.Context
 import android.graphics.Bitmap
 import androidx.compose.runtime.Composable
@@ -175,10 +174,10 @@ fun VideoViewerPage(
     animationScale: Float = rememberSystemAnimationScale(),
     pagingFocus: ViewerPagingFocus = ViewerPagingFocus(),
     chrome: ViewerPageChrome = ViewerPageChrome(),
-    playerOpened: MutableState<Boolean> = rememberArtifactMediaOpened(),
-    playbackPosition: MutableLongState = rememberArtifactMediaPosition(),
-    playbackSpeed: MutableFloatState = rememberArtifactMediaSpeed(),
-    muted: MutableState<Boolean> = rememberArtifactMediaMuted(),
+    playerOpened: MutableState<Boolean> = rememberSavedBoolean(),
+    playbackPosition: MutableLongState = rememberSavedLong(),
+    playbackSpeed: MutableFloatState = rememberSavedFloat(1f),
+    muted: MutableState<Boolean> = rememberSavedBoolean(),
 ) {
     val preview = source.preview
     val model = source.model
@@ -236,8 +235,8 @@ fun AudioArtifactPreview(
     playbackPosition: MutableLongState,
     onPlaybackFailure: () -> Unit,
     paging: Boolean = false,
-    playbackSpeed: MutableFloatState = rememberArtifactMediaSpeed(),
-    muted: MutableState<Boolean> = rememberArtifactMediaMuted(),
+    playbackSpeed: MutableFloatState = rememberSavedFloat(1f),
+    muted: MutableState<Boolean> = rememberSavedBoolean(),
 ) {
     val content = (source.preview?.content as? ArtifactContent.Media)?.takeIf { !it.video }
     val readableLocal =
@@ -271,7 +270,7 @@ fun PresentationViewerPage(
     animationScale: Float = rememberSystemAnimationScale(),
     pagingFocus: ViewerPagingFocus = ViewerPagingFocus(),
     chrome: ViewerPageChrome = ViewerPageChrome(),
-    scrollPosition: MutableIntState = rememberArtifactWebScroll(),
+    scrollPosition: MutableIntState = rememberSavedInt(),
 ) {
     val content = preview?.content
     PresentationViewerPage(

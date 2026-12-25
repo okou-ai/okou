@@ -72,10 +72,10 @@ import ai.okou.android.settings.WorkspaceSettingsVisibility
 import ai.okou.android.share.IncomingShare
 import ai.okou.android.showFeedbackFailure
 import ai.okou.android.state.SettingsDestination
-import ai.okou.android.state.rememberSettingsFlag
-import ai.okou.android.state.rememberSettingsReturnFocus
+import ai.okou.android.state.rememberSavedBoolean
+import ai.okou.android.state.rememberSavedKey
+import ai.okou.android.state.rememberSavedNullableEnum
 import ai.okou.android.state.rememberWorkspacePresentationState
-import ai.okou.android.state.rememberWorkspaceSwitchTarget
 import ai.okou.android.updateFocusOutline
 import ai.okou.android.web.AuthenticatedWebSessionScope
 import ai.okou.android.web.LocalAuthenticatedWebOpener
@@ -173,7 +173,7 @@ internal fun SessionRoot(
     dismissNotificationSwitchFailure: (String) -> Unit = {},
     dismissHostOverlays: () -> Unit = {},
 ) {
-    var switchTarget by rememberWorkspaceSwitchTarget()
+    var switchTarget by rememberSavedKey()
     val workspaceSwitch = state.workspaceSwitch
     LaunchedEffect(workspaceSwitch) {
         if (workspaceSwitch?.failed == true) {
@@ -252,10 +252,10 @@ internal fun SessionRoot(
                     val snackbar = remember { SnackbarHostState() }
                     val settingsReturn =
                         WorkspaceSettingsReturn(
-                            rememberSettingsReturnFocus(),
-                            rememberSettingsFlag(),
-                            rememberSettingsFlag(),
-                            rememberSettingsFlag(),
+                            rememberSavedNullableEnum<SettingsDestination>(),
+                            rememberSavedBoolean(),
+                            rememberSavedBoolean(),
+                            rememberSavedBoolean(),
                         )
                     var feedbackInOverlay by remember { mutableStateOf(false) }
                     var avatarDismissToken by remember { mutableIntStateOf(0) }
@@ -1172,7 +1172,7 @@ private fun InstructionsSetting(
     val inputMode = LocalInputModeManager.current
     val instructionsFocus = remember { FocusRequester() }
     var focused by remember { mutableStateOf(false) }
-    var restoreFocus by rememberSettingsFlag()
+    var restoreFocus by rememberSavedBoolean()
     LaunchedWhenInteractive(instructionsOpen, enabled, restoreFocus) {
         if (!instructionsOpen && restoreFocus && enabled) {
             restoreFocus = false
@@ -1358,7 +1358,7 @@ internal fun WorkspaceChooser(
         val currentOnOpen by rememberUpdatedState(onOpen)
         LaunchedWhenInteractive(canSwitch) { if (canSwitch) currentOnOpen() }
         // Scoped to one opening, so an old failure is not shown again on the next.
-        var attemptedTarget by rememberWorkspaceSwitchTarget()
+        var attemptedTarget by rememberSavedKey()
         val target = workspaceSwitch?.target?.takeIf { pending }
         failure = workspaceSwitch?.takeIf { it.failed && it.target == attemptedTarget }?.message()
         items = buildList {
