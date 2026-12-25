@@ -215,7 +215,7 @@ internal fun AssistantRecoveryPanel(
         !busy &&
             !savingModel &&
             !unresolvedOther &&
-            (!unknownReset || attemptReset?.accountId == read.data?.account?.id)
+            (!unknownReset || attemptReset.accountId == read.data?.account?.id)
     val resetFocus =
         if (cards != null && cards.recovery != null && cards.composer != null) {
             rememberCardOverlayFocus(
@@ -334,7 +334,7 @@ internal fun AssistantRecoveryPanel(
                         OkouActionButton(
                             label = if (pendingReset) resetPendingLabel else resetIdleLabel,
                             onClick = {
-                                if (unknownReset && attemptReset != null)
+                                if (unknownReset)
                                     composer.checkRecoveryReset(
                                         target,
                                         failure.id,

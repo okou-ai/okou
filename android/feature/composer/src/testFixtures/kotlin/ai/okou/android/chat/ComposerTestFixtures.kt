@@ -281,7 +281,10 @@ fun withDraftComposer(
     } finally {
         var cleanupError: Throwable? = null
         for (step in
-            listOf({ viewModels.clear() }, { journal?.let { runBlocking { it.close() } } })) {
+            listOf<() -> Unit>(
+                { viewModels.clear() },
+                { journal?.let { runBlocking { it.close() } } },
+            )) {
             try {
                 step()
             } catch (error: Throwable) {
