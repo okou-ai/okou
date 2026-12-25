@@ -78,8 +78,7 @@ internal class ArtifactSharingRootTest : ArtifactCatalogRootTestFixture() {
             tag("conversation").assertIsDisplayed()
             finishDownload.countDown()
             waitIdle(10_000) { artifactModel.saveResult.value == null }
-            desc("Back to artifact preview").performClick()
-            awaitText(fixture.summary.title)
+            desc("Back to artifact preview").clickAndExpect { awaitText(fixture.summary.title) }
             awaitFileAction("Save file")
             text("Save file").assertIsEnabled()
             assertEquals(fixture.summaryBody, destination.readText())
@@ -100,8 +99,7 @@ internal class ArtifactSharingRootTest : ArtifactCatalogRootTestFixture() {
         compose.runOnIdle { artifactModel.save(fixture.checklist.id) { ByteArrayOutputStream() } }
         awaitText("File saved")
         failPath("/api/artifact-references/checklist1.md/download", 403)
-        awaitDescription("Share file").performClick()
-        text("File saved").assertDoesNotExist()
+        awaitDescription("Share file").clickAndExpect { text("File saved").assertDoesNotExist() }
         awaitText("Couldn’t share this file.")
         val pane = tag("artifact_preview").bounds()
         val feedback = tag("artifact_action_feedback").bounds()
@@ -129,8 +127,7 @@ internal class ArtifactSharingRootTest : ArtifactCatalogRootTestFixture() {
         val cache = shareCacheDir()
         val prior = shareCacheFiles(cache)
         releaseLatches(release) {
-            desc("Share file").assertEnabledAndClick()
-            awaitText("Preparing to share…")
+            desc("Share file").assertIsEnabled().clickAndExpect { awaitText("Preparing to share…") }
             compose.waitUntil(10_000) { fixture.requestedDownloads.isNotEmpty() }
             assertNotNull(shareCacheFiles(cache).firstOrNull { it !in prior })
             desc("Back to artifacts").performClick()
@@ -162,8 +159,7 @@ internal class ArtifactSharingRootTest : ArtifactCatalogRootTestFixture() {
             }
         }
         tag("conversation").assertIsDisplayed()
-        desc("Back to artifact preview").performClick()
-        awaitText(fixture.summary.title)
+        desc("Back to artifact preview").clickAndExpect { awaitText(fixture.summary.title) }
     }
 
     private fun holdSummaryDownload(started: CountDownLatch, release: CountDownLatch) {
@@ -229,8 +225,7 @@ internal class ArtifactSharingRootTest : ArtifactCatalogRootTestFixture() {
         val fixture = ChatFilePreviewFixture(app.fixture)
         openChatFile(fixture)
         fixture.denied = true
-        desc("Share file").performClick()
-        awaitText("Couldn’t share this file.")
+        desc("Share file").clickAndExpect { awaitText("Couldn’t share this file.") }
         assertMissing(desc("Share file"), text("Save file"))
         text(fixture.preview).assertIsDisplayed()
         assertNull(shadowOf(compose.activity).nextStartedActivity)
@@ -341,8 +336,7 @@ internal class ArtifactSharingRootTest : ArtifactCatalogRootTestFixture() {
         openArtifactActions()
         val overflowOpenWith = compose.onNode(hasText("Open with") and hasAnyAncestor(isPopup()))
         assertDisplayed(overflowOpenWith, text("Save file"), desc("Share file"))
-        overflowOpenWith.performClick()
-        awaitText("Open app package?")
+        overflowOpenWith.clickAndExpect { awaitText("Open app package?") }
         text("Open anyway").performClick()
 
         var launched: Intent? = null
@@ -364,8 +358,7 @@ internal class ArtifactSharingRootTest : ArtifactCatalogRootTestFixture() {
         assertEquals("apk", actual)
 
         // previewOnly remote file still hides Open with, Share file, and Save file.
-        desc("Back to artifacts").performClick()
-        awaitText(fixture.summary.title)
+        desc("Back to artifacts").clickAndExpect { awaitText(fixture.summary.title) }
         text(fixture.summary.title).performClick()
         fixture.summaryBody.lines().forEach { awaitText(it.substringAfter(". ")) }
         assertMissing(tag("artifact_open_with_button"), text("Open with"))

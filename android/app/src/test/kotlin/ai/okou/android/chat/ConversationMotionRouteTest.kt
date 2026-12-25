@@ -136,8 +136,7 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
             holdControls(true)
             publish(2)
             advanceFrame()
-            row(2).assertDoesNotExist()
-            working.assertIsDisplayed()
+            assertMissingThenDisplayed(row(2), working)
             assertEquals(bounds, avatar().displayedBounds())
 
             holdControls(false)

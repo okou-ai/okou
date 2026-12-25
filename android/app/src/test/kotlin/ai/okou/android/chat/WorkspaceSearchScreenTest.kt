@@ -242,8 +242,7 @@ internal class WorkspaceSearchPresentationTest : WorkspaceSearchScreenTestFixtur
         assertTrue(backBounds.left >= 12.dp && backBounds.right <= barBounds.left - 8.dp)
         desc("Clear search").performClick()
         assertEquals(barBounds, field.assertIsFocused().bounds())
-        back.performClick()
-        assertTrue(closed)
+        back.clickAndExpect { assertTrue(closed) }
     }
 
     @Test
@@ -466,10 +465,8 @@ internal class WorkspaceSearchPresentationTest : WorkspaceSearchScreenTestFixtur
         }
         assertEquals(catalogs.flatMap { listOf(it, "All") }, selected)
         field.focus(assertSuccess = false).performTextInput("release")
-        resultText("Recent chats").assertDoesNotExist()
-        text("Release checklist").assertIsDisplayed()
-        desc("Clear search").performClick()
-        resultText("Recent chats").assertIsDisplayed()
+        assertMissingThenDisplayed(resultText("Recent chats"), text("Release checklist"))
+        desc("Clear search").clickAndExpect { resultText("Recent chats").assertIsDisplayed() }
     }
 
     @Test
@@ -552,8 +549,7 @@ internal class WorkspaceSearchPresentationTest : WorkspaceSearchScreenTestFixtur
         resultText("Messages").assert(hasCount("Results: 4"))
         val metadata = resultText("Mar 5, 2024").textLayoutResult().layoutInput.style
         assertEquals(12.sp, metadata.fontSize)
-        clickableText("Plan").performClick()
-        assertEquals(hits.first(), opened)
+        clickableText("Plan").clickAndExpect { assertEquals(hits.first(), opened) }
     }
 
     @Test
@@ -763,8 +759,7 @@ internal class WorkspaceSearchScreenTest : WorkspaceSearchScreenTestFixture() {
             assertEquals(19.5.sp, style.lineHeight)
             assertEquals(FontWeight.SemiBold, style.fontWeight)
         }
-        viewAllArtifacts.performClick()
-        query.assertTextContains("Launch")
+        viewAllArtifacts.clickAndExpect { query.assertTextContains("Launch") }
         artifactTab.assertIsSelected().assertIsFocused()
         assertTrue(artifactTab.bounds().right <= 224.dp)
         compose.runOnIdle { search.selectType(WorkspaceSearchType.All) }
@@ -772,8 +767,7 @@ internal class WorkspaceSearchScreenTest : WorkspaceSearchScreenTestFixture() {
         assertDefaultActionTypography(
             compose.onAllNodes(hasText("View all"), useUnmergedTree = true)[0],
         )
-        viewAllMessages.performClick()
-        query.assertTextContains("Launch")
+        viewAllMessages.clickAndExpect { query.assertTextContains("Launch") }
         messagesTab.assertIsSelected().assertIsFocused()
         unmergedText("Launch message 4").assertIsDisplayed()
         compose.runOnIdle { search.restoreQuery("Missing") }
@@ -783,8 +777,7 @@ internal class WorkspaceSearchScreenTest : WorkspaceSearchScreenTestFixture() {
         val recoveryBounds = recover.bounds()
         assertTrue(recoveryBounds.bottom - recoveryBounds.top >= 48.dp)
         assertTrue(recoveryBounds.right - recoveryBounds.left >= 48.dp)
-        recover.performClick()
-        query.assertTextContains("Missing")
+        recover.clickAndExpect { query.assertTextContains("Missing") }
         all.assertIsSelected().assertIsFocused()
         assertEquals(16.dp, all.bounds().left)
         assertDisplayed("No results")
@@ -1012,8 +1005,7 @@ internal class WorkspaceSearchScreenTest : WorkspaceSearchScreenTestFixture() {
         val recover = text("Search all types").assertIsDisplayed()
         assertTrue(recover.bounds().bottom <= results.bounds().bottom)
         assertTrue(label.bounds().left < recover.bounds().right)
-        recover.performClick()
-        typeTab("All").assertIsSelected()
+        recover.clickAndExpect { typeTab("All").assertIsSelected() }
     }
 
     @Test
@@ -1181,16 +1173,14 @@ internal class WorkspaceSearchScreenTest : WorkspaceSearchScreenTestFixture() {
         all.assertIsSelected()
         query.assertTextContains("Missing")
         setChats(chats.withUpdates(listReadFailure = ChatListReadFailure.NeedsRetry))
-        typeTab("Chats").performClick()
-        assertMissing(text("Try another search."), partial)
+        typeTab("Chats").clickAndExpect { assertMissing(text("Try another search."), partial) }
         compose.runOnIdle {
             chats = chats.withUpdates(listReadFailure = null)
             remote = remoteResults("Missing", messages = ready(), artifacts = ready())
         }
         assertDisplayedWithout(text("Try another search."), partial)
         compose.runOnIdle { workflows = ready() }
-        all.performClick()
-        text("No results").assertIsDisplayed()
+        all.clickAndExpect { text("No results").assertIsDisplayed() }
         query.assertTextContains("Missing")
         val emptyMessages = text("Recent messages may take time to appear in search.")
         val emptyArt = tag("content-empty-illustration")
@@ -1208,10 +1198,8 @@ internal class WorkspaceSearchScreenTest : WorkspaceSearchScreenTestFixture() {
         setMessages(ready(refresh = SearchRefresh.Failed))
         failure.assertIsDisplayed()
         assertMissing(emptyMessages, partial, loading)
-        typeTab("Chats").performClick()
-        partial.assertDoesNotExist()
-        typeTab("Messages").performClick()
-        failure.assertIsDisplayed()
+        typeTab("Chats").clickAndExpect { partial.assertDoesNotExist() }
+        typeTab("Messages").clickAndExpect { failure.assertIsDisplayed() }
         setMessages(ready())
         assertDisplayed(emptyMessages, emptyArt)
         partial.assertDoesNotExist()
@@ -1272,8 +1260,7 @@ internal class WorkspaceSearchScreenTest : WorkspaceSearchScreenTestFixture() {
             loading.assertIsDisplayed()
             val chat = confirmedChat(id = hit.threadId)
             updateFrame { chats = chatState(chat, confirmedAt = 2) }
-            unmergedText(hit.content).assertIsDisplayed()
-            loading.assertDoesNotExist()
+            assertDisplayedWithout(unmergedText(hit.content), loading)
         }
     }
 

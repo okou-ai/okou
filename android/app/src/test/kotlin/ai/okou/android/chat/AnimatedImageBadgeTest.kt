@@ -445,8 +445,7 @@ internal class AnimatedImageBadgeTest : ActivityFileFixture() {
             compose.runOnIdle { interactive = true }
             desc("photo.png").assertIsFocused()
             assertEquals(1, restored)
-            text("notes.txt").performClick()
-            assertEquals(1, opened.size)
+            text("notes.txt").clickAndExpect { assertEquals(1, opened.size) }
         }
     }
 

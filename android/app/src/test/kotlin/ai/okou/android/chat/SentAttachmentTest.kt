@@ -423,8 +423,7 @@ internal class SentAttachmentTest : ActivityFileFixture() {
         val thumbnail = hasTestTag("chat_attachment_image_content")
         waitExists(thumbnail, useUnmergedTree = true)
         denied.set(true)
-        desc(marked.filename).performClick()
-        waitExists(hasText("Try again"))
+        desc(marked.filename).clickAndExpect { waitExists(hasText("Try again")) }
         val id = marked.attachmentPreviewId()
         assertNull(model.observePreview(id).value?.access?.save)
         denied.set(false)
@@ -497,8 +496,7 @@ internal class SentAttachmentTest : ActivityFileFixture() {
         assertTrue(requests.size > beforeRestore)
         val beforeRetry = requests.size
         denied.set(false)
-        text("Try again").performClick()
-        waitExists(image, useUnmergedTree = true)
+        text("Try again").clickAndExpect { waitExists(image, useUnmergedTree = true) }
         assertTrue(requests.size > beforeRetry)
         val beforeBack = requests.size
         compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }

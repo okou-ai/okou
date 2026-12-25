@@ -60,8 +60,7 @@ internal class ConversationUsageRootTest : ArtifactCatalogRootTestFixture() {
     }
 
     private fun openUsage() {
-        desc("Credit usage").performClick()
-        awaitText("Total credits")
+        desc("Credit usage").clickAndExpect { awaitText("Total credits") }
     }
 
     private fun assertHiddenActionBar() {
@@ -82,8 +81,7 @@ internal class ConversationUsageRootTest : ArtifactCatalogRootTestFixture() {
                 openPersonalChat(waitFor = USAGE_REPLY)
                 waitMainIdle(8_000) { usage.reads.isNotEmpty() }
                 advance(300)
-                desc("Credit usage").assertDoesNotExist()
-                desc("Share reply").assertIsDisplayed()
+                assertMissingThenDisplayed(desc("Credit usage"), desc("Share reply"))
                 actions.bounds()
             }
         awaitText("148")
@@ -100,8 +98,7 @@ internal class ConversationUsageRootTest : ArtifactCatalogRootTestFixture() {
             openPersonalChat()
             val trigger = desc("Credit usage")
             trigger.focus(assertSuccess = false).assertIsFocused()
-            trigger.performClick()
-            awaitText("Total credits")
+            trigger.clickAndExpect { awaitText("Total credits") }
             text("Credit usage").assertIsFocused()
             val dialog = compose.runOnIdle { ShadowDialog.getLatestDialog() as ComponentDialog }
             compose.runOnIdle { dialog.onBackPressedDispatcher.onBackPressed() }
@@ -300,8 +297,7 @@ internal class ConversationUsageRootTest : ArtifactCatalogRootTestFixture() {
         app.fixture.setHistoryEvents(CHAT_PERSONAL, rows)
         app.responseGate.countDown()
         awaitListAndNames()
-        text("Personal chat").performClick()
-        awaitText("Launch marker", partial = true)
+        text("Personal chat").clickAndExpect { awaitText("Launch marker", partial = true) }
         clickThrough(desc("Chat actions"), text("Find messages"))
         val query = tag("conversation_find_query")
         query.performTextInput("Launch marker")
@@ -309,8 +305,7 @@ internal class ConversationUsageRootTest : ArtifactCatalogRootTestFixture() {
         assertDisplayed("Today")
         node(hasScrollToIndexAction() and inTag("conversation_find")).performScrollToKey(targetId)
         val targetRow = partialText("Launch marker 01")
-        targetRow.assertDisplayedAndClick()
-        waitTag("conversation_find_hit")
+        targetRow.assertIsDisplayed().clickAndExpect { waitTag("conversation_find_hit") }
         recreateAt("en-rUS-w412dp-h300dp", "conversation")
 
         clickBack()
@@ -330,15 +325,13 @@ internal class ConversationUsageRootTest : ArtifactCatalogRootTestFixture() {
             val list = openAutomationAndRelatedResources(extraFiles = 14)
             list.performScrollToKey("workflow:$WORKFLOW_RELEASE")
             val workflowRow = text(WORKFLOW_TITLE).assertIsDisplayed()
-            workflowRow.performClick()
-            waitTag("workflow_detail")
+            workflowRow.clickAndExpect { waitTag("workflow_detail") }
             recreateAt("en-rUS-w412dp-h300dp", "workflow_detail")
             compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
             workflowRow.assertDisplayedAndFocused()
             list.performScrollToKey("related:$CHAT_IN_PROJECT")
             val relatedRow = text(RELATED_TITLE).assertIsDisplayed()
-            relatedRow.performClick()
-            waitTag("conversation")
+            relatedRow.clickAndExpect { waitTag("conversation") }
             recreateAt("en-rUS-w412dp-h280dp", "conversation")
             clickBack()
             relatedRow.assertDisplayedAndFocused()
@@ -353,8 +346,7 @@ internal class ConversationUsageRootTest : ArtifactCatalogRootTestFixture() {
         val hideRelated = AtomicBoolean(false)
         val list = openAutomationAndRelatedResources(hideRelated = hideRelated)
         list.performScrollToKey("related:$CHAT_IN_PROJECT")
-        text(RELATED_TITLE).assertDisplayedAndClick()
-        waitTag("conversation")
+        text(RELATED_TITLE).assertIsDisplayed().clickAndExpect { waitTag("conversation") }
         hideRelated.set(true)
         clickBack()
         waitGone(hasText(RELATED_TITLE))
@@ -373,8 +365,7 @@ internal class ConversationUsageRootTest : ArtifactCatalogRootTestFixture() {
             archivedRow.assertDisplayedAndFocused()
             // Now unarchive CHAT_PERSONAL while on Archived so the row leaves the list.
             archivedRow.performTouchInput { longClick() }
-            text("Unarchive chat").performClick()
-            waitExists(hasText("Undo") and isEnabled())
+            text("Unarchive chat").clickAndExpect { waitExists(hasText("Undo") and isEnabled()) }
             archivedRow.assertDoesNotExist()
             dismissByKeyboard(dismiss)
             tag("chat_list").assertIsFocused()
@@ -393,8 +384,7 @@ internal class ConversationUsageRootTest : ArtifactCatalogRootTestFixture() {
             undo.assertDoesNotExist()
             otherControl.assertIsFocused()
             // Conversation Undo Snackbar Dismiss restores focus to Chat actions.
-            openArchivedFilter().performClick()
-            awaitText("Native history reply")
+            openArchivedFilter().clickAndExpect { awaitText("Native history reply") }
             clickThrough(desc("Chat actions"), text("Manage chat"), text("Unarchive chat"))
             val conversationFeedback = inTag("conversation_feedback")
             waitExists(hasText("Undo") and conversationFeedback and isEnabled())
@@ -495,8 +485,7 @@ internal class ConversationUsageRootTest : ArtifactCatalogRootTestFixture() {
         app.responseGate.countDown()
         awaitListAndNames()
         tag("chat_$CHAT_PERSONAL").performTouchInput { longClick() }
-        text("Archive chat").performClick()
-        waitExists(hasText("Undo") and isEnabled())
+        text("Archive chat").clickAndExpect { waitExists(hasText("Undo") and isEnabled()) }
         return text("Undo")
     }
 

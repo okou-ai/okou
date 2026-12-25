@@ -324,10 +324,8 @@ internal class ConversationTurnFeedbackTest : ActivityComposeFixture() {
         text("1 个步骤").assertExists()
         val earlierReply = tag("message_first")
         earlierReply.assertDoesNotExist()
-        summary.performClick()
-        assertExists(earlierReply, tag("message_latest"))
-        summary.performClick()
-        earlierReply.assertDoesNotExist()
+        summary.clickAndExpect { assertExists(earlierReply, tag("message_latest")) }
+        summary.clickAndExpect { earlierReply.assertDoesNotExist() }
         show(Phase.Completed, duration = 83_500, steps = 2)
         text("共工作 1 分钟 · 2 个步骤").assertExists()
     }
@@ -471,8 +469,7 @@ internal class ConversationTurnFeedbackTest : ActivityComposeFixture() {
                 renderedReason.value = "reconnect_required"
                 renderedFailureId.value = "historical-failure-id"
             }
-            text("Reconnect your model account").assertIsDisplayed()
-            text("Open Subscriptions").assertDoesNotExist()
+            assertDisplayedWithout(text("Reconnect your model account"), text("Open Subscriptions"))
         }
     }
 

@@ -492,8 +492,7 @@ internal class SettingsChoiceListTest : ActivityComposeFixture() {
                 node(hasText("Model 12") and isSelectable()).assertIsSelected(),
                 text("Chat models"),
             )
-            back.performClick()
-            tag("chat-model-list").assertTextContains("Model 12")
+            back.clickAndExpect { tag("chat-model-list").assertTextContains("Model 12") }
             back.focus(assertSuccess = false).assertIsFocused().press(Key.Enter)
             tag("model-picker").assertDoesNotExist()
         }

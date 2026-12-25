@@ -124,8 +124,7 @@ internal class ComposerOptionsReturnFocusTest : ActivityFileFixture() {
             val sheetBack = hasContentDescription("Back") and hasAnyAncestor(isDialog())
             for ((openMode, returnMode) in modeCombinations) {
                 compose.runOnIdle { mode = openMode }
-                tag("chat-options-button").performClick()
-                waitExists(rowMatcher and isEnabled())
+                tag("chat-options-button").clickAndExpect { waitExists(rowMatcher and isEnabled()) }
                 val row = node(rowMatcher)
                 if (openMode == InputMode.Keyboard) {
                     row.performScrollTo().focus(assertSuccess = false).assertIsFocused()
@@ -135,8 +134,7 @@ internal class ComposerOptionsReturnFocusTest : ActivityFileFixture() {
                 }
                 waitExists(sheetBack)
                 compose.runOnIdle { mode = returnMode }
-                node(sheetBack).performClick()
-                waitGone(sheetBack)
+                node(sheetBack).clickAndExpect { waitGone(sheetBack) }
                 waitExists(rowMatcher)
                 compose.waitForIdle()
                 if (returnMode == InputMode.Keyboard) {
@@ -258,8 +256,7 @@ internal class ComposerOptionsReturnFocusTest : ActivityFileFixture() {
 
                 for (returnMode in listOf(InputMode.Touch, InputMode.Keyboard)) {
                     val showsBefore = keyboardShows
-                    tag("chat-options-button").performClick()
-                    waitTag("connector-sheet")
+                    tag("chat-options-button").clickAndExpect { waitTag("connector-sheet") }
                     compose.runOnIdle { mode = returnMode }
                     dismissByDragHandle()
                     waitGone(hasTestTag("connector-sheet"))

@@ -106,12 +106,10 @@ internal class CustomConnectorManagementUiTest : ActivityComposeFixture() {
                 assertMissing(node(hasText(revokeNotice) and onSheet))
 
                 // Sequence 1: select Only me, return to Can view, then follow remote Can edit.
-                onlyMe.performClick()
-                onlyMe.assertIsSelected()
+                onlyMe.clickAndExpect { onlyMe.assertIsSelected() }
                 node(hasText(revokeNotice) and onSheet).assertIsDisplayed()
                 saveButton.assertIsEnabled()
-                canView.performClick()
-                canView.assertIsSelected()
+                canView.clickAndExpect { canView.assertIsSelected() }
                 assertMissing(node(hasText(revokeNotice) and onSheet))
                 saveButton.assertIsNotEnabled()
                 deliverAccessMode("editor", CustomConnectorAccessMode.Editor)
@@ -125,8 +123,7 @@ internal class CustomConnectorManagementUiTest : ActivityComposeFixture() {
                 deliverAccessMode("viewer", CustomConnectorAccessMode.Viewer)
                 canView.assertIsSelected()
                 saveButton.assertIsNotEnabled()
-                onlyMe.performClick()
-                onlyMe.assertIsSelected()
+                onlyMe.clickAndExpect { onlyMe.assertIsSelected() }
                 node(hasText(revokeNotice) and onSheet).assertIsDisplayed()
                 saveButton.assertIsEnabled()
                 deliverAccessMode("private", CustomConnectorAccessMode.Private)
@@ -143,8 +140,7 @@ internal class CustomConnectorManagementUiTest : ActivityComposeFixture() {
                 // Sequence 3: from Can view, select Only me, receive Can edit directly, keep edit.
                 deliverAccessMode("viewer", CustomConnectorAccessMode.Viewer)
                 canView.assertIsSelected()
-                onlyMe.performClick()
-                onlyMe.assertIsSelected()
+                onlyMe.clickAndExpect { onlyMe.assertIsSelected() }
                 node(hasText(revokeNotice) and onSheet).assertIsDisplayed()
                 saveButton.assertIsEnabled()
                 deliverAccessMode("editor", CustomConnectorAccessMode.Editor)
@@ -166,8 +162,7 @@ internal class CustomConnectorManagementUiTest : ActivityComposeFixture() {
 
                 // Retrying succeeds, closes sheet, updates access label, and restores More focus.
                 fixture.customShareStatus = null
-                saveButton.performClick()
-                compose.waitGoneTag("connector-share-sheet")
+                saveButton.clickAndExpect { compose.waitGoneTag("connector-share-sheet") }
                 compose.waitText("Only me")
                 val expected =
                     listOf(MGMT_OWNER_HTTP_ID to "private", MGMT_OWNER_HTTP_ID to "private")
@@ -191,8 +186,7 @@ internal class CustomConnectorManagementUiTest : ActivityComposeFixture() {
                 waitAny(hasText("Couldn’t delete this custom connector. Try again.") and inDialog)
                 // Confirmed deletion closes detail, removes Billing API, and focuses Docs MCP.
                 fixture.customDeleteStatus = null
-                confirmDelete.performClick()
-                compose.waitGoneTag("connector-detail")
+                confirmDelete.clickAndExpect { compose.waitGoneTag("connector-detail") }
                 compose.waitGoneTag(billingTag)
                 tag(docsTag).assertDisplayedAndFocused()
                 val expected = listOf(MGMT_OWNER_HTTP_ID, MGMT_OWNER_HTTP_ID)
@@ -316,8 +310,7 @@ internal class CustomConnectorManagementUiTest : ActivityComposeFixture() {
 
             tag("chat_search_query").performTextReplacement("Billing")
             compose.waitTag(billing)
-            tag(billing).assertIsDisplayed()
-            text("Couldn’t load connectors.").assertDoesNotExist()
+            assertDisplayedWithout(tag(billing), text("Couldn’t load connectors."))
         }
 
     @Test
@@ -337,8 +330,7 @@ internal class CustomConnectorManagementUiTest : ActivityComposeFixture() {
             compose.waitText("Google Calendar")
             compose.selectPopupOption("connector_filter", "Custom")
             compose.waitText("No custom connectors yet")
-            text("Discover connectors").performClick()
-            compose.waitText("Google Calendar")
+            text("Discover connectors").clickAndExpect { compose.waitText("Google Calendar") }
         }
 
     @Test
@@ -686,8 +678,7 @@ internal class CustomConnectorManagementUiTest : ActivityComposeFixture() {
             openCustomRow(EDITOR_OTHER_ID)
             compose.waitTag("connector-detail")
             compose.waitText("Connect")
-            text("Connect").performClick()
-            compose.waitTag("connector-sheet")
+            text("Connect").clickAndExpect { compose.waitTag("connector-sheet") }
             val continueButton = authorizationAction("Continue to provider")
             fixture.customOAuthStartError = 502 to "MCP_OAUTH_PROVIDER_UNAVAILABLE"
             continueButton.assertEnabledAndClick()

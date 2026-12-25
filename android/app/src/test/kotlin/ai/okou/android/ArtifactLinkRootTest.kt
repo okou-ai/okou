@@ -46,16 +46,14 @@ internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
         fixture.checklistBody.lines().forEach { awaitText(it.substringAfter(". ")) }
         releaseLatches(releaseChecklist) {
             compose.waitUntil(5_000) { reads == listOf(fixture.checklist.id) }
-            desc("More actions").performClick()
-            awaitText("Checking access…")
+            desc("More actions").clickAndExpect { awaitText("Checking access…") }
             assertEquals(listOf(fixture.checklist.id), reads)
             closeArtifactActions()
             desc("Back to artifacts").performClick()
             clickAfter(fixture.image.title)
             waitDesc("Image actions")
             assertMissing(text("Preview only"), desc("Share image"))
-            desc("Image actions").performClick()
-            awaitText("Copy link")
+            desc("Image actions").clickAndExpect { awaitText("Copy link") }
             assertMissing("Open with", "Save image", "Share link")
             text("Copy link").performClick()
             val clipboard = testClipboard()
@@ -102,8 +100,7 @@ internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
             shadow.rejection = CancellationException("Copy cancelled")
         }
         openMenu("Copy link", awaitButton = true)
-        error.assertDoesNotExist()
-        confirmation.assertIsDisplayed()
+        assertMissingThenDisplayed(error, confirmation)
         assertEquals("previous", clipboardText(clipboard))
         onIdle { shadow.rejection = SecurityException("Clipboard write rejected") }
         openMenu("Copy link", awaitButton = true)
@@ -427,8 +424,7 @@ internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
         awaitText("index.html · Version 2")
         awaitText("Current access · $ANYONE")
         assertSharedLink(legacySharedUrl)
-        desc("More actions").performClick()
-        awaitText("Copy link")
+        desc("More actions").clickAndExpect { awaitText("Copy link") }
         assertMissing("Manage access")
     }
 
@@ -458,15 +454,13 @@ internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
             fun assertConfirmedMenu(action: String): Unit =
                 assertDisplayedWithout(text(action), text("Checking access…"))
             // First menu open reuses the prefetched access without a duplicate read.
-            desc("More actions").performClick()
-            awaitText("Copy link")
+            desc("More actions").clickAndExpect { awaitText("Copy link") }
             assertConfirmedMenu("Manage access")
             assertEquals(1, reads.get())
             closeArtifactActions()
             // Reopening the menu keeps confirmed actions usable while revalidating in the
             // background.
-            desc("More actions").performClick()
-            compose.waitUntil(5_000) { reads.get() == 2 }
+            desc("More actions").clickAndExpect { compose.waitUntil(5_000) { reads.get() == 2 } }
             assertConfirmedMenu("Copy link")
             releaseSecond.countDown()
             awaitText("Share link")
@@ -475,8 +469,7 @@ internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
             desc("Back to artifacts").performClick()
             clickAfter(fixture.checklist.title)
             compose.waitUntil(5_000) { reads.get() == 3 }
-            desc("More actions").performClick()
-            assertConfirmedMenu("Share link")
+            desc("More actions").clickAndExpect { assertConfirmedMenu("Share link") }
             // Background revocation clears stale actions immediately.
             releaseThird.countDown()
             awaitText("Link access is unavailable.")
@@ -510,8 +503,7 @@ internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
     }
 
     private fun saveAndAwait(expected: String) {
-        text("Save").performClick()
-        awaitText(expected)
+        text("Save").clickAndExpect { awaitText(expected) }
     }
 
     private fun assertSaveReportsRestricted() {

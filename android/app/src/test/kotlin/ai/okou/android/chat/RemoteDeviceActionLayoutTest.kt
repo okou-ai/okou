@@ -167,8 +167,7 @@ internal class RemoteDeviceActionLayoutTest : ComposeRuleFixture {
         val allow = compose.onApprovalText("Allow for 1 hour").assertIsDisplayed()
         val cancel = compose.onApprovalText("Cancel request").assertIsDisplayed()
         assertStackedActions(allow, cancel)
-        allow.performClick()
-        compose.onApprovalText("Access allowed").assertIsDisplayed()
+        allow.clickAndExpect { compose.onApprovalText("Access allowed").assertIsDisplayed() }
         cancel.assertDoesNotExist()
         assertEquals(listOf(threadId to deviceId), granted)
     }
@@ -349,8 +348,7 @@ internal class RemoteDeviceActionLayoutTest : ComposeRuleFixture {
         scrollToText("Run commands")
         scrollToText("Run the build")
         scrollToText("Access duration")
-        scrollToText("1 hour").performClick()
-        text("24 hours").performClick()
+        clickThrough(scrollToText("1 hour"), text("24 hours"))
         scrollToText("24 hours")
         val allow = compose.onApprovalText("Allow").assertIsDisplayed()
         val cancel = compose.onApprovalText("Cancel request").assertIsDisplayed()
@@ -374,12 +372,10 @@ internal class RemoteDeviceActionLayoutTest : ComposeRuleFixture {
             })
         setApprovalCard(service, request(service = RemoteDeviceService.DESKTOP), changes = changes)
         openCard()
-        compose.onApprovalText("1 hour").performClick()
-        text("24 hours").performClick()
+        clickThrough(compose.onApprovalText("1 hour"), text("24 hours"))
         compose.emitUnitChange(changes) { limits = listOf("1h") }
         compose.onApprovalText("Allow").assertIsNotEnabled()
-        compose.onApprovalText("Access duration").performClick()
-        text("1 hour").performClick()
+        clickThrough(compose.onApprovalText("Access duration"), text("1 hour"))
         compose.onApprovalText("Allow for 1 hour").assertIsEnabled()
     }
 

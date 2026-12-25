@@ -358,8 +358,7 @@ internal class ConnectorSheetLayoutTest : ActivityComposeFixture() {
             fixture.manualReplyGate = grant
             fixture.manualAccountReplyGate = account
             releaseLatches(grant, account) {
-                submit.assertEnabledAndClick()
-                compose.waitText("Checking…")
+                submit.assertIsEnabled().clickAndExpect { compose.waitText("Checking…") }
                 assertStableChecking(field to fieldBounds, checkingBounds = bounds)
                 grant.countDown()
                 waitIdle { fixture.manualAccountReadStarted.count == 0L }
@@ -468,10 +467,8 @@ internal class ConnectorSheetLayoutTest : ActivityComposeFixture() {
             fixture.failAccountReads = true
             fixture.accountRetryAfterSeconds = 30
             tag(inputTag).performTextReplacement(CONNECTOR_EXAMPLE_EXTERNAL_CODE)
-            text("Confirm code").performClick()
-            compose.waitText("Check authorization")
-            text("Cancel").assertEnabledAndClick()
-            compose.waitGoneTag(sheetTag)
+            text("Confirm code").clickAndExpect { compose.waitText("Check authorization") }
+            text("Cancel").assertIsEnabled().clickAndExpect { compose.waitGoneTag(sheetTag) }
             withAccountsGate(fixture) {
                 clock += 30.seconds
                 restoration.emulateSavedInstanceStateRestore()
@@ -522,8 +519,7 @@ internal class ConnectorSheetLayoutTest : ActivityComposeFixture() {
                 unmergedTag("content-read-failure-illustration")
                     .assertWidthIsEqualTo(OkouControl.emptyStateMark)
             assertEquals(16.dp, label.bounds().top - illustration.bounds().bottom)
-            desc("Back").assertEnabledAndClick()
-            assertDisplayed("Permissions")
+            desc("Back").assertIsEnabled().clickAndExpect { assertDisplayed("Permissions") }
         }
 
     @Test
@@ -610,8 +606,7 @@ internal class ConnectorSheetLayoutTest : ActivityComposeFixture() {
             input.performTextReplacement(draft)
             input.performTextInputSelection(selection)
             val saveBounds = save.bounds()
-            save.performClick()
-            compose.waitText(message)
+            save.clickAndExpect { compose.waitText(message) }
             input.assertTextContains(draft).assertError(message).assertSelection(selection)
             save.assertIsEnabled()
             assertEquals(saveBounds, save.bounds())
@@ -684,8 +679,7 @@ internal class ConnectorSheetLayoutTest : ActivityComposeFixture() {
             input.performTextReplacement("Renamed calendar")
             save.assertIsEnabled()
             assertEquals(footer, cancel.bounds())
-            cancel.performClick()
-            node(rename).assertIsDisplayed()
+            cancel.clickAndExpect { node(rename).assertIsDisplayed() }
             assertEquals(0, fixture.renameRequests.get())
         }
 
@@ -727,8 +721,7 @@ internal class ConnectorSheetLayoutTest : ActivityComposeFixture() {
 
     private fun openExternalCodeForm() {
         openServiceConnect("External code", "External code sample")
-        text("Continue to provider").performClick()
-        compose.waitTag(inputTag)
+        text("Continue to provider").clickAndExpect { compose.waitTag(inputTag) }
     }
 
     private fun selectConnectedOnlyFilter(): SemanticsNodeInteraction {

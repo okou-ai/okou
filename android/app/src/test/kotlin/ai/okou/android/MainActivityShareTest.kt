@@ -155,8 +155,7 @@ internal class MainActivityShareTest : EmptyComposeFixture() {
             waitMainText("New Message", timeoutMillis = 5_000)
             val initialSession = scenario.sessionModel()
             waitMainNode(hasContentDescription("Settings"), 5_000)
-            desc("Settings").performClick()
-            text("Appearance").assertExists()
+            desc("Settings").clickAndExpect { text("Appearance").assertExists() }
             submitShare("Shared while in Settings")
             waitMainNode(hasSetTextAction() and hasText("Shared while in Settings"), 5_000)
             assertMissing("Appearance")
@@ -281,10 +280,8 @@ internal class MainActivityShareTest : EmptyComposeFixture() {
                 assertTrue(composer.attachmentFile(key).delete())
             }
             waitMainNode(hasContentDescription("Attachment count 1"), 5_000)
-            desc("Attachment count 1").performClick()
-            assertDisplayed("Done")
-            desc("note.txt").performClick()
-            waitMainIdle(5_000) { !hasAny(hasText("Done")) }
+            desc("Attachment count 1").clickAndExpect { assertDisplayed("Done") }
+            desc("note.txt").clickAndExpect { waitMainIdle(5_000) { !hasAny(hasText("Done")) } }
             clickBack()
             waitMainText("Done", timeoutMillis = 5_000)
             desc("note.txt").assertIsDisplayed()

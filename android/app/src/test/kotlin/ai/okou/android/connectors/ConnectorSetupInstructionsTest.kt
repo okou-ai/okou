@@ -39,8 +39,7 @@ internal class ConnectorSetupInstructionsTest : ActivityComposeFixture() {
         withMethods(manual) {
             val token = desc("Access Token").assertIsDisplayed()
             val account = desc("Account ID").assertIsDisplayed()
-            unmergedText("Required").assertIsDisplayed()
-            unmergedText("Required · 1234").assertIsDisplayed()
+            assertDisplayed(unmergedText("Required"), unmergedText("Required · 1234"))
             val submit = text("Connect account").assertIsNotEnabled()
             val toggle = text("Setup instructions")
             val guide = text("1. Read the guide.\n2. Choose Generate token.")

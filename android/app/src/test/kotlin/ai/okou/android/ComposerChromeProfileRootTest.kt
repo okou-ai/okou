@@ -66,8 +66,7 @@ internal class ComposerChromeProfileRootTest : ChatComposerRootTestFixture() {
     fun disabledSwitchKeepsTheComputerUsableWithoutListingProfiles() {
         chrome.enabled = false
         start(emptyList())
-        tag("chat-options-button").performClick()
-        waitExists(hasTestTag("connector-sheet"))
+        tag("chat-options-button").clickAndExpect { waitExists(hasTestTag("connector-sheet")) }
         awaitConversation { chrome.switchReads > 0 }
         text("Chrome profiles").assertDoesNotExist()
         assertTrue(chrome.hosts.isEmpty())
@@ -83,8 +82,7 @@ internal class ComposerChromeProfileRootTest : ChatComposerRootTestFixture() {
         val expected = computer.copy(chromeProfiles = listOf(chrome.work))
         assertEquals(expected, checkNotNull(editor).uiState.value.mentions(target).single().target)
         chrome.discover = { listOf(chrome.work, chrome.second) }
-        text("Try again").performClick()
-        waitExists(hasText("112233"))
+        text("Try again").clickAndExpect { waitExists(hasText("112233")) }
         node(hasText("112233") and isToggleable()).assertIsOn()
         assertTrue(app.fixture.inputs.isEmpty())
     }
@@ -161,8 +159,7 @@ internal class ComposerChromeProfileRootTest : ChatComposerRootTestFixture() {
         node(hasText("DDEEFF · Unavailable") and isToggleable()).assertIsOn()
         node(hasText("AABBCC") and isToggleable()).assertIsOn().performClick()
         node(hasText("AABBCC") and isToggleable()).assertIsOff()
-        node(hasText("445566") and isToggleable()).assertIsOff().performClick()
-        text("Apply").performClick()
+        clickThrough(node(hasText("445566") and isToggleable()).assertIsOff(), text("Apply"))
 
         val selected = listOf(missing, sameName)
         awaitConversation {
@@ -172,8 +169,7 @@ internal class ComposerChromeProfileRootTest : ChatComposerRootTestFixture() {
         input()
             .assertTextContains("Travel", substring = true)
             .assertTextContains("Work", substring = true)
-        sendButton().performClick()
-        awaitConversation { app.fixture.inputs.isNotEmpty() }
+        sendButton().clickAndExpect { awaitConversation { app.fixture.inputs.isNotEmpty() } }
         assertEquals(
             Json.parseToJsonElement(
                 """{"version":1,"parts":[{"type":"remote_device","deviceId":"$upperDeviceId","nameSnapshot":"Mac","chromeProfiles":${Json.encodeToJsonElement(selected)}}]}""",

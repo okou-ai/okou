@@ -192,8 +192,7 @@ internal class BareUrlMarkdownLayoutTest : ActivityComposeFixture() {
             artifacts = recordArtifacts(),
             links = recordLinks(),
         )
-        text("abcd123456.pdf").performClick()
-        assertEquals(listOf(afterCode), openedArtifacts)
+        text("abcd123456.pdf").clickAndExpect { assertEquals(listOf(afterCode), openedArtifacts) }
         assertUnavailableCards(0)
         assertNoCard("j0cekeay38.png")
         for (label in listOf("Retired: $badAction", "Connect from the other chat")) {
@@ -881,8 +880,7 @@ internal class BareUrlMarkdownLayoutTest : ActivityComposeFixture() {
                 val tableImage = hasContentDescription("Table banner") and hasClickAction()
                 waitExists(tableImage, 5_000)
                 assertUnavailableCards(0)
-                node(tableImage).performClick()
-                assertTrue(openedLinks.isEmpty())
+                node(tableImage).clickAndExpect { assertTrue(openedLinks.isEmpty()) }
                 assertEquals(listOf(imageRef, imageRef), openedImages)
                 val passages =
                     conversationMarkdownFindPassages(

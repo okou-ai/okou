@@ -79,8 +79,7 @@ internal class ConversationRunDebugRootTest : SettingsRootFixture() {
     }
 
     private fun openRunLogs(more: SemanticsNodeInteraction) {
-        more.performClick()
-        text("View run logs").performClick()
+        clickThrough(more, text("View run logs"))
     }
 
     private fun openDebugChat(
@@ -212,8 +211,7 @@ internal class ConversationRunDebugRootTest : SettingsRootFixture() {
         clickBeforeNextFrame(bad, more, share, usage)
         form.assertIsDisplayed()
         assertMissing(forkTitle, sharePanel, usagePanel)
-        text("Cancel").performClick()
-        assertMissing(form)
+        text("Cancel").clickAndExpect { assertMissing(form) }
         more.performClick()
         clickBeforeNextFrame(text("Fork from here"), share, usage, bad)
         forkTitle.assertIsDisplayed()
@@ -228,8 +226,7 @@ internal class ConversationRunDebugRootTest : SettingsRootFixture() {
         clickThrough(desc("Chat actions"), text("Share chat"))
         waitExists(hasText("Select all"))
         assertMissing(tag("conversation_reply_actions"), more)
-        desc("Close").performClick()
-        waitExists(moreButtonMatcher)
+        desc("Close").clickAndExpect { waitExists(moreButtonMatcher) }
         // Turning off _debug in Developer options -> Feature switches updates the conversation.
         clickBack()
         waitDesc("Settings")
@@ -245,8 +242,7 @@ internal class ConversationRunDebugRootTest : SettingsRootFixture() {
         clickBack()
         openPersonalChat(hasText("Native history reply"))
         waitExists(moreButtonMatcher)
-        more.performClick()
-        assertDisplayedWithout("Fork from here", "View run logs")
+        more.clickAndExpect { assertDisplayedWithout("Fork from here", "View run logs") }
     }
 
     @Test
@@ -365,8 +361,7 @@ internal class ConversationRunDebugRootTest : SettingsRootFixture() {
         app.inAppAuthWebSupported = true
         openPersonalChat(hasText("Native history reply"))
         assertEquals(0, app.capabilityChecks.get())
-        desc("Chat actions").performClick()
-        waitExists(hasText("Open browser"))
+        desc("Chat actions").clickAndExpect { waitExists(hasText("Open browser")) }
         assertEquals(0, app.capabilityChecks.get())
         // iOS keeps sharing first, then the open chat's own tools.
         listOf("Share chat", "Manage chat", "Find messages", "Chat resources", "Open browser")
@@ -375,8 +370,7 @@ internal class ConversationRunDebugRootTest : SettingsRootFixture() {
             .forEach { (above, below) -> assertTrue(above < below) }
         assertMissing("Rename", "Delete chat")
 
-        text("Open browser").performClick()
-        assertEquals(1, app.capabilityChecks.get())
+        text("Open browser").clickAndExpect { assertEquals(1, app.capabilityChecks.get()) }
         assertMissing("Open browser")
         val expectedUrl = conversationBrowserSessionUrl(CHAT_PERSONAL)
         assertAuthenticatedWebLaunched(expectedUrl, "Cloud Browser")
@@ -386,8 +380,7 @@ internal class ConversationRunDebugRootTest : SettingsRootFixture() {
     fun unsupportedDeviceFallsBackToCustomTabsFromOverflowMenu() {
         app.inAppAuthWebSupported = false
         openPersonalChat(hasText("Native history reply"))
-        desc("Chat actions").performClick()
-        awaitAndClickText("Open browser")
+        desc("Chat actions").clickAndExpect { awaitAndClickText("Open browser") }
         assertEquals(1, app.capabilityChecks.get())
         assertCustomTabLaunched(conversationBrowserSessionUrl(CHAT_PERSONAL).toString())
     }

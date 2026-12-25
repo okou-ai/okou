@@ -561,8 +561,7 @@ internal class ConversationRouteTest : ConversationRouteTestFixture() {
         assertEquals(24f, (fade.bottom - fade.top).value, 1f)
         val actual = (tag("conversation_feedback").bounds().top - jump.bounds().bottom).value
         assertEquals(8f, actual, 1f)
-        jump.performClick()
-        assertDisplayed("The first reply")
+        jump.clickAndExpect { assertDisplayed("The first reply") }
         conversation.assertIsNotFocused()
         tag("conversation_reading_fade").assertDoesNotExist()
         awaitReadAcknowledgment(model, readCount + 1)
@@ -612,8 +611,7 @@ internal class ConversationRouteTest : ConversationRouteTestFixture() {
         val readCountBeforeReply = fixture.readRequests.get()
         received.incrementAndGet()
         onIdle { model.history.refresh() }
-        awaitLabel("The first reply").assertIsDisplayed()
-        node(jump).assertDoesNotExist()
+        assertDisplayedWithout(awaitLabel("The first reply"), node(jump))
         awaitReadAcknowledgment(model, readCountBeforeReply + 1)
         val newReply = jump and hasDesc(R.string.conversation_new_reply)
         tag("conversation").performScrollToIndex(7)
@@ -717,8 +715,7 @@ internal class ConversationRouteTest : ConversationRouteTestFixture() {
             fixture.historyDetail = { httpStatusResponse(403) }
             onIdle { model.history.invalidateDetail(CHAT_IN_PROJECT) }
             waitHistoryPhase(model, HistoryPhase.Missing, 5_000)
-            text(str(UiR.string.history_missing)).assertIsDisplayed()
-            working.assertDoesNotExist()
+            assertDisplayedWithout(text(str(UiR.string.history_missing)), working)
         }
     }
 
@@ -737,8 +734,7 @@ internal class ConversationRouteTest : ConversationRouteTestFixture() {
             trigger = { model.history.invalidate(CHAT_IN_PROJECT) },
             awaitDescription = "the history recheck has reached the server",
         ) {
-            node(missing).assertIsDisplayed()
-            node(lastMessage).assertDoesNotExist()
+            assertDisplayedWithout(node(missing), node(lastMessage))
         }
         waitExists(lastMessage, 5_000)
         node(missing).assertDoesNotExist()

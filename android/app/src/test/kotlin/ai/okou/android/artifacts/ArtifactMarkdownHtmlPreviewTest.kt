@@ -632,8 +632,7 @@ internal class ArtifactMarkdownHtmlPreviewTest : ActivityComposeFixture() {
         tag("artifact_find_input").performTextReplacement("absent")
         waitText("0 / 0")
         tag("artifact_find_next").assertIsNotEnabled()
-        desc("Clear search").performClick()
-        tag("artifact_find_count").assertDoesNotExist()
+        desc("Clear search").clickAndExpect { tag("artifact_find_count").assertDoesNotExist() }
         tag("artifact_text_truncation_notice").assertExists()
     }
 
@@ -762,8 +761,7 @@ internal class ArtifactMarkdownHtmlPreviewTest : ActivityComposeFixture() {
                 }
             }
             waitText(fixture.video.title, timeoutMillis = 10_000)
-            text(fixture.video.title).performClick()
-            waitDesc("Play")
+            text(fixture.video.title).clickAndExpect { waitDesc("Play") }
             gateDetail.set(true)
             restoration.emulateSavedInstanceStateRestore()
             compose.waitUntil(10_000) {

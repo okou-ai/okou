@@ -86,8 +86,7 @@ internal abstract class InlineImageRootTestFixture : ArtifactCatalogRootTestFixt
         waitExists(fallback)
         if (source != null) assertNull(currentThumbnail(source))
         beforeClick()
-        node(fallback).performClick()
-        waitExists(viewerImage(description))
+        node(fallback).clickAndExpect { waitExists(viewerImage(description)) }
     }
 
     protected fun unavailable503(message: String) = errorResponse("UNAVAILABLE", message, 503)
@@ -197,8 +196,7 @@ internal class ConversationInlineImageRootTest : InlineImageRootTestFixture() {
         val viewer = viewerImage(fixture.readyAlt)
         releaseLatches(releaseViewerGrant) {
             node(image).assertDisplayedAndClick()
-            awaitMatch(viewer).assertIsDisplayed()
-            tag("artifact_preview_title").assertIsDisplayed()
+            assertDisplayed(awaitMatch(viewer), tag("artifact_preview_title"))
             assertTrue(fixture.originals.isEmpty())
         }
         waitMainIdle("original image request", 8_000) { fixture.originals.isNotEmpty() }
@@ -347,8 +345,7 @@ internal class ConversationInlineImageRootTest : InlineImageRootTestFixture() {
         waitAny(loadedImage(fixture.readyAlt))
         val frame = node(image).bounds()
         fixture.readyReferenceDenied = true
-        node(image).performClick()
-        awaitText("Image unavailable")
+        node(image).clickAndExpect { awaitText("Image unavailable") }
         back()
         assertUnavailableStatic(fixture.readyAlt, frame, any = true)
         assertEquals(listOf(fixture.readyReference), fixture.thumbnails.toList())
@@ -367,8 +364,7 @@ internal class ConversationInlineImageRootTest : InlineImageRootTestFixture() {
         val loaded = loadedImage(filename)
         val frame = awaitAnyMatch(loaded).bounds()
         fixture.deniedExternalFilename = filename
-        node(loaded).performClick()
-        waitExists(viewerImage(filename))
+        node(loaded).clickAndExpect { waitExists(viewerImage(filename)) }
         tag("artifact_preview_title").assertTextEquals(filename)
         back()
         waitExists(loaded)
@@ -516,8 +512,7 @@ internal class ConversationInlineImageRootTest : InlineImageRootTestFixture() {
             "[![Open comparison](/artifacts/$readyReference)](/artifacts/$earlierReference)"
         }
         val link = hasContentDescription("Open comparison") and hasClickAction()
-        awaitMatch(link).performClick()
-        waitExists(viewerImage("staging-baseline.png"))
+        awaitMatch(link).clickAndExpect { waitExists(viewerImage("staging-baseline.png")) }
         waitMainIdle(8_000) { fixture.earlierReference in fixture.originals }
         assertEquals(listOf(fixture.earlierReference), fixture.originals.toList())
         back()

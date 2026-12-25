@@ -116,8 +116,7 @@ internal class ChatCameraAttachmentRootTest : EmptyComposeFixture() {
             awaitMainMatch(hasTestTag("for_you_entry")).performClick()
             // The dock's capsule under the front card opens the direction editor.
             waitMainTag("for_you_direction")
-            tag("for_you_direction").performClick()
-            waitMainTag("chat-options-button")
+            tag("for_you_direction").clickAndExpect { waitMainTag("chat-options-button") }
             block(forYouApp, scenario)
         }
     }
@@ -268,8 +267,7 @@ internal class ChatCameraAttachmentRootTest : EmptyComposeFixture() {
 
     private fun openNewChat() {
         waitMainNode(hasText("New Message"))
-        text("New Message").performClick()
-        waitMainTag("chat-options-button")
+        text("New Message").clickAndExpect { waitMainTag("chat-options-button") }
     }
 
     private fun launchCameraFromOptions() {
@@ -374,8 +372,7 @@ internal class ChatCameraAttachmentRootTest : EmptyComposeFixture() {
 
     @Test
     fun missingCameraActivityDeletesTempFileAndShowsUnavailableSnackbar() = withNewChatScenario {
-        tag("chat-options-button").performClick()
-        assertCameraUnavailableNotice()
+        tag("chat-options-button").clickAndExpect { assertCameraUnavailableNotice() }
     }
 
     @Test
@@ -429,8 +426,7 @@ internal class ChatCameraAttachmentRootTest : EmptyComposeFixture() {
                     }
                     created
                 }
-                tag("chat-options-button").performClick()
-                assertCameraUnavailableNotice()
+                tag("chat-options-button").clickAndExpect { assertCameraUnavailableNotice() }
             }
         }
     }

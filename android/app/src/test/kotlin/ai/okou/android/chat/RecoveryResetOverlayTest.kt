@@ -151,8 +151,7 @@ internal class RecoveryResetOverlayTest : ActivityComposeFixture() {
             openResetDialog()
             compose.waitForCardText(confirmationCopy)
             onIdle { showPanel.value = false }
-            node(panelResetButton).assertDoesNotExist()
-            text(confirmationCopy).assertIsDisplayed()
+            assertMissingThenDisplayed(node(panelResetButton), text(confirmationCopy))
             node(dialogConfirmButton).performClick()
             waitIdle("Recovery reset and continuation submitted") {
                 harness.remote.resets.size == 1 &&
@@ -289,8 +288,7 @@ internal class RecoveryResetOverlayTest : ActivityComposeFixture() {
                 releaseBilling.countDown()
                 compose.waitForCardText("Okou credits")
                 assertEquals(loadingTop, openCredits.bounds().top)
-                openCredits.performClick()
-                assertEquals(1, openedCredits)
+                openCredits.clickAndExpect { assertEquals(1, openedCredits) }
             }
         }
         compose.activityRule.scenario.recreate()

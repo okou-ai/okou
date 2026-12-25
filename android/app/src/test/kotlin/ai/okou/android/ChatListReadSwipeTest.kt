@@ -188,8 +188,7 @@ internal class ChatListReadSwipeTest : ChatListInteractionFixture() {
             empty.assertDoesNotExist()
             // The row leaves over the inbox's 250 ms; the empty state follows it.
             advance(300)
-            chatNode(MENU_CHAT_A).assertDoesNotExist()
-            empty.assertIsDisplayed()
+            assertMissingThenDisplayed(chatNode(MENU_CHAT_A), empty)
         }
     }
 

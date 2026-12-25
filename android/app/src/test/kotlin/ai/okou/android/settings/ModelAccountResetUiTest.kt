@@ -300,13 +300,11 @@ internal class ModelAccountResetUiTest : ActivityFileFixture() {
             )
             .assertIsDisplayed()
         assertTrue(activated.isEmpty())
-        text("Cancel").performClick()
-        dialogWarning.assertDoesNotExist()
+        text("Cancel").clickAndExpect { dialogWarning.assertDoesNotExist() }
         assertTrue(resets.isEmpty())
         // Losing eligibility while the dialog is open closes it and clears the armed target so a
         // later refresh restoring positive credits does not reopen the dialog unexpectedly.
-        resetButton.performClick()
-        dialogWarning.assertIsDisplayed()
+        resetButton.clickAndExpect { dialogWarning.assertIsDisplayed() }
         compose.runOnIdle {
             state.value =
                 accountsState(activeCodex, standbyCodex.copy(subscriptionResetCredits = 0L))
@@ -415,8 +413,7 @@ internal class ModelAccountResetUiTest : ActivityFileFixture() {
             tabFromAccountToReset()
             // Open confirmation and cancel -> focus remains on Reset usage.
             resetButton.press(Key.Enter)
-            text("Cancel").performClick()
-            resetButton.assertIsFocused()
+            text("Cancel").clickAndExpect { resetButton.assertIsFocused() }
             // Open confirmation and confirm (2 -> 1) -> focus returns to Reset usage.
             resetButton.press(Key.Enter)
             confirmResetDialog()

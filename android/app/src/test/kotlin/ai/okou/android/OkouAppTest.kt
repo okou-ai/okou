@@ -504,8 +504,7 @@ internal class OkouAppTest : ActivityComposeFixture() {
         desc("Filter").assert(stateDesc("Archived"))
         desc("Filter").performClick()
         compose.onNode(hasText("Archived").and(isSelected())).assertIsDisplayed()
-        text("Chats").performClick()
-        text("Show all chats").assertDoesNotExist()
+        text("Chats").clickAndExpect { text("Show all chats").assertDoesNotExist() }
     }
 
     @Test
@@ -523,19 +522,15 @@ internal class OkouAppTest : ActivityComposeFixture() {
         text("Mark all as read").assertIsDisplayed()
         onIdle { update = availableUpdate }
         assertProjectFilterMenu()
-        text("New project").performClick()
-        desc("Project name").assertIsDisplayed()
+        text("New project").clickAndExpect { desc("Project name").assertIsDisplayed() }
         text("Cancel").performClick()
-        filter.assertIsFocused().performClick()
-        text("Chats").assertIsSelected()
+        filter.assertIsFocused().clickAndExpect { text("Chats").assertIsSelected() }
         text("Mark all as read").assertIsNotEnabled()
-        text("Muted").performClick()
-        text("Show all chats").assertIsDisplayed()
+        text("Muted").clickAndExpect { text("Show all chats").assertIsDisplayed() }
         filter.assert(stateDesc("Muted"))
         filter.performClick()
         compose.onNode(hasText("Muted").and(isSelected())).assertIsDisplayed()
-        text("Chats").performClick()
-        text("Show all chats").assertDoesNotExist()
+        text("Chats").clickAndExpect { text("Show all chats").assertDoesNotExist() }
     }
 
     private fun assertProjectFilterMenu() {
@@ -587,8 +582,7 @@ internal class OkouAppTest : ActivityComposeFixture() {
         onIdle { preferences.selectTimezone("Asia/Kathmandu") }
         assertDisplayedWithout(appearanceFailure, timezoneFailure)
         advance(5_000)
-        appearanceFailure.assertDoesNotExist()
-        timezoneFailure.assertIsDisplayed()
+        assertMissingThenDisplayed(appearanceFailure, timezoneFailure)
         advance(5_000)
         timezoneFailure.assertDoesNotExist()
     }
@@ -835,8 +829,7 @@ internal class OkouAppTest : ActivityComposeFixture() {
         text("Dunkel").assertIsDisplayed()
         text("Sprache").scrollAndAssertDisplayed()
         text("Zeitzone").scrollAndAssertDisplayed().assertIsEnabled()
-        desc("Zurück").assertDisplayedAndClick()
-        desc("Chats").assertIsDisplayed()
+        desc("Zurück").assertIsDisplayed().clickAndExpect { desc("Chats").assertIsDisplayed() }
         advance(304)
         text("Chats werden geladen…").assertIsDisplayed()
         initialListResponse.complete(Unit)
@@ -855,8 +848,7 @@ internal class OkouAppTest : ActivityComposeFixture() {
         val action = text(showAll).assertIsDisplayed()
         val bounds = action.bounds()
         assertTrue(bounds.bottom - bounds.top >= 48.dp)
-        action.performClick()
-        text(showAll).assertDoesNotExist()
+        action.clickAndExpect { text(showAll).assertDoesNotExist() }
     }
 
     @Test
@@ -865,8 +857,7 @@ internal class OkouAppTest : ActivityComposeFixture() {
             var mode by mutableStateOf(InputMode.Keyboard)
             val chatService = SingleChatTestService()
             render(chatService = chatService, inputModeManager = testInputModeManager({ mode }))
-            awaitLabel("Personal chat", 5_000).performClick()
-            waitDesc("Chat actions", 5_000)
+            awaitLabel("Personal chat", 5_000).clickAndExpect { waitDesc("Chat actions", 5_000) }
             val actions = desc("Chat actions")
             actions.focus(assertSuccess = false).assertIsFocused().press(Key.Enter)
             text("Find messages").performClick()

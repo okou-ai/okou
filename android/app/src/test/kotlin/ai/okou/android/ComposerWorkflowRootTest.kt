@@ -86,8 +86,7 @@ internal class ComposerWorkflowRootTest : ChatComposerRootTestFixture() {
         val back = PredictiveBackGesture(compose)
         back.start()
         assertEquals(bounds, conversation.bounds())
-        unmergedTag("chat_list").assertDoesNotExist()
-        popup.assertIsDisplayed()
+        assertMissingThenDisplayed(unmergedTag("chat_list"), popup)
         back.commit()
         popup.assertDoesNotExist()
         input.assertTextContains("/rel")
@@ -117,8 +116,7 @@ internal class ComposerWorkflowRootTest : ChatComposerRootTestFixture() {
         await("Workflows are temporarily unavailable")
         input.assertTextContains("/missing").performTextReplacement("Ordinary message")
         absentTags(POPUP_TAG)
-        desc("Send").performClick()
-        awaitConversation { app.fixture.inputs.size == 1 }
+        desc("Send").clickAndExpect { awaitConversation { app.fixture.inputs.size == 1 } }
         val actual = app.fixture.inputs.values.single()["prompt"]?.jsonPrimitive?.content
         assertEquals("Ordinary message", actual)
         assertTrue(workflows.recentWrites.isEmpty())
@@ -147,8 +145,7 @@ internal class ComposerWorkflowRootTest : ChatComposerRootTestFixture() {
             input.assertIsFocused().assertTextContains("Please run /release-check ")
             absentTags(POPUP_TAG)
             assertAllTrue(app.fixture.inputs.isEmpty(), workflows.recentWrites.isEmpty())
-            desc("Send").performClick()
-            awaitConversation { sendStarted.count == 0L }
+            desc("Send").clickAndExpect { awaitConversation { sendStarted.count == 0L } }
             assertAllTrue(app.fixture.inputs.isEmpty(), workflows.recentWrites.isEmpty())
             app.sendGate.countDown()
             awaitConversation { workflows.recentWrites.isNotEmpty() }
@@ -312,11 +309,9 @@ internal class ComposerWorkflowRootTest : ChatComposerRootTestFixture() {
         input.performTextInputSelection(TextRange(10))
         waitExists(mentionResearch, 8_000)
         assertDisplayedWithout(node(mentionPopup), node(mentionPersonal))
-        node(mentionResearch).performClick()
-        input.assertRawDraft("Read @Research later")
+        node(mentionResearch).clickAndExpect { input.assertRawDraft("Read @Research later") }
         node(mentionPopup).assertDoesNotExist()
-        sendButton().performClick()
-        awaitConversation { app.fixture.inputs.size == 1 }
+        sendButton().clickAndExpect { awaitConversation { app.fixture.inputs.size == 1 } }
         val document = app.fixture.inputs.values.single().getValue("userMessage").jsonObject
         val parts = document.getValue("parts").jsonArray.map { it.jsonObject }
         assertEquals(listOf("text", "project", "text"), parts.map { it.str("type") })
@@ -497,8 +492,7 @@ internal class ComposerWorkflowRootTest : ChatComposerRootTestFixture() {
             captureOwners()
             awaitConversation { editor?.uiState?.value?.journal != null }
             val auto = modelMark("Okou")
-            input.performClick()
-            waitExists(modelMark("GPT 5.6 Sol") and isEnabled(), 8_000)
+            input.clickAndExpect { waitExists(modelMark("GPT 5.6 Sol") and isEnabled(), 8_000) }
             tag("composer-model").performClick()
             val picker = hasTestTag("model-picker")
             waitExists(picker, 8_000)

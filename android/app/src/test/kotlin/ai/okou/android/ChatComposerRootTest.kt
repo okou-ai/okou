@@ -200,8 +200,7 @@ internal fun ChatComposerRootTestFixture.chooseValue(tag: String, option: String
     tag(tag).performClick()
     val item = hasText(option) and hasAnyAncestor(isPopup())
     waitExists(item)
-    node(item).performClick()
-    waitGone(item)
+    node(item).clickAndExpect { waitGone(item) }
 }
 
 private fun ChatComposerRootTestFixture.clickQueueBack(
@@ -391,8 +390,7 @@ internal class ConversationPanelSendRootTest : ChatComposerRootTestFixture() {
         input().assertTextContains(draft)
         clickBeforeNextFrame(bad, sendButton())
         waitTag("response_feedback_sheet")
-        text("Cancel").performClick()
-        waitGone(hasTestTag("response_feedback_sheet"))
+        text("Cancel").clickAndExpect { waitGone(hasTestTag("response_feedback_sheet")) }
         sendPreservedDraft(draft)
     }
 
@@ -744,8 +742,7 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
             editor.assertIsFocused().assertTextContains("Use my draft model")
             node(modelMark("GPT 5.6 Sol")).shown()
         }
-        sendButton().performClick()
-        awaitConversation { app.fixture.inputs.isNotEmpty() }
+        sendButton().clickAndExpect { awaitConversation { app.fixture.inputs.isNotEmpty() } }
         val req = app.fixture.created.single()
         assertEquals("gpt-test", req["model"]?.jsonPrimitive?.content)
         assertEquals("high", req["reasoningEffort"]?.jsonPrimitive?.content)
@@ -772,8 +769,7 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
         openModelPicker()
         tag("chat-model-list").assertTextContains("GPT 5.6 Sol").performClick()
         node(hasText("GPT 5.6 Sol") and isSelectable()).assertIsNotEnabled().assertIsSelected()
-        node(hasText("Okou") and isSelectable()).performClick()
-        waitExists(modelRow("Okou"))
+        node(hasText("Okou") and isSelectable()).clickAndExpect { waitExists(modelRow("Okou")) }
         closeModelPicker()
         tag("composer-model").gone()
         input().shown()
@@ -883,8 +879,7 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
         // Returning to the list restores the reads used by history warming.
         waitIdle { warming.state.value.phase == ChatReadPhase.Ready }
         assertEquals(0, app.fixture.chats.readRequests.get())
-        text("Personal chat").performClick()
-        awaitLabel("No messages yet").assertExists()
+        text("Personal chat").clickAndExpect { awaitLabel("No messages yet").assertExists() }
         val input = input().assertIsEnabled()
         val mic = desc(app.getString(ComposerR.string.voice_record)).shown().assertIsEnabled()
         // Focus opens the surface; Send waits beside the microphone, and typing enables it without
@@ -1011,13 +1006,11 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
         // Wait for the independently laid out paragraph after Markdown rendering.
         waitExists(hasText(lastParagraph), 5_000)
         val resting = summary.shown().bounds()
-        summary.performClick()
-        waitExists(hasText(earlier), 5_000)
+        summary.clickAndExpect { waitExists(hasText(earlier), 5_000) }
         val expanded = summary.shown().bounds()
         assertEquals(resting.top, expanded.top)
         assertTrue(text(earlier).shown().bounds().top >= expanded.bottom)
-        summary.performClick()
-        waitGone(hasText(earlier), 5_000)
+        summary.clickAndExpect { waitGone(hasText(earlier), 5_000) }
         assertEquals(resting.top, summary.bounds().top)
     }
 
@@ -1241,8 +1234,7 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
         captureOwners()
         clickBack()
         desc("Chats").assertExists()
-        text("New Message").performClick()
-        input().assertTextContains("Original **message** 👋")
+        text("New Message").clickAndExpect { input().assertTextContains("Original **message** 👋") }
         val checkGate = LatchGate()
         val historyResponse = CountDownLatch(1)
         app.fixture.beforeInputStatusReturn = { checkGate.hold() }
@@ -1414,8 +1406,7 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
         val queued = userEvent(id, 1, "input.automation", """{"type":"text","text":"Brief"}""")
         rootApp.fixture.chats.interceptPersonalRows { historyPage(listOf(queued), it, id) }
         openPersonalChat(capture = false)
-        awaitTagNode("open_conversation_queue").performClick()
-        waitTag("conversation_queue")
+        awaitTagNode("open_conversation_queue").clickAndExpect { waitTag("conversation_queue") }
         tapUnavailableWorkspaceNotification()
         val failure = hasText(str(R.string.auth_switch_workspace_failed))
         awaitMatch(failure and inTag("queue_control_feedback")).shown()

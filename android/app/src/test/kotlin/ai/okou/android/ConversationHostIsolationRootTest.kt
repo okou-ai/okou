@@ -206,8 +206,7 @@ internal class ConversationHostIsolationRootTest : ChatComposerRootTestFixture()
         captureOwners()
         val secondComposer = readySession().composer
         assertNotSame(firstComposer, secondComposer)
-        awaitLabel("Personal chat").performClick()
-        waitTag("conversation")
+        awaitLabel("Personal chat").clickAndExpect { waitTag("conversation") }
         awaitConversation { editor?.uiState?.value?.journal != null }
         sendPrompt("Workspace B prompt")
         awaitConversation {

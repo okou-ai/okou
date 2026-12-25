@@ -289,8 +289,7 @@ internal class MainActivityAppEntryTest : EmptyComposeFixture() {
         seedSingleWorkspace()
         withMainController { _, sendNewIntent ->
             waitMainText("New Message")
-            text("New Message").performClick()
-            waitMainTag("message_input")
+            text("New Message").clickAndExpect { waitMainTag("message_input") }
             tag("message_input").performTextInput("Keep my draft")
             text("Keep my draft").assertIsDisplayed()
             clickBack()
@@ -481,8 +480,7 @@ internal class MainActivityAppEntryTest : EmptyComposeFixture() {
             val inputMatcher = hasTestTag("message_input") and isEnabled()
             val input = node(inputMatcher)
             fun draftText(key: String) = composer.uiState.value.journal?.drafts?.get(key)?.text
-            text("New Message").performClick()
-            waitMainNode(inputMatcher)
+            text("New Message").clickAndExpect { waitMainNode(inputMatcher) }
             input.performClick().performTextInput("Hello")
             input.performTextInput(" ")
             input.performTextInput("world")
@@ -804,10 +802,8 @@ internal class MainActivityAppEntryTest : EmptyComposeFixture() {
                 // Open a non-route dialog (Rename chat) while resolveThread is suspended.
                 text("Thread A").performSemanticsAction(SemanticsActions.OnLongClick)
                 waitMainText("Manage chat")
-                text("Manage chat").performClick()
-                waitMainText("Rename")
-                text("Rename").performClick()
-                waitMainText("Save")
+                text("Manage chat").clickAndExpect { waitMainText("Rename") }
+                text("Rename").clickAndExpect { waitMainText("Save") }
                 assertNotNull(activity.sessionModel().uiState.value.ready?.namePresentation?.editor)
 
                 resolveGate.release.complete(Unit)

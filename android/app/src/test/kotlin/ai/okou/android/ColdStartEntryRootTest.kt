@@ -117,14 +117,12 @@ internal class ColdStartEntryRootTest : PendingWorkspaceStartupFixture() {
         // Nothing to list yet, so the switcher waits for the workspaces.
         val switcher = desc("Switch workspace", substring = true).assertIsNotEnabled()
         completeWorkspace()
-        switcher.assertEnabledAndClick()
-        tag("workspace_popup").assertIsDisplayed()
+        switcher.assertIsEnabled().clickAndExpect { tag("workspace_popup").assertIsDisplayed() }
     }
 
     @Test
     fun projectFormKeepsFocusedInputAndSelectionUntilCreationIsReady() {
-        desc("Filter").assertEnabledAndClick()
-        text("Chats").assertIsNotEnabled()
+        desc("Filter").assertIsEnabled().clickAndExpect { text("Chats").assertIsNotEnabled() }
         text("New project").assertEnabledAndClick()
         val name = desc("Project name")
         name.performClick().performTextInput("Startup project")

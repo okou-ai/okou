@@ -342,8 +342,7 @@ internal class ConversationBoundaryIsolationTest : ComposeRuleFixture {
         assertEquals(listOf("First follow-up"), followups.toList())
         assertEquals(1, attachmentPicks)
 
-        desc("More reply actions").performClick()
-        text("Fork from here").performClick()
+        clickThrough(desc("More reply actions"), text("Fork from here"))
         assertEquals(listOf(reply.id), forked.toList())
 
         compose.runOnIdle {

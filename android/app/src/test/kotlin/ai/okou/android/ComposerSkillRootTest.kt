@@ -54,8 +54,7 @@ internal class ComposerSkillRootTest : ChatComposerRootTestFixture() {
         val row = hasTestTag("chat_$CHAT_IN_PROJECT")
         waitExists(hasText("Research"))
         if (!hasAny(row)) text("Research").performClick()
-        awaitMatch(row).performClick()
-        waitExists(hasTestTag("message_input") and isEnabled())
+        awaitMatch(row).clickAndExpect { waitExists(hasTestTag("message_input") and isEnabled()) }
         captureOwners()
     }
 
@@ -86,8 +85,7 @@ internal class ComposerSkillRootTest : ChatComposerRootTestFixture() {
         }
         fixture.rejectSend = false
         val retry = hasText(str(R.string.conversation_delivery_retry)) and hasClickAction()
-        unmergedNode(retry).performClick()
-        awaitConversation { fixture.inputs.isNotEmpty() }
+        unmergedNode(retry).clickAndExpect { awaitConversation { fixture.inputs.isNotEmpty() } }
         val document = fixture.inputs.values.single().getValue("userMessage").jsonObject
         assertEquals(workspace.messagePart(), document.getValue("parts").jsonArray.single())
         val expected = HistoryInlineReference.Skill(CHAT_PROJECT, workspace.path, "workspace")
@@ -140,8 +138,7 @@ internal class ComposerSkillRootTest : ChatComposerRootTestFixture() {
             input().performTextReplacement("/re")
             input().performTextReplacement("/rev")
             assertTrue(text("Workspace skill").bounds().top < text("Workflow").bounds().top)
-            text("Workflow").performClick()
-            input().assertTextContains("/review ")
+            text("Workflow").clickAndExpect { input().assertTextContains("/review ") }
             assertTrue(checkNotNull(editor).uiState.value.mentions(target).isEmpty())
         }
     }
@@ -216,8 +213,7 @@ internal class ComposerSkillRootTest : ChatComposerRootTestFixture() {
         failSkillRefresh("FORBIDDEN", 403)
         text("Workspace skill").assertDoesNotExist()
         assertEquals(height, popup.bounds().height)
-        awaitLabel("Workflow").performClick()
-        input().assertTextContains("/review ")
+        awaitLabel("Workflow").clickAndExpect { input().assertTextContains("/review ") }
         assertTrue(checkNotNull(editor).uiState.value.mentions(target).isEmpty())
     }
 
@@ -270,11 +266,9 @@ internal class ComposerSkillRootTest : ChatComposerRootTestFixture() {
         val gap = "composer_gap_${draft.textGaps.first().id}"
         awaitTagNode(note).performClick().performTextInput("Note /summarize")
         waitExists(hasText("/review-mine") and hasText("[PR URL] · Summarize changes"))
-        awaitLabel("Personal skill").performClick()
-        tag(note).assertIsFocused()
+        awaitLabel("Personal skill").clickAndExpect { tag(note).assertIsFocused() }
         tag(gap).performClick().performTextReplacement("Before /rev")
-        awaitLabel("Workspace skill").performClick()
-        tag(gap).assertIsFocused()
+        awaitLabel("Workspace skill").clickAndExpect { tag(gap).assertIsFocused() }
         val edited = checkNotNull(model.uiState.value.draft(target))
         val block = edited.feedbackBlocks.single()
         assertEquals("Note /review-mine ", block.noteText)
@@ -308,8 +302,7 @@ internal class ComposerSkillRootTest : ChatComposerRootTestFixture() {
         waitExists(hasText("Workflow"))
         val list = hasScrollToIndexAction() and hasAnyAncestor(isDialog())
         node(list).performScrollToNode(hasText("Personal skill"))
-        text("Personal skill").performClick()
-        tag(search).assertDoesNotExist()
+        text("Personal skill").clickAndExpect { tag(search).assertDoesNotExist() }
         input().assertIsFocused()
         val expected = personal.copy(name = "review")
         assertEquals(expected, checkNotNull(editor).uiState.value.mentions(target).single().target)
@@ -361,8 +354,7 @@ internal class ComposerSkillRootTest : ChatComposerRootTestFixture() {
         input().performClick().performTextInput("Use /rev")
         waitExists(hasText("Couldn’t load skills"))
         input().assertIsFocused().assertTextContains("Use /rev")
-        awaitLabel("Workflow").performClick()
-        input().assertTextContains("Use /review ")
+        awaitLabel("Workflow").clickAndExpect { input().assertTextContains("Use /review ") }
         assertTrue(checkNotNull(editor).uiState.value.mentions(target).isEmpty())
     }
 

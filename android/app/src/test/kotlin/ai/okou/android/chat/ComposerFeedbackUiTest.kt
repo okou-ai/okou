@@ -441,8 +441,7 @@ internal class ComposerFeedbackUiTest : TextSelectionFixture() {
             tag("composer_quote_remove_$secondId").performClick()
             waitMainIdle(5_000) { !model.uiState.value.hasFeedback(target) }
             compose.waitForIdle()
-            tag("composer_feedback_blocks").assertDoesNotExist()
-            tag("message_input").assertIsDisplayed()
+            assertMissingThenDisplayed(tag("composer_feedback_blocks"), tag("message_input"))
         }
     }
 

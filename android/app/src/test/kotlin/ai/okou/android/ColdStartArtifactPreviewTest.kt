@@ -252,8 +252,7 @@ internal class ColdStartArtifactPreviewTest : ActivityComposeFixture() {
         use.assertIsDisplayed().assertIsNotEnabled()
         assertLoadingThenRecovery(tag("workflow_loading")) { failed = true }
         use.assertIsNotEnabled()
-        back.performClick()
-        tag("workflow_directory").assertIsDisplayed()
+        back.clickAndExpect { tag("workflow_directory").assertIsDisplayed() }
     }
 
     @Test
@@ -415,8 +414,7 @@ internal class ColdStartArtifactPreviewTest : ActivityComposeFixture() {
             }
 
             waitSearchText("Unavailable")
-            text(fixture.checklist.title).assertDoesNotExist()
-            text(fixture.summary.title).assertIsDisplayed()
+            assertMissingThenDisplayed(text(fixture.checklist.title), text(fixture.summary.title))
             query.assertTextContains("bu").assertIsFocused()
         }
 
@@ -465,11 +463,9 @@ internal class ColdStartArtifactPreviewTest : ActivityComposeFixture() {
                     assertTrue(fixture.catalogQueries.contains("file" to committed))
                     assertTrue(fixture.catalogQueries.none { it.second == "Product" })
 
-                    desc("Clear search").performClick()
-                    waitSearchText(fixture.checklist.title)
+                    desc("Clear search").clickAndExpect { waitSearchText(fixture.checklist.title) }
                     query.assertIsFocused()
-                    tag("artifact_type_filter").performClick()
-                    text("Files").assertIsSelected()
+                    tag("artifact_type_filter").clickAndExpect { text("Files").assertIsSelected() }
                 }
             }
         }

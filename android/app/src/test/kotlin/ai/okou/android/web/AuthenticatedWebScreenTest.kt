@@ -448,8 +448,7 @@ internal class AuthenticatedWebScreenTest : ActivityComposeFixture() {
         compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
         assertEquals(1, view.goBackCalls)
         assertEquals(0, closedCount)
-        desc("Close").performClick()
-        assertEquals(1, closedCount)
+        desc("Close").clickAndExpect { assertEquals(1, closedCount) }
     }
 
     @Test

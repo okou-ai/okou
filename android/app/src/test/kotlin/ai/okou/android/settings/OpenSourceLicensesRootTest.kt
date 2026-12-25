@@ -112,8 +112,7 @@ internal class OpenSourceLicensesRootTest : MainActivityFixture() {
             val coordinate = "com.google.accompanist:accompanist-drawablepainter"
             val library = "Accompanist Drawable Painter library"
             search.performTextReplacement(coordinate)
-            text(library).performClick()
-            text("License text").assertExists()
+            text(library).clickAndExpect { text("License text").assertExists() }
             assertTitleWraps(library)
 
             compose.activityRule.scenario.recreate()

@@ -159,8 +159,7 @@ internal class MailAppIntegrationTest : MailAppPanelFixture() {
                 openBatch()
                 val row = batchRow and hasText("Reconnect required")
                 waitNode(row)
-                node(row).performClick()
-                assertDisplayed("Reconnect")
+                node(row).clickAndExpect { assertDisplayed("Reconnect") }
                 compose.runOnIdle {
                     fixture.firstDraftReadGate = release
                     fixture.setFirstDraft(mailDraft().copy(status = MailDraftStatus.QUEUED))

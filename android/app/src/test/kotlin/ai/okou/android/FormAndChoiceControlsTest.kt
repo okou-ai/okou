@@ -171,8 +171,7 @@ internal class FormAndChoiceControlsTest : ActivityComposeFixture() {
                         WorkspaceHubStandalone(WorkspaceSearchType.Connectors, connectors = model)
                     }
                     waitAny(hasText("Google Calendar"))
-                    tag("connector-$CONNECTOR_CALENDAR").performClick()
-                    waitAny(hasText("工作日历"))
+                    tag("connector-$CONNECTOR_CALENDAR").clickAndExpect { waitAny(hasText("工作日历")) }
                     text("工作日历").performClick()
                     awaitAnyMatch(hasText("Rename") and isEnabled()).performClick()
                     val input = tag("connector-input")
@@ -234,8 +233,7 @@ internal class FormAndChoiceControlsTest : ActivityComposeFixture() {
             apiKey.assertHeightIsAtLeast(56.dp).assertRadioButton(selected = false)
             // As on iOS the chosen row has no fill: the radio alone carries the choice.
             assertSameRowGround(oauth, apiKey)
-            apiKey.performClick()
-            apiKey.assertIsSelected()
+            apiKey.clickAndExpect { apiKey.assertIsSelected() }
             oauth.assertIsNotSelected()
             assertSameRowGround(apiKey, oauth)
         }

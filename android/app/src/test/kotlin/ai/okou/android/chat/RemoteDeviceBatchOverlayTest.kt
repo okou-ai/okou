@@ -55,8 +55,7 @@ internal class RemoteDeviceBatchOverlayTest : ActivityComposeFixture() {
             onIdle { assertFalse(cards.showOverlay(ConversationCardOverlay.RemoteBatch(request))) }
             // Selecting a duration and dismissing overlays on chat switch closes the sheet and
             // resets choice.
-            sheetText("1 hour").performClick()
-            text("24 hours").performClick()
+            clickThrough(sheetText("1 hour"), text("24 hours"))
             sheetText("24 hours").assertIsDisplayed()
             onIdle { cards.onConversationChanged(otherThreadId) }
             tag("remote_device_batch_sheet").assertDoesNotExist()
@@ -89,8 +88,7 @@ internal class RemoteDeviceBatchOverlayTest : ActivityComposeFixture() {
         assertDisplayed("Action unavailable")
         openCard()
         sheetText("Build Mac").assertIsDisplayed()
-        sheetText("1 hour").performClick()
-        text("24 hours").performClick()
+        clickThrough(sheetText("1 hour"), text("24 hours"))
         sheetText("24 hours").assertIsDisplayed()
         compose.emitUnitChange(changes) { devices = emptyList() }
         tag("remote_device_batch_sheet").assertDoesNotExist()
@@ -135,8 +133,7 @@ internal class RemoteDeviceBatchOverlayTest : ActivityComposeFixture() {
                 node(openableCard).assertIsDisplayed().focusAndClick()
                 closeSheet()
                 node(openableCard).assertIsFocused().performClick()
-                sheetText("1 hour").performClick()
-                text("24 hours").performClick()
+                clickThrough(sheetText("1 hour"), text("24 hours"))
                 sheetText("Allow").focusAndClick()
                 sheetText("Allowing access…").assertIsNotEnabled().assertIsFocused()
                 onClose().assertIsNotEnabled()
@@ -175,8 +172,7 @@ internal class RemoteDeviceBatchOverlayTest : ActivityComposeFixture() {
             RemoteDeviceConversationCard(request)
         }
         openCard()
-        sheetText("1 hour").performClick()
-        text("24 hours").performClick()
+        clickThrough(sheetText("1 hour"), text("24 hours"))
         sheetText("Allow").assertIsEnabled()
         compose.emitUnitChange(changes) { status = RemoteDeviceHostLiveState.Offline }
         sheetText("Offline").assertIsDisplayed()
@@ -216,8 +212,7 @@ internal class RemoteDeviceBatchOverlayTest : ActivityComposeFixture() {
         }
         compose.openApproval("remote_device_approval_card")
         compose.onApprovalText("Access duration").scrollAndAssertDisplayed()
-        compose.onApprovalText("1 hour").scrollAndAssertDisplayed().performClick()
-        text("24 hours").performClick()
+        clickThrough(compose.onApprovalText("1 hour").scrollAndAssertDisplayed(), text("24 hours"))
         compose.onApprovalText("Access duration").scrollAndAssertDisplayed()
         compose.onApprovalText("24 hours").scrollAndAssertDisplayed()
         compose.onApprovalText("Allow").assertIsDisplayed()
@@ -270,8 +265,7 @@ internal class RemoteDeviceBatchOverlayTest : ActivityComposeFixture() {
                 failDirectory = false
                 execAction = RemoteDevicePolicyAction.ASK
             }
-            sheetText("Allow").assertEnabledAndClick()
-            waitForText("Continue")
+            sheetText("Allow").assertIsEnabled().clickAndExpect { waitForText("Continue") }
             closeSheet()
             node(openableCard).assertDisplayedAndFocused()
         }

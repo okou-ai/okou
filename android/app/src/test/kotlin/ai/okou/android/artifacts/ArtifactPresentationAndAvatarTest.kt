@@ -639,8 +639,7 @@ internal class ArtifactPresentationAndAvatarTest : ActivityFileFixture() {
         ) { _ ->
             waitExists(hasText("Password required"), 5_000)
             tag("artifact_pdf_password_input").performTextInput("open-sesame")
-            text("Unlock").performClick()
-            waitTag("artifact_pdf_surface", 5_000)
+            text("Unlock").clickAndExpect { waitTag("artifact_pdf_surface", 5_000) }
             assertMissing("Password required")
             val preview = tag("artifact_preview")
             val paneWidth = preview.bounds().width
@@ -988,14 +987,12 @@ internal class ArtifactPresentationAndAvatarTest : ActivityFileFixture() {
         }
 
     private fun expandPreview(preview: SemanticsNodeInteraction, paneWidth: Dp) {
-        desc("Expand preview").performClick()
-        desc("Collapse preview").assertIsDisplayed()
+        desc("Expand preview").clickAndExpect { desc("Collapse preview").assertIsDisplayed() }
         assertTrue(preview.bounds().width > paneWidth)
     }
 
     private fun collapsePreview(preview: SemanticsNodeInteraction, paneWidth: Dp) {
-        desc("Collapse preview").performClick()
-        desc("Expand preview").assertIsDisplayed()
+        desc("Collapse preview").clickAndExpect { desc("Expand preview").assertIsDisplayed() }
         assertEquals(paneWidth, preview.bounds().width)
     }
 

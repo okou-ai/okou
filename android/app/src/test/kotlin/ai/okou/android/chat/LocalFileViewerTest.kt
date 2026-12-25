@@ -304,11 +304,9 @@ internal class LocalFileViewerTest : ActivityFileFixture() {
             assertFalse(expandHost.expanded)
             val expandLabel = str(MediaR.string.artifact_preview_expand)
             val collapseLabel = str(MediaR.string.artifact_preview_collapse)
-            desc(expandLabel).assertDisplayedAndClick()
-            waitDesc(collapseLabel)
+            desc(expandLabel).assertIsDisplayed().clickAndExpect { waitDesc(collapseLabel) }
             assertTrue(expandHost.expanded)
-            desc(collapseLabel).performClick()
-            waitDesc(expandLabel)
+            desc(collapseLabel).clickAndExpect { waitDesc(expandLabel) }
             assertFalse(expandHost.expanded)
             clickBack()
             compose.waitForIdle()
@@ -478,8 +476,7 @@ internal class LocalFileViewerTest : ActivityFileFixture() {
         // Removing the backing file before copy reports share-specific failure via snackbar.
         compose.runOnIdle { allowed.value = true }
         assertTrue(docFile.delete())
-        desc(str(MediaR.string.artifact_share_file)).performClick()
-        waitText(shareFailed)
+        desc(str(MediaR.string.artifact_share_file)).clickAndExpect { waitText(shareFailed) }
         tag("artifact_action_feedback").assertIsDisplayed()
         assertMissing(shareDenied, saveDenied, saveFailed)
     }
@@ -647,8 +644,7 @@ internal class LocalFileViewerTest : ActivityFileFixture() {
         )
         waitText(str(ArtifactsR.string.artifact_pdf_password_title))
         tag("image_viewer_pager").assert(SemanticsMatcher.keyNotDefined(SemanticsActions.ScrollBy))
-        text("Cancel").performClick()
-        waitTag("artifact_pdf_unlock_button")
+        text("Cancel").clickAndExpect { waitTag("artifact_pdf_unlock_button") }
         tag("image_viewer_pager").assert(SemanticsMatcher.keyIsDefined(SemanticsActions.ScrollBy))
     }
 
@@ -752,8 +748,7 @@ internal class LocalFileViewerTest : ActivityFileFixture() {
         expectedVideo: Boolean,
         expectedFile: File?,
     ): FakeMediaPlayer {
-        desc("Play").performClick()
-        waitIdle(5_000) { players.activeCount == 1 }
+        desc("Play").clickAndExpect { waitIdle(5_000) { players.activeCount == 1 } }
         return checkNotNull(compose.runOnIdle { players.current }).also { player ->
             assertEquals(expectedVideo, player.video)
             val expected = Uri.fromFile(checkNotNull(expectedFile)).toString()

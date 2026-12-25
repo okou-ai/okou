@@ -114,8 +114,7 @@ internal class PreviewDesignAlignmentTest : ActivityFileFixture() {
     private fun triggerErrorAndRecover(players: FakeMediaPlayerRegistry, replace: () -> Unit) {
         val playLabel = string(MediaR.string.artifact_play)
         val previewFailedLabel = string(MediaR.string.artifact_preview_unavailable)
-        desc(playLabel).performClick()
-        waitIdle(5_000) { players.current != null }
+        desc(playLabel).clickAndExpect { waitIdle(5_000) { players.current != null } }
         onIdle { checkNotNull(players.current).emitGenericError() }
         waitOne(hasText(previewFailedLabel))
         onIdle(replace)

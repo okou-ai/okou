@@ -331,8 +331,7 @@ internal class WorkspaceComputersScreenTest : WorkspaceComputersScreenFixture() 
         text("Connect").assertExists()
         tag("computers_scope_filter").performClick()
         text("Shared with me").clickAndSettle()
-        tag("cloud-computers-section").assertDoesNotExist()
-        text("No shared computers").assertIsDisplayed()
+        assertMissingThenDisplayed(tag("cloud-computers-section"), text("No shared computers"))
         assertMissing("Connect your first computer", "Connect a computer", "Connect")
         text("Show all computers").clickAndSettle()
         tag("cloud-computers-section").assertIsDisplayed()
@@ -456,8 +455,7 @@ internal class WorkspaceComputersScreenTest : WorkspaceComputersScreenFixture() 
 
             val dialogBackMatcher = hasContentDescription("Back") and hasAnyAncestor(isDialog())
             val dialogBack = node(dialogBackMatcher)
-            dialogBack.performClick()
-            text("Reconnect").assertDoesNotExist()
+            dialogBack.clickAndExpect { text("Reconnect").assertDoesNotExist() }
             tag("computer-detail").assertDoesNotExist()
             tag(computerRowKey("dev-12")).assertIsDisplayed()
             tag(computerRowKey("dev-01")).assertDoesNotExist()
@@ -472,8 +470,7 @@ internal class WorkspaceComputersScreenTest : WorkspaceComputersScreenFixture() 
             gate.complete(Unit)
             waitMainIdle("cancelled session cleanup", 5_000) { !hasAny(dialogBackMatcher) }
             assertEquals(3, server.requestCount)
-            tag(computerRowKey("dev-12")).assertIsDisplayed()
-            tag("computer-detail").assertDoesNotExist()
+            assertDisplayedWithout(tag(computerRowKey("dev-12")), tag("computer-detail"))
         }
     }
 
@@ -537,8 +534,7 @@ internal class WorkspaceComputersScreenTest : WorkspaceComputersScreenFixture() 
             assertEquals(3, service.reverifyCalls)
 
             node(hasContentDescription("Back") and hasAnyAncestor(isDialog())).performClick()
-            text("Reconnect").assertDoesNotExist()
-            tag("computer-detail").assertIsDisplayed()
+            assertMissingThenDisplayed(text("Reconnect"), tag("computer-detail"))
         }
     }
 
@@ -586,11 +582,9 @@ internal class WorkspaceComputersScreenTest : WorkspaceComputersScreenFixture() 
         }
         val back = node(hasContentDescription("Back") and hasAnyAncestor(isDialog()))
         dispatchIme(240)
-        back.performClick()
-        assertDisplayed("Reconnect")
+        back.clickAndExpect { assertDisplayed("Reconnect") }
         dispatchIme(0)
-        back.performClick()
-        text("Reconnect").assertDoesNotExist()
+        back.clickAndExpect { text("Reconnect").assertDoesNotExist() }
         assertDisplayed(terminal, tag("computer-detail"))
     }
 
@@ -601,8 +595,7 @@ internal class WorkspaceComputersScreenTest : WorkspaceComputersScreenFixture() 
         compose.waitForIdle()
         tag("computer-detail").assertIsDisplayed()
         compose.onAllNodesWithText("Shared with me").onFirst().assertIsDisplayed()
-        text("Mac permissions").assertDoesNotExist()
-        tag("computer-agent-access-row").assertIsDisplayed()
+        assertMissingThenDisplayed(text("Mac permissions"), tag("computer-agent-access-row"))
         text("Connection details").scrollAndAssertDisplayed()
         assertMissing(tag("computer-update-button"), tag("computer-sharing-row"))
         tag("computer-manage").assertDoesNotExist()
@@ -755,8 +748,7 @@ internal class WorkspaceComputerInteractionsTest : WorkspaceComputersScreenFixtu
         // Initially unchanged: Save stays disabled even though removed-member is absent.
         text("Save").assertIsNotEnabled()
         // Unchecking the only remaining org member leaves zero valid recipients -> Save disabled.
-        text("Alice").performClick()
-        text("Save").assertIsNotEnabled()
+        text("Alice").clickAndExpect { text("Save").assertIsNotEnabled() }
         // Selecting Bob submits only valid current org members (without removed-member).
         text("Bob").performClick()
         text("Save").assertIsEnabled().clickAndSettle()
@@ -772,10 +764,8 @@ internal class WorkspaceComputerInteractionsTest : WorkspaceComputersScreenFixtu
         // Select Workspace then return to Only me -> Save disabled, then remote Workspace arrives.
         sheetNode("Only me").assertIsSelected()
         sheetNode("Save").assertIsNotEnabled()
-        sheetNode("Workspace").performClick()
-        sheetNode("Save").assertIsEnabled()
-        sheetNode("Only me").performClick()
-        sheetNode("Only me").assertIsSelected()
+        sheetNode("Workspace").clickAndExpect { sheetNode("Save").assertIsEnabled() }
+        sheetNode("Only me").clickAndExpect { sheetNode("Only me").assertIsSelected() }
         sheetNode("Save").assertIsNotEnabled()
 
         receiveAudience(RemoteDeviceSharingAudience.Organization)
@@ -785,8 +775,7 @@ internal class WorkspaceComputerInteractionsTest : WorkspaceComputersScreenFixtu
 
         // Edit to Selected members (Alice), match remotely, then follow a second remote change.
         sheetNode("Selected members").performClick()
-        sheetNode("Alice").performClick()
-        sheetNode("Alice").assertIsOn()
+        sheetNode("Alice").clickAndExpect { sheetNode("Alice").assertIsOn() }
         sheetNode("Save").assertIsEnabled()
 
         receiveAudience(RemoteDeviceSharingAudience.Members(listOf("user-2")))
@@ -811,8 +800,7 @@ internal class WorkspaceComputerInteractionsTest : WorkspaceComputersScreenFixtu
                 currentAudience = audience
             }
 
-        sheetNode("Workspace").performClick()
-        sheetNode("Save").assertIsEnabled()
+        sheetNode("Workspace").clickAndExpect { sheetNode("Save").assertIsEnabled() }
 
         // A remote update to a different audience preserves the local Workspace draft.
         receiveAudience(RemoteDeviceSharingAudience.Members(listOf("user-2")))
@@ -913,8 +901,7 @@ internal class WorkspaceComputerInteractionsTest : WorkspaceComputersScreenFixtu
                 text("This computer must be online to update remotely."),
             )
             assertMissing(text("Update Mac Studio?"), dialogText("Cancel"))
-            dialogText("Close").performClick()
-            tag("computer-update-button").assertIsFocused()
+            dialogText("Close").clickAndExpect { tag("computer-update-button").assertIsFocused() }
         }
 
     @Test
@@ -934,8 +921,7 @@ internal class WorkspaceComputerInteractionsTest : WorkspaceComputersScreenFixtu
             onIdle { actionsEnabled.value = false }
             dialogText("Update").assertIsNotEnabled()
             onIdle { actionsEnabled.value = true }
-            dialogText("Cancel").performClick()
-            tag("computer-update-button").assertIsFocused()
+            dialogText("Cancel").clickAndExpect { tag("computer-update-button").assertIsFocused() }
         }
 
     @Test

@@ -544,8 +544,7 @@ internal class ComposerAndSearchMotionTest : ComposeRuleFixture {
             settlePopupMotion()
             assertTrue(abs(popupNode.bottomInWindow() - restingBottom) <= 1f)
         }
-        text("/second").performClick()
-        assertEquals(1, clicks)
+        text("/second").clickAndExpect { assertEquals(1, clicks) }
     }
 
     @Test

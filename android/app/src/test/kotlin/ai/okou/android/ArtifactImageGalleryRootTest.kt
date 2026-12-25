@@ -117,8 +117,7 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
         swapCover(serverUrl("/artifacts/${poster.deniedReference}")) {
             poster.deniedReference in poster.references && thumbnail() == null
         }
-        text(fixture.image.title).performClick()
-        awaitImage(fixture.image.title)
+        text(fixture.image.title).clickAndExpect { awaitImage(fixture.image.title) }
         waitIdle { originalImage(fixture.image.id)?.fallback != null }
         assertEquals(1, originalReads.get())
     }
@@ -151,8 +150,7 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
             coverRequests.get() > 0 && cachedThumbnail(fixture.image.id) == null
         }
         assertEquals(0, editedReads.get())
-        text(fixture.image.title).performClick()
-        awaitImage(fixture.image.title)
+        text(fixture.image.title).clickAndExpect { awaitImage(fixture.image.title) }
         assertEquals(1, editedReads.get())
     }
 
@@ -251,8 +249,7 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
         awaitImage(fixture.galleryImages.last().title)
         heading.assertTextEquals(fixture.galleryImages.last().title)
         desc("Image actions").assertIsNotFocused()
-        desc("Back to artifacts").performClick()
-        text(fixture.image.title).assertIsDisplayed()
+        desc("Back to artifacts").clickAndExpect { text(fixture.image.title).assertIsDisplayed() }
     }
 
     @Test
@@ -292,8 +289,7 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
         waitExists(image)
         waitExists(actions)
         node(image).assertIsFocused()
-        node(actions).performClick()
-        awaitText("Image details")
+        node(actions).clickAndExpect { awaitText("Image details") }
         assertMissing("View source conversation")
         setSourceHidden(25, false)
         awaitText("View source conversation")
@@ -307,8 +303,7 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
         val fileBackedImage = installGallery().galleryImages.first()
         openHubItem(fileBackedImage.title, filter = "Files", awaitImg = true)
         tag("artifact_preview_title").assertTextEquals(fileBackedImage.title)
-        desc("Back to artifacts").performClick()
-        assertArtifactFilterSelected("Files")
+        desc("Back to artifacts").clickAndExpect { assertArtifactFilterSelected("Files") }
         text(fileBackedImage.title).assertIsDisplayed()
     }
 
@@ -362,8 +357,7 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
             }
             val back = desc("Back to chat resources")
             if (closeDuringRefresh) {
-                back.performClick()
-                opened.assertIsDisplayed().assertIsNotFocused()
+                back.clickAndExpect { opened.assertIsDisplayed().assertIsNotFocused() }
             }
             releaseRefresh.countDown()
             waitIdle("resource catalog refresh finished", 8_000) { catalog.value.reading == null }
@@ -388,8 +382,7 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
         val list = tag("chat_resources_list")
         val opened = text(opening.title)
         val openingOffset = rowOffset(list, opened)
-        opened.performClick()
-        awaitImage(opening.title)
+        opened.clickAndExpect { awaitImage(opening.title) }
         RuntimeEnvironment.setQualifiers("en-rUS-w400dp-h280dp")
         recreate()
         waitDesc("Back to chat resources")
@@ -460,8 +453,7 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
         pageTo(fixture.slides.title, image = false)
         pageTo(fixture.image.title)
         heading.assertTextEquals(fixture.image.title)
-        desc("Back to artifacts").performClick()
-        query.assertTextContains("Launch")
+        desc("Back to artifacts").clickAndExpect { query.assertTextContains("Launch") }
         scope.assertIsSelected()
         text(first.title).assertIsDisplayed()
     }
@@ -682,8 +674,7 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
         clickTitle: String? = null,
         awaitImg: Boolean = false,
     ) {
-        text(fixture.sourceTitle).performClick()
-        desc("Chat actions").performClick()
+        clickThrough(text(fixture.sourceTitle), desc("Chat actions"))
         clickAfter("Chat resources")
         if (clickTitle != null) {
             clickAfter(clickTitle)

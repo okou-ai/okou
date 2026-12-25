@@ -80,8 +80,7 @@ internal class DesignSystemCatalogTest : ActivityComposeFixture() {
         compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Connectors"))
         compose.onNodeWithText("Connectors").performClick()
         compose.onNodeWithText(CatalogPage.Connectors.summary).assertIsDisplayed()
-        compose.onNodeWithContentDescription("Back").performClick()
-        compose.waitForIdle()
+        compose.onNodeWithContentDescription("Back").clickAndSettle()
         compose.onNodeWithText("Connectors").assertIsDisplayed()
     }
 
@@ -91,8 +90,7 @@ internal class DesignSystemCatalogTest : ActivityComposeFixture() {
         compose.onNodeWithText("Color").performClick()
         compose.onNodeWithText("Color tokens").scrollAndClick()
         compose.onNodeWithText(CatalogPage.ColorTokens.summary).assertIsDisplayed()
-        compose.onNodeWithContentDescription("Back").performClick()
-        compose.waitForIdle()
+        compose.onNodeWithContentDescription("Back").clickAndSettle()
         compose.onNodeWithText("Color tokens").assertIsDisplayed()
     }
 

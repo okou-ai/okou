@@ -126,8 +126,7 @@ internal class ArtifactVideoViewerRootTest : ArtifactCatalogRootTestFixture() {
         swipePager(left = true)
         waitExists(hasContentDescription("second-doc.mp4"))
         assertNoPlayer(players)
-        desc("Back to artifact preview").performClick()
-        waitExists(hasText("Launch notes"))
+        desc("Back to artifact preview").clickAndExpect { waitExists(hasText("Launch notes")) }
         assertEquals(0, players.activeCount)
     }
 
@@ -396,11 +395,9 @@ internal class ArtifactVideoViewerRootTest : ArtifactCatalogRootTestFixture() {
                 .toJsonResponse()
         }
         assertMissing(text("Preview only"), desc("Share file"))
-        desc("More actions").performClick()
-        awaitText("Details")
+        desc("More actions").clickAndExpect { awaitText("Details") }
         assertMissing("Open with", "Save file")
-        text("Details").performClick()
-        awaitText("Access")
+        text("Details").clickAndExpect { awaitText("Access") }
         awaitText("Preview only")
         compose.runOnIdle {
             val sheet = checkNotNull(ShadowDialog.getLatestDialog())
@@ -455,8 +452,7 @@ internal class ArtifactVideoViewerRootTest : ArtifactCatalogRootTestFixture() {
         }
         listOf("Expand preview" to "Collapse preview", "Collapse preview" to "Expand preview")
             .forEach { (action, next) ->
-                desc(action).performClick()
-                waitExists(hasContentDescription(next))
+                desc(action).clickAndExpect { waitExists(hasContentDescription(next)) }
                 waitIdle("player ready after $action") { players.current != null }
                 assertEquals(
                     "position after $action",

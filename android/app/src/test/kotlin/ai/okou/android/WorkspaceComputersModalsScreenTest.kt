@@ -165,8 +165,7 @@ internal class WorkspaceComputersModalsScreenTest : ActivityFileFixture() {
                 false
             }
         }
-        tag("computer-manage").performClick()
-        text("System usage").assertDoesNotExist()
+        tag("computer-manage").clickAndExpect { text("System usage").assertDoesNotExist() }
         text("New chat").performClick()
         text("Couldn’t open a new chat. Try again.").assertExists()
         onIdle { org.junit.Assert.assertEquals(device.id to device.displayName, selected) }
@@ -251,8 +250,7 @@ internal class WorkspaceComputersModalsScreenTest : ActivityFileFixture() {
             openSetup(DirectoryStub(), "Connect")
             partialText("You’ve reached the computer limit").assertIsDisplayed()
             assertMissing("Check connection")
-            text("Close").performClick()
-            text("Connect").assertIsFocused()
+            text("Close").clickAndExpect { text("Connect").assertIsFocused() }
         }
 
     @Test
@@ -354,8 +352,7 @@ internal class WorkspaceComputersModalsScreenTest : ActivityFileFixture() {
         compose.activityRule.scenario.recreate()
         attachDetail(model)
         text("Alice").assertIsOn()
-        text("Save").performClick()
-        text("Saving…").assertIsNotEnabled()
+        text("Save").clickAndExpect { text("Saving…").assertIsNotEnabled() }
         compose.activityRule.scenario.recreate()
         attachDetail(model)
         text("Saving…").assertIsNotEnabled()

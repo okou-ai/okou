@@ -575,7 +575,6 @@ internal class DefaultModelSettingTest : ActivityFileFixture() {
     private fun chooseValue(row: String, option: String) {
         tag(row).performClick()
         val item = hasText(option) and hasAnyAncestor(isPopup())
-        awaitAnyMatch(item, 5_000).performClick()
-        waitGone(item, 5_000)
+        awaitAnyMatch(item, 5_000).clickAndExpect { waitGone(item, 5_000) }
     }
 }

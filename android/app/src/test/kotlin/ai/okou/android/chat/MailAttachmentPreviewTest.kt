@@ -189,8 +189,7 @@ internal class MailAttachmentPreviewTest : MailAppPanelFixture() {
             unmergedTag("artifact_video_play_overlay").assertIsDisplayed()
             assertEquals(0, players.created.size)
             assertMissing("Open with")
-            desc("Play").performClick()
-            waitIdle(5_000) { players.activeCount == 1 }
+            desc("Play").clickAndExpect { waitIdle(5_000) { players.activeCount == 1 } }
             val activePlayer = checkNotNull(onIdle { players.current })
             assertTrue(activePlayer.video)
             val expected = Uri.fromFile(downloadedFiles.single()).toString()

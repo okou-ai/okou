@@ -64,10 +64,8 @@ internal class ArtifactMediaControlsRootTest : ContentComposeFixture() {
         val speed = tag("artifact_media_speed").assertDisplayedAndEnabled()
         tag("artifact_media_mute").assertDisplayedAndEnabled()
 
-        speed.performClick()
-        text("1x · Normal").assertIsDisplayed().assertIsSelected()
-        text("1.5x").performClick()
-        speed.assertIsNotFocused()
+        speed.clickAndExpect { text("1x · Normal").assertIsDisplayed().assertIsSelected() }
+        text("1.5x").clickAndExpect { speed.assertIsNotFocused() }
         desc(string(MediaR.string.artifact_mute)).performClick()
         desc(string(MediaR.string.artifact_unmute)).assertIsDisplayed()
         assertNull(players.current)
@@ -371,8 +369,7 @@ internal class ArtifactMediaControlsRootTest : ContentComposeFixture() {
 
         val pauseLabel = string(MediaR.string.artifact_pause)
         val sliderLabel = string(MediaR.string.artifact_play_media)
-        desc(string(MediaR.string.artifact_play)).performClick()
-        waitDesc(pauseLabel, 5_000)
+        desc(string(MediaR.string.artifact_play)).clickAndExpect { waitDesc(pauseLabel, 5_000) }
 
         // Short landscape (720x360dp, 100%): single row with >= 160dp slider on the same row.
         val playLandscape = desc(pauseLabel).bounds()
@@ -411,8 +408,7 @@ internal class ArtifactMediaControlsRootTest : ContentComposeFixture() {
 
         // Narrow phone at 200% font scale also keeps standalone AudioArtifactPreview scrubbable.
         compose.runOnIdle { showAudio.value = true }
-        desc(string(MediaR.string.artifact_play)).performClick()
-        waitDesc(pauseLabel, 5_000)
+        desc(string(MediaR.string.artifact_play)).clickAndExpect { waitDesc(pauseLabel, 5_000) }
         val audioBounds = tag("artifact_audio_player").bounds()
         val audioSlider = desc(sliderLabel).bounds()
         val audioDuration = partialText("1:02:03").bounds()

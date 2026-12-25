@@ -580,8 +580,7 @@ internal class DirectoryReturnFocusTest : ActivityComposeFixture() {
         }
 
         assertDisplayed("List 0")
-        tag("list_counter").performClick()
-        assertDisplayed("List 1")
+        tag("list_counter").clickAndExpect { assertDisplayed("List 1") }
 
         compose.runOnIdle {
             listWidth = 320
@@ -589,8 +588,7 @@ internal class DirectoryReturnFocusTest : ActivityComposeFixture() {
             showDetail = true
         }
         assertDisplayed("List 1", "Detail 0")
-        tag("detail_counter").performClick()
-        assertDisplayed("Detail 1")
+        tag("detail_counter").clickAndExpect { assertDisplayed("Detail 1") }
 
         compose.runOnIdle {
             listWidth = null

@@ -82,8 +82,7 @@ internal class ConnectorDirectoryNavigationTest : MainActivityComposeFixture {
         openConnectorsHub()
         val calendar = tag("connector-$CONNECTOR_CALENDAR")
         waitAnyTag("connector-$CONNECTOR_CALENDAR")
-        calendar.performClick()
-        waitAnyTag("connector-detail")
+        calendar.clickAndExpect { waitAnyTag("connector-detail") }
         waitAnyText("team@example.com")
 
         compose.runWithManualClock {
@@ -115,8 +114,7 @@ internal class ConnectorDirectoryNavigationTest : MainActivityComposeFixture {
             row.assertDisplayedAndFocused()
             assertEquals(bounds, directory.bounds())
 
-            row.performClick()
-            waitAnyText("Apply")
+            row.clickAndExpect { waitAnyText("Apply") }
             permissionsBack().performClick()
             assertDisplayed(text("Accounts"), tag("connector-$CONNECTOR_CALENDAR"))
         }
@@ -133,8 +131,7 @@ internal class ConnectorDirectoryNavigationTest : MainActivityComposeFixture {
 
     @Test
     fun phoneDirectoryPermissionsGuardsPredictiveBackWithEditsAndDuringSaving() {
-        directoryPermissionRow().performClick()
-        waitAnyText("Apply")
+        directoryPermissionRow().clickAndExpect { waitAnyText("Apply") }
         clickThrough("读取日历与日程", "Allow for 1 hour")
         val apply = text("Apply").assertIsEnabled()
         val back = PredictiveBackGesture(compose)
@@ -156,8 +153,7 @@ internal class ConnectorDirectoryNavigationTest : MainActivityComposeFixture {
             back.start()
             assertEquals(bounds, permissionsScreen.bounds())
             back.commit()
-            permissionsScreen.assertIsDisplayed()
-            discard.assertDoesNotExist()
+            assertDisplayedWithout(permissionsScreen, discard)
         }
     }
 

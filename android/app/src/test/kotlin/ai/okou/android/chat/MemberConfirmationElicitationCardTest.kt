@@ -52,8 +52,7 @@ internal abstract class ConversationActionCardTestFixture : ActivityComposeFixtu
 
     protected fun openSheet() {
         await(openableCard)
-        node(openableCard).performClick()
-        tag("elicitation-action-sheet").assertIsDisplayed()
+        node(openableCard).clickAndExpect { tag("elicitation-action-sheet").assertIsDisplayed() }
     }
 
     /** Swiping the sheet away or going back leaves the request unanswered. */
@@ -185,8 +184,7 @@ internal class MemberConfirmationElicitationCardTest : ConversationActionCardTes
                 assertTrue(backend.answers.isEmpty())
             }
         }
-        awaitCardText("Allow and continue").performClick()
-        await("Response submitted")
+        awaitCardText("Allow and continue").clickAndExpect { await("Response submitted") }
         onIdle {
             assertEquals(1, backend.reverifyCount)
             val response = backend.answers.single().response as ElicitationResponse.Accept
@@ -208,8 +206,7 @@ internal class MemberConfirmationElicitationCardTest : ConversationActionCardTes
         assertTrue(contextBounds.bottom <= messageBounds.top)
         text("Submit").assertIsNotEnabled()
         text("Always allow this file").performClick()
-        text("Submit").assertEnabledAndClick()
-        await("Response submitted")
+        text("Submit").assertIsEnabled().clickAndExpect { await("Response submitted") }
         onIdle {
             assertEquals(0, backend.reverifyCount)
             val response = backend.answers.single().response as ElicitationResponse.Accept
@@ -295,8 +292,7 @@ internal class MemberConfirmationElicitationCardTest : ConversationActionCardTes
         val always = text("Always").assertDisplayedAndEnabled().bounds()
         val deny = text("Decline")
         assertTrue(deny.bounds().right <= always.left && always.right <= once.left)
-        deny.assertEnabledAndClick()
-        await("Response submitted")
+        deny.assertIsEnabled().clickAndExpect { await("Response submitted") }
         onIdle {
             val answer = backend.answers.single()
             assertEquals(MemberConfirmationTestToken, answer.token)
@@ -328,11 +324,9 @@ internal class MemberConfirmationElicitationCardTest : ConversationActionCardTes
             "Always allow for this email",
             "Allow okou-cli to use get_thread for this email?",
         )
-        text("Always").performClick()
-        await("Always allow Okou to read email conversations")
+        text("Always").clickAndExpect { await("Always allow Okou to read email conversations") }
         onIdle { assertTrue(backend.answers.isEmpty()) }
-        text("Always allow for this email").performClick()
-        awaitSubmitted()
+        text("Always allow for this email").clickAndExpect { awaitSubmitted() }
         onIdle {
             val answer = backend.answers.single().response as ElicitationResponse.Accept
             assertEquals(JsonPrimitive("ALLOW_RESOURCE_ALWAYS"), answer.content["approval_choice"])
@@ -352,15 +346,11 @@ internal class MemberConfirmationElicitationCardTest : ConversationActionCardTes
         render { ElicitationActionCard(request) }
         await("Allow Okou to search your email?")
         assertMissing("Re: Budget, Q1", "Always")
-        text("External results (3)").performClick()
-        text("Re: Budget, Q1").assertIsDisplayed()
-        text("[Plan](example.org)").assertIsDisplayed()
-        text("会議").assertIsDisplayed()
-        text("External results (3)").performClick()
-        assertMissing("Re: Budget, Q1", "会議")
+        text("External results (3)").clickAndExpect { text("Re: Budget, Q1").assertIsDisplayed() }
+        assertDisplayed(text("[Plan](example.org)"), text("会議"))
+        text("External results (3)").clickAndExpect { assertMissing("Re: Budget, Q1", "会議") }
         onIdle { assertTrue(backend.answers.isEmpty()) }
-        text("Allow once").performClick()
-        awaitSubmitted()
+        text("Allow once").clickAndExpect { awaitSubmitted() }
         onIdle {
             val answer = backend.answers.single().response as ElicitationResponse.Accept
             assertEquals(JsonPrimitive("ALLOW_ONCE"), answer.content["approval_choice"])
@@ -375,8 +365,7 @@ internal class MemberConfirmationElicitationCardTest : ConversationActionCardTes
         switches.value = FeatureSwitchSnapshot(full = setOf("_googleOAuthRemediation"))
         waitGone(hasText("Submit"), 5_000)
         text("Always").performClick()
-        awaitCardText("Always allow this file").performClick()
-        await("Response submitted")
+        awaitCardText("Always allow this file").clickAndExpect { await("Response submitted") }
         onIdle {
             val answer = backend.answers.single().response as ElicitationResponse.Accept
             assertEquals(JsonPrimitive("ALLOW_RESOURCE_ALWAYS"), answer.content["approval_choice"])
@@ -416,8 +405,7 @@ internal class MemberConfirmationElicitationCardTest : ConversationActionCardTes
         node(hasText("google-drive · share · user@example.com", substring = true) and inSheet)
             .assertIsDisplayed()
         node(hasSetTextAction()).performTextInput("Audit")
-        node(hasText("Submit") and inSheet).performClick()
-        await("Tell Okou I approved")
+        node(hasText("Submit") and inSheet).clickAndExpect { await("Tell Okou I approved") }
         tag("elicitation-action-sheet").assertDoesNotExist()
         val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
         unmergedNode(hasText("Couldn’t send the follow-up.") and inCard)
@@ -442,8 +430,7 @@ internal class MemberConfirmationElicitationCardTest : ConversationActionCardTes
         render { ElicitationActionCard(request) }
         await("Tell Okou I declined")
         assertMissing("Allow once", "Decline to answer")
-        text("Tell Okou I declined").performClick()
-        await("Response submitted")
+        text("Tell Okou I declined").clickAndExpect { await("Response submitted") }
         onIdle {
             assertTrue(backend.answers.isEmpty())
             assertEquals("Saved refusal", api.writes.single().prompt)
@@ -467,8 +454,7 @@ internal class MemberConfirmationElicitationCardTest : ConversationActionCardTes
             assertTrue(backend.answers.isEmpty())
         }
         backend.onReverify = {}
-        text("Allow and continue").performClick()
-        await("Response submitted")
+        text("Allow and continue").clickAndExpect { await("Response submitted") }
         onIdle {
             assertEquals(2, backend.reverifyCount)
             val answer = backend.answers.single()
@@ -489,8 +475,7 @@ internal class MemberConfirmationElicitationCardTest : ConversationActionCardTes
         awaitCardText("Submit").performClick()
         await("Couldn’t submit your response. Try again.")
         backend.onRead = { _, _ -> answeredMemberForm("Recovered approval", false, payload) }
-        text("Submit").performClick()
-        await("Tell Okou I approved")
+        text("Submit").clickAndExpect { await("Tell Okou I approved") }
         onIdle { assertTrue(api.writes.isEmpty()) }
     }
 
@@ -522,8 +507,7 @@ internal class MemberConfirmationElicitationCardTest : ConversationActionCardTes
             node(openableCard).focus().assertIsFocused().press(Key.Enter)
             tag("elicitation-action-sheet").assertIsDisplayed()
             node(hasSetTextAction()).performTextInput("Audit")
-            node(hasText("Submit") and inSheet).performClick()
-            await("Tell Okou I approved")
+            node(hasText("Submit") and inSheet).clickAndExpect { await("Tell Okou I approved") }
             tag("elicitation-action-sheet").assertDoesNotExist()
             text("Tell Okou I approved").assertIsFocused()
         }
@@ -631,11 +615,9 @@ internal class ConversationOptionsCardTest : ConversationActionCardTestFixture()
             partialText("{{kept_in_code}}"),
         )
         partialText("{{name}}").assertDoesNotExist()
-        tag("options-action-selector").performClick()
-        await("Opens with mutual context")
+        tag("options-action-selector").clickAndExpect { await("Opens with mutual context") }
         assertDisplayed("Short value proposition for busy leads")
-        text("Warm intro").performClick()
-        await(hasText("first_name", substring = true))
+        text("Warm intro").clickAndExpect { await(hasText("first_name", substring = true)) }
         partialText("topic").assertIsDisplayed()
         tag("options-action-prefill").performClick()
         onIdle {
@@ -678,8 +660,7 @@ internal class ConversationOptionsCardTest : ConversationActionCardTestFixture()
         renderOptions(options)
         awaitConfirmEnabled()
         tag("options-action-selector").performClick()
-        awaitCardText("Warm intro").performClick()
-        tag("options-action-confirm").performClick()
+        clickThrough(awaitCardText("Warm intro"), tag("options-action-confirm"))
         awaitTag("options-action-confirmed")
         tag("options-action-confirmed").assert(hasText("Warm intro")).assert(politeLiveRegion)
         assertMissing(tag("options-action-confirm"), tag("options-action-prefill"))
@@ -704,8 +685,7 @@ internal class ConversationOptionsCardTest : ConversationActionCardTestFixture()
         awaitCardText("Couldn’t submit your selection. Try again.").assert(politeLiveRegion)
         tag("options-action-confirm").assertIsEnabled()
         shouldFail = false
-        tag("options-action-confirm").performClick()
-        awaitTag("options-action-confirmed")
+        tag("options-action-confirm").clickAndExpect { awaitTag("options-action-confirmed") }
         tag("options-action-confirmed").assert(hasText("Direct pitch"))
     }
 
@@ -795,8 +775,7 @@ internal class ConversationOptionsCardTest : ConversationActionCardTestFixture()
         tag("options-action-card").assertDoesNotExist()
         resync(cards) { api.observe = { thread, event -> InputObservation(thread, event, null) } }
         await("Choose outreach angle")
-        tag("options-action-selector").performClick()
-        await("Opens with mutual context")
+        tag("options-action-selector").clickAndExpect { await("Opens with mutual context") }
         resync(cards) { api.observe = { _, _ -> throw httpError(410) } }
         await("Action unavailable")
         assertMissing(text("Opens with mutual context"), tag("options-action-card"))

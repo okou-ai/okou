@@ -304,16 +304,14 @@ internal class ComposerTemplateRootTest : ChatComposerRootTestFixture() {
         assertTrue(fixture.inputs.isEmpty())
 
         templates()
-        awaitLabel("Weekly Review").performClick()
-        text("HTML").assertIsSelected()
+        awaitLabel("Weekly Review").clickAndExpect { text("HTML").assertIsSelected() }
         text("PPTX").scrollAndClick()
         text("Warm Sand").scrollAndClick()
         recreate()
         waitExists(hasText("Insert template") and isEnabled())
         text("PPTX").assertIsSelected()
         text("Warm Sand").assertIsSelected()
-        text("Insert template").performClick()
-        waitGone(sheet)
+        text("Insert template").clickAndExpect { waitGone(sheet) }
         input().assertIsFocused()
         val actual = input().fetchSemanticsNode().config[SemanticsProperties.InputText].text
         assertEquals("Use Weekly Review!", actual)
@@ -367,8 +365,7 @@ internal class ComposerTemplateRootTest : ChatComposerRootTestFixture() {
         templates()
         val updated = """{"type":"text","text":"Edited elsewhere"}"""
         replaceDraft(fixture, updated)
-        text("周报").performClick()
-        awaitMatch(hasText(insertFailed)).assertIsDisplayed()
+        text("周报").clickAndExpect { awaitMatch(hasText(insertFailed)).assertIsDisplayed() }
         tag("composer-template-search").assertIsDisplayed()
         dismissByDragHandle()
         waitGone(sheet)
@@ -381,8 +378,7 @@ internal class ComposerTemplateRootTest : ChatComposerRootTestFixture() {
         val fixture = start()
         waitExists(hasTestTag("message_input") and isEnabled())
         templates()
-        text("周报").performClick()
-        waitGone(sheet)
+        text("周报").clickAndExpect { waitGone(sheet) }
         send(fixture, custom)
     }
 
@@ -403,8 +399,7 @@ internal class ComposerTemplateRootTest : ChatComposerRootTestFixture() {
         val note = tag("composer_quote_note_${original.feedbackBlocks.first().id}")
         gap.performClick().performTextInputSelection(TextRange(1))
         templates()
-        text("周报").performClick()
-        waitGone(sheet)
+        text("周报").clickAndExpect { waitGone(sheet) }
         gap.assertIsFocused()
         note.performClick().performTextInputSelection(TextRange(0, 4))
         templates()
@@ -412,8 +407,7 @@ internal class ComposerTemplateRootTest : ChatComposerRootTestFixture() {
             checkNotNull(editor)
                 .edit(target, ComposerInlineContent("Updated"), original.feedbackBlocks.first().id)
         }
-        text("周报").performClick()
-        awaitMatch(hasText(insertFailed)).assertIsDisplayed()
+        text("周报").clickAndExpect { awaitMatch(hasText(insertFailed)).assertIsDisplayed() }
         dismissByDragHandle()
         waitGone(sheet)
         note.assertIsFocused().assertTextContains("Updated")
@@ -423,8 +417,7 @@ internal class ComposerTemplateRootTest : ChatComposerRootTestFixture() {
             checkNotNull(editor)
                 .edit(target, ComposerInlineContent("Other"), original.feedbackBlocks.last().id)
         }
-        text("周报").performClick()
-        waitGone(sheet)
+        text("周报").clickAndExpect { waitGone(sheet) }
         note.assertIsFocused()
         send(
             fixture,

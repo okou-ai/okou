@@ -37,8 +37,7 @@ internal class ArtifactMarkdownRootTest : ArtifactMarkdownRootFixture() {
         val viewport = tag("artifact_preview_surface")
         val paneWidth = viewport.bounds().width
         val expand = desc("Expand image viewer")
-        expand.performClick()
-        desc("Collapse image viewer").assertIsDisplayed()
+        expand.clickAndExpect { desc("Collapse image viewer").assertIsDisplayed() }
         assertTrue(viewport.bounds().width > paneWidth)
         back()
         assertDisplayed(expand, viewer)
@@ -123,16 +122,14 @@ internal class ArtifactMarkdownRootTest : ArtifactMarkdownRootFixture() {
         openArtifactsHub()
         clickAfter(fixture.summary.title)
         awaitSource()
-        desc("Expand preview").performClick()
-        desc("Collapse preview").assertIsDisplayed()
+        desc("Expand preview").clickAndExpect { desc("Collapse preview").assertIsDisplayed() }
         openSource()
         waitTag("conversation")
         tag("chat_search").assertDoesNotExist()
         clickPreviewBack()
         awaitDescription("Collapse preview").assertIsDisplayed()
         clickPreviewBack("Back to artifacts")
-        text(fixture.checklist.title).performClick()
-        waitDesc("Expand preview")
+        text(fixture.checklist.title).clickAndExpect { waitDesc("Expand preview") }
         desc("Collapse preview").assertDoesNotExist()
         clickPreviewBack("Back to artifacts")
         text(fixture.summary.title).performClick()
@@ -276,8 +273,7 @@ internal class ArtifactMarkdownRootTest : ArtifactMarkdownRootFixture() {
     ): SemanticsMatcher {
         openDocument(images)
         val image = hasContentDescription("Launch measurement") and hasClickAction()
-        awaitMatch(image).performClick()
-        waitTag("artifact_image_transform")
+        awaitMatch(image).clickAndExpect { waitTag("artifact_image_transform") }
         return image
     }
 
@@ -418,10 +414,8 @@ internal class ArtifactMarkdownReaderRootTest : ArtifactMarkdownRootFixture() {
         full.performSemanticsAction(SemanticsActions.SetSelection) {
             assertTrue(it(selection.start, selection.end, false))
         }
-        desc("Expand code viewer").performClick()
-        assertTrue(viewer.bounds().width > pane.width)
-        desc("Collapse code viewer").performClick()
-        assertEquals(pane, viewer.bounds())
+        desc("Expand code viewer").clickAndExpect { assertTrue(viewer.bounds().width > pane.width) }
+        desc("Collapse code viewer").clickAndExpect { assertEquals(pane, viewer.bounds()) }
         assertEquals(selection, full.selectionRange())
         back()
         waitExists(hasText("View full code") and isFocused())
@@ -433,16 +427,12 @@ internal class ArtifactMarkdownReaderRootTest : ArtifactMarkdownRootFixture() {
         openDocument(markdown = MERMAID_LR)
         val diagram = hasTestTag("conversation_mermaid_preview")
         waitExists(diagram)
-        node(diagramSource).performClick()
-        partialText("flowchart LR").assertExists()
-        node(openDiagramSource).performClick()
-        partialText("flowchart LR").assertDoesNotExist()
-        node(diagram).performClick()
-        waitTag("artifact_image_transform")
+        node(diagramSource).clickAndExpect { partialText("flowchart LR").assertExists() }
+        node(openDiagramSource).clickAndExpect { partialText("flowchart LR").assertDoesNotExist() }
+        node(diagram).clickAndExpect { waitTag("artifact_image_transform") }
         clickPreviewBack("Back")
         waitExists(diagram and isFocused())
-        node(diagram).performClick()
-        waitTag("artifact_image_transform")
+        node(diagram).clickAndExpect { waitTag("artifact_image_transform") }
         assertPredictiveBack("Back", diagram)
     }
 
@@ -633,8 +623,7 @@ internal class ArtifactMarkdownReaderRootTest : ArtifactMarkdownRootFixture() {
             MockResponse().setBody("[Missing run](/chats/$CHAT_PERSONAL#run-missing)")
         }
         awaitSourceChat(fixture.sourceTitle)
-        text(fixture.sourceTitle).performClick()
-        waitTag("conversation")
+        text(fixture.sourceTitle).clickAndExpect { waitTag("conversation") }
         openArtifactsHub()
         clickAfter(fixture.summary.title)
         openLink("Missing run", partial = true)

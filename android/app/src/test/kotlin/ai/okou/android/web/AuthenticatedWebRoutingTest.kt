@@ -60,8 +60,7 @@ internal class AuthenticatedWebRoutingTest : SettingsRootFixture() {
             BuildConfig.WEB_ORIGIN.toHttpUrl().newBuilder().addPathSegment("computers").build()
         assertAuthenticatedWebLaunched(expectedUrl, "Okou Cloud Computers")
         app.inAppAuthWebSupported = false
-        tag("cloud-manage-limit").performClick()
-        assertCustomTabLaunched(expectedUrl.toString())
+        tag("cloud-manage-limit").clickAndExpect { assertCustomTabLaunched(expectedUrl.toString()) }
     }
 
     @Test

@@ -45,8 +45,7 @@ internal class ComposerResourceMentionRootTest : ChatComposerRootTestFixture() {
         app.sendGate.countDown()
         waitExists(hasText("Research"))
         if (existingChat) {
-            text("Research").performClick()
-            waitTag("chat_$CHAT_IN_PROJECT")
+            text("Research").clickAndExpect { waitTag("chat_$CHAT_IN_PROJECT") }
             tag("chat_$CHAT_IN_PROJECT").performClick()
         } else text(str(ChatListR.string.chat_new_message)).performClick()
         captureOwners()
@@ -165,8 +164,7 @@ internal class ComposerResourceMentionRootTest : ChatComposerRootTestFixture() {
         onIdle { model.open(newChat) }
         awaitConversation { model.uiState.value.mentions(newChat) == listOf(replacement) }
         input.assertIsFocused()
-        desc("Back").performClick()
-        waitExists(hasText(str(ChatListR.string.chat_new_message)))
+        desc("Back").clickAndExpect { waitExists(hasText(str(ChatListR.string.chat_new_message))) }
         text(str(ChatListR.string.chat_new_message)).performClick()
         waitExists(hasTestTag("message_input") and isEnabled())
         input().assertTextContains("Weekly", substring = true)
@@ -193,12 +191,10 @@ internal class ComposerResourceMentionRootTest : ChatComposerRootTestFixture() {
         waitExists(hasTestTag("composer_gap_${draft.textGaps[1].id}") and isEnabled())
         gap.performClick().performTextInputSelection(TextRange(8))
         gap.performTextInput("@wee")
-        awaitMatch(artifact).performClick()
-        gap.assertIsFocused()
+        awaitMatch(artifact).clickAndExpect { gap.assertIsFocused() }
         val note = tag("composer_quote_note_${draft.feedbackBlocks.first().id}")
         note.performClick().performTextInput("@wee")
-        awaitMatch(computer).performClick()
-        note.assertIsFocused()
+        awaitMatch(computer).clickAndExpect { note.assertIsFocused() }
         assertTrue(fixture.inputs.isEmpty())
         sendButton().performClick()
         val parts = sentParts()
@@ -226,8 +222,7 @@ internal class ComposerResourceMentionRootTest : ChatComposerRootTestFixture() {
         val phone = hasContentDescription("Spare phone, Computer")
         waitExists(phone)
         node(hasText("Spare laptop")).assertDoesNotExist()
-        awaitMatch(phone).performClick()
-        input.assertIsFocused()
+        awaitMatch(phone).clickAndExpect { input.assertIsFocused() }
         captureOwners()
         awaitConversation {
             editor?.uiState?.value?.mentions(newChat)?.singleOrNull()?.target ==
@@ -290,8 +285,7 @@ internal class ComposerResourceMentionRootTest : ChatComposerRootTestFixture() {
             mentionArtifacts("Weekly", id = CHAT_PERSONAL)
         }
         input.press(Key.Backspace)
-        awaitMatch(artifact).performClick()
-        input.assertIsFocused()
+        awaitMatch(artifact).clickAndExpect { input.assertIsFocused() }
         sendButton().performClick()
         assertEquals(CHAT_PERSONAL, sentParts().first().str("artifactId"))
     }

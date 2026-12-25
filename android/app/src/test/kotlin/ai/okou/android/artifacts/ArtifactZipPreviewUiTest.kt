@@ -290,8 +290,7 @@ internal class ArtifactZipPreviewUiTest : ArtifactPreviewUiFixture() {
             openEntry("locked.docx")
             waitText(str(ArtifactsR.string.artifact_zip_entry_encrypted))
             desc(str(MediaR.string.artifact_share_file)).assertDoesNotExist()
-            toolbarMore().assertDoesNotExist()
-            tag("artifact_open_with_button").assertDoesNotExist()
+            assertMissing(toolbarMore(), tag("artifact_open_with_button"))
         }
     }
 
@@ -446,21 +445,18 @@ internal class ArtifactZipPreviewUiTest : ArtifactPreviewUiFixture() {
             swipePreview(right = true)
             waitText("installer.apk")
             tag("artifact_open_with_button").assertIsDisplayed()
-            toolbarMore().performClick()
-            waitText(str(MediaR.string.artifact_save))
+            toolbarMore().clickAndExpect { waitText(str(MediaR.string.artifact_save)) }
             desc(str(MediaR.string.artifact_share_file)).assertIsDisplayed()
             val overflowOpenWith = node(hasText(openWithLabel) and hasAnyAncestor(isPopup()))
             overflowOpenWith.assertIsDisplayed()
             val cache = File(compose.activity.cacheDir, "artifact-shares")
             val beforeApkCopies = cache.list()?.toSet().orEmpty()
-            overflowOpenWith.performClick()
-            waitText(packageTitle)
+            overflowOpenWith.clickAndExpect { waitText(packageTitle) }
             text(cancelLabel).clickAndSettle()
             text(packageTitle).assertDoesNotExist()
             assertNull(shadowOf(compose.activity).nextStartedActivity)
             assertEquals(beforeApkCopies, cache.list()?.toSet().orEmpty())
-            tag("artifact_open_with_button").performClick()
-            waitText(packageTitle)
+            tag("artifact_open_with_button").clickAndExpect { waitText(packageTitle) }
             text(packageConfirm).performClick()
             awaitViewIntent("application/vnd.android.package-archive", "installer.apk", apkBytes)
         }

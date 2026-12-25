@@ -88,8 +88,7 @@ internal class SavedUiStateTest : ActivityComposeFixture() {
         focusSearchWithIme(ime)
         idle { ime.compose("bu") }
         idle { hits = listOf(kept, added) }
-        text(removed.title).assertDoesNotExist()
-        text(kept.title).assertIsDisplayed()
+        assertMissingThenDisplayed(text(removed.title), text(kept.title))
         text(added.title).assertDoesNotExist()
         idle {
             assertEquals("Releasebu", search.input.text.toString())
@@ -119,8 +118,7 @@ internal class SavedUiStateTest : ActivityComposeFixture() {
         idle { preparation = SearchRead.Failed }
         assertDisplayedWithout(unavailable, noMatches)
         idle { remote = Results("Release", messages = SearchRead.Ready(emptyList())) }
-        unavailable.assertDoesNotExist()
-        noMatches.assertIsDisplayed()
+        assertMissingThenDisplayed(unavailable, noMatches)
     }
 
     @Test
@@ -195,8 +193,7 @@ internal class SavedUiStateTest : ActivityComposeFixture() {
         idle {
             val _ = resolved.complete(setOf(otherChat.id))
         }
-        progress.assertDoesNotExist()
-        notice.assertIsDisplayed()
+        assertMissingThenDisplayed(progress, notice)
         idle { assertEquals(1, catchUps) }
         idle {
             list = list.withUpdates(threadsByRecency = listOf(knownChat, missingChat, otherChat))
@@ -306,8 +303,7 @@ internal class SavedUiStateTest : ActivityComposeFixture() {
         val result = text(workflow.title)
         query.performTextInput("Release")
         text(message.content).assertIsDisplayed()
-        result.performClick()
-        assertDisplayed("Workflow detail")
+        result.clickAndExpect { assertDisplayed("Workflow detail") }
         restoration.emulateSavedInstanceStateRestore()
         idle {
             remote = loaded.copy(messages = SearchRead.Retrying)
@@ -483,10 +479,8 @@ internal class SavedUiStateTest : ActivityComposeFixture() {
             if (id == SavedStatePolicy.CONVERSATION_STATES)
                 tag("retained_history").performScrollToIndex(70)
         }
-        text("First conversation").performClick()
-        assertDisplayed("History row 0")
-        text("Recent conversation").performClick()
-        assertDisplayed("History row 70")
+        text("First conversation").clickAndExpect { assertDisplayed("History row 0") }
+        text("Recent conversation").clickAndExpect { assertDisplayed("History row 70") }
         restoration.emulateSavedInstanceStateRestore()
         assertDisplayed("History row 70")
         idle { verifySavedState(compose.activity) }

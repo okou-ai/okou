@@ -65,8 +65,7 @@ internal class ConnectorAccountNamingUiTest : ActivityComposeFixture() {
             save.assertIsNotEnabled()
             assertMissing("Enter an account name.")
             presetChip("personal").performClick()
-            save.assertEnabledAndClick()
-            assertSavedName(fixture, "Personal")
+            save.assertIsEnabled().clickAndExpect { assertSavedName(fixture, "Personal") }
         }
 
     @Test
@@ -80,8 +79,7 @@ internal class ConnectorAccountNamingUiTest : ActivityComposeFixture() {
             assertMissing(sheetText("gmail@example.com"))
             val save = sheetButton("Save").assertIsNotEnabled()
             namingInput().performTextReplacement("  Production  ")
-            save.assertEnabledAndClick()
-            assertSavedName(fixture, "Production")
+            save.assertIsEnabled().clickAndExpect { assertSavedName(fixture, "Production") }
         }
 
     @Test
@@ -89,8 +87,7 @@ internal class ConnectorAccountNamingUiTest : ActivityComposeFixture() {
         compose.withKeyboardInput {
             compose.withConnectorHub(configure = ::seedUnnamedCustomConnector) { fixture, model ->
                 connectGmail(fixture)
-                sheetButton("Skip").performClick()
-                compose.waitGoneTag(NAMING_UI_SHEET_TAG)
+                sheetButton("Skip").clickAndExpect { compose.waitGoneTag(NAMING_UI_SHEET_TAG) }
                 assertEquals(0, fixture.renameRequests.get())
                 tag("connector-account-$CONNECTOR_GMAIL_ACCOUNT").assertDisplayedAndFocused()
                 val customAccountId = openSecondCustomNaming(model)
@@ -119,8 +116,7 @@ internal class ConnectorAccountNamingUiTest : ActivityComposeFixture() {
                 waitAndClick("Continue to provider")
                 compose.waitText("Check authorization")
                 fixture.reauthorizeCalendar()
-                text("Check authorization").performClick()
-                compose.waitText("Rename")
+                text("Check authorization").clickAndExpect { compose.waitText("Rename") }
                 assertNoNamingPrompt()
                 // Deduplicated OAuth hitting an already-named account skips naming cleanly.
                 dismissAccountSheet()
@@ -150,15 +146,13 @@ internal class ConnectorAccountNamingUiTest : ActivityComposeFixture() {
             workChip.performClick().assertIsSelected()
             save.assertIsEnabled()
             fixture.rejectConnection = true
-            save.performClick()
-            compose.waitText(NAMING_UI_NET_FAIL)
+            save.clickAndExpect { compose.waitText(NAMING_UI_NET_FAIL) }
             compose.onAllNodes(hasText(NAMING_UI_NET_FAIL)).assertCountEquals(1)
             workChip.assertIsSelected()
             input.assertTextContains("Work")
             save.assertIsEnabled()
             fixture.rejectConnection = false
-            save.performClick()
-            assertSavedName(fixture, "Work")
+            save.clickAndExpect { assertSavedName(fixture, "Work") }
         }
 
     @Test
@@ -173,8 +167,7 @@ internal class ConnectorAccountNamingUiTest : ActivityComposeFixture() {
             val customAccountId = openSecondCustomNaming(model)
             val input = namingInput()
             val save = sheetButton("Save")
-            presetChip("work").performClick()
-            save.assertIsEnabled()
+            presetChip("work").clickAndExpect { save.assertIsEnabled() }
             fixture.setAccountName(customAccountId, "Remote Billing")
             compose.pauseAndResume(model)
             waitAccountDisplayName(model, "Remote Billing")
@@ -185,8 +178,7 @@ internal class ConnectorAccountNamingUiTest : ActivityComposeFixture() {
             input.performTextReplacement("Remote Billing")
             save.assertIsNotEnabled()
             input.performTextReplacement("Team Billing")
-            save.assertEnabledAndClick()
-            assertSavedName(fixture, "Team Billing")
+            save.assertIsEnabled().clickAndExpect { assertSavedName(fixture, "Team Billing") }
         }
 
     @Test
@@ -258,8 +250,7 @@ internal class ConnectorAccountNamingUiTest : ActivityComposeFixture() {
             val customAccountId = openSecondCustomNaming(model)
             presetChip("work").performClick()
             fixture.removeAccount(customAccountId)
-            sheetButton("Save").performClick()
-            compose.waitGoneTag(NAMING_UI_SHEET_TAG)
+            sheetButton("Save").clickAndExpect { compose.waitGoneTag(NAMING_UI_SHEET_TAG) }
             compose.waitText("Connect")
             assertMissing(
                 "This account is no longer available.",
@@ -283,8 +274,7 @@ internal class ConnectorAccountNamingUiTest : ActivityComposeFixture() {
             }
             val save = hasText("Save") and hasClickAction() and onSheet
             waitAny(save and isEnabled())
-            node(save).performClick()
-            assertSavedName(fixture, "Customer")
+            node(save).clickAndExpect { assertSavedName(fixture, "Customer") }
         }
     }
 
@@ -293,8 +283,7 @@ internal class ConnectorAccountNamingUiTest : ActivityComposeFixture() {
         val restoration = StateRestorationTester(compose)
         compose.withConnectorHub(restoration = restoration) { fixture, model ->
             connectGmail(fixture)
-            presetChip("customer").performClick()
-            sheetButton("Save").assertIsEnabled()
+            presetChip("customer").clickAndExpect { sheetButton("Save").assertIsEnabled() }
             fixture.setAccountName(CONNECTOR_GMAIL_ACCOUNT, "Remote Inbox")
             compose.pauseAndResume(model)
             waitAccountDisplayName(model, "Remote Inbox")
@@ -382,8 +371,7 @@ internal class ConnectorAccountNamingUiTest : ActivityComposeFixture() {
             }
 
             compose.awaitNode(hasText(POLICY_UNCONFIRMED)).assertIsDisplayed()
-            text("工作日历").performClick()
-            waitAny(policyRow("Deny"))
+            text("工作日历").clickAndExpect { waitAny(policyRow("Deny")) }
             policyNode("Deny").assertIsDisplayed()
             // Opening the account panel after the detail Snackbar appeared must not replay it.
             assertMissing(policyNode("Allow always"), text(POLICY_UNCONFIRMED))

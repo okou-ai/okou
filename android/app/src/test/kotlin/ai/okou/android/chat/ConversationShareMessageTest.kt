@@ -169,8 +169,7 @@ internal class ConversationShareMessageTest : ContentComposeFixture() {
             assertDisplayedWithout(text(html), tag(preview))
             compose.runOnIdle { host = MarkdownHtmlPreviewHost { CompletableDeferred(false) } }
             waitTag("conversation_code_card")
-            partialText(html).assertIsDisplayed()
-            tag(preview).assertDoesNotExist()
+            assertDisplayedWithout(partialText(html), tag(preview))
         }
     }
 

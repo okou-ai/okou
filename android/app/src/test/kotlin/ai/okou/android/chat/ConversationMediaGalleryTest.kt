@@ -39,8 +39,7 @@ internal class ConversationMediaGalleryTest : ActivityComposeFixture() {
         ) {
             assertDisplayed("Train", "An express service.")
             desc("Train").assertHeightIsEqualTo(108.dp)
-            desc("Lake").assertIsDisplayed()
-            desc("Letter").assertIsDisplayed()
+            assertDisplayed(desc("Lake"), desc("Letter"))
             text("Report See details.").assertIsDisplayed()
             desc("Media thumbnails", substring = true).assertDoesNotExist()
         }
@@ -178,8 +177,7 @@ internal class ConversationMediaGalleryTest : ActivityComposeFixture() {
                 }
                 val row = desc("Media thumbnails, 1 of 6")
                 row.assertWidthIsEqualTo(240.dp).performScrollToIndex(5)
-                desc("Photo f").performClick()
-                waitDesc("Media thumbnails, 6 of 6")
+                desc("Photo f").clickAndExpect { waitDesc("Media thumbnails, 6 of 6") }
                 assertFullyVisible("Photo f", 6)
                 compose.runOnIdle { width = 180.dp }
                 assertFullyVisible("Photo f", 6)
@@ -319,8 +317,7 @@ internal class ConversationMediaGalleryTest : ActivityComposeFixture() {
                     if (landscapeFirst) release(landscape, wideGate)
                     else release(square, squareGate)
                     assertStable("Wide")
-                    desc("Square").performClick()
-                    waitDesc("Media thumbnails, 2 of 2")
+                    desc("Square").clickAndExpect { waitDesc("Media thumbnails, 2 of 2") }
                     assertStable("Square")
                     if (landscapeFirst) release(square, squareGate)
                     else release(landscape, wideGate)
@@ -334,8 +331,7 @@ internal class ConversationMediaGalleryTest : ActivityComposeFixture() {
                     node(ready).performClick()
                     val (link, key) = checkNotNull(opened)
                     assertEquals(square, link)
-                    desc("Wide").performClick()
-                    waitDesc("Media thumbnails, 1 of 2")
+                    desc("Wide").clickAndExpect { waitDesc("Media thumbnails, 1 of 2") }
                     node(hasContentDescription("Wide") and page)
                         .assert(Matcher.keyNotDefined(SemanticsProperties.StateDescription))
                     compose.runOnIdle { restore = key }

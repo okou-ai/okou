@@ -138,8 +138,7 @@ internal class ReplyPreviewTest : ActivityComposeFixture() {
         val chart = "/artifacts/frames0001.png"
         val earlier = "| Result |\n| --- |\n| [Clip]($earlierClip) |\n\n[Details]($footer)"
         withReply(earlier, "[Frames]($chart)") {
-            text("Details").performClick()
-            awaitVisit(listOf(chart, footer), 1)
+            text("Details").clickAndExpect { awaitVisit(listOf(chart, footer), 1) }
             tag("conversation_reply_summary").performClick()
             text("Clip").performFirstLinkClick()
             awaitVisit(listOf(earlierClip, footer), 0)
@@ -196,8 +195,7 @@ internal class ReplyPreviewTest : ActivityComposeFixture() {
             }
             card("Full recording").assertIsFocused()
             tag("message_latest").assertDoesNotExist()
-            card("Full recording").performClick()
-            awaitVisit(listOf(clip), 0)
+            card("Full recording").clickAndExpect { awaitVisit(listOf(clip), 0) }
         }
     }
 
@@ -244,8 +242,7 @@ internal class ReplyPreviewTest : ActivityComposeFixture() {
             val (_, key) = awaitVisit(listOf(chart, clip), 1)
             assertEquals("latest", imageFocusReply(key))
             text("Download").assertIsDisplayed()
-            card("Clip").performClick()
-            awaitVisit(listOf(archive, chart, clip), 2)
+            card("Clip").clickAndExpect { awaitVisit(listOf(archive, chart, clip), 2) }
         }
     }
 

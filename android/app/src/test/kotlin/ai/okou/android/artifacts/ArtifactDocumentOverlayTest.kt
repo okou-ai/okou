@@ -579,8 +579,7 @@ internal class ArtifactDocumentOverlayTest : ActivityFileFixture() {
                         }
                     }
                     waitTag("artifact_audio_player")
-                    desc("Play").performClick()
-                    waitIdle { players.current != null }
+                    desc("Play").clickAndExpect { waitIdle { players.current != null } }
                     val initial = checkNotNull(compose.runOnIdle { players.current })
                     updateAndSettle {
                         initial.pause()
@@ -719,8 +718,7 @@ internal class ArtifactDocumentOverlayTest : ActivityFileFixture() {
     private fun showsText(label: String) = hasAny(hasText(label))
 
     private fun startOverflowCopy(clipboard: PendingClipboard) {
-        desc("More actions").performClick()
-        compose.waitUntil(5_000) { showsText("Copy link") }
+        desc("More actions").clickAndExpect { compose.waitUntil(5_000) { showsText("Copy link") } }
         text("Copy link").performClick()
         compose.waitUntil(5_000) { clipboard.started.isCompleted }
     }

@@ -135,8 +135,7 @@ internal class PersonalInstructionsSettingsTest : MainActivityFixture() {
                 .performTextReplacement("Short window draft")
             val save = text("Save")
             if (!save.isDisplayed()) save.performScrollTo()
-            save.assertDisplayedAndClick()
-            awaitState(editor) { it.draft == null }
+            save.assertIsDisplayed().clickAndExpect { awaitState(editor) { it.draft == null } }
             assertEquals("Short window draft", app.fixture.saved.content)
         }
 
@@ -187,8 +186,7 @@ internal class PersonalInstructionsSettingsTest : MainActivityFixture() {
         assertEquals(0, requestCount("PUT"))
         val discard = node(hasText("Discard changes") and hasClickAction())
         text("Cancel").performClick()
-        discard.assertDisplayedAndClick()
-        assertMissing(input)
+        discard.assertIsDisplayed().clickAndExpect { assertMissing(input) }
         compose.runOnIdle { assertEquals("Changed on Web", model.uiState.value.content) }
         openInstructionsRow()
         awaitPhase(model, InstructionsPhase.Ready)
@@ -269,14 +267,11 @@ internal class PersonalInstructionsSettingsTest : MainActivityFixture() {
         compose.pressSystemBack()
         assertMissing(discard)
         assertFocusedSelection(input, TextRange(13))
-        text("Cancel").performClick()
-        discard.assertIsDisplayed()
-        text("Keep editing").performClick()
-        assertMissing(discard)
+        text("Cancel").clickAndExpect { discard.assertIsDisplayed() }
+        text("Keep editing").clickAndExpect { assertMissing(discard) }
         assertFocusedSelection(input, TextRange(13))
         compose.pressSystemBack()
-        discard.performClick()
-        assertMissing(input)
+        discard.clickAndExpect { assertMissing(input) }
         text("Appearance").assertExists()
         clickBack()
         desc("Chats").assertExists()
@@ -339,8 +334,7 @@ internal class PersonalInstructionsSettingsTest : MainActivityFixture() {
         val reads = requestCount("GET")
         app.fixture.rejectSave = true
         holdSave {
-            save.performClick()
-            stringNode(UiR.string.settings_saving).assertExists()
+            save.clickAndExpect { stringNode(UiR.string.settings_saving).assertExists() }
         }
         awaitState(model) { it.saveRejected }
         stringNode(UiR.string.chat_rename_save_failed).assertExists()
@@ -382,8 +376,7 @@ internal class PersonalInstructionsSettingsTest : MainActivityFixture() {
                 releaseLatches(backgroundGate, reopenGate) {
                     app.fixture.beforeRead = { backgroundGate.await() }
                     refresh(model)
-                    text("Cancel").performClick()
-                    assertMissing(tag("instructions_editor"))
+                    text("Cancel").clickAndExpect { assertMissing(tag("instructions_editor")) }
                     backgroundGate.countDown()
                     awaitRead(model, InstructionsRead.RefreshFailed)
                     app.fixture.beforeRead = { reopenGate.await() }

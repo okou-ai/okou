@@ -111,8 +111,7 @@ internal class SettingsFeedbackRootTest : SettingsFeedbackRootFixture() {
         assertTrue(intent.hasExtra(CustomTabsIntent.EXTRA_SESSION))
         error.assertDoesNotExist()
         withCheckedActivities(compose.activity.application) {
-            trigger.performClick()
-            error.assertIsDisplayed()
+            trigger.clickAndExpect { error.assertIsDisplayed() }
             trigger.assertIsEnabled()
         }
     }
@@ -159,8 +158,7 @@ internal class SettingsFeedbackRootTest : SettingsFeedbackRootFixture() {
         val row = text("Email updates").performScrollTo()
         row.focus(assertSuccess = false).assertIsFocused().press(Key.Enter)
         awaitClick("Check your account email")
-        awaitLabel("Close profile").assertDisplayedAndClick()
-        row.assertIsFocused()
+        awaitLabel("Close profile").assertIsDisplayed().clickAndExpect { row.assertIsFocused() }
     }
 
     @Test
@@ -273,13 +271,11 @@ internal class SettingsFeedbackRootTest : SettingsFeedbackRootFixture() {
         awaitClick("Connect account")
         awaitShown("ChatGPT", "Claude")
         assertMissing("Google AI")
-        text("Claude").performClick()
-        awaitShown("Open Claude")
+        text("Claude").clickAndExpect { awaitShown("Open Claude") }
         assertCustomTabAndBrowserError(text("Open Claude"), authUrl("original"))
         text("Connect").assertIsNotEnabled()
         node(hasSetTextAction()).performTextInput("spent-code")
-        text("Connect").performClick()
-        await("Restart sign-in")
+        text("Connect").clickAndExpect { await("Restart sign-in") }
         node(hasSetTextAction()).assertIsFocused()
         text("Connect").assertIsEnabled()
         text("Restart sign-in").scrollAndClick()
@@ -288,8 +284,7 @@ internal class SettingsFeedbackRootTest : SettingsFeedbackRootFixture() {
         assertEquals(expected, shadowOf(compose.activity).nextStartedActivity?.dataString)
         text("Connect").assertIsNotEnabled()
         node(hasSetTextAction()).performTextInput("pasted-code")
-        text("Connect").assertEnabledAndClick()
-        await("claude@example.com")
+        text("Connect").assertIsEnabled().clickAndExpect { await("claude@example.com") }
         val models = settingsModel().defaultModel
         waitIdle("Connected subscription updates the workspace model") {
             models.state.value.selectedModel == "claude-test"
@@ -319,8 +314,7 @@ internal class SettingsFeedbackRootTest : SettingsFeedbackRootFixture() {
         openRecoveryFailure("insufficient_credits")
         await("Open Credit balance")
         await("2,400")
-        text("Open Credit balance").performClick()
-        await("Credit balance")
+        text("Open Credit balance").clickAndExpect { await("Credit balance") }
         clickBack()
         assertDisplayed("Out of Okou credits")
     }
@@ -437,8 +431,7 @@ internal class SettingsFeedbackRootTest : SettingsFeedbackRootFixture() {
             }
             val readsBefore = app.settings.featureSwitchReads.get()
             tag("message_input").performTextInput("Draft to preserve")
-            text("Open Subscriptions").performClick()
-            await("google-personal@example.com")
+            text("Open Subscriptions").clickAndExpect { await("google-personal@example.com") }
             assertMissing("No subscriptions connected")
             assertDisplayed("Google AI")
             assertEquals(readsBefore, app.settings.featureSwitchReads.get())
@@ -509,8 +502,7 @@ internal class SettingsFeedbackRootTest : SettingsFeedbackRootFixture() {
                 ?.firstOrNull { it.id == CHAT_PERSONAL }
                 ?.selectedModel == "gemini-4-neon"
         }
-        text("Personal chat").performClick()
-        await("google-personal@example.com")
+        text("Personal chat").clickAndExpect { await("google-personal@example.com") }
         assertMissing("google-work@example.com")
         compose.openChatListSettings()
         openSection("Subscriptions")
@@ -630,13 +622,11 @@ internal class DeveloperOptionsRootTest : SettingsFeedbackRootFixture() {
             desc("Search feature switches").assertIsFocused()
             text("_debug").assertExists()
             text("Maintainer: All maintainers").scrollAndClick()
-            text("liangyou@okou.ai").performClick()
-            assertMissing("_debug")
+            text("liangyou@okou.ai").clickAndExpect { assertMissing("_debug") }
             text("futureFeature").assertExists()
             clickThrough(desc("More actions"), text("Reset all"))
             assertDisplayed("Reset all feature switches?")
-            text("Cancel").performClick()
-            assertEquals(0, app.settings.featureResets.get())
+            text("Cancel").clickAndExpect { assertEquals(0, app.settings.featureResets.get()) }
             clickBack()
             assertExists(text("Build commit"), text("Push diagnostics"))
             waitExists(hasText("Feature switches") and isFocused())
@@ -651,11 +641,9 @@ internal class DeveloperOptionsRootTest : SettingsFeedbackRootFixture() {
         openFeatureSwitches()
         app.settings.featureWriteStatus = 503
         val row = text("futureFeature").performScrollTo()
-        row.assertIsOff().performClick()
-        await("Couldn’t confirm the feature switch changes.")
+        row.assertIsOff().clickAndExpect { await("Couldn’t confirm the feature switch changes.") }
         row.assertIsOff().assertIsEnabled()
-        desc("More actions").performClick()
-        text("Reset all").assertIsEnabled()
+        desc("More actions").clickAndExpect { text("Reset all").assertIsEnabled() }
         assertEquals(listOf(mapOf("futureFeature" to true)), app.settings.featureWrites.toList())
     }
 
@@ -671,8 +659,7 @@ internal class DeveloperOptionsRootTest : SettingsFeedbackRootFixture() {
         text("Cancel").performClick()
         assertEquals(emptyList<Map<String, Boolean>>(), app.settings.featureWrites.toList())
         text("_debug").scrollAndClick()
-        text("Turn off").performClick()
-        await("Default model")
+        text("Turn off").clickAndExpect { await("Default model") }
         assertMissing("Developer options")
         assertEquals(listOf(mapOf("_debug" to false)), app.settings.featureWrites.toList())
     }

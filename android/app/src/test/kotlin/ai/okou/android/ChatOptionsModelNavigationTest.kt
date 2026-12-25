@@ -59,17 +59,13 @@ internal class ChatOptionsModelNavigationTest : ChatComposerRootTestFixture() {
         clickThrough(text("New Message"), tag("message_input"))
         val mark = hasTestTag("composer-model")
         waitExists(mark and isEnabled())
-        node(modelMark("Okou")).assertDisplayedAndClick()
-        waitTag("model-picker")
+        node(modelMark("Okou")).assertIsDisplayed().clickAndExpect { waitTag("model-picker") }
         waitExists(politeLiveRegion and hasText("Couldn’t load") and inTag("model-picker"))
         tag("chat-model-list").assertDoesNotExist()
-        modelPickerBack().performClick()
-        waitGone(hasTestTag("model-picker"))
+        modelPickerBack().clickAndExpect { waitGone(hasTestTag("model-picker")) }
         app.failModels = false
-        node(mark).performClick()
-        waitExists(modelRow("GPT 5.6 Sol"))
-        modelPickerBack().performClick()
-        waitExists(modelMark("GPT 5.6 Sol") and isEnabled())
+        node(mark).clickAndExpect { waitExists(modelRow("GPT 5.6 Sol")) }
+        modelPickerBack().clickAndExpect { waitExists(modelMark("GPT 5.6 Sol") and isEnabled()) }
     }
 
     @Test
@@ -86,8 +82,7 @@ internal class ChatOptionsModelNavigationTest : ChatComposerRootTestFixture() {
             releasePage.countDown()
             val picker = hasTestTag("model-picker")
             waitExists(modelMark("GPT 5.6 Sol") and isEnabled())
-            tag("composer-model").performClick()
-            waitExists(picker)
+            tag("composer-model").clickAndExpect { waitExists(picker) }
             chooseModel("Okou")
             app.catalogGate.release.countDown()
             app.modelFixture.gptFastAvailable = false
@@ -104,8 +99,7 @@ internal class ChatOptionsModelNavigationTest : ChatComposerRootTestFixture() {
             }
             node(modelRow("Okou")).assertIsDisplayed()
             assertTrue(app.modelFixture.writes.isEmpty())
-            modelPickerBack().performClick()
-            waitGone(picker)
+            modelPickerBack().clickAndExpect { waitGone(picker) }
             node(modelMark("Okou")).assertIsDisplayed()
         }
     }
@@ -121,8 +115,7 @@ internal class ChatOptionsModelNavigationTest : ChatComposerRootTestFixture() {
         clickBeforeNextFrame(tag("composer-model"), sendButton())
         waitTag("model-picker")
         chooseModel("Claude Sonnet 5")
-        modelPickerBack().performClick()
-        waitGone(hasTestTag("model-picker"))
+        modelPickerBack().clickAndExpect { waitGone(hasTestTag("model-picker")) }
         tag("chat-options-files").assertDoesNotExist()
         node(modelMark("Claude Sonnet 5") and isEnabled()).assertIsDisplayed()
         assertDraftPreserved(editor, "Model draft", TextRange(5))
@@ -172,8 +165,7 @@ internal class ChatOptionsModelNavigationTest : ChatComposerRootTestFixture() {
         node(failure and inTag("conversation_feedback")).assertIsDisplayed()
         compose.onAllNodes(failure).assertCountEquals(1)
         advance(3_500)
-        node(failure).assertDoesNotExist()
-        tag("chat_composer").assertIsDisplayed()
+        assertMissingThenDisplayed(node(failure), tag("chat_composer"))
     }
 
     @Test
@@ -203,16 +195,14 @@ internal class ChatOptionsModelNavigationTest : ChatComposerRootTestFixture() {
             waitExists(choice)
             compose.runOnIdle { assertSame(sheetDialog, ShadowDialog.getLatestDialog()) }
             // Header Back returns from the list to the settings page in the same sheet.
-            modelPickerBack().performClick()
-            waitExists(hasTestTag("chat-model-list"))
+            modelPickerBack().clickAndExpect { waitExists(hasTestTag("chat-model-list")) }
             waitGone(choice)
             compose.runOnIdle { assertSame(sheetDialog, ShadowDialog.getLatestDialog()) }
             // Trigger a save failure, then dismiss Model directly to the composer.
             val saveFailure = hasText("Couldn’t save the model change for this chat.")
             val inModelPicker = inTag("model-picker")
             tag("chat-model-list").performClick()
-            awaitMatch(choice).performClick()
-            waitExists(saveFailure and inModelPicker)
+            awaitMatch(choice).clickAndExpect { waitExists(saveFailure and inModelPicker) }
             waitExists(saveFailure and inModelPicker)
             compose.runWithManualClock {
                 dismissByDragHandle()
@@ -281,8 +271,7 @@ internal class ChatOptionsModelNavigationTest : ChatComposerRootTestFixture() {
         tag("message_input").performClick().performTextInput("Nothing to keep")
         tag("chat-options-button").performClick()
         waitExists(hasTestTag("chat-options-clear") and isEnabled())
-        tag("chat-options-clear").performClick()
-        waitGone(hasTestTag("connector-sheet"))
+        tag("chat-options-clear").clickAndExpect { waitGone(hasTestTag("connector-sheet")) }
         waitExists(
             hasTestTag("message_input") and hasSetTextAction() and !hasText("Nothing to keep"),
         )
@@ -313,8 +302,7 @@ internal class ChatOptionsModelNavigationTest : ChatComposerRootTestFixture() {
         node(hasContentDescription("Back") and inSheet).performClick()
         waitGone(hasTestTag("connector-sheet"))
         text("Line chart").assertIsDisplayed()
-        desc("Clear selections").performClick()
-        text("Line chart").assertDoesNotExist()
+        desc("Clear selections").clickAndExpect { text("Line chart").assertDoesNotExist() }
         assertDraftPreserved(editor, "Quarterly results", TextRange(4))
         assertTrue(app.fixture.created.isEmpty())
     }
@@ -329,8 +317,7 @@ internal class ChatOptionsModelNavigationTest : ChatComposerRootTestFixture() {
         waitExists(hasText("Personal chat"))
         text("New Message").performClick()
         waitExists(hasTestTag("chat-options-button") and isEnabled())
-        tag("message_input").performClick()
-        waitGone(hasTestTag("composer-model"))
+        tag("message_input").clickAndExpect { waitGone(hasTestTag("composer-model")) }
         tag("chat-options-button").performClick()
         waitExists(hasTestTag("chat-options-files") and isEnabled())
         waitGone(hasTestTag("chat-options-model"))

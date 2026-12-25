@@ -448,10 +448,8 @@ internal class UpdateRootTest : UpdateRootTestFixture() {
             val install = updateDetailText("Continue installation")
             assertEquals(actionBounds, install.displayedBounds())
             assertEquals(titleBounds, title.bounds())
-            install.performClick()
-            assertDisplayed("Allow update installation")
-            text("Later").performClick()
-            assertNoPlatformLaunch()
+            install.clickAndExpect { assertDisplayed("Allow update installation") }
+            text("Later").clickAndExpect { assertNoPlatformLaunch() }
         }
 
     @Test
@@ -777,8 +775,7 @@ internal class RequiredUpdateRootTest : UpdateRootTestFixture() {
         val update = text("Download update")
         text("Update Okou to continue").assertIsDisplayed()
         val bounds = update.displayedBounds()
-        update.performClick()
-        waitForState { it.transfer is UpdateTransfer.Downloading }
+        update.clickAndExpect { waitForState { it.transfer is UpdateTransfer.Downloading } }
         assertEquals(bounds, progress.displayedBounds())
         val diagnostic = "Preparing the download keeps the full-screen action shape"
         assertFalse(diagnostic, progressFillsCorner())

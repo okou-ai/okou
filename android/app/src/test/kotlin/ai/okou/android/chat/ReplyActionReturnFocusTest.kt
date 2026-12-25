@@ -286,17 +286,14 @@ internal class ReplyActionReturnFocusTest : ActivityComposeFixture() {
                 assertEquals(TextRange(2, 7), editor.selectionRange())
 
                 val share = desc("Share reply")
-                share.performClick()
-                tag("test_share_panel").assertIsDisplayed()
-                text("Done").performClick()
-                tag("test_share_panel").assertDoesNotExist()
+                share.clickAndExpect { tag("test_share_panel").assertIsDisplayed() }
+                text("Done").clickAndExpect { tag("test_share_panel").assertDoesNotExist() }
                 share.assertIsNotFocused()
                 editor.assertIsFocused()
                 assertEquals(TextRange(2, 7), editor.selectionRange())
 
                 val bad = desc("Bad response")
-                bad.performClick()
-                tag("response_feedback_sheet").assertIsDisplayed()
+                bad.clickAndExpect { tag("response_feedback_sheet").assertIsDisplayed() }
                 text("Cancel").performClick()
                 tag("response_feedback_sheet").assertDoesNotExist()
                 bad.assertIsNotFocused()
@@ -332,8 +329,7 @@ internal class ReplyActionReturnFocusTest : ActivityComposeFixture() {
         onIdle { usageOpened = false }
         share.assertIsNotFocused()
 
-        more.performClick()
-        text("Fork from here").performClick()
+        clickThrough(more, text("Fork from here"))
         onIdle { usageOpened = true }
         onIdle { usageOpened = false }
         more.assertIsNotFocused()

@@ -201,8 +201,7 @@ internal class ModelUsageUiTest : MainActivityFixture() {
             desc("Today: 170K tokens").assertIsFocused()
 
             val claudeRow = text("Claude Sonnet 4").performScrollTo()
-            claudeRow.performClick()
-            claudeRow.assertIsSelected()
+            claudeRow.clickAndExpect { claudeRow.assertIsSelected() }
             claudeRow.performClick()
         }
 
@@ -248,8 +247,7 @@ internal class ModelUsageUiTest : MainActivityFixture() {
         assertDisplayed("Credit usage")
 
         // Open Credit balance -> verify read-only cards and Member balances child route.
-        text("Credit balance").performClick()
-        awaitText("860", substring = true)
+        text("Credit balance").clickAndExpect { awaitText("860", substring = true) }
         awaitText("2,400", substring = true)
         awaitText("Member balances")
         assertSingleTimeFormatReceiver()
@@ -291,8 +289,7 @@ internal class ModelUsageUiTest : MainActivityFixture() {
         }
         waitTag("chat_$CHAT_PERSONAL")
         compose.openChatListSettings()
-        awaitLabel("Credit balance").performClick()
-        awaitText("860", substring = true)
+        awaitLabel("Credit balance").clickAndExpect { awaitText("860", substring = true) }
         awaitText("2,400", substring = true)
         compose.waitUntil(10_000) { app.orgMembersCompleted.get() >= 1 }
         compose.waitForIdle()
@@ -304,23 +301,20 @@ internal class ModelUsageUiTest : MainActivityFixture() {
         app.fixture.creditUsageRecordResponse = { _, _, page, pageSize ->
             """{"period":null,"rows":[{"threadId":"missing-thread-id","title":"Deleted sprint","credits":42.0,"tokens":1000,"breakdown":[{"kind":"model","credits":42.0,"providers":[{"provider":"gpt-5","displayName":"GPT-5","credits":42.0,"usageKinds":[{"kind":"model","credits":42.0}]}]}],"member":null,"lastActivityAt":"2026-12-13T10:00:00Z"},{"threadId":"$CHAT_PERSONAL","title":"Quarterly forecast","credits":120.5,"tokens":45000,"breakdown":[{"kind":"model","credits":120.5,"providers":[{"provider":"claude-sonnet-4","displayName":"Claude Sonnet 4","credits":120.5,"usageKinds":[{"kind":"model","credits":120.5}]}]}],"member":null,"lastActivityAt":"2026-12-13T09:00:00Z"}],"totalCredits":162.5,"pagination":{"page":$page,"pageSize":$pageSize,"total":2}}"""
         }
-        text("Credit usage").performClick()
-        awaitText("Deleted sprint", substring = true)
+        text("Credit usage").clickAndExpect { awaitText("Deleted sprint", substring = true) }
         partialText("Deleted sprint").scrollAndClick()
         awaitLabel("Open chat").performClick()
         awaitText("This conversation was deleted or is unavailable.")
 
         // Verify accessible thread closes Settings into the conversation.
         partialText("Quarterly forecast").scrollAndClick()
-        awaitLabel("Open chat").performClick()
-        awaitText("Personal chat")
+        awaitLabel("Open chat").clickAndExpect { awaitText("Personal chat") }
     }
 
     @Test
     fun adminRevocationExitsMemberBalancesBackToCreditBalance() {
         openSettings()
-        awaitLabel("Credit balance").performClick()
-        awaitText("860", substring = true)
+        awaitLabel("Credit balance").clickAndExpect { awaitText("860", substring = true) }
         awaitText("2,400", substring = true)
         awaitLabel("Member balances").scrollAndClick()
         awaitText("Alex Chen", substring = true)

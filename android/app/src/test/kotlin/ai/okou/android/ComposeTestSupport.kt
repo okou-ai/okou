@@ -198,6 +198,14 @@ internal interface ComposeRuleFixture {
         assertMissing(*absent)
     }
 
+    fun assertMissingThenDisplayed(
+        absent: SemanticsNodeInteraction,
+        visible: SemanticsNodeInteraction,
+    ) {
+        absent.assertDoesNotExist()
+        visible.assertIsDisplayed()
+    }
+
     fun SemanticsNodeInteraction.clickAndSettle() {
         performClick()
         compose.waitForIdle()
@@ -591,6 +599,12 @@ internal fun SemanticsNodeInteraction.copyTable() {
 }
 
 private const val FOCUS_OUTLINE_COLOR_TOLERANCE = 1.01f / 255f
+
+/** Resolve the expected node or state after dispatching the click. */
+internal inline fun <T> SemanticsNodeInteraction.clickAndExpect(expectation: () -> T): T {
+    performClick()
+    return expectation()
+}
 
 internal fun SemanticsNodeInteraction.scrollAndClick() = performScrollTo().performClick()
 
