@@ -53,8 +53,22 @@ final class WorkspaceSplitViewController: UISplitViewController {
   override func viewDidLayoutSubviews() {
     super.viewDidLayoutSubviews()
     guard view.window != nil, navigation.popPan.transition == nil else { return }
+    respectStatusBar()
     sidebar.arrange(isCollapsed ? .stack : .split(showingList: displayMode != .secondaryOnly))
     reconcile?()
+  }
+
+  // After Zoom on iPadOS 26 the expanded split can retain the floating
+  // window's zero top inset even though the scene has restored its status bar.
+  private func respectStatusBar() {
+    guard let scene = view.window?.windowScene, let bar = scene.statusBarManager else { return }
+    let frame = view.convert(bar.statusBarFrame, from: scene.coordinateSpace)
+    let top = isCollapsed || bar.isStatusBarHidden ? 0 : frame.intersection(view.bounds).height
+    let systemInset = max(0, view.safeAreaInsets.top - additionalSafeAreaInsets.top)
+    let missing = max(0, top - systemInset)
+    if additionalSafeAreaInsets.top != missing {
+      additionalSafeAreaInsets.top = missing
+    }
   }
 
   func presentSelection(_ pages: [UIViewController]) {
