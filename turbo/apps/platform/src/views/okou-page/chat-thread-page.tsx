@@ -6342,7 +6342,7 @@ function FoldableUserMessage({
               type="button"
               variant="quiet"
               size="xs"
-              className="min-w-0 gap-1 px-2 text-[13px] @max-[10rem]:px-0"
+              className="relative min-w-0 gap-1 px-2 text-[13px] @max-[10rem]:px-0"
               aria-expanded={expanded}
               onClick={() => {
                 detach(toggle(eventId, viewSignal), Reason.DomCallback);

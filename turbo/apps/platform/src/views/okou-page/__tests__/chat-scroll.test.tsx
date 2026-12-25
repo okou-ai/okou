@@ -267,6 +267,7 @@ test("A long sent message stays uncollapsed when folding is disabled", async () 
   });
   await screen.findByText("Locator answer 5");
   const pane = requiredElement("[data-scroll-container]");
+  await expectTail(pane);
   const message = messageAnchor(text, pane);
   expect(queryFastControl("button", "Show full message", message)).toBeNull();
   expect(message).toHaveTextContent(text);
@@ -285,6 +286,7 @@ test("A long sent message expands and restores the reader's place when folding i
   });
   await screen.findByText("Locator answer 5");
   const pane = requiredElement("[data-scroll-container]");
+  await expectTail(pane);
   const message = messageAnchor(text, pane);
   const show = "Show full message";
   jumpToHistoryOffset(pane, 880);
