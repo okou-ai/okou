@@ -134,7 +134,16 @@ for (const [scenario, expected, forbidden] of [
   ["wrong-job", /Checkout does not belong/, /payment_methods/],
   ["live-price", /price or quantity/, /payment_methods/],
   ["bad-snapshot", /Checkout does not belong/, /payment_methods/],
-  ["stripe-error", /HTTP 400, request_id=req_fixture/, /webhooks/],
+  [
+    "invalid-stripe-response",
+    /Stripe API returned HTTP 502[\s\S]*retrieve Checkout.*StripeAPIError/,
+    /payment_methods/,
+  ],
+  [
+    "stripe-error",
+    /create subscription.*StripeInvalidRequestError.*HTTP 400, request_id=req_fixture/,
+    /webhooks/,
+  ],
   ["unpaid", /paid usage pack invoice/, /webhooks/],
   ["unrelated-invoice", /paid usage pack invoice/, /webhooks/],
   ["webhook-error", /invoice.paid failed with HTTP 401/, /auth\/device/],

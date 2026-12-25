@@ -3,8 +3,6 @@ import { mkdir, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 
-import Stripe from "stripe";
-
 import { resolveApiBackendUrl } from "./api-backend-url";
 import { RunnerApiError } from "./lib/api-response";
 import { issueCliToken } from "./lib/cli-token";
@@ -28,12 +26,6 @@ function required(name: string): string {
 function failureMessage(error: unknown): string {
   if (error instanceof RunnerApiError) {
     return error.message;
-  }
-  if (error instanceof Stripe.errors.StripeError) {
-    const requestId = /^req_[a-zA-Z0-9]+$/.test(error.requestId)
-      ? error.requestId
-      : "unavailable";
-    return `Stripe request failed (HTTP ${error.statusCode ?? "unavailable"}, request_id=${requestId})`;
   }
   return "Unexpected runner credential preparation failure";
 }

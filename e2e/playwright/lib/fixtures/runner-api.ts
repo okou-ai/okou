@@ -93,6 +93,9 @@ async function stripe(request: Request, url: URL) {
       "customer",
       "line_items",
     ]);
+    if (scenario === "invalid-stripe-response") {
+      return new Response("PRIVATE_PROVIDER_ERROR", { status: 502 });
+    }
     const customer = {
       id: `cus_${id}`,
       livemode: false,

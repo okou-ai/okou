@@ -1,7 +1,12 @@
 import { randomUUID } from "node:crypto";
 import Stripe from "stripe";
 
-import { previewHeaders, requestApi, RunnerApiError } from "./api-response";
+import {
+  isObject,
+  previewHeaders,
+  requestApi,
+  RunnerApiError,
+} from "./api-response";
 import { stripeTestSessionId } from "./stripe-checkout-url";
 
 // The preview webhook rejects usage-pack snapshots with malformed UUIDs.
@@ -147,6 +152,36 @@ async function deliver(
   }
 }
 
+// The SDK may wrap a network or non-JSON response without an HTTP status.
+// Preserve the operation and error class, never a provider message or URL.
+async function stripeRequest<T>(
+  operation: string,
+  request: Promise<T>,
+): Promise<T> {
+  try {
+    return await request;
+  } catch (error) {
+    if (!(error instanceof Stripe.errors.StripeError)) throw error;
+    const requestId = /^req_[a-zA-Z0-9]+$/.test(error.requestId)
+      ? error.requestId
+      : "unavailable";
+    const detail = isObject(error.raw) ? error.raw.detail : undefined;
+    const cause =
+      isObject(detail) && isObject(detail.cause) ? detail.cause : detail;
+    const reason =
+      isObject(cause) &&
+      typeof cause.code === "string" &&
+      /^(?:E(?:TIMEDOUT|CONNRESET|CONNREFUSED|NOTFOUND|AI_AGAIN|NETUNREACH|PIPE)|UND_ERR_[A-Z_]+)$/.test(
+        cause.code,
+      )
+        ? ` ${cause.code}`
+        : "";
+    throw new RunnerApiError(
+      `Stripe ${operation} failed: ${error.type}${reason} (HTTP ${error.statusCode ?? "unavailable"}, request_id=${requestId})`,
+    );
+  }
+}
+
 export function createRunnerCheckoutProvisioner(preview: PreviewBilling) {
   if (
     !/^(sk|rk)_test_[a-zA-Z0-9_]+$/.test(preview.stripeSecretKey) ||
@@ -163,12 +198,19 @@ export function createRunnerCheckoutProvisioner(preview: PreviewBilling) {
       fetch(url, { ...init, redirect: "error" }),
     ),
   });
+  // This event precedes SDK decoding, even when the response is not JSON.
+  stripe.on("response", ({ status }) => {
+    if (status >= 400) console.error(`Stripe API returned HTTP ${status}`);
+  });
 
   return async (checkoutUrl: string, organizationId: string) => {
     const sessionId = stripeTestSessionId(checkoutUrl);
-    const session = await stripe.checkout.sessions.retrieve(sessionId, {
-      expand: ["customer", "line_items"],
-    });
+    const session = await stripeRequest(
+      "retrieve Checkout",
+      stripe.checkout.sessions.retrieve(sessionId, {
+        expand: ["customer", "line_items"],
+      }),
+    );
     const { customer, metadata } = session;
     if (
       session.id !== sessionId ||
@@ -197,10 +239,13 @@ export function createRunnerCheckoutProvisioner(preview: PreviewBilling) {
     // The preview retains an open Checkout on retry. Use the same purchase
     // identity for both Stripe writes, including after a lost response.
     const key = `runner:${metadata.usagePackSubscriptionId}`;
-    const method = await stripe.paymentMethods.attach(
-      "pm_card_visa",
-      { customer: customer.id },
-      { idempotencyKey: `${key}:card` },
+    const method = await stripeRequest(
+      "attach test card",
+      stripe.paymentMethods.attach(
+        "pm_card_visa",
+        { customer: customer.id },
+        { idempotencyKey: `${key}:card` },
+      ),
     );
     if (
       method.livemode !== false ||
@@ -209,18 +254,21 @@ export function createRunnerCheckoutProvisioner(preview: PreviewBilling) {
     ) {
       throw new RunnerApiError("Stripe did not attach the runner test card");
     }
-    const subscription = await stripe.subscriptions.create(
-      {
-        customer: customer.id,
-        items,
-        metadata,
-        default_payment_method: method.id,
-        payment_behavior: "error_if_incomplete",
-        // Ephemeral CI customers should not accumulate monthly test invoices.
-        cancel_at_period_end: true,
-        expand: ["latest_invoice"],
-      },
-      { idempotencyKey: `${key}:subscription` },
+    const subscription = await stripeRequest(
+      "create subscription",
+      stripe.subscriptions.create(
+        {
+          customer: customer.id,
+          items,
+          metadata,
+          default_payment_method: method.id,
+          payment_behavior: "error_if_incomplete",
+          // Ephemeral CI customers should not accumulate monthly test invoices.
+          cancel_at_period_end: true,
+          expand: ["latest_invoice"],
+        },
+        { idempotencyKey: `${key}:subscription` },
+      ),
     );
     const invoice = paidInvoice(subscription, customer.id, metadata, items);
 
