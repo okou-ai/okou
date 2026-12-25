@@ -211,6 +211,11 @@ internal interface ComposeRuleFixture {
 
     fun <T> onIdle(block: () -> T): T = compose.runOnIdle(block)
 
+    fun updateAndSettle(action: () -> Unit) {
+        compose.runOnIdle(action)
+        compose.waitForIdle()
+    }
+
     fun waitIdle(timeoutMillis: Long = 10_000, condition: () -> Boolean) =
         compose.waitUntil(timeoutMillis) { compose.runOnIdle(condition) }
 
