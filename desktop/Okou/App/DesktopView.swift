@@ -1732,13 +1732,16 @@ private struct WorkspacePicker: View {
   }
 }
 
-private struct BrandImage: View {
+struct BrandImage: View {
   let name: String
+  var template = false
   var body: some View {
     if let url = Bundle.main.url(forResource: name, withExtension: "png"),
       let image = NSImage(contentsOf: url)
     {
-      Image(nsImage: image).resizable().scaledToFit().accessibilityHidden(true)
+      Image(nsImage: image)
+        .renderingMode(template ? .template : .original)
+        .resizable().scaledToFit().accessibilityHidden(true)
     }
   }
 }

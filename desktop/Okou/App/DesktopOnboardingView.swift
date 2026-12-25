@@ -77,8 +77,7 @@ struct DesktopOnboardingView: View {
   private func subscriptionRow(_ provider: SetupSubscription) -> some View {
     let status = setup.status(provider)
     let row = HStack(spacing: 11) {
-      provider.logo.resizable().scaledToFit().frame(width: 27, height: 27)
-        .accessibilityHidden(true)
+      provider.logo.frame(width: 27, height: 27)
       VStack(alignment: .leading, spacing: 2) {
         Text(provider.rawValue).font(.system(size: 14, weight: .semibold))
         Text(provider.plan).font(.system(size: 12)).foregroundStyle(.secondary)
@@ -209,11 +208,11 @@ struct DesktopOnboardingView: View {
 }
 
 extension SetupSubscription {
-  fileprivate var logo: Image {
+  @MainActor @ViewBuilder fileprivate var logo: some View {
     switch self {
-    case .codex: Image("openai").renderingMode(.template)
-    case .claude: Image("anthropic")
-    case .google: Image("google")
+    case .codex: BrandImage(name: "openai", template: true)
+    case .claude: BrandImage(name: "anthropic")
+    case .google: BrandImage(name: "google")
     }
   }
 
