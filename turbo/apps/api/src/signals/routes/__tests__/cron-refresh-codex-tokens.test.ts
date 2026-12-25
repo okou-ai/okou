@@ -1,15 +1,25 @@
 import { randomUUID } from "node:crypto";
 import { HttpResponse } from "msw";
 import { cronRefreshCodexTokensContract } from "@okouai/api-contracts/contracts/cron";
-import { describe, expect, it } from "vitest";
+import { webhookSubscriptionUsageContract } from "@okouai/api-contracts/contracts/webhooks";
+import { describe, expect, it, onTestFinished } from "vitest";
 
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import { mockEnv, mockOptionalEnv } from "../../../lib/env";
+import {
+  getSecretKmsClient,
+  setSecretKmsClientForTests,
+} from "../../../lib/secret-kms-client";
 import { mockNow, now } from "../../../lib/time";
 import { server } from "../../../mocks/server";
+import { webhooksSubscriptionUsageRoutes } from "../webhooks-subscription-usage";
+import { makeCodexAuthJson } from "./helpers/api-bdd-auth-device";
+import { createRunsApi } from "./helpers/api-bdd-runs";
 import { codexRefreshHandler } from "./helpers/codex-refresh";
 import { createCodexRefreshFixture } from "./helpers/codex-refresh-fixture";
+import { publicChatActor } from "./helpers/public-chat-actor";
+import { useSecretKmsProbe } from "./helpers/secret-kms-probe";
 
 const context = testContext();
 const {
@@ -353,5 +363,244 @@ describe("GET /api/cron/refresh-codex-tokens", () => {
       [200],
     );
     expect(refreshCount).toBe(1);
+  });
+
+  it("scopes sibling loading to due account identities without decrypting unrelated non-due bindings", async () => {
+    mockEnv("CRON_SECRET", "codex-cron-secret");
+    mockOptionalEnv("CODEX_OAUTH_CLIENT_ID", "codex-client-id");
+    mockNow(BASE_TIME);
+
+    const previousKms = getSecretKmsClient();
+    const unrelatedDataKeys = new Set<string>();
+    const decryptedDuringCron = new Set<string>();
+    let trackUnrelatedKeys = false;
+    let trackCronDecrypts = false;
+    const dataKeyPlaintext = Buffer.from(
+      "0123456789abcdef0123456789abcdef",
+      "utf8",
+    );
+    useSecretKmsProbe(
+      (request, callNumber) => {
+        const encryptedKeyLabel = `kms-key-${callNumber}-${randomUUID()}`;
+        if (trackUnrelatedKeys) {
+          unrelatedDataKeys.add(encryptedKeyLabel);
+        }
+        return Promise.resolve({
+          keyId: request.keyId,
+          plaintext: dataKeyPlaintext,
+          encryptedDataKey: Buffer.from(encryptedKeyLabel, "utf8"),
+        });
+      },
+      (request) => {
+        if (trackCronDecrypts) {
+          decryptedDuringCron.add(
+            Buffer.from(request.ciphertext).toString("utf8"),
+          );
+        }
+        return Promise.resolve(dataKeyPlaintext);
+      },
+    );
+    onTestFinished(() => {
+      setSecretKmsClientForTests(previousKms);
+    });
+
+    const app = setupApp({ context, routes });
+    const cronClient = app(cronRefreshCodexTokensContract);
+
+    const sharedRefreshToken = `rt_scoped_shared_${randomUUID()}`;
+    const rotatedRefreshToken = `rt_scoped_rotated_${randomUUID()}`;
+    const unrelatedRefreshToken = `rt_scoped_unrelated_${randomUUID()}`;
+    const sharedAccountId = `acct_scoped_shared_${randomUUID()}`;
+    const unrelatedAccountId = `acct_scoped_unrelated_${randomUUID()}`;
+    const sharedEmail = `scoped-shared-${randomUUID()}@example.test`;
+    const unrelatedEmail = `scoped-unrelated-${randomUUID()}@example.test`;
+
+    const expSoonSeconds = Math.floor((BASE_TIME + 2 * HOUR_MS) / 1000);
+    const expLaterSeconds = Math.floor((BASE_TIME + 5 * DAY_MS) / 1000);
+    const expFarSeconds = Math.floor((BASE_TIME + 30 * DAY_MS) / 1000);
+    const rotatedExpSeconds = Math.floor((BASE_TIME + 10 * DAY_MS) / 1000);
+
+    await connectCodexMember(app, {
+      orgId: `org_${randomUUID()}`,
+      userId: `user_${randomUUID()}`,
+      accountId: sharedAccountId,
+      email: sharedEmail,
+      accessToken: encodeJwt({ exp: expSoonSeconds, jti: "at_scoped_due" }),
+      refreshToken: sharedRefreshToken,
+      expSeconds: expSoonSeconds,
+    });
+    await connectCodexMember(app, {
+      orgId: `org_${randomUUID()}`,
+      userId: `user_${randomUUID()}`,
+      accountId: sharedAccountId,
+      email: sharedEmail,
+      accessToken: encodeJwt({
+        exp: expLaterSeconds,
+        jti: "at_scoped_sibling",
+      }),
+      refreshToken: sharedRefreshToken,
+      expSeconds: expLaterSeconds,
+    });
+
+    trackUnrelatedKeys = true;
+    await connectCodexMember(app, {
+      orgId: `org_${randomUUID()}`,
+      userId: `user_${randomUUID()}`,
+      accountId: unrelatedAccountId,
+      email: unrelatedEmail,
+      accessToken: encodeJwt({
+        exp: expFarSeconds,
+        jti: "at_scoped_unrelated",
+      }),
+      refreshToken: unrelatedRefreshToken,
+      expSeconds: expFarSeconds,
+    });
+    trackUnrelatedKeys = false;
+    expect(unrelatedDataKeys.size).toBeGreaterThan(0);
+
+    const refreshedTokens: string[] = [];
+    server.use(
+      codexRefreshHandler(
+        [sharedRefreshToken, rotatedRefreshToken, unrelatedRefreshToken],
+        (refreshToken) => {
+          refreshedTokens.push(refreshToken);
+          return HttpResponse.json({
+            access_token: encodeJwt({
+              exp: rotatedExpSeconds,
+              jti: `at_scoped_rot_${randomUUID()}`,
+            }),
+            refresh_token: rotatedRefreshToken,
+          });
+        },
+      ),
+    );
+
+    trackCronDecrypts = true;
+    await accept(
+      cronClient.refresh({
+        headers: { authorization: "Bearer codex-cron-secret" },
+      }),
+      [200],
+    );
+    trackCronDecrypts = false;
+
+    expect(refreshedTokens).toStrictEqual([sharedRefreshToken]);
+    for (const unrelatedKey of unrelatedDataKeys) {
+      expect(decryptedDuringCron).not.toContain(unrelatedKey);
+    }
+
+    // Both siblings rotated together: advancing to +9.5d refreshes the group
+    // once with the rotated refresh token.
+    mockNow(BASE_TIME + 9 * DAY_MS + 12 * HOUR_MS);
+    await accept(
+      cronClient.refresh({
+        headers: { authorization: "Bearer codex-cron-secret" },
+      }),
+      [200],
+    );
+    expect(refreshedTokens).toStrictEqual([
+      sharedRefreshToken,
+      rotatedRefreshToken,
+    ]);
+  });
+
+  it("refreshes bindings with cleared token_expires_at ahead of dated due bindings", async () => {
+    mockEnv("CRON_SECRET", "codex-cron-secret");
+    mockOptionalEnv("CODEX_OAUTH_CLIENT_ID", "codex-client-id");
+    mockNow(BASE_TIME);
+
+    const app = setupApp({ context, routes });
+    const cronClient = app(cronRefreshCodexTokensContract);
+    const datedRefreshToken = `rt_order_dated_${randomUUID()}`;
+    const nullExpiryRefreshToken = `rt_order_null_${randomUUID()}`;
+    const expSoonSeconds = Math.floor((BASE_TIME + 2 * HOUR_MS) / 1000);
+    const expFarSeconds = Math.floor((BASE_TIME + 10 * DAY_MS) / 1000);
+    const rotatedExpSeconds = Math.floor((BASE_TIME + 12 * DAY_MS) / 1000);
+
+    await connectCodexMember(app, {
+      orgId: `org_${randomUUID()}`,
+      userId: `user_${randomUUID()}`,
+      accountId: `acct_order_dated_${randomUUID()}`,
+      email: `order-dated-${randomUUID()}@example.test`,
+      accessToken: encodeJwt({ exp: expSoonSeconds, jti: "at_order_dated" }),
+      refreshToken: datedRefreshToken,
+      expSeconds: expSoonSeconds,
+    });
+
+    const nullOwner = await publicChatActor(context, {
+      stripeTransport: "http",
+      skipPersonalModel: true,
+    });
+    const runs = createRunsApi(context);
+    const { providerId: nullAccountId } =
+      await runs.createPersonalModelProvider(nullOwner.actor, {
+        type: "codex-oauth-token",
+        authMethod: "auth_json",
+        secrets: {
+          CODEX_AUTH_JSON: makeCodexAuthJson({
+            accountId: `acct_order_null_${randomUUID()}`,
+            email: `order-null-${randomUUID()}@example.test`,
+            accessToken: encodeJwt({
+              exp: expFarSeconds,
+              jti: "at_order_null",
+            }),
+            refreshToken: nullExpiryRefreshToken,
+            accessTokenExpiresAt: expFarSeconds,
+            idTokenExpiresAt: expFarSeconds,
+          }),
+        },
+      });
+    const { runId } = await nullOwner.sendChatRun(nullOwner.actor, {
+      model: "gpt-6-sol",
+      prompt: "Clear token_expires_at via codex_usage 401",
+    });
+    const execution = await nullOwner.executionInput(runId);
+
+    // Public codex_usage 401 clears token_expires_at to NULL on this binding.
+    const usageApp = setupApp({
+      context,
+      routes: webhooksSubscriptionUsageRoutes,
+    });
+    await accept(
+      usageApp(webhookSubscriptionUsageContract).publish({
+        headers: { authorization: `Bearer ${execution.firewallToken}` },
+        body: {
+          accountId: nullAccountId,
+          endpoint: "codex_usage",
+          observedAtMs: now(),
+          httpStatus: 401,
+        },
+      }),
+      [200],
+    );
+
+    const observedOrder: string[] = [];
+    server.use(
+      codexRefreshHandler(
+        [nullExpiryRefreshToken, datedRefreshToken],
+        (refreshToken) => {
+          observedOrder.push(refreshToken);
+          return HttpResponse.json({
+            access_token: encodeJwt({
+              exp: rotatedExpSeconds,
+              jti: `at_order_rot_${randomUUID()}`,
+            }),
+            refresh_token: `rt_order_rot_${randomUUID()}`,
+          });
+        },
+      ),
+    );
+
+    await accept(
+      cronClient.refresh({
+        headers: { authorization: "Bearer codex-cron-secret" },
+      }),
+      [200],
+    );
+
+    expect(observedOrder).toStrictEqual([
+      nullExpiryRefreshToken,
+      datedRefreshToken,
+    ]);
   });
 });

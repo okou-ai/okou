@@ -155,6 +155,8 @@
     "src/signals/services/telegram-queued-launch-context.service.ts",
     "src/signals/services/antigravity-oauth-client.ts",
     "src/signals/services/antigravity-run-credential.service.ts",
+    "src/signals/services/codex-auth-json-parser.ts",
+    "src/signals/services/codex-token-refresh.service.ts",
     "src/signals/services/launch-framework.ts",
     "src/signals/services/thread-claim-run.service.ts",
     "src/signals/services/thread-context.signals.ts",
