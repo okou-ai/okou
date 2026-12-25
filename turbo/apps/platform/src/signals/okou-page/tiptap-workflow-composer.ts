@@ -1741,6 +1741,7 @@ interface WorkflowComposerRuntime {
   trackDevice(chip: DeviceChip, mounted: boolean): void;
   update(editor: Editor): void;
   selectionUpdate(editor: Editor): void;
+  slashQueryChange(): void;
   suggestionQueryChange(): void;
   focus(editor: Editor): void;
   pointerUp(editor: Editor): void;
@@ -2073,6 +2074,7 @@ function refreshWorkflowComposerLocalization(
 function resetMountedWorkflowRuntime(runtime: WorkflowComposerRuntime): void {
   runtime.update = () => {};
   runtime.selectionUpdate = () => {};
+  runtime.slashQueryChange = () => {};
   runtime.suggestionQueryChange = () => {};
   runtime.focus = () => {};
   runtime.pointerUp = () => {};
@@ -2530,7 +2532,7 @@ function createSuggestionQueryMountCommand({
 >) {
   return command(({ get, set }, signal: AbortSignal) => {
     let slashOpen = false;
-    runtime.suggestionQueryChange = () => {
+    runtime.slashQueryChange = () => {
       if (signal.aborted) {
         return;
       }
@@ -2544,7 +2546,10 @@ function createSuggestionQueryMountCommand({
         );
       }
       slashOpen = active;
-      if (onMentionQueryChange$) {
+    };
+    runtime.suggestionQueryChange = () => {
+      runtime.slashQueryChange();
+      if (onMentionQueryChange$ && !signal.aborted) {
         const textblock =
           get(caretIndex$) >= 0 && get(editorInteractionActiveState$)
             ? activeTextblock(editor)
@@ -3164,6 +3169,7 @@ function createWorkflowComposerRuntime(
     trackDevice() {},
     update(_editor: Editor): void {},
     selectionUpdate(_editor: Editor): void {},
+    slashQueryChange(): void {},
     suggestionQueryChange(): void {},
     focus(_editor: Editor): void {},
     pointerUp(_editor: Editor): void {},
@@ -3527,7 +3533,8 @@ export function createWorkflowComposerSignals(
       compositionGate,
       (query) => {
         set(compositionQuery$, query);
-        runtime.suggestionQueryChange();
+        // Preedit changes slash matching only. Mentions follow the editor document.
+        runtime.slashQueryChange();
         set(selectedSuggestionIndexState$, null);
         set(previewSuggestionIndexState$, null);
       },

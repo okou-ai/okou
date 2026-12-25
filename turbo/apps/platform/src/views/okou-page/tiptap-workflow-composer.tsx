@@ -275,6 +275,7 @@ interface ComposerSuggestionKeyDownContext {
   readonly suggestionOrder: readonly number[];
   readonly selectedSuggestionIndex: number;
   readonly showSuggestionMenu: boolean;
+  readonly workflowsLoading: boolean;
   readonly setSelectedSuggestionIndex: (index: number) => void;
   readonly closeSuggestionMenu: () => void;
   readonly selectSuggestion: (index: number) => void;
@@ -338,9 +339,9 @@ function crossesSuggestionSubmenu(
   return context.crossSuggestionSubmenu(event.key === "ArrowRight" ? 1 : -1);
 }
 
-function isPlainTab(event: KeyboardEvent): boolean {
+function isPlainKey(event: KeyboardEvent, key: "Tab" | "Enter"): boolean {
   return (
-    event.key === "Tab" &&
+    event.key === key &&
     !event.shiftKey &&
     !event.altKey &&
     !event.ctrlKey &&
@@ -438,6 +439,11 @@ function handleSuggestionMenuKeyDown(
   ) {
     event.preventDefault();
     context.selectSuggestion(context.selectedSuggestionIndex);
+    return true;
+  }
+  if (context.workflowsLoading && isPlainKey(event, "Enter")) {
+    // Never send a partial slash query while its choices are still loading.
+    event.preventDefault();
     return true;
   }
   if (event.key === "Escape") {
@@ -553,23 +559,27 @@ function useComposerWorkflowSuggestions(
   const workflowsLoadable = useLastLoadable(composer.workflow.workflows$);
   const workspaceSkills = useLastResolved(composer.workflow.workspaceSkills$);
   const recency = useLoadable(composer.suggestion.recentWorkflowIds$);
-  const recentIds = recency.state === "hasData" ? recency.data : [];
+  if (query === undefined) {
+    return { workflows: [], loading: false };
+  }
   // Switching from @ to / can retain the inactive null during the first read.
   const requested =
     workflowsLoadable.state === "hasData" ? workflowsLoadable.data : undefined;
+  if (
+    workflowsLoadable.state === "loading" ||
+    requested === null ||
+    recency.state === "loading"
+  ) {
+    return { workflows: [], loading: true };
+  }
   const workflows = buildComposerSlashWorkflows(
     requested ?? [],
     workspaceSkills ?? null,
   );
+  const recentIds = recency.state === "hasData" ? recency.data : [];
   return {
-    workflows:
-      query === undefined || recency.state === "loading"
-        ? []
-        : findWorkflowQueryMatches(workflows, query, recentIds),
-    loading:
-      workflowsLoadable.state === "loading" ||
-      requested === null ||
-      recency.state === "loading",
+    workflows: findWorkflowQueryMatches(workflows, query, recentIds),
+    loading: false,
   };
 }
 
@@ -885,6 +895,7 @@ function useComposerSuggestionMenu({
       suggestionOrder,
       selectedSuggestionIndex: selectedIndex,
       showSuggestionMenu: open,
+      workflowsLoading: workflowResult.loading,
       setSelectedSuggestionIndex: setSelectedIndex,
       closeSuggestionMenu: close,
       selectSuggestion,
@@ -1161,7 +1172,7 @@ function useFollowupPlaceholder(
         handleKeyDown: tabEnabled
           ? (view, event) => {
               return (
-                isPlainTab(event) &&
+                isPlainKey(event, "Tab") &&
                 event.target === view.dom &&
                 !event.isComposing &&
                 event.keyCode !== 229 &&

@@ -456,6 +456,32 @@ async function sendWorkflow(editor: HTMLElement, name: string) {
   });
 }
 
+test("Enter keeps the draft until the slash search can select a recent workflow", async () => {
+  const id = installWorkflows();
+  context.mocks.data.userPreferences({ sendMode: "enter" });
+  const history = context.mocks.deferred<void>();
+  context.mocks.api(workflowsCollectionContract.recent, async ({ respond }) => {
+    await history.promise;
+    return respond(200, { workflowIds: [id("zulu")] });
+  });
+  const editor = await openPage();
+  try {
+    await fill(editor, "Draft /qz");
+    await screen.findByText("Loading workflows...");
+    await waitFor(() => {
+      expect(button("Send")).toBeEnabled();
+    });
+    await userEvent.keyboard("{Enter}");
+    expect(editor.textContent).toBe("Draft /qz");
+  } finally {
+    history.resolve();
+  }
+
+  await slashChoice("qz-zulu");
+  await userEvent.keyboard("{Enter}");
+  expect(editor).toHaveTextContent("Draft /qz-zulu");
+});
+
 test("A failed sync reads only the current workspace's saved history", async () => {
   const id = installWorkflows();
   mockCache({

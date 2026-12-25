@@ -375,9 +375,27 @@ test("a missing folder can be opened by retrying the same path after it becomes 
   ).resolves.toBeInTheDocument();
 });
 
-test("suggests the local folder's files for an @ mention through the node tunnel", async () => {
+test("IME preedit preserves the in-flight file search for an unchanged @ mention", async () => {
   installDesktopDevice();
-  mockTunnelNode(context, { nodeId: CONNECTION_ID, fs: homeFolderFs });
+  const searching = context.mocks.deferred<void>();
+  const results = context.mocks.deferred<void>();
+  let filesMoved = false;
+  mockTunnelNode(context, {
+    nodeId: CONNECTION_ID,
+    fs: async (request) => {
+      if (
+        request.path === "/v1/fs/search" &&
+        request.query.get("q") === "read"
+      ) {
+        if (filesMoved) {
+          return { status: 200, body: { items: [], truncated: false } };
+        }
+        searching.resolve();
+        await results.promise;
+      }
+      return homeFolderFs(request);
+    },
+  });
   const localProject = {
     ...project("Okou"),
     connectionId: CONNECTION_ID,
@@ -399,7 +417,20 @@ test("suggests the local folder's files for an @ mention through the node tunnel
     path: `/chats/${thread.id}`,
   });
 
-  await fill(await findComposerEditor(), "@read");
+  const editor = await findComposerEditor();
+  await fill(editor, "@read");
+  await searching.promise;
+  // Only the search already in flight has a snapshot of the original files.
+  filesMoved = true;
+  fireEvent.compositionStart(editor);
+  fireEvent(
+    editor,
+    Object.assign(new Event("compositionupdate", { bubbles: true }), {
+      data: "w",
+    }),
+  );
+  fireEvent.compositionEnd(editor, { data: "" });
+  results.resolve();
 
   const menu = await screen.findByTestId("chat-thread-suggestion-menu");
   await expect(
