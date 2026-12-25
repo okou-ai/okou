@@ -524,18 +524,17 @@ internal class OkouLiveTransitionTest : OkouLiveTransitionFixture() {
                                     ConversationFindHighlight(findTarget, { highlightReveals++ }),
                                 ),
                         )
+                        val previews = remember {
+                            object : ComposerAttachmentPreviews {
+                                override val openUploaded: (ChatAttachmentReference) -> Unit = {}
+                            }
+                        }
                         ChatDraftAttachments(
                             model = composer,
                             attachments = listOf(attachment),
                             progress = emptyMap(),
                             reselect = {},
-                            previews =
-                                remember {
-                                    object : ComposerAttachmentPreviews {
-                                        override val openUploaded:
-                                            (ChatAttachmentReference) -> Unit = {}
-                                    }
-                                },
+                            previews = previews,
                             openLocalPreview = {},
                             restoreImage = if (imageFocusRestored == 0) attachment.key else null,
                             onImageFocusRestored = { imageFocusRestored++ },

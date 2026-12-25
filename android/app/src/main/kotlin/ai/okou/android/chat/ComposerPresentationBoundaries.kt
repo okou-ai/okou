@@ -21,8 +21,10 @@ internal interface ComposerModelControls {
     val opens: Boolean
     val needsAttention: Boolean
     val catalogUnavailable: Boolean
+
     val hasPicker: Boolean
         get() = true
+
     val listPageTitle: String
     val optionsOwner: Any?
 
@@ -74,6 +76,9 @@ internal data class ChatDraftPreviewReturn(
     val restoreKeyboard: Boolean,
 )
 
+internal typealias UploadedAttachmentThumbnail =
+    @Composable (ChatAttachmentReference, Modifier) -> Unit
+
 /**
  * Host-supplied external attachment previews and file actions. Local attachment editing, staging,
  * uploads, and focus restoration remain inside the composer.
@@ -83,7 +88,7 @@ internal interface ComposerAttachmentPreviews {
     val openUploaded: ((ChatAttachmentReference) -> Unit)?
         get() = null
 
-    val uploadedImageThumbnail: (@Composable (ChatAttachmentReference, Modifier) -> Unit)?
+    val uploadedImageThumbnail: UploadedAttachmentThumbnail?
         get() = null
 
     fun canPreviewLocalFile(contentType: String, filename: String): Boolean = false
@@ -96,14 +101,14 @@ internal interface ComposerAttachmentPreviews {
         file: LocalFileState,
         tooLarge: Boolean,
         onClose: () -> Unit,
-    ) {}
+    ) = Unit
 
     @Composable
     fun ModalPreview(
         visit: ChatDraftPreviewVisit,
         attachments: List<DraftChatAttachment>,
         onClose: () -> Unit,
-    ) {}
+    ) = Unit
 }
 
 /**

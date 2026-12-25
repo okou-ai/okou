@@ -507,14 +507,14 @@ internal fun ChatComposerField(
         blockHandles.values.forEach { it.controller.synchronize() }
     }
     val latestSynchronizeAll by rememberUpdatedState(::synchronizeAll)
-    val captureDestinationReturn = rememberUpdatedState {
+    val captureDestinationReturn = rememberUpdatedState<() -> Unit> {
         synchronizeAll()
         destinationReturnFocus.value =
             if (anyEditorFocused) latestActiveInputState.value.draftPosition() to imeVisible
             else null
         destinationPicker?.open()
     }
-    val openDestination = remember(target.key) { { captureDestinationReturn.value() } }
+    val openDestination: () -> Unit = remember(target.key) { { captureDestinationReturn.value() } }
     val workspaceSendPending = state.workspaceSendPending
     val canChooseDestination =
         hasDestinationPicker &&
@@ -564,27 +564,25 @@ internal fun ChatComposerField(
             editAvailable && (target.suggestionId == null || (hasDraft && entry.pending == null)),
         )
     val uploadedAttachmentReturn = rememberUploadedAttachmentReturn(target.key)
-    val resolvedAttachmentPreviews =
-        attachmentPreviews?.let { previews ->
-            val openUploaded = previews.openUploaded
-            if (openUploaded == null) previews
-            else
-                remember(previews, openUploaded) {
-                    object : ComposerAttachmentPreviews by previews {
-                        override val openUploaded: (ChatAttachmentReference) -> Unit = {
-                            attachment ->
-                            latestSynchronizeAll()
-                            uploadedAttachmentReturn.value =
-                                UploadedAttachmentReturn(
-                                    latestActiveInputState.value.selection,
-                                    latestAnyEditorFocused.value,
-                                    latestImeVisible.value,
-                                )
-                            openUploaded(attachment)
-                        }
+    val resolvedAttachmentPreviews = attachmentPreviews?.let { previews ->
+        val openUploaded = previews.openUploaded
+        if (openUploaded == null) previews
+        else
+            remember(previews, openUploaded, uploadedAttachmentReturn) {
+                object : ComposerAttachmentPreviews by previews {
+                    override val openUploaded: (ChatAttachmentReference) -> Unit = { attachment ->
+                        latestSynchronizeAll()
+                        uploadedAttachmentReturn.value =
+                            UploadedAttachmentReturn(
+                                latestActiveInputState.value.selection,
+                                latestAnyEditorFocused.value,
+                                latestImeVisible.value,
+                            )
+                        openUploaded(attachment)
                     }
                 }
-        }
+            }
+    }
     controller.editingEnabled = editingEnabled && !state.hasFeedback
     controller.currentShortWindow = shortWindow
     val context = LocalContext.current
@@ -771,8 +769,7 @@ internal fun ChatComposerField(
         haptics(OkouHaptic.Send)
         focus.clearFocus()
         beforeSend()
-        if (submitInPlace == null)
-            editor.send(target, modelControls?.resolveSendPolicy(), skip)
+        if (submitInPlace == null) editor.send(target, modelControls?.resolveSendPolicy(), skip)
         else submitInPlace(skip)
         return true
     }

@@ -259,8 +259,8 @@ private class WorkspaceComposerModelControls(
         backFocus: FocusRequester,
     ) {
         ChatOptionsModelPage(
-            page = if (listPage) ModelPickerPage.List else ModelPickerPage.Settings,
-            openPage = { next -> openList(next == ModelPickerPage.List) },
+            page = if (listPage) ModelPickerPage.Models else ModelPickerPage.Settings,
+            openPage = { next -> openList(next == ModelPickerPage.Models) },
             focusedModel = focusedModel,
             composer = composer,
             target = target,

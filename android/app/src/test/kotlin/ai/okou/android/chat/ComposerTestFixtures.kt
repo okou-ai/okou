@@ -24,6 +24,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.dismiss
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.ViewModelStore
 import java.io.File
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -199,15 +200,12 @@ internal data class FakeUnsupportedFileCall(
 internal class FakeComposerAttachmentPreviews(
     override val openUploaded: ((ChatAttachmentReference) -> Unit)? = null,
     renderUploadedThumbnail: Boolean = false,
-    private val previewableLocalFile: (contentType: String, filename: String) -> Boolean = { _, _ ->
-        false
-    },
+    private val previewableLocalFile: (String, String) -> Boolean = { _, _ -> false },
 ) : ComposerAttachmentPreviews {
     val unsupportedCalls = mutableListOf<FakeUnsupportedFileCall>()
     val modalVisits = mutableListOf<ChatDraftPreviewVisit>()
 
-    override val uploadedImageThumbnail:
-        (@Composable (ChatAttachmentReference, Modifier) -> Unit)? =
+    override val uploadedImageThumbnail: UploadedAttachmentThumbnail? =
         if (renderUploadedThumbnail) {
             { reference, modifier ->
                 Box(modifier.testTag("fake-uploaded-thumbnail-${reference.id}"))
@@ -329,41 +327,43 @@ internal class FakeComposerDestinationPicker(
         onSelect: (DraftSendDestination) -> Unit,
     ) {
         if (!visible || !openState) return
-        Column(Modifier.testTag("fake-destination-overlay")) {
-            Button(
-                onClick = {
-                    onSelect(DraftSendDestination())
-                    openState = false
-                },
-                modifier = Modifier.testTag("fake-destination-outside"),
-            ) {
-                Text("Outside projects")
-            }
-            projects.forEach { (id, name) ->
+        Dialog(onDismissRequest = { openState = false }) {
+            Column(Modifier.testTag("fake-destination-overlay")) {
                 Button(
                     onClick = {
-                        onSelect(DraftSendDestination(projectId = id))
+                        onSelect(DraftSendDestination())
                         openState = false
                     },
-                    modifier = Modifier.testTag("fake-destination-project-$id"),
+                    modifier = Modifier.testTag("fake-destination-outside"),
                 ) {
-                    Text(name)
+                    Text("Outside projects")
                 }
-            }
-            Button(
-                onClick = {
-                    onSelect(DraftSendDestination(projectName = newProjectName))
-                    openState = false
-                },
-                modifier = Modifier.testTag("fake-destination-name-new"),
-            ) {
-                Text("Name $newProjectName")
-            }
-            Button(
-                onClick = { openState = false },
-                modifier = Modifier.testTag("fake-destination-dismiss"),
-            ) {
-                Text("Dismiss destination")
+                projects.forEach { (id, name) ->
+                    Button(
+                        onClick = {
+                            onSelect(DraftSendDestination(projectId = id))
+                            openState = false
+                        },
+                        modifier = Modifier.testTag("fake-destination-project-$id"),
+                    ) {
+                        Text(name)
+                    }
+                }
+                Button(
+                    onClick = {
+                        onSelect(DraftSendDestination(projectName = newProjectName))
+                        openState = false
+                    },
+                    modifier = Modifier.testTag("fake-destination-name-new"),
+                ) {
+                    Text("Name $newProjectName")
+                }
+                Button(
+                    onClick = { openState = false },
+                    modifier = Modifier.testTag("fake-destination-dismiss"),
+                ) {
+                    Text("Dismiss destination")
+                }
             }
         }
     }

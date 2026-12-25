@@ -43,6 +43,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.text.TextRange
@@ -66,10 +67,13 @@ import org.robolectric.annotation.Config
 @Config(qualifiers = "en-rUS-w400dp-h800dp")
 internal class ComposerEditorBoundaryUiTest : ActivityFileFixture() {
     private val target = ComposerTarget()
-    private val workProfile =
-        ComputerChromeProfile("11223300-0000-4000-8000-000000000001", "Work")
+    private val workProfile = ComputerChromeProfile("11223300-0000-4000-8000-000000000001", "Work")
     private val personalProfile =
         ComputerChromeProfile("44556600-0000-4000-8000-000000000002", "Personal")
+
+    private fun ChatComposerModel.savedChromeProfiles(): List<ComputerChromeProfile> =
+        (uiState.value.mentions(target).single().target as ComposerMentionTarget.Computer)
+            .chromeProfiles
 
     private fun str(id: Int) = compose.activity.getString(id)
 
@@ -126,14 +130,13 @@ internal class ComposerEditorBoundaryUiTest : ActivityFileFixture() {
                 label = "GPT Test",
                 needsAttention = true,
                 listPageTitle = "Pick a model",
-                sendPolicy =
-                    DraftModelPolicy {
-                        ResolvedDraftModel(
-                            model = "resolved-model",
-                            reasoningEffort = CreateThreadRequestReasoningEffort.HIGH,
-                            fast = true,
-                        )
-                    },
+                sendPolicy = DraftModelPolicy {
+                    ResolvedDraftModel(
+                        model = "resolved-model",
+                        reasoningEffort = CreateThreadRequestReasoningEffort.HIGH,
+                        fast = true,
+                    )
+                },
             )
         withDraftComposer(
             compose.activity,
@@ -141,16 +144,18 @@ internal class ComposerEditorBoundaryUiTest : ActivityFileFixture() {
             draft = EditableComposerDraft(dirty = true, text = "Ship it"),
             wrapService = recordingFirstInputs(firstInputs),
         ) { model ->
-            compose.runOnUiThread {
-                model.open(target)
-                model.editDraftModel(target, DraftModelSelection(model = "raw-model", fast = true))
-            }
+            compose.runOnUiThread { model.open(target) }
             compose.setOkouContent {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
                     ChatComposerField(model, target, modelControls = controls)
                 }
             }
             waitExists(hasTestTag("composer-model"))
+            waitMainIdle { model.uiState.value.journal != null }
+            compose.runOnIdle {
+                model.editDraftModel(target, DraftModelSelection(model = "raw-model", fast = true))
+            }
+            waitMainIdle { model.uiState.value.draftModel(target)?.model == "raw-model" }
             val expectedState = "GPT Test, ${str(R.string.composer_model_attention)}"
             node(hasTestTag("composer-model") and hasStateDescription(expectedState))
                 .assertIsDisplayed()
@@ -223,6 +228,7 @@ internal class ComposerEditorBoundaryUiTest : ActivityFileFixture() {
                 }
             }
             // opens == true allows opening the sheet even when enabled == false (failed catalog).
+            waitExists(hasTestTag("composer-model"))
             tag("composer-model").assertIsDisplayed().assertIsEnabled()
 
             compose.runOnIdle { controls.opens = false }
@@ -296,11 +302,15 @@ internal class ComposerEditorBoundaryUiTest : ActivityFileFixture() {
                     }
                 }
             }
-            waitExists(hasTestTag("fake-uploaded-thumbnail-file-1"))
+            waitMainIdle {
+                allUnmergedTags("fake-uploaded-thumbnail-file-1").fetchSemanticsNodes().isNotEmpty()
+            }
             compose.runOnIdle { showThumbnail.value = false }
             unmergedTag("fake-uploaded-thumbnail-file-1").assertDoesNotExist()
             compose.runOnIdle { showThumbnail.value = true }
-            waitExists(hasTestTag("fake-uploaded-thumbnail-file-1"))
+            waitMainIdle {
+                allUnmergedTags("fake-uploaded-thumbnail-file-1").fetchSemanticsNodes().isNotEmpty()
+            }
 
             // Local previewable file routes to host ModalPreview without exposing preview kind.
             desc("spec.md").performClick()
@@ -314,6 +324,7 @@ internal class ComposerEditorBoundaryUiTest : ActivityFileFixture() {
             waitMainIdle { model.draftPreviewVisit == null }
 
             // Opening an uploaded attachment captures and restores editor focus & selection.
+            waitMainIdle { model.uiState.value.journal != null }
             val editor = tag("message_input")
             editor.performClick()
             editor.performSemanticsAction(SemanticsActions.SetSelection) { setSelection ->
@@ -364,6 +375,7 @@ internal class ComposerEditorBoundaryUiTest : ActivityFileFixture() {
                     ChatComposerField(model, target, attachmentPreviews = previews)
                 }
             }
+            waitExists(hasContentDescription("archive.bin"))
             desc("archive.bin").performClick()
             waitExists(hasTestTag("fake-unsupported-file-sheet"))
             assertEquals(LocalFileState.Ready(binFile), previews.unsupportedCalls.last().file)
@@ -371,6 +383,7 @@ internal class ComposerEditorBoundaryUiTest : ActivityFileFixture() {
             tag("fake-unsupported-file-close").performClick()
             tag("fake-unsupported-file-sheet").assertDoesNotExist()
 
+            tag("chat-draft-attachments").performScrollToNode(hasContentDescription("huge.bin"))
             desc("huge.bin").performClick()
             waitExists(hasTestTag("fake-unsupported-file-sheet"))
             assertEquals(LocalFileState.Ready(hugeFile), previews.unsupportedCalls.last().file)
@@ -397,6 +410,7 @@ internal class ComposerEditorBoundaryUiTest : ActivityFileFixture() {
                     ChatComposerField(model, target, destinationPicker = picker)
                 }
             }
+            waitMainIdle { model.uiState.value.journal != null }
             val editor = tag("message_input")
             editor.performClick()
             editor.performTextInput("Draft message")
@@ -446,6 +460,7 @@ internal class ComposerEditorBoundaryUiTest : ActivityFileFixture() {
                     )
                 }
             }
+            waitMainIdle { model.uiState.value.journal != null }
             tag("composer_destination").performClick()
             waitExists(hasTestTag("fake-destination-overlay"))
 
@@ -474,7 +489,9 @@ internal class ComposerEditorBoundaryUiTest : ActivityFileFixture() {
                     )
                 }
             }
-            waitMainIdle { host.activeEditor?.invoke() === model }
+            waitMainIdle {
+                host.activeEditor?.invoke() === model && model.uiState.value.journal != null
+            }
 
             compose.runOnIdle { host.canStop = true }
             desc(str(R.string.controls_stop)).assertIsDisplayed().assertIsEnabled().performClick()
@@ -593,23 +610,13 @@ internal class ComposerEditorBoundaryUiTest : ActivityFileFixture() {
             waitExists(hasText("112233"))
             node(hasText("112233") and isToggleable()).assertIsOff().performClick()
             text(str(R.string.composer_chrome_apply)).performClick()
-            compose.runOnIdle {
-                val saved =
-                    (model.uiState.value.mentions(target).single().target
-                            as ComposerMentionTarget.Computer)
-                        .chromeProfiles
-                assertTrue(saved.isEmpty())
-            }
+            compose.runOnIdle { assertTrue(model.savedChromeProfiles().isEmpty()) }
 
             // Current read applies selected profile cleanly.
             compose.runOnIdle { readCurrent = true }
             node(hasText("112233") and isToggleable()).assertIsOn()
             text(str(R.string.composer_chrome_apply)).performClick()
-            waitMainIdle {
-                (model.uiState.value.mentions(target).single().target
-                        as ComposerMentionTarget.Computer)
-                    .chromeProfiles == listOf(workProfile)
-            }
+            waitMainIdle { model.savedChromeProfiles() == listOf(workProfile) }
             assertNotNull(model.uiState.value.entry(target))
         }
     }

@@ -32,7 +32,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
@@ -73,8 +72,7 @@ private class WorkspaceComposerAttachmentPreviews(
     override val openUploaded: ((ChatAttachmentReference) -> Unit)?,
     private val hostDraftPreviewInRoute: Boolean,
 ) : ComposerAttachmentPreviews {
-    override val uploadedImageThumbnail:
-        (@Composable (ChatAttachmentReference, Modifier) -> Unit)? =
+    override val uploadedImageThumbnail: UploadedAttachmentThumbnail? =
         inlineImages?.let { images ->
             { reference, modifier ->
                 ChatAttachmentImage(
@@ -163,23 +161,19 @@ internal fun ChatDraftPreviewViewer(
                     }
                 is ChatDraftPreviewTarget.File -> {
                     val active = byKey[preview.key]
-                    val filename = active?.filename ?: preview.filename
-                    val contentType = active?.resolvedContentType() ?: preview.contentType
-                    val kind =
-                        localFilePreviewKind(contentType, filename)
-                            ?: localFilePreviewKind(preview.contentType, preview.filename)
+                    val kind = localFilePreviewKind(preview.contentType, preview.filename)
+                    val fileState =
+                        active?.let { LocalFileState.Ready(model.attachmentFile(it.key)) }
+                            ?: LocalFileState.Unavailable
                     listOfNotNull(
                         kind?.let {
                             LocalFilePreviewItem(
                                 accessKey = preview.key,
                                 kind = it,
-                                filename = filename,
-                                contentType = contentType,
+                                filename = active?.filename ?: preview.filename,
+                                contentType = active?.resolvedContentType() ?: preview.contentType,
                                 size = active?.size ?: preview.size,
-                                file =
-                                    active?.let {
-                                        LocalFileState.Ready(model.attachmentFile(it.key))
-                                    } ?: LocalFileState.Unavailable,
+                                file = fileState,
                             )
                         },
                     )
