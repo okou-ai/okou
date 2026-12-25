@@ -617,8 +617,9 @@ internal class RemoteDevicePresenceAndQueueTest : RemoteDeviceDirectoryFixture()
         val listBeforeHostFirst = h.service.listCalls
         val cancelled = mutableListOf<String>()
         val firstDirGate = CompletableDeferred<List<RemoteDeviceItem>>()
-        val firstHostGates =
-            checkedHostIds.associateWith { CompletableDeferred<RemoteDeviceHostPresence>() }
+        val firstHostGates = checkedHostIds.associateWith {
+            CompletableDeferred<RemoteDeviceHostPresence>()
+        }
         h.service.listDevicesHandler = { firstDirGate.await() }
         h.service.hostStatusHandler = { hostId ->
             val gate = firstHostGates[hostId]
@@ -657,8 +658,9 @@ internal class RemoteDevicePresenceAndQueueTest : RemoteDeviceDirectoryFixture()
         h.service.hostCalls.clear()
         val listBeforeDirFirst = h.service.listCalls
         val secondDirGate = CompletableDeferred<List<RemoteDeviceItem>>()
-        val secondHostGates =
-            checkedHostIds.associateWith { CompletableDeferred<RemoteDeviceHostPresence>() }
+        val secondHostGates = checkedHostIds.associateWith {
+            CompletableDeferred<RemoteDeviceHostPresence>()
+        }
         h.service.listDevicesHandler = { secondDirGate.await() }
         h.service.hostStatusHandler = { hostId ->
             val gate = secondHostGates[hostId]
