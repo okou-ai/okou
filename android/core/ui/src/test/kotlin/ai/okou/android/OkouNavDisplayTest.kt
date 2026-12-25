@@ -24,6 +24,10 @@ import androidx.compose.ui.unit.width
 import androidx.lifecycle.*
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.currentStateAsState
+import androidx.navigation3.runtime.NavEntry
+import androidx.navigation3.scene.Scene
+import androidx.navigation3.scene.SceneStrategy
+import androidx.navigation3.scene.SceneStrategyScope
 import androidx.navigationevent.*
 import org.junit.*
 import org.junit.Assert.*
@@ -568,6 +572,89 @@ internal class OkouNavDisplayTest : OkouNavDisplayFixture() {
             pageBounds("nav-page-1").left >= containerBounds.left - 0.5f,
         )
         cancelBack()
+    }
+
+    @Test
+    fun multiPaneSceneScopedLiveTransitionLayerIsNotOverwrittenBySceneLifecycleDecorator() {
+        var coverFirstEntry by mutableStateOf(false)
+        val observedLifecycle = mutableMapOf<Int, Lifecycle.State>()
+        val observedEffective = mutableMapOf<Int, Lifecycle.State>()
+        val observedResumed = mutableMapOf<Int, Boolean>()
+        val observedInteractive = mutableMapOf<Int, Boolean>()
+
+        val twoEntryStrategy =
+            object : SceneStrategy<Int> {
+                override fun SceneStrategyScope<Int>.calculateScene(
+                    entries: List<NavEntry<Int>>,
+                ): Scene<Int>? {
+                    if (entries.size < 2) return null
+                    val first = entries[0]
+                    val second = entries[1]
+                    return object : Scene<Int> {
+                        override val key: Any = "two-entry"
+                        override val entries: List<NavEntry<Int>> = listOf(first, second)
+                        override val previousEntries: List<NavEntry<Int>> = emptyList()
+                        override val content: @Composable () -> Unit = {
+                            Box(Modifier.fillMaxSize()) {
+                                LiveTransitionLayer(
+                                    active = !coverFirstEntry,
+                                    maxLifecycle =
+                                        if (coverFirstEntry) Lifecycle.State.CREATED
+                                        else Lifecycle.State.RESUMED,
+                                    modifier = Modifier.fillMaxSize(),
+                                ) {
+                                    first.Content()
+                                }
+                                Box(Modifier.fillMaxSize()) { second.Content() }
+                            }
+                        }
+                    }
+                }
+            }
+
+        setThemedContent(registerBackInput = false) {
+            val strategies = remember { listOf(twoEntryStrategy) }
+            Box(Modifier.size(300.dp, 240.dp)) {
+                OkouNavDisplay(
+                    backStack = listOf(0, 1),
+                    modifier = Modifier.fillMaxSize(),
+                    sceneStrategies = strategies,
+                ) { page ->
+                    val owner = LocalLifecycleOwner.current
+                    val state by owner.lifecycle.currentStateAsState()
+                    observedLifecycle[page] = state
+                    observedEffective[page] = rememberEffectiveLifecycleState()
+                    observedResumed[page] = rememberDestinationResumed()
+                    observedInteractive[page] = LocalDestinationInteractive.current
+                    Box(Modifier.fillMaxSize().testTag(pageTag(page)))
+                }
+            }
+        }
+
+        assertEquals(Lifecycle.State.RESUMED, observedLifecycle[0])
+        assertEquals(Lifecycle.State.RESUMED, observedEffective[0])
+        assertEquals(true, observedResumed[0])
+        assertEquals(true, observedInteractive[0])
+        assertEquals(Lifecycle.State.RESUMED, observedLifecycle[1])
+        assertEquals(true, observedInteractive[1])
+
+        applyOnIdle { coverFirstEntry = true }
+        compose.waitForIdle()
+        assertEquals(Lifecycle.State.CREATED, observedLifecycle[0])
+        assertEquals(Lifecycle.State.CREATED, observedEffective[0])
+        assertEquals(false, observedResumed[0])
+        assertEquals(false, observedInteractive[0])
+        assertEquals(Lifecycle.State.RESUMED, observedLifecycle[1])
+        assertEquals(Lifecycle.State.RESUMED, observedEffective[1])
+        assertEquals(true, observedResumed[1])
+        assertEquals(true, observedInteractive[1])
+
+        applyOnIdle { coverFirstEntry = false }
+        compose.waitForIdle()
+        assertEquals(Lifecycle.State.RESUMED, observedLifecycle[0])
+        assertEquals(Lifecycle.State.RESUMED, observedEffective[0])
+        assertEquals(true, observedResumed[0])
+        assertEquals(true, observedInteractive[0])
     }
 
     private fun pageBounds(tag: String) =
