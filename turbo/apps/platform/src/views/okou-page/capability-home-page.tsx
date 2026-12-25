@@ -6,7 +6,7 @@ import {
 } from "./chat-page-layout.tsx";
 import { useGet, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
-import { ArrowUpRight, Compass } from "lucide-react";
+import { ArrowUpRight, Compass, Tag } from "lucide-react";
 import {
   Button,
   buttonVariants,
@@ -43,6 +43,7 @@ import {
   HolidayTemplateEntry,
   useHolidayTemplates,
 } from "./holiday-template-page.tsx";
+import { christmasOfferUrl, isChristmasOfferActive } from "./christmas-offer.ts";
 
 /**
  * Every capability card shares one anatomy: copy at the top left, its drawing
@@ -171,6 +172,37 @@ function ExploreCapabilityCard({
         </Button>
       </div>
     </section>
+  );
+}
+
+/**
+ * Holiday 20% off entry in the home header. Sits beside the other header
+ * actions so it costs the home no vertical height and expires automatically
+ * when the campaign ends.
+ */
+function ChristmasOfferLink() {
+  const { t, i18n } = useTranslation();
+  if (!isChristmasOfferActive()) {
+    return null;
+  }
+  return (
+    <a
+      href={christmasOfferUrl(i18n.resolvedLanguage ?? i18n.language)}
+      target="_blank"
+      rel="noopener noreferrer"
+      className={buttonVariants({
+        variant: "quiet",
+        size: "sm",
+        className:
+          "gap-1.5 rounded-full border border-primary/25 bg-primary-50 px-3 text-xs font-semibold tabular-nums text-primary-700 hover:border-primary/40 hover:bg-primary-100 hover:text-primary-700 dark:border-primary-700/60 dark:bg-primary-900/70 dark:text-primary-100 dark:hover:bg-primary-900 dark:hover:text-primary-100",
+      })}
+    >
+      <Tag aria-hidden className="size-3.5 shrink-0" />
+      {t(($) => {
+        return $.billing.sidebar.christmasOffer;
+      })}
+      <ArrowUpRight aria-hidden className="size-3.5 shrink-0 opacity-75" />
+    </a>
   );
 }
 
@@ -557,6 +589,7 @@ export function CapabilityHomePage({
     <ChatPageLayout
       header={
         <ChatPageHeader className="hidden justify-end gap-2 md:flex">
+          <ChristmasOfferLink />
           <ExploreLink />
           <FriendReferralEntry />
           <GetStartedEntry />

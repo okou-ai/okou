@@ -1101,6 +1101,7 @@
       "title": "¿Restaurar el plan {{plan}}?"
     },
     "sidebar": {
+      "christmasOffer": "20 % dto.",
       "description": "Más créditos y ordenadores en la nube",
       "getPlan": "Pasar a {{plan}}",
       "topUpFrom": "Recargar desde {{amount}}"

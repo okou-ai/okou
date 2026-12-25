@@ -1090,6 +1090,7 @@
       "title": "恢復{{plan}}套餐？"
     },
     "sidebar": {
+      "christmasOffer": "限時 8 折",
       "description": "更多積分和雲端電腦",
       "getPlan": "升級至 {{plan}}",
       "topUpFrom": "{{amount}} 起儲值"

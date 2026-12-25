@@ -1101,6 +1101,7 @@
       "title": "Ripristinare il piano {{plan}}?"
     },
     "sidebar": {
+      "christmasOffer": "−20%",
       "description": "Più crediti e computer cloud",
       "getPlan": "Passa a {{plan}}",
       "topUpFrom": "Ricarica da {{amount}}"

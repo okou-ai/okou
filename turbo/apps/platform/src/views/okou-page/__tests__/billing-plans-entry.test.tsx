@@ -5,7 +5,7 @@ import {
 } from "@okouai/api-contracts/contracts/billing";
 import { screen, waitFor, within } from "@testing-library/react";
 import { mockChatLifecycle } from "./chat-test-helpers.ts";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { click } from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import { createDeferredPromise } from "../../../signals/utils.ts";
@@ -243,4 +243,26 @@ test("billing-plans-entry-012 Sidebar top-up entry is hidden when credits cannot
   context.mocks.ably.trigger("billing:changed", {});
   await expect(screen.findByText("Get Team")).resolves.toBeInTheDocument();
   expect(screen.queryByText("Top up from $5")).not.toBeInTheDocument();
+});
+test("billing-plans-entry-013 Christmas 20% off link shows on the Free Pro upsell card and home header, not on Pro", async () => {
+  vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-12-26T00:00:00Z"));
+  context.mocks.data.org({ tier: "limited-free-1" });
+  setBilling(context, () => {
+    return free;
+  });
+  await openWorkspace(context, "/");
+  await expect(screen.findByText("Get Pro")).resolves.toBeInTheDocument();
+  const offerLinks = screen.getAllByRole("link", { name: "20% off" });
+  expect(offerLinks).toHaveLength(2);
+  for (const link of offerLinks) {
+    expect(link).toHaveAttribute("href", "https://www.okou.ai/en/christmas");
+    expect(link).toHaveAttribute("target", "_blank");
+  }
+  context.mocks.data.org({ tier: "pro" });
+  setBilling(context, () => {
+    return billing("pro");
+  });
+  context.mocks.ably.trigger("billing:changed", {});
+  await expect(screen.findByText("Get Team")).resolves.toBeInTheDocument();
+  expect(screen.getAllByRole("link", { name: "20% off" })).toHaveLength(1);
 });

@@ -1093,6 +1093,7 @@
       "title": "{{plan}} योजना पुनर्स्थापित करें?"
     },
     "sidebar": {
+      "christmasOffer": "20% छूट",
       "description": "ज़्यादा क्रेडिट और क्लाउड कंप्यूटर",
       "getPlan": "{{plan}} पर अपग्रेड करें",
       "topUpFrom": "{{amount}} से टॉप-अप करें"

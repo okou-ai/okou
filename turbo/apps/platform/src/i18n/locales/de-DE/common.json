@@ -1093,6 +1093,7 @@
       "title": "{{plan}}-Plan wiederherstellen?"
     },
     "sidebar": {
+      "christmasOffer": "20 % Rabatt",
       "description": "Mehr Credits und Cloud-Computer",
       "getPlan": "Upgrade auf {{plan}}",
       "topUpFrom": "Ab {{amount}} aufladen"

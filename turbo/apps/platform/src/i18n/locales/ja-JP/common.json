@@ -1090,6 +1090,7 @@
       "title": "{{plan}} プランを復元しますか?"
     },
     "sidebar": {
+      "christmasOffer": "20%オフ",
       "description": "クレジットとクラウドコンピュータを追加",
       "getPlan": "{{plan}} にアップグレード",
       "topUpFrom": "{{amount}} からチャージ"

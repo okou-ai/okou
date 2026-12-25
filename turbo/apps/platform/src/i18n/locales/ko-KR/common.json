@@ -1090,6 +1090,7 @@
       "title": "{{plan}} 플랜을 복원하시겠습니까?"
     },
     "sidebar": {
+      "christmasOffer": "20% 할인",
       "description": "더 많은 크레딧과 클라우드 컴퓨터",
       "getPlan": "{{plan}} 플랜으로 업그레이드",
       "topUpFrom": "{{amount}}부터 충전"

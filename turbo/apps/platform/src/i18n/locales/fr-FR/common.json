@@ -1101,6 +1101,7 @@
       "title": "Restaurer le forfait {{plan}} ?"
     },
     "sidebar": {
+      "christmasOffer": "−20 %",
       "description": "Plus de crédits et d’ordinateurs cloud",
       "getPlan": "Passer à {{plan}}",
       "topUpFrom": "Recharger dès {{amount}}"

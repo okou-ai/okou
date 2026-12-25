@@ -1090,6 +1090,7 @@
       "title": "恢复{{plan}}套餐？"
     },
     "sidebar": {
+      "christmasOffer": "限时 8 折",
       "description": "更多积分和云电脑",
       "getPlan": "升级到 {{plan}}",
       "topUpFrom": "{{amount}} 起充值"

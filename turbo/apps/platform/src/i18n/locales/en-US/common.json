@@ -1093,6 +1093,7 @@
       "title": "Restore {{plan}} plan?"
     },
     "sidebar": {
+      "christmasOffer": "20% off",
       "description": "More credits & cloud computers",
       "getPlan": "Get {{plan}}",
       "topUpFrom": "Top up from {{amount}}"

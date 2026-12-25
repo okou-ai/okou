@@ -1090,6 +1090,7 @@
       "title": "Pulihkan paket {{plan}}?"
     },
     "sidebar": {
+      "christmasOffer": "Diskon 20%",
       "description": "Lebih banyak kredit dan komputer cloud",
       "getPlan": "Tingkatkan ke {{plan}}",
       "topUpFrom": "Isi saldo mulai {{amount}}"

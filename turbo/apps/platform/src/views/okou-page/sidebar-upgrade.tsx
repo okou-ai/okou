@@ -17,6 +17,7 @@ import { usdWholeFormat$ } from "../../signals/locale-formatters.ts";
 import { org$ } from "../../signals/org.ts";
 import { refreshSidebarChatThreadLayoutOnRef$ } from "../../signals/chat-page/chat-list-layout.ts";
 import { PayAsYouGoDialog } from "./pay-as-you-go-dialog.tsx";
+import { christmasOfferUrl, isChristmasOfferActive } from "./christmas-offer.ts";
 
 const SIDEBAR_TOP_UP_CREDITS = 5000;
 const CREDITS_PER_DOLLAR = 1000;
@@ -99,7 +100,7 @@ export function SidebarUpgradeCard({
   readonly placement?: "sidebar" | "page";
 }) {
   const refreshLayoutRef = useSet(refreshSidebarChatThreadLayoutOnRef$);
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const pageSignal = useGet(pageSignal$);
   const orgLoadable = useLastLoadable(org$);
   const billingLoadable = useLastLoadable(billingStatusAsync$);
@@ -156,6 +157,10 @@ export function SidebarUpgradeCard({
           return $.billing.plans.team.name;
         });
 
+  const showChristmasOffer = next.tier === "pro" && isChristmasOfferActive();
+  const christmasUrl = showChristmasOffer
+    ? christmasOfferUrl(i18n.resolvedLanguage ?? i18n.language)
+    : null;
   const topUpAmount = usdWholeFormat.format(
     SIDEBAR_TOP_UP_CREDITS / CREDITS_PER_DOLLAR,
   );
@@ -167,30 +172,48 @@ export function SidebarUpgradeCard({
 
   return (
     <div ref={refreshLayoutRef} className={trayClassName}>
-      <button
-        type="button"
-        onClick={handleClick}
+      <div
         className={
           placement === "page"
             ? surfaceVariants({
                 interactive: true,
-                className: "flex w-full items-center gap-3 px-4 py-3 text-left",
+                className:
+                  "relative flex w-full items-center gap-3 px-4 py-3 text-left",
               })
             : surfaceVariants({
                 radius: "compact",
-                className: "flex w-full items-center gap-3 p-2.5 text-left",
+                className:
+                  "relative flex w-full items-center gap-3 p-2.5 text-left",
               })
         }
       >
         <div className="min-w-0 flex-1">
-          <p className="text-sm font-medium text-[color:var(--nav-copy,var(--color-foreground))]">
-            {t(
-              ($) => {
-                return $.billing.sidebar.getPlan;
-              },
-              { plan: nextLabel },
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              onClick={handleClick}
+              className="cursor-pointer text-left text-sm font-medium text-[color:var(--nav-copy,var(--color-foreground))] after:absolute after:inset-0 after:rounded-[inherit] after:content-['']"
+            >
+              {t(
+                ($) => {
+                  return $.billing.sidebar.getPlan;
+                },
+                { plan: nextLabel },
+              )}
+            </button>
+            {christmasUrl !== null && (
+              <a
+                href={christmasUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="relative z-10 inline-flex shrink-0 items-center rounded-full bg-primary-50 px-1.5 py-0.5 text-[10px] font-semibold leading-none tabular-nums text-primary-700 transition-colors hover:bg-primary-100 dark:bg-primary-900 dark:text-primary-100 dark:hover:bg-primary-800"
+              >
+                {t(($) => {
+                  return $.billing.sidebar.christmasOffer;
+                })}
+              </a>
             )}
-          </p>
+          </div>
           <p className="mt-0.5 text-[11px] text-nav-copy-muted">
             {t(($) => {
               return $.billing.sidebar.description;
@@ -203,9 +226,9 @@ export function SidebarUpgradeCard({
           width={56}
           height={56}
           decoding="async"
-          className="h-14 w-14 shrink-0 object-contain -my-3"
+          className="pointer-events-none h-14 w-14 shrink-0 object-contain -my-3"
         />
-      </button>
+      </div>
       {canTopUp && (
         <SidebarTopUpRow
           placement={placement}
