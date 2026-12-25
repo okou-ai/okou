@@ -195,9 +195,16 @@ export const replacePathSilently$ = command(
   },
 );
 
+// The route is always first so page-only setups keep their existing owner.
+// A setup handing work to the next page can also use the application lifetime.
+export type RouteSetup = Command<
+  Promise<void> | void,
+  [pageSignal: AbortSignal, rootSignal: AbortSignal]
+>;
+
 interface Route {
   path: string;
-  setup: Command<Promise<void> | void, [AbortSignal]>;
+  setup: RouteSetup;
   analytics?: boolean;
   /** Query changes the mounted page owns without replacing its lifetime. */
   inPlaceSearchParams?: readonly string[];
@@ -405,7 +412,7 @@ const loadRoute$ = command(async ({ get, set }, signal: AbortSignal) => {
   set(markBootstrapRouteSetup$, currentRoute.path);
   L.debug("loading route", currentRoute.path);
   const [setup] = await Promise.allSettled([
-    set(currentRoute.setup, routeSignal),
+    set(currentRoute.setup, routeSignal, signal),
   ]);
   signal.throwIfAborted();
   // Navigation may replace a route during its setup. The replacement owns the
@@ -718,13 +725,11 @@ export const generateRouterPath = <T extends RoutePath>(
   return _path;
 };
 
-export const setupPageWrapper = (
-  fn: Command<Promise<void> | void, [AbortSignal]>,
-) => {
-  return command(async ({ set }, signal: AbortSignal) => {
+export const setupPageWrapper = (fn: RouteSetup): RouteSetup => {
+  return command(async ({ set }, signal, rootSignal: AbortSignal) => {
     set(setPageSignal$, signal);
     set(publishWorkspaceLocation$);
-    await set(fn, signal);
+    await set(fn, signal, rootSignal);
     signal.throwIfAborted();
   });
 };
@@ -736,10 +741,10 @@ export const setupPageWrapper = (
  * Identity-only resource authorization pages do not join or create a workspace.
  */
 export const setupAuthPageWrapper = (
-  fn: Command<Promise<void> | void, [AbortSignal]>,
+  fn: RouteSetup,
   options: { readonly requireOrganization?: boolean } = {},
-) => {
-  return command(async ({ get, set }, signal: AbortSignal) => {
+): RouteSetup => {
+  return command(async ({ get, set }, signal, rootSignal: AbortSignal) => {
     const clerk = await get(clerk$);
     signal.throwIfAborted();
 
@@ -775,7 +780,7 @@ export const setupAuthPageWrapper = (
     }
 
     if (options.requireOrganization === false) {
-      await set(setupPageWrapper(fn), signal);
+      await set(setupPageWrapper(fn), signal, rootSignal);
       return;
     }
 
@@ -806,7 +811,7 @@ export const setupAuthPageWrapper = (
     // Neither window waits for the other's data. In-place URL writes are
     // allowed to synchronize the panel only after this route passed its guards.
     set(workspaceReady$, true);
-    await set(setupPageWrapper(fn), signal);
+    await set(setupPageWrapper(fn), signal, rootSignal);
   });
 };
 

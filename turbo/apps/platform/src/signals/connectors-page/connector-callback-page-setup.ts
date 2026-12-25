@@ -318,7 +318,7 @@ const showConnectorCallbackResult$ = command(
 );
 
 export const setupConnectorCallbackPage$ = command(
-  async ({ get, set }, signal: AbortSignal) => {
+  async ({ get, set }, signal: AbortSignal, rootSignal: AbortSignal) => {
     const integration = integrationOAuthCallbackProvider(
       get(pathname$),
       get(searchParams$),
@@ -370,7 +370,7 @@ export const setupConnectorCallbackPage$ = command(
       return;
     }
     if (integration) {
-      await set(setupIntegrationOAuthCallbackPage$, signal);
+      await set(setupIntegrationOAuthCallbackPage$, signal, rootSignal);
       return;
     }
 

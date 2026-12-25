@@ -25,12 +25,14 @@ import { prepareBillingStatus$ } from "./okou-page/billing.ts";
 import { setupComposerWorkflows$ } from "./okou-page/composer-workflows.ts";
 import { setupChatThreadIndicators$ } from "./chat-page/chat-thread-indicators.ts";
 import { setupMailReads$ } from "./chat-page/mail-draft.ts";
+import { setupAcquisitionEvents$ } from "./acquisition/events.ts";
 import { setRootSignal$ } from "./root-signal.ts";
 import { setupChatDatabase$ } from "./chat-database/signals.ts";
 import {
   captureArtifactReferral$,
   initRoutes$,
   detachedNavigateTo$,
+  type RouteSetup,
   setupPageWrapper,
   setupAuthPageWrapper,
   pathParams$,
@@ -200,17 +202,20 @@ function setupAuthSidebarPageWrapper(
 const setupAuthenticatedPwaMePage$ =
   setupAuthSidebarPageWrapper(setupPwaMePage$);
 
-const setupPwaMeRoute$ = command(async ({ get, set }, signal: AbortSignal) => {
-  if (!get(mobileChatViewport$)) {
-    set(stopPanel$);
-  }
-  await set(
-    get(mobileChatViewport$)
-      ? setupAuthenticatedPwaMePage$
-      : setupNotFoundPage$,
-    signal,
-  );
-});
+const setupPwaMeRoute$ = command(
+  async ({ get, set }, signal: AbortSignal, rootSignal: AbortSignal) => {
+    if (!get(mobileChatViewport$)) {
+      set(stopPanel$);
+    }
+    await set(
+      get(mobileChatViewport$)
+        ? setupAuthenticatedPwaMePage$
+        : setupNotFoundPage$,
+      signal,
+      rootSignal,
+    );
+  },
+);
 
 const workspacePanelRoute = {
   syncPanel$,
@@ -613,10 +618,10 @@ const ROUTE_CONFIG = [
 function prepareRouteSetup(
   path: string,
   workspace: boolean,
-  setupPage: Command<Promise<void> | void, [AbortSignal]>,
-) {
+  setupPage: RouteSetup,
+): RouteSetup {
   const clearPanes = path !== ROUTES.chat;
-  return command(async ({ set }, signal: AbortSignal) => {
+  return command(async ({ set }, signal, rootSignal: AbortSignal) => {
     if (!workspace) {
       set(stopPanel$);
     } else {
@@ -635,7 +640,7 @@ function prepareRouteSetup(
     if (clearPanes) {
       set(clearPageThread$);
     }
-    await set(setupPage, signal);
+    await set(setupPage, signal, rootSignal);
   });
 }
 
@@ -766,6 +771,7 @@ export const bootstrap$ = command(
     set(captureArtifactReferral$, signal);
     set(markBootstrapLocaleInitStarted$);
     set(setRootSignal$, signal);
+    set(setupAcquisitionEvents$, signal);
     // Claims `clerkUser$` in this synchronous pass. The daemons and route
     // setups below read it, and without an owner it never settles.
     const clerkIdentitySetup = set(setupClerkUser$, signal);
