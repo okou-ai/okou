@@ -1,6 +1,7 @@
 package ai.okou.android.chat
 
 import ai.okou.android.LocalActivityDates
+import androidx.annotation.StringRes
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 
@@ -25,6 +26,69 @@ internal fun rememberConversationContent(
             StreamingConversation(content, blocks.isNotEmpty())
         }
     return remember(projection, output) { projection.contentFor(output) }
+}
+
+internal fun List<ConversationMessage>.structuralMessages(): List<ConversationMessage> =
+    if (this is StreamingRows) base else this
+
+internal fun List<ConversationTimelineRow>.structuralTimeline(): List<ConversationTimelineRow> =
+    if (this is StreamingTimeline) base else this
+
+@Composable
+internal fun rememberConversationTimeline(
+    content: List<ConversationMessage>,
+    @StringRes activity: Int?,
+    activeMessage: ConversationMessage?,
+    replying: Boolean,
+    completion: ConversationCompletion?,
+    summarizeRun: String?,
+): List<ConversationTimelineRow> {
+    val activeKey = activeMessage?.key
+    if (content !is StreamingRows) {
+        return remember(content, activity, activeKey, replying, completion, summarizeRun) {
+            conversationTimelineLayout(
+                    content = content,
+                    activity = activity,
+                    activeMessageKey = activeKey,
+                    replying = replying,
+                    completion = completion,
+                    summarizeRun = summarizeRun,
+                )
+                .rows
+        }
+    }
+    val projection =
+        remember(
+            content.base,
+            content.indices,
+            activity,
+            activeKey,
+            replying,
+            completion,
+            summarizeRun,
+        ) {
+            StreamingTimelineProjection.create(
+                base = content.base,
+                indices = content.indices,
+                activity = activity,
+                activeMessageKey = activeKey,
+                replying = replying,
+                completion = completion,
+                summarizeRun = summarizeRun,
+            )
+        }
+    return remember(projection, content.updates) { projection.timelineFor(content.updates) }
+}
+
+@Composable
+internal fun rememberRunUsageAnchors(
+    visibleTimeline: List<ConversationTimelineRow>,
+    terminatedRuns: Set<String>,
+    shareSelectionActive: Boolean,
+): Map<Any, String> {
+    if (terminatedRuns.isEmpty() || shareSelectionActive) return emptyMap()
+    val rows = visibleTimeline.structuralTimeline()
+    return remember(rows, terminatedRuns) { runUsageAnchors(rows, terminatedRuns) }
 }
 
 @Composable
@@ -93,8 +157,8 @@ private class StreamingConversation(private val base: ConversationContent, hasOu
 /** Each snapshot overlays the original rows, never the previous chunk's snapshot. */
 private class StreamingRows(
     val base: List<ConversationMessage>,
-    private val indices: IntArray,
-    private val updates: List<ConversationMessage>,
+    val indices: IntArray,
+    val updates: List<ConversationMessage>,
 ) : AbstractList<ConversationMessage>(), RandomAccess {
     override val size
         get() = base.size
@@ -107,6 +171,69 @@ private class StreamingRows(
     // Compose uses list equality for remember keys. Skip the shared rows there too.
     override fun equals(other: Any?): Boolean =
         if (other is StreamingRows && base === other.base && indices === other.indices)
+            updates == other.updates
+        else super.equals(other)
+
+    override fun hashCode() = super.hashCode()
+}
+
+private class StreamingTimelineProjection
+private constructor(
+    private val base: List<ConversationTimelineRow>,
+    private val indices: IntArray,
+) {
+    fun timelineFor(updates: List<ConversationMessage>): List<ConversationTimelineRow> =
+        StreamingTimeline(base, indices, updates)
+
+    companion object {
+        fun create(
+            base: List<ConversationMessage>,
+            indices: IntArray,
+            @StringRes activity: Int?,
+            activeMessageKey: String?,
+            replying: Boolean,
+            completion: ConversationCompletion?,
+            summarizeRun: String?,
+        ): StreamingTimelineProjection {
+            val layout =
+                conversationTimelineLayout(
+                    content = base,
+                    activity = activity,
+                    activeMessageKey = activeMessageKey,
+                    replying = replying,
+                    completion = completion,
+                    summarizeRun = summarizeRun,
+                )
+            val timelineIndices =
+                IntArray(indices.size) { slot ->
+                    val contentIndex = indices[indices.lastIndex - slot]
+                    var index = base.size - 1 - contentIndex
+                    if (layout.completionIndex >= 0 && index >= layout.completionIndex) index++
+                    if (layout.activityIndex >= 0 && index >= layout.activityIndex) index++
+                    index
+                }
+            return StreamingTimelineProjection(layout.rows, timelineIndices)
+        }
+    }
+}
+
+/** Each snapshot overlays the structural timeline, keeping earlier snapshots immutable. */
+private class StreamingTimeline(
+    val base: List<ConversationTimelineRow>,
+    private val indices: IntArray,
+    private val updates: List<ConversationMessage>,
+) : AbstractList<ConversationTimelineRow>(), RandomAccess {
+    override val size
+        get() = base.size
+
+    override fun get(index: Int): ConversationTimelineRow {
+        val slot = indices.binarySearch(index)
+        return if (slot < 0) base[index] else updates[updates.lastIndex - slot]
+    }
+
+    // Compose uses list equality for remember keys. Skip the shared rows there too.
+    override fun equals(other: Any?): Boolean =
+        if (other is StreamingTimeline && base === other.base && indices === other.indices)
             updates == other.updates
         else super.equals(other)
 
