@@ -351,7 +351,7 @@ class TimezoneSelectionSheetTest : CoreUiActivityFixture() {
                 trigger.assertIsFocused()
 
                 dispatcher.hold()
-                compose.runOnIdle { localeState.value = Locale.SIMPLIFIED_CHINESE }
+                compose.runOnIdle { localeState.value = LOCALE_ZH_HANS }
                 openTriggerWithKeyboard()
                 choiceNode("Shanghai (UTC+8)").assertDoesNotExist()
                 choiceNode("上海（UTC+8）").assertDoesNotExist()
@@ -361,12 +361,7 @@ class TimezoneSelectionSheetTest : CoreUiActivityFixture() {
                 awaitChoice("上海（UTC+8）").assertIsDisplayed().assertIsSelected().assertIsFocused()
                 assertNull(store.getIfValid("Asia/Shanghai", Locale.US, UTC_EN, WINTER_MILLIS))
                 assertNotNull(
-                    store.getIfValid(
-                        "Asia/Shanghai",
-                        Locale.SIMPLIFIED_CHINESE,
-                        UTC_ZH,
-                        WINTER_MILLIS,
-                    ),
+                    store.getIfValid("Asia/Shanghai", LOCALE_ZH_HANS, UTC_ZH, WINTER_MILLIS),
                 )
             }
         }
@@ -577,6 +572,7 @@ class TimezoneSelectionSheetTest : CoreUiActivityFixture() {
         const val TRIGGER_TAG = "timezone_picker_trigger"
         const val UTC_EN = "Coordinated Universal Time"
         const val UTC_ZH = "协调世界时"
+        val LOCALE_ZH_HANS: Locale = Locale.forLanguageTag("zh-Hans")
         val WINTER_MILLIS = Instant.parse("2026-01-15T12:00:00Z").toEpochMilli()
         val SUMMER_MILLIS = Instant.parse("2026-07-15T12:00:00Z").toEpochMilli()
         val LONDON_REPEATED_FIRST_MILLIS = Instant.parse("2026-10-25T00:15:00Z").toEpochMilli()

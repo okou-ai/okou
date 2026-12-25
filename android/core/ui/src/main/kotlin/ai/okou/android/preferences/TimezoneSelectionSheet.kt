@@ -1,5 +1,6 @@
 package ai.okou.android.preferences
 
+import ai.okou.android.LocalSystemTimeFormatRevision
 import ai.okou.android.OkouSkeletonLine
 import ai.okou.android.SettingsChoiceRow
 import ai.okou.android.SettingsDivider
@@ -11,7 +12,6 @@ import ai.okou.android.designsystem.components.listsandrows.OkouListDefaults
 import ai.okou.android.designsystem.components.listsandrows.OkouListItem
 import ai.okou.android.isShortWindowHeight
 import ai.okou.android.rememberPreparationSkeleton
-import ai.okou.android.rememberSystemTimeFormatRevision
 import ai.okou.android.settingsChoiceListContent
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -42,7 +42,8 @@ fun TimezoneSelectionSheet(
     val store = LocalTimezoneOptionStore.current
     val locale = LocalConfiguration.current.locales[0]
     val utcName = stringResource(UiR.string.settings_timezone_utc)
-    val systemTimeRevision = if (atMillis == null) rememberSystemTimeFormatRevision() else 0
+    val systemTimeRevision =
+        if (atMillis == null) LocalSystemTimeFormatRevision.current?.intValue ?: 0 else 0
     val referenceTime =
         remember(atMillis, systemTimeRevision) { atMillis ?: System.currentTimeMillis() }
     val cached = store.getIfValid(current, locale, utcName, referenceTime)
