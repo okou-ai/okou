@@ -13,7 +13,7 @@ struct ChatSidebarFooter: View {
   /// Thumb-reach bar: settings on the left, a new-message capsule, and search on the right.
   var body: some View {
     let column = store.sidebarInteraction.hasListColumn
-    return HStack(spacing: column ? OkouSpace.sm : OkouSpace.md) {
+    return HStack(spacing: OkouSpace.md) {
       Button {
         store.prepareSettings()
         showsSettings = true
@@ -40,13 +40,16 @@ struct ChatSidebarFooter: View {
       Button {
         newChat()
       } label: {
-        Label("New Message", okouSymbol: "square-pen")
+        let prompt = Label("New Message", okouSymbol: "square-pen")
           .font(.okou(.body))
           .foregroundStyle(OkouColor.placeholder)
           .lineLimit(1)
-          .frame(maxWidth: .infinity, alignment: .leading)
-          .padding(.horizontal, column ? OkouSpace.sm : OkouSpace.lg)
-          .modifier(OkouGlassControl(shape: .capsule))
+        ViewThatFits(in: .horizontal) {
+          prompt.padding(.horizontal, OkouSpace.lg)
+          prompt.padding(.horizontal, OkouSpace.sm).frame(maxWidth: .infinity)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .modifier(OkouGlassControl(shape: .capsule))
       }
       .buttonStyle(.plain)
       .accessibilityLabel("New Message")
