@@ -84,6 +84,7 @@ class HomeScreenSync(
     private var activeOwner: Any? = null
     private var generation = 0L
     private var collectorJob: Job? = null
+    private var pendingWidgetClear = false
     private val state = MutableStateFlow(Snapshot(0L, 0L, HomeScreenSource.Hold))
     private val settledClearGeneration = MutableStateFlow(0L)
     private val foregroundGeneration = MutableStateFlow(0L)
@@ -100,7 +101,8 @@ class HomeScreenSync(
         synchronized(lock) {
             activeOwner = owner
             val current = state.value
-            if (current.source == source) {
+            val retryPendingClear = source is HomeScreenSource.Clear && pendingWidgetClear
+            if (current.source == source && !retryPendingClear) {
                 targetClearGeneration = current.clearGeneration
             } else {
                 val next = ++generation
@@ -138,6 +140,7 @@ class HomeScreenSync(
         val job =
             synchronized(lock) {
                 activeOwner = null
+                pendingWidgetClear = false
                 val next = ++generation
                 state.value = Snapshot(next, settledClearGeneration.value, HomeScreenSource.Hold)
                 collectorJob.also { collectorJob = null }
@@ -149,7 +152,8 @@ class HomeScreenSync(
         if (snapshot.clearGeneration > settledClearGeneration.value) {
             withContext(NonCancellable) {
                 dynamicShortcuts()?.clear()
-                widgetSnapshot()?.clear()
+                val widgetCleared = widgetSnapshot()?.clear() ?: true
+                synchronized(lock) { pendingWidgetClear = !widgetCleared }
                 settledClearGeneration.value = snapshot.clearGeneration
             }
         }
@@ -159,7 +163,8 @@ class HomeScreenSync(
             is HomeScreenSource.Active -> {
                 withContext(NonCancellable) {
                     dynamicShortcuts()?.clearIfMismatch(source.identity)
-                    widgetSnapshot()?.clearIfMismatch(source.identity)
+                    val widgetCleared = widgetSnapshot()?.clearIfMismatch(source.identity) ?: true
+                    synchronized(lock) { pendingWidgetClear = !widgetCleared }
                 }
                 val chats = source.chats ?: return
                 val composer = source.composer ?: return

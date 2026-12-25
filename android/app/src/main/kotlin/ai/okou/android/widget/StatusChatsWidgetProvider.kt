@@ -332,13 +332,10 @@ class StatusChatsWidgetProvider : AppWidgetProvider() {
         }
         val onFinish = beginAsync()
         if (onFinish == null) {
-            updateWidgets(
-                context,
-                appWidgetManager,
-                appWidgetIds,
-                app.widgetSnapshotStore.peekCached(),
-                explicitOptions,
-            )
+            val cached = app.widgetSnapshotStore.peekCached()
+            val snapshot =
+                cached?.takeIf { app.authentication.state.value.authorizesWidgetSnapshot(it) }
+            updateWidgets(context, appWidgetManager, appWidgetIds, snapshot, explicitOptions)
             return null
         }
         return launchUpdate(
@@ -360,10 +357,11 @@ class StatusChatsWidgetProvider : AppWidgetProvider() {
             appWidgetManager: AppWidgetManager,
             appWidgetIds: IntArray,
             explicitOptions: Bundle? = null,
+            authReadyTimeoutMillis: Long = WIDGET_AUTH_READY_TIMEOUT_MS,
             onFinish: () -> Unit,
         ): Job = scope.launch {
             try {
-                publisher.renderCurrent { snapshot ->
+                publisher.renderCurrent(authReadyTimeoutMillis) { snapshot ->
                     updateWidgets(
                         context,
                         appWidgetManager,
