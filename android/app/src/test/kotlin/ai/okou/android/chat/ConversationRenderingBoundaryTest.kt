@@ -477,26 +477,27 @@ internal class ConversationRenderingBoundaryTest : ActivityFileFixture() {
 
         compose.setContent {
             val scope = rememberCoroutineScope()
-            val builtIn = remember(scope) {
-                val overlays = ConversationOverlayCoordinator(scope)
-                val optionsModel =
-                    OptionsActionModel(continuation, history, {}, { throw it }, scope)
-                val elicitationModel =
-                    ElicitationActionModel(
-                        continuation = continuation,
-                        history = history,
-                        onAccepted = {},
-                        onSessionFailure = { throw it },
-                        scope = scope,
-                        memberConfirmations = confirmations,
+            val builtIn =
+                remember(scope) {
+                    val overlays = ConversationOverlayCoordinator(scope)
+                    val optionsModel =
+                        OptionsActionModel(continuation, history, {}, { throw it }, scope)
+                    val elicitationModel =
+                        ElicitationActionModel(
+                            continuation = continuation,
+                            history = history,
+                            onAccepted = {},
+                            onSessionFailure = { throw it },
+                            scope = scope,
+                            memberConfirmations = confirmations,
+                        )
+                    ConversationBuiltInCards(
+                        overlays = overlays,
+                        elicitationActions = elicitationModel,
+                        optionsActions = optionsModel,
+                        approvalPresentation = approvalPresentation,
                     )
-                ConversationBuiltInCards(
-                    overlays = overlays,
-                    elicitationActions = elicitationModel,
-                    optionsActions = optionsModel,
-                    approvalPresentation = approvalPresentation,
-                )
-            }
+                }
             CompositionLocalProvider(LocalConversationBuiltInCards provides builtIn) {
                 OkouTheme {
                     Column(Modifier.width(360.dp)) {
@@ -547,21 +548,22 @@ internal class ConversationRenderingBoundaryTest : ActivityFileFixture() {
 
         compose.setContent {
             val scope = rememberCoroutineScope()
-            val builtIn = remember(scope) {
-                val overlays = ConversationOverlayCoordinator(scope)
-                val elicitationModel =
-                    ElicitationActionModel(
-                        continuation = continuation,
-                        history = history,
-                        onAccepted = {},
-                        onSessionFailure = { throw it },
-                        scope = scope,
+            val builtIn =
+                remember(scope) {
+                    val overlays = ConversationOverlayCoordinator(scope)
+                    val elicitationModel =
+                        ElicitationActionModel(
+                            continuation = continuation,
+                            history = history,
+                            onAccepted = {},
+                            onSessionFailure = { throw it },
+                            scope = scope,
+                        )
+                    ConversationBuiltInCards(
+                        overlays = overlays,
+                        elicitationActions = elicitationModel,
                     )
-                ConversationBuiltInCards(
-                    overlays = overlays,
-                    elicitationActions = elicitationModel,
-                )
-            }
+                }
             builtInRef = builtIn
             CompositionLocalProvider(LocalConversationBuiltInCards provides builtIn) {
                 OkouTheme {

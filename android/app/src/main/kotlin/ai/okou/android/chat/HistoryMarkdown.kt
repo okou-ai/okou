@@ -314,8 +314,7 @@ internal class ReplyMarkdown(
             if (layoutCurrent) {
                 RestoreMarkdownFocus(blocks, messageId, artifacts, links, code, restoreLinkReply)
             }
-            val renderedArtifacts =
-                if (layoutCurrent) artifacts else artifacts?.withoutRestoreKey()
+            val renderedArtifacts = if (layoutCurrent) artifacts else artifacts?.withoutRestoreKey()
             val renderedLinks = if (layoutCurrent) links else links?.copy(restoreKey = null)
             HistoryMarkdownBlocks(
                 blocks,
@@ -747,18 +746,19 @@ internal fun HistoryMarkdownBlocks(
 ) {
     val imageLabel = stringResource(MediaR.string.artifact_image)
     val currentExternalActions by rememberUpdatedState(externalActions)
-    val renderAction: MarkdownActionSlot = remember(focusPrefix, links) {
-        { insert, actionFocusPrefix, inlineText ->
-            ConversationMarkdownActionCard(
-                insert = insert,
-                messageBlock = focusPrefix,
-                focusPrefix = actionFocusPrefix,
-                links = links,
-                externalActions = currentExternalActions,
-                inlineText = inlineText,
-            )
+    val renderAction: MarkdownActionSlot =
+        remember(focusPrefix, links) {
+            { insert, actionFocusPrefix, inlineText ->
+                ConversationMarkdownActionCard(
+                    insert = insert,
+                    messageBlock = focusPrefix,
+                    focusPrefix = actionFocusPrefix,
+                    links = links,
+                    externalActions = currentExternalActions,
+                    inlineText = inlineText,
+                )
+            }
         }
-    }
     val embeds =
         if (artifacts != null) {
             artifacts.rememberMarkdownEmbeds(

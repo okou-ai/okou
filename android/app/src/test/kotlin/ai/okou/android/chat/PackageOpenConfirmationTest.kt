@@ -252,7 +252,7 @@ internal class PackageOpenConfirmationTest : ActivityFileFixture() {
             ChatMessageAttachments(
                 messageId = "msg-1",
                 attachments = listOf(imageAttachment, pdfAttachment),
-                actions = actions.toConversationPresentation(),
+                artifacts = actions.toConversationPresentation(),
                 localFiles = mapOf(pdfAttachment.id to localPdf),
             )
         }

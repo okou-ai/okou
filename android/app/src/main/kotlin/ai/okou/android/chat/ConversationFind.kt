@@ -218,9 +218,9 @@ internal class ConversationFindVisit(
             if (cacheDirectory == null) Dispatchers.Default else Dispatchers.IO,
         timeFormats: Flow<MarkdownTimeFormat?> = flowOf(null),
         htmlPreviewEnabled: Boolean = false,
-        readOptions: () -> OptionsText? = { null },
         artifactParser: ConversationArtifactParser? = null,
         externalActions: ConversationExternalActions? = null,
+        readOptions: () -> OptionsText? = { null },
     ) {
         val textCache = ConversationFindTextCache(cacheDirectory)
         try {
