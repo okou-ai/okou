@@ -617,15 +617,20 @@ export const switchWorkspaceAndRetry$ = command(
       }
     };
     signal.addEventListener("abort", clear, { once: true });
-    const [activation] = await Promise.allSettled([
-      clerk.setActive({ organization: orgId }),
-    ]);
-    signal.throwIfAborted();
-    if (activation.status === "rejected") {
-      clear();
-      signal.removeEventListener("abort", clear);
-      throw activation.reason;
-    }
+    // An accepted switch transfers the retry to the Clerk listener, which
+    // can run either before or after setActive returns.
+    let activated = false;
+    const activate = async () => {
+      await clerk.setActive({ organization: orgId });
+      signal.throwIfAborted();
+      activated = true;
+    };
+    await activate().finally(() => {
+      if (!activated) {
+        signal.removeEventListener("abort", clear);
+        clear();
+      }
+    });
   },
 );
 

@@ -5,144 +5,82 @@ import path from "node:path";
 // Platform file. Do not regenerate from the working tree or add new entries.
 const inventory: Readonly<Record<string, Readonly<Record<string, number>>>> = {
   "src/lib/ably-auth.ts": {
+    // Ably requires the token or an error through its SDK callback.
     "Promise.allSettled([request.token])": 1,
   },
   "src/lib/desktop/clipboard.ts": {
+    // A rejected local write offers manual copy for the same revision.
     "Promise.allSettled([writeLocal(kind, data)])": 1,
+    // Publish a failed connection without showing idle time as a transfer.
     "Promise.allSettled([session])": 1,
   },
-  "src/lib/markdown/html-preview-image.ts": {
-    "Promise.allSettled([render()])": 1,
-  },
-  "src/lib/markdown/html-preview.ts": {
-    "Promise.allSettled([read()])": 1,
-    "Promise.allSettled([loaded.promise])": 1,
-  },
   "src/lib/message-pdf/message-pdf-worker.ts": {
+    // Return a fixed failure stage across the worker boundary. The owner cancels by terminating the worker.
     'Promise.allSettled([\n    "kind" in request\n      ? renderMarkdownDocx(request.input)\n      : renderMessagePdf(request),\n  ])': 1,
   },
   "src/lib/message-pdf/worker-client.ts": {
+    // Sanitize worker setup errors without disclosing the input document.
     "Promise.allSettled([operation])": 1,
   },
-  "src/lib/read-image-dimensions.ts": {
-    "Promise.allSettled([dimensions.promise])": 1,
-  },
   "src/lib/resource-fetch.ts": {
+    // Attach the resource label to a network failure and rethrow the original error.
     "Promise.allSettled([fetchResource(url, {}, signal)])": 1,
   },
-  "src/signals/agent-context.ts": {
-    "Promise.allSettled([set(scheduled$, target, signal)])": 1,
-  },
-  "src/signals/api-client-base.ts": {
-    "Promise.allSettled([request])": 1,
-  },
   "src/signals/api-client.ts": {
+    // Preserve the expired-token 401 when SDK recovery is unavailable.
     "Promise.allSettled([read()])": 1,
   },
-  "src/signals/artifacts-page/artifact-catalog-signals.ts": {
-    "Promise.allSettled([\n      Promise.race([get(artifactCatalog$), Promise.resolve(null)]),\n    ])": 1,
-  },
-  "src/signals/artifacts-page/create-artifact-catalog-signals.ts": {
-    "Promise.allSettled([operation.request])": 1,
-    "Promise.allSettled([\n        get(source.firstPage$),\n      ])": 1,
-    "Promise.allSettled([get(tab.view.artifacts$)])": 1,
-  },
-  "src/signals/attachment-resource-url.ts": {
-    "Promise.allSettled([get(presignedToken$)])": 1,
-    "Promise.allSettled([get(content$)])": 1,
-  },
-  "src/signals/auth.ts": {
-    "Promise.allSettled([\n      clerk.setActive({ organization: orgId }),\n    ])": 1,
-  },
-  "src/signals/bootstrap.ts": {
-    "Promise.allSettled([\n      set(loadFeatureSwitches$, signal),\n    ])": 1,
-  },
   "src/signals/browser/cdp/native.ts": {
+    // Only an extension SDK bridge error maps to a CDP connection fault.
     'Promise.allSettled([\n    OkouBrowserClient.connect({\n      runtimeId,\n      signal,\n      transport: {\n        request: (method, params, sessionId, options, requestSignal) => {\n          const late = async (value: unknown) => {\n            if (isRecord(value) && typeof value.sessionId === "string") {\n              await client.requestRaw(\n                "Target.detachFromTarget",\n                { sessionId: value.sessionId },\n                sessionId,\n              );\n            }\n          };\n          if (options?.readOnly) {\n            return client.readRaw(\n              method,\n              params,\n              sessionId,\n              requestSignal ? AbortSignal.any([signal, requestSignal]) : signal,\n            );\n          }\n          return client.requestRaw(\n            method,\n            params,\n            sessionId,\n            method === "Target.attachToBrowserTarget" ||\n              method === "Target.attachToTarget"\n              ? { late }\n              : undefined,\n            signal,\n          );\n        },\n        onEvent: (listener) => {\n          return client.onEvent(listener);\n        },\n      },\n    }),\n  ])': 1,
   },
   "src/signals/browser/cdp/targets.ts": {
+    // A refused native window read cannot establish that the window is gone.
     'Promise.allSettled([\n      native.call("getWindow", { windowId }, signal),\n    ])': 1,
   },
   "src/signals/browser/render/canvas.ts": {
+    // A corrupt frame triggers decoder recovery. Drawing errors propagate.
     "Promise.allSettled([render(frame)])": 1,
   },
   "src/signals/browser/runtime.ts": {
+    // Only known API, network and CDP faults can drive viewer recovery.
     "Promise.allSettled([\n            set(observe$, request, nodes, signal),\n          ])": 1,
   },
   "src/signals/chat-page/gmail-batch-selection.ts": {
+    // Only storage denial or quota exhaustion may skip the tab selection checkpoint.
     "Promise.allSettled([set(apply$, owner, change, signal)])": 1,
   },
-  "src/signals/clerk-token.ts": {
-    "Promise.allSettled([request])": 1,
-  },
-  "src/signals/export-page/export-page-signals.ts": {
-    "Promise.allSettled([get(userExportStatus$)])": 1,
-  },
-  "src/signals/external/account-reads.ts": {
-    "Promise.allSettled([\n      set(loadOnDemand$, demand.promise, signal),\n    ])": 1,
-  },
-  "src/signals/external/indexeddb-client.ts": {
-    "Promise.allSettled([transaction.done])": 1,
-  },
   "src/signals/instatus-status.ts": {
+    // Report invalid status responses and schedule the next service status read.
     "Promise.allSettled([\n          readSummary(config.issuesUrl, round),\n        ])": 1,
-    "Promise.allSettled([initialization])": 1,
-  },
-  "src/signals/markdown-html-preview.ts": {
-    "Promise.allSettled([transition.finished])": 1,
-    "Promise.allSettled([paint(block, revision)])": 1,
-  },
-  "src/signals/mermaid-diagram.ts": {
-    "Promise.allSettled([\n        (async (): Promise<File | null> => {\n          const mermaid = await mermaidRuntime;\n          return await renderMermaidDiagramFile(code, mermaid);\n        })(),\n      ])": 1,
   },
   "src/signals/node-tunnel-transport.ts": {
+    // Map a refused control channel separately from a transport outage.
     "Promise.allSettled([\n      set(acquireControl$, connectionId, signal),\n    ])": 1,
+    // Translate disconnects and malformed replies before releasing the tunnel.
     "Promise.allSettled([\n      fetchNodeJson(session, path, signal),\n    ])": 1,
   },
-  "src/signals/okou-page/recent-workflows.ts": {
-    "Promise.allSettled([get(owner.readiness$)])": 1,
-    "Promise.allSettled([previous])": 1,
-  },
   "src/signals/okou-page/website-motion-preview.ts": {
+    // Only autoplay denial or unsupported media retires the preview.
     "Promise.allSettled([video.play()])": 1,
   },
-  "src/signals/onboarding/onboarding-passkey.ts": {
-    'Promise.allSettled([\n          create(() => {\n            signal.throwIfAborted();\n            assertCurrent();\n            const user = clerk.user;\n            if (!user) {\n              throw new DOMException("Session changed", "AbortError");\n            }\n            return user.createPasskey();\n          }),\n        ])': 1,
-  },
   "src/signals/patch-preview.ts": {
+    // Preserve the original patch text if the diff parser rejects it.
     "Promise.allSettled([parsePatch(patch)])": 1,
   },
   "src/signals/projects/project-local-agent.ts": {
+    // A node without this service stops retrying. A lost stream reconnects.
     'Promise.allSettled([\n    nodeTunnelFetch(session, "svc:local-agent", {\n      method: "GET",\n      path,\n      headers: { Accept: "text/event-stream" },\n      signal,\n    }),\n  ])': 1,
   },
-  "src/signals/projects/projects.ts": {
-    "Promise.allSettled(previous ? [previous] : [])": 1,
-  },
   "src/signals/realtime.ts": {
+    // Report Ably listener cleanup errors even when teardown starts on abort.
     "Promise.allSettled([\n      Promise.resolve(channel.unsubscribe(topic, callback)),\n    ])": 1,
+    // Report failed presence changes without replacing the active subscription.
     "Promise.allSettled([\n      visible ? channel.presence.enter() : channel.presence.leave(),\n    ])": 1,
   },
-  "src/signals/reverification.ts": {
-    "Promise.allSettled([presenter.prompt()])": 1,
-  },
-  "src/signals/route.ts": {
-    "Promise.allSettled([\n    set(currentRoute.setup, routeSignal),\n  ])": 1,
-  },
-  "src/signals/utils.ts": {
-    "Promise.allSettled([promise])": 1,
-    "Promise.allSettled([bucket.active])": 1,
-  },
-  "src/signals/voice-io/voice-draft-transcription.ts": {
-    "Promise.allSettled([result])": 1,
-  },
   "src/views/clerk-options-provider.tsx": {
+    // Clerk dialog dismissal is a user choice. Other verification failures propagate.
     "Promise.allSettled([verify({ prompted: false })])": 1,
-  },
-  "src/views/okou-page/artifact-actions.tsx": {
-    "Promise.allSettled([operation])": 1,
-  },
-  "src/views/okou-page/remote-service-permissions.tsx": {
-    "Promise.allSettled([save(device.id, body, signal)])": 1,
   },
 };
 

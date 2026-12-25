@@ -109,10 +109,12 @@ such as `[...jobs]` can contain many operations. Review dynamic iterables,
 computed keys and calls across module boundaries where syntax alone cannot
 establish the operation count or callee.
 
-The temporary [single-operation inventory](../../../turbo/packages/eslint-rules/src/ccstate/single-all-settled-inventory.ts)
+The [single-operation inventory](../../../turbo/packages/eslint-rules/src/ccstate/single-all-settled-inventory.ts)
 limits each exact call expression to its recorded count in its original file.
-Reduce or remove its entry when migrating a call. Never replenish the inventory
-or add a suppression.
+The remaining entries name the protocol or SDK behavior that needs each
+boundary. Keep cancellation distinct from transport failure, denied access
+and invalid input. When a boundary goes away, remove its entry in the same
+change. Never replenish the inventory or add a suppression.
 
 `ccstate/no-settle` and `ccstate/no-best-effort` reject new runtime helper
 references, including aliases, namespace access, re-exports and value escapes.
