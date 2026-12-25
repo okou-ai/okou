@@ -54,6 +54,9 @@ export const smoothMailDraftExpansion$ = computed((get) => {
 export const keepPanelOnNavigation$ = computed((get) => {
   return get(loadedFeatureSwitches$)[FeatureSwitchKey.KeepPanelOnNavigation];
 });
+export const imagePanelThumbnails$ = computed((get) => {
+  return get(loadedFeatureSwitches$)[FeatureSwitchKey.ImagePanelThumbnails];
+});
 export const localCodingAgents$ = computed((get) => {
   return get(loadedFeatureSwitches$)[FeatureSwitchKey.LocalCodingAgents];
 });

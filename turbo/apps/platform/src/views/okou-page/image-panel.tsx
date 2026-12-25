@@ -1,5 +1,11 @@
 import { useClosePanel } from "./use-panel-actions.ts";
-import { panelSurfaceClassName } from "@okouai/ui";
+import {
+  cn,
+  panelSurfaceClassName,
+  ScrollArea,
+  ScrollBar,
+  ToggleButton,
+} from "@okouai/ui";
 import { useLoadable, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import {
@@ -13,6 +19,7 @@ import {
 import { closeWorkspacePanel$ } from "../../signals/chat-page/panel-coordinator.ts";
 import { emptyPreviewItem$ } from "../../signals/chat-page/chat-artifact-preview.ts";
 import { ArtifactSidebarContent } from "./artifact-sidebar.tsx";
+import { SCROLL_FADE_X_WHEN_OVERFLOWING } from "./scroll-fade.ts";
 import { ThreadPanelHeader } from "./workspace-panel-header.tsx";
 
 export function ImagePanel({ panel }: { readonly panel: ImagePanelState }) {
@@ -20,7 +27,7 @@ export function ImagePanel({ panel }: { readonly panel: ImagePanelState }) {
   const close = useClosePanel(closeWorkspacePanel$);
   const toggle = useSet(toggleImageFullscreen$);
   const move = useSet(navigateGallery$);
-  const { current, previous, next, threadId, fullscreen } = panel;
+  const { current, previous, next, thumbnails, threadId, fullscreen } = panel;
   const gallery = useLoadable(imageGalleryRequest$);
   const loading =
     gallery.state === "loading" ||
@@ -53,7 +60,12 @@ export function ImagePanel({ panel }: { readonly panel: ImagePanelState }) {
       actionsPending={detail.state === "loading"}
       readOwner$={readImageOwner$}
       imageCanvasSignals={imagePanelCanvas}
+      imagePosition={
+        thumbnails && `${thumbnails.index + 1} / ${thumbnails.images.length}`
+      }
+      imageThumbnails={thumbnails && <ImageThumbnails {...thumbnails} />}
       imageNavigation={{
+        keyboardOnly: Boolean(thumbnails),
         onPrevious: previous
           ? () => {
               move("previous");
@@ -69,5 +81,105 @@ export function ImagePanel({ panel }: { readonly panel: ImagePanelState }) {
       deletionOrigin={{ kind: "image-panel" }}
       onClose={close}
     />
+  );
+}
+
+type Thumbnails = NonNullable<ImagePanelState["thumbnails"]>;
+
+function ThumbnailImage({ image }: { image: Thumbnails["images"][number] }) {
+  const source = useLoadable(image.ref.thumbnailUrl$);
+  return source.state === "hasData" ? (
+    <img
+      src={source.data}
+      loading="lazy"
+      alt=""
+      className="size-full object-cover"
+    />
+  ) : source.state === "hasError" ? (
+    <span className="truncate px-1 text-xs text-muted-foreground">
+      {image.ref.filename}
+    </span>
+  ) : null;
+}
+
+function revealThumbnail(element: HTMLButtonElement | null) {
+  element?.scrollIntoView({ block: "nearest", inline: "nearest" });
+}
+
+function ImageThumbnails({ images, index }: Thumbnails) {
+  const move = useSet(navigateGallery$);
+  return (
+    <ScrollArea.Root className="group relative shrink-0 bg-muted/30 px-4 pb-2">
+      <ScrollArea.Viewport
+        focusable={false}
+        className={cn(
+          SCROLL_FADE_X_WHEN_OVERFLOWING,
+          "overscroll-x-contain scroll-px-6",
+        )}
+        onWheel={(event) => {
+          if (
+            !event.ctrlKey &&
+            !event.metaKey &&
+            !event.shiftKey &&
+            !event.deltaX
+          ) {
+            event.currentTarget.scrollLeft += event.deltaY;
+          }
+        }}
+      >
+        <ScrollArea.Content className="mx-auto flex w-max gap-2 px-1.5 pt-1.5 pb-3">
+          {images.map((image, position) => {
+            const selected = position === index;
+            return (
+              <ToggleButton
+                key={image.id}
+                ref={selected ? revealThumbnail : undefined}
+                selected={selected}
+                tabIndex={selected ? 0 : -1}
+                aria-label={`${position + 1} / ${images.length} · ${image.ref.filename}`}
+                onClick={() => {
+                  move(position);
+                }}
+                onKeyDown={(event) => {
+                  if (
+                    event.defaultPrevented ||
+                    event.nativeEvent.isComposing ||
+                    event.altKey ||
+                    event.ctrlKey ||
+                    event.metaKey ||
+                    event.shiftKey
+                  ) {
+                    return;
+                  }
+                  const offset =
+                    event.key === "ArrowLeft"
+                      ? -1
+                      : event.key === "ArrowRight"
+                        ? 1
+                        : 0;
+                  const next =
+                    event.currentTarget.parentElement?.children[
+                      position + offset
+                    ];
+                  if (offset && next instanceof HTMLButtonElement) {
+                    event.preventDefault();
+                    next.focus({ preventScroll: true });
+                    move(position + offset);
+                  }
+                }}
+                className={cn(
+                  "size-12 shrink-0 overflow-hidden border-0 bg-muted p-0 hover:opacity-90 sm:size-14",
+                  selected &&
+                    "ring-2 ring-primary ring-offset-2 ring-offset-background",
+                )}
+              >
+                <ThumbnailImage image={image} />
+              </ToggleButton>
+            );
+          })}
+        </ScrollArea.Content>
+      </ScrollArea.Viewport>
+      <ScrollBar orientation="horizontal" />
+    </ScrollArea.Root>
   );
 }
