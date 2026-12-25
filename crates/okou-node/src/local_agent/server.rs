@@ -10,6 +10,7 @@ use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader as TokioBufReader};
 use tokio::net::{UnixListener, UnixStream};
 use tokio::time::timeout;
+use tokio_util::task::AbortOnDropHandle;
 
 use crate::config::{config_path, home_dir};
 use crate::local_agent::state::{CodexTerminals, spawn_stop_transcript_read};
@@ -52,57 +53,52 @@ pub fn listen(base: &Path, hub: Arc<Hub>) -> io::Result<tokio::task::JoinHandle<
     let listener = UnixListener::bind(&path)?;
     fs::set_permissions(&path, fs::Permissions::from_mode(0o600))?;
 
-    let home = home_dir().ok();
-    if let Some(ref home_path) = home {
-        drain_spool(&spool_path(home_path), &hub);
+    if let Ok(home) = home_dir() {
+        drain_spool(&spool_path(&home), &hub);
     }
 
     Ok(tokio::spawn(async move {
-        let mut refresh_interval =
-            tokio::time::interval(Duration::from_secs(REFRESH_INTERVAL_SECS));
-        refresh_interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
-        let mut hooks_interval = tokio::time::interval(Duration::from_secs(15));
-        hooks_interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
-        // Consume immediate first ticks so periodic refresh and hook inspection run after their intervals.
-        refresh_interval.tick().await;
-        hooks_interval.tick().await;
+        // Keep periodic session maintenance off the accept loop so slow process
+        // or rollout scans never delay incoming relay connections or approvals.
+        let gc_hub = hub.clone();
+        let _refresh = AbortOnDropHandle::new(tokio::spawn(async move {
+            let mut refresh_interval =
+                tokio::time::interval(Duration::from_secs(REFRESH_INTERVAL_SECS));
+            refresh_interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+            // Consume immediate first tick so periodic refresh runs after its interval.
+            refresh_interval.tick().await;
+            loop {
+                refresh_interval.tick().await;
+                if !gc_hub.has_sessions() {
+                    continue;
+                }
+                let hub = gc_hub.clone();
+                let refreshed = tokio::task::spawn_blocking(move || {
+                    hub.gc(now_ms());
+                    hub.sync_codex_turns();
+                    if hub.has_codex_sessions()
+                        && let Some(terminals) = codex_terminals()
+                    {
+                        hub.prune_closed_codex_sessions(&terminals);
+                    }
+                })
+                .await;
+                if let Err(err) = refreshed {
+                    tracing::warn!(%err, "local-agent session refresh failed");
+                }
+            }
+        }));
         loop {
-            tokio::select! {
-                _ = refresh_interval.tick() => {
-                    let gc_hub = hub.clone();
-                    let refreshed = tokio::task::spawn_blocking(move || {
-                        gc_hub.gc(now_ms());
-                        gc_hub.sync_codex_turns();
-                        if gc_hub.has_codex_sessions()
-                            && let Some(terminals) = codex_terminals()
-                        {
-                            gc_hub.prune_closed_codex_sessions(&terminals);
-                        }
-                    })
-                    .await;
-                    if let Err(err) = refreshed {
-                        tracing::warn!(%err, "local-agent session refresh failed");
-                    }
+            match listener.accept().await {
+                Ok((stream, _)) => {
+                    let hub = hub.clone();
+                    tokio::spawn(async move {
+                        let _ = handle_client(stream, hub).await;
+                    });
                 }
-                _ = hooks_interval.tick() => {
-                    if let Some(ref home_path) = home {
-                        let fresh = super::hooks::inspect_hooks(home_path).await;
-                        hub.set_hooks_health(fresh.health);
-                    }
-                }
-                accepted = listener.accept() => {
-                    match accepted {
-                        Ok((stream, _)) => {
-                            let hub = hub.clone();
-                            tokio::spawn(async move {
-                                let _ = handle_client(stream, hub).await;
-                            });
-                        }
-                        Err(err) => {
-                            tracing::warn!(%err, "local-agent socket accept failed");
-                            tokio::time::sleep(Duration::from_millis(50)).await;
-                        }
-                    }
+                Err(err) => {
+                    tracing::warn!(%err, "local-agent socket accept failed");
+                    tokio::time::sleep(Duration::from_millis(50)).await;
                 }
             }
         }
@@ -491,5 +487,77 @@ mod tests {
         assert_eq!(out, r#"{"hookEventName":"PreToolUse","cwd":"/tmp/a"}"#);
         let parsed: Value = serde_json::from_str(&out).expect("valid json");
         assert_eq!(parsed["hookEventName"], "PreToolUse");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn idle_listener_does_not_poll_hooks_and_handles_permission_requests() {
+        use super::super::{HookInstallStatus, HooksHealth};
+
+        let temp = tempfile::tempdir().unwrap();
+        let base = temp.path().join("node.json");
+        let hub = Arc::new(Hub::with_liveness_probe(|_| true));
+        let expected_hooks = HooksHealth {
+            claude: HookInstallStatus::Ready,
+            codex: HookInstallStatus::Ready,
+            antigravity: HookInstallStatus::Ready,
+        };
+        hub.set_hooks_health(expected_hooks.clone());
+        let mut rev_rx = hub.subscribe();
+        let initial_rev = *rev_rx.borrow();
+
+        let _server = AbortOnDropHandle::new(listen(&base, hub.clone()).unwrap());
+
+        // Advance virtual time well past the former 15s polling interval.
+        for _ in 0..4 {
+            tokio::time::advance(Duration::from_secs(15)).await;
+            tokio::task::yield_now().await;
+        }
+        assert_eq!(hub.hooks_health(), expected_hooks);
+        assert_eq!(*rev_rx.borrow(), initial_rev);
+
+        // Verify the listener accepts a PermissionRequest relay immediately and returns the decision.
+        let repo = temp.path().join("repo");
+        fs::create_dir(&repo).unwrap();
+        let repo_str = canonicalize_dir(&repo.to_string_lossy());
+        let stream = UnixStream::connect(socket_path(&base)).await.unwrap();
+        let (reader, mut writer) = stream.into_split();
+        let envelope = RelayEnvelope {
+            v: 1,
+            harness: Harness::Claude,
+            event: "PermissionRequest".to_string(),
+            expects_decision: true,
+            pid: std::process::id(),
+            ppid: std::process::id(),
+            observed_at_ms: 1_700_000_000_000,
+            payload: json!({
+                "session_id": "s-1",
+                "cwd": repo_str,
+                "tool_name": "Bash",
+                "tool_input": { "command": "echo ok" }
+            }),
+        };
+        writer
+            .write_all(format!("{}\n", serde_json::to_string(&envelope).unwrap()).as_bytes())
+            .await
+            .unwrap();
+        writer.flush().await.unwrap();
+
+        timeout(Duration::from_secs(1), rev_rx.changed())
+            .await
+            .expect("approval should register promptly")
+            .unwrap();
+        let snap = hub.sessions_snapshot(&repo_str);
+        assert_eq!(snap.approvals.len(), 1);
+        hub.resolve_approval(&snap.approvals[0].id, ApprovalDecision::allow())
+            .unwrap();
+
+        let mut reader = TokioBufReader::new(reader);
+        let mut reply = String::new();
+        timeout(Duration::from_secs(1), reader.read_line(&mut reply))
+            .await
+            .expect("relay should receive decision promptly")
+            .unwrap();
+        let decision: ApprovalDecision = serde_json::from_str(reply.trim()).unwrap();
+        assert_eq!(decision.decision, "allow");
     }
 }
