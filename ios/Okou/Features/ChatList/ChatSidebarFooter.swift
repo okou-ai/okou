@@ -12,8 +12,7 @@ struct ChatSidebarFooter: View {
 
   /// Thumb-reach bar: settings on the left, a new-message capsule, and search on the right.
   var body: some View {
-    let column = store.sidebarInteraction.hasListColumn
-    return HStack(spacing: OkouSpace.md) {
+    HStack(spacing: OkouSpace.md) {
       Button {
         store.prepareSettings()
         showsSettings = true
@@ -68,8 +67,8 @@ struct ChatSidebarFooter: View {
     .padding(.horizontal, rowInset)
     .padding(.top, OkouSpace.sm)
     .background {
-      // In a column, keep titles out of the gaps between the controls above the keyboard.
-      if column { OkouColor.sidebar }
+      // A footer that follows the keyboard keeps titles out of the gaps between controls.
+      if store.sidebarInteraction.followsChatKeyboard { OkouColor.sidebar }
     }
   }
 }

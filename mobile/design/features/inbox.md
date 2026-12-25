@@ -111,8 +111,9 @@ at the end. The bar has no divider or opaque shelf behind it.
     no long-press `New project`) and trailing circular `search` button
     (accessible label `Search chats`, opening the Search modal sheet), beside
     the `44pt` account avatar (no app-update dot).
-  - Pinned in the bottom safe-area bar; floating feedback overlays anchor above
-    it.
+  - Pin the controls to the bottom safe area with floating feedback above them.
+    On iPad, keep the bar transparent and anchored to the sidebar's bottom
+    edge even when the conversation keyboard covers it.
 
 ## Filters and bulk read
 
@@ -551,6 +552,9 @@ actions on the same object and rolling back failed unconfirmed projections.
   `200%` font scale.
 - On iPad, rotate and resize with a draft, switch chats, and hide and restore
   the list. Verify the active chat, reading position, draft, and selected filter.
+- On iPad, scroll rows behind the bottom controls and check that they remain
+  visible between the buttons. Show and dismiss the chat keyboard. The composer
+  follows the keyboard while the sidebar controls stay in place.
 - On iOS: verify `.soft` top scroll-edge blur and workspace name fade on scroll,
   `Workspace: <name>` and `Chat list` labels, collapsing status column when a
   section has no emojis/Projects, `14pt` translucent row selection, long-press

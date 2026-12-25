@@ -23,6 +23,7 @@ internal class ForYouApiFixture : Closeable {
     val dismissals = CopyOnWriteArrayList<String>()
     val feedback = CopyOnWriteArrayList<JsonObject>()
     val consumes = CopyOnWriteArrayList<JsonObject>()
+    val sourceReads = CopyOnWriteArrayList<String>()
     @Volatile var beforeSummary: () -> Unit = {}
     @Volatile var beforeCards: () -> Unit = {}
     @Volatile var beforeDismiss: () -> Unit = {}
@@ -126,9 +127,14 @@ internal class ForYouApiFixture : Closeable {
                         else -> error("Unexpected feed path $path")
                     }
                 }
-                path.endsWith("/metadata") ->
+                path.endsWith("/metadata") -> {
+                    val id = url.pathSegments[2]
+                    sourceReads += id
+                    val title = if (id == CHAT_IN_PROJECT) "Project chat" else "Personal chat"
+                    val resolved = if (id == CHAT_IN_PROJECT) CHAT_IN_PROJECT else CHAT_PERSONAL
                     if (missingSource) MockResponse().setResponseCode(404)
-                    else """{"id":"$CHAT_PERSONAL","title":"Personal chat"}""".toJsonResponse()
+                    else """{"id":"$resolved","title":"$title"}""".toJsonResponse()
+                }
                 path == "/api/chat/events" && request.method == "POST" -> {
                     val response = previous(request)
                     if (!composer.disconnectSend && response?.status?.contains(" 201 ") == true) {

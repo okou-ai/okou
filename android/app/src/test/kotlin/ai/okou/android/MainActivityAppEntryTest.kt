@@ -509,6 +509,78 @@ internal class MainActivityAppEntryTest : EmptyComposeFixture() {
     }
 
     @Test
+    fun rateLimitedDynamicShortcutRetriesOnForegroundResumeWithoutRetryingOnKeystrokes() {
+        val shortcutStore = RecordingShortcutStore()
+        val (_, widgetStore) = installHomeScreenStores(shortcuts = shortcutStore)
+        val thirdReadEntered = CompletableDeferred<Unit>()
+        val allowThirdEvents = CompletableDeferred<Unit>()
+        val service =
+            workspaceChatService(
+                threads = listOf(defaultThreadA()),
+                delayedThread = defaultThreadB(),
+                beforeEvents = { callCount ->
+                    if (callCount >= 3) {
+                        thirdReadEntered.complete(Unit)
+                        allowThirdEvents.await()
+                    }
+                },
+            )
+        app.chatServicesByWorkspace = mapOf("org-a" to service)
+        completeOnExit(allowThirdEvents) {
+            withManualDestroyController { controller, _ ->
+                controller.setup()
+                waitMainIdle {
+                    shortcutStore.setCount == 1 &&
+                        shortcutStore.threadIds() == listOf(THREAD_A) &&
+                        widgetStore.threadIds() == listOf(THREAD_A)
+                }
+
+                // Rate-limit the update introducing chat B.
+                shortcutStore.acceptSet = false
+                val ready = requireNotNull(controller.get().sessionModel().uiState.value.ready)
+                ready.chats.refreshList()
+                waitMainIdle {
+                    shortcutStore.setCount == 2 &&
+                        widgetStore.threadIds() == listOf(THREAD_A, THREAD_B)
+                }
+                assertEquals(listOf(THREAD_A), shortcutStore.threadIds())
+                val confirmedBeforeDraft = requireNotNull(ready.chats.uiState.value.confirmedAt)
+
+                // Composer keystrokes update the widget draft flag without retrying shortcuts.
+                val inputMatcher = hasTestTag("message_input") and isEnabled()
+                awaitMainMatch(hasText("Thread A")).performClick()
+                waitMainText("Answer A", substring = true)
+                waitMainNode(inputMatcher)
+                val writesBeforeDraft = widgetStore.writeCount
+                node(inputMatcher).performClick().performTextInput("Draft")
+                waitMainText("Draft")
+                waitMainIdle { widgetStore.writeCount == writesBeforeDraft + 1 }
+                assertEquals(2, shortcutStore.setCount)
+                assertEquals(listOf(THREAD_A), shortcutStore.threadIds())
+
+                // Returning to the foreground retries while the next list refresh is still held.
+                shortcutStore.acceptSet = true
+                val writesBeforeResume = widgetStore.writeCount
+                controller.pause()
+                controller.resume()
+                waitMainIdle {
+                    thirdReadEntered.isCompleted &&
+                        shortcutStore.setCount == 3 &&
+                        shortcutStore.threadIds() == listOf(THREAD_A, THREAD_B)
+                }
+                assertEquals(writesBeforeResume, widgetStore.writeCount)
+
+                // Releasing the pending confirmation completes without duplicating shortcut writes.
+                allowThirdEvents.complete(Unit)
+                waitMainIdle {
+                    requireNotNull(ready.chats.uiState.value.confirmedAt) > confirmedBeforeDraft
+                }
+                assertEquals(3, shortcutStore.setCount)
+            }
+        }
+    }
+
+    @Test
     fun privacyClearCompletesAfterActivityDestroyedMidSignOut() {
         val clearGate = SuspendGate()
         val clearCompleted = CountDownLatch(1)
@@ -771,26 +843,29 @@ internal class MainActivityAppEntryTest : EmptyComposeFixture() {
         @Volatile var latest: List<DynamicChatShortcut> = initial
         @Volatile var setCount: Int = 0
         @Volatile var clearCount: Int = 0
+        @Volatile var acceptSet: Boolean = true
 
         fun threadIds(): List<String> = latest.map { it.threadId }
 
-        override fun setDynamicShortcuts(entries: List<DynamicChatShortcut>) {
-            latest = entries
+        override fun setDynamicShortcuts(entries: List<DynamicChatShortcut>): Boolean {
             setCount++
+            if (!acceptSet) return false
+            latest = entries
+            return true
         }
 
-        override fun clear() {
+        override fun clear(): Boolean {
             onClear?.invoke()
             latest = emptyList()
             clearCount++
+            return true
         }
 
         override fun clearIfMismatch(userId: String, workspaceId: String): Boolean {
             if (latest.isEmpty()) return false
             val mismatched = latest.any { it.userId != userId || it.workspaceId != workspaceId }
             if (!mismatched) return false
-            clear()
-            return true
+            return clear()
         }
     }
 
