@@ -977,8 +977,7 @@ class MailDraftModel(
                     continue
                 }
                 val batchEntry = batchMap[batchId]
-                val batchUnavailable =
-                    batchEntry?.unavailable == true || batchId in missedBatches
+                val batchUnavailable = batchEntry?.unavailable == true || batchId in missedBatches
                 val batch = batchEntry?.batch
                 if (batchEntry == null || (batch == null && !batchUnavailable)) {
                     updated?.put(batchId, review)
