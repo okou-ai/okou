@@ -194,8 +194,14 @@ export function createRunnerCheckoutProvisioner(preview: PreviewBilling) {
   const stripe = new Stripe(preview.stripeSecretKey, {
     timeout: 15_000,
     maxNetworkRetries: 1,
-    httpClient: Stripe.createFetchHttpClient((url: string, init: RequestInit) =>
-      fetch(url, { ...init, redirect: "error" }),
+    httpClient: Stripe.createFetchHttpClient(
+      (url: string, init: RequestInit) => {
+        // Node 22 fetch computes the encoded body length. The undici dispatcher
+        // loaded by Clerk rejects duplicate lengths on Stripe POSTs.
+        const headers = new Headers(init.headers);
+        headers.delete("content-length");
+        return fetch(url, { ...init, headers, redirect: "error" });
+      },
     ),
   });
   // This event precedes SDK decoding, even when the response is not JSON.

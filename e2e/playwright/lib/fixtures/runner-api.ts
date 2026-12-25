@@ -136,6 +136,9 @@ async function stripe(request: Request, url: URL) {
     });
   }
 
+  // Fetch sets this when it sends the encoded body. A length passed in by
+  // the SDK collides with the one added by Node before network dispatch.
+  assert.equal(request.headers.has("content-length"), false);
   const body = new URLSearchParams(await request.text());
   const id = body.get("customer")?.slice(-1);
   assert.ok(id);
