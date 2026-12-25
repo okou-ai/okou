@@ -8,7 +8,6 @@ import ai.okou.android.preferences.MemberPreferences
 import android.content.Intent
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.*
-import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CompletableDeferred
 import org.junit.*
@@ -322,7 +321,7 @@ internal class ModelUsageUiTest : MainActivityFixture() {
         val newThreadId = "88888888-8888-4888-8888-888888888888"
         val newEventId = "99999999-9999-4999-8999-999999999999"
         val resolveGate = LatchGate()
-        val deliverNewThread = AtomicBoolean(false)
+        val catchUpMode = AtomicInteger(0)
         val defaultEvents = app.transport.events
         waitTag("chat_$CHAT_PERSONAL")
         compose.openChatListSettings()
@@ -332,18 +331,22 @@ internal class ModelUsageUiTest : MainActivityFixture() {
         }
         app.transport.events = { request ->
             if (request.requestUrl?.queryParameter("sinceSeqId") != null) {
-                if (!deliverNewThread.get()) {
-                    resolveGate.hold(10)
-                    """{"events":[],"hasMore":false}""".toJsonResponse()
-                } else {
-                    val created =
-                        chatEventWire(
-                            id = newEventId,
-                            seq = 24,
-                            thread = newThreadId,
-                            title = "Fresh usage chat",
-                        )
-                    """{"events":[$created],"hasMore":false}""".toJsonResponse()
+                when (catchUpMode.get()) {
+                    0 -> {
+                        resolveGate.hold(10)
+                        """{"events":[],"hasMore":false}""".toJsonResponse()
+                    }
+                    1 -> httpStatusResponse(503)
+                    else -> {
+                        val created =
+                            chatEventWire(
+                                id = newEventId,
+                                seq = 24,
+                                thread = newThreadId,
+                                title = "Fresh usage chat",
+                            )
+                        """{"events":[$created],"hasMore":false}""".toJsonResponse()
+                    }
                 }
             } else {
                 defaultEvents(request)
@@ -365,14 +368,21 @@ internal class ModelUsageUiTest : MainActivityFixture() {
         compose.waitForIdle()
         assertMissing("This conversation was deleted or is unavailable.")
 
-        // Re-entering and opening a thread created while Settings hid the chat list resolves it.
-        deliverNewThread.set(true)
+        // Transient catch-up failures report load failure rather than claiming the chat is deleted.
+        catchUpMode.set(1)
         awaitLabel("Credit usage").performClick()
         awaitText("Fresh usage report", substring = true)
         compose.runOnIdle {
             val chats = compose.activity.sessionModel().uiState.value.ready?.chats
             assertTrue(chats?.uiState?.value?.threads.orEmpty().none { it.id == newThreadId })
         }
+        partialText("Fresh usage report").scrollAndClick()
+        awaitLabel("Open chat").performClick()
+        awaitText(app.getString(R.string.history_failed))
+        assertMissing("This conversation was deleted or is unavailable.")
+
+        // Once catch-up succeeds, opening a thread created while Settings hid the list resolves it.
+        catchUpMode.set(2)
         partialText("Fresh usage report").scrollAndClick()
         awaitLabel("Open chat").performClick()
         awaitText("Fresh usage chat")

@@ -1448,26 +1448,29 @@ internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
             )
     }
 
-    suspend fun openUsageChat(threadId: String): Boolean {
-        if (models.listOwner == null) return false
+    suspend fun openUsageChat(threadId: String): String? {
+        if (models.listOwner == null) return platform.strings.missingChat
         val chat =
             models.threadsState.value.visibleChat(threadId)
                 ?: run {
-                    val chats = models.chats ?: return false
+                    val chats = models.chats ?: return platform.strings.missingChat
                     val resolved = chats.resolveThread(threadId)
                     if (
                         models.chats !== chats ||
                             models.listOwner == null ||
                             state.navigation.settings != SettingsDestination.CreditUsage
                     ) {
-                        return true
+                        return null
                     }
-                    (resolved as? ThreadResolution.Found)?.chat
+                    when (resolved) {
+                        is ThreadResolution.Found -> resolved.chat
+                        ThreadResolution.Missing -> return platform.strings.missingChat
+                        ThreadResolution.ReadFailed -> return platform.strings.historyFailed
+                    }
                 }
-                ?: return false
         val leftWorkflowChat = leaveWorkflowChat()
         openChat(chat, leftWorkflowChat = leftWorkflowChat)
-        return true
+        return null
     }
 
     fun openModelAccountsRecovery(failureId: String) {

@@ -112,7 +112,7 @@ internal data class OkouAppHost(
             scroll: ScrollState,
             open: (SettingsDestination) -> Unit,
             close: () -> Unit,
-            openChat: suspend (String) -> Boolean,
+            openChat: suspend (String) -> String?,
         ) -> Unit,
     val workspaceAvatar: @Composable (() -> Unit)? = null,
     val startupRecovery: @Composable (() -> Unit)? = null,

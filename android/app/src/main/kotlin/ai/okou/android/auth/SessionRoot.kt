@@ -638,7 +638,7 @@ private fun WorkspaceSettingsContent(
     confirmedTimezone: String,
     open: (SettingsDestination) -> Unit,
     close: () -> Unit,
-    openChat: suspend (String) -> Boolean,
+    openChat: suspend (String) -> String?,
     switchWorkspace: (String) -> Unit,
     joinWorkspace: (WorkspaceInvitation) -> Unit,
     createWorkspace: () -> Unit,
@@ -671,7 +671,6 @@ private fun WorkspaceSettingsContent(
         creditState != null &&
             (!creditState.showWorkspaceCredits ||
                 creditState.orgMembers.value?.let { it.size <= 1 } == true)
-    val unavailableChatMessage = stringResource(UiR.string.history_missing)
     val tools = settings?.builtInTools
     val showBuiltInTools = settings == null || tools != null
     val proactive = settings?.proactive
@@ -816,9 +815,7 @@ private fun WorkspaceSettingsContent(
                 onOpenChat = { threadId ->
                     openUsageChatJob[0]?.cancel()
                     openUsageChatJob[0] = openUsageChatScope.launch {
-                        if (!openChat(threadId)) {
-                            snackbar.showFeedbackFailure(unavailableChatMessage)
-                        }
+                        openChat(threadId)?.let { snackbar.showFeedbackFailure(it) }
                     }
                 },
                 startupReadFailed = startupReadFailed,
