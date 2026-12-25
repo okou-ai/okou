@@ -4,14 +4,18 @@ import Observation
 /// One verified Desktop identity owns the setup and any pending device authorization.
 @MainActor @Observable
 public final class DesktopOnboarding {
-  public enum Step { case subscription, project, permissions }
+  public enum SubscriptionStatus { case checking, connect, reconnect, connected }
 
   public let providers: [SetupSubscription]
-  public private(set) var step: Step = .subscription
   public private(set) var signIn: SetupSignIn?
   public private(set) var error: String?
   public private(set) var folder: URL?
+  public private(set) var projectError: String?
+  public private(set) var importing = false
   public private(set) var finished = false
+  private var destination: URL?
+  private var importedHost: String?
+  public var imported: Bool { destination != nil && importedHost == currentHost() }
   public var busy: Bool { operation != nil }
 
   private let client: DesktopOnboardingClient
@@ -50,25 +54,24 @@ public final class DesktopOnboarding {
       projectID = project
       eventID = event
       folder = saved["path"]?.string.map { URL(fileURLWithPath: $0, isDirectory: true) }
-      step = .permissions
     }
   }
 
-  public var subscriptionsLoaded: Bool { accounts != nil }
-  public var hasSubscription: Bool { providers.contains { connected($0) } }
-
-  public func connected(_ provider: SetupSubscription) -> Bool {
-    accounts?.contains { $0.type == provider.accountType && !$0.needsReconnect } == true
+  public func status(_ provider: SetupSubscription) -> SubscriptionStatus {
+    guard let accounts else { return .checking }
+    let matches = accounts.filter { $0.type == provider.accountType }
+    if matches.contains(where: { !$0.needsReconnect }) { return .connected }
+    return matches.isEmpty ? .connect : .reconnect
   }
 
   public func refreshSubscriptions() {
-    guard step == .subscription, signIn == nil else { return }
+    guard signIn == nil else { return }
     run { self.accounts = try await self.client.subscriptions() }
   }
 
   public func connect(_ provider: SetupSubscription) {
-    guard step == .subscription, let accounts, providers.contains(provider),
-      !connected(provider), signIn == nil
+    guard let accounts, providers.contains(provider), status(provider) != .connected,
+      signIn == nil
     else { return }
     let reconnect = accounts.first { $0.type == provider.accountType && $0.needsReconnect }
     run {
@@ -115,7 +118,7 @@ public final class DesktopOnboarding {
     signIn = nil
     accounts = nil
     accounts = try await client.subscriptions()
-    if !connected(session.provider) {
+    if status(session.provider) != .connected {
       error = String(localized: "Couldn’t confirm the subscription.")
     }
   }
@@ -136,32 +139,8 @@ public final class DesktopOnboarding {
     }
   }
 
-  public func chooseProject() {
-    guard step == .subscription, signIn == nil, !expired, !busy || accounts == nil else { return }
-    // A slow initial read must not block the optional step.
-    operation?.cancel()
-    operation = nil
-    error = nil
-    step = .project
-  }
-
-  public func back() {
-    guard !busy, signIn == nil, !expired else { return }
-    error = nil
-    if step == .permissions {
-      do { try preferences.set("desktopSetup", .null) } catch {
-        self.error = error.localizedDescription
-        return
-      }
-      step = .project
-    } else {
-      step = .subscription
-      refreshSubscriptions()
-    }
-  }
-
   public func selectFolder(_ selection: URL?) {
-    guard step == .project, !busy, !expired, let org = owner.organizationId else { return }
+    guard !expired, !finished, !importing, let org = owner.organizationId else { return }
     if let selection {
       let path = selection.path
       guard selection.isFileURL, path != "/", path.utf16.count <= 1024,
@@ -169,50 +148,64 @@ public final class DesktopOnboarding {
         !path.contains(where: { $0.isNewline }), selection.lastPathComponent.utf16.count <= 120,
         !selection.lastPathComponent.trimmingCharacters(in: .whitespaces).isEmpty
       else {
-        error = String(localized: "Choose a project folder with a shorter, valid name.")
+        projectError = String(localized: "Choose a project folder with a shorter, valid name.")
         return
       }
     }
-    if folder != selection {
-      projectID = UUID().uuidString.lowercased()
-      eventID = UUID().uuidString.lowercased()
-    }
+    let project = selection == folder ? projectID : UUID().uuidString.lowercased()
+    let event = selection == folder ? eventID : UUID().uuidString.lowercased()
     do {
-      try preferences.set(
-        "desktopSetup",
-        .object([
-          "userId": .string(owner.userId), "orgId": .string(org),
-          "path": selection.map { .string($0.path) } ?? .null,
-          "project": .string(projectID), "event": .string(eventID),
-        ]))
+      let saved: JSONValue =
+        selection.map {
+          .object([
+            "userId": .string(owner.userId), "orgId": .string(org), "path": .string($0.path),
+            "project": .string(project), "event": .string(event),
+          ])
+        } ?? .null
+      try preferences.set("desktopSetup", saved)
+      projectID = project
+      eventID = event
       folder = selection
-      error = nil
-      step = .permissions
-    } catch { self.error = error.localizedDescription }
+      destination = nil
+      importedHost = nil
+      projectError = nil
+    } catch { projectError = error.localizedDescription }
+  }
+
+  /// Resolve the local binding only after the host is registered and online.
+  public func importProject() async {
+    guard !expired, !finished, !importing, !imported, let folder, let host = currentHost()
+    else { return }
+    projectError = nil
+    importing = true
+    defer { importing = false }
+    do {
+      guard try folder.resourceValues(forKeys: [.isDirectoryKey]).isDirectory == true else {
+        projectError = String(localized: "Folder unavailable. Choose another folder.")
+        return
+      }
+      let id = try await client.project(
+        host: host, folder: folder, projectID: projectID, eventID: eventID)
+      guard !expired, !Task.isCancelled, currentHost() == host else { return }
+      destination = platform.appendingPathComponent("projects").appendingPathComponent(id)
+      importedHost = host
+    } catch {
+      if !expired && !Task.isCancelled { projectError = error.localizedDescription }
+    }
   }
 
   public func openOkou() {
-    guard step == .permissions, let host = currentHost() else { return }
-    run {
-      var destination = self.platform
-      if let folder = self.folder {
-        guard (try? folder.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true else {
-          self.error = String(localized: "Folder unavailable. Go back and choose another folder.")
-          return
-        }
-        let id = try await self.client.project(
-          host: host, folder: folder, projectID: self.projectID, eventID: self.eventID)
-        guard self.currentHost() == host else { return }
-        destination = destination.appendingPathComponent("projects").appendingPathComponent(id)
-      }
-      guard self.open(destination) else {
-        self.error = String(
-          localized: "Couldn’t open Okou. Check your default browser and try again.")
-        return
-      }
-      try self.preferences.set(["desktopSetup": .null, "connectionGuideShown": .bool(true)])
-      self.finished = true
+    guard !expired, !finished, currentHost() != nil, folder == nil || imported else { return }
+    guard open(destination ?? platform) else {
+      projectError = String(
+        localized: "Couldn’t open Okou. Check your default browser and try again.")
+      return
     }
+    do {
+      try preferences.set(["desktopSetup": .null, "connectionGuideShown": .bool(true)])
+      finished = true
+      projectError = nil
+    } catch { projectError = error.localizedDescription }
   }
 
   public func stop() {

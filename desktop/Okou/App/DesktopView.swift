@@ -23,6 +23,12 @@ struct DesktopView: View {
   @State private var logsDetailDragStartHeight: CGFloat?
   @State private var logsDetailDragHeight: CGFloat?
   @State private var isHoveringLogsDetailDivider = false
+  @State private var importAttempt = 0
+  private var pendingProject: DesktopOnboarding? {
+    guard let setup = model.onboarding, !setup.finished, setup.folder != nil else { return nil }
+    return setup
+  }
+
   var body: some View {
     VStack(spacing: 0) {
       Color(nsColor: .windowBackgroundColor).frame(height: Self.titlebarExtension)
@@ -56,17 +62,21 @@ struct DesktopView: View {
         } else {
           GeometryReader { geometry in
             ScrollView {
-              VStack(spacing: 16) {
-                if let setup = model.onboarding, !setup.finished {
-                  accountCard
-                  setupSteps(setup)
-                    .id(ObjectIdentifier(setup))
-                    .disabled(model.busy)
-                } else if model.ready {
+              VStack(spacing: model.onboarding == nil ? 16 : 12) {
+                if model.ready {
                   hero(height: geometry.size.height - 20).frame(minHeight: 460)
                 } else {
                   accountCard
-                  if model.signedIn && model.organization != nil { permissionCard }
+                  if model.signedIn && model.organization != nil {
+                    if let setup = model.onboarding, !setup.finished,
+                      !model.preferences.bool("connectionGuideShown")
+                    {
+                      DesktopOnboardingView(setup: setup)
+                        .id(ObjectIdentifier(setup))
+                        .disabled(model.busy)
+                    }
+                    permissionCard
+                  }
                 }
                 if let error = model.connectionNotice ?? model.error ?? model.runtime.lastError {
                   HStack(spacing: 8) {
@@ -177,29 +187,9 @@ struct DesktopView: View {
       }
     }.padding(18).frame(maxWidth: .infinity, alignment: .leading).card()
   }
-  @ViewBuilder
-  private func setupSteps(_ setup: DesktopOnboarding) -> some View {
-    if setup.step == .permissions && !model.permissionsReady {
-      permissionCard
-      HStack {
-        Button("Back") { setup.back() }
-        Spacer()
-      }
-    } else {
-      VStack(alignment: .leading, spacing: 14) {
-        switch setup.step {
-        case .subscription: kicker(2, "Subscription", ready: setup.hasSubscription)
-        case .project: kicker(3, "Project", ready: false)
-        case .permissions: kicker(4, "Permissions", ready: model.permissionsReady)
-        }
-        DesktopOnboardingView(model: model, setup: setup)
-      }
-      .padding(18).frame(maxWidth: .infinity, alignment: .leading).card()
-    }
-  }
   private var permissionCard: some View {
     VStack(alignment: .leading, spacing: 12) {
-      kicker(model.onboarding?.finished == false ? 4 : 2, "Permissions", ready: model.permissionsReady)
+      kicker(2, "Permissions", ready: model.permissionsReady)
       Text("Allow Okou to see and control your Mac").font(.system(size: 24, weight: .semibold))
       Text("This Mac will go online automatically. While online, Okou and people you grant desktop access can see and control it.")
         .foregroundStyle(.secondary)
@@ -265,7 +255,12 @@ struct DesktopView: View {
           .padding(.top, 6)
           if model.runtime.status == "online" {
             openOkouButton.padding(.top, 24)
-            if showConnectionGuide {
+              .disabled(pendingProject.map { !$0.imported } ?? false)
+            if let setup = pendingProject, let folder = setup.folder {
+              projectStatus(setup, folder: folder)
+                .id(model.runtime.hostId)
+                .id(ObjectIdentifier(setup))
+            } else if showConnectionGuide {
               Text("In a chat, type @ and select \(model.deviceName) to use this Mac.")
                 .font(.system(size: 13)).foregroundStyle(.secondary)
                 .multilineTextAlignment(.center).frame(maxWidth: 360).padding(.top, 12)
@@ -286,13 +281,43 @@ struct DesktopView: View {
       footerBar
     }
     .onChange(of: model.runtime.status, initial: true) { _, status in
+      guard pendingProject == nil else {
+        showConnectionGuide = false
+        return
+      }
       do { showConnectionGuide = try model.preferences.takeConnectionGuide(status: status) }
       catch { model.error = error.localizedDescription }
     }
   }
+  private func projectStatus(_ setup: DesktopOnboarding, folder: URL) -> some View {
+    VStack(spacing: 10) {
+      if let error = setup.projectError {
+        Text(error).foregroundStyle(.red)
+        HStack {
+          Button("Cancel import") { setup.selectFolder(nil) }
+          if !setup.imported {
+            Button("Try again") { importAttempt += 1 }
+          }
+        }
+      } else if setup.imported {
+        Text("Imported “\(folder.lastPathComponent)”. Open Okou to start a project chat.")
+      } else {
+        HStack {
+          ProgressView().controlSize(.small)
+          Text("Importing “\(folder.lastPathComponent)”…")
+        }
+      }
+    }
+    .font(.system(size: 13)).foregroundStyle(.secondary)
+    .multilineTextAlignment(.center).frame(maxWidth: 360).padding(.top, 12)
+    .task(id: importAttempt) { await setup.importProject() }
+  }
+
   private var openOkouButton: some View {
     Button {
-      if NSWorkspace.shared.open(model.configuration.platformUrl) {
+      if let setup = pendingProject {
+        setup.openOkou()
+      } else if NSWorkspace.shared.open(model.configuration.platformUrl) {
         showConnectionGuide = false
       } else {
         model.error = String(localized: "Couldn’t open Okou. Check your default browser and try again.")
@@ -1739,7 +1764,7 @@ private struct Radar: View {
   }
 }
 extension View {
-  fileprivate func card() -> some View {
+  func card() -> some View {
     background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 9)).overlay {
       RoundedRectangle(cornerRadius: 9).stroke(Color(nsColor: .separatorColor), lineWidth: 1)
     }

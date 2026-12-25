@@ -35,6 +35,103 @@ final class DesktopOnboardingTests: XCTestCase {
     }
   }
 
+  func testExistingAccountsAreCheckedBeforeConnectingAndRefreshedPerProvider() async throws {
+    let (api, session) = syncTestAPI()
+    defer { session.invalidateAndCancel() }
+    let boundary = SyncURLProtocol.boundary
+    boundary.set { request in
+      XCTAssertEqual(request.request.url?.path, "/api/me/3rd-party-subscriptions")
+      let first = boundary.capturedRequests.count == 1
+      request.reply(
+        .object([
+          "subscriptions": .array([
+            .object([
+              "id": .string(UUID().uuidString), "type": .string("codex-oauth-token"),
+              "needsReconnect": .bool(true),
+            ]),
+            .object([
+              "id": .string(UUID().uuidString), "type": .string("codex-oauth-token"),
+              "isActive": .bool(first), "needsReconnect": .bool(false),
+            ]),
+            .object([
+              "id": .string(UUID().uuidString), "type": .string("claude-code-oauth-token"),
+              "needsReconnect": .bool(!first),
+            ]),
+          ])
+        ]))
+    }
+    let guide = try XCTUnwrap(setup(api))
+    XCTAssertEqual(guide.status(.codex), .checking)
+    guide.connect(.codex)
+    guide.refreshSubscriptions()
+    try await waitFor { !guide.busy }
+    XCTAssertEqual(guide.status(.codex), .connected)
+    XCTAssertEqual(guide.status(.claude), .connected)
+    guide.connect(.codex)
+    guide.connect(.claude)
+    XCTAssertFalse(guide.busy)
+    guide.refreshSubscriptions()
+    try await waitFor { !guide.busy }
+    XCTAssertEqual(guide.status(.codex), .reconnect)
+    XCTAssertEqual(guide.status(.claude), .reconnect)
+    XCTAssertEqual(boundary.capturedRequests.map(\.httpMethod), ["GET", "GET"])
+    XCTAssertTrue(opened.isEmpty)
+  }
+
+  func testProjectChoiceDoesNotWaitForSubscriptionsAndCanBeCleared() async throws {
+    let (api, session) = syncTestAPI()
+    defer {
+      session.invalidateAndCancel()
+      try? FileManager.default.removeItem(at: directory)
+    }
+    let guide = try XCTUnwrap(setup(api))
+    SyncURLProtocol.boundary.set { $0.reply(.object(["subscriptions": .array([])])) }
+    guide.refreshSubscriptions()
+    guide.selectFolder(directory)
+    XCTAssertEqual(guide.folder, directory)
+    try await waitFor { !guide.busy }
+    XCTAssertEqual(guide.status(.codex), .connect)
+    guide.selectFolder(nil)
+    let restarted = try XCTUnwrap(setup(api))
+    XCTAssertNil(restarted.folder)
+    restarted.openOkou()
+    XCTAssertEqual(opened, [platform])
+  }
+
+  func testUnavailableFolderCanBeReplacedWithoutReauthorizing() async throws {
+    let (api, session) = syncTestAPI()
+    defer {
+      session.invalidateAndCancel()
+      try? FileManager.default.removeItem(at: directory)
+    }
+    let guide = try XCTUnwrap(setup(api))
+    let existing = UUID().uuidString
+    let host = self.host
+    let directory = self.directory
+    SyncURLProtocol.boundary.set { request in
+      XCTAssertEqual(request.request.httpMethod, "GET")
+      request.reply(
+        .object([
+          "projects": .array([
+            .object([
+              "id": .string(existing), "connectionId": .string(host),
+              "path": .string(directory.path),
+            ])
+          ])
+        ]))
+    }
+    guide.selectFolder(directory.appendingPathComponent("Missing"))
+    await guide.importProject()
+    XCTAssertNotNil(guide.projectError)
+    guide.openOkou()
+    XCTAssertTrue(opened.isEmpty)
+    guide.selectFolder(directory)
+    await guide.importProject()
+    XCTAssertNil(guide.projectError)
+    guide.openOkou()
+    XCTAssertEqual(opened.first?.path, "/projects/\(existing)")
+  }
+
   func testCodexOpensOfficialSignInAndWaitsForAnActiveAccount() async throws {
     let (api, session) = syncTestAPI()
     defer { session.invalidateAndCancel() }
@@ -78,7 +175,7 @@ final class DesktopOnboardingTests: XCTestCase {
     XCTAssertEqual(opened.map(\.absoluteString), ["https://auth.openai.com/codex/device"])
     XCTAssertEqual(guide.signIn?.verificationCode, "ABCD")
     try await waitFor { !guide.busy }
-    XCTAssertTrue(guide.connected(.codex))
+    XCTAssertEqual(guide.status(.codex), .connected)
     XCTAssertEqual(
       boundary.capturedBodies[1], .object(["scope": .string("personal"), "mode": .string("add")]))
     XCTAssertEqual(boundary.capturedBodies[2], .object(["sessionToken": .string("codex-test")]))
@@ -131,7 +228,7 @@ final class DesktopOnboardingTests: XCTestCase {
       .object([
         "sessionToken": .string("claude-test"), "authorizationCode": .string("test-code"),
       ]))
-    XCTAssertFalse(guide.connected(.claude))
+    XCTAssertEqual(guide.status(.claude), .reconnect)
     XCTAssertNotNil(guide.error)
   }
 
@@ -168,7 +265,6 @@ final class DesktopOnboardingTests: XCTestCase {
     try await waitFor { !guide.busy }
     XCTAssertTrue(
       boundary.capturedBodies.contains(.object(["sessionToken": .string("google-test")])))
-    guide.chooseProject()
     guide.selectFolder(nil)
     guide.openOkou()
     try await waitFor { !guide.busy }
@@ -199,8 +295,8 @@ final class DesktopOnboardingTests: XCTestCase {
     try await waitFor { !guide.busy }
     XCTAssertNotNil(guide.error)
     XCTAssertTrue(opened.isEmpty)
-    guide.chooseProject()
-    XCTAssertEqual(guide.step, .project)
+    guide.openOkou()
+    XCTAssertEqual(opened, [platform])
   }
 
   func testPermissionRelaunchRestoresOnlySameWorkspaceAndReusesBoundFolderOnRetry() async throws {
@@ -236,30 +332,31 @@ final class DesktopOnboardingTests: XCTestCase {
       }
     }
     let guide = try XCTUnwrap(setup(api))
-    guide.chooseProject()
     guide.selectFolder(folder)
     guide.stop()
     let other = try XCTUnwrap(setup(api, org: "other"))
-    XCTAssertEqual(other.step, .subscription)
     XCTAssertNil(other.folder)
     let resumed = try XCTUnwrap(setup(api))
-    XCTAssertEqual(resumed.step, .permissions)
     XCTAssertEqual(resumed.folder?.path, folder.path)
     online = false
+    await resumed.importProject()
     resumed.openOkou()
-    XCTAssertFalse(resumed.busy)
+    XCTAssertTrue(opened.isEmpty)
     online = true
+    await resumed.importProject()
+    XCTAssertTrue(resumed.imported)
     browserAvailable = false
     resumed.openOkou()
-    try await waitFor { !resumed.busy }
-    XCTAssertNotNil(resumed.error)
+    XCTAssertNotNil(resumed.projectError)
     let id = try XCTUnwrap(boundary.capturedBodies.last?["id"].string)
+    resumed.stop()
+    let retry = try XCTUnwrap(setup(api))
     browserAvailable = true
-    resumed.openOkou()
-    try await waitFor { !resumed.busy }
+    await retry.importProject()
+    retry.openOkou()
     XCTAssertEqual(opened.last?.path, "/projects/\(id)")
     XCTAssertEqual(boundary.capturedRequests.map(\.httpMethod), ["GET", "POST", "GET"])
-    XCTAssertTrue(resumed.finished)
+    XCTAssertTrue(retry.finished)
     XCTAssertNil(try setup(api))
   }
 }

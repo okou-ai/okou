@@ -7,21 +7,23 @@ PWA, MCP, filesystem sharing, or plugin runtime.
 
 ## First Mac setup
 
-The `desktopOnboarding` Lab switch enables guided setup by default in staff
-workspaces. A Mac that has already shown its first connection guide continues
-to open Status. On a new installation, sign in and choose a workspace.
+The `desktopOnboarding` Lab switch adds two optional panels between Account
+and Permissions during first setup. It defaults on in staff workspaces and
+off elsewhere. The normal sign-in, workspace picker and permission controls
+remain available without the switch. Macs that have already shown their
+connection guide keep the regular Status view.
 
-1. **Connect** a Codex or Claude Code subscription in the browser, or skip
-   this step. Google AI appears when `_geminiAntigravity` is enabled.
-   Return to Desktop to complete the provider’s sign-in. This step does not
-   read credentials from local tools.
-2. Choose a project folder or skip it. Desktop remembers the choice for
-   this account and workspace across a macOS permission restart.
-3. Enable Accessibility and Screen Recording. Once this Mac is online,
-   **Open Okou** reuses a project for the same Mac and folder or creates one.
-   The browser opens the project composer, or Home if you skipped the
-   folder. Sign in to the same workspace in the browser if prompted.
-   You decide when to send the first message.
+- **Connect models** checks the active user's personal subscriptions in the
+  current workspace. Connected accounts need no action. Reconnect an expired
+  account or connect Codex or Claude Code using the provider's browser flow.
+  Google AI also requires `_geminiAntigravity`. Desktop does not read credentials
+  from local tools.
+- **Import local project** remembers one folder for this account and workspace
+  across a macOS permission restart. When online, Desktop reuses a project for
+  the same Mac and path or creates one with that binding. This links a folder
+  rather than uploading its contents. **Open Okou** opens its project composer
+  in the browser, or Home without a folder. Sign in to the same workspace in
+  the browser if prompted. The user sends the first message.
 
 ## Native remote desktop
 
