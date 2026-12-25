@@ -36,9 +36,10 @@ connection guide keep the regular Status view.
 - **Import local project** remembers one folder for this account and workspace
   across a macOS permission restart. When online, Desktop reuses a project for
   the same Mac and path or creates one with that binding. This links a folder
-  rather than uploading its contents. **Open Okou** opens its project composer
-  in the browser, or Home without a folder. Sign in to the same workspace in
-  the browser if prompted. The user sends the first message.
+  rather than uploading its contents. **Open Okou** opens its project composer,
+  or Home without a folder. The button uses the browser by default and the
+  signed-in chat window when `desktopWebChat` is enabled. A pending import
+  stays available until the window is ready. The user sends the first message.
 
 ## Native remote desktop
 

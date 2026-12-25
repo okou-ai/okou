@@ -508,21 +508,30 @@ final class DesktopModel: ObservableObject {
     }
   }
   /// Only the Status page button changes destination. The menu still opens Desktop.
-  func openOkou(onOpened: @escaping () -> Void) {
+  func openOkou(project: DesktopOnboarding?, onOpened: @escaping () -> Void) {
     guard let identity = sessionCoordinator.state.webChatIdentity else {
-      if NSWorkspace.shared.open(configuration.platformUrl) {
+      if let project {
+        project.openOkou()
+      } else if NSWorkspace.shared.open(configuration.platformUrl) {
         onOpened()
       } else {
         error = String(localized: "Couldn’t open Okou. Check your default browser and try again.")
       }
       return
     }
-    chat.open(
-      identity: identity, destination: configuration.platformUrl, source: clerkSession,
-      onOpened: onOpened,
-      onFailure: { [weak self] in
-        self?.error = String(localized: "Couldn’t open the Okou chat window.")
-      })
+    func openChat(_ destination: URL, _ didOpen: @escaping () -> Void) {
+      chat.open(
+        identity: identity, destination: destination, source: clerkSession,
+        onOpened: didOpen,
+        onFailure: { [weak self] in
+          self?.error = String(localized: "Couldn’t open the Okou chat window.")
+        })
+    }
+    if let project {
+      project.openOkou(inChat: openChat)
+    } else {
+      openChat(configuration.platformUrl, onOpened)
+    }
   }
   func signOut() {
     chat.stop()

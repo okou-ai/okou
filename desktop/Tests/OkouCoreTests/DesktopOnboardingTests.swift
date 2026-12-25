@@ -132,6 +132,52 @@ final class DesktopOnboardingTests: XCTestCase {
     XCTAssertEqual(opened.first?.path, "/projects/\(existing)")
   }
 
+  func testProjectWaitsForItsOwnChatWindowBeforeFinishingSetup() async throws {
+    let (api, session) = syncTestAPI()
+    defer {
+      session.invalidateAndCancel()
+      try? FileManager.default.removeItem(at: directory)
+    }
+    let id = UUID().uuidString
+    let host = self.host
+    let folder = directory
+    SyncURLProtocol.boundary.set { request in
+      XCTAssertEqual(request.request.httpMethod, "GET")
+      request.reply(.object([
+        "projects": .array([
+          .object([
+            "id": .string(id), "connectionId": .string(host), "path": .string(folder.path),
+          ])
+        ])
+      ]))
+    }
+    let guide = try XCTUnwrap(setup(api))
+    guide.selectFolder(folder)
+    guide.openOkou { _, _ in XCTFail("The project is not imported yet") }
+    await guide.importProject()
+    var lateReady: (() -> Void)?
+    guide.openOkou { url, ready in
+      XCTAssertEqual(url, self.platform.appendingPathComponent("projects/\(id)"))
+      lateReady = ready
+    }
+    XCTAssertFalse(guide.finished)
+    guide.stop()
+    try XCTUnwrap(lateReady)()
+    XCTAssertFalse(guide.finished)
+
+    let resumed = try XCTUnwrap(setup(api))
+    XCTAssertEqual(resumed.folder?.path, folder.path)
+    await resumed.importProject()
+    resumed.openOkou { url, ready in
+      XCTAssertEqual(url.path, "/projects/\(id)")
+      XCTAssertFalse(resumed.finished)
+      ready()
+    }
+    XCTAssertTrue(resumed.finished)
+    XCTAssertTrue(opened.isEmpty)
+    XCTAssertNil(try setup(api))
+  }
+
   func testCodexShowsCodeBeforeExplicitApprovalAndWaitsForAnActiveAccount() async throws {
     let (api, session) = syncTestAPI()
     defer { session.invalidateAndCancel() }

@@ -315,11 +315,7 @@ struct DesktopView: View {
 
   private var openOkouButton: some View {
     Button {
-      if let setup = pendingProject {
-        setup.openOkou()
-      } else {
-        model.openOkou { showConnectionGuide = false }
-      }
+      model.openOkou(project: pendingProject) { showConnectionGuide = false }
     } label: {
       HStack(spacing: 8) {
         Text("Open Okou")
