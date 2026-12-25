@@ -4,6 +4,7 @@ import ai.okou.android.*
 import ai.okou.android.R
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.AcceptedInput
+import ai.okou.android.api.generated.HistorySnapshot
 import ai.okou.android.api.generated.ReadState
 import ai.okou.android.api.generated.SendRequest
 import ai.okou.android.api.generated.SessionOutputDelta
@@ -497,6 +498,8 @@ internal class ConversationBoundaryIsolationTest : ComposeRuleFixture {
         historyModel = model
         return model to activeLease
     }
+
+    private fun str(id: Int): String = compose.activity.getString(id)
 
     private fun eventId(sequence: Int) =
         "bbbbbbbb-bbbb-4bbb-8bbb-${sequence.toString().padStart(12, '0')}"
