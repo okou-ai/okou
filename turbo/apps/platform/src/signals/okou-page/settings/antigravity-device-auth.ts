@@ -6,6 +6,7 @@ import { command, computed, state } from "ccstate";
 
 import { i18n } from "../../../i18n/index.ts";
 import { accept } from "../../../lib/accept.ts";
+import { checkGeminiCallback } from "../../../lib/gemini-callback.ts";
 import { now } from "../../../lib/time.ts";
 import { apiClient$ } from "../../api-client.ts";
 import { featureSwitches$ } from "../../external/feature-switch.ts";
@@ -29,16 +30,25 @@ interface SignInSession {
 
 const internalDialog$ = state<SignInDialog | null>(null);
 const internalSession$ = state<SignInSession | null>(null);
+const internalStep$ = state<"start" | "paste" | "manual">("start");
 const internalAddress$ = state("");
 const internalError$ = state<string | null>(null);
 const internalStart$ = state<Promise<void> | null>(null);
-const internalAddressEditedSinceSubmit$ = state(false);
+const internalSubmission$ = state<Promise<void> | null>(null);
 
 export const antigravitySignInDialog$ = computed((get) => {
   return get(internalDialog$);
 });
 export const antigravitySignInSession$ = computed((get) => {
   return get(internalSession$);
+});
+export const antigravitySignInStep$ = computed((get) => {
+  return get(internalStep$);
+});
+export const showAntigravitySignInAddress$ = command(({ get, set }) => {
+  if (get(internalStep$) === "start") {
+    set(internalStep$, "paste");
+  }
 });
 export const antigravitySignInAddress$ = computed((get) => {
   return get(internalAddress$);
@@ -49,8 +59,8 @@ export const antigravitySignInError$ = computed((get) => {
 export const antigravitySignInStart$ = computed((get) => {
   return get(internalStart$);
 });
-export const antigravitySignInAddressEditedSinceSubmit$ = computed((get) => {
-  return get(internalAddressEditedSinceSubmit$);
+export const antigravitySignInSubmission$ = computed((get) => {
+  return get(internalSubmission$);
 });
 
 const cancelSession$ = command(
@@ -113,8 +123,9 @@ const beginSession$ = command(
     const dialog = { ...current };
     set(internalDialog$, dialog);
     set(internalSession$, null);
+    set(internalStep$, "start");
     set(internalAddress$, "");
-    set(internalAddressEditedSinceSubmit$, false);
+    set(internalSubmission$, null);
     const started = set(startSession$, dialog, signal);
     set(internalStart$, started);
     await started;
@@ -152,47 +163,75 @@ export const setAntigravitySignInAddress$ = command(
   ({ set }, address: string) => {
     set(internalAddress$, address);
     set(internalError$, null);
-    set(internalAddressEditedSinceSubmit$, true);
+    set(internalSubmission$, null);
   },
 );
 
 const clearSignIn$ = command(({ set }) => {
   set(internalDialog$, null);
   set(internalSession$, null);
+  set(internalStep$, "start");
   set(internalAddress$, "");
   set(internalError$, null);
   set(internalStart$, null);
-  set(internalAddressEditedSinceSubmit$, false);
+  set(internalSubmission$, null);
 });
 
-export const submitAntigravitySignIn$ = command(
-  async ({ get, set }, signal: AbortSignal) => {
+const checkSession$ = command(({ get, set }, session: SignInSession) => {
+  if (get(internalSession$) !== session) {
+    return false;
+  }
+  if (session.expiresAtMs > now()) {
+    return true;
+  }
+  set(internalSession$, null);
+  set(internalAddress$, "");
+  set(
+    internalError$,
+    i18n.t(($) => {
+      return $.settings.models.deviceAuth.antigravity.expired;
+    }),
+  );
+  return false;
+});
+
+const completeSignIn$ = command(
+  async ({ get, set }, source: "paste" | "manual", signal: AbortSignal) => {
     const session = get(internalSession$);
-    if (!session) {
+    if (!session || !set(checkSession$, session)) {
       return;
     }
-    if (session.expiresAtMs <= now()) {
-      set(internalSession$, null);
+    let address = get(internalAddress$).trim();
+    if (source === "paste") {
+      // A denied read is surfaced by the form's submission loadable.
+      const read = await navigator.clipboard.readText();
+      signal.throwIfAborted();
+      if (!set(checkSession$, session)) {
+        return;
+      }
+      address = read.trim();
+    }
+    const problem = checkGeminiCallback(address, session.browserUrl);
+    if (problem) {
+      set(internalStep$, "manual");
       set(
         internalError$,
-        i18n.t(($) => {
-          return $.settings.models.deviceAuth.antigravity.expired;
-        }),
+        problem === "wrongSession"
+          ? i18n.t(($) => {
+              return $.settings.models.deviceAuth.antigravity.wrongSession;
+            })
+          : problem === "notApproved"
+            ? i18n.t(($) => {
+                return $.settings.models.deviceAuth.antigravity.notApproved;
+              })
+            : i18n.t(($) => {
+                return $.settings.models.deviceAuth.antigravity.invalidAddress;
+              }),
       );
       return;
     }
-    const address = get(internalAddress$).trim();
-    if (!address) {
-      set(
-        internalError$,
-        i18n.t(($) => {
-          return $.settings.models.deviceAuth.antigravity.addressRequired;
-        }),
-      );
-      return;
-    }
+    set(internalAddress$, address);
     set(internalError$, null);
-    set(internalAddressEditedSinceSubmit$, false);
     const client = get(apiClient$)(antigravityDeviceAuthContract, {
       apiBase: "api",
     });
@@ -235,6 +274,14 @@ export const submitAntigravitySignIn$ = command(
         return $.settings.models.deviceAuth.antigravity.connectedToast;
       }),
     );
+  },
+);
+
+// The form observes this promise with useLoadable. Editing the URL or
+// restarting the session clears both the request and any prior rejection.
+export const submitAntigravitySignIn$ = command(
+  ({ set }, source: "paste" | "manual", signal: AbortSignal) => {
+    set(internalSubmission$, set(completeSignIn$, source, signal));
   },
 );
 
