@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.132.0](https://github.com/okou-ai/okou/compare/ios-v0.131.7...ios-v0.132.0) (2026-12-25)
+
+
+### Features
+
+* **ios:** adapt the chat workspace to iphone duo ([#59476](https://github.com/okou-ai/okou/issues/59476)) ([8936067](https://github.com/okou-ai/okou/commit/8936067859b35c28117173e59da512cc929d25ed))
+
 ## [0.131.7](https://github.com/okou-ai/okou/compare/ios-v0.131.6...ios-v0.131.7) (2026-12-25)
 
 
