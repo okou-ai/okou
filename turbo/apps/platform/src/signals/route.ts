@@ -17,7 +17,6 @@ import {
 import { keepPanelOnNavigation$ } from "./external/feature-switch.ts";
 import { hash, pathname, pushState, replaceState, search } from "./location.ts";
 import { setPageSignal$ } from "./page-signal.ts";
-import { rootSignal$ } from "./root-signal.ts";
 import { chatDatabaseReady$ } from "./chat-database/signals.ts";
 import {
   createDeferredPromise,
@@ -251,10 +250,20 @@ const staysOnPage$ = command(
   },
 );
 
-const internalRouteConfig$ = state<Route[] | undefined>(undefined);
+const internalRouter$ = state<ReturnType<typeof createRouter> | undefined>(
+  undefined,
+);
+
+const router$ = computed((get) => {
+  const router = get(internalRouter$);
+  if (!router) {
+    throw new Error("Navigation requires router setup");
+  }
+  return router;
+});
 
 const currentRoute$ = computed((get) => {
-  const config = get(internalRouteConfig$);
+  const config = get(internalRouter$)?.routes;
   if (!config) {
     return null;
   }
@@ -286,7 +295,7 @@ export const pathParams$ = computed((get) => {
 // In-place edits keep the current panel. Only the beta carries it to another
 // workspace page. Explicit panel links and browser history own their targets.
 export const routeHref$ = computed((get) => {
-  const config = get(internalRouteConfig$);
+  const config = get(internalRouter$)?.routes;
   const panel = get(currentRoute$)?.syncPanel$ ? get(panelRouteParams$) : null;
   const current = get(pathname$);
   const href = get(panelHref$);
@@ -326,18 +335,49 @@ export const routeHref$ = computed((get) => {
 // for navigation. A superseded page setup cannot consume a panel change.
 const workspaceReady$ = state(false);
 const deliveredPanel$ = state<string | null>(null);
+
+// Build these actions once per app, before bootstrap. The current page can
+// be replaced without cancelling a committed navigation or a retained panel.
+export function createRouter(
+  routes: readonly Route[],
+  rootSignal: AbortSignal,
+) {
+  const reload$ = command(({ set }): Promise<void> => {
+    return set(loadRoute$, rootSignal);
+  });
+
+  const syncPanel$ = command(({ get, set }) => {
+    const route = get(currentRoute$);
+    if (!route?.syncPanel$ || !get(workspaceReady$)) {
+      return;
+    }
+    if (route.recordLocation$) {
+      set(route.recordLocation$);
+    }
+    const key = JSON.stringify([
+      get(authenticatedSessionKey$),
+      get(panelQuery$),
+    ]);
+    if (get(deliveredPanel$) !== key) {
+      set(deliveredPanel$, key);
+      set(route.syncPanel$, rootSignal);
+    }
+  });
+
+  const navigateDetached$ = command(
+    ({ set }, path: RoutePath, options?: NavigateToOptions): void => {
+      detach(set(navigateTo$, path, options, rootSignal), Reason.Entrance);
+    },
+  );
+
+  return { routes, reload$, syncPanel$, navigateDetached$ };
+}
+
 const publishWorkspaceLocation$ = command(({ get, set }) => {
-  const route = get(currentRoute$);
-  if (!route?.syncPanel$ || !get(workspaceReady$)) {
-    return;
-  }
-  if (route.recordLocation$) {
-    set(route.recordLocation$);
-  }
-  const key = JSON.stringify([get(authenticatedSessionKey$), get(panelQuery$)]);
-  if (get(deliveredPanel$) !== key) {
-    set(deliveredPanel$, key);
-    set(route.syncPanel$, get(rootSignal$));
+  // Startup can rewrite referral parameters before the router is installed.
+  const router = get(internalRouter$);
+  if (router) {
+    set(router.syncPanel$);
   }
 });
 
@@ -381,7 +421,7 @@ export const routeSessionChanged$ = command(
     const mounted = get(workspaceReady$);
     set(leaveWorkspace$);
     if (sameMember) {
-      detach(set(loadRoute$, get(rootSignal$)), Reason.Daemon);
+      detach(set(get(router$).reload$), Reason.Daemon);
     } else if (
       !mounted ||
       !get(authenticatedSessionKey$) ||
@@ -397,10 +437,7 @@ export const routeSessionChanged$ = command(
 const loadRoute$ = command(async ({ get, set }, signal: AbortSignal) => {
   signal.throwIfAborted();
   set(workspaceReady$, false);
-  const routeSignal = set(
-    resetRouteSignal$,
-    ...([signal].filter(Boolean) as AbortSignal[]),
-  );
+  const routeSignal = set(resetRouteSignal$, signal);
 
   const currentRoute = get(currentRoute$);
   if (!currentRoute) {
@@ -437,7 +474,7 @@ const loadRoute$ = command(async ({ get, set }, signal: AbortSignal) => {
 });
 
 const navigateToDefaultWhenInvalid$ = command(({ get, set }) => {
-  const config = get(internalRouteConfig$);
+  const config = get(internalRouter$)?.routes;
 
   if (!config) {
     return;
@@ -562,8 +599,12 @@ const slideRoute$ = command(
 );
 
 export const initRoutes$ = command(
-  async ({ set }, config: readonly Route[], signal: AbortSignal) => {
-    set(internalRouteConfig$, config as Route[]);
+  async (
+    { set },
+    router: ReturnType<typeof createRouter>,
+    signal: AbortSignal,
+  ) => {
+    set(internalRouter$, router);
     set(navigateToDefaultWhenInvalid$);
 
     window.addEventListener(
@@ -586,7 +627,7 @@ export const initRoutes$ = command(
         }
         set(navigateToDefaultWhenInvalid$);
         if (!inPlace) {
-          await set(loadRoute$, signal);
+          await set(router.reload$);
         } else {
           set(publishWorkspaceLocation$);
         }
@@ -597,7 +638,7 @@ export const initRoutes$ = command(
       { signal },
     );
 
-    await set(loadRoute$, signal);
+    await set(router.reload$);
   },
 );
 
@@ -621,6 +662,7 @@ const navigate$ = command(
     replace: boolean,
     signal: AbortSignal,
   ) => {
+    signal.throwIfAborted();
     const { pathname, searchParams, hash } = new URL(
       newPath,
       window.location.href,
@@ -651,12 +693,8 @@ const navigate$ = command(
     } else {
       transition = await set(slideRoute$, direction, move, signal);
     }
-    // Use rootSignal$ (not the caller's route signal) so the new route gets
-    // a fresh, non-aborted signal.  resetRouteSignal$ inside loadRoute$ will
-    // abort the previous route's controller, which would poison any signal
-    // derived from it — passing the caller's signal here causes the new
-    // route's signal to be born-aborted.
-    await set(loadRoute$, get(rootSignal$));
+    // Loading the destination aborts the departing page, which may own the caller.
+    await set(get(router$).reload$);
     signal.throwIfAborted();
     if (transition) {
       recordRouteTransition(transition, "navigation_completed", signal);
@@ -694,10 +732,7 @@ export const detachedNavigateTo$ = command(
     pathname: Parameters<typeof generateRouterPath>[0],
     options?: NavigateToOptions,
   ) => {
-    detach(
-      set(navigateTo$, pathname, options, get(rootSignal$)),
-      Reason.Entrance,
-    );
+    set(get(router$).navigateDetached$, pathname, options);
   },
 );
 
@@ -754,6 +789,7 @@ export const setupAuthPageWrapper = (
   fn: Command<Promise<void> | void, [AbortSignal]>,
   options: { readonly requireOrganization?: boolean } = {},
 ) => {
+  const setup$ = setupPageWrapper(fn);
   return command(async ({ get, set }, signal: AbortSignal) => {
     const clerk = await get(clerk$);
     signal.throwIfAborted();
@@ -790,7 +826,7 @@ export const setupAuthPageWrapper = (
     }
 
     if (options.requireOrganization === false) {
-      await set(setupPageWrapper(fn), signal);
+      await set(setup$, signal);
       return;
     }
 
@@ -821,7 +857,7 @@ export const setupAuthPageWrapper = (
     // Neither window waits for the other's data. In-place URL writes are
     // allowed to synchronize the panel only after this route passed its guards.
     set(workspaceReady$, true);
-    await set(setupPageWrapper(fn), signal);
+    await set(setup$, signal);
   });
 };
 

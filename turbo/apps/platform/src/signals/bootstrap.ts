@@ -30,6 +30,7 @@ import { setRootSignal$ } from "./root-signal.ts";
 import { setupChatDatabase$ } from "./chat-database/signals.ts";
 import {
   captureArtifactReferral$,
+  createRouter,
   initRoutes$,
   detachedNavigateTo$,
   setupPageWrapper,
@@ -651,7 +652,7 @@ function prepareRouteSetup(
 // Authentication and preparation use the page. Only an accepted handoff
 // (for example the first message in a new thread) can outlive that page.
 export function createPageRoutes(rootSignal: AbortSignal) {
-  return ROUTE_CONFIG.map((route) => {
+  const routes = ROUTE_CONFIG.map((route) => {
     if ("authenticatedSetupWithHandoff" in route) {
       const setup = setupAuthPageWrapper(
         command(({ set }, pageSignal: AbortSignal) => {
@@ -672,6 +673,7 @@ export function createPageRoutes(rootSignal: AbortSignal) {
       setup: prepareRouteSetup(route.path, "syncPanel$" in route, route.setup),
     };
   });
+  return createRouter(routes, rootSignal);
 }
 
 type PageRoutes = ReturnType<typeof createPageRoutes>;
