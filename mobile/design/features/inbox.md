@@ -195,6 +195,18 @@ regular (`400`).
     collapsed Projects announce nonzero unmuted unread/running child counts
     within the active filter; expanded Projects keep focus on the header as
     children appear or disappear.
+  - **Trailing status mark animation:** Live trailing mark changes on mounted
+    chat and For You rows animate within `150ms` ease-out (`press`) using
+    weight-calibrated scale (`0.4×` for the `8dp` unread dot, `0.65×` for the
+    `14dp` working spinner, `0.78×` for `20dp` muted/draft/pinned icons) and
+    `0%` ↔ `100%` opacity. Swaps between two visible marks stagger inside the
+    same `150ms` window (departing exits over `0–65ms`, entering starts after a
+    `35ms` delay over `115ms`), unmounting a departing working spinner as soon
+    as its exit completes while preserving the dynamic trailing column (released
+    once an exit settles to none). Mid-flight interruptions continue from live
+    visible values. Initial load, scroll-in, row-identity switches,
+    filter-leaving swipes, and reduced motion settle immediately; unread title
+    weight switches directly without per-frame reflow.
   - **Folder cover animation:** Uses the
     [shared Project expansion timing](../shared/motion.md#timing-curves-and-reduced-motion)
     for child list height and both header icons. The Lucide `folder` opens into
@@ -523,7 +535,9 @@ actions on the same object and rolling back failed unconfirmed projections.
   `New version` dot, long-press `New Message` -> `New project`, regular vs.
   short-height bottom bar + Snackbar clearance, TalkBack `Active`/`Has draft`/
   `Pinned`, `14dp` row selection shape and full-pill swipe clip, `250ms`
-  swipe/list motion, animated folder
+  swipe/list motion, `150ms` chat/For You trailing mark transitions (including
+  `65ms`/`35ms` staggered swaps, dynamic slot release, and immediate settlement
+  on filter-leaving swipes and reduced motion), animated folder
   cover fold + `150ms` collapsed badge transition, `Manage chat` from both
   origins + nested Back/focus, leading-token-only status rules (`Current
   status`, `Remove first emoji`, BOM, panel Snackbar retry), `Move up`/`Move

@@ -6,8 +6,13 @@ import ai.okou.android.designsystem.components.statusandfeedback.OkouRunningSpin
 import ai.okou.android.designsystem.foundations.LocalOkouColors
 import ai.okou.android.designsystem.foundations.OkouControl
 import ai.okou.android.designsystem.foundations.OkouIconSize
+import ai.okou.android.designsystem.foundations.OkouMotion
 import ai.okou.android.designsystem.foundations.OkouSpace
+import ai.okou.android.rememberReducedMotion
 import androidx.annotation.DrawableRes
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -21,9 +26,18 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -32,6 +46,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.util.lerp
 
 /**
  * The one mark a chat row's trailing column draws, the first of its states in the Web's order:
@@ -65,29 +80,231 @@ enum class OkouChatTrailing {
     }
 }
 
+/** Staggered swap timings inside [OkouMotion.pressMillis] (150 ms): 65 ms exit, 35 ms delay. */
+private const val TrailingSwapExitMillis = 65f
+private const val TrailingSwapEnterDelayMillis = 35f
+private val TrailingSwapExitFraction = TrailingSwapExitMillis / OkouMotion.pressMillis
+private val TrailingSwapEnterDelayFraction = TrailingSwapEnterDelayMillis / OkouMotion.pressMillis
+
+private fun OkouChatTrailing.minScale(): Float =
+    when (this) {
+        OkouChatTrailing.Unread -> 0.4f
+        OkouChatTrailing.Working -> 0.65f
+        OkouChatTrailing.Muted,
+        OkouChatTrailing.Draft,
+        OkouChatTrailing.Pinned -> 0.78f
+        OkouChatTrailing.None -> 1f
+    }
+
+private class TrailingMarkHolder(var committed: OkouChatTrailing) {
+    var transition: TrailingMarkTransition? = null
+}
+
+private class TrailingMarkTransition(
+    val departing: OkouChatTrailing,
+    val entering: OkouChatTrailing,
+    private val departingStartAlpha: Float,
+    private val departingStartScale: Float,
+    private val enteringStartAlpha: Float,
+    private val enteringStartScale: Float,
+) {
+    val progress = Animatable(0f)
+    var settled by mutableStateOf(false)
+
+    private val hasDeparting = departing != OkouChatTrailing.None && departingStartAlpha > 0f
+    private val hasEntering = entering != OkouChatTrailing.None
+    private val exitEndFraction = if (hasEntering) TrailingSwapExitFraction else 1f
+    private val enterDelayFraction =
+        if (hasDeparting && enteringStartAlpha == 0f) TrailingSwapEnterDelayFraction else 0f
+
+    val showDeparting by derivedStateOf { !settled && departingAlpha() > 0f }
+    val showEntering by derivedStateOf { hasEntering && (settled || enteringAlpha() > 0f) }
+
+    fun departingAlpha(): Float {
+        if (!hasDeparting || settled) return 0f
+        val fraction = (progress.value / exitEndFraction).coerceIn(0f, 1f)
+        val eased = OkouMotion.pressEasing.transform(fraction)
+        return lerp(departingStartAlpha, 0f, eased)
+    }
+
+    fun departingScale(): Float {
+        if (!hasDeparting || settled) return departing.minScale()
+        val fraction = (progress.value / exitEndFraction).coerceIn(0f, 1f)
+        val eased = OkouMotion.pressEasing.transform(fraction)
+        return lerp(departingStartScale, departing.minScale(), eased)
+    }
+
+    fun enteringAlpha(): Float {
+        if (!hasEntering) return 0f
+        if (settled) return 1f
+        val span = 1f - enterDelayFraction
+        val fraction = ((progress.value - enterDelayFraction) / span).coerceIn(0f, 1f)
+        val eased = OkouMotion.pressEasing.transform(fraction)
+        return lerp(enteringStartAlpha, 1f, eased)
+    }
+
+    fun enteringScale(): Float {
+        if (!hasEntering) return 1f
+        if (settled) return 1f
+        val span = 1f - enterDelayFraction
+        val fraction = ((progress.value - enterDelayFraction) / span).coerceIn(0f, 1f)
+        val eased = OkouMotion.pressEasing.transform(fraction)
+        return lerp(enteringStartScale, 1f, eased)
+    }
+
+    companion object {
+        fun create(
+            previous: OkouChatTrailing,
+            previousTransition: TrailingMarkTransition?,
+            next: OkouChatTrailing,
+        ): TrailingMarkTransition {
+            val active = previousTransition?.takeUnless { it.settled }
+            if (active == null) {
+                return TrailingMarkTransition(
+                    departing = previous,
+                    entering = next,
+                    departingStartAlpha = if (previous == OkouChatTrailing.None) 0f else 1f,
+                    departingStartScale = 1f,
+                    enteringStartAlpha = 0f,
+                    enteringStartScale = next.minScale(),
+                )
+            }
+            val liveEnteringAlpha = active.enteringAlpha()
+            val liveEnteringScale = active.enteringScale()
+            val liveDepartingAlpha = active.departingAlpha()
+            val liveDepartingScale = active.departingScale()
+
+            val (nextEnterAlpha, nextEnterScale) =
+                when {
+                    next == active.departing && liveDepartingAlpha > 0f ->
+                        liveDepartingAlpha to liveDepartingScale
+                    next == active.entering && liveEnteringAlpha > 0f ->
+                        liveEnteringAlpha to liveEnteringScale
+                    else -> 0f to next.minScale()
+                }
+            val (nextDepart, nextDepartAlpha, nextDepartScale) =
+                when {
+                    active.entering != next && liveEnteringAlpha > 0f ->
+                        Triple(active.entering, liveEnteringAlpha, liveEnteringScale)
+                    active.departing != next && liveDepartingAlpha > 0f ->
+                        Triple(active.departing, liveDepartingAlpha, liveDepartingScale)
+                    else -> Triple(OkouChatTrailing.None, 0f, 1f)
+                }
+
+            return TrailingMarkTransition(
+                departing = nextDepart,
+                entering = next,
+                departingStartAlpha = nextDepartAlpha,
+                departingStartScale = nextDepartScale,
+                enteringStartAlpha = nextEnterAlpha,
+                enteringStartScale = nextEnterScale,
+            )
+        }
+    }
+}
+
 /**
  * Every trailing mark centered in one standard-wide column, so spinners, dots, pencils and pins
  * line up down the list. Amber stays for a primary commit: unread is the Web's sky dot.
+ *
+ * Live state changes animate over [OkouMotion.pressMillis] (150 ms ease-out) with restrained
+ * weight-based scale and staggered non-empty swaps (65 ms exit, 35 ms enter delay), keeping zero
+ * idle animation state on resting rows and unmounting a departing [OkouRunningSpinner] as soon as
+ * its exit alpha reaches zero. When settled at [OkouChatTrailing.None], it emits no layout node so
+ * rows retain full title width.
  */
 @Composable
 fun OkouChatTrailingMark(
     trailing: OkouChatTrailing,
     modifier: Modifier = Modifier,
     tint: Color = LocalOkouColors.current.quietMark,
+    animate: Boolean = true,
+    transitionKey: Any? = null,
 ) {
-    val okou = LocalOkouColors.current
+    val reduced = rememberReducedMotion()
+    val animateChanges = animate && !reduced
+    val holder = remember(transitionKey, animateChanges) { TrailingMarkHolder(trailing) }
+    val transition =
+        remember(holder, trailing) {
+            val previous = holder.committed
+            if (!animateChanges || previous == trailing) {
+                null
+            } else {
+                TrailingMarkTransition.create(
+                    previous = previous,
+                    previousTransition = holder.transition,
+                    next = trailing,
+                )
+            }
+        }
+    SideEffect {
+        holder.committed = trailing
+        holder.transition = transition
+    }
+    val activeTransition = transition?.takeUnless { it.settled }
+    if (activeTransition != null) {
+        LaunchedEffect(activeTransition) {
+            activeTransition.progress.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(OkouMotion.pressMillis, easing = LinearEasing),
+            )
+            activeTransition.settled = true
+        }
+    }
+    val showDeparting = activeTransition?.showDeparting == true
+    if (trailing == OkouChatTrailing.None && !showDeparting) return
+    val showEntering =
+        trailing != OkouChatTrailing.None &&
+            (activeTransition == null || activeTransition.showEntering)
+
     Box(
         modifier.size(okouLeadingSize(OkouIconSize.standard)).clearAndSetSemantics {},
         contentAlignment = Alignment.Center,
     ) {
+        val layerCount = (if (showDeparting) 1 else 0) + (if (showEntering) 1 else 0)
+        for (slot in 0 until layerCount) {
+            val isDeparting = showDeparting && slot == 0
+            val kind = if (isDeparting) checkNotNull(activeTransition).departing else trailing
+            key(kind) {
+                TrailingMarkLayer(
+                    trailing = kind,
+                    tint = tint,
+                    transition = activeTransition,
+                    departing = isDeparting,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun TrailingMarkLayer(
+    trailing: OkouChatTrailing,
+    tint: Color,
+    transition: TrailingMarkTransition?,
+    departing: Boolean,
+) {
+    val layerModifier =
+        if (transition != null) {
+            Modifier.graphicsLayer {
+                val factor =
+                    if (departing) transition.departingScale() else transition.enteringScale()
+                scaleX = factor
+                scaleY = factor
+                alpha = if (departing) transition.departingAlpha() else transition.enteringAlpha()
+            }
+        } else {
+            Modifier
+        }
+    Box(layerModifier, contentAlignment = Alignment.Center) {
         when (trailing) {
             OkouChatTrailing.None -> Unit
             OkouChatTrailing.Working -> OkouRunningSpinner()
             OkouChatTrailing.Muted -> QuietIcon(R.drawable.okou_ic_bell_off, tint)
-            OkouChatTrailing.Unread ->
-                Canvas(Modifier.size(okouLeadingSize(OkouControl.unreadDot))) {
-                    drawCircle(okou.running)
-                }
+            OkouChatTrailing.Unread -> {
+                val color = LocalOkouColors.current.running
+                Canvas(Modifier.size(okouLeadingSize(OkouControl.unreadDot))) { drawCircle(color) }
+            }
             OkouChatTrailing.Draft -> QuietIcon(R.drawable.okou_ic_pencil, tint)
             OkouChatTrailing.Pinned -> QuietIcon(R.drawable.okou_ic_pin, tint)
         }
@@ -168,6 +385,7 @@ fun OkouChatRowLabel(
     titleKey: Any? = null,
     trailingModifier: Modifier = Modifier,
     trailingTint: Color = LocalOkouColors.current.quietMark,
+    animateTrailing: Boolean = true,
     status: (@Composable () -> Unit)? = null,
 ) {
     Row(
@@ -196,8 +414,13 @@ fun OkouChatRowLabel(
             style = MaterialTheme.typography.bodyLarge,
             fontWeight = if (unread) FontWeight.Medium else FontWeight.Normal,
         )
-        if (trailing != OkouChatTrailing.None)
-            OkouChatTrailingMark(trailing, trailingModifier, tint = trailingTint)
+        OkouChatTrailingMark(
+            trailing = trailing,
+            modifier = trailingModifier,
+            tint = trailingTint,
+            animate = animateTrailing,
+            transitionKey = titleKey,
+        )
     }
 }
 

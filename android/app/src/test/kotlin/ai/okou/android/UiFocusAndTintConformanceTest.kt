@@ -13,6 +13,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.Color
@@ -673,6 +674,114 @@ internal class UiFocusAndTintConformanceTest : ComposeRuleFixture {
             assertNoBadge("reduced motion expand")
             toggle(expand = false)
             assertBadgeFrame()
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w400dp-h800dp-xhdpi")
+    fun chatAndForYouRowsAnimateTrailingMarksAndSnapWithReducedMotion() {
+        val thread = chat(ACTION_COLOR_CHAT_A, "Live status chat")
+        val workingIndicators =
+            Indicators(mapOf(ACTION_COLOR_CHAT_A to IndicatorsThreadsValue.ACTIVE), emptyMap())
+        val unreadIndicators =
+            Indicators(
+                threads = mapOf(ACTION_COLOR_CHAT_A to IndicatorsThreadsValue.UNREAD),
+                unreadAt = mapOf(ACTION_COLOR_CHAT_A to ACTION_COLOR_DATE),
+            )
+        val clearIndicators = Indicators(threads = emptyMap(), unreadAt = emptyMap())
+        var indicators by mutableStateOf(workingIndicators)
+        var forYouUnread by mutableLongStateOf(1L)
+        val animationScale = mutableFloatStateOf(1f)
+        renderChatListScreen(
+            state = {
+                ChatListUiState(
+                    threads = listOf(thread),
+                    indicators = indicators,
+                    listPhase = Phase.Ready,
+                    confirmedAt = 1L,
+                    source = Source.Network,
+                )
+            },
+            forYou = { ForYouEntry(unread = forYouUnread, selected = false, open = {}) },
+            platformScale = animationScale,
+        )
+        val running = okouColors(dark = false).running
+        val forYouRow = tag("for_you_entry").assertIsDisplayed()
+        val chatRow = tag("chat_$ACTION_COLOR_CHAT_A").assertIsDisplayed()
+        unmergedTag("for_you_unread").assertIsDisplayed()
+
+        fun PixelMap.trailingSkyCount(): Int {
+            var count = 0
+            val startX = (width - 80).coerceAtLeast(0)
+            for (y in 0 until height) {
+                for (x in startX until width) {
+                    if (this[x, y].blue - this[x, y].red > 0.05f) count++
+                }
+            }
+            return count
+        }
+
+        fun PixelMap.hasFullRunningTrailing(): Boolean =
+            containsColorIn(running, xRange = (width - 80).coerceAtLeast(0) until width)
+
+        fun step(update: () -> Unit) {
+            compose.runOnUiThread { Snapshot.withMutableSnapshot(update) }
+            nextFrameAndSettle()
+        }
+
+        compose.runWithManualClock {
+            // Clearing For You unread drops the semantic tag immediately while the dot fades out.
+            step { forYouUnread = 0L }
+            unmergedTag("for_you_unread").assertDoesNotExist()
+            advanceAndSettle(64)
+            val midForYou = forYouRow.pixels()
+            assertTrue("For You dot should still fade mid-exit", midForYou.trailingSkyCount() > 0)
+            assertFalse(
+                "For You dot should fade below full sky",
+                midForYou.hasFullRunningTrailing(),
+            )
+            advanceAndSettle(160)
+            assertEquals(0, forYouRow.pixels().trailingSkyCount())
+
+            // ChatRow transitions Working -> Unread -> None over press (150 ms).
+            step { indicators = unreadIndicators }
+            advanceAndSettle(80)
+            val midSwap = chatRow.pixels()
+            assertTrue("ChatRow unread dot should fade in mid-swap", midSwap.trailingSkyCount() > 0)
+            assertFalse("ChatRow unread dot not yet full sky", midSwap.hasFullRunningTrailing())
+            advanceAndSettle(160)
+            assertTrue(
+                "ChatRow settled unread dot is full sky",
+                chatRow.pixels().hasFullRunningTrailing(),
+            )
+
+            step { indicators = clearIndicators }
+            advanceAndSettle(64)
+            assertTrue("ChatRow unread dot fades mid-exit", chatRow.pixels().trailingSkyCount() > 0)
+            advanceAndSettle(160)
+            assertEquals(0, chatRow.pixels().trailingSkyCount())
+
+            // Reduced motion settles immediately without mid-fade pixels.
+            step {
+                animationScale.floatValue = 0f
+                indicators = unreadIndicators
+                forYouUnread = 2L
+            }
+            assertTrue(
+                "Reduced motion ChatRow snaps to unread",
+                chatRow.pixels().hasFullRunningTrailing(),
+            )
+            assertTrue(
+                "Reduced motion ForYouRow snaps to unread",
+                forYouRow.pixels().hasFullRunningTrailing(),
+            )
+
+            step {
+                indicators = clearIndicators
+                forYouUnread = 0L
+            }
+            assertEquals(0, chatRow.pixels().trailingSkyCount())
+            assertEquals(0, forYouRow.pixels().trailingSkyCount())
         }
     }
 
