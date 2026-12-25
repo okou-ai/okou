@@ -44,6 +44,17 @@
     <plurals name="composer_skip_attachments_message">
         <item quantity="other">繼續傳送會從這次草稿移除以下 %1$d 個附件：</item>
     </plurals>
+    <string name="elicitation_gmail_ask_search">允許 Okou 搜尋郵件嗎？</string>
+    <string name="elicitation_gmail_ask_thread">允許 Okou 讀取這個郵件討論串嗎？</string>
+    <string name="elicitation_gmail_ask_email">允許 Okou 讀取這封郵件嗎？</string>
+    <string name="elicitation_gmail_external_sender">外部寄件者 · %1$s</string>
+    <string name="elicitation_gmail_external_results">外部郵件（%1$d）</string>
+    <string name="elicitation_gmail_create_draft">建立郵件草稿</string>
+    <string name="elicitation_gmail_forward">轉寄郵件</string>
+    <string name="elicitation_gmail_send">傳送郵件</string>
+    <string name="elicitation_gmail_always">一律允許</string>
+    <string name="elicitation_gmail_allow_this_email">一律允許存取這封郵件</string>
+    <string name="elicitation_gmail_allow_this_thread">一律允許存取此對話</string>
     <string name="elicitation_gmail_policy_reason">根據組織的要求，Okou 讀取這些郵件前需要你允許。</string>
     <string name="elicitation_gmail_read_conversation">讀取郵件串</string>
     <string name="elicitation_gmail_read_email">閱讀郵件</string>

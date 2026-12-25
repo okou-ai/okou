@@ -45,6 +45,17 @@
         <item quantity="one">%1$d Anhang wird vor dem Senden aus dem Entwurf entfernt:</item>
         <item quantity="other">%1$d Anhänge werden vor dem Senden aus dem Entwurf entfernt:</item>
     </plurals>
+    <string name="elicitation_gmail_ask_search">Darf Okou deine E-Mails durchsuchen?</string>
+    <string name="elicitation_gmail_ask_thread">Darf Okou diese Unterhaltung lesen?</string>
+    <string name="elicitation_gmail_ask_email">Darf Okou diese E-Mail lesen?</string>
+    <string name="elicitation_gmail_external_sender">Externer Absender · %1$s</string>
+    <string name="elicitation_gmail_external_results">Externe Ergebnisse (%1$d)</string>
+    <string name="elicitation_gmail_create_draft">E-Mail-Entwurf erstellen</string>
+    <string name="elicitation_gmail_forward">E-Mail weiterleiten</string>
+    <string name="elicitation_gmail_send">E-Mail senden</string>
+    <string name="elicitation_gmail_always">Immer</string>
+    <string name="elicitation_gmail_allow_this_email">Für diese E-Mail immer erlauben</string>
+    <string name="elicitation_gmail_allow_this_thread">Für diese Unterhaltung immer erlauben</string>
     <string name="elicitation_gmail_policy_reason">Deine Organisation verlangt eine Genehmigung, bevor Okou diese E-Mails lesen kann.</string>
     <string name="elicitation_gmail_read_conversation">E-Mail-Unterhaltungen lesen</string>
     <string name="elicitation_gmail_read_email">Eine E-Mail lesen</string>

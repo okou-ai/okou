@@ -3,9 +3,10 @@ import Foundation
 
 /// Presentation only. Keep the provider option intact for equality, submission and retries.
 struct WorkspaceApprovalAction {
-  private let name: String
+  let name: String
+  let account: String?
   private let source: String
-  private var gmail: Bool { Self.isGmail(source) }
+  var gmail: Bool { Self.isGmail(source) }
 
   init?(source: String?, context: String?) {
     guard let source, let parts = context?.components(separatedBy: " · "),
@@ -13,6 +14,7 @@ struct WorkspaceApprovalAction {
     else { return nil }
     self.source = source
     name = parts[1]
+    account = parts[3]
     guard source == parts[0] || (Self.isGmail(parts[0]) && source == "gmail" && name == "forward")
     else {
       return nil
@@ -22,6 +24,7 @@ struct WorkspaceApprovalAction {
   // A send review can also challenge reading the draft. Keep other questions unchanged.
   init?(sendQuestion: String?) {
     source = "gmail"
+    account = nil
     switch sendQuestion {
     case "Allow Okou to use get_draft?":
       name = "get_draft"
@@ -58,6 +61,9 @@ struct WorkspaceApprovalAction {
 
   static func gmailName(_ tool: String?) -> String? {
     switch tool {
+    case "create_draft": String(localized: "Create an email draft", table: "ElicitationFeedback")
+    case "forward": String(localized: "Forward an email", table: "ElicitationFeedback")
+    case "send_message": String(localized: "Send an email", table: "ElicitationFeedback")
     case "get_draft": String(localized: "Read an email draft", table: "ElicitationFeedback")
     case "trash_message": String(localized: "Move an email to Trash", table: "ElicitationFeedback")
     case "trash_thread":
@@ -71,23 +77,45 @@ struct WorkspaceApprovalAction {
     }
   }
 
-  static func gmailHeading(_ tool: String?, prompt: String?) -> String? {
-    guard let tool,
-      prompt == nil || prompt == "Allow Okou to use \(tool)?"
-        || prompt == "Allow okou-cli to use \(tool)?"
-    else { return nil }
-    return gmailName(tool)
+  // Only replace a generic title for the authenticated operation. A custom title can
+  // carry a particular recipient, policy or resource not present in the message.
+  func gmailHeading(prompt: String?) -> String? {
+    if let prompt {
+      let question = prompt.replacingOccurrences(
+        of: "Allow okou-cli to use ", with: "Allow Okou to use ", options: .anchored)
+      let base = "Allow Okou to use \(name)"
+      let read = name == "get_thread" || name == "get_message"
+      guard
+        question == base + "?"
+          || (read && question == base + " for this email?")
+          || (name == "get_thread" && question == base + " for this conversation?")
+      else { return nil }
+    }
+    switch name {
+    case "get_thread":
+      return String(localized: "Allow Okou to read this thread?", table: "ElicitationFeedback")
+    case "get_message":
+      return String(localized: "Allow Okou to read this email?", table: "ElicitationFeedback")
+    case "search_threads":
+      return String(localized: "Allow Okou to search your email?", table: "ElicitationFeedback")
+    default: return Self.gmailName(name)
+    }
   }
 
-  func label(_ choice: ChatElicitation.Option, in approval: ChatGmailApproval) -> String {
+  func label(_ choice: ChatElicitation.Option, in sendReview: ChatGmailApproval? = nil) -> String {
     switch (choice.value, choice.label) {
     case ("ALLOW_ONCE", "Allow once"):
       return String(localized: "Allow once", table: "ElicitationFeedback")
     case ("DENY_ONCE", "Don't allow"):
-      return String(localized: "Don't allow", table: "ElicitationFeedback")
+      if sendReview != nil { return String(localized: "Don't allow", table: "ElicitationFeedback") }
+      return String(localized: "Decline", table: "ElicitationFeedback")
+    case ("ALLOW_RESOURCE_ALWAYS", "Always allow for this email") where gmail:
+      return String(localized: "Always allow for this email", table: "ElicitationFeedback")
+    case ("ALLOW_RESOURCE_ALWAYS", "Always allow for this conversation") where gmail:
+      return String(localized: "Always allow for this conversation", table: "ElicitationFeedback")
     case ("ALLOW_TOOL_ALWAYS", "Always allow this tool"):
-      if gmail, approval.persistent.count == 1,
-        Self.gmailHeading(name, prompt: approval.title) != nil
+      if let sendReview, sendReview.persistent.count == 1,
+        gmailHeading(prompt: sendReview.title) != nil
       {
         return String(localized: "Always allow", table: "ElicitationFeedback")
       }

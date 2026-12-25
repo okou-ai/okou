@@ -46,6 +46,17 @@
         <item quantity="many">Se eliminarán %1$d archivos adjuntos del borrador antes de enviarlo:</item>
         <item quantity="other">Se eliminarán %1$d archivos adjuntos del borrador antes de enviarlo:</item>
     </plurals>
+    <string name="elicitation_gmail_ask_search">¿Permitir que Okou busque en tu correo?</string>
+    <string name="elicitation_gmail_ask_thread">¿Permitir que Okou lea esta conversación?</string>
+    <string name="elicitation_gmail_ask_email">¿Permitir que Okou lea este correo?</string>
+    <string name="elicitation_gmail_external_sender">Remitente externo · %1$s</string>
+    <string name="elicitation_gmail_external_results">Resultados externos (%1$d)</string>
+    <string name="elicitation_gmail_create_draft">Crear un borrador de correo</string>
+    <string name="elicitation_gmail_forward">Reenviar un correo</string>
+    <string name="elicitation_gmail_send">Enviar un correo</string>
+    <string name="elicitation_gmail_always">Siempre</string>
+    <string name="elicitation_gmail_allow_this_email">Permitir siempre para este correo</string>
+    <string name="elicitation_gmail_allow_this_thread">Permitir siempre para esta conversación</string>
     <string name="elicitation_gmail_policy_reason">Tu organización requiere aprobación para que Okou pueda leer estos correos.</string>
     <string name="elicitation_gmail_read_conversation">Leer conversaciones de correo</string>
     <string name="elicitation_gmail_read_email">Leer un correo</string>

@@ -121,7 +121,7 @@ private struct MailBatchHeader: View {
     HStack(spacing: OkouSpace.ten) {
       OkouLogoTile(size: OkouSpace.section) {
         if let icon {
-          MailBatchLogo(icon: icon)
+          MailProviderLogo(icon: icon)
         } else {
           ConnectorLogo(icon: nil, fallback: "mail")
         }
@@ -159,7 +159,7 @@ private struct MailBatchHeader: View {
   }
 }
 
-private struct MailBatchLogo: View {
+struct MailProviderLogo: View {
   @LoadableValue private var icon: Loadable<ChatConnectorIcon?>
 
   init(icon: Computed<Task<ChatConnectorIcon?, Error>>) {

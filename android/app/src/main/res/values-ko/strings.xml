@@ -44,6 +44,17 @@
     <plurals name="composer_skip_attachments_message">
         <item quantity="other">보내기 전에 초안에서 첨부 파일 %1$d개가 삭제됩니다.</item>
     </plurals>
+    <string name="elicitation_gmail_ask_search">Okou가 이메일을 검색하도록 허용할까요?</string>
+    <string name="elicitation_gmail_ask_thread">Okou가 이 대화를 읽도록 허용할까요?</string>
+    <string name="elicitation_gmail_ask_email">Okou가 이 이메일을 읽도록 허용할까요?</string>
+    <string name="elicitation_gmail_external_sender">외부 발신자 · %1$s</string>
+    <string name="elicitation_gmail_external_results">외부 검색 결과(%1$d개)</string>
+    <string name="elicitation_gmail_create_draft">이메일 초안 작성</string>
+    <string name="elicitation_gmail_forward">이메일 전달</string>
+    <string name="elicitation_gmail_send">이메일 보내기</string>
+    <string name="elicitation_gmail_always">항상 허용</string>
+    <string name="elicitation_gmail_allow_this_email">이 이메일에 항상 허용</string>
+    <string name="elicitation_gmail_allow_this_thread">이 대화에 항상 허용</string>
     <string name="elicitation_gmail_policy_reason">조직 정책에 따라 Okou가 이 이메일을 읽으려면 승인이 필요합니다.</string>
     <string name="elicitation_gmail_read_conversation">이메일 대화 읽기</string>
     <string name="elicitation_gmail_read_email">이메일 읽기</string>

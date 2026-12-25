@@ -19,6 +19,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -1531,6 +1532,10 @@ class MailDraftModel(
             )
         put(id, existing.copy(draft = updatedDraft, error = error))
     }
+
+    // Approval cards can appear before any draft is opened. Share the same per-provider read.
+    fun observeProviderMark(provider: MailDraftProvider): Flow<MailProviderMark?> =
+        icons.map { it[provider] }.distinctUntilChanged().onStart { readProviderMark(provider) }
 
     private fun readProviderMark(provider: MailDraftProvider) {
         if (marks.value.containsKey(provider) || !loadingMarks.add(provider)) return

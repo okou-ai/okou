@@ -396,15 +396,19 @@ or mismatched requests.
   standard approval choices. Other Google Workspace requests use the same
   layout when native approvals are enabled for them. Keep regular form
   controls for other questions.
-  - For Gmail, show the requested operation as the single heading beside a
-    mail icon. Align the wrapping `Gmail · account` line and the approval
-    reason with the heading. Leave an `8dp` gap between account and reason.
-  - Show `Allow once`, the available persistent choices, then `Don't allow`.
-    Use `Always allow` when the heading names the operation and the only
-    persistent choice covers that operation. Distinguish reading a draft
-    from sending it and selected recipients from any recipient. Preserve
-    custom prompts, policy text and unfamiliar labels.
-  - Tapping any choice, including denial, submits it immediately.
+  - Show the Gmail logo beside the action and wrapping `Gmail · account`.
+    Name Okou in standard requests, e.g. `Allow Okou to read this thread?`.
+    Show the subject and external sender warning for a single read. For a
+    search, show the external result count with a disclosure that reveals
+    every subject as plain text. Keep policy warnings, custom prompts,
+    recipients, and unfamiliar or incomplete lists visible.
+  - Put `Decline`, `Always` with a down chevron, and `Allow once` on one
+    row when they fit. Stack the controls when space or text size requires
+    it. Only show `Always` when persistent scopes are available. Its menu
+    lists exactly the offered scopes, distinguishing one email from all
+    conversations and selected recipients from any recipient.
+  - Expanding details or opening the menu never grants access. Choosing a
+    scope, allowing once or declining submits only that decision.
 
 Save the member's decision before reporting it in Chat. Show the decision
 in the chat bubble and keep internal commands hidden. If delivery stops,
@@ -658,8 +662,10 @@ builds.
   on Android. Verify that `Allow once and continue` disappears without a tap,
   other requests remain usable and returning to the chat shows one input.
 - Check that a long Gmail address wraps without obscuring the reason or
-  actions. Verify that distinct scopes remain clear and each choice sends
-  the displayed decision once.
+  actions. Review two adjacent Gmail requests, expand and collapse a list
+  of external subjects and dismiss the scope menu without answering. Verify
+  that distinct scopes remain clear and each choice sends the displayed
+  decision once, including after a failed submission.
 - Verify error vs. supporting color roles, passive chat-history settlement, and
   wrapping/reachability across light/dark, compact height, and `320dp` at
   `200%` font scale.

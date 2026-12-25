@@ -195,6 +195,7 @@ final class ApprovalCardRegistry {
       make: {
         ElicitationStore(
           form: form, commands: commands, graph: graph, gmailReviewEnabled: gmailReviewEnabled,
+          gmailIcon: gmailIcon,
           persistedEventIDs: persistedEventIDs, didFail: didFail, didContinue: didContinue,
           retain: { [weak self] card in self?.elicitations.retain(card, for: key) },
           release: { [weak self] in self?.elicitations.release(key) })

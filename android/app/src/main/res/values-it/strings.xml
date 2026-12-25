@@ -46,6 +46,17 @@
         <item quantity="one">Prima dell’invio verrà rimosso %1$d allegato dalla bozza:</item>
         <item quantity="other">Prima dell’invio verranno rimossi %1$d allegati dalla bozza:</item>
     </plurals>
+    <string name="elicitation_gmail_ask_search">Consentire a Okou di cercare nelle tue email?</string>
+    <string name="elicitation_gmail_ask_thread">Consentire a Okou di leggere questa conversazione?</string>
+    <string name="elicitation_gmail_ask_email">Consentire a Okou di leggere questa email?</string>
+    <string name="elicitation_gmail_external_sender">Mittente esterno · %1$s</string>
+    <string name="elicitation_gmail_external_results">Risultati esterni (%1$d)</string>
+    <string name="elicitation_gmail_create_draft">Crea una bozza di email</string>
+    <string name="elicitation_gmail_forward">Inoltra un’email</string>
+    <string name="elicitation_gmail_send">Invia un’email</string>
+    <string name="elicitation_gmail_always">Sempre</string>
+    <string name="elicitation_gmail_allow_this_email">Consenti sempre per questa email</string>
+    <string name="elicitation_gmail_allow_this_thread">Consenti sempre per questa conversazione</string>
     <string name="elicitation_gmail_policy_reason">La tua organizzazione richiede l’approvazione prima che Okou possa leggere queste email.</string>
     <string name="elicitation_gmail_read_conversation">Leggi conversazioni email</string>
     <string name="elicitation_gmail_read_email">Leggi un’email</string>

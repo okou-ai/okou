@@ -44,6 +44,17 @@
     <plurals name="composer_skip_attachments_message">
         <item quantity="other">送信前に下書きから次の添付ファイル %1$d 件を削除します：</item>
     </plurals>
+    <string name="elicitation_gmail_ask_search">Okou にメールの検索を許可しますか？</string>
+    <string name="elicitation_gmail_ask_thread">Okou にこのスレッドの読み取りを許可しますか？</string>
+    <string name="elicitation_gmail_ask_email">Okou にこのメールの読み取りを許可しますか？</string>
+    <string name="elicitation_gmail_external_sender">外部の送信者 · %1$s</string>
+    <string name="elicitation_gmail_external_results">外部の検索結果（%1$d 件）</string>
+    <string name="elicitation_gmail_create_draft">メールの下書きを作成</string>
+    <string name="elicitation_gmail_forward">メールを転送</string>
+    <string name="elicitation_gmail_send">メールを送信</string>
+    <string name="elicitation_gmail_always">常に許可</string>
+    <string name="elicitation_gmail_allow_this_email">このメールでは常に許可</string>
+    <string name="elicitation_gmail_allow_this_thread">この会話では常に許可</string>
     <string name="elicitation_gmail_policy_reason">組織の方針により、Okou がこれらのメールを読むには承認が必要です。</string>
     <string name="elicitation_gmail_read_conversation">メールのスレッドを読み取る</string>
     <string name="elicitation_gmail_read_email">メールを読む</string>
