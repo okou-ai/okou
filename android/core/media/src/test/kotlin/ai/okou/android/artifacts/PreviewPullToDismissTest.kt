@@ -1,6 +1,7 @@
 package ai.okou.android.artifacts
 
 import ai.okou.android.*
+import ai.okou.android.designsystem.foundations.OkouMotion
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.pager.HorizontalPager
@@ -142,5 +143,52 @@ class PreviewPullToDismissTest {
         assertEquals(0, dismissed)
         drag(y = 500f)
         assertEquals(1, dismissed)
+    }
+
+    @Test
+    fun previewWindowPageHonorsReducedMotionOnOpenAndDismiss() {
+        val platformScale = mutableFloatStateOf(1f)
+        var pageKey by mutableIntStateOf(0)
+        var dismiss: (() -> Unit)? = null
+        var dismissed = 0
+        compose.mainClock.autoAdvance = false
+        try {
+            compose.setContent {
+                MaterialTheme {
+                    CompositionLocalProvider(LocalPlatformAnimationScale provides platformScale) {
+                        key(pageKey) {
+                            OkouPreviewWindowPage(onDismissed = { dismissed++ }) { close ->
+                                dismiss = close
+                                Preview {}
+                            }
+                        }
+                    }
+                }
+            }
+            compose.mainClock.advanceTimeByFrame()
+            assertTrue(
+                "Expected preview to start rising below top under normal motion",
+                compose.onNodeWithTag("preview").getUnclippedBoundsInRoot().top > 0.dp,
+            )
+            compose.mainClock.advanceTimeBy(OkouMotion.pageMillis.toLong() + 100L)
+            compose.waitForIdle()
+            assertEquals(0.dp, compose.onNodeWithTag("preview").getUnclippedBoundsInRoot().top)
+
+            // Keep Compose MotionDurationScale at 1f so only rememberReducedMotion() snaps.
+            compose.runOnIdle { platformScale.floatValue = 0f }
+            compose.mainClock.advanceTimeByFrame()
+            compose.waitForIdle()
+            compose.runOnIdle { checkNotNull(dismiss).invoke() }
+            compose.mainClock.advanceTimeByFrame()
+            compose.waitForIdle()
+            assertEquals(1, dismissed)
+
+            // A fresh window opened under reduced motion starts at rest with no off-screen frame.
+            compose.runOnIdle { pageKey++ }
+            compose.mainClock.advanceTimeByFrame()
+            assertEquals(0.dp, compose.onNodeWithTag("preview").getUnclippedBoundsInRoot().top)
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
     }
 }

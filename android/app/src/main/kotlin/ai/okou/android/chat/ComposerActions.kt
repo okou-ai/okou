@@ -20,6 +20,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.updateTransition
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -36,11 +37,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -93,33 +96,26 @@ internal fun ComposerPrimaryButton(
     fun <T> spec(): FiniteAnimationSpec<T> =
         if (reduced) snap() else tween(PrimaryRoleMillis, easing = LinearOutSlowInEasing)
     // Only a change of role animates. A light or dark switch recolours the control at once.
-    val amber by transition.animateFloat({ spec() }, "Send") { it.fill(ComposerPrimaryRole.Send) }
-    val stop by transition.animateFloat({ spec() }, "Stop") { it.fill(ComposerPrimaryRole.Stop) }
-    val accept by
+    val amber = transition.animateFloat({ spec() }, "Send") { it.fill(ComposerPrimaryRole.Send) }
+    val stop = transition.animateFloat({ spec() }, "Stop") { it.fill(ComposerPrimaryRole.Stop) }
+    val accept =
         transition.animateFloat({ spec() }, "Accept") {
             it.fill(ComposerPrimaryRole.AcceptFollowup)
         }
-    val arrow by transition.animateFloat({ spec() }, "Arrow") { it.glyph(ComposerPrimaryRole.Send) }
-    val square by
+    val arrow = transition.animateFloat({ spec() }, "Arrow") { it.glyph(ComposerPrimaryRole.Send) }
+    val square =
         transition.animateFloat({ spec() }, "Square") { it.glyph(ComposerPrimaryRole.Stop) }
-    val insert by
+    val insert =
         transition.animateFloat({ spec() }, "Insert") {
             it.glyph(ComposerPrimaryRole.AcceptFollowup)
         }
-    val fill =
-        blend(
-            disabledFill,
-            okou.primaryAction to amber,
-            tokens.interrupt to stop,
-            tonalFill to accept,
-        )
-    val content =
-        blend(
-            tokens.mutedForeground,
-            okou.onPrimaryAction to amber,
-            tokens.interruptForeground to stop,
-            tokens.foreground to accept,
-        )
+    val targetContent =
+        when {
+            !(enabled || busy) -> tokens.mutedForeground
+            role == ComposerPrimaryRole.Send -> okou.onPrimaryAction
+            role == ComposerPrimaryRole.Stop -> tokens.interruptForeground
+            else -> tokens.foreground
+        }
     val label =
         stringResource(
             when (role) {
@@ -143,10 +139,10 @@ internal fun ComposerPrimaryButton(
             shape = CircleShape,
             colors =
                 IconButtonDefaults.filledIconButtonColors(
-                    containerColor = fill,
-                    contentColor = content,
-                    disabledContainerColor = fill,
-                    disabledContentColor = content,
+                    containerColor = Color.Transparent,
+                    contentColor = targetContent,
+                    disabledContainerColor = Color.Transparent,
+                    disabledContentColor = targetContent,
                 ),
             modifier =
                 modifier.testTag("composer-primary").semantics {
@@ -154,30 +150,58 @@ internal fun ComposerPrimaryButton(
                     if (busy) stateDescription = stopping
                 },
         ) {
-            if (busy) {
-                OkouCircularProgressIndicator(
-                    Modifier.size(OkouIconSize.inline).clearAndSetSemantics {},
-                    color = content,
-                    strokeWidth = OkouSpace.two,
-                )
-            } else {
-                // One canvas: a layer for each icon would split the button's accessibility label.
-                val arrowUp = painterResource(UiR.drawable.okou_ic_arrow_upward)
-                val stopSquare = painterResource(R.drawable.ic_stop)
-                val acceptArrow = painterResource(UiR.drawable.okou_ic_arrow_right_to_line)
-                val tint = ColorFilter.tint(content)
-                Canvas(Modifier.size(OkouIconSize.toolbar)) {
-                    fun glyph(painter: Painter, shown: Float, full: Float) {
-                        if (shown == 0f) return
-                        val side = full * (.75f + .25f * shown)
-                        val inset = (size.width - side) / 2f
-                        translate(inset, inset) {
-                            with(painter) { draw(Size(side, side), shown, tint) }
+            Box(
+                Modifier.fillMaxSize().drawBehind {
+                    drawRect(
+                        blend3(
+                            disabledFill,
+                            okou.primaryAction,
+                            amber.value,
+                            tokens.interrupt,
+                            stop.value,
+                            tonalFill,
+                            accept.value,
+                        ),
+                    )
+                },
+                contentAlignment = Alignment.Center,
+            ) {
+                if (busy) {
+                    OkouCircularProgressIndicator(
+                        Modifier.size(OkouIconSize.inline).clearAndSetSemantics {},
+                        color = targetContent,
+                        strokeWidth = OkouSpace.two,
+                    )
+                } else {
+                    // One canvas: a layer for each icon would split the button's accessibility
+                    // label.
+                    val arrowUp = painterResource(UiR.drawable.okou_ic_arrow_upward)
+                    val stopSquare = painterResource(R.drawable.ic_stop)
+                    val acceptArrow = painterResource(UiR.drawable.okou_ic_arrow_right_to_line)
+                    Canvas(Modifier.size(OkouIconSize.toolbar)) {
+                        val content =
+                            blend3(
+                                tokens.mutedForeground,
+                                okou.onPrimaryAction,
+                                amber.value,
+                                tokens.interruptForeground,
+                                stop.value,
+                                tokens.foreground,
+                                accept.value,
+                            )
+                        val tint = ColorFilter.tint(content)
+                        fun glyph(painter: Painter, shown: Float, full: Float) {
+                            if (shown <= 0f) return
+                            val side = full * (.75f + .25f * shown)
+                            val inset = (size.width - side) / 2f
+                            translate(inset, inset) {
+                                with(painter) { draw(Size(side, side), shown, tint) }
+                            }
                         }
+                        glyph(arrowUp, arrow.value, size.width)
+                        glyph(stopSquare, square.value, OkouIconSize.inline.toPx())
+                        glyph(acceptArrow, insert.value, size.width)
                     }
-                    glyph(arrowUp, arrow, size.width)
-                    glyph(stopSquare, square, OkouIconSize.inline.toPx())
-                    glyph(acceptArrow, insert, size.width)
                 }
             }
         }
@@ -195,10 +219,21 @@ private data class PrimaryLook(
 }
 
 /** [base] with each colour laid over it at its own weight. */
-private fun blend(base: Color, vararg layers: Pair<Color, Float>): Color =
-    layers.fold(base) { under, (color, weight) ->
-        if (weight <= 0f) under else androidx.compose.ui.graphics.lerp(under, color, weight)
-    }
+private fun blend3(
+    base: Color,
+    first: Color,
+    firstWeight: Float,
+    second: Color,
+    secondWeight: Float,
+    third: Color,
+    thirdWeight: Float,
+): Color {
+    var result = base
+    if (firstWeight > 0f) result = lerp(result, first, firstWeight)
+    if (secondWeight > 0f) result = lerp(result, second, secondWeight)
+    if (thirdWeight > 0f) result = lerp(result, third, thirdWeight)
+    return result
+}
 
 /**
  * iOS `ComposerVoiceInputButton`: a plain microphone beside send. A tap records in the composer; a

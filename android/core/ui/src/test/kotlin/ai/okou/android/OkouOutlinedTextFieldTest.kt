@@ -224,6 +224,47 @@ class OkouOutlinedTextFieldTest {
     }
 
     @Test
+    fun okouOutlinedTextFieldSupportingHeightAnimationDefersToLayoutPhase() {
+        val platformScale = mutableFloatStateOf(1f)
+        val errorMessage = mutableStateOf<String?>(null)
+        var placeholderCompositions = 0
+        renderThemedField(width = 180.dp, platformScale = platformScale) {
+            OkouOutlinedTextField(
+                state = remember { TextFieldState() },
+                label = "Name",
+                modifier = Modifier.testTag("animated_field"),
+                placeholder = {
+                    SideEffect { placeholderCompositions++ }
+                    Text("Name")
+                },
+                supportingText = errorMessage.value,
+                supportingReferences = listOf("Required"),
+                isError = errorMessage.value != null,
+            )
+        }
+        val field = compose.onNodeWithTag("animated_field")
+        val initialHeight = field.height()
+        compose.withManualClock {
+            trigger { errorMessage.value = wrappedError }
+            compose.drawFrame()
+            val afterExpandStart = placeholderCompositions
+            val heights =
+                List(6) {
+                    compose.drawFrame()
+                    field.height()
+                }
+            compose.mainClock.advanceTimeBy(DisclosureSettleMillis)
+            compose.waitForIdle()
+            val settledHeight = field.height()
+            assertTrue(
+                "Expected animated height between $initialHeight and $settledHeight, saw $heights",
+                heights.any { it > initialHeight && it < settledHeight },
+            )
+            assertEquals(afterExpandStart, placeholderCompositions)
+        }
+    }
+
+    @Test
     fun okouAnimateContentSizeAnimatesAtNormalMotionAndSnapsAtZeroPlatformScale() {
         val platformScale = mutableFloatStateOf(1f)
         val enabled = mutableStateOf(true)

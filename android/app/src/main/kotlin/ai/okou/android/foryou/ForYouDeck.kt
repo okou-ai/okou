@@ -73,6 +73,7 @@ import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -81,11 +82,11 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layout
@@ -176,29 +177,46 @@ private fun forYouDirectionFill(): Color {
 internal fun ForYouDeckLayers(count: Int, composing: () -> Float, modifier: Modifier = Modifier) {
     val reduced = rememberReducedMotion()
     val ground = forYouCardGround()
-    val shape = RoundedCornerShape(OkouRadius.sheet)
-    val dropPx = with(LocalDensity.current) { ForYouLayerDrop.toPx() }
-    Box(modifier.graphicsLayer { alpha = 1f - composing() }.clearAndSetSemantics {}) {
-        for (layer in ForYouLayerCount downTo 1) {
-            val shown by
-                animateFloatAsState(
-                    if (layer <= count) 1f else 0f,
-                    if (reduced) snap() else forYouDockSpring(),
-                    label = "for-you-layer-$layer",
-                )
-            if (shown == 0f) continue
-            Box(
-                Modifier.matchParentSize()
-                    .graphicsLayer {
-                        translationY = layer * dropPx
-                        scaleX = 1f - layer * ForYouLayerInset
-                        transformOrigin = TransformOrigin(0.5f, 1f)
-                        alpha = shown * (1f - layer * LayerFade)
-                    }
-                    .background(ground, shape),
+    val density = LocalDensity.current
+    val dropPx = with(density) { ForYouLayerDrop.toPx() }
+    val radiusPx = with(density) { OkouRadius.sheet.toPx() }
+    val shownStates =
+        List(ForYouLayerCount) { index ->
+            val layer = ForYouLayerCount - index
+            animateFloatAsState(
+                if (layer <= count) 1f else 0f,
+                if (reduced) snap() else forYouDockSpring(),
+                label = "for-you-layer-$layer",
             )
         }
-    }
+    Box(
+        modifier
+            .graphicsLayer { alpha = 1f - composing() }
+            .drawBehind {
+                val corner = CornerRadius(radiusPx)
+                for (index in shownStates.indices) {
+                    val shown = shownStates[index].value
+                    if (shown <= 0f) continue
+                    val layer = ForYouLayerCount - index
+                    val scaleX = 1f - layer * ForYouLayerInset
+                    withTransform({
+                        translate(top = layer * dropPx)
+                        scale(
+                            scaleX = scaleX,
+                            scaleY = 1f,
+                            pivot = Offset(size.width / 2f, size.height),
+                        )
+                    }) {
+                        drawRoundRect(
+                            color = ground,
+                            cornerRadius = corner,
+                            alpha = (shown * (1f - layer * LayerFade)).coerceIn(0f, 1f),
+                        )
+                    }
+                }
+            }
+            .clearAndSetSemantics {},
+    )
 }
 
 /** The card in front: white at sheet radius on the grouped ground, in flow and without a shadow. */
