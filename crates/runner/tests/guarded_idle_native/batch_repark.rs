@@ -86,7 +86,7 @@ impl Owner {
             if !owner.matches_source_claim(Some(&context.reuse_key), history, fixture::PROFILE)
                 || backing.identity() != original_backing
                 || context.budget.allocated() != (2, 4096, 1)
-                || futures_util::poll!(Box::pin(backing.exit_confirmed()).as_mut()).is_ready()
+                || futures_util::poll!(backing.exit_confirmed()).is_ready()
             {
                 return Err(io::Error::other(
                     "physical rollback lost original metadata/backing/full lease",
