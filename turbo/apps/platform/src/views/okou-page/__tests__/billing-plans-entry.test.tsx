@@ -288,7 +288,7 @@ test("billing-plans-entry-013 Christmas 20% off opens the promo code dialog from
   expect(findAction("20% off")).toBeUndefined();
   expect(findHeaderOffer()).toBeDefined();
 });
-test("billing-plans-entry-014 Opening the upgrade dialog shows the CHRISTMAS20 promo pill below Choose a plan", async () => {
+test("billing-plans-entry-014 Opening the upgrade dialog shows the CHRISTMAS20 promo bar across Pro and Team", async () => {
   mockNow(new Date("2026-12-26T00:00:00Z"), context.signal);
   context.mocks.data.org({ tier: "limited-free-1" });
   setBilling(context, () => {

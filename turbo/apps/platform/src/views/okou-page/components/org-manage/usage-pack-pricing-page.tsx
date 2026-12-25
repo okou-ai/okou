@@ -1169,6 +1169,54 @@ function PlanHighlights({
   );
 }
 
+function planCardGridClass({
+  column,
+  enterpriseLayout,
+  hasDivider,
+  showChristmasOfferRow,
+}: {
+  readonly column: 1 | 2 | 3;
+  readonly enterpriseLayout: boolean;
+  readonly hasDivider: boolean;
+  readonly showChristmasOfferRow: boolean;
+}) {
+  if (enterpriseLayout) {
+    return cn(
+      "flex flex-col p-6 lg:row-start-1 lg:grid lg:grid-rows-subgrid",
+      showChristmasOfferRow ? "lg:row-span-6" : "lg:row-span-5",
+      column === 1
+        ? "lg:col-start-1"
+        : column === 2
+          ? "lg:col-start-2"
+          : "lg:col-start-3",
+      hasDivider &&
+        "border-t border-[hsl(var(--gray-200))] lg:border-l lg:border-t-0",
+    );
+  }
+  return cn(
+    "flex flex-col p-6 sm:row-start-1 sm:grid sm:grid-rows-subgrid",
+    showChristmasOfferRow ? "sm:row-span-6" : "sm:row-span-5",
+    column === 1 ? "sm:col-start-1" : "sm:col-start-2",
+    hasDivider &&
+      "border-t border-[hsl(var(--gray-200))] sm:border-l sm:border-t-0",
+  );
+}
+
+function ChristmasOfferRowSpacer({
+  enterpriseLayout,
+}: {
+  readonly enterpriseLayout: boolean;
+}) {
+  return (
+    <div
+      aria-hidden="true"
+      className={
+        enterpriseLayout ? "hidden lg:block lg:h-11" : "hidden sm:block sm:h-11"
+      }
+    />
+  );
+}
+
 function PlanSelectionCard({
   action,
   catalog,
@@ -1178,6 +1226,7 @@ function PlanSelectionCard({
   entryPoint,
   onAction,
   plan,
+  showChristmasOfferRow = false,
 }: {
   readonly action: PlanSelectionAction | "loading";
   readonly catalog: readonly MemberUsagePackOption[] | null;
@@ -1187,6 +1236,7 @@ function PlanSelectionCard({
   readonly entryPoint: string | undefined;
   readonly onAction: () => void;
   readonly plan: UsagePackPlanDisplay;
+  readonly showChristmasOfferRow?: boolean;
 }) {
   const name = planName(plan.tier);
   const actionLabel =
@@ -1224,16 +1274,12 @@ function PlanSelectionCard({
         },
         { plan: name },
       )}
-      className={cn(
-        "flex flex-col p-6",
-        enterpriseLayout
-          ? "lg:row-span-5 lg:grid lg:grid-rows-subgrid"
-          : "sm:row-span-5 sm:grid sm:grid-rows-subgrid",
-        hasDivider &&
-          (enterpriseLayout
-            ? "border-t border-[hsl(var(--gray-200))] lg:border-l lg:border-t-0"
-            : "border-t border-[hsl(var(--gray-200))] sm:border-l sm:border-t-0"),
-      )}
+      className={planCardGridClass({
+        column: hasDivider ? 2 : 1,
+        enterpriseLayout,
+        hasDivider,
+        showChristmasOfferRow,
+      })}
     >
       <div className="flex items-center gap-2.5">
         <img
@@ -1249,6 +1295,9 @@ function PlanSelectionCard({
       <p className="mt-2 min-h-[21px] text-sm leading-normal text-muted-foreground">
         {planDescription(plan.tier)}
       </p>
+      {showChristmasOfferRow && (
+        <ChristmasOfferRowSpacer enterpriseLayout={enterpriseLayout} />
+      )}
 
       {catalog && plan.basePriceUsd !== null ? (
         <PlanPrice
@@ -1432,45 +1481,25 @@ export function PricingStepContent({
     }
 )) {
   const { t } = useTranslation();
-  const showChristmasOffer = step === 1 && !title && isChristmasOfferActive();
   return (
     <>
       {/* Mobile titles share the ledger's inset; navigation gets its own row. */}
-      <DialogHeader
-        className={cn(
-          "grid shrink-0 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 border-b border-[hsl(var(--gray-200))] px-5 py-3 text-left md:gap-3 md:pl-6 md:pr-4",
-          showChristmasOffer
-            ? "md:grid-cols-[minmax(0,1fr)_auto_auto] md:gap-y-2.5 md:py-3.5"
-            : "md:flex md:h-14 md:flex-row md:py-0",
-        )}
-      >
+      <DialogHeader className="grid shrink-0 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 border-b border-[hsl(var(--gray-200))] px-5 py-3 text-left md:h-14 md:flex md:flex-row md:gap-3 md:py-0 md:pl-6 md:pr-4">
         {onBack && <PricingBackButton onBack={onBack} />}
         <DialogTitle
           className={cn(
-            "min-w-0 text-base font-medium leading-snug md:leading-none",
-            showChristmasOffer
-              ? "col-span-3 row-start-2 md:col-span-1 md:col-start-1 md:row-start-1"
-              : cn(
-                  "md:flex-1",
-                  step !== undefined
-                    ? "col-span-3 row-start-2"
-                    : onBack
-                      ? "col-start-2 row-start-1"
-                      : "col-span-2 row-start-1",
-                ),
+            "min-w-0 text-base font-medium leading-snug md:flex-1 md:leading-none",
+            step !== undefined
+              ? "col-span-3 row-start-2"
+              : onBack
+                ? "col-start-2 row-start-1"
+                : "col-span-2 row-start-1",
           )}
         >
           {title ?? (step !== undefined && pricingStepTitle(step))}
         </DialogTitle>
         {step !== undefined && (
-          <div
-            className={cn(
-              "min-w-0",
-              !onBack && "col-span-2",
-              showChristmasOffer &&
-                "md:col-span-1 md:col-start-2 md:row-start-1",
-            )}
-          >
+          <div className={cn("min-w-0", !onBack && "col-span-2")}>
             {total === null ? (
               <Skeleton className="h-5 w-20" />
             ) : (
@@ -1490,11 +1519,6 @@ export function PricingStepContent({
         >
           <X size={20} />
         </DialogClose>
-        {showChristmasOffer && (
-          <div className="col-span-3 row-start-3 justify-self-start md:row-start-2">
-            <ChristmasOfferPricingBanner />
-          </div>
-        )}
       </DialogHeader>
       {/* No bottom inset: a step's action bar sits on the frame's edge. */}
       <DialogBody
@@ -1621,11 +1645,8 @@ function CheckoutOrderSummary({
   );
 }
 
-function EnterprisePlanCard() {
+function EnterprisePlanHighlights() {
   const { t } = useTranslation();
-  const name = t(($) => {
-    return $.billing.plans.enterprise.name;
-  });
   const highlights = [
     t(($) => {
       return $.billing.plans.enterprise.highlights.customScale;
@@ -1656,6 +1677,46 @@ function EnterprisePlanCard() {
     }),
   ];
   return (
+    <div className="mt-5">
+      <p className="text-xs font-medium text-muted-foreground">
+        {t(
+          ($) => {
+            return $.billing.plans.enterprise.everythingInTeam;
+          },
+          { plan: planName("team") },
+        )}
+      </p>
+      <ul className="mt-3 flex flex-col gap-2">
+        {highlights.map((item) => {
+          return (
+            <li
+              key={item}
+              className="flex items-start gap-2.5 text-sm leading-snug text-muted-foreground"
+            >
+              <Check
+                size={15}
+                aria-hidden
+                className="mt-px shrink-0 text-muted-foreground"
+              />
+              <span className="min-w-0">{item}</span>
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  );
+}
+
+function EnterprisePlanCard({
+  showChristmasOfferRow = false,
+}: {
+  readonly showChristmasOfferRow?: boolean;
+}) {
+  const { t } = useTranslation();
+  const name = t(($) => {
+    return $.billing.plans.enterprise.name;
+  });
+  return (
     <article
       aria-label={t(
         ($) => {
@@ -1663,7 +1724,12 @@ function EnterprisePlanCard() {
         },
         { plan: name },
       )}
-      className="flex flex-col border-t border-[hsl(var(--gray-200))] p-6 lg:row-span-5 lg:grid lg:grid-rows-subgrid lg:border-l lg:border-t-0"
+      className={planCardGridClass({
+        column: 3,
+        enterpriseLayout: true,
+        hasDivider: true,
+        showChristmasOfferRow,
+      })}
     >
       <div className="flex items-center gap-2.5">
         <img
@@ -1681,6 +1747,7 @@ function EnterprisePlanCard() {
           return $.billing.plans.enterprise.description;
         })}
       </p>
+      {showChristmasOfferRow && <ChristmasOfferRowSpacer enterpriseLayout />}
 
       <div className={PLAN_PRICE_CLASS}>
         <p className="text-2xl font-medium leading-tight text-foreground">
@@ -1700,33 +1767,7 @@ function EnterprisePlanCard() {
         </p>
       </div>
 
-      <div className="mt-5">
-        <p className="text-xs font-medium text-muted-foreground">
-          {t(
-            ($) => {
-              return $.billing.plans.enterprise.everythingInTeam;
-            },
-            { plan: planName("team") },
-          )}
-        </p>
-        <ul className="mt-3 flex flex-col gap-2">
-          {highlights.map((item) => {
-            return (
-              <li
-                key={item}
-                className="flex items-start gap-2.5 text-sm leading-snug text-muted-foreground"
-              >
-                <Check
-                  size={15}
-                  aria-hidden
-                  className="mt-px shrink-0 text-muted-foreground"
-                />
-                <span className="min-w-0">{item}</span>
-              </li>
-            );
-          })}
-        </ul>
-      </div>
+      <EnterprisePlanHighlights />
 
       <div className="mt-auto pt-6">
         <a
@@ -1771,6 +1812,7 @@ function PlanSelectionStep({
     (entryPoint === "computer_limit" && currentTier === "pro");
   const [pro, team] = useUsagePackPlans();
   const plans = [pro, team];
+  const showChristmasOffer = isChristmasOfferActive();
   return (
     /* No panel border inside the dialog frame -- the only rule between the
        plans is the hairline each following column carries, and it runs the full
@@ -1803,6 +1845,7 @@ function PlanSelectionStep({
               }
               entryPoint={entryPoint}
               plan={plan}
+              showChristmasOfferRow={showChristmasOffer}
               onAction={() => {
                 if (action !== "loading") {
                   onAction?.(plan.tier, action);
@@ -1811,7 +1854,21 @@ function PlanSelectionStep({
             />
           );
         })}
-        {showEnterprise && <EnterprisePlanCard />}
+        {showEnterprise && (
+          <EnterprisePlanCard showChristmasOfferRow={showChristmasOffer} />
+        )}
+        {showChristmasOffer && (
+          <div
+            className={cn(
+              "order-first px-6 pt-5",
+              showEnterprise
+                ? "lg:order-none lg:col-span-2 lg:col-start-1 lg:row-start-3 lg:z-10 lg:self-end lg:px-6 lg:pt-2"
+                : "sm:order-none sm:col-span-2 sm:col-start-1 sm:row-start-3 sm:z-10 sm:self-end sm:px-6 sm:pt-2",
+            )}
+          >
+            <ChristmasOfferPricingBanner />
+          </div>
+        )}
       </div>
       <p className="shrink-0 border-t border-[hsl(var(--gray-200))] bg-[hsl(var(--gray-0))] px-6 py-5 text-sm leading-snug text-muted-foreground">
         {i18n.t(($) => {
