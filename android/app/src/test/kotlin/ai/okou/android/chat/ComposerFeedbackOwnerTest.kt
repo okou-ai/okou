@@ -1,16 +1,12 @@
 package ai.okou.android.chat
 
 import ai.okou.android.*
-import ai.okou.android.api.generated.AcceptedInput
-import ai.okou.android.api.generated.SendRequestVariant4DestinationVariant2
+import ai.okou.android.api.generated.*
 import ai.okou.android.api.httpError
 import ai.okou.android.chat.ComposerInlineContent as InlineContent
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.test.advanceUntilIdle
-import kotlinx.coroutines.test.runCurrent
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.encodeToJsonElement
-import kotlinx.serialization.json.jsonObject
+import kotlinx.coroutines.test.*
+import kotlinx.serialization.json.*
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -50,10 +46,9 @@ internal class ComposerFeedbackOwnerTest : ChatComposerModelTestFixture() {
         )
 
     private fun draftDoc(parts: String) =
-        Json.parseToJsonElement(
-                """{"draftUserMessage":{"version":1,"parts":[$parts]},"draftAttachments":null}""",
-            )
-            .jsonObject
+        parseJsonObject(
+            """{"draftUserMessage":{"version":1,"parts":[$parts]},"draftAttachments":null}""",
+        )
 
     @Test
     fun addEditAndSyncMultiQuoteDraftWithoutChurningLocalBlockIds() = check { service, _, create ->
@@ -140,10 +135,8 @@ internal class ComposerFeedbackOwnerTest : ChatComposerModelTestFixture() {
             val request = service.firstInputs.single()
             assertEquals(HISTORY_RUN, request.sourceRunId)
             assertEquals(CHAT_EVENT, request.sourceEventId)
-            assertEquals(
-                CHAT_PROJECT,
-                (request.destination as SendRequestVariant4DestinationVariant2).projectId,
-            )
+            val actual = (request.destination as SendRequestVariant4DestinationVariant2).projectId
+            assertEquals(CHAT_PROJECT, actual)
             assertEquals("Original assistant\nExplore alternative", request.prompt)
             assertEquals(expectedFeedbackMessage("Explore alternative"), request.userMessage)
             model.closeFork(fork)
@@ -194,15 +187,15 @@ internal class ComposerFeedbackOwnerTest : ChatComposerModelTestFixture() {
     fun editingLocallyLeavesAnUnsupportedAttachmentAndItsReferencesOnTheServer() =
         check { service, _, create ->
             val original =
-                Json.parseToJsonElement(
-                        """{"draftUserMessage":{"version":1,"parts":[
+                parseJsonObject(
+                    """{"draftUserMessage":{"version":1,"parts":[
                             {"type":"artifact","artifactId":"$CHAT_EVENT","titleSnapshot":"Report"},
                             {"type":"file","fileId":"f","filenameSnapshot":"Notes","contentType":"text/plain"}
                         ]},"draftAttachments":[
                             {"id":"f","url":"/notes","filename":"Notes","contentType":"text/plain","size":8,"future":true}
                         ]}""",
-                    )
-                    .jsonObject
+                )
+
             service.drafts[serverTarget] = original
             val model = openIdle(create)
             assertEquals(ComposerSync.Unsupported, model.sync())
@@ -377,7 +370,7 @@ internal class ComposerFeedbackOwnerTest : ChatComposerModelTestFixture() {
             assertEquals(copies.drop(1), model.attachments())
             val expected =
                 listOf(
-                    Json.parseToJsonElement(context).jsonObject,
+                    parseJsonObject(context),
                     lead,
                     textDraftPart("\n\n"),
                     item.messagePart(),

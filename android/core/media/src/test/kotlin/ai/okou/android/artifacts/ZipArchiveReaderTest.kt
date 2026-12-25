@@ -2,9 +2,7 @@ package ai.okou.android.artifacts
 
 import ai.okou.android.artifacts.ZipArchiveReader as ZipReader
 import ai.okou.android.artifacts.ZipTextExtractResult as TextResult
-import java.io.ByteArrayOutputStream
-import java.io.File
-import java.io.RandomAccessFile
+import java.io.*
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.charset.Charset
@@ -12,9 +10,8 @@ import java.util.zip.CRC32
 import java.util.zip.Deflater
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
+import org.junit.*
 import org.junit.Assert.*
-import org.junit.Rule
-import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
 class ZipArchiveReaderTest {
@@ -25,9 +22,7 @@ class ZipArchiveReaderTest {
         ZipOutputStream(file.outputStream()).use { zos ->
             for ((entryName, bytes) in entries) {
                 zos.putNextEntry(ZipEntry(entryName))
-                if (!entryName.endsWith("/")) {
-                    zos.write(bytes)
-                }
+                if (!entryName.endsWith("/")) zos.write(bytes)
                 zos.closeEntry()
             }
         }
@@ -354,12 +349,7 @@ class ZipArchiveReaderTest {
 
         val streamed = ByteArrayOutputStream()
         val streamResult =
-            ZipReader.extractEntryToStream(
-                archiveFile = file,
-                entry = entry,
-                maxBytes = 1024L,
-                output = streamed,
-            )
+            ZipReader.extractEntryToStream(file, entry, maxBytes = 1024L, output = streamed)
         assertEquals(ZipStreamResult.Ready(payload.size.toLong()), streamResult)
         assertArrayEquals(payload, streamed.toByteArray())
     }
@@ -400,11 +390,8 @@ class ZipArchiveReaderTest {
         // 2 MiB of zeros compresses down to ~2 KiB -> ratio ~1000x (> 100x limit & > 1 MiB
         // threshold).
         val zeroBomb = ByteArray(2 * 1024 * 1024)
-        val bombZip =
-            writeRawZip(
-                "bomb.zip",
-                listOf(rawEntry("bomb.bin", zeroBomb, method = ZipEntry.DEFLATED)),
-            )
+        val specs = listOf(rawEntry("bomb.bin", zeroBomb, method = ZipEntry.DEFLATED))
+        val bombZip = writeRawZip("bomb.zip", specs)
         val entry = inspectReady(bombZip).entries.single()
 
         val extractDir = temporary.newFolder("bomb-out")

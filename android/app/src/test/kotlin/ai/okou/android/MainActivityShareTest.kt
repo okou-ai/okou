@@ -10,17 +10,13 @@ import android.os.Looper
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.text.TextRange
-import androidx.test.core.app.ActivityScenario
-import androidx.test.core.app.ApplicationProvider
+import androidx.test.core.app.*
 import java.util.concurrent.CopyOnWriteArrayList
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.runBlocking
-import org.junit.After
+import kotlinx.coroutines.*
+import org.junit.*
 import org.junit.Assert.*
-import org.junit.Test
 import org.robolectric.Shadows.shadowOf
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.*
 
 @Config(
     sdk = [35],
@@ -75,12 +71,7 @@ internal class MainActivityShareTest : EmptyComposeFixture() {
         share: IncomingShare,
         onFinally: () -> Unit = {},
         block: (ActivityScenario<MainActivity>) -> Unit,
-    ) =
-        withActivity(
-            intent = buildMainShareForwardIntent(app, share),
-            onFinally = onFinally,
-            block = block,
-        )
+    ) = withActivity(buildMainShareForwardIntent(app, share), onFinally = onFinally, block = block)
 
     private fun registerSharedUri(uriString: String, bytes: ByteArray): Uri {
         val uri = Uri.parse(uriString)
@@ -275,10 +266,8 @@ internal class MainActivityShareTest : EmptyComposeFixture() {
                 )
             }
             submitShare("Second wide share")
-            waitMainNode(
-                hasSetTextAction() and hasText("Second wide share", substring = true),
-                5_000,
-            )
+            val matcher = hasSetTextAction() and hasText("Second wide share", substring = true)
+            waitMainNode(matcher, 5_000)
             tag("workspace_popup").assertDoesNotExist()
             assertComposerSelectionEnd("First\n\nSecond wide share".length)
             assertNull(checkNotNull(scenario.readyComposer()).draftPreviewVisit)

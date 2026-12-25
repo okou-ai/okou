@@ -1,26 +1,17 @@
 package ai.okou.android.remotedevices
 
-import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.ApiTransport
-import ai.okou.android.api.WorkspaceTokenProvider
+import ai.okou.android.*
+import ai.okou.android.api.*
 import ai.okou.android.api.generated.remotedevices.RemoteDevicesApi
-import ai.okou.android.chat.RemoteDevicePolicyAction
-import ai.okou.android.chat.RemoteDevicePolicyService
-import ai.okou.android.chat.RemoteDeviceResourcePolicy
-import ai.okou.android.chat.RemoteDeviceServicePolicy
-import ai.okou.android.jsonResponse
-import ai.okou.android.requireRequest
+import ai.okou.android.chat.*
 import java.nio.ByteBuffer
 import kotlin.time.Instant
 import kotlinx.coroutines.test.runTest
 import okhttp3.mockwebserver.MockWebServer
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.RuntimeEnvironment
+import org.robolectric.*
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
@@ -155,10 +146,8 @@ internal class ChromeProfilesTest {
                 supportsTunnelV3 = true,
             )
 
-        assertEquals(
-            ChromeProfileGrant(second, Instant.parse(early)),
-            allowed.chromeProfileGrant(now),
-        )
+        val expected = ChromeProfileGrant(second, Instant.parse(early))
+        assertEquals(expected, allowed.chromeProfileGrant(now))
         assertNull(allowed.chromeProfileGrant(Instant.parse(early)))
         assertNull(allowed.copy(sharedWithMe = true).chromeProfileGrant(now))
         assertNull(allowed.copy(supportsTunnelV3 = false).chromeProfileGrant(now))

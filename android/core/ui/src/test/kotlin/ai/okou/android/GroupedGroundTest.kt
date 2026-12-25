@@ -1,45 +1,30 @@
 package ai.okou.android
 
-import ai.okou.android.designsystem.foundations.LocalOkouColors
-import ai.okou.android.designsystem.foundations.OkouColors
+import ai.okou.android.designsystem.foundations.*
 import android.graphics.Bitmap
 import android.graphics.Canvas as AndroidCanvas
 import android.graphics.Paint as AndroidPaint
 import android.graphics.Shader as AndroidShader
 import androidx.activity.ComponentActivity
-import androidx.compose.foundation.background
+import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.lazy.*
 import androidx.compose.material3.Text
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.graphics.Canvas
+import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.PixelMap
-import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.dp
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotSame
-import org.junit.Assert.assertSame
-import org.junit.Assert.assertTrue
-import org.junit.Rule
-import org.junit.Test
+import androidx.compose.ui.unit.*
+import org.junit.*
+import org.junit.Assert.*
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.*
 
 /** Controls and content edges on the grouped ground of Settings. */
 @RunWith(RobolectricTestRunner::class)
@@ -275,9 +260,7 @@ class GroupedGroundTest {
 
             fun assertSameShaders(expected: List<AndroidShader>, actual: List<AndroidShader>) {
                 assertEquals(expected.size, actual.size)
-                for (i in expected.indices) {
-                    assertSame(expected[i], actual[i])
-                }
+                for (i in expected.indices) assertSame(expected[i], actual[i])
             }
 
             val (initialEdges, initialFloating) = captureShaders()

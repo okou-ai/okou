@@ -3,17 +3,13 @@ package ai.okou.android
 import ai.okou.android.chat.*
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.*
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.height
+import androidx.compose.ui.unit.*
 import java.util.concurrent.CountDownLatch
-import kotlinx.serialization.json.jsonArray
-import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.*
 import okhttp3.mockwebserver.MockResponse
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.*
 
 private const val SKILLS = "/api/projects/$CHAT_PROJECT/skills"
 private const val CATALOG =
@@ -42,11 +38,7 @@ class SkillComposerApplication : ComposerRootApplication() {
     }
 }
 
-@Config(
-    sdk = [35],
-    qualifiers = "en-rUS-w400dp-h800dp",
-    application = SkillComposerApplication::class,
-)
+@Config(application = SkillComposerApplication::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 internal class ComposerSkillRootTest : ChatComposerRootTestFixture() {
     private val app
@@ -91,9 +83,9 @@ internal class ComposerSkillRootTest : ChatComposerRootTestFixture() {
         tag("composer-workflow-popup").assertDoesNotExist()
         assertTrue(fixture.inputs.isEmpty())
         // Delete the insert separator so the actual request contains only the reference.
-        input().performKeyInput { pressKey(Key.Backspace) }
+        input().press(Key.Backspace)
         assertEquals(workspace, model.uiState.value.mentions(target).single().target)
-        sendButton().assertIsEnabled().performClick()
+        sendButton().assertEnabledAndClick()
         app.sendGate.countDown()
         awaitConversation {
             model.uiState.value.entry(target).receipt?.disposition == TextDisposition.Rejected
@@ -267,10 +259,10 @@ internal class ComposerSkillRootTest : ChatComposerRootTestFixture() {
                 input().performClick().performTextInput("/review")
                 awaitConversation { catalog.started.count == 0L }
                 waitExists(hasText("Workspace skill"))
-                input().performKeyInput { pressKey(Key.DirectionDown) }
+                input().press(Key.DirectionDown)
                 catalog.release.countDown()
                 waitExists(hasText(expectedLabel))
-                input().performKeyInput { pressKey(Key.Enter) }
+                input().press(Key.Enter)
                 awaitConversation {
                     model.uiState.value.mentions(target).singleOrNull()?.target == workspace
                 }
@@ -333,10 +325,8 @@ internal class ComposerSkillRootTest : ChatComposerRootTestFixture() {
         text("Personal skill").performClick()
         tag(search).assertDoesNotExist()
         input().assertIsFocused()
-        assertEquals(
-            personal.copy(name = "review"),
-            checkNotNull(editor).uiState.value.mentions(target).single().target,
-        )
+        val expected = personal.copy(name = "review")
+        assertEquals(expected, checkNotNull(editor).uiState.value.mentions(target).single().target)
         assertTrue(app.fixture.inputs.isEmpty())
     }
 

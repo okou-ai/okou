@@ -1,19 +1,13 @@
 package ai.okou.android
 
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.runtime.*
+import androidx.compose.ui.semantics.*
 import androidx.compose.ui.test.*
-import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.DpRect
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.*
 import okhttp3.mockwebserver.MockResponse
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.*
 
 @Config(qualifiers = "en-rUS-w1000dp-h800dp")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -126,14 +120,11 @@ internal class SecondaryPageMotionTest : ArtifactCatalogRootTestFixture() {
 
     @Test
     fun cyclicConversationLinkPushesPopsAndClearsOntoSameChatWithoutCrash() {
+        val linkEvent = replyEventWire(text = "[Open project chat](/chats/$CHAT_IN_PROJECT)")
+        app.fixture.setChatHistory(linkEvent)
+        val text = "[Return to personal](/chats/$CHAT_PERSONAL)"
         app.fixture.setChatHistory(
-            replyEventWire(text = "[Open project chat](/chats/$CHAT_IN_PROJECT)"),
-        )
-        app.fixture.setChatHistory(
-            replyEventWire(
-                text = "[Return to personal](/chats/$CHAT_PERSONAL)",
-                thread = CHAT_IN_PROJECT,
-            ),
+            replyEventWire(text = text, thread = CHAT_IN_PROJECT),
             thread = CHAT_IN_PROJECT,
         )
         openPersonalChat("Open project chat", partial = true)
@@ -262,10 +253,8 @@ internal class SecondaryPageMotionTest : ArtifactCatalogRootTestFixture() {
     @Test
     fun shareOnEnteringWideChatDoesNotMirrorIntoExitingChat() {
         app.fixture.historyReply = "[Project update](/chats/$CHAT_IN_PROJECT)"
-        app.fixture.setChatHistory(
-            replyEventWire(text = "Peer transcript", thread = CHAT_IN_PROJECT),
-            thread = CHAT_IN_PROJECT,
-        )
+        val peerReply = replyEventWire(text = "Peer transcript", thread = CHAT_IN_PROJECT)
+        app.fixture.setChatHistory(peerReply, thread = CHAT_IN_PROJECT)
         openPersonalChat("Project update", partial = true)
         partialText("Project update").performFirstLinkClick()
         awaitText("Peer transcript")

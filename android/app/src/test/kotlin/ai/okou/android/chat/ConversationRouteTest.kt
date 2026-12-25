@@ -14,10 +14,8 @@ import android.os.Looper
 import android.view.ViewGroup
 import android.widget.ImageView
 import androidx.annotation.StringRes
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.SnackbarDuration
-import androidx.compose.material3.SnackbarHostState
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -25,23 +23,17 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.dp
 import androidx.core.view.descendants
-import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.*
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.viewModelScope
 import java.util.concurrent.CopyOnWriteArrayList
-import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.*
 import kotlinx.coroutines.*
 import kotlinx.serialization.json.JsonPrimitive
-import okhttp3.mockwebserver.MockResponse
-import okhttp3.mockwebserver.RecordedRequest
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
+import okhttp3.mockwebserver.*
+import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.Shadows.shadowOf
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.*
 
 internal class ConversationRouteTest : ConversationRouteTestFixture() {
     @Test
@@ -228,10 +220,8 @@ internal class ConversationRouteTest : ConversationRouteTestFixture() {
         openThread(model, CHAT_IN_PROJECT, waitReady = true)
         awaitReadAcknowledgment(model, 1)
         partialText("Native history").assertIsDisplayed()
-        fixture.setHistoryEvents(
-            CHAT_IN_PROJECT,
-            originalRows + seqEvent(39, CHAT_IN_PROJECT, "usage.recorded", "null"),
-        )
+        val rows = originalRows + seqEvent(39, CHAT_IN_PROJECT, "usage.recorded", "null")
+        fixture.setHistoryEvents(CHAT_IN_PROJECT, rows)
         onIdle { h.refresh() }
         waitIdle { h.uiState.value.confirmation?.cursor?.seqId == 39L }
         compose.waitForIdle()
@@ -402,14 +392,8 @@ internal class ConversationRouteTest : ConversationRouteTestFixture() {
     @Test
     @Config(qualifiers = "en-rUS-w400dp-h320dp")
     fun staleSyncLetsTheQueuedTaskStatusProvideFeedback() {
-        val queued =
-            seqEvent(
-                40,
-                CHAT_IN_PROJECT,
-                "input.prompt",
-                textPromptPayload("Please check the launch notes"),
-                run = null,
-            )
+        val payload = textPromptPayload("Please check the launch notes")
+        val queued = seqEvent(40, CHAT_IN_PROJECT, "input.prompt", payload, run = null)
         fixture.historyRows = { req -> rowsJson(if (sinceSeq(req) < 40) queued else "", 40) }
         var now = System.currentTimeMillis()
         val model = openRoute(CHAT_IN_PROJECT, wallMillis = { now })
@@ -970,11 +954,8 @@ internal class ConversationRouteTest : ConversationRouteTestFixture() {
                 if (cursor.seqId >= sequence) HistoryPage(emptyList(), cursor, false)
                 else {
                     val id = scrollEventId(sequence.toInt())
-                    HistoryPage(
-                        listOf(testHistoryEvent(id, sequence, threadId, "run.completed")),
-                        HistoryCursor(id, sequence),
-                        false,
-                    )
+                    val rows = listOf(testHistoryEvent(id, sequence, threadId, "run.completed"))
+                    HistoryPage(rows, HistoryCursor(id, sequence), false)
                 }
             }
         val thread = testConfirmedChat(CHAT_PERSONAL, "History thread")
@@ -1026,15 +1007,10 @@ internal class ConversationRouteTest : ConversationRouteTestFixture() {
                 val prefix = if (threadId == CHAT_PERSONAL) "1" else "2"
                 val replyId = "bbbbbbbb-bbbb-4bbb-8bbb-0000000000${prefix}1"
                 val usageId = "bbbbbbbb-bbbb-4bbb-8bbb-0000000000${prefix}2"
+                val payload = replyPayload("Reply for $threadId")
                 HistoryPage(
                     listOf(
-                        testHistoryEvent(
-                            replyId,
-                            1,
-                            threadId,
-                            payload = replyPayload("Reply for $threadId"),
-                            run = run,
-                        ),
+                        testHistoryEvent(replyId, 1, threadId, payload = payload, run = run),
                         testHistoryEvent(usageId, 2, threadId, "run.completed", "null", run),
                     ),
                     HistoryCursor(usageId, 2),
@@ -1042,11 +1018,8 @@ internal class ConversationRouteTest : ConversationRouteTestFixture() {
                 )
             }
         }
-        val threads =
-            listOf(
-                testConfirmedChat(CHAT_PERSONAL, "First"),
-                testConfirmedChat(CHAT_IN_PROJECT, "Second"),
-            )
+        val confirmedChat = testConfirmedChat(CHAT_PERSONAL, "First")
+        val threads = listOf(confirmedChat, testConfirmedChat(CHAT_IN_PROJECT, "Second"))
         val activeThreadId = mutableStateOf(CHAT_PERSONAL)
         val visible = mutableStateOf(true)
         withDirectHistoryModel(

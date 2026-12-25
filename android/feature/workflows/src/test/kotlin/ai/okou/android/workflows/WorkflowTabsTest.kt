@@ -3,28 +3,22 @@ package ai.okou.android.workflows
 import ai.okou.android.OkouTheme
 import ai.okou.android.state.WorkflowTab
 import androidx.activity.ComponentActivity
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.width
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.mutableStateOf
+import androidx.compose.foundation.layout.*
+import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.platform.*
+import androidx.compose.ui.semantics.*
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.*
 import androidx.test.platform.app.InstrumentationRegistry
+import org.junit.*
 import org.junit.Assert.*
-import org.junit.Rule
-import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.*
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp-mdpi")
@@ -70,9 +64,8 @@ internal class WorkflowTabsTest {
     fun largeLabelsWrapAndKeepTheSelectedTabVisibleThroughResize() {
         val width = mutableStateOf(840.dp)
         compose.setContent {
-            CompositionLocalProvider(
-                LocalDensity provides Density(LocalDensity.current.density, 2f),
-            ) {
+            val densityOverride = LocalDensity provides Density(LocalDensity.current.density, 2f)
+            CompositionLocalProvider(densityOverride) {
                 OkouTheme {
                     Box {
                         WorkflowTabs(WorkflowTab.Automations, {}, Modifier.width(width.value))

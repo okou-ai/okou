@@ -1,13 +1,9 @@
 package ai.okou.android.chat
 
 import ai.okou.android.*
-import ai.okou.android.api.generated.HistoryCatchUp
-import ai.okou.android.api.generated.HistoryRows
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.jsonObject
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
+import ai.okou.android.api.generated.*
+import kotlinx.serialization.json.*
+import org.junit.Assert.*
 import org.junit.Test
 
 class HistoryEventDecodingTest {

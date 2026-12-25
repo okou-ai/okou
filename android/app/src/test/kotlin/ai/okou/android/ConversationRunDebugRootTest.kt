@@ -9,15 +9,12 @@ import androidx.browser.customtabs.CustomTabsIntent
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.dp
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
+import java.util.concurrent.*
 import java.util.concurrent.atomic.AtomicInteger
-import org.junit.After
+import org.junit.*
 import org.junit.Assert.*
-import org.junit.Test
 import org.robolectric.Shadows.shadowOf
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.*
 import org.robolectric.shadows.ShadowDialog
 
 class ConversationRunDebugApplication : TestOkouApplication() {
@@ -99,7 +96,7 @@ internal class ConversationRunDebugRootTest : MainActivityFixture() {
 
     private fun awaitAndClickText(label: String, scroll: Boolean = false) {
         val target = awaitLabel(label)
-        if (scroll) target.performScrollTo().performClick() else target.performClick()
+        if (scroll) target.scrollAndClick() else target.performClick()
     }
 
     private fun openRunLogs(more: SemanticsNodeInteraction) {
@@ -326,11 +323,8 @@ internal class ConversationRunDebugRootTest : MainActivityFixture() {
         val processing = text(str(R.string.conversation_processing)).bounds()
         // iOS `ChatDetail`: the working avatar leads the activity line instead of sitting above it;
         // the 16dp thinking mark sits between them with 8dp gaps.
-        assertEquals(
-            (header.top + header.bottom).value / 2f,
-            (processing.top + processing.bottom).value / 2f,
-            1f,
-        )
+        val expected = (header.top + header.bottom).value / 2f
+        assertEquals(expected, (processing.top + processing.bottom).value / 2f, 1f)
         assertEquals(32f, (processing.left - header.right).value, 1f)
         assertEquals(19f, (viewport.bottom - processing.bottom).value, 1f)
     }
@@ -412,10 +406,8 @@ internal class ConversationRunDebugRootTest : MainActivityFixture() {
         text("Open browser").performClick()
         assertEquals(1, app.capabilityChecks.get())
         assertMissing("Open browser")
-        assertAuthenticatedWebLaunched(
-            conversationBrowserSessionUrl(CHAT_PERSONAL),
-            "Cloud Browser",
-        )
+        val expectedUrl = conversationBrowserSessionUrl(CHAT_PERSONAL)
+        assertAuthenticatedWebLaunched(expectedUrl, "Cloud Browser")
     }
 
     @Test

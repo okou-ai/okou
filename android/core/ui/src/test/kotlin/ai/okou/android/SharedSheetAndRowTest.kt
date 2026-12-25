@@ -3,34 +3,27 @@ package ai.okou.android
 import ai.okou.android.core.ui.R
 import ai.okou.android.designsystem.components.content.LocalChatCardActions
 import ai.okou.android.designsystem.components.listsandrows.*
-import ai.okou.android.designsystem.foundations.LocalOkouColors
-import ai.okou.android.designsystem.foundations.OkouColors
+import ai.okou.android.designsystem.foundations.*
 import android.os.Looper
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.compositeOver
-import androidx.compose.ui.graphics.toArgb
-import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.unit.*
 import java.util.concurrent.TimeUnit
+import org.junit.*
 import org.junit.Assert.*
-import org.junit.Rule
-import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.*
 
 /** The edges and sizes every sheet and grouped row takes from the shared components. */
 @RunWith(RobolectricTestRunner::class)
@@ -40,7 +33,7 @@ class SharedSheetAndRowTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
     private fun left(label: String): Dp =
-        compose.onNodeWithText(label, useUnmergedTree = true).getUnclippedBoundsInRoot().left
+        compose.onNodeWithText(label, useUnmergedTree = true).bounds().left
 
     private fun assertDp(expected: Dp, actual: Dp) = assertEquals(expected.value, actual.value, 1f)
 
@@ -86,7 +79,7 @@ class SharedSheetAndRowTest {
         assertDp(32.dp, left("Never"))
         for (option in listOf("Never", "Daily", "Weekly")) {
             val row = compose.onNodeWithTag(option)
-            val bounds = row.getUnclippedBoundsInRoot()
+            val bounds = row.bounds()
             assertDp(16.dp, bounds.left)
             assertDp(396.dp, bounds.right)
             val pixels = row.captureToImage().toPixelMap()
@@ -108,7 +101,7 @@ class SharedSheetAndRowTest {
                 }
             }
         }
-        fun width(tag: String) = compose.onNodeWithTag(tag).getUnclippedBoundsInRoot().width
+        fun width(tag: String) = compose.onNodeWithTag(tag).bounds().width
 
         assertDp(28.dp, width("slot"))
         assertDp(16.dp, width("chevron"))
@@ -127,11 +120,8 @@ class SharedSheetAndRowTest {
             OkouTheme(dark = dark.value) {
                 okou = LocalOkouColors.current
                 Box(Modifier.size(48.dp)) {
-                    WorkspaceMenu(
-                        expanded = true,
-                        items = listOf(WorkspaceMenuItem("Rename") {}, WorkspaceMenuItem("Pin") {}),
-                        close = {},
-                    )
+                    val items = listOf(WorkspaceMenuItem("Rename") {}, WorkspaceMenuItem("Pin") {})
+                    WorkspaceMenu(expanded = true, items = items, close = {})
                 }
             }
         }

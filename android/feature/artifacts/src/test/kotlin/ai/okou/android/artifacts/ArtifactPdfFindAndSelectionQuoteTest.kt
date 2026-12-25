@@ -1,13 +1,11 @@
 package ai.okou.android.artifacts
 
-import ai.okou.android.LocalDestinationInteractive
-import ai.okou.android.OkouTheme
+import ai.okou.android.*
 import android.graphics.RectF
 import android.net.Uri
 import android.util.SparseArray
 import androidx.compose.foundation.layout.*
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.dp
@@ -24,9 +22,8 @@ import androidx.pdf.selection.model.GoToLinkSelection
 import androidx.pdf.selection.model.HyperLinkSelection
 import androidx.pdf.selection.model.TextSelection
 import androidx.pdf.view.PdfView
+import org.junit.*
 import org.junit.Assert.*
-import org.junit.Rule
-import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.robolectric.annotation.Config
 
@@ -305,12 +302,9 @@ internal class ArtifactPdfFindAndSelectionQuoteTest : ArtifactPreviewFixture() {
 
     @Test
     fun pdfQueryTransitionThroughZeroMatchesReappliesHighlightsWhenRestored() {
+        val searchHandler = searchMatches(Triple("alpha", 10, RectF(20f, 30f, 80f, 46f)))
         val controller =
-            openPdf(
-                    "query-zero-restore.pdf",
-                    pageCount = 12,
-                    searchHandler = searchMatches(Triple("alpha", 10, RectF(20f, 30f, 80f, 46f))),
-                )
+            openPdf("query-zero-restore.pdf", pageCount = 12, searchHandler = searchHandler)
                 .controller
 
         compose.runOnIdle { controller.open() }

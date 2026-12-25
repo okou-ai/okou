@@ -9,35 +9,27 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
-import androidx.compose.material3.lightColorScheme
+import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.PixelMap
-import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.graphics.*
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.unit.*
 import androidx.compose.ui.unit.width
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.*
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.currentStateAsState
-import androidx.navigationevent.DirectNavigationEventInput
-import androidx.navigationevent.NavigationEvent
+import androidx.navigationevent.*
+import org.junit.*
 import org.junit.Assert.*
-import org.junit.Rule
-import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.*
 
 /** A push or pop well on its way: past its settle frames and a quarter of the width. */
 internal const val MidSlideMillis = 144L
@@ -108,10 +100,8 @@ internal class OkouNavDisplayTest : OkouNavDisplayFixture() {
             applyOnIdle { backInput.backCancelled() }
             compose.mainClock.advanceTimeBy(MidSlideMillis)
             val rewinding = pageUnclipped(1)
-            assertTrue(
-                "Expected page 1 to rewind from $dragged toward $original, saw $rewinding",
-                rewinding.left > original.left && rewinding.left < dragged.left,
-            )
+            val message = "Expected page 1 to rewind from $dragged toward $original, saw $rewinding"
+            assertTrue(message, rewinding.left > original.left && rewinding.left < dragged.left)
             pageNode(0, unmerged = true).assertExists()
             compose.mainClock.advanceTimeBy(WholeSlideMillis)
         }
@@ -251,9 +241,8 @@ internal class OkouNavDisplayTest : OkouNavDisplayFixture() {
         compose.onRoot().captureToImage()
         assertEquals(0, drawsByPage[0] ?: 0)
         compose.runOnIdle {
-            backInput.backProgressed(
-                NavigationEvent(swipeEdge = NavigationEvent.EDGE_LEFT, progress = 0.4f),
-            )
+            val event = NavigationEvent(swipeEdge = NavigationEvent.EDGE_LEFT, progress = 0.4f)
+            backInput.backProgressed(event)
         }
         compose.waitForIdle()
         compose.onRoot().captureToImage()
@@ -433,9 +422,7 @@ internal class OkouNavDisplayTest : OkouNavDisplayFixture() {
                     .onAllNodesWithTag("nav-page-0", useUnmergedTree = true)
                     .fetchSemanticsNodes()
                     .isNotEmpty()
-            if (page0Mounted) {
-                assertEquals(Lifecycle.State.CREATED, lifecycles[0])
-            }
+            if (page0Mounted) assertEquals(Lifecycle.State.CREATED, lifecycles[0])
             // Advance well into page 1's return while keeping page 1 unsettled (page 2 still
             // mounted in transition), confirm page 1 cleared its stale predictive drag offset in
             // RectManager, then perform a programmatic non-drag Pop 1 -> 0; it must use standard
@@ -473,11 +460,8 @@ internal class OkouNavDisplayTest : OkouNavDisplayFixture() {
         }
         compose.waitForIdle()
         pageNode(0).assertIsDisplayed()
-        assertEquals(
-            unclippedPageBounds("nav-container").left.value,
-            pageUnclipped(0).left.value,
-            0.5f,
-        )
+        val expected = unclippedPageBounds("nav-container").left.value
+        assertEquals(expected, pageUnclipped(0).left.value, 0.5f)
         pageNode(1, unmerged = true).assertDoesNotExist()
         pageNode(2, unmerged = true).assertDoesNotExist()
         assertEquals(Lifecycle.State.RESUMED, lifecycles[0])
@@ -596,8 +580,7 @@ internal class OkouNavDisplayTest : OkouNavDisplayFixture() {
             else -> listOf(0)
         }
 
-    private fun unclippedPageBounds(tag: String) =
-        compose.onNodeWithTag(tag).getUnclippedBoundsInRoot()
+    private fun unclippedPageBounds(tag: String) = compose.onNodeWithTag(tag).bounds()
 
     private fun assertPageState(page: Int, lifecycle: Lifecycle.State, interactive: Boolean) {
         assertEquals(lifecycle, lifecycles[page])
@@ -652,7 +635,7 @@ internal abstract class OkouNavDisplayFixture {
         compose.onNodeWithTag(pageTag(page), useUnmergedTree = unmerged)
 
     protected fun pageUnclipped(page: Int, unmerged: Boolean = false) =
-        pageNode(page, unmerged).getUnclippedBoundsInRoot()
+        pageNode(page, unmerged).bounds()
 
     protected fun pageLeft(page: Int, unmerged: Boolean = false) =
         pageUnclipped(page, unmerged).left.value
@@ -682,7 +665,7 @@ internal abstract class OkouNavDisplayFixture {
         expectedLeft: Dp? = null,
     ): Dp {
         val node = pageNode(page, unmerged)
-        val unclippedLeft = node.getUnclippedBoundsInRoot().left
+        val unclippedLeft = node.bounds().left
         val boundsLeft =
             with(compose.density) { node.fetchSemanticsNode().boundsInRoot.left.toDp() }
         if (expectedLeft != null) assertEquals(expectedLeft.value, unclippedLeft.value, 0.5f)
@@ -704,11 +687,10 @@ internal abstract class OkouNavDisplayFixture {
         advanceUntilExists(pageTag(pages.last()))
     }
 
-    protected fun advanceUntilExists(tag: String) {
+    protected fun advanceUntilExists(tag: String) =
         compose.mainClock.advanceTimeUntil(timeoutMillis = 96) {
             compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty()
         }
-    }
 
     protected fun pushPopTransition(from: Int, to: Int, stackDirection: Direction?) =
         WorkspacePageTransition(stackDirection ?: if (to > from) Direction.Push else Direction.Pop)

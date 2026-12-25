@@ -1,20 +1,17 @@
 package ai.okou.android.settings
 
-import ai.okou.android.OkouTheme
+import ai.okou.android.*
 import ai.okou.android.feature.settings.R
-import ai.okou.android.formatShortDateTime
 import ai.okou.android.push.*
 import ai.okou.android.push.NotificationPostResult as PostResult
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.dp
 import java.util.Locale
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.annotation.GraphicsMode
 
@@ -80,15 +77,11 @@ internal class ModelUsageLayoutTest : SettingsLayoutFixture() {
         usage: ModelUsageSnapshot,
         fontScale: Float? = null,
         widthDp: Int? = null,
-    ) {
+    ) =
         compose.setScaledContent(widthDp = widthDp, fontScale = fontScale) {
-            ModelUsageContent(
-                workspaceName = "Acme",
-                state = ModelUsageState(timezone = "UTC", data = SettingsRead(usage)),
-                onSelectRange = {},
-            )
+            val modelUsageState = ModelUsageState(timezone = "UTC", data = SettingsRead(usage))
+            ModelUsageContent(workspaceName = "Acme", state = modelUsageState, onSelectRange = {})
         }
-    }
 
     private fun sampleUsage(modelLabel: String = "Claude Sonnet 4"): ModelUsageSnapshot {
         fun bucket(

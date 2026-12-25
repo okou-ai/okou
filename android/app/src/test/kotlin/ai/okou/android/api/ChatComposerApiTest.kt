@@ -1,17 +1,15 @@
 package ai.okou.android.api
 
 import ai.okou.android.*
-import ai.okou.android.api.generated.CreateThreadRequest
-import ai.okou.android.api.generated.SendRequestVariant1
+import ai.okou.android.api.generated.*
 import ai.okou.android.chat.*
 import java.io.RandomAccessFile
 import java.util.UUID
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.serialization.json.*
 import okhttp3.mockwebserver.RecordedRequest
+import org.junit.*
 import org.junit.Assert.*
-import org.junit.Rule
-import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
 class ChatComposerApiTest {
@@ -34,9 +32,8 @@ class ChatComposerApiTest {
                 val response =
                     when (path) {
                         "/api/uploads/prepare" -> {
-                            val body =
-                                Json.parseToJsonElement(request.body.clone().readUtf8()).jsonObject
-                            val name = body.getValue("filename").jsonPrimitive.content
+                            val body = parseJsonObject(request.body.clone().readUtf8())
+                            val name = body.str("filename")
                             val up =
                                 if (name == "direct.bin")
                                     """"uploadUrl":"$base/put/direct","uploadHeaders":{"x-amz-meta-chat":"android"}"""
@@ -106,21 +103,21 @@ class ChatComposerApiTest {
     fun realtimeDraftPutPreservesTheSignedSnapshotAndReturnsTheReceipt() =
         runComposerApiTest { fixture ->
             val sync =
-                Json.parseToJsonElement(
-                        """{"epoch":3,"revision":4,"ydoc":"AAA=","signature":"${"a".repeat(64)}"}""",
-                    )
-                    .jsonObject
+                parseJsonObject(
+                    """{"epoch":3,"revision":4,"ydoc":"AAA=","signature":"${"a".repeat(64)}"}""",
+                )
+
             val body =
-                Json.parseToJsonElement(
-                        """{"draftUserMessage":{"version":1,"parts":[
+                parseJsonObject(
+                    """{"draftUserMessage":{"version":1,"parts":[
                     {"type":"text","text":"hello"},
                     {"type":"workspace_file","workspaceId":"$CHAT_PROJECT","path":"docs","entryKind":"directory"}
                 ]},"draftAttachments":null,"sync":$sync,"sent":false}""",
-                    )
-                    .jsonObject
+                )
+
             val writes = CopyOnWriteArrayList<JsonObject>()
             fixture.chats.commandResponse = { request ->
-                writes += Json.parseToJsonElement(request.body.clone().readUtf8()).jsonObject
+                writes += parseJsonObject(request.body.clone().readUtf8())
                 jsonResponse("""{"sync":$sync,"refresh":true}""")
             }
             for (target in listOf(ServerDraftTarget(), ServerDraftTarget(CHAT_PERSONAL))) {
@@ -310,14 +307,8 @@ class ChatComposerApiTest {
         runComposerApiTest { fixture ->
             assertTrue(fixture.service.newChatReady())
             val thread = UUID.randomUUID().toString()
-            val created =
-                fixture.service.createThread(
-                    CreateThreadRequest(
-                        projectId = CHAT_PROJECT,
-                        clientThreadId = thread,
-                        eventId = UUID.randomUUID().toString(),
-                    ),
-                )
+            val request = CreateThreadRequest(CHAT_PROJECT, thread, UUID.randomUUID().toString())
+            val created = fixture.service.createThread(request)
             assertEquals(thread, created.id)
             assertEquals(CHAT_PROJECT, created.projectId)
             val create = fixture.created.single()
@@ -330,7 +321,7 @@ class ChatComposerApiTest {
             for (key in listOf("model", "runOptions", "computerUseHostId", "cloudBrowserEnabled")) {
                 assertFalse(wire.containsKey(key))
             }
-            assertEquals(send.prompt, wire.getValue("prompt").jsonPrimitive.content)
+            assertEquals(send.prompt, wire.str("prompt"))
             val observed = fixture.service.observeInput(thread, checkNotNull(send.clientEventId))
             assertEquals(TextDisposition.Queued, observed.disposition)
             assertEquals(send.clientEventId, observed.eventId)

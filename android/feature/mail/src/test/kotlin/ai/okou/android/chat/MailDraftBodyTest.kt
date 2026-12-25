@@ -19,8 +19,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.*
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = MailTestApplication::class)
@@ -252,11 +251,8 @@ class MailDraftBodyReviewTest : MailReviewPanelFixture() {
         val openedInApp = mutableListOf<Pair<HttpUrl, String>>()
         val opener = recordingWebOpener(openedInApp)
         withMailFixture(draft = draft, mount = false) { fixture ->
-            content(
-                fixture,
-                standalone = true,
-                extraProviders = listOf(LocalAuthenticatedWebOpener provides opener),
-            )
+            val extraProviders = listOf(LocalAuthenticatedWebOpener provides opener)
+            content(fixture, standalone = true, extraProviders = extraProviders)
             waitText(draft.subject)
             openDraft()
             val expected = "Open Okou and Read docs"

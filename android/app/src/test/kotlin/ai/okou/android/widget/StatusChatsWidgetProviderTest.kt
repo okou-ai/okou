@@ -1,8 +1,7 @@
 package ai.okou.android.widget
 
-import ai.okou.android.MainActivity
+import ai.okou.android.*
 import ai.okou.android.R
-import ai.okou.android.TestOkouApplication
 import ai.okou.android.entry.*
 import ai.okou.android.widget.WidgetChatState as ChatState
 import android.appwidget.AppWidgetManager
@@ -27,9 +26,8 @@ import java.time.Instant
 import java.util.TimeZone
 import kotlin.math.roundToInt
 import kotlinx.coroutines.runBlocking
-import org.junit.After
+import org.junit.*
 import org.junit.Assert.*
-import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
@@ -299,10 +297,8 @@ class StatusChatsWidgetProviderTest {
             }
 
             val list = view.findViewById<ListView>(R.id.widget_sc_list)
-            assertTrue(
-                "Expected list height >= ${minListHeightDp}dp at ${widthDp}x${heightDp}dp",
-                list.height >= dp(minListHeightDp),
-            )
+            val message = "Expected list height >= ${minListHeightDp}dp at ${widthDp}x${heightDp}dp"
+            assertTrue(message, list.height >= dp(minListHeightDp))
         }
 
         fun measureRow(ctx: Context): View =

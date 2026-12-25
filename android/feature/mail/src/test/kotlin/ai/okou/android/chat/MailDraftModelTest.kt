@@ -2,15 +2,10 @@
 
 package ai.okou.android.chat
 
-import ai.okou.android.SuspendGate
-import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.RequiredUpdate
-import ai.okou.android.api.httpError
-import ai.okou.android.completeOnExit
+import ai.okou.android.*
+import ai.okou.android.api.*
 import java.io.IOException
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.*
 import kotlinx.coroutines.test.*
 import org.junit.Assert.*
 import org.junit.Test
@@ -717,10 +712,8 @@ class MailDraftBulkModelTest {
         fixture.onDelete = { draft ->
             if (draft.subject == "Already sent") draft.copy(status = Status.SENT) else draft
         }
-        fixture.failReadbackAfterDelete(
-            secondMailId,
-            httpError(429, "MAIL_RATE_LIMITED", retryAfter = 30),
-        )
+        val failure = httpError(429, "MAIL_RATE_LIMITED", retryAfter = 30)
+        fixture.failReadbackAfterDelete(secondMailId, failure)
         val batchBefore = fixture.batchReads.size
         discardBatch(*allIds)
             .assertFields(
@@ -842,11 +835,8 @@ class MailDraftBulkModelTest {
                 requestGate.hold()
             }
             activateWithBatch(firstMailId, secondMailId, reviewingBatch = true)
-            model.openBatchConfirmation(
-                mailBatchId,
-                MailDraftModel.Write.Send,
-                listOf(firstMailId to fixture[firstMailId].toReviewDraft()),
-            )
+            val drafts = listOf(firstMailId to fixture[firstMailId].toReviewDraft())
+            model.openBatchConfirmation(mailBatchId, MailDraftModel.Write.Send, drafts)
             step { model.confirmAndSendBatch(mailBatchId) }
             requestGate.started.await()
             if (expectChecking) {

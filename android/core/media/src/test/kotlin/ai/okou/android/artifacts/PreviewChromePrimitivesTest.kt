@@ -9,23 +9,18 @@ import android.content.Intent
 import android.net.Uri
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.*
-import androidx.compose.material3.Button
-import androidx.compose.material3.Text
+import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
+import androidx.compose.ui.*
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.*
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import org.junit.*
 import org.junit.Assert.*
-import org.junit.Rule
-import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
@@ -433,7 +428,7 @@ class PreviewChromePrimitivesTest {
         interactive: Boolean = true,
         animationScale: FloatState? = null,
         content: @Composable () -> Unit,
-    ) {
+    ) =
         OkouTheme(dark = false) {
             CompositionLocalProvider(
                 LocalDestinationInteractive provides interactive,
@@ -442,7 +437,6 @@ class PreviewChromePrimitivesTest {
                 content = content,
             )
         }
-    }
 
     private data class GatedHandoff<T>(
         val gate: CompletableDeferred<T>,

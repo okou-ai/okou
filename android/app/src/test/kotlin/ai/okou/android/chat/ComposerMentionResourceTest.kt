@@ -4,15 +4,10 @@ package ai.okou.android.chat
 
 import ai.okou.android.*
 import androidx.compose.ui.text.TextRange
-import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.flow.MutableSharedFlow
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.test.UnconfinedTestDispatcher
-import kotlinx.coroutines.test.runTest
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.encodeToJsonElement
-import kotlinx.serialization.json.jsonObject
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.*
+import kotlinx.coroutines.test.*
+import kotlinx.serialization.json.*
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -25,11 +20,9 @@ internal class ComposerMentionResourceTest {
         val thread = testConfirmedChat(CHAT_IN_PROJECT, title = null, projectId = CHAT_PROJECT)
         val other = thread.copy(id = CHAT_PERSONAL)
         val project = ConfirmedProject(CHAT_PROJECT, "Research", CHAT_DATE, CHAT_DATE)
+        val projectList = ProjectListUiState(rows = listOf(project))
         val chats =
-            ChatListUiState(
-                projectList = ProjectListUiState(rows = listOf(project)),
-                confirmedThreads = listOf(other, thread),
-            )
+            ChatListUiState(projectList = projectList, confirmedThreads = listOf(other, thread))
         val new = MentionDestination(null, DraftSendDestination(CHAT_PROJECT), false)
         val existing = new.copy(threadId = CHAT_IN_PROJECT, destination = DraftSendDestination())
         assertEquals(CHAT_IN_PROJECT, chats.mentionProject(existing)?.anchor)
@@ -87,8 +80,8 @@ internal class ComposerMentionResourceTest {
     @Test
     fun insertingAmongVoiceFilesAndAnExcerptPreservesTheDistinctWireParts() {
         val original =
-            Json.parseToJsonElement(
-                    """{
+            parseJsonObject(
+                """{
             "draftUserMessage":{"version":1,"parts":[
                 {"type":"voice","clips":[{"fileId":"$CHAT_PERSONAL"}]},
                 {"type":"text","text":"@Weekly @we"},
@@ -98,8 +91,8 @@ internal class ComposerMentionResourceTest {
             ]},
             "draftAttachments":[{"id":"file-1","filename":"Weekly","contentType":"text/plain","size":8,"url":"/artifacts/note"}]
         }""",
-                )
-                .jsonObject
+            )
+
         val content = checkNotNull(original.editableContent())
         val gap = content.textGaps.first()
         val quote = content.feedbackBlocks.single()
@@ -164,10 +157,8 @@ internal class ComposerMentionResourceTest {
                 directory.catalog(firstDest).collect { observed += it }
             }
         try {
-            assertEquals(
-                MentionProject(CHAT_PROJECT, CHAT_IN_PROJECT, setOf(CHAT_IN_PROJECT)),
-                observed.single().project,
-            )
+            val expected = MentionProject(CHAT_PROJECT, CHAT_IN_PROJECT, setOf(CHAT_IN_PROJECT))
+            assertEquals(expected, observed.single().project)
             val expectedList = listOf(ComposerMentionTarget.Chat(CHAT_PERSONAL, "Design chat"))
             assertEquals(expectedList, observed.single().chats)
             assertEquals(
@@ -242,13 +233,9 @@ internal class ComposerMentionResourceTest {
                 path = "/repo",
             )
         val thread = testConfirmedChat(CHAT_IN_PROJECT, title = "Chat", projectId = CHAT_PROJECT)
-        val listState =
-            MutableStateFlow(
-                ChatListUiState(
-                    projectList = ProjectListUiState(rows = listOf(project)),
-                    confirmedThreads = listOf(thread),
-                ),
-            )
+        val projectList = ProjectListUiState(rows = listOf(project))
+        val state = ChatListUiState(projectList = projectList, confirmedThreads = listOf(thread))
+        val listState = MutableStateFlow(state)
         val workspaces = listState.composerSkillWorkspaces()
         val existingDest = MentionDestination(CHAT_IN_PROJECT, DraftSendDestination(), false)
         val newChatDest = MentionDestination(null, DraftSendDestination(CHAT_PROJECT), false)

@@ -11,13 +11,10 @@ import android.net.Uri
 import java.io.File
 import java.util.Locale
 import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.*
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.test.TestScope
-import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.flow.*
+import kotlinx.coroutines.test.*
 import okhttp3.mockwebserver.MockResponse
 import org.junit.Assert.*
 import org.junit.Test
@@ -124,13 +121,7 @@ class ArtifactPdfDetectionTest {
         attachmentName: String,
         routes: ChatListApiFixture.(String?) -> MockResponse?,
         leadingEntries: (ArtifactApiFixture) -> List<ArtifactPreviewEntry> = { emptyList() },
-        block:
-            suspend TestScope.(
-                ArtifactCatalogModel,
-                ArtifactPreviewVisit,
-                String,
-                Item,
-            ) -> Unit,
+        block: suspend TestScope.(ArtifactCatalogModel, ArtifactPreviewVisit, String, Item) -> Unit,
     ) {
         val localPdf =
             File(testImageContext().cacheDir, localFilename).apply { writeText(localContent) }
@@ -243,13 +234,8 @@ class ArtifactPdfDetectionTest {
         val neighborDownloads = AtomicInteger()
         withArtifactFileCatalog(
             setup = {
-                pdf(
-                    pdfId,
-                    "spec.pdf",
-                    ref = "pdfspec001.pdf",
-                    downloadAllowed = false,
-                    body = countingBody(pdfDownloads, "%PDF-1.7 spec"),
-                )
+                val body = countingBody(pdfDownloads, "%PDF-1.7 spec")
+                pdf(pdfId, "spec.pdf", ref = "pdfspec001.pdf", downloadAllowed = false, body = body)
                 file(
                     neighborId,
                     "neighbor.pdf",
@@ -506,10 +492,8 @@ class ArtifactPdfDetectionTest {
                     }
                 runCurrent()
                 assertEquals(Kind.Pdf, collector?.info?.item?.kind)
-                assertTrue(
-                    "Expected item.kind to remain Pdf across refresh, saw $observedKinds",
-                    observedKinds.all { it == Kind.Pdf },
-                )
+                val message = "Expected item.kind to remain Pdf across refresh, saw $observedKinds"
+                assertTrue(message, observedKinds.all { it == Kind.Pdf })
                 assertEquals(1, pdfDownloads.get())
             }
 
@@ -579,12 +563,8 @@ class ArtifactPdfDetectionTest {
         val pdfDownloads = AtomicInteger()
         withArtifactFileCatalog(
             setup = {
-                pdf(
-                    pdfId,
-                    "spec.pdf",
-                    path = "/artifact-bytes/cached-spec.pdf",
-                    body = countingBody(pdfDownloads, "%PDF-1.7 cached-once"),
-                )
+                val body = countingBody(pdfDownloads, "%PDF-1.7 cached-once")
+                pdf(pdfId, "spec.pdf", path = "/artifact-bytes/cached-spec.pdf", body = body)
                 file(
                     middleId,
                     "mid.txt",
@@ -867,9 +847,7 @@ class ArtifactPdfDetectionTest {
             routes = { path ->
                 when (path) {
                     "/api/artifacts/catalog/$pdfId" -> {
-                        if (gateRefresh.get()) {
-                            refreshGate.hold(10)
-                        }
+                        if (gateRefresh.get()) refreshGate.hold(10)
                         catalogPdf(pdfId, "Lifecycle PDF", "lifecycle.pdf")
                     }
                     "/artifact-bytes/lifecycle.pdf" ->
@@ -1003,10 +981,8 @@ class ArtifactPdfDetectionTest {
         assertFalse(isPreviewableDocument("application/zip", "fake.md"))
         assertFalse(isPreviewableDocument("image/png", "notes.txt"))
 
-        assertEquals(
-            "application/octet-stream",
-            artifactFileType("application/octet-stream", "html"),
-        )
+        val expectedText = "application/octet-stream"
+        assertEquals(expectedText, artifactFileType("application/octet-stream", "html"))
         assertFalse(isPreviewableDocument("application/octet-stream", "archive.zip"))
 
         assertEquals(

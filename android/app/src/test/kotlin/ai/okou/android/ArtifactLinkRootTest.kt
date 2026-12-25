@@ -7,25 +7,18 @@ import android.net.Uri
 import android.os.Build
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.*
-import androidx.compose.ui.unit.height
-import androidx.compose.ui.unit.width
+import androidx.compose.ui.unit.*
 import androidx.core.content.IntentCompat
 import androidx.lifecycle.Lifecycle
-import java.util.concurrent.CopyOnWriteArrayList
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.*
+import java.util.concurrent.atomic.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.Json
-import okhttp3.mockwebserver.MockResponse
-import okhttp3.mockwebserver.RecordedRequest
-import okhttp3.mockwebserver.SocketPolicy
+import okhttp3.mockwebserver.*
 import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.Shadows.shadowOf
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.*
 import org.robolectric.shadow.api.Shadow
 
 internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
@@ -471,9 +464,8 @@ internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
             fixture.checklistBody.lines().forEach { awaitText(it.substringAfter(". ")) }
             compose.waitUntil(5_000) { reads.get() == 1 }
             compose.waitForIdle()
-            fun assertConfirmedMenu(action: String) {
+            fun assertConfirmedMenu(action: String): Unit =
                 assertDisplayedWithout(text(action), text("Checking access…"))
-            }
             // First menu open reuses the prefetched access without a duplicate read.
             desc("More actions").performClick()
             awaitText("Copy link")

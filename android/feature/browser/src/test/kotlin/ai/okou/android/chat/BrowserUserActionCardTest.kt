@@ -12,39 +12,27 @@ import android.provider.Settings
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.ComponentDialog
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
 import androidx.compose.material3.ColorScheme
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.*
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.height
-import java.io.Closeable
-import java.io.IOException
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicInteger
+import androidx.compose.ui.unit.*
+import java.io.*
+import java.util.concurrent.*
+import java.util.concurrent.atomic.*
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableSharedFlow
-import kotlinx.coroutines.flow.emptyFlow
-import kotlinx.coroutines.flow.first
 import kotlinx.serialization.json.*
-import okhttp3.mockwebserver.MockResponse
-import okhttp3.mockwebserver.RecordedRequest
-import okhttp3.mockwebserver.SocketPolicy
+import okhttp3.mockwebserver.*
+import org.junit.*
 import org.junit.Assert.*
-import org.junit.Rule
-import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
@@ -556,11 +544,9 @@ class BrowserUserActionCardTest {
         }
     }
 
-    private fun <T : Closeable> T.useForCard(block: CardScope.(T) -> Unit) {
-        use { api ->
-            CardScope().use { owner ->
-                compose.activityRule.scenario.use { owner.block(api) }
-            }
+    private fun <T : Closeable> T.useForCard(block: CardScope.(T) -> Unit): Unit = use { api ->
+        CardScope().use { owner ->
+            compose.activityRule.scenario.use { owner.block(api) }
         }
     }
 
@@ -907,7 +893,7 @@ class BrowserUserActionCardTest {
     }
 
     @Test
-    fun historyReceiptReconcilesBrowserCardWithoutCompositionLocalReceipts() {
+    fun historyReceiptReconcilesBrowserCardWithoutCompositionLocalReceipts(): Unit =
         withAuthCard(
             respond = { request ->
                 if (request.path == authPath) browserRequest(authThreadId, approved = true)
@@ -923,7 +909,6 @@ class BrowserUserActionCardTest {
             compose.waitForCardText("Follow-up sent")
             assertAbsent("Continue")
         }
-    }
 
     private fun authTarget(token: String = browserToken, prompt: String? = "Continue the task") =
         BrowserAuthorizationTarget(token, authThreadId, prompt)
@@ -940,7 +925,7 @@ class BrowserUserActionCardTest {
         invalidations: Flow<ChatChanges> = emptyFlow(),
         respond: (RecordedRequest) -> MockResponse?,
         block: (FakeBrowserContinuation) -> Unit,
-    ) {
+    ): Unit =
         BrowserHttpFixture(respond).useForCard { fixture ->
             val model =
                 BrowserAuthorizationModel(fixture.authorizations, continuation, {}, {}, scope)
@@ -956,7 +941,6 @@ class BrowserUserActionCardTest {
             }
             block(continuation)
         }
-    }
 
     private fun browserRequest(chatId: String, approved: Boolean): MockResponse {
         val completion = if (approved) "\"2026-12-08T00:00:00Z\"" else "null"

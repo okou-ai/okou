@@ -112,7 +112,14 @@ class ComposerJournalStore(
 
     internal suspend fun readAttachmentMetadataSources(sources: List<IncomingAttachmentSource>) =
         withContext(dispatcher) {
-            sources.map { it to contentResolver.resolveAttachmentMetadata(it.uri, it.clipMimeHint) }
+            sources.map {
+                it to
+                    contentResolver.resolveAttachmentMetadata(
+                        it.uri,
+                        it.clipMimeHint,
+                        it.providerMimeProbe,
+                    )
+            }
         }
 
     internal suspend fun pruneAttachmentCache(identity: WorkspaceIdentity, retained: Set<String>) =

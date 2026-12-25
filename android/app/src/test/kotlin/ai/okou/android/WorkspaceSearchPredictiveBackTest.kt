@@ -3,8 +3,7 @@ package ai.okou.android
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Transition
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.lazy.LazyColumn
@@ -22,15 +21,12 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.unit.*
 import androidx.compose.ui.unit.width
-import androidx.navigationevent.DirectNavigationEventInput
-import androidx.navigationevent.NavigationEvent
+import androidx.navigationevent.*
+import org.junit.*
 import org.junit.Assert.*
-import org.junit.Rule
-import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.*
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp")
@@ -69,7 +65,7 @@ internal class WorkspaceSearchPredictiveBackTest : ComposeRuleFixture {
         query.performTextInputSelection(TextRange(2, 6))
         tag("results").performScrollToIndex(18)
         val row = tag("item-18")
-        val rowTop = row.getUnclippedBoundsInRoot().top
+        val rowTop = row.bounds().top
         val expanded = queryBounds()
         assertEquals(Color.Blue, bodyPixel())
 
@@ -86,7 +82,7 @@ internal class WorkspaceSearchPredictiveBackTest : ComposeRuleFixture {
             back { backCancelled() }
             step(320)
             assertEquals(expanded, queryBounds())
-            assertEquals(rowTop, row.getUnclippedBoundsInRoot().top)
+            assertEquals(rowTop, row.bounds().top)
             assertQueryState("launch agenda", TextRange(2, 6))
             assertEquals(0, closes)
         }
@@ -293,7 +289,7 @@ internal class WorkspaceSearchPredictiveBackTest : ComposeRuleFixture {
 
     private fun queryBounds() = query.bounds()
 
-    private fun fieldSlotBounds() = tag("workspace_search_field").getUnclippedBoundsInRoot()
+    private fun fieldSlotBounds() = tag("workspace_search_field").bounds()
 
     private fun back(action: DirectNavigationEventInput.() -> Unit) = onIdle {
         input.action()
@@ -321,11 +317,7 @@ internal class WorkspaceSearchPredictiveBackTest : ComposeRuleFixture {
     }
 
     private fun dispatchImeVisibility(visible: Boolean) = compose.runOnIdle {
-        dispatchImeInsets(
-            compose.activity.window.decorView,
-            if (visible) 240 else 0,
-            visible = visible,
-        )
+        dispatchImeInsets(compose.activity.window.decorView, if (visible) 240 else 0, visible)
     }
 
     private fun render(
@@ -410,9 +402,8 @@ internal class WorkspaceSearchPredictiveBackTest : ComposeRuleFixture {
             }
         }
         compose.runOnIdle {
-            input.backProgressed(
-                NavigationEvent(swipeEdge = NavigationEvent.EDGE_LEFT, progress = progress),
-            )
+            val event = NavigationEvent(swipeEdge = NavigationEvent.EDGE_LEFT, progress = progress)
+            input.backProgressed(event)
         }
         if (!compose.mainClock.autoAdvance) advance(48)
         compose.waitForIdle()

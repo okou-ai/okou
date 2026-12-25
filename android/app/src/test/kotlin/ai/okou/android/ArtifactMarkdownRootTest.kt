@@ -1,19 +1,16 @@
 package ai.okou.android
 
-import ai.okou.android.chat.ChatAttachmentReference
-import ai.okou.android.chat.plainDraftDocument
+import ai.okou.android.chat.*
 import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
 import android.os.Looper
 import androidx.browser.customtabs.CustomTabsIntent
 import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.*
 import androidx.compose.ui.test.*
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.sp
-import androidx.compose.ui.unit.width
+import androidx.compose.ui.unit.*
 import androidx.lifecycle.Lifecycle
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
@@ -23,8 +20,7 @@ import okio.Buffer
 import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.Shadows.shadowOf
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.*
 
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 internal class ArtifactMarkdownRootTest : ArtifactMarkdownRootFixture() {
@@ -190,7 +186,7 @@ internal class ArtifactMarkdownRootTest : ArtifactMarkdownRootFixture() {
     fun fullCodeFromDocumentSurvivesRecreationAndClosesOnAccessLoss() {
         val source = (1..16).joinToString("\n", postfix = "\n") { "val item$it = $it" }
         openDocument(markdown = "~~~kotlin\n$source~~~")
-        awaitAnyMatch(hasText("View full code")).performScrollTo().performClick()
+        awaitAnyMatch(hasText("View full code")).scrollAndClick()
         awaitText("Full code")
         tag("conversation_full_code").assertIsDisplayed()
         compose.activityRule.scenario.recreate()
@@ -358,7 +354,7 @@ internal class ArtifactMarkdownReaderRootTest : ArtifactMarkdownRootFixture() {
                 "${intro}Timeline starts at $event and continues at $event. Last update at $event.\n\n[Checklist](/artifacts/checklist1.md)",
         )
         waitExists(localTimes)
-        val link = text("Checklist").performScrollTo().assertIsDisplayed()
+        val link = text("Checklist").scrollAndAssertDisplayed()
         val original = link.bounds()
         link.performFirstLinkClick()
         awaitText("Check the release notes")
@@ -373,7 +369,7 @@ internal class ArtifactMarkdownReaderRootTest : ArtifactMarkdownRootFixture() {
         val md = "| Owner |\n|---|\n| Sam |\n\n~~~kotlin\n$code\n~~~\n\n$MERMAID_TD\n\nDocument end"
         openDocument(markdown = md)
         expandMermaidSource()
-        val end = text("Document end").performScrollTo().assertIsDisplayed()
+        val end = text("Document end").scrollAndAssertDisplayed()
         val original = end.bounds()
         end.performTouchInput { swipeRight() }
         awaitAnyMatch(hasText("Check the release notes")).performTouchInput { swipeLeft() }
@@ -414,7 +410,7 @@ internal class ArtifactMarkdownReaderRootTest : ArtifactMarkdownRootFixture() {
         val source = (1..16).joinToString("\n", postfix = "\n") { "val item$it = $it" }
         openDocument(markdown = "Notes\n\n".repeat(14) + "~~~kotlin\n$source~~~")
         awaitText("Showing 12 / 16 lines")
-        desc("Copy code").performScrollTo().performClick()
+        desc("Copy code").scrollAndClick()
         assertClipboard(source)
         val open = text("View full code").performScrollTo().focus()
         val origin = open.bounds()
@@ -518,7 +514,7 @@ internal class ArtifactMarkdownReaderRootTest : ArtifactMarkdownRootFixture() {
             assertMissing(text("View source conversation"), text("View full code"))
             awaitTagNode("conversation_mermaid_preview").performScrollTo().clickAndSettle()
             tag("artifact_image_transform").assertDoesNotExist()
-            node(diagramSource).performScrollTo().performClick()
+            node(diagramSource).scrollAndClick()
             node(openDiagramSource).assertExists()
             partialText("Overlay chat").performScrollTo().performFirstLinkClick()
             assertConversationUnavailable()
@@ -533,7 +529,7 @@ internal class ArtifactMarkdownReaderRootTest : ArtifactMarkdownRootFixture() {
             val intro = "Introduction\n\n".repeat(12)
             openDocument(markdown = "$intro$MERMAID_TD\n\n[Discussion](/chats/$CHAT_PERSONAL)")
             expandMermaidSource()
-            val link = partialText("Discussion").performScrollTo().assertIsDisplayed()
+            val link = partialText("Discussion").scrollAndAssertDisplayed()
             val original = link.bounds()
             link.performFirstLinkClick()
             waitTag("conversation")
@@ -626,10 +622,8 @@ internal class ArtifactMarkdownReaderRootTest : ArtifactMarkdownRootFixture() {
 
     @Test
     fun missingRunReturnsToTheMessageCardDocumentWithFeedback() = compose.withKeyboardInput {
-        openSummaryDocument(
-            markdown = "[Missing run](/chats/$CHAT_PERSONAL#run-missing)",
-            inline = true,
-        )
+        val markdown = "[Missing run](/chats/$CHAT_PERSONAL#run-missing)"
+        openSummaryDocument(markdown = markdown, inline = true)
         openLink("Missing run", partial = true)
         awaitText(app.getString(R.string.conversation_link_unavailable))
         assertLinkFocused("Missing run")
@@ -676,7 +670,7 @@ internal class ArtifactMarkdownReaderRootTest : ArtifactMarkdownRootFixture() {
         }
 
     private fun expandMermaidSource() {
-        awaitMatch(diagramSource).performScrollTo().performClick()
+        awaitMatch(diagramSource).scrollAndClick()
         waitExists(openDiagramSource)
     }
 
@@ -785,7 +779,7 @@ private fun ArtifactMarkdownRootFixture.openSummaryDocument(
     if (inline) text(fixture.sourceTitle).performClick()
     else {
         tag("workspace_search_entry").performClick()
-        tag("search_type_Artifacts").performScrollTo().performClick()
+        tag("search_type_Artifacts").scrollAndClick()
     }
     clickAfter(fixture.summary.title)
     return fixture

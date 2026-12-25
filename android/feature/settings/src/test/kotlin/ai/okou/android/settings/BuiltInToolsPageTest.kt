@@ -12,14 +12,12 @@ import androidx.compose.ui.input.InputModeManager
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.*
 import androidx.compose.ui.test.*
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.*
-import org.junit.After
+import org.junit.*
 import org.junit.Assert.assertEquals
-import org.junit.Test
 import org.robolectric.annotation.Config
 
 @Config(qualifiers = "en-rUS-w400dp-h800dp")
@@ -37,11 +35,8 @@ internal class BuiltInToolsPageTest : SettingsLayoutFixture() {
         val family = DataToolFamily("finance", mapOf("en-US" to "Financial data"))
         var now = 0L
         var fail = false
-        val model =
-            render(
-                ToolFixture(onCatalog = { if (fail) http400() else listOf(family) }),
-                nowMillis = { now },
-            )
+        val fixture = ToolFixture(onCatalog = { if (fail) http400() else listOf(family) })
+        val model = render(fixture, nowMillis = { now })
         val row = text("Financial data").assertIsEnabled()
         compose.runOnIdle {
             now += 600_001L

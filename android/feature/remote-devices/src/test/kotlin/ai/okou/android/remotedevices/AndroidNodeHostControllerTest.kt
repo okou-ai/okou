@@ -2,27 +2,20 @@ package ai.okou.android.remotedevices
 
 import ai.okou.android.*
 import ai.okou.android.api.*
-import ai.okou.android.api.generated.remotedevices.NodeHostRealtimeToken
-import ai.okou.android.api.generated.remotedevices.NodeHostV3Access
-import ai.okou.android.api.generated.remotedevices.NodeHostV3AccessMembersItem
+import ai.okou.android.api.generated.remotedevices.*
 import ai.okou.android.remotedevices.AndroidNodeHostError as HostError
-import java.io.File
-import java.io.IOException
+import java.io.*
 import java.util.UUID
-import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.CopyOnWriteArrayList
-import java.util.concurrent.atomic.AtomicInteger
-import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.*
+import java.util.concurrent.atomic.*
 import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.test.*
 import kotlinx.serialization.json.*
-import okhttp3.mockwebserver.MockResponse
-import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.*
+import org.junit.*
 import org.junit.Assert.*
-import org.junit.Rule
-import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -444,9 +437,7 @@ class AndroidNodeHostControllerTest {
             val api = FakeHostApi()
             var failRealtime = true
             api.realtimeTokenHandler = { _, _ ->
-                if (failRealtime) {
-                    throw httpError(401, message = "expired")
-                }
+                if (failRealtime) throw httpError(401, message = "expired")
                 """{"keyName":"k","timestamp":1700000000000,"capability":"{}","nonce":"n","mac":"m"}"""
                     .encodeToByteArray()
             }
@@ -508,9 +499,7 @@ class AndroidNodeHostControllerTest {
             var fetchCount = 0
             api.fetchKeysHandler = {
                 fetchCount += 1
-                if (fetchCount > 1) {
-                    throw ApiFailure.UpdateRequired(RequiredUpdate("0.201.0"))
-                }
+                if (fetchCount > 1) throw ApiFailure.UpdateRequired(RequiredUpdate("0.201.0"))
                 listOf(AndroidHostTicketKey(kid = "k1", publicKey = "A".repeat(43)))
             }
             val (controller, _, engine) = newController(api = api)
@@ -870,9 +859,7 @@ class AndroidNodeHostControllerTest {
         failRemaining = 6
         val baseHandler = api.syncStateHandler
         api.syncStateHandler = { hostId, gen, transport ->
-            if (failRemaining == 1) {
-                finalAttemptBarrier.hold()
-            }
+            if (failRemaining == 1) finalAttemptBarrier.hold()
             baseHandler(hostId, gen, transport)
         }
         settleAfter { engine.sendEvent(EmbeddedHostEvent.RefreshCredentials) }

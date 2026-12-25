@@ -1,28 +1,20 @@
 package ai.okou.android.designsystem
 
-import ai.okou.android.TestOkouApplication
+import ai.okou.android.*
 import ai.okou.android.core.ui.R as UiR
-import ai.okou.android.designsystem.catalog.CatalogPage
-import ai.okou.android.designsystem.catalog.CatalogPageContent
-import ai.okou.android.designsystem.catalog.OkouDesignSystemCatalog
-import ai.okou.android.pixels
-import ai.okou.android.setOkouContent
+import ai.okou.android.designsystem.catalog.*
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.*
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.width
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
-import org.junit.Rule
-import org.junit.Test
+import androidx.compose.ui.unit.*
+import org.junit.*
+import org.junit.Assert.*
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.*
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp", application = TestOkouApplication::class)
@@ -36,7 +28,7 @@ class DesignSystemCatalogTest {
         compose.setOkouContent { Box { key(page) { CatalogPageContent(page) } } }
         for (next in CatalogPage.entries) {
             compose.runOnIdle { page = next }
-            val summary = compose.onNodeWithText(next.summary).getUnclippedBoundsInRoot()
+            val summary = compose.onNodeWithText(next.summary).bounds()
             assertEquals(next.name, 24f, summary.left.value, 0.5f)
             val summaryTop = with(compose.density) { summary.top.toPx() }
             for (node in compose.onAllNodesWithText(next.title).fetchSemanticsNodes()) {
@@ -49,8 +41,8 @@ class DesignSystemCatalogTest {
     @Config(qualifiers = "en-rUS-w852dp-h883dp")
     fun aWideWindowCentersTheIndexAtTheReadableWidth() {
         compose.setContent { OkouDesignSystemCatalog(initialDark = false) }
-        val row = compose.onNodeWithText("Color").getUnclippedBoundsInRoot()
-        val root = compose.onRoot().getUnclippedBoundsInRoot()
+        val row = compose.onNodeWithText("Color").bounds()
+        val root = compose.onRoot().bounds()
         val margin = (root.width - 440.dp) / 2
         assertTrue("row starts at ${row.left}", row.left >= margin)
         assertTrue("row ends at ${row.right}", row.right <= root.width - margin)
@@ -72,7 +64,7 @@ class DesignSystemCatalogTest {
     fun textReadsInTheDarkOnTheIndexAndOnAPage() {
         compose.setContent { OkouDesignSystemCatalog(initialDark = true) }
         assertReadsInTheDark("Mobile Design System")
-        compose.onNodeWithText("Selection & input").performScrollTo().performClick()
+        compose.onNodeWithText("Selection & input").scrollAndClick()
         // Plain text that takes the page's content color, on the page as the shell draws it.
         assertReadsInTheDark("Example preference")
     }
@@ -101,7 +93,7 @@ class DesignSystemCatalogTest {
     fun aLinkedPageGoesBackToThePageThatOpenedIt() {
         compose.setContent { OkouDesignSystemCatalog(initialDark = false) }
         compose.onNodeWithText("Color").performClick()
-        compose.onNodeWithText("Color tokens").performScrollTo().performClick()
+        compose.onNodeWithText("Color tokens").scrollAndClick()
         compose.onNodeWithText(CatalogPage.ColorTokens.summary).assertIsDisplayed()
         compose.onNodeWithContentDescription("Back").performClick()
         compose.waitForIdle()

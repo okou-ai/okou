@@ -4,9 +4,7 @@ import ai.okou.android.*
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.jsonObject
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -44,10 +42,8 @@ internal class WorkspaceFileDeliveryTest : ComposerJournalTestFixture() {
                 it.entry(target).receipt?.disposition == TextDisposition.Rejected &&
                     target.key !in it.busy
             }
-        assertEquals(
-            expected,
-            f.api.requests.single { it.method == "POST" }.jsonBody()["userMessage"],
-        )
+        val actual = f.api.requests.single { it.method == "POST" }.jsonBody()["userMessage"]
+        assertEquals(expected, actual)
         f.api.rejectSend = false
         restored.retryRejectedSend(
             CHAT_PERSONAL,
@@ -56,17 +52,15 @@ internal class WorkspaceFileDeliveryTest : ComposerJournalTestFixture() {
         restored.uiState.first { it.entry(target).receipt?.disposition == TextDisposition.Accepted }
         val sent = f.api.inputs.values.single().getValue("userMessage")
         assertEquals(expected, sent)
-        assertEquals(
-            HistoryInlineReference.WorkspaceFile(CHAT_PROJECT, folder.path, true),
-            projectUserMessageBlocks(sent).single().inlineReference,
-        )
+        val file = HistoryInlineReference.WorkspaceFile(CHAT_PROJECT, folder.path, true)
+        assertEquals(file, projectUserMessageBlocks(sent).single().inlineReference)
     }
 
     @Test
     fun sameTextRemoteEditChangesTheBoundWorkspaceAndKindWithoutParsingTypedPaths() = check { f ->
         fun remote(id: String, kind: String) =
-            Json.parseToJsonElement(
-                    """{"draftUserMessage":{"version":1,"parts":[
+            parseJsonObject(
+                """{"draftUserMessage":{"version":1,"parts":[
                 {"type":"text","text":"Typed @src/Weekly "},
                 {"type":"workspace_file","workspaceId":"$id","path":"src/Weekly","entryKind":"$kind"},
                 {"type":"feedback","quote":"Review","note":[
@@ -74,8 +68,8 @@ internal class WorkspaceFileDeliveryTest : ComposerJournalTestFixture() {
                     {"type":"workspace_file","workspaceId":"$id","path":"docs/Weekly","entryKind":"directory"}
                 ]}
             ]},"draftAttachments":null}""",
-                )
-                .jsonObject
+            )
+
         f.api.drafts[path] = remote(CHAT_EVENT, "directory")
         val model = f.open()
         val original = checkNotNull(model.awaitSync().draft(target))
@@ -96,10 +90,8 @@ internal class WorkspaceFileDeliveryTest : ComposerJournalTestFixture() {
         val sent = f.api.inputs.values.single().getValue("userMessage")
         assertEquals(changed["draftUserMessage"], sent)
         val blocks = projectUserMessageBlocks(sent)
-        assertEquals(
-            HistoryInlineReference.WorkspaceFile(CHAT_PROJECT, "src/Weekly", false),
-            blocks[1].inlineReference,
-        )
+        val expected = HistoryInlineReference.WorkspaceFile(CHAT_PROJECT, "src/Weekly", false)
+        assertEquals(expected, blocks[1].inlineReference)
         assertEquals(
             HistoryInlineReference.WorkspaceFile(CHAT_PROJECT, "docs/Weekly", true),
             checkNotNull(blocks.last().feedback).note.last().inlineReference,

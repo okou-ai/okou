@@ -160,12 +160,9 @@ internal class RemoteDeviceApprovalPresenceTest : RemoteDeviceActionFixture() {
                 service = item.service,
                 batch = RemoteBatch("[]", listOf(item, item.copy(deviceId = "other"))),
             )
+        val services = listOf(servicePolicy(RemoteWireService.EXEC, RemoteWireAction.ASK))
         val pending =
-            desktop.copy(
-                batchAccess = true,
-                services = listOf(servicePolicy(RemoteWireService.EXEC, RemoteWireAction.ASK)),
-                ownedDesktopHostIds = emptyList(),
-            )
+            desktop.copy(batchAccess = true, services = services, ownedDesktopHostIds = emptyList())
         var other =
             pending.copy(
                 id = "other",

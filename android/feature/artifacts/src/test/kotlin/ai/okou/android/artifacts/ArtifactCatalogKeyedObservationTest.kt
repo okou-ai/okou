@@ -1,11 +1,9 @@
 package ai.okou.android.artifacts
 
-import ai.okou.android.LatchGate
-import ai.okou.android.MemorySnapshotClock
+import ai.okou.android.*
 import ai.okou.android.artifacts.ArtifactItem as Item
 import ai.okou.android.artifacts.ArtifactKind as Kind
 import ai.okou.android.chat.ChatAttachmentReference
-import ai.okou.android.jsonResponse
 import android.content.Context
 import android.graphics.Bitmap
 import androidx.lifecycle.ViewModelStore
@@ -14,10 +12,8 @@ import coil3.asImage
 import coil3.imageLoader
 import coil3.memory.MemoryCache
 import java.io.ByteArrayOutputStream
-import java.util.concurrent.CopyOnWriteArrayList
-import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.*
+import java.util.concurrent.atomic.*
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.TestTimeSource
 import kotlin.time.TimeSource
@@ -96,8 +92,8 @@ class ArtifactCatalogKeyedObservationTest {
             model.setActive(true, query)
         }
 
-        fun selectAndRun(id: String?, chat: String? = null, item: Item? = null) {
-            runStep { model.select(id, item, chat) }
+        fun selectAndRun(id: String?, chat: String? = null, item: Item? = null) = runStep {
+            model.select(id, item, chat)
         }
 
         fun preview(id: String) = model.observePreview(id).value
@@ -315,7 +311,7 @@ class ArtifactCatalogKeyedObservationTest {
     private fun ArtifactPreviewState?.textContent() = (this?.content as? ArtifactContent.Text)?.text
 
     @Test
-    fun concurrentObserversRetainInactiveResourcesAndDoNotMutateLruOrder() {
+    fun concurrentObserversRetainInactiveResourcesAndDoNotMutateLruOrder(): Unit =
         withKeyedCatalog(
             catalogFallback = "workspace",
             fileSource = { chatA },
@@ -386,7 +382,6 @@ class ArtifactCatalogKeyedObservationTest {
             }
             model.setActive(false)
         }
-    }
 
     @Test
     fun inactiveChatRevocationEvictsAffectedCatalogAndPreviewsWhileRetainingOtherChats() {
@@ -578,7 +573,7 @@ class ArtifactCatalogKeyedObservationTest {
         }
 
     @Test
-    fun evictedChatSequenceBlocksNeighborReadsAndPreservesMissingAcrossResubscription() {
+    fun evictedChatSequenceBlocksNeighborReadsAndPreservesMissingAcrossResubscription(): Unit =
         withKeyedCatalog(
             catalogParam = "cursor",
             catalogFallback = "",
@@ -594,11 +589,8 @@ class ArtifactCatalogKeyedObservationTest {
         ) {
             val firstItem = Item("seq-1", "Seq 1", Kind.File, null)
             val secondItem = Item("seq-2", "Seq 2", Kind.File, null)
-            val entries =
-                listOf(
-                    ArtifactPreviewEntry("seq-1", "Seq 1", item = firstItem),
-                    ArtifactPreviewEntry("seq-2", "Seq 2", item = secondItem),
-                )
+            val entry = ArtifactPreviewEntry("seq-1", "Seq 1", item = firstItem)
+            val entries = listOf(entry, ArtifactPreviewEntry("seq-2", "Seq 2", item = secondItem))
             val visit = ArtifactPreviewVisit(chatA, entries, 0, query = qA, cursor = "page-2")
             model.setActive(true, showCatalog = false)
             model.showArtifactVisit(visit)
@@ -649,7 +641,6 @@ class ArtifactCatalogKeyedObservationTest {
             }
             model.setActive(false)
         }
-    }
 
     @Test
     fun reenteringHubOnDifferentFilterClearsExpiredPreviousCatalogForMountedObserver() {
@@ -1004,12 +995,8 @@ class ArtifactCatalogKeyedObservationTest {
                 val cacheKey = MemoryCache.Key(keyName)
                 if (memoryCache != null)
                     memoryCache[cacheKey] = MemoryCache.Value(decoded.asImage())
-                model.previewStore.retainDecodedImage(
-                    id,
-                    loaded?.content as ArtifactContent.OriginalImage,
-                    decoded,
-                    cacheKey,
-                )
+                val source = loaded?.content as ArtifactContent.OriginalImage
+                model.previewStore.retainDecodedImage(id, source, decoded, cacheKey)
                 return id
             }
 

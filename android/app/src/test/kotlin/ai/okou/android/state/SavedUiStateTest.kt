@@ -7,24 +7,17 @@ import android.os.Bundle
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
 import androidx.activity.ComponentActivity
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.input.TextFieldState
-import androidx.compose.material3.Button
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Text
+import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.InterceptPlatformTextInput
-import androidx.compose.ui.platform.PlatformTextInputInterceptor
+import androidx.compose.ui.platform.*
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.*
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.text.TextRange
@@ -33,14 +26,12 @@ import androidx.lifecycle.LifecycleRegistry
 import androidx.test.platform.app.InstrumentationRegistry
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TestTimeSource
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.awaitCancellation
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
+import kotlinx.coroutines.*
+import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.annotation.Config
 
-@Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp")
+@Config(qualifiers = "en-rUS-w400dp-h800dp")
 internal class SavedUiStateTest : ActivityComposeFixture() {
     @Test
     fun searchWaitsForTheImeToCommitTheNewKeyword() {
@@ -318,11 +309,8 @@ internal class SavedUiStateTest : ActivityComposeFixture() {
         val chat = searchResult("chat", "Planning conversation")
         val message = SearchMessageHit(chat.id, 1, "Release reply", listOf(0..6))
         val workflow = SearchWorkflowHit("workflow", "release", "Release workflow", null, true)
-        val loaded =
-            WorkspaceSearchResults(
-                keyword = "Release",
-                messages = SearchRead.Ready(listOf(message)),
-            )
+        val messages = SearchRead.Ready(listOf(message))
+        val loaded = WorkspaceSearchResults(keyword = "Release", messages = messages)
         var remote by mutableStateOf(loaded)
         var detailsOpen by mutableStateOf(false)
         restoration.setContent {
@@ -351,7 +339,7 @@ internal class SavedUiStateTest : ActivityComposeFixture() {
             detailsOpen = false
         }
         query.assertTextContains("Release")
-        result.assertIsDisplayed().assertIsFocused()
+        result.assertDisplayedAndFocused()
         idle { remote = loaded }
         text(message.content).assertIsDisplayed()
         result.assertIsFocused()
@@ -386,10 +374,8 @@ internal class SavedUiStateTest : ActivityComposeFixture() {
             }
             val search = rememberChatSearchHost().visit
             SideEffect { currentSearch = search }
-            TestSearchScreen(
-                state = readyChats(rows, listPhase = ChatReadPhase.Ready, source = source),
-                search = search,
-            )
+            val state = readyChats(rows, listPhase = ChatReadPhase.Ready, source = source)
+            TestSearchScreen(state = state, search = search)
         }
         val results = tag("chat_search_results")
         val field = tag("chat_search_query")
@@ -531,10 +517,8 @@ internal class SavedUiStateTest : ActivityComposeFixture() {
                     (navigation.target as? WorkspaceTarget.Chat)?.id?.let { id ->
                         histories.Content(id) {
                             val position = rememberLazyListState()
-                            LazyColumn(
-                                state = position,
-                                modifier = Modifier.height(300.dp).testTag("retained_history"),
-                            ) {
+                            val modifier = Modifier.height(300.dp).testTag("retained_history")
+                            LazyColumn(state = position, modifier = modifier) {
                                 items((0..99).toList()) { row ->
                                     Text("History row $row", Modifier.height(40.dp))
                                 }

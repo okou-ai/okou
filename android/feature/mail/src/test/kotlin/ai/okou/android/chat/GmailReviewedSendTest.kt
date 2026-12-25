@@ -3,8 +3,7 @@ package ai.okou.android.chat
 import ai.okou.android.api.ApiFailure
 import java.io.IOException
 import kotlinx.coroutines.CompletableDeferred
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 
 internal fun gmailPrompt(id: String = "first") =
@@ -160,12 +159,9 @@ class GmailReviewedSendTest {
             model.chooseGmail(first, first.approval.deny)
             model.chooseGmail(second, second.approval.allow)
         }
+        val gmailAnswer = GmailAnswer("first", "ALLOW_TOOL_ALWAYS")
         assertEquals(
-            listOf(
-                null,
-                GmailAnswer("first", "ALLOW_TOOL_ALWAYS"),
-                GmailAnswer("second", "ALLOW_ONCE"),
-            ),
+            listOf(null, gmailAnswer, GmailAnswer("second", "ALLOW_ONCE")),
             answers,
         )
         assertEquals(fixture[firstMailId], entryOf(firstMailId).draft)

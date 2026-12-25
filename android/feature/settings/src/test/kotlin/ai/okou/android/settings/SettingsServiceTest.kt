@@ -14,11 +14,8 @@ import kotlin.time.Instant
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.builtins.ListSerializer
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
-import okhttp3.mockwebserver.MockResponse
-import okhttp3.mockwebserver.MockWebServer
+import kotlinx.serialization.json.*
+import okhttp3.mockwebserver.*
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -343,10 +340,8 @@ class SettingsServiceTest {
             Json.decodeFromString<ResetOutcome>("\"nothingToReset\""),
         )
         assertEquals(ResetOutcome.NOCREDIT, Json.decodeFromString<ResetOutcome>("\"noCredit\""))
-        assertEquals(
-            ResetOutcome.ALREADYREDEEMED,
-            Json.decodeFromString<ResetOutcome>("\"alreadyRedeemed\""),
-        )
+        val actual = Json.decodeFromString<ResetOutcome>("\"alreadyRedeemed\"")
+        assertEquals(ResetOutcome.ALREADYREDEEMED, actual)
     }
 
     @Test

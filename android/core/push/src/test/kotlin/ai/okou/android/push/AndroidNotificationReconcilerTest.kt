@@ -2,8 +2,7 @@ package ai.okou.android.push
 
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.ApiHeaders
-import ai.okou.android.auth.AuthenticationState
-import ai.okou.android.auth.NativeSession
+import ai.okou.android.auth.*
 import ai.okou.android.push.ActiveChatNotification as ChatNotification
 import java.util.UUID
 import kotlinx.coroutines.CompletableDeferred
@@ -71,13 +70,9 @@ class AndroidNotificationReconcilerTest {
         val auth = FakePushAuthentication(authState)
         val service = FakeReconcileService()
         val store = FakeNotificationTray(initial, beforeRead)
+        val foreground = PushForegroundTracker()
         val tray =
-            AndroidNotificationTray(
-                auth,
-                store,
-                PushForegroundTracker(),
-                StandardTestDispatcher(testScheduler),
-            )
+            AndroidNotificationTray(auth, store, foreground, StandardTestDispatcher(testScheduler))
         return Harness(
             auth = auth,
             service = service,
@@ -140,9 +135,8 @@ class AndroidNotificationReconcilerTest {
         val h = harness(initial = (1..502).map { entry(tag = "notif-$it", userId = "user-a") })
         h.service.reconcileAction = { _, req ->
             val firstTag = req.notifications.first().identifier
-            PushNotificationReconcileResponse(
-                removeIdentifiers = listOf(firstTag, firstTag, "unsubmitted-injected-tag"),
-            )
+            val removeIdentifiers = listOf(firstTag, firstTag, "unsubmitted-injected-tag")
+            PushNotificationReconcileResponse(removeIdentifiers = removeIdentifiers)
         }
 
         h.reconciler.reconcileNow()
@@ -612,10 +606,8 @@ class AndroidNotificationReconcilerTest {
         val auth = FakePushAuthentication()
         val diagnostics = PushDiagnostics(auth, backgroundScope) { 100L }
         val previous = checkNotNull(auth.state.value.session)
-        diagnostics.recordRegistration(
-            previous,
-            PushRegistrationState.Registered("installation", 1L),
-        )
+        val registered = PushRegistrationState.Registered("installation", 1L)
+        diagnostics.recordRegistration(previous, registered)
         val lateReceipt = diagnostics.beginReceipt()
         diagnostics.beginReceipt()(previous, NotificationPostResult.Posted)
         val first = diagnostics.snapshots.first()

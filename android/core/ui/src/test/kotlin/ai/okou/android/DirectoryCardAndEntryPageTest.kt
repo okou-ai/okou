@@ -4,9 +4,7 @@ import ai.okou.android.designsystem.components.listsandrows.OkouDirectoryCard
 import ai.okou.android.designsystem.components.listsandrows.OkouDirectoryCardSkeleton
 import ai.okou.android.designsystem.components.selectionandinput.OkouTimePickerDialog
 import androidx.activity.ComponentActivity
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.*
 import androidx.compose.material3.Text
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
@@ -14,13 +12,11 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.unit.dp
+import org.junit.*
 import org.junit.Assert.assertEquals
-import org.junit.Rule
-import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.*
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS-w360dp-h800dp")
@@ -44,11 +40,7 @@ class DirectoryCardAndEntryPageTest {
             compose
                 .onAllNodes(hasTestTag("workspace_tool_skeleton_text"), useUnmergedTree = true)
                 .onFirst()
-        assertEquals(
-            title.getUnclippedBoundsInRoot().left.value,
-            line.getUnclippedBoundsInRoot().left.value,
-            0.5f,
-        )
+        assertEquals(title.bounds().left.value, line.bounds().left.value, 0.5f)
     }
 
     @Test
@@ -64,13 +56,13 @@ class DirectoryCardAndEntryPageTest {
         val brand = compose.onNodeWithContentDescription("Okou").assertIsDisplayed()
         val heading = compose.onNodeWithText("Update Okou to continue")
         val footer = compose.onNodeWithTag("footer")
-        val before = listOf(brand, heading, footer).map { it.getUnclippedBoundsInRoot() }
+        val before = listOf(brand, heading, footer).map { it.bounds() }
         assertEquals(24f, before[0].left.value, 0.5f)
         assertEquals(before[0].left.value, before[1].left.value, 0.5f)
 
         compose.runOnIdle { more.value = true }
         compose.onNodeWithText("The download didn’t finish.").assertIsDisplayed()
-        assertEquals(before, listOf(brand, heading, footer).map { it.getUnclippedBoundsInRoot() })
+        assertEquals(before, listOf(brand, heading, footer).map { it.bounds() })
     }
 
     @Test

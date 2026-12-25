@@ -5,15 +5,10 @@ import android.provider.Settings
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.UiDevice
-import java.io.Closeable
-import java.io.File
+import java.io.*
 import java.nio.ByteBuffer
 import java.nio.file.Files
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertSame
-import org.junit.Assert.assertThrows
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -25,7 +20,7 @@ class CaptureToolsTest {
     private val key = Settings.Global.ANIMATOR_DURATION_SCALE
 
     @Test
-    fun restoresIntegerSettingAfterRecordingWithoutAnActivity() {
+    fun restoresIntegerSettingAfterRecordingWithoutAnActivity(): Unit =
         device.withAnimatorScale(1f) {
             device.executeShellCommand("settings put global $key 0")
             device.withAnimatorScale(5f) {
@@ -35,7 +30,6 @@ class CaptureToolsTest {
             assertEquals(0, Settings.Global.getInt(resolver, key))
             assertEquals(0f, device.windowAnimatorScale(), 0f)
         }
-    }
 
     @Test
     fun restoresActiveScaleWithoutRecreatingMissingSettingOnFailure() {

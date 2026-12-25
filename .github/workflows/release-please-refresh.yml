@@ -4,8 +4,6 @@ env:
   npm_config_audit: "false"
 
 on:
-  push:
-    branches: ["main"]
   workflow_dispatch:
 
 permissions:
@@ -20,11 +18,9 @@ jobs:
     concurrency:
       group: release-please-pr-validation
       cancel-in-progress: false
-    # Transitional push runs skip release commits because release-please.yml
-    # creates tags before regenerating the pull request. Explicit
-    # workflow_dispatch runs require refs/heads/main and verify below that no
-    # merged release PR is still untagged before invoking release-please.
-    if: "${{ (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') || (github.event_name == 'push' && !startsWith(github.event.head_commit.message, 'chore: release')) }}"
+    # Refreshes run on demand from main and verify that no merged release PR is
+    # still untagged before invoking release-please.
+    if: "${{ github.ref == 'refs/heads/main' }}"
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -34,28 +30,16 @@ jobs:
           filter: blob:none
 
       - name: Verify no untagged merged release PR is pending
-        if: ${{ github.event_name == 'workflow_dispatch' }}
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: bash .github/scripts/release/check-release-refresh-ready.sh
 
-      # On transitional push runs, refreshing the release pull request is best
-      # effort because GitHub rejects force-pushes while the release PR is held
-      # by the merge queue. Explicit workflow_dispatch runs fail loudly so
-      # callers do not mistake a failed refresh for an up-to-date PR.
-      - id: release-please
-        continue-on-error: ${{ github.event_name == 'push' }}
-        uses: okou-ai/release-please-action@9d88edc37d41b22dcc46ab3fb56f19aec0e8b3d2 # v5.0.0-okou
+      - uses: okou-ai/release-please-action@9d88edc37d41b22dcc46ab3fb56f19aec0e8b3d2 # v5.0.0-okou
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
           skip-github-release: true
-
-      - name: Report a refresh that did not land
-        if: ${{ github.event_name == 'push' && steps.release-please.outcome == 'failure' }}
-        run: |
-          echo "::warning::release-please could not refresh the release pull request; the next push to main rebuilds it from scratch."
 
       - name: Pass ci-gate checks for release PR
         env:

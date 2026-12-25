@@ -1,19 +1,16 @@
 package ai.okou.android.artifacts
 
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.text.TextLayoutResult
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.height
+import androidx.compose.ui.unit.*
 import org.junit.Assert.*
 import org.junit.Test
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.*
 
 @OptIn(ExperimentalTestApi::class)
 @Config(qualifiers = "en-rUS-w320dp-h840dp")
@@ -56,10 +53,8 @@ internal class DocumentStructurePreviewTest : ArtifactPreviewFixture() {
         first.assertDoesNotExist()
         compose.runOnIdle { find.open() }
         tag("artifact_find_input").performTextInput("needle")
-        compose.waitUntilExactlyOneExists(
-            hasText("1 / 2") and hasTestTag("artifact_find_count"),
-            5_000,
-        )
+        val matcher = hasText("1 / 2") and hasTestTag("artifact_find_count")
+        compose.waitUntilExactlyOneExists(matcher, 5_000)
         first.assertIsDisplayed()
         tag("artifact_find_next").performClick()
         compose.waitUntilExactlyOneExists(hasText("[60]: \"release-needle-60\""), 5_000)
@@ -167,13 +162,8 @@ internal class DocumentStructurePreviewTest : ArtifactPreviewFixture() {
         val truncated = checkNotNull(prepareCodeForPreview(raw, "toml", byteTruncated = true))
         val active = mutableStateOf(false)
         setThemedContent {
-            StructuredPreview(
-                "a",
-                "a.toml",
-                raw,
-                if (active.value) truncated else toml,
-                active = active.value,
-            )
+            val structured = if (active.value) truncated else toml
+            StructuredPreview("a", "a.toml", raw, structured, active = active.value)
         }
         text("Structure").assertDoesNotExist()
         compose.runOnIdle { active.value = true }

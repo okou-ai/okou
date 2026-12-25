@@ -1,22 +1,17 @@
 package ai.okou.android.chat
 
 import ai.okou.android.*
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
+import androidx.compose.ui.*
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.InterceptPlatformTextInput
 import androidx.compose.ui.test.*
 import androidx.compose.ui.text.TextRange
 import java.io.IOException
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableSharedFlow
-import kotlinx.coroutines.withContext
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.annotation.Config
 
@@ -233,7 +228,7 @@ internal class ComposerWorkspaceFilesUiTest : ActivityFileFixture() {
                 input.performClick().performTextInput("@notes")
                 advance(300)
                 waitDesc("Folder, ${folder.path}")
-                input.performKeyInput { pressKey(Key.DirectionDown) }
+                input.press(Key.DirectionDown)
                 desc("Folder, ${folder.path}").assertIsSelected()
                 compose.runOnIdle {
                     host = CHAT_PROJECT
@@ -264,7 +259,7 @@ internal class ComposerWorkspaceFilesUiTest : ActivityFileFixture() {
                 input.selectNextSuggestion()
                 input.assertIsFocused()
                 // Remove the normal @ completion space to leave exactly one part.
-                input.performKeyInput { pressKey(Key.Backspace) }
+                input.press(Key.Backspace)
                 val state = model.uiState.value
                 assertTrue(state.canSend(target))
                 assertTrue(state.attachments(target).isEmpty())

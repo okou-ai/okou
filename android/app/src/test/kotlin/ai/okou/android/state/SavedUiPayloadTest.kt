@@ -8,17 +8,13 @@ import ai.okou.android.chat.*
 import ai.okou.android.chat.ConversationLinkSource as LinkSource
 import android.os.Parcel
 import androidx.activity.compose.setContent
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.input.setTextAndSelectAll
-import androidx.compose.material3.Button
-import androidx.compose.material3.Text
+import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.runtime.saveable.LocalSaveableStateRegistry
-import androidx.compose.runtime.saveable.SaveableStateRegistry
-import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.test.junit4.StateRestorationTester
@@ -30,9 +26,7 @@ import okio.ByteString.Companion.decodeHex
 import okio.ByteString.Companion.encodeUtf8
 import org.junit.Assert.*
 import org.junit.Test
-import org.robolectric.annotation.Config
 
-@Config(sdk = [35])
 internal class SavedUiPayloadTest : ActivityComposeFixture() {
 
     private inner class ParcelHarness<T : Any>(
@@ -521,12 +515,8 @@ internal class SavedUiPayloadTest : ActivityComposeFixture() {
                                 chatArtifactFocusKey = "artifact:$id",
                                 searchMessageAnchor = SearchMessageAnchor(23, 1..8),
                             )
-                        ConversationLinkReturn(
-                            nav,
-                            id,
-                            LinkSource("message:$id", ConversationAnchor(id, 15f)),
-                            fromPreview = true,
-                        )
+                        val linkSource = LinkSource("message:$id", ConversationAnchor(id, 15f))
+                        ConversationLinkReturn(nav, id, linkSource, fromPreview = true)
                     }
                 links.value = visits
                 workflows.value = visits.map {
@@ -582,11 +572,8 @@ internal class SavedUiPayloadTest : ActivityComposeFixture() {
                 assertEquals(raw.trim(), f.overlongSubmission)
                 assertEquals(TextRange(2, 6), f.input.selection)
                 assertEquals(TextRange(2, 6), f.focusedSelection)
-                val tooLong =
-                    ProjectCreationEditor(
-                        restoreFocus = false,
-                        initialName = "x".repeat(ComposerProjectNameInputLimit + 1),
-                    )
+                val initialName = "x".repeat(ComposerProjectNameInputLimit + 1)
+                val tooLong = ProjectCreationEditor(restoreFocus = false, initialName = initialName)
                 panel.value = ComposerDestinationPanel.NewProject(tooLong)
             }
             restore { assertNull(it.value) }
@@ -782,9 +769,7 @@ internal class SavedUiPayloadTest : ActivityComposeFixture() {
                 uiState.handOffComposer(source = "new:", threadId = "thread-0")
                 assertEquals("composer:new:", uiState.composerKey("thread-0"))
                 assertEquals("composer:after-send:thread-0", uiState.composerKey("new:"))
-                for (index in 1..SavedStatePolicy.CONVERSATION_STATES) {
-                    uiState.open("other-$index")
-                }
+                for (index in 1..SavedStatePolicy.CONVERSATION_STATES) uiState.open("other-$index")
             }
             restore { uiState ->
                 assertEquals("composer:thread-0", uiState.composerKey("thread-0"))

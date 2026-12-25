@@ -4,8 +4,7 @@ import ai.okou.android.api.ApiFailure
 import ai.okou.android.chat.RealtimePhase as Phase
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.test.*
 import org.junit.Assert.*
 import org.junit.Test
@@ -380,9 +379,7 @@ class AblyRealtimeConnectionTest {
                         target = target,
                         output = { selected, signal -> outputDelta.complete(selected to signal) },
                         observe = { snapshot ->
-                            if (snapshot.phase == Phase.Connected) {
-                                connected.complete(snapshot)
-                            }
+                            if (snapshot.phase == Phase.Connected) connected.complete(snapshot)
                         },
                         clientFactory = remote::client,
                         token = remote::jwt,

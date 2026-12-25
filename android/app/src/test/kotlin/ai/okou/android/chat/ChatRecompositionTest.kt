@@ -2,46 +2,31 @@ package ai.okou.android.chat
 
 import ai.okou.android.*
 import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.generated.CanonicalInteger1
-import ai.okou.android.api.generated.HistorySnapshot
-import ai.okou.android.api.generated.Indicators
+import ai.okou.android.api.generated.*
 import ai.okou.android.api.generated.IndicatorsThreadsValue as IndicatorValue
-import ai.okou.android.api.generated.ReadState
-import ai.okou.android.api.generated.SettledRunUsage
-import ai.okou.android.api.generated.ThreadDetail
 import ai.okou.android.designsystem.foundations.OkouSpace
 import ai.okou.android.remotedevices.RemoteDeviceDirectoryUiState
 import ai.okou.android.remotedevices.RemoteDeviceReadFailure
 import android.os.Looper
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.*
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.*
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import java.time.Instant
 import java.util.TimeZone
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Deferred
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.*
 import kotlinx.serialization.json.Json
 import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
-@Config(sdk = [35])
 internal class ChatRecompositionTest : ContentComposeFixture() {
 
     private val chat = testConfirmedChat(title = "Created chat")
@@ -212,14 +197,8 @@ internal class ChatRecompositionTest : ContentComposeFixture() {
             SideEffect { shown = content }
         }
         for (status in listOf("run.failed", "run.cancelled")) {
-            val feedback =
-                HistoryMessage(
-                    status,
-                    HISTORY_RUN,
-                    if (status == "run.failed") HistoryRole.System else HistoryRole.Assistant,
-                    emptyList(),
-                    status = status,
-                )
+            val role = if (status == "run.failed") HistoryRole.System else HistoryRole.Assistant
+            val feedback = HistoryMessage(status, HISTORY_RUN, role, emptyList(), status = status)
             compose.runOnIdle {
                 history.value =
                     HistoryTranscript(
@@ -788,22 +767,16 @@ internal class ChatRecompositionTest : ContentComposeFixture() {
                 }
                 assertEquals(before, compose.runOnUiThread { find.counts[replySeven] })
 
-                val rowA =
-                    ConversationMessage(
-                        HistoryMessage("a", HISTORY_RUN, HistoryRole.Assistant, blocks("A")),
-                    )
-                val rowB =
-                    ConversationMessage(
-                        HistoryMessage("b", HISTORY_RUN, HistoryRole.Assistant, blocks("B")),
-                    )
+                val messageA = HistoryMessage("a", HISTORY_RUN, HistoryRole.Assistant, blocks("A"))
+                val rowA = ConversationMessage(messageA)
+                val messageB = HistoryMessage("b", HISTORY_RUN, HistoryRole.Assistant, blocks("B"))
+                val rowB = ConversationMessage(messageB)
                 val arrivalA = ConversationRowArrival(ConversationEntrance.Row, "a")
+                val arrivals = ConversationArrivals(mapOf(rowA.key to arrivalA))
                 val active =
                     ConversationMotion(
                         listOf(
-                            ConversationArrivalAnimation(
-                                ConversationArrivals(mapOf(rowA.key to arrivalA)),
-                                null,
-                            ),
+                            ConversationArrivalAnimation(arrivals, null),
                         ),
                         null,
                     )
@@ -864,10 +837,8 @@ internal class ChatRecompositionTest : ContentComposeFixture() {
             val afterExpandStart = resizeCalls
             assertTrue(afterExpandStart >= 1)
             repeat(4) { compose.mainClock.advanceTimeByFrame() }
-            assertTrue(
-                "Expected animated expand frames to keep invoking beforeResize",
-                resizeCalls > afterExpandStart,
-            )
+            val diagnostic = "Expected animated expand frames to keep invoking beforeResize"
+            assertTrue(diagnostic, resizeCalls > afterExpandStart)
             compose.mainClock.advanceTimeBy(1_000L)
             compose.mainClock.advanceTimeByFrame()
             val settledExpand = resizeCalls
@@ -896,25 +867,21 @@ internal class ChatRecompositionTest : ContentComposeFixture() {
             // Collapse and verify reduced motion expands immediately without a frame loop.
             tag("conversation_reply_summary").performClick()
             compose.mainClock.advanceTimeBy(1_000L)
-            compose.mainClock.advanceTimeByFrame()
-            compose.waitForIdle()
+            nextFrameAndSettle()
             tag("message_earlier-1").assertDoesNotExist()
-            compose.runOnIdle { scale.floatValue = 0f }
-            compose.waitForIdle()
+            updateAndSettle { scale.floatValue = 0f }
             compose.mainClock.advanceTimeByFrame()
             val beforeReducedExpand = resizeCalls
             tag("conversation_reply_summary").performClick()
             repeat(3) {
-                compose.mainClock.advanceTimeByFrame()
-                compose.waitForIdle()
+                nextFrameAndSettle()
             }
             tag("message_earlier-1").assertExists()
             assertEquals(beforeReducedExpand + 1, resizeCalls)
 
             tag("conversation_reply_summary").performClick()
             repeat(3) {
-                compose.mainClock.advanceTimeByFrame()
-                compose.waitForIdle()
+                nextFrameAndSettle()
             }
             tag("message_earlier-1").assertDoesNotExist()
 
@@ -991,10 +958,8 @@ internal class ChatRecompositionTest : ContentComposeFixture() {
                         canOpenReference = { canOpenReference(it) },
                     )
                 }
-            ConversationMessageRow(
-                entry = if (showDevice.value) deviceEntry else plainEntry,
-                userActions = userActions,
-            )
+            val entry = if (showDevice.value) deviceEntry else plainEntry
+            ConversationMessageRow(entry = entry, userActions = userActions)
         }
         assertDisplayed("Just text")
         compose.runOnIdle {
@@ -1016,33 +981,24 @@ internal class ChatRecompositionTest : ContentComposeFixture() {
 
     private fun promptEvent(seq: Long, runId: String, text: String) =
         testHistoryEvent(
-            id = eventId(seq),
-            seq = seq,
-            thread = CHAT_PERSONAL,
+            eventId(seq),
+            seq,
             type = "input.prompt",
-            payload = """{"userMessage":{"version":1,"parts":[{"type":"text","text":"$text"}]}}""",
+            payload = promptPartsPayload("""{"type":"text","text":"$text"}"""),
             run = runId,
         )
 
     private fun replyEvent(seq: Long, runId: String, text: String) =
         testHistoryEvent(
-            id = eventId(seq),
-            seq = seq,
-            thread = CHAT_PERSONAL,
+            eventId(seq),
+            seq,
             type = "output.message",
             payload = """{"content":${Json.encodeToString(text)}}""",
             run = runId,
         )
 
     private fun completedEvent(seq: Long, runId: String) =
-        testHistoryEvent(
-            id = eventId(seq),
-            seq = seq,
-            thread = CHAT_PERSONAL,
-            type = "run.completed",
-            payload = "{}",
-            run = runId,
-        )
+        testHistoryEvent(eventId(seq), seq, type = "run.completed", payload = "{}", run = runId)
 }
 
 private class CountingMarkdownFind : MarkdownFind {

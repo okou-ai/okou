@@ -11,8 +11,7 @@ import ai.okou.android.api.generated.SetThreadModelRequestReasoningEffort as Eff
 import ai.okou.android.feature.chatlist.R
 import java.net.SocketTimeoutException
 import java.util.UUID
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.*
 import kotlinx.coroutines.test.*
 import org.junit.Assert.*
 import org.junit.Test

@@ -1,20 +1,13 @@
 package ai.okou.android.chat
 
-import ai.okou.android.GeistFontFamily
-import ai.okou.android.OkouColorPalette
-import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.httpError
+import ai.okou.android.*
+import ai.okou.android.api.*
 import ai.okou.android.chat.MailDraftBatchSendOutcome as BatchOutcome
 import ai.okou.android.chat.MailDraftBatchSendResult as BatchResult
 import ai.okou.android.chat.MailDraftStatus as Status
-import ai.okou.android.designsystem.foundations.okouColors
-import ai.okou.android.designsystem.foundations.okouTypography
-import ai.okou.android.resolvePalette
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.PixelMap
-import androidx.compose.ui.graphics.toPixelMap
-import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.semantics.SemanticsProperties
+import ai.okou.android.designsystem.foundations.*
+import androidx.compose.ui.graphics.*
+import androidx.compose.ui.semantics.*
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.test.*
 import androidx.compose.ui.text.TextLayoutResult
@@ -24,8 +17,7 @@ import kotlin.math.abs
 import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.*
 import org.junit.Test
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.*
 
 @Config(qualifiers = "en-rUS-w412dp-h892dp")
 class MailReviewBatchBulkTest : MailReviewPanelFixture() {
@@ -395,11 +387,9 @@ class MailReviewBatchBulkTest : MailReviewPanelFixture() {
             waitFor = checkboxTag(firstMailId),
             configure = {
                 it.onSendBatch = {
+                    val batchResult = BatchResult(firstMailId, BatchOutcome.FAILED)
                     MailDraftBatchSendResponse(
-                        listOf(
-                            BatchResult(firstMailId, BatchOutcome.FAILED),
-                            BatchResult(secondMailId, BatchOutcome.RATE_LIMITED),
-                        ),
+                        listOf(batchResult, BatchResult(secondMailId, BatchOutcome.RATE_LIMITED)),
                     )
                 }
             },

@@ -16,20 +16,14 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.*
 import androidx.compose.ui.test.*
-import androidx.compose.ui.text.TextLayoutResult
-import androidx.compose.ui.text.rememberTextMeasurer
-import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.height
-import androidx.compose.ui.unit.width
+import androidx.compose.ui.text.*
+import androidx.compose.ui.unit.*
 import kotlin.math.abs
 import org.junit.Assert.*
 import org.junit.Test
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.*
 
 @Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp")
 class OkouSharedPrimitivesTest : CoreUiActivityFixture() {
@@ -88,9 +82,9 @@ class OkouSharedPrimitivesTest : CoreUiActivityFixture() {
         assertFalse(SemanticsProperties.Selected in first.fetchSemanticsNode().config)
         second.assertHasNoClickAction()
         unpadded.assertHasNoClickAction()
-        val firstBounds = first.getUnclippedBoundsInRoot()
-        val secondBounds = second.getUnclippedBoundsInRoot()
-        val unpaddedBounds = unpadded.getUnclippedBoundsInRoot()
+        val firstBounds = first.bounds()
+        val secondBounds = second.bounds()
+        val unpaddedBounds = unpadded.bounds()
         assertEquals(16.dp, firstBounds.left)
         assertEquals(16.dp, secondBounds.left)
         assertEquals(ListItemDefaults.SegmentedGap, secondBounds.top - firstBounds.bottom)
@@ -135,10 +129,8 @@ class OkouSharedPrimitivesTest : CoreUiActivityFixture() {
             expectedTrack = ProgressIndicatorDefaults.linearTrackColor
             expectedIndicator = ProgressIndicatorDefaults.linearColor
             Column(Modifier.width(200.dp)) {
-                OkouLinearProgressIndicator(
-                    Modifier.fillMaxWidth().testTag("default_bar"),
-                    reducedMotion = true,
-                )
+                val modifier = Modifier.fillMaxWidth().testTag("default_bar")
+                OkouLinearProgressIndicator(modifier, reducedMotion = true)
                 OkouLinearProgressIndicator(
                     Modifier.fillMaxWidth().height(2.dp).testTag("thin_bar"),
                     reducedMotion = true,
@@ -146,8 +138,8 @@ class OkouSharedPrimitivesTest : CoreUiActivityFixture() {
             }
         }
         val defaultBar = tag("default_bar")
-        assertEquals(4.dp, defaultBar.getUnclippedBoundsInRoot().height)
-        assertEquals(2.dp, tag("thin_bar").getUnclippedBoundsInRoot().height)
+        assertEquals(4.dp, defaultBar.bounds().height)
+        assertEquals(2.dp, tag("thin_bar").bounds().height)
         val pixels = defaultBar.captureToImage().toPixelMap()
         val midY = pixels.height / 2
         assertEquals(expectedIndicator, pixels[pixels.width * 15 / 100, midY])
@@ -202,10 +194,10 @@ class OkouSharedPrimitivesTest : CoreUiActivityFixture() {
             "selected_chip_host",
             defaultColors.onSecondaryContainer,
         )
-        val singleBounds = tag("single_chip").getUnclippedBoundsInRoot()
+        val singleBounds = tag("single_chip").bounds()
         val multiChip = tag("multi_chip")
         multiChip.assertIsNotSelected()
-        val multiUnselectedBounds = multiChip.getUnclippedBoundsInRoot()
+        val multiUnselectedBounds = multiChip.bounds()
         assertTrue(
             "multiSelect OkouFilterChip should reserve leading icon space while unselected",
             multiUnselectedBounds.width > singleBounds.width,
@@ -213,7 +205,7 @@ class OkouSharedPrimitivesTest : CoreUiActivityFixture() {
         multiChip.performClick()
         assertEquals(1, multiClicks)
         multiChip.assertIsSelected()
-        assertEquals(multiUnselectedBounds.width, multiChip.getUnclippedBoundsInRoot().width)
+        assertEquals(multiUnselectedBounds.width, multiChip.bounds().width)
         tag("disabled_chip").assertIsNotEnabled()
     }
 
@@ -409,11 +401,8 @@ class OkouSharedPrimitivesTest : CoreUiActivityFixture() {
         row.performMouseInput { release() }
         val diagnostic = "SettingsRow press should draw a visible ripple inside its bounds"
         assertTrue(diagnostic, pressed[pressed.width / 2, 2].toArgb() != topCenterBefore)
-        assertEquals(
-            "SettingsRow press ripple must stay clipped inside its 12dp rounded corners",
-            topLeftBefore,
-            pressed[0, 0].toArgb(),
-        )
+        val message = "SettingsRow press ripple must stay clipped inside its 12dp rounded corners"
+        assertEquals(message, topLeftBefore, pressed[0, 0].toArgb())
     }
 
     @Test
@@ -517,16 +506,12 @@ class OkouSharedPrimitivesTest : CoreUiActivityFixture() {
         )
         val pendingBitmap = pendingImage.asAndroidBitmap()
         button.performMouseInput { moveTo(center) }
-        assertTrue(
-            "Pending Primary OkouActionButton should suppress hover ripples",
-            pendingBitmap.sameAs(host.captureToImage().asAndroidBitmap()),
-        )
+        val message = "Pending Primary OkouActionButton should suppress hover ripples"
+        assertTrue(message, pendingBitmap.sameAs(host.captureToImage().asAndroidBitmap()))
         button.performMouseInput { press() }
         compose.mainClock.advanceTimeBy(150)
-        assertTrue(
-            "Pending Primary OkouActionButton should suppress press ripples",
-            pendingBitmap.sameAs(host.captureToImage().asAndroidBitmap()),
-        )
+        val failureMessage = "Pending Primary OkouActionButton should suppress press ripples"
+        assertTrue(failureMessage, pendingBitmap.sameAs(host.captureToImage().asAndroidBitmap()))
         button.performMouseInput {
             release()
             exit()
@@ -585,12 +570,8 @@ class OkouSharedPrimitivesTest : CoreUiActivityFixture() {
         assertEquals(0, clicks)
         for (valueBelowTitle in listOf(false, true)) {
             compose.runOnIdle { stacked.value = valueBelowTitle }
-            assertDisabledSlots(
-                disabledOnRow,
-                listOf("Image model", "Confirmed model", "Image generation is off"),
-                listOf("leading", "value icon"),
-                row,
-            )
+            val texts = listOf("Image model", "Confirmed model", "Image generation is off")
+            assertDisabledSlots(disabledOnRow, texts, listOf("leading", "value icon"), row)
         }
     }
 
@@ -648,9 +629,8 @@ class OkouSharedPrimitivesTest : CoreUiActivityFixture() {
     }
 
     @Composable
-    private fun ColorSlot(tag: String, color: Color = LocalContentColor.current) {
+    private fun ColorSlot(tag: String, color: Color = LocalContentColor.current) =
         Box(Modifier.size(20.dp).background(color).testTag(tag))
-    }
 
     private fun assertTextColor(expected: Color, vararg texts: String) {
         for (value in texts) {
@@ -708,8 +688,8 @@ class OkouSharedPrimitivesTest : CoreUiActivityFixture() {
         }
         val pixels = tag("block").captureToImage().toPixelMap()
         assertEquals(OkouLightColors.tokens.skeleton, pixels[pixels.width / 2, pixels.height / 2])
-        assertTrue(tag("line_slot").getUnclippedBoundsInRoot().height >= 30.dp)
-        assertTrue(tag("measured_slot").getUnclippedBoundsInRoot().height >= 14.dp)
+        assertTrue(tag("line_slot").bounds().height >= 30.dp)
+        assertTrue(tag("measured_slot").bounds().height >= 14.dp)
     }
 
     @Test
@@ -734,12 +714,8 @@ class OkouSharedPrimitivesTest : CoreUiActivityFixture() {
         }
         val host = tag("card_action_host")
         val button = tag("card_action_btn")
-        assertEquals(
-            "A card action is iOS ChatCardButtonStyle's 44dp control",
-            44f,
-            button.getUnclippedBoundsInRoot().height.value,
-            0.5f,
-        )
+        val message = "A card action is iOS ChatCardButtonStyle's 44dp control"
+        assertEquals(message, 44f, button.bounds().height.value, 0.5f)
         assertDrawsFocusOutline(
             "card_action_btn",
             "card_action_host",
@@ -759,10 +735,8 @@ class OkouSharedPrimitivesTest : CoreUiActivityFixture() {
             press()
         }
         compose.mainClock.advanceTimeBy(150)
-        assertTrue(
-            "A pending card action should suppress hover and press ripples",
-            pendingBitmap.sameAs(host.captureToImage().asAndroidBitmap()),
-        )
+        val failureMessage = "A pending card action should suppress hover and press ripples"
+        assertTrue(failureMessage, pendingBitmap.sameAs(host.captureToImage().asAndroidBitmap()))
         button.performMouseInput {
             release()
             exit()

@@ -4,26 +4,20 @@ package ai.okou.android.chat
 
 import ai.okou.android.*
 import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.generated.HistoryCatchUpRequest
-import ai.okou.android.api.generated.HistorySnapshot
-import ai.okou.android.auth.WorkspaceRealtime
-import ai.okou.android.auth.workspaceChats
-import androidx.lifecycle.ViewModelStore
-import androidx.lifecycle.viewModelScope
+import ai.okou.android.api.generated.*
+import ai.okou.android.auth.*
+import androidx.lifecycle.*
 import androidx.test.core.app.ApplicationProvider
 import java.io.File
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.*
+import java.util.concurrent.atomic.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.*
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.*
-import okhttp3.mockwebserver.MockResponse
-import okhttp3.mockwebserver.RecordedRequest
+import okhttp3.mockwebserver.*
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -40,15 +34,16 @@ class HistoryWarmingTest : AppFilesFixture() {
         return openLease()
     }
 
-    private fun ReadyChatListModel.resumeWarming() {
+    private fun ReadyChatListModel.resumeWarming(): Long {
+        val previousRevision = warmingRev
         warming.foreground(false)
         warming.foreground(true)
         runCurrent()
+        return previousRevision
     }
 
     private suspend fun ReadyChatListModel.warm(phase: ChatReadPhase = ChatReadPhase.Ready) {
-        val revision = warmingRev
-        resumeWarming()
+        val revision = resumeWarming()
         awaitWarming(revision, phase)
     }
 
@@ -167,8 +162,7 @@ class HistoryWarmingTest : AppFilesFixture() {
             },
         ) {
             recoverSnapshots(55, threads)
-            val revision = warmingRev
-            resumeWarming()
+            val revision = resumeWarming()
             val running = setOf(started.receive(), started.receive())
             runCurrent()
             assertTrue(started.tryReceive().isFailure)
@@ -187,8 +181,7 @@ class HistoryWarmingTest : AppFilesFixture() {
         withModel(prepare = { recoveryCohort(it) }, expectFailure = true) {
             withGate(recoveringThreads.size) { gate ->
                 recoverSnapshots(55) { null.also { gate.hold() } }
-                val revision = warmingRev
-                resumeWarming()
+                val revision = resumeWarming()
                 gate.awaitEntered()
                 refreshSelectedHistory()
                 gate.open()
@@ -214,8 +207,7 @@ class HistoryWarmingTest : AppFilesFixture() {
             for (retireAuthorization in listOf(false, true)) {
                 withGate(recoveringThreads.size) { gate ->
                     recoverSnapshots(55) { null.also { gate.hold() } }
-                    val revision = warmingRev
-                    resumeWarming()
+                    val revision = resumeWarming()
                     gate.awaitEntered()
                     updates.foreground(false)
                     assertEquals(ChatReadPhase.Idle, warming.state.value.phase)
@@ -307,9 +299,7 @@ class HistoryWarmingTest : AppFilesFixture() {
         val foreground = CompletableDeferred<Unit>()
         val pushBatchReady = CompletableDeferred<Unit>()
         val pushGate = SuspendGate()
-        suspend fun holdPush() {
-            pushGate.hold()
-        }
+        suspend fun holdPush(): Unit = pushGate.hold()
         withModel(
             historyService = { upstream ->
                 object : ConversationHistoryService by upstream {
@@ -371,8 +361,7 @@ class HistoryWarmingTest : AppFilesFixture() {
                         .async { warming.warmThread(CHAT_IN_PROJECT) }
                         .also { pushBatchReady.await() }
                 else null
-            val revision = warmingRev
-            resumeWarming()
+            val revision = resumeWarming()
             completeOnExit(pushGate.release, requestGate.release, foreground) {
                 requestGate.started.await()
                 val push =
@@ -412,8 +401,7 @@ class HistoryWarmingTest : AppFilesFixture() {
                 api.historyCatchUp = { notFoundBatch() }
                 api.historySnapshot = ::holdResponse
             } else api.historyCatchUp = { holdResponse() }
-            val revision = warmingRev
-            resumeWarming()
+            val revision = resumeWarming()
             gate.awaitEntered()
             api.historyRows = { request ->
                 if (request.requestUrl!!.pathSegments[2] == CHAT_IN_PROJECT) {
@@ -476,11 +464,9 @@ class HistoryWarmingTest : AppFilesFixture() {
 
     private suspend fun ReadyChatListModel.assertWarmedAndAnchorSaved() {
         assertEquals(55L, workspaceCache.historySeq(CHAT_IN_PROJECT))
+        val anchor = ConversationAnchor(CHAT_IN_PROJECT, 12f)
         assertTrue(
-            workspaceCache.saveReadingAnchor(
-                CHAT_IN_PROJECT,
-                ConversationAnchor(CHAT_IN_PROJECT, 12f),
-            ),
+            workspaceCache.saveReadingAnchor(CHAT_IN_PROJECT, anchor),
         )
     }
 
@@ -503,8 +489,7 @@ class HistoryWarmingTest : AppFilesFixture() {
             recoverSnapshots(55, listOf(CHAT_IN_PROJECT)) {
                 if (release.isCompleted) statusResponse(403) else null
             }
-            val revision = warmingRev
-            resumeWarming()
+            val revision = resumeWarming()
             completeOnExit(release) {
                 batchReady.await()
                 warming.warmThread(CHAT_IN_PROJECT)
@@ -604,8 +589,7 @@ class HistoryWarmingTest : AppFilesFixture() {
                         }
                     }
                 }
-                val revision = warmingRev
-                resumeWarming()
+                val revision = resumeWarming()
                 firstGate.awaitEntered()
                 history.refresh()
                 history.uiState.first { it.phase == HistoryPhase.Ready }

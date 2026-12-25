@@ -3,26 +3,20 @@ package ai.okou.android.chat
 import ai.okou.android.*
 import ai.okou.android.R
 import ai.okou.android.designsystem.foundations.OkouIconSize
+import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.mutableStateOf
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.*
 import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.*
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.*
 
-@Config(sdk = [35], qualifiers = "en-rUS-w400dp-h1600dp")
+@Config(qualifiers = "en-rUS-w400dp-h1600dp")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 internal class ConversationReplyAlignmentTest : ActivityComposeFixture() {
     @Test
@@ -150,11 +144,8 @@ internal class ConversationReplyAlignmentTest : ActivityComposeFixture() {
                         ),
                     ),
             )
-        val earlierWork =
-            listOf(
-                testReply("Saved /artifacts/ab12cd34ef.pdf", id = "work-1"),
-                testReply("Saved /artifacts/cd34ef56ab.pdf", id = "work-2"),
-            )
+        val reply = testReply("Saved /artifacts/ab12cd34ef.pdf", id = "work-1")
+        val earlierWork = listOf(reply, testReply("Saved /artifacts/cd34ef56ab.pdf", id = "work-2"))
         val replyWithRemaining =
             ConversationMessage(
                 results = listOf(testReply("Final answer text", id = "final-1")),
@@ -242,20 +233,18 @@ internal class ConversationReplyAlignmentTest : ActivityComposeFixture() {
             )
         val shareMessage = testReply("Shared prose text", id = "share-1")
 
-        compose.setContent {
-            OkouTheme {
-                Box(
-                    Modifier.width(pageWidth)
-                        .verticalScroll(rememberScrollState())
-                        .padding(horizontal = ConversationPageInset),
-                ) {
-                    Column(Modifier.fillMaxWidth()) {
-                        ConversationMessageRow(fallbackReply)
-                        ConversationMessageRow(replyWithEarlier)
-                        ConversationMessageRow(systemMessage)
-                        ConversationMessageRow(userMessage)
-                        ConversationShareMessage(shareMessage)
-                    }
+        compose.setSystemThemedContent {
+            Box(
+                Modifier.width(pageWidth)
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = ConversationPageInset),
+            ) {
+                Column(Modifier.fillMaxWidth()) {
+                    ConversationMessageRow(fallbackReply)
+                    ConversationMessageRow(replyWithEarlier)
+                    ConversationMessageRow(systemMessage)
+                    ConversationMessageRow(userMessage)
+                    ConversationShareMessage(shareMessage)
                 }
             }
         }

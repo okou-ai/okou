@@ -6,15 +6,12 @@ import ai.okou.android.api.generated.OrganizationRole
 import android.content.Intent
 import androidx.browser.customtabs.CustomTabsIntent
 import androidx.compose.ui.test.*
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
+import java.util.concurrent.*
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.mockwebserver.MockResponse
-import org.junit.After
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
-import org.junit.Test
+import org.junit.*
+import org.junit.Assert.*
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
@@ -71,7 +68,7 @@ internal class AuthenticatedWebRoutingTest : MainActivityFixture() {
     fun computersManageLimitUsesAuthenticatedWebOrCustomTabsWhenUnsupported() {
         awaitChatList()
         desc("Search").performClick()
-        awaitTagNode("search_type_Computers").performScrollTo().performClick()
+        awaitTagNode("search_type_Computers").scrollAndClick()
         awaitTagNode("cloud-manage-limit").performClick()
 
         val expectedUrl =
@@ -98,7 +95,7 @@ internal class AuthenticatedWebRoutingTest : MainActivityFixture() {
         assertAuthenticatedWebLaunched(firstPartyUrl.toHttpUrl(), "")
         text("External guide").performFirstLinkClick()
         assertCustomTabLaunched(externalUrl)
-        node(planCard).performScrollTo().performClick()
+        node(planCard).scrollAndClick()
         awaitMatch(hasText("Compare plans on Web") and hasAnyAncestor(isDialog())).performClick()
         assertAuthenticatedWebLaunched(planUrl.toHttpUrl(), "Upgrade workspace")
     }
@@ -114,7 +111,7 @@ internal class AuthenticatedWebRoutingTest : MainActivityFixture() {
         }
         awaitChatList(fixture.sourceTitle)
         desc("Search").performClick()
-        awaitTagNode("search_type_Artifacts").performScrollTo().performClick()
+        awaitTagNode("search_type_Artifacts").scrollAndClick()
         awaitLabel(fixture.summary.title).performClick()
         awaitLabel("Workspace settings").performFirstLinkClick()
         assertAuthenticatedWebLaunched(firstPartyUrl.toHttpUrl(), "")
@@ -132,7 +129,7 @@ internal class AuthenticatedWebRoutingTest : MainActivityFixture() {
         }
         awaitChatList(fixture.sourceTitle)
         desc("Search").performClick()
-        awaitTagNode("search_type_Artifacts").performScrollTo().performClick()
+        awaitTagNode("search_type_Artifacts").scrollAndClick()
         awaitLabel(fixture.site.title).performClick()
         awaitLabel("Open in browser").performClick()
         assertCustomTabLaunched("https://pv-private-site.okou.app/")

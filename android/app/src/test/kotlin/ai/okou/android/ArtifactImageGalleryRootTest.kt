@@ -1,8 +1,7 @@
 package ai.okou.android
 
 import ai.okou.android.artifacts.*
-import ai.okou.android.chat.ChatListReadFailure
-import ai.okou.android.chat.ChatReadPhase
+import ai.okou.android.chat.*
 import android.os.Looper
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.key.Key
@@ -16,11 +15,8 @@ import coil3.request.ImageRequest
 import coil3.request.Options
 import java.io.File
 import java.util.UUID
-import java.util.concurrent.CopyOnWriteArrayList
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.*
+import java.util.concurrent.atomic.*
 import okhttp3.mockwebserver.MockResponse
 import okio.Buffer
 import org.junit.Assert.*
@@ -418,7 +414,7 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
         waitIdle { catalog.value.page?.items?.none { it.id == opened.id } == true }
         backToResources()
         text(opened.title).assertDoesNotExist()
-        text(fixture.slides.title).assertIsDisplayed().assertIsFocused()
+        text(fixture.slides.title).assertDisplayedAndFocused()
     }
 
     @Test

@@ -35,7 +35,7 @@ import {
 import type { ReactNode } from "react";
 import { MarkdownEventBody } from "../components/markdown.tsx";
 import { useTranslation } from "react-i18next";
-import { Link } from "../router/link.tsx";
+import { openProjectGit$ } from "../../signals/chat-page/panel-coordinator.ts";
 import { ResizeSeam } from "../okou-page/resize-seam.tsx";
 import { projects$ } from "../../signals/projects/projects.ts";
 import { localCodingAgents$ } from "../../signals/external/feature-switch.ts";
@@ -127,18 +127,15 @@ export function ProjectGitSummary({
 }) {
   const summary = useGet(gitSummaries$).get(folderKey(project))?.summary;
   const localAgentsEnabled = useGet(localCodingAgents$);
+  const open = useSet(openProjectGit$);
   const { t } = useTranslation();
   const base = folderBasename(project.path ?? "");
   const description = `project-git-${list ? "list" : "sidebar"}-${project.id}`;
   return (
-    <Link
-      pathname="/projects/:projectId"
-      options={{
-        pathParams: { projectId: project.id },
-        panel: new URLSearchParams({
-          pnl_type: "local",
-          pnl_projectId: project.id,
-        }),
+    <button
+      type="button"
+      onClick={() => {
+        open(project.id);
       }}
       aria-label={t(
         ($) => {
@@ -147,9 +144,8 @@ export function ProjectGitSummary({
         { name: project.name },
       )}
       aria-describedby={description}
-      title={project.path ?? undefined}
       className={cn(
-        "flex w-full min-w-0 items-center gap-2 rounded-lg px-2 text-nav-copy-muted hover:bg-state-hover hover:text-nav-copy focus-visible:ring-2 focus-visible:ring-ring [&>svg]:shrink-0",
+        "flex w-full min-w-0 items-center gap-2 rounded-lg px-2 text-left text-nav-copy-muted hover:bg-state-hover hover:text-nav-copy focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [&>svg]:shrink-0",
         list ? "h-14 text-base" : "h-8 text-sm",
       )}
     >
@@ -178,7 +174,7 @@ export function ProjectGitSummary({
         )}
         <ChevronRight className="shrink-0" size={14} />
       </span>
-    </Link>
+    </button>
   );
 }
 

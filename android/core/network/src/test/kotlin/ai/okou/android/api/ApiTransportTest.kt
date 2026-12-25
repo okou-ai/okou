@@ -1,13 +1,10 @@
 package ai.okou.android.api
 
-import ai.okou.android.enqueueBody
-import ai.okou.android.requireRequest
+import ai.okou.android.*
 import kotlinx.coroutines.test.runTest
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.*
 import okhttp3.HttpUrl.Companion.toHttpUrl
-import okhttp3.mockwebserver.MockResponse
-import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.*
 import org.junit.Assert.*
 import org.junit.Test
 import retrofit2.Response
@@ -47,7 +44,6 @@ class ApiTransportTest {
 
     private fun withTransport(
         tokens: WorkspaceTokenProvider = WorkspaceTokenProvider { "token" },
-        onUpdateRequired: (RequiredUpdate) -> Unit = {},
         block:
             suspend (
                 MockWebServer,
@@ -56,7 +52,7 @@ class ApiTransportTest {
             ) -> Unit,
     ) = runTest {
         MockWebServer().use { server ->
-            transportFor(server, tokens, onUpdateRequired).use { transport ->
+            transportFor(server, tokens).use { transport ->
                 block(server, transport, transport.createService<PrimaryTransportTestService>())
             }
         }

@@ -2,13 +2,9 @@
 
 package ai.okou.android.instructions
 
-import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.RequiredUpdate
-import ai.okou.android.api.httpError
-import androidx.lifecycle.ViewModelProvider
-import androidx.lifecycle.ViewModelStore
-import androidx.lifecycle.viewmodel.initializer
-import androidx.lifecycle.viewmodel.viewModelFactory
+import ai.okou.android.api.*
+import androidx.lifecycle.*
+import androidx.lifecycle.viewmodel.*
 import androidx.test.core.app.ApplicationProvider
 import java.io.File
 import kotlin.coroutines.CoroutineContext
@@ -83,17 +79,13 @@ internal class PersonalInstructionsCoalescingTest : PersonalInstructionsModelTes
             runCurrent()
         }
 
-        fun runCurrent() {
-            testScope.runCurrent()
-        }
+        fun runCurrent() = testScope.runCurrent()
 
         fun settle() {
             if (!immediate) testScope.runCurrent()
         }
 
-        fun advanceTimeBy(ms: Long) {
-            testScope.testScheduler.advanceTimeBy(ms)
-        }
+        fun advanceTimeBy(ms: Long) = testScope.testScheduler.advanceTimeBy(ms)
 
         fun advance(ms: Long) {
             advanceTimeBy(ms)
@@ -198,9 +190,7 @@ internal class PersonalInstructionsCoalescingTest : PersonalInstructionsModelTes
                 connection.retire()
                 store.detach(identity, connection, owner)
             }
-            for ((scope, _, _) in connections) {
-                scope.cancel()
-            }
+            for ((scope, _, _) in connections) scope.cancel()
             viewModelStores.forEach(ViewModelStore::clear)
             settle()
         }
@@ -214,7 +204,7 @@ internal class PersonalInstructionsCoalescingTest : PersonalInstructionsModelTes
         dir: File = temporary.newFolder(),
         beforeClose: () -> Unit = {},
         block: suspend CoalescingHarness.() -> Unit,
-    ) {
+    ): Unit =
         withDraftStore(storeDispatcher, dir, beforeClose) { store ->
             val harness = CoalescingHarness(this, mainDispatcher, immediate, service, store)
             try {
@@ -223,7 +213,6 @@ internal class PersonalInstructionsCoalescingTest : PersonalInstructionsModelTes
                 harness.tearDown()
             }
         }
-    }
 
     private fun withHarness(
         immediate: Boolean = false,

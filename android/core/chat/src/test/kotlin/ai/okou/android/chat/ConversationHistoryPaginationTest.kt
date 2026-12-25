@@ -1,12 +1,10 @@
 package ai.okou.android.chat
 
-import ai.okou.android.CHAT_PERSONAL
+import ai.okou.android.*
 import ai.okou.android.ChatReplayFixture.uuid
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.HistorySnapshotVariant2
-import ai.okou.android.testHistoryEvent
-import kotlinx.coroutines.test.StandardTestDispatcher
-import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.*
 import org.junit.Assert.*
 import org.junit.Test
 

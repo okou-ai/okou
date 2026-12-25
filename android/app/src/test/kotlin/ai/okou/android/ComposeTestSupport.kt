@@ -1,9 +1,7 @@
 package ai.okou.android
 
 import ai.okou.android.api.generated.ChatArchiveChatThreadsItemServiceTier
-import ai.okou.android.auth.OpeningWorkspace
-import ai.okou.android.auth.SessionModel
-import ai.okou.android.auth.WorkspaceEntryModels
+import ai.okou.android.auth.*
 import ai.okou.android.chat.*
 import ai.okou.android.push.NotificationDestination
 import android.app.Application
@@ -26,18 +24,13 @@ import androidx.activity.ComponentActivity
 import androidx.activity.ComponentDialog
 import androidx.annotation.StringRes
 import androidx.browser.customtabs.CustomTabsIntent
-import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.MotionDurationScale
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.PixelMap
-import androidx.compose.ui.graphics.toPixelMap
-import androidx.compose.ui.input.InputMode
-import androidx.compose.ui.input.InputModeManager
+import androidx.compose.ui.graphics.*
+import androidx.compose.ui.input.*
 import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.PlatformTextInputInterceptor
+import androidx.compose.ui.platform.*
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.AndroidComposeTestRule
@@ -46,33 +39,24 @@ import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
-import androidx.compose.ui.text.TextLayoutResult
-import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.*
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.DpRect
-import androidx.compose.ui.unit.TextUnit
-import androidx.lifecycle.ViewModel
-import androidx.lifecycle.ViewModelProvider
-import androidx.lifecycle.ViewModelStore
-import androidx.lifecycle.viewModelScope
-import androidx.lifecycle.viewmodel.CreationExtras
-import androidx.lifecycle.viewmodel.initializer
-import androidx.lifecycle.viewmodel.viewModelFactory
+import androidx.compose.ui.unit.*
+import androidx.lifecycle.*
+import androidx.lifecycle.viewmodel.*
 import androidx.test.ext.junit.rules.ActivityScenarioRule
 import java.io.ByteArrayOutputStream
 import java.util.concurrent.TimeUnit
 import kotlin.math.abs
 import kotlinx.coroutines.*
-import kotlinx.coroutines.test.TestScope
-import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.*
 import okhttp3.mockwebserver.MockResponse
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.junit.runners.model.MultipleFailureException
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.RuntimeEnvironment
+import org.robolectric.*
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowDialog
@@ -130,11 +114,7 @@ internal interface ComposeRuleFixture {
         useUnmergedTree: Boolean = false,
     ) = compose.onNodeWithText(label, substring = substring, useUnmergedTree = useUnmergedTree)
 
-    fun desc(
-        label: String,
-        substring: Boolean = false,
-        useUnmergedTree: Boolean = false,
-    ) =
+    fun desc(label: String, substring: Boolean = false, useUnmergedTree: Boolean = false) =
         compose.onNodeWithContentDescription(
             label,
             substring = substring,
@@ -182,13 +162,12 @@ internal interface ComposeRuleFixture {
                 "search_type_Workflows",
                 "search_type_Connectors",
             )) {
-            tag(chipTag).performScrollTo().assertIsDisplayed()
+            tag(chipTag).scrollAndAssertDisplayed()
         }
     }
 
-    fun SemanticsNodeInteraction.assertRawDraft(expected: String) {
+    fun SemanticsNodeInteraction.assertRawDraft(expected: String) =
         assertEquals(expected, fetchSemanticsNode().config[SemanticsProperties.InputText].text)
-    }
 
     fun SemanticsNodeInteraction.selectNextSuggestion() = performKeyInput {
         pressKey(Key.DirectionDown)
@@ -344,6 +323,7 @@ internal interface MainActivityComposeFixture : ComposeRuleFixture {
 }
 
 @RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
 internal abstract class ActivityComposeFixture : ComposeRuleFixture {
     @get:Rule override val compose = createAndroidComposeRule<ComponentActivity>()
 }
@@ -354,6 +334,7 @@ internal abstract class MainActivityFixture : MainActivityComposeFixture {
 }
 
 @RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
 internal abstract class ContentComposeFixture : ComposeRuleFixture {
     @get:Rule override val compose = createComposeRule()
 }
@@ -446,10 +427,7 @@ internal fun hasFindMatchCount(count: Int): SemanticsMatcher =
 internal val WorkspaceKeyboardInputModeManager = keyboardInputModeManager()
 
 internal inline fun <A : ComponentActivity> AndroidComposeTestRule<ActivityScenarioRule<A>, A>
-    .withKeyboardInput(
-    recreate: Boolean = true,
-    block: () -> Unit,
-) =
+    .withKeyboardInput(recreate: Boolean = true, block: () -> Unit) =
     withTouchMode(false) {
         if (recreate) activityRule.scenario.recreate()
         block()
@@ -531,8 +509,8 @@ internal fun ComposeTestRule.waitThroughRetries(condition: () -> Boolean) {
     }
 }
 
-internal fun ComposeTestRule.waitForRetryError(message: String) {
-    waitThroughRetries { onAllNodesWithText(message).fetchSemanticsNodes().isNotEmpty() }
+internal fun ComposeTestRule.waitForRetryError(message: String): Unit = waitThroughRetries {
+    onAllNodesWithText(message).fetchSemanticsNodes().isNotEmpty()
 }
 
 internal fun ComposeTestRule.openChatListSettings(settings: String = "Settings") {
@@ -620,6 +598,21 @@ internal fun SemanticsNodeInteraction.copyTable() {
 }
 
 private const val FOCUS_OUTLINE_COLOR_TOLERANCE = 1.01f / 255f
+
+internal fun SemanticsNodeInteraction.scrollAndClick() = performScrollTo().performClick()
+
+internal fun SemanticsNodeInteraction.scrollAndAssertDisplayed() =
+    performScrollTo().assertIsDisplayed()
+
+internal fun SemanticsNodeInteraction.assertEnabledAndClick() = assertIsEnabled().performClick()
+
+internal fun SemanticsNodeInteraction.assertDisplayedAndClick() = assertIsDisplayed().performClick()
+
+internal fun SemanticsNodeInteraction.assertDisplayedAndFocused() =
+    assertIsDisplayed().assertIsFocused()
+
+internal fun SemanticsNodeInteraction.assertDisplayedAndEnabled() =
+    assertIsDisplayed().assertIsEnabled()
 
 internal fun SemanticsNodeInteraction.pixels() = captureToImage().toPixelMap()
 
@@ -813,12 +806,10 @@ internal inline fun withQualifiers(
     qualifiers: String,
     noinline recreate: (() -> Unit)? = null,
     block: () -> Unit,
-) {
-    withQualifiers {
-        RuntimeEnvironment.setQualifiers(qualifiers)
-        recreate?.invoke()
-        block()
-    }
+): Unit = withQualifiers {
+    RuntimeEnvironment.setQualifiers(qualifiers)
+    recreate?.invoke()
+    block()
 }
 
 internal inline fun withCheckedActivities(app: Application, block: () -> Unit) {
@@ -889,10 +880,7 @@ internal fun ComposeContentTestRule.setOkouContent(
     content: @Composable () -> Unit,
 ) = setContent { OkouTheme(dark = dark, content = content) }
 
-internal inline fun MainActivityComposeFixture.withLargeText(
-    scale: Float = 2f,
-    block: () -> Unit,
-) =
+internal inline fun MainActivityComposeFixture.withLargeText(scale: Float = 2f, block: () -> Unit) =
     withTestFontScale(scale, recreate = { compose.activityRule.scenario.recreate() }) {
         assertEquals(scale, compose.activity.resources.configuration.fontScale, 0f)
         block()

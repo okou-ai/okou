@@ -251,6 +251,11 @@ internal fun sniffStagedImageMimeType(file: File): String? {
     return if (isSvgDocument(file)) "image/svg+xml" else null
 }
 
+internal data class ProviderMimeProbe(
+    val rawType: String?,
+    val streamTypes: List<String>? = null,
+)
+
 internal data class ResolvedAttachmentMetadata(
     val attachment: DraftChatAttachment,
     val sniffStagedImage: Boolean = false,
@@ -285,18 +290,21 @@ internal fun ContentResolver.attachmentMetadata(
 internal fun ContentResolver.resolveAttachmentMetadata(
     uri: Uri,
     clipMimeHint: String? = null,
+    providerMimeProbe: ProviderMimeProbe? = null,
 ): ResolvedAttachmentMetadata {
     var filename = uri.lastPathSegment?.substringAfterLast('/')?.takeIf { it.isNotBlank() }
     var size: Long? = null
-    var rawType: String? = null
+    var rawType: String? = providerMimeProbe?.rawType
     var resolvedType: String? = null
     var failure: AttachmentFailure? = null
     try {
-        rawType = getType(uri)
+        if (providerMimeProbe == null) {
+            rawType = getType(uri)
+        }
         resolvedType = rawType.toSpecificMimeType()
         if (resolvedType == null) {
-            resolvedType =
-                getStreamTypes(uri, "*/*")?.firstNotNullOfOrNull { it.toSpecificMimeType() }
+            val streams = providerMimeProbe?.streamTypes ?: getStreamTypes(uri, "*/*")?.asList()
+            resolvedType = streams?.firstNotNullOfOrNull { it.toSpecificMimeType() }
         }
         query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)
             ?.use { cursor ->

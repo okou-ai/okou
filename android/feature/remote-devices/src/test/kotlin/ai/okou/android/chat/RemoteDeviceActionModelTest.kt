@@ -1,8 +1,7 @@
 package ai.okou.android.chat
 
 import ai.okou.android.*
-import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.httpError
+import ai.okou.android.api.*
 import ai.okou.android.chat.FollowupDelivery as Delivery
 import ai.okou.android.chat.FollowupState as Followup
 import ai.okou.android.chat.RemoteDeviceAccessTarget as Target
@@ -13,9 +12,7 @@ import ai.okou.android.chat.RemoteDeviceActionModel.DirectoryStatus
 import ai.okou.android.chat.RemoteDeviceActionModel.Status
 import ai.okou.android.chat.RemoteDeviceService as DeviceService
 import ai.okou.android.chat.RemoteWireService as WireService
-import ai.okou.android.remotedevices.RemoteDeviceDuration
-import ai.okou.android.remotedevices.RemoteDeviceHostLiveState
-import ai.okou.android.remotedevices.runStep
+import ai.okou.android.remotedevices.*
 import java.io.IOException
 import java.util.Locale
 import kotlin.time.Clock
@@ -29,8 +26,7 @@ import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.test.*
 import kotlinx.serialization.json.*
-import okhttp3.mockwebserver.MockResponse
-import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.*
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -592,23 +588,12 @@ internal class RemoteDeviceActionModelTest : RemoteDeviceActionFixture() {
             }
 
             for (duration in durations) {
-                api.approveRemoteDeviceService(
-                    deviceId = deviceId,
-                    target = Target.EXEC,
-                    threadId = threadId,
-                    duration = duration,
-                )
+                api.approveRemoteDeviceService(deviceId, Target.EXEC, threadId, duration)
                 val singleBody = server.assertAuthorizedJson("PUT", servicePath)
                 if (duration == RemoteDeviceDuration.HOUR_1) assertNull(singleBody["expiresIn"])
                 else assertEquals(duration.wireValue, singleBody.str("expiresIn"))
 
-                api.approveRemoteDeviceService(
-                    deviceId = deviceId,
-                    target = Target.CONTROL,
-                    threadId = threadId,
-                    duration = duration,
-                    batch = batch,
-                )
+                api.approveRemoteDeviceService(deviceId, Target.CONTROL, threadId, duration, batch)
                 val batchBody =
                     server.assertAuthorizedJson("POST", "/api/remote-devices/batch-approval")
                 assertEquals(duration.wireValue, batchBody.str("expiresIn"))
@@ -641,13 +626,8 @@ internal class RemoteDeviceActionModelTest : RemoteDeviceActionFixture() {
             assertEquals("Bearer $token", recorded.getHeader("Authorization"))
         }
 
-    private fun MockWebServer.assertAuthorizedJson(
-        method: String,
-        path: String,
-        token: String = "test-token",
-    ) =
-        Json.parseToJsonElement(assertAuthorizedRequest(method, path, token).body.readUtf8())
-            .jsonObject
+    private fun MockWebServer.assertAuthorizedJson(method: String, path: String) =
+        Json.parseToJsonElement(assertAuthorizedRequest(method, path).body.readUtf8()).jsonObject
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -727,9 +707,8 @@ internal class RemoteDeviceReceiptTest : RemoteDeviceActionFixture() {
             withFixture { fixture ->
                 val gate = CompletableDeferred<Unit>()
                 if (mode != "legacy-404") {
-                    fixture.enableUnified(
-                        services = listOf(servicePolicy(WireService.EXEC, RemoteWireAction.ASK)),
-                    )
+                    val services = listOf(servicePolicy(WireService.EXEC, RemoteWireAction.ASK))
+                    fixture.enableUnified(services = services)
                 }
                 when (mode) {
                     "legacy-404" -> fixture.beforeGrant = {
@@ -1282,12 +1261,8 @@ internal abstract class RemoteDeviceActionFixture {
             grants += threadId to deviceId
             beforeGrant()
             grantConfirmed = true
-            return ApprovedRemoteDevice(
-                deviceId,
-                "Desktop",
-                true,
-                (clock.now() + 1.hours).toString(),
-            )
+            val accessExpiresAt = (clock.now() + 1.hours).toString()
+            return ApprovedRemoteDevice(deviceId, "Desktop", true, accessExpiresAt)
         }
 
         override suspend fun approveRemoteDeviceService(
@@ -1380,9 +1355,7 @@ internal abstract class RemoteDeviceActionFixture {
             servicePolicy(it, action, expiresAt)
         }
 
-    protected fun Fixture.setServicePolicies(
-        vararg policies: Pair<WireService, RemoteWireAction>,
-    ) {
+    protected fun Fixture.setServicePolicies(vararg policies: Pair<WireService, RemoteWireAction>) {
         servicePolicies = policies.map { (service, action) -> servicePolicy(service, action) }
     }
 

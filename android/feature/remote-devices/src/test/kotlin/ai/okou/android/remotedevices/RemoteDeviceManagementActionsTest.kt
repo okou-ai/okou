@@ -1,7 +1,6 @@
 package ai.okou.android.remotedevices
 
-import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.httpError
+import ai.okou.android.api.*
 import ai.okou.android.remotedevices.RemoteDeviceFeedbackKind.DeleteFailed
 import ai.okou.android.remotedevices.RemoteDeviceFeedbackKind.RenameFailed
 import ai.okou.android.remotedevices.RemoteDeviceFeedbackKind.RevocationPending
@@ -9,11 +8,9 @@ import ai.okou.android.remotedevices.RemoteDeviceMutationResult.Cancelled
 import ai.okou.android.remotedevices.RemoteDeviceMutationResult.Failed
 import ai.okou.android.remotedevices.RemoteDeviceMutationResult.Succeeded
 import java.io.IOException
+import kotlinx.coroutines.*
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.test.TestScope
-import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.*
 import org.junit.Assert.*
 import org.junit.Test
 

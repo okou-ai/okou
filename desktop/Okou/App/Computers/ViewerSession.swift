@@ -8,7 +8,7 @@ final class ViewerSession {
   enum Mode { case desktop, terminal }
   let mode: Mode
   private(set) var recent: [String]
-  var quality = DesktopQuality.fullHD {
+  var quality: DesktopQuality {
     didSet {
       if oldValue != quality { start() }
     }
@@ -31,9 +31,13 @@ final class ViewerSession {
   @ObservationIgnored private var decoder = ComputerVideoDecoder()
   @ObservationIgnored private(set) var last: ComputerVideoDecoder.Picture?
 
-  init(computer: RemoteComputer, client: ComputerClient, mode: Mode, recent: [String]) {
+  init(
+    computer: RemoteComputer, client: ComputerClient, mode: Mode, recent: [String],
+    quality: DesktopQuality
+  ) {
     self.mode = mode
     self.recent = recent
+    self.quality = quality
     self.computer = computer
     self.client = client
   }

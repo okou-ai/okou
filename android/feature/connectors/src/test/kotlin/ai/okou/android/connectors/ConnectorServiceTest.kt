@@ -1,9 +1,7 @@
 package ai.okou.android.connectors
 
 import ai.okou.android.*
-import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.WorkspaceTokenProvider
-import ai.okou.android.api.httpError
+import ai.okou.android.api.*
 import ai.okou.android.connectors.ConnectorMemberApprovalTarget as ApprovalTarget
 import ai.okou.android.connectors.ConnectorTarget as Target
 import java.net.ConnectException
@@ -117,12 +115,8 @@ class ConnectorServiceTest {
     @Test
     fun oauthReceiptIsBoundToTheAttemptAndConnector() = withConnectorService { fixture, service ->
         val method = service.detail("gmail").methods.single()
-        val pending =
-            service.start(
-                ConnectorAccountTarget(Target.Builtin("gmail"), null),
-                method,
-                emptyMap(),
-            ) as ConnectorAuthorization.Browser
+        val target = ConnectorAccountTarget(Target.Builtin("gmail"), null)
+        val pending = service.start(target, method, emptyMap()) as ConnectorAuthorization.Browser
         assertEquals(CONNECTOR_AUTHORIZATION_URL, pending.url.toString())
         assertEquals(CONNECTOR_OAUTH_ATTEMPT, pending.attemptId)
         assertNull(service.oauthCompletion("gmail", pending.attemptId))

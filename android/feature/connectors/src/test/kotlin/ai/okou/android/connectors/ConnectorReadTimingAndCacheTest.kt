@@ -6,9 +6,7 @@ import ai.okou.android.connectors.ConnectorAccountPolicyChoice as PolicyChoice
 import ai.okou.android.connectors.ConnectorTarget as Target
 import ai.okou.android.state.ConnectorDirectoryScope
 import androidx.lifecycle.viewModelScope
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.Executors
-import java.util.concurrent.TimeUnit
+import java.util.concurrent.*
 import kotlin.coroutines.CoroutineContext
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TestTimeSource
@@ -215,9 +213,8 @@ internal class ConnectorReadTimingAndCacheTest : ConnectorModelTestFixture() {
                 override fun isDispatchNeeded(context: CoroutineContext): Boolean =
                     Thread.currentThread() !== mainThread
 
-                override fun dispatch(context: CoroutineContext, block: Runnable) {
+                override fun dispatch(context: CoroutineContext, block: Runnable) =
                     executor.execute(block)
-                }
             }
         try {
             var isAuthorized = true
@@ -231,9 +228,7 @@ internal class ConnectorReadTimingAndCacheTest : ConnectorModelTestFixture() {
                 onSessionFailure = { error ->
                     sessionFailures++
                     isAuthorized = false
-                    if (!firstFailure.complete(error)) {
-                        secondFailure.complete(error)
-                    }
+                    if (!firstFailure.complete(error)) secondFailure.complete(error)
                 },
             ) { fixture, model ->
                 model.setOpen(true)
@@ -526,11 +521,8 @@ internal class ConnectorReadTimingAndCacheTest : ConnectorModelTestFixture() {
                 fixture.onAccountListReply = null
                 fixture.denyPolicyReads = true
                 fixture.policyReadReplyGate = restartedPolicyGate
-                policies.savePolicy(
-                    Target.Builtin("slack"),
-                    CONNECTOR_SLACK_ACCOUNT,
-                    PolicyChoice.AllowHour,
-                )
+                val builtin = Target.Builtin("slack")
+                policies.savePolicy(builtin, CONNECTOR_SLACK_ACCOUNT, PolicyChoice.AllowHour)
                 policies.awaitPolicyFailure()
             } finally {
                 fixture.detailReplyGate = null

@@ -1,8 +1,6 @@
 package ai.okou.android.chat
 
-import ai.okou.android.CHAT_PERSONAL
-import ai.okou.android.ComposerApiFixture
-import ai.okou.android.jsonResponse
+import ai.okou.android.*
 import java.io.Closeable
 import java.util.Locale
 import kotlin.time.Clock
@@ -59,10 +57,7 @@ internal fun bankingStatusFixture(
                     else emptyList(),
                 if (repair)
                     listOf(
-                        BankingRepairInstitution(
-                            "institution-login",
-                            "Other Bank",
-                        ),
+                        BankingRepairInstitution("institution-login", "Other Bank"),
                     )
                 else emptyList(),
             )

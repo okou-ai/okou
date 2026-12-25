@@ -1,55 +1,12 @@
 package ai.okou.android
 
-import ai.okou.android.api.generated.AcceptedInput
-import ai.okou.android.api.generated.ChatArchive
-import ai.okou.android.api.generated.ChatEvents
-import ai.okou.android.api.generated.ChatSnapshot
-import ai.okou.android.api.generated.ComposerDraft
-import ai.okou.android.api.generated.CreateThreadRequest
-import ai.okou.android.api.generated.CreatedThread
-import ai.okou.android.api.generated.HistorySnapshot
-import ai.okou.android.api.generated.Indicators
-import ai.okou.android.api.generated.ProjectArchive
-import ai.okou.android.api.generated.ProjectEvents
-import ai.okou.android.api.generated.ProjectSnapshot
-import ai.okou.android.api.generated.ReadState
-import ai.okou.android.api.generated.ReorderProjectRequest
-import ai.okou.android.api.generated.SendRequestVariant1
-import ai.okou.android.api.generated.SendRequestVariant4
-import ai.okou.android.api.generated.SetThreadModelRequest
-import ai.okou.android.api.generated.ThreadDetail
-import ai.okou.android.chat.AssistantRecoveryService
-import ai.okou.android.chat.ChatChanges
-import ai.okou.android.chat.ChatComposerService
-import ai.okou.android.chat.ChatHistoryWarmingService
-import ai.okou.android.chat.ChatListService
-import ai.okou.android.chat.ConfirmedProject
-import ai.okou.android.chat.ConversationHistoryService
-import ai.okou.android.chat.HistoryBatch
-import ai.okou.android.chat.HistoryCursor
-import ai.okou.android.chat.HistoryEvent
-import ai.okou.android.chat.HistoryPage
-import ai.okou.android.chat.InputObservation
-import ai.okou.android.chat.RealtimePhase
-import ai.okou.android.chat.RealtimeService
-import ai.okou.android.chat.RealtimeSnapshot
-import ai.okou.android.chat.RunOutputSignal
-import ai.okou.android.chat.RunOutputTarget
-import ai.okou.android.chat.SearchArtifactPage
-import ai.okou.android.chat.SearchMessageHit
-import ai.okou.android.chat.ServerDraftTarget
-import ai.okou.android.chat.WorkspaceSearchService
-import ai.okou.android.chat.plainDraftDocument
-import ai.okou.android.settings.ModelAccountSubscriptions
-import ai.okou.android.settings.SubscriptionResetResult
-import ai.okou.android.settings.UserModelCatalog
-import ai.okou.android.settings.WorkspaceBillingSummary
+import ai.okou.android.api.generated.*
+import ai.okou.android.chat.*
+import ai.okou.android.settings.*
 import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.*
 import kotlinx.serialization.json.Json
 
 /** A single external backend for fixtures that simulate a whole workspace. */
@@ -264,9 +221,8 @@ class TestRealtimeService : RealtimeService {
         }
     }
 
-    fun output(signal: RunOutputSignal) {
+    fun output(signal: RunOutputSignal) =
         check(chunks.trySend(checkNotNull(target.value) to signal).isSuccess)
-    }
 
     fun invalidate(changes: ChatChanges = ChatChanges(resync = true)) {
         snapshot.value =

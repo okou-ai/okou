@@ -1,63 +1,27 @@
 package ai.okou.android.chat
 
-import ai.okou.android.CHAT_DATE
-import ai.okou.android.CHAT_PERSONAL
-import ai.okou.android.CHAT_PROJECT
-import ai.okou.android.ComposeRuleFixture
-import ai.okou.android.DirectoryReturnFocus
-import ai.okou.android.OkouTheme
+import ai.okou.android.*
 import ai.okou.android.api.generated.Indicators
 import ai.okou.android.api.generated.IndicatorsThreadsValue as IndicatorValue
 import ai.okou.android.auth.WorkspaceIdentity
-import ai.okou.android.bounds
-import ai.okou.android.pixels
-import ai.okou.android.setOkouContent
-import ai.okou.android.testConfirmedChat
-import ai.okou.android.testModel
-import ai.okou.android.withTouchMode
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.runtime.SideEffect
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.*
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.test.SemanticsMatcher
-import androidx.compose.ui.test.SemanticsNodeInteraction
-import androidx.compose.ui.test.assert
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsEnabled
-import androidx.compose.ui.test.assertIsFocused
-import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.assertIsNotSelected
-import androidx.compose.ui.test.assertIsSelected
-import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.semantics.*
+import androidx.compose.ui.test.*
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performKeyInput
-import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performSemanticsAction
-import androidx.compose.ui.test.performTextReplacement
-import androidx.compose.ui.test.pressKey
 import androidx.lifecycle.ViewModelStore
 import kotlin.math.abs
 import kotlinx.coroutines.Dispatchers
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertSame
-import org.junit.Assert.assertTrue
-import org.junit.Rule
-import org.junit.Test
+import org.junit.*
+import org.junit.Assert.*
 import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.RuntimeEnvironment
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
+import org.robolectric.*
+import org.robolectric.annotation.*
 
 private const val MENU_CHAT_A = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
 private const val MENU_CHAT_B = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
@@ -329,10 +293,7 @@ internal class ChatListMenuUiTest : ComposeRuleFixture {
             mutableStateOf(
                 ChatListUiState(
                     projectList =
-                        ProjectListUiState(
-                            rows = listOf(project),
-                            source = ChatListSource.Network,
-                        ),
+                        ProjectListUiState(listOf(project), source = ChatListSource.Network),
                 ),
             )
         val showList = mutableStateOf(true)
@@ -354,9 +315,7 @@ internal class ChatListMenuUiTest : ComposeRuleFixture {
         dialogText("Delete project").assertIsEnabled()
         compose.runOnIdle {
             state.value =
-                state.value.copy(
-                    inFlightProjectMoves = mapOf(CHAT_PERSONAL to setOf(CHAT_PROJECT)),
-                )
+                state.value.copy(inFlightProjectMoves = mapOf(CHAT_PERSONAL to setOf(CHAT_PROJECT)))
         }
         dialogText("Delete project").assertIsNotEnabled()
         compose.runOnIdle { showList.value = false }

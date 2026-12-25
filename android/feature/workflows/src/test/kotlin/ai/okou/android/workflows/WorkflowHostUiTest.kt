@@ -10,27 +10,21 @@ import ai.okou.android.state.WorkflowTab
 import android.content.ClipboardManager
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.ui.input.InputMode
-import androidx.compose.ui.input.InputModeManager
+import androidx.compose.runtime.*
+import androidx.compose.ui.input.*
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.lifecycle.ViewModelProvider
-import androidx.lifecycle.ViewModelStore
-import androidx.lifecycle.viewmodel.initializer
-import androidx.lifecycle.viewmodel.viewModelFactory
+import androidx.lifecycle.*
+import androidx.lifecycle.viewmodel.*
 import java.time.LocalDate
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonNull
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
-import org.junit.Rule
-import org.junit.Test
+import org.junit.*
+import org.junit.Assert.*
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
@@ -275,11 +269,8 @@ class WorkflowHostUiTest {
                     store,
                     viewModelFactory {
                         initializer {
-                            WorkflowModel(
-                                WorkflowService(WorkflowModelTestFixture.Service()),
-                                { true },
-                                {},
-                            )
+                            val service = WorkflowService(WorkflowModelTestFixture.Service())
+                            WorkflowModel(service, { true }, {})
                         }
                     },
                 )[WorkflowModel::class.java]
@@ -453,10 +444,8 @@ class WorkflowHostUiTest {
                 createdAt = "2026-12-06T00:00:00.000Z",
                 canPublish = true,
             )
-        val editing =
-            WorkflowEditSession.Rule(
-                WorkflowEdit.Rule(id = null, original = RuleFields(ScheduleFields("UTC"))),
-            )
+        val rule = WorkflowEdit.Rule(id = null, original = RuleFields(ScheduleFields("UTC")))
+        val editing = WorkflowEditSession.Rule(rule)
         val writing = mutableStateOf(false)
         mountEditor(detail, editing, model) { WorkflowState().copy(writing = writing.value) }
         compose.onNodeWithText("09:00").performClick()

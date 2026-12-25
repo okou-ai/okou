@@ -8,17 +8,14 @@ import coil3.BitmapImage
 import coil3.ImageLoader
 import coil3.request.ImageRequest
 import coil3.request.SuccessResult
-import java.io.ByteArrayOutputStream
-import java.io.File
+import java.io.*
 import java.util.Base64
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.RuntimeEnvironment
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
+import org.robolectric.*
+import org.robolectric.annotation.*
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
@@ -28,11 +25,10 @@ internal class CustomConnectorIconNormalizerTest {
         width: Int,
         height: Int,
         format: Bitmap.CompressFormat = Bitmap.CompressFormat.PNG,
-        fillColor: Int = Color.rgb(32, 128, 224),
     ): ByteArray {
         val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         return try {
-            Canvas(bitmap).drawColor(fillColor)
+            Canvas(bitmap).drawColor(Color.rgb(32, 128, 224))
             val output = ByteArrayOutputStream()
             assertTrue(bitmap.compress(format, 95, output))
             output.toByteArray()

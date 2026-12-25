@@ -112,13 +112,8 @@ internal class WorkspaceNavigationInvariantsTest {
         val source = ConversationLinkSource("source-1", null)
         val stepChat = detailStack(baseMain)
         val stepResources = detailStack(resources, baseMain)
-        val resourcesLinkReturn =
-            linkReturn(
-                chatA,
-                source,
-                WorkspaceNavigation(target = chatA, chatResourcesId = chatA.id),
-                fromPreview = true,
-            )
+        val navigation = WorkspaceNavigation(target = chatA, chatResourcesId = chatA.id)
+        val resourcesLinkReturn = linkReturn(chatA, source, navigation, fromPreview = true)
         val stepResourcesSource =
             detailStackForLinks(
                 target = chatA,
@@ -235,10 +230,8 @@ internal class WorkspaceNavigationInvariantsTest {
         assertNull(
             resolveStackDirection(stepWorkflow.map(Screen::key), stepWorkflowChat.map(Screen::key)),
         )
-        assertEquals(
-            Direction.Push,
-            workspaceScreenDirection(stepWorkflow.last(), stepWorkflowChat.last()),
-        )
+        val actual = workspaceScreenDirection(stepWorkflow.last(), stepWorkflowChat.last())
+        assertEquals(Direction.Push, actual)
         assertEquals(
             Direction.Pop,
             workspaceScreenDirection(stepWorkflowChat.last(), stepWorkflow.last()),
@@ -491,12 +484,8 @@ internal class WorkspaceNavigationInvariantsTest {
         assertDirectionPushPop(before.last(), after.last(), motion)
     }
 
-    private fun assertOuterPushPopRoundTrip(
-        before: List<Screen>,
-        after: List<Screen>,
-    ) {
+    private fun assertOuterPushPopRoundTrip(before: List<Screen>, after: List<Screen>): Unit =
         assertStackRoundTrip(before.map { it.key }, after.map { it.key })
-    }
 
     private fun assertStackRoundTrip(before: List<Any>, after: List<Any>) {
         assertEquals(after.distinct().size, after.size)
@@ -556,11 +545,9 @@ internal class WorkspaceNavigationInvariantsTest {
     private fun assertDirectionInPlace(
         from: WorkspaceDetailRoute,
         vararg destinations: WorkspaceDetailRoute,
-    ) {
-        destinations.forEach { destination ->
-            val diagnostic = "Expected in-place transition from $from to $destination"
-            assertNull(diagnostic, workspaceDetailTransition(from, destination, null))
-        }
+    ) = destinations.forEach { destination ->
+        val diagnostic = "Expected in-place transition from $from to $destination"
+        assertNull(diagnostic, workspaceDetailTransition(from, destination, null))
     }
 
     private fun WorkspaceDetailRoute.inlineArtifact(

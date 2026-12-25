@@ -321,6 +321,126 @@ test(
     assert.equal(await page.title(), "Checkout");
     assert.equal(await page.locator("output").textContent(), "");
     await t.test(
+      "check confirms the selected radio without replaying a click",
+      async () => {
+        await page.route("https://shop.test/plans", (route) =>
+          route.fulfill({
+            contentType: "text/html",
+            body: `<form>
+            <label><input type="radio" name="plan" value="monthly" checked>Monthly</label>
+            <label><input type="radio" name="plan" value="blocked">Blocked</label>
+            <label><input type="radio" name="plan" value="reset">Reset</label>
+            <label><input type="radio" name="plan" value="replace">Replace</label>
+            <label><input type="radio" name="plan" value="annual">Annual</label>
+          </form>
+          <script>
+            document.onclick = e => {
+              document.title += e.target.value + "!";
+              if (e.target.value === "blocked") e.preventDefault();
+              if (e.target.value === "replace") e.target.replaceWith(e.target.cloneNode());
+            };
+            document.onchange = e => {
+              if (e.target.value === "reset") e.target.form.reset();
+            };
+          </script>`,
+          }),
+        );
+        await page.goto("https://shop.test/plans");
+        snapshot = await cli("snapshot", "-i");
+        for (const plan of ["Blocked", "Reset"]) {
+          await assert.rejects(
+            cli("check", ref(plan)),
+            /Checked state unconfirmed/,
+          );
+          assert.equal(await page.getByLabel("Monthly").isChecked(), true);
+        }
+        // The clone looks selected but is no longer the verified target.
+        await assert.rejects(
+          cli("check", ref("Replace")),
+          /Checked state unconfirmed/,
+        );
+        assert.equal(await page.getByLabel("Replace").isChecked(), true);
+        await cli("check", ref("Annual"));
+        await cli("check", ref("Annual"));
+        assert.equal(await page.getByLabel("Annual").isChecked(), true);
+        assert.equal(await page.title(), "blocked!reset!replace!annual!");
+        await cli("click", ref("Annual"));
+        assert.equal(
+          await page.title(),
+          "blocked!reset!replace!annual!annual!",
+        );
+      },
+    );
+    await t.test(
+      "use the file chooser opened by one click among identical inputs",
+      async () => {
+        await page.route("https://shop.test/receipts", (route) =>
+          route.fulfill({
+            contentType: "text/html",
+            body:
+              Array.from(
+                { length: 7 },
+                (_, i) =>
+                  `<div><button onclick="this.nextElementSibling.click()">Receipt ${i + 1}</button>
+             <input type="file" hidden accept="application/pdf"></div>`,
+              ).join("") + "<button>Cancel</button>",
+          }),
+        );
+        await page.goto("https://shop.test/receipts");
+        snapshot = await cli("snapshot", "-i");
+        const tab = (await request("tabs")).tabs.find((item) => item.busy).id;
+        async function exchange(kind, { binding = randomUUID(), ...args }) {
+          let response = await request(kind, { binding, ...args });
+          while (response.next === "wait")
+            response = await request("continue", { binding });
+          return response;
+        }
+        const choose = (args) =>
+          exchange("action", { op: "uploads.choose", args: { tab, ...args } });
+        const fields = (await choose()).result.items;
+        assert.equal(fields.length, 7);
+        assert.equal(new Set(fields.map((item) => item.label)).size, 1);
+        async function capture(label) {
+          const armed = await choose({ nextClick: true });
+          const chooser = armed.result.chooser;
+          assert.ok(chooser);
+          await cli("click", ref(label));
+          const selected = await choose({ chooser });
+          assert.ok((await choose({ chooser })).error);
+          return selected;
+        }
+        const start = (field, binding) =>
+          exchange("action", {
+            binding,
+            op: "uploads.attach",
+            args: { field, file: { name: "five.pdf", size: 4 } },
+          });
+        const finish = (binding) =>
+          exchange("continue", { binding, offset: 0, chunk: btoa("test") });
+        assert.match((await capture("Cancel")).error, /No unique file chooser/);
+        const previous = (await capture("Receipt 1")).result.items[0];
+        const stale = randomUUID();
+        assert.equal((await start(previous.field, stale)).next, "write");
+        const selected = await capture("Receipt 5");
+        assert.match((await finish(stale)).error, /Upload target changed/);
+        assert.equal(selected.result.items.length, 1);
+        const { field, accept } = selected.result.items[0];
+        assert.equal(accept, "application/pdf");
+        const binding = randomUUID();
+        assert.equal((await start(field, binding)).next, "write");
+        assert.equal((await finish(binding)).result.attached, true);
+        assert.match((await start(field)).error, /Upload target changed/);
+        assert.deepEqual(
+          await page
+            .locator("input")
+            .evaluateAll((nodes) =>
+              nodes.map((node) => node.files[0]?.name ?? ""),
+            ),
+          ["", "", "", "", "five.pdf", "", ""],
+        );
+      },
+    );
+    await t.test(
       "read and set ARIA switches and checkboxes once, even with a stale snapshot",
       async () => {
         await page.route("https://shop.test/preferences", (route) =>

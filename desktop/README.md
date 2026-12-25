@@ -71,10 +71,12 @@ The viewer uses the bundled node's private iroh mux. Desktop and Terminal
 each require a separate single-use grant. The session never stores screen images
 on disk. **Display** offers display switching on supported hosts, zoom, and
 capture ceilings of 1080p (default), 1440p or 2160p. Confirming a new ceiling
-reconnects in view-only mode. Pinch to zoom. With local shortcuts, use ⌘0 to
-fit or ⌘1 for actual pixels. Drag to pan in view-only mode, or use **Pan**
-while controlling. Click the connection indicator for resolution, capture limit,
-route, latency and frame rate.
+reconnects in view-only mode. Desktop remembers the confirmed limit for each
+computer until you switch workspaces, sign out or quit Okou.
+
+Pinch to zoom. With local shortcuts, use ⌘0 to fit or ⌘1 for actual pixels.
+Drag to pan in view-only mode, or use **Pan** while controlling. Click the
+connection indicator for resolution, capture limit, route, latency and frame rate.
 
 Open **Clipboard** even while viewing. On supported desktops, take control to
 preview and send a new local copy. To receive text or an image, copy it while

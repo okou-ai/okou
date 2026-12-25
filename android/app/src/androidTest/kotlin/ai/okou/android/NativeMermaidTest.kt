@@ -1,17 +1,12 @@
 package ai.okou.android
 
-import ai.okou.android.chat.ConversationMermaidRenderer
-import ai.okou.android.chat.MermaidRenderRequest
+import ai.okou.android.chat.*
 import android.graphics.Bitmap
 import androidx.compose.ui.graphics.toArgb
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.runBlocking
-import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertSame
-import org.junit.Assert.assertTrue
+import kotlinx.coroutines.*
+import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -43,10 +38,8 @@ class NativeMermaidTest {
                         requireNotNull(renderer.render(request).bitmap) {
                             "Missing $family (dark=$dark)"
                         }
-                    assertTrue(
-                        "Blank $family (dark=$dark)",
-                        bitmap.pixels().any { it != request.card },
-                    )
+                    val diagnostic = "Blank $family (dark=$dark)"
+                    assertTrue(diagnostic, bitmap.pixels().any { it != request.card })
                 }
             }
         }

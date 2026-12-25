@@ -2,13 +2,10 @@
 
 package ai.okou.android.updates
 
-import ai.okou.android.api.RequiredUpdate
-import ai.okou.android.api.httpError
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.ExperimentalCoroutinesApi
+import ai.okou.android.api.*
+import kotlinx.coroutines.*
 import kotlinx.coroutines.test.*
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 
 private const val installedVersion = "0.12.0"
@@ -203,12 +200,8 @@ class AppUpdateDiscoveryTest {
 
     @Test
     fun manualCheckDuringInitializationRefreshesARecentSavedResult() = runTest {
-        val saved =
-            UpdateRecord(
-                installedVersion,
-                UpdateInfo(null, updateRelease(installedVersion)),
-                checkedAt = 999_000,
-            )
+        val info = UpdateInfo(null, updateRelease(installedVersion))
+        val saved = UpdateRecord(installedVersion, info, checkedAt = 999_000)
         val initialization = CompletableDeferred<Unit>()
         val service = ControlledUpdates().apply { heldInitialization = initialization }
         createOwner(service, MemoryUpdateStore(saved)).use { owner ->

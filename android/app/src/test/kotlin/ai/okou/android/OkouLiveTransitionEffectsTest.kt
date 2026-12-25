@@ -5,25 +5,19 @@ import ai.okou.android.artifacts.*
 import ai.okou.android.chat.*
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.material3.Button
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
+import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
+import androidx.compose.ui.*
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleOwner
-import androidx.lifecycle.LifecycleRegistry
+import androidx.lifecycle.*
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.navigationevent.NavigationEvent
+import kotlinx.coroutines.*
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.awaitCancellation
 import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.Shadows.shadowOf
@@ -333,9 +327,7 @@ internal class OkouLiveTransitionEffectsTest : OkouLiveTransitionFixture() {
                         activated = rememberDestinationActivated(Unit)
                         if (interactive) {
                             resumedStatesWhileInteractive += resumedNow
-                        } else if (committed) {
-                            resumedStatesWhilePausedAfterCommit += resumedNow
-                        }
+                        } else if (committed) resumedStatesWhilePausedAfterCommit += resumedNow
                         LaunchedWhenInteractive(Unit) { oneShotRuns++ }
                     }
                 }

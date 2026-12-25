@@ -3,26 +3,21 @@ package ai.okou.android.chat
 import ai.okou.android.*
 import ai.okou.android.connectors.*
 import ai.okou.android.designsystem.foundations.okouColors
+import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
-import androidx.compose.ui.unit.Density
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.height
+import androidx.compose.ui.unit.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.*
 import org.junit.Test
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.*
 
-@Config(sdk = [35], qualifiers = "en-rUS-w320dp-h780dp")
+@Config(qualifiers = "en-rUS-w320dp-h780dp")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 internal class WorkflowRecapCardTest : ActivityComposeFixture() {
     private fun setThemedContent(
@@ -157,7 +152,7 @@ internal class WorkflowRecapCardTest : ActivityComposeFixture() {
         val links = testLinkActions()
         setThemedContent { ConversationMessageRow(row.value, links = links) }
         val header = text("Morning digest")
-        header.performSemanticsAction(SemanticsActions.RequestFocus)
+        header.focus(assertSuccess = false)
         header.assertIsFocused()
         row.value = reply(card, recapEvent(2, "Saved"))
         assertDisplayed("Saved")
@@ -186,12 +181,12 @@ internal class WorkflowRecapCardTest : ActivityComposeFixture() {
             }
         }
         val header = text("Second workflow")
-        header.performSemanticsAction(SemanticsActions.RequestFocus)
+        header.focus(assertSuccess = false)
         header.assertIsFocused()
         row.value = reply(first, second, updated)
         assertMissing("Morning digest")
         assertDisplayed("Revised digest")
-        header.assertIsDisplayed().assertIsFocused()
+        header.assertDisplayedAndFocused()
     }
 
     @Test
@@ -205,8 +200,8 @@ internal class WorkflowRecapCardTest : ActivityComposeFixture() {
                 ConversationMessageRow(row.value, testArtifactActions())
             }
         }
-        val firstCard = tag("message_${first.id}").getUnclippedBoundsInRoot()
-        fun secondCard() = tag("message_${second.id}").getUnclippedBoundsInRoot()
+        val firstCard = tag("message_${first.id}").bounds()
+        fun secondCard() = tag("message_${second.id}").bounds()
         fun gapBefore(label: String) = text(label).bounds().top - secondCard().bottom
         assertEquals(8.dp, secondCard().top - firstCard.bottom)
         assertEquals(12.dp, gapBefore("Saved"))
@@ -235,12 +230,9 @@ internal class WorkflowRecapCardTest : ActivityComposeFixture() {
 
     @Test
     fun expandingWorkKeepsTheCardAboveItsConfirmationUnderOneReplyHeader() {
+        val preparing = recapEvent(1, "Preparing")
         val history =
-            projectEvents(
-                recapEvent(1, "Preparing"),
-                recapEvent(2),
-                recapEvent(3, "Saved as a private workflow"),
-            )
+            projectEvents(preparing, recapEvent(2), recapEvent(3, "Saved as a private workflow"))
         val rows = conversationTurns(history.messages, emptySet()).messages
         setThemedContent {
             Column(Modifier.verticalScroll(rememberScrollState())) {
@@ -292,7 +284,7 @@ internal class WorkflowRecapCardTest : ActivityComposeFixture() {
                     "Notify",
                     "Email",
                 )) {
-                val node = text(label).performScrollTo().assertIsDisplayed()
+                val node = text(label).scrollAndAssertDisplayed()
                 // Semantics can rebuild the paragraph at the available width. Check actual lines.
                 val layout = node.textLayoutResult()
                 assertFalse(label, layout.didOverflowHeight)

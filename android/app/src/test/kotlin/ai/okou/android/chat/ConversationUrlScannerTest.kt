@@ -4,9 +4,7 @@ import ai.okou.android.chat.ConnectorConversationAction as CardAction
 import ai.okou.android.chat.ConversationActionBlock as ActionBlock
 import ai.okou.android.connectors.PermissionDuration
 import java.util.Locale
-import org.commonmark.node.Link
-import org.commonmark.node.Node
-import org.commonmark.node.StrongEmphasis
+import org.commonmark.node.*
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -397,11 +395,9 @@ internal class ConversationUrlScannerTest : ConversationLinkFixture() {
     fun browserInputPromotesOnlyTheExactCurrentThreadRequest() {
         val validToken = "vm0_browser_user_action_${"A".repeat(43)}"
         val url = "/browser/actions/$validToken?threadId=$threadId&callbackPrompt=Continue+task"
+        val request = BrowserUserActionRequest(validToken, threadId, "Continue task")
         assertEquals(
-            ActionBlock.BrowserUserAction(
-                url,
-                BrowserUserActionRequest(validToken, threadId, "Continue task"),
-            ),
+            ActionBlock.BrowserUserAction(url, request),
             action(url),
         )
         assertUnavailable(

@@ -4,16 +4,14 @@ import ai.okou.android.*
 import ai.okou.android.R
 import ai.okou.android.artifacts.*
 import androidx.compose.runtime.*
-import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.*
 import androidx.compose.ui.test.*
 import java.util.Locale
 import org.junit.Assert.*
 import org.junit.Test
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.*
 
-@Config(sdk = [35], qualifiers = "en-rUS-w412dp-h1000dp")
+@Config(qualifiers = "en-rUS-w412dp-h1000dp")
 internal class ReplyPreviewTest : ActivityComposeFixture() {
     private var opened: Pair<ArtifactPreviewVisit, String>? = null
     private var replies by mutableStateOf(emptyList<HistoryMessage>())
@@ -303,10 +301,8 @@ internal class ReplyPreviewTest : ActivityComposeFixture() {
                 assertTrue(tap())
             }
             awaitVisit(listOf(clip), 0)
-            compose.waitUntilExactlyOneExists(
-                hasText("Frames") or hasContentDescription("Preview Frames"),
-                5_000,
-            )
+            val matcher = hasText("Frames") or hasContentDescription("Preview Frames")
+            compose.waitUntilExactlyOneExists(matcher, 5_000)
             text("Clip").performFirstLinkClick()
             awaitVisit(listOf(clip, chart), 0)
         }
@@ -347,10 +343,7 @@ internal class ReplyPreviewTest : ActivityComposeFixture() {
         val links =
             SemanticsMatcher.keyIsDefined(SemanticsProperties.LinkTestMarker) and
                 hasAnyAncestor(ancestor)
-        compose
-            .onAllNodes(links, useUnmergedTree = true)[index]
-            .assertIsDisplayed()
-            .assertIsFocused()
+        compose.onAllNodes(links, useUnmergedTree = true)[index].assertDisplayedAndFocused()
     }
 
     private fun reply(id: String, body: String) = testReply(body, id = id, runId = "run")

@@ -2,27 +2,22 @@ package ai.okou.android.chat
 
 import ai.okou.android.*
 import ai.okou.android.R
-import ai.okou.android.auth.LocalWorkspaceAccount
-import ai.okou.android.auth.NativeAccount
+import ai.okou.android.auth.*
 import ai.okou.android.runWithManualClock
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.PixelMap
+import androidx.compose.ui.graphics.*
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import org.junit.*
 import org.junit.Assert.*
-import org.junit.Rule
-import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.*
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp")
@@ -85,14 +80,10 @@ internal class NewConversationWelcomeTest {
             "Expected greeting to continue settling after mid-entrance frame",
             mid.buffer.contentEquals(settled.buffer),
         )
-        assertTrue(
-            "Expected settled greeting to render avatar and words",
-            nonWhitePixelCount(settled) > nonWhitePixelCount(start) + 200,
-        )
-        assertEquals(
-            1,
-            compose.onAllNodesWithText("Hello brave new world").fetchSemanticsNodes().size,
-        )
+        val failureMessage = "Expected settled greeting to render avatar and words"
+        assertTrue(failureMessage, nonWhitePixelCount(settled) > nonWhitePixelCount(start) + 200)
+        val actual = compose.onAllNodesWithText("Hello brave new world").fetchSemanticsNodes().size
+        assertEquals(1, actual)
     }
 
     @Test

@@ -5,13 +5,10 @@ import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.SendRequestVariant1UserMessage
 import ai.okou.android.api.httpError
 import java.io.IOException
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.test.advanceTimeBy
-import kotlinx.coroutines.test.advanceUntilIdle
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.coroutines.test.*
+import kotlinx.serialization.json.*
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okio.ByteString.Companion.encodeUtf8
 import org.junit.Assert.*
@@ -86,9 +83,8 @@ class OptionsActionModelTest {
             key = "options",
             onSessionFailure = onSessionFailure,
             buildStores = { api, history, onAccepted, fail, scope ->
-                ConversationActionCardStores(
-                    optionsActions = OptionsActionModel(api, history, onAccepted, fail, scope),
-                )
+                val optionsActions = OptionsActionModel(api, history, onAccepted, fail, scope)
+                ConversationActionCardStores(optionsActions = optionsActions)
             },
             selectModel = { it.optionsActions },
             block = block,
@@ -533,11 +529,7 @@ class OptionsActionModelTest {
         vararg rows: HistoryEvent,
     ): HistoryTranscript {
         val transcript = projectEvents(rows.toList(), threadId = request.threadId)
-        history.value =
-            ConversationUiState(
-                thread = testConfirmedChat(request.threadId),
-                transcript = transcript,
-            )
+        history.value = ConversationUiState(testConfirmedChat(request.threadId), transcript)
         return transcript
     }
 
