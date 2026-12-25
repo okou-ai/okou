@@ -1,3 +1,4 @@
+import { MediaQuoteButton } from "./media-quote-button.tsx";
 import { useGet, useLastResolved, useLoadable, useSet } from "ccstate-react";
 import { Expand, ImageOff, Loader2, Play } from "lucide-react";
 import { useTranslation } from "react-i18next";
@@ -195,6 +196,31 @@ function imageLayout(
   };
 }
 
+function GalleryQuoteButton({
+  item,
+  failed,
+  thumbnail,
+  src,
+}: {
+  item: ChatMedia;
+  failed: boolean;
+  thumbnail?: string;
+  src?: string;
+}) {
+  if (item.kind !== "image" || failed) {
+    return null;
+  }
+  return (
+    <MediaQuoteButton
+      threadId={item.threadId}
+      kind="image"
+      label={item.label}
+      url={item.url}
+      thumbnail={thumbnail ?? src}
+    />
+  );
+}
+
 function MediaFrame({
   item,
   selection,
@@ -309,6 +335,12 @@ function MediaFrame({
         />
       )}
       {link}
+      <GalleryQuoteButton
+        item={item}
+        failed={failed}
+        thumbnail={thumbnail}
+        src={src}
+      />
     </>
   );
 }
@@ -404,7 +436,7 @@ function GallerySlides({ gallery }: { gallery: ChatMediaRow }) {
             inert={!active}
             aria-hidden={!active}
             className={cn(
-              "absolute inset-0 [container-type:size]",
+              "group/quote absolute inset-0 [container-type:size]",
               !active && !neighbour && "invisible",
               !drag && "motion-safe:duration-250 motion-safe:ease-out",
               !drag &&
@@ -463,7 +495,7 @@ function GalleryViewport({ gallery }: { gallery: ChatMediaRow }) {
   return (
     <div
       className={cn(
-        "relative min-w-0 overflow-hidden rounded-[var(--okou-chat-card-radius)] @[34rem]:flex-1",
+        "group/quote relative min-w-0 overflow-hidden rounded-[var(--okou-chat-card-radius)] @[34rem]:flex-1",
         multiple && item.kind === "image" && "touch-pan-y touch-pinch-zoom",
       )}
       style={{
@@ -550,7 +582,7 @@ function ImageCollection({ gallery }: { gallery: ChatMediaGallery }) {
           const frame = (
             <div
               className={cn(
-                "relative min-w-0 overflow-hidden rounded-[var(--okou-chat-card-radius)] bg-muted/40 [container-type:size]",
+                "group/quote relative min-w-0 overflow-hidden rounded-[var(--okou-chat-card-radius)] bg-muted/40 [container-type:size]",
                 list && "w-1/3 max-w-27 shrink-0",
               )}
               style={{ aspectRatio }}

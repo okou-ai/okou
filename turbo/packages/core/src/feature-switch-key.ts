@@ -56,6 +56,7 @@ export enum FeatureSwitchKey {
   ChatForms = "chatForms",
   ProjectGitStatus = "projectGitStatus",
   LocalCodingAgents = "localCodingAgents",
+  ChatMediaQuote = "chatMediaQuote",
   ChatMediaGallery = "chatMediaGallery",
   ChatRunActivity = "chatRunActivity",
   RunEstimate = "runEstimate",

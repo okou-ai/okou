@@ -1,0 +1,63 @@
+import { useLastResolved, useSet } from "ccstate-react";
+import { Quote } from "lucide-react";
+import { useTranslation } from "react-i18next";
+import { Button, cn } from "@okouai/ui";
+import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { featureSwitches$ } from "../../signals/external/feature-switch.ts";
+import { quoteMedia$ } from "../../signals/chat-page/chat-thread-feedback.ts";
+import { detach, Reason } from "../../signals/utils.ts";
+import type { MediaQuote } from "../../lib/media-quote.ts";
+import { isSafeMediaUrl } from "../../lib/media-url.ts";
+import { attachmentFilenameFromUrl } from "./attachment-url.ts";
+
+export function useChatMediaQuoteEnabled(): boolean {
+  return (
+    useLastResolved(featureSwitches$)?.[FeatureSwitchKey.ChatMediaQuote] ===
+    true
+  );
+}
+
+export function MediaQuoteButton({
+  threadId,
+  kind,
+  label,
+  url,
+  thumbnail,
+}: MediaQuote & { readonly threadId: string; readonly thumbnail?: string }) {
+  const { t } = useTranslation();
+  const enabled = useChatMediaQuoteEnabled();
+  const quote = useSet(quoteMedia$);
+  const signal = useViewSignal();
+  if (!enabled || !isSafeMediaUrl(url)) {
+    return null;
+  }
+  const title = label.trim() || attachmentFilenameFromUrl(url);
+  const action = t(($) => {
+    return $.chat.feedback.quote;
+  });
+  return (
+    <Button
+      type="button"
+      variant="quiet"
+      size="xs"
+      aria-label={`${action} ${title}`}
+      title={action}
+      className={cn(
+        "absolute z-10 size-8 rounded-full p-0 transition-opacity",
+        "[@media(hover:hover)_and_(pointer:fine)]:pointer-events-none [@media(hover:hover)_and_(pointer:fine)]:opacity-0 group-hover/quote:pointer-events-auto group-hover/quote:opacity-100 group-focus-within/quote:pointer-events-auto group-focus-within/quote:opacity-100",
+        kind === "image"
+          ? "left-2 top-2 bg-overlay/50 text-on-filled hover:bg-overlay/70 hover:text-on-filled"
+          : "right-1.5 top-1 bg-background/95 text-muted-foreground hover:bg-muted hover:text-foreground",
+      )}
+      onClick={() => {
+        detach(
+          quote(threadId, { kind, url, label: title }, thumbnail, signal),
+          Reason.DomCallback,
+        );
+      }}
+    >
+      <Quote className="size-4 -scale-x-100" />
+    </Button>
+  );
+}

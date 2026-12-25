@@ -1,4 +1,11 @@
-import { currentLeftThread$ } from "./chat-thread-pane-state.ts";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { featureSwitches$ } from "../external/feature-switch.ts";
+import { formatMediaQuote, type MediaQuote } from "../../lib/media-quote.ts";
+import { isSafeMediaUrl } from "../../lib/media-url.ts";
+import {
+  currentLeftThread$,
+  currentRightThread$,
+} from "./chat-thread-pane-state.ts";
 import { command, computed, state, type Command, type Computed } from "ccstate";
 import { animationFrame } from "signal-timers";
 import { isEditableTarget, matchShortcut } from "@okouai/ui";
@@ -1038,3 +1045,48 @@ export function createArtifactFeedback(threadId: string) {
     startForward$: noForward$,
   };
 }
+
+const mediaQuoteThumbnailsState$ = state<ReadonlyMap<string, string>>(
+  new Map(),
+);
+
+export const mediaQuoteThumbnails$ = computed((get) => {
+  return get(mediaQuoteThumbnailsState$);
+});
+
+export const quoteMedia$ = command(
+  async (
+    { get, set },
+    threadId: string,
+    media: MediaQuote,
+    thumbnail: string | undefined,
+    signal: AbortSignal,
+  ) => {
+    const enabled = (await get(featureSwitches$))[
+      FeatureSwitchKey.ChatMediaQuote
+    ];
+    signal.throwIfAborted();
+    if (!enabled) {
+      return;
+    }
+    const left = get(currentLeftThread$);
+    const thread =
+      left?.threadId === threadId ? left : get(currentRightThread$);
+    if (thread?.threadId === threadId) {
+      if (thumbnail && isSafeMediaUrl(thumbnail)) {
+        set(mediaQuoteThumbnailsState$, (current) => {
+          if (current.get(media.url) === thumbnail) {
+            return current;
+          }
+          const next = new Map(current);
+          next.set(media.url, thumbnail);
+          return next;
+        });
+      }
+      set(thread.composer.feedback.add$, {
+        quote: formatMediaQuote(media),
+        thumbnail,
+      });
+    }
+  },
+);

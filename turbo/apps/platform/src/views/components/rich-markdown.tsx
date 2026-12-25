@@ -1,3 +1,7 @@
+import {
+  MediaQuoteButton,
+  useChatMediaQuoteEnabled,
+} from "../okou-page/media-quote-button.tsx";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { useAttachmentLink } from "../okou-page/attachment-link.ts";
 import {
@@ -129,6 +133,7 @@ function PlainLink({
 }
 
 interface MediaImageProps {
+  threadId?: string;
   src: string | undefined;
   url: string;
   alt: string;
@@ -145,6 +150,7 @@ const MARKDOWN_IMAGE_THUMBNAIL_SIZE = { width: 400, height: 360 } as const;
 const MARKDOWN_VIDEO_POSTER_SIZE = { width: 800, height: 500 } as const;
 
 function MediaImage({
+  threadId,
   src,
   url,
   alt,
@@ -166,10 +172,17 @@ function MediaImage({
         );
   const markLoaded = useSet(load.loaded$);
   const markFailed = useSet(load.failed$);
+  const mediaQuoteEnabled = useChatMediaQuoteEnabled();
   const showPlaceholder = imageStatus !== "loaded";
+  const showQuoteButton =
+    Boolean(threadId) &&
+    mediaQuoteEnabled &&
+    !insideLink &&
+    imageStatus !== "error";
 
-  const className =
-    "my-1 grid aspect-[10/9] w-[200px] max-w-full grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,1fr)] overflow-hidden rounded-lg border border-foreground/10 bg-muted/30";
+  const frameClassName =
+    "grid aspect-[10/9] w-[200px] max-w-full grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,1fr)] overflow-hidden rounded-lg border border-foreground/10 bg-muted/30";
+  const className = showQuoteButton ? frameClassName : `my-1 ${frameClassName}`;
   const preview = (
     <>
       {showPlaceholder && (
@@ -216,7 +229,7 @@ function MediaImage({
       </span>
     );
   }
-  return (
+  const link = (
     <a
       data-markdown-ui
       href={url}
@@ -237,6 +250,24 @@ function MediaImage({
     >
       {preview}
     </a>
+  );
+  if (!showQuoteButton || !threadId) {
+    return link;
+  }
+  return (
+    <span
+      data-markdown-ui
+      className="group/quote relative my-1 block w-fit max-w-full"
+    >
+      {link}
+      <MediaQuoteButton
+        threadId={threadId}
+        kind="image"
+        label={alt}
+        url={url}
+        thumbnail={thumbnailSrc}
+      />
+    </span>
   );
 }
 
@@ -473,6 +504,7 @@ function ArtifactImage({
       src={src}
       url={card.signals.url}
       alt={alt}
+      threadId={card.threadId}
       load={card.signals.previewImageLoad}
       insideLink={insideLink}
       onActivate={() => {
@@ -620,6 +652,7 @@ function MediaImageRenderer(props: MarkdownImageProps) {
         src={src}
         url={src}
         alt={alt ?? ""}
+        threadId={props.node?.data?.imageThreadId}
         load={load}
         insideLink={props.node?.data?.imageInsideLink}
       />
