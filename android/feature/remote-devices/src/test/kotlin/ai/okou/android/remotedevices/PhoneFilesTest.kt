@@ -35,7 +35,16 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.Implementation
+import org.robolectric.annotation.Implements
 import org.robolectric.shadows.ShadowContentResolver
+import org.robolectric.shadows.ShadowParcelFileDescriptor
+
+// Robolectric backs pipes with regular files. Android reports -1 for a pipe's stat size.
+@Implements(ParcelFileDescriptor::class)
+class StreamingDocumentDescriptor : ShadowParcelFileDescriptor() {
+    @Implementation public override fun getStatSize() = -1L
+}
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS-mdpi")
@@ -51,7 +60,7 @@ internal class PhoneFilesTest {
     private var rootFiles = 0
     private var duplicate = false
 
-    private fun installProvider() {
+    private fun installProvider(listedSize: Long? = null) {
         val note = File(context.cacheDir, "note.txt").apply { writeText("hello") }
         val provider =
             object : DocumentsProvider() {
@@ -94,7 +103,10 @@ internal class PhoneFilesTest {
                             if (id == "file") Document.FLAG_SUPPORTS_WRITE
                             else Document.FLAG_DIR_SUPPORTS_CREATE,
                         )
-                        .add(Document.COLUMN_SIZE, if (id == "file") note.length() else null)
+                        .add(
+                            Document.COLUMN_SIZE,
+                            if (id == "file") listedSize ?: note.length() else null,
+                        )
                 }
 
                 override fun queryDocument(documentId: String, projection: Array<out String>?) =
@@ -209,7 +221,14 @@ internal class PhoneFilesTest {
         assertTrue(renewed.entry.folder.readOnly)
         phone.add(renewed, true)
         val restored = owner("one")
+        restored.activate(Long.MAX_VALUE)
+        val session = checkNotNull(restored.session)
+        assertEquals(500, session.transfer().open("list", "~").status)
+        assertEquals(500, session.transfer().open("search", "/", ""","q":"","limit":10""").status)
         restored.refresh()
+        val home = session.transfer().open("list", "~").body
+        assertEquals(1, home.getValue("directories").jsonArray.size)
+        restored.deactivate()
         assertNotEquals(original, checkNotNull(restored.state.value.entries).single().folder.mount)
         other.add(other.inspectSelection(tree, flags, null), true)
         phone.clear()
@@ -254,6 +273,33 @@ internal class PhoneFilesTest {
         compose.waitUntil(timeoutMillis = 5000) { phone.state.value.entries?.isEmpty() == true }
         compose.onNodeWithText("No folders added").assertExists()
         assertEquals("hello", File(context.cacheDir, "note.txt").readText())
+    }
+
+    @Test
+    @Config(shadows = [StreamingDocumentDescriptor::class])
+    fun fullStreamReadsToEofEvenWhenTheListedRevisionWasShorter() = runTest {
+        installProvider(listedSize = 2)
+        val store =
+            FolderStore(
+                PreferenceDataStoreFactory.create(scope = backgroundScope) {
+                    File(context.cacheDir, "stream.preferences_pb")
+                },
+            )
+        val phone =
+            PhoneFolders({ context }, "one", StandardTestDispatcher(testScheduler)) { store }
+        val selection = phone.inspectSelection(tree, flags, null)
+        phone.add(selection, true)
+        phone.activate(Long.MAX_VALUE)
+        val read = checkNotNull(phone.session).transfer()
+        try {
+            val result = read.open("read", "/${selection.entry.folder.mount}/Reports/note.txt")
+            assertEquals(200, result.status)
+            assertFalse("length" in result)
+            assertEquals("hello", checkNotNull(read.read()).decodeToString())
+            assertNull(read.read())
+        } finally {
+            phone.deactivate()
+        }
     }
 
     @Test

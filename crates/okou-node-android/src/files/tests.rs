@@ -16,7 +16,7 @@ impl Operation for Documents {
     fn begin(&self, req: Value) -> io::Result<Opened> {
         let status = if self.denied {
             403
-        } else if req["op"] == "read" {
+        } else if req["op"] == "read" && req["range"].is_string() {
             206
         } else {
             200
@@ -34,8 +34,8 @@ impl Operation for Documents {
         Ok(Opened {
             status,
             body,
-            length: Some(3),
-            range: Some("bytes 1-3/5".into()),
+            length: (status == 206).then_some(3),
+            range: (status == 206).then(|| "bytes 1-3/5".into()),
         })
     }
     fn read(&self) -> io::Result<Option<Vec<u8>>> {
@@ -102,6 +102,23 @@ async fn only_signed_file_routes_reach_the_provider() {
         *docs.request.lock().unwrap(),
         Some(json!({"op":"search","path":"/f1","q":"n o","limit":7}))
     );
+}
+
+#[tokio::test]
+async fn unknown_length_read_streams_until_provider_eof() {
+    let docs = Arc::new(Documents {
+        content: Mutex::new(Some(b"hello".to_vec())),
+        ..Default::default()
+    });
+    let result = exchange(
+        &docs,
+        "GET /v1/fs/read?path=/f1/note HTTP/1.1\r\n\r\n",
+        u64::MAX,
+    )
+    .await;
+    assert!(result.starts_with("HTTP/1.1 200"));
+    assert!(result.contains("Transfer-Encoding: chunked"));
+    assert!(result.ends_with("\r\n\r\n5\r\nhello\r\n0\r\n\r\n"));
 }
 
 #[tokio::test]

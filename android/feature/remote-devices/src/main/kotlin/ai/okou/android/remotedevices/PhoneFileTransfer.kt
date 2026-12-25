@@ -144,11 +144,15 @@ internal class PhoneFileTransfer(
             throw SecurityException()
     }
 
+    private fun selectedFolders(): List<FolderEntry> {
+        val state = owner.state.value
+        if (state.failed || state.entries == null) throw IOException("Folder selection unavailable")
+        return state.entries
+    }
+
     private fun access(): FolderEntry {
         checkSession()
-        val entry =
-            owner.state.value.entries?.find { it.folder.mount == mount }
-                ?: throw SecurityException()
+        val entry = selectedFolders().find { it.folder.mount == mount } ?: throw SecurityException()
         if (!entry.visible || writing && !entry.writable) throw SecurityException()
         return entry
     }
@@ -172,10 +176,7 @@ internal class PhoneFileTransfer(
                 .filter { it.isReadPermission }
                 .map { it.uri }
                 .toSet()
-        return owner.state.value.entries
-            .orEmpty()
-            .filter { it.visible && it.folder.uri in allowed }
-            .map { it.folder }
+        return selectedFolders().filter { it.visible && it.folder.uri in allowed }.map { it.folder }
     }
 
     private fun treeFor(folder: PhoneFolder) = DocumentTree(owner.resolver, folder.uri, signal)
@@ -269,11 +270,14 @@ internal class PhoneFileTransfer(
             }
             input = stream
         }
-        val size = descriptor.statSize.takeIf { it >= 0 } ?: file.size
+        val openedSize = descriptor.statSize.takeIf { it >= 0 }
         if (range == null) {
-            remaining = size
-            return reply(200, length = size)
+            // A pipe can carry a newer revision than the directory listing. Read to EOF
+            // so the provider can also report an error when it closes a reliable pipe.
+            remaining = openedSize
+            return reply(200, length = openedSize)
         }
+        val size = openedSize ?: file.size
         val span =
             size?.let { phoneRange(range, it) }
                 ?: return reply(416, range = size?.let { "bytes */$it" })
