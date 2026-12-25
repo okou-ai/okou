@@ -1072,6 +1072,45 @@ internal class ForYouRootTest : ForYouRootFixture() {
         assertNotNull(fixture.feedback[0]["snapshot"])
     }
 
+    @Test
+    @Config(qualifiers = "en-rUS-w400dp-h800dp")
+    fun aRetainedSourceClickCannotOpenThePreviousChatAfterInPlaceRefresh() {
+        val fixture = feed
+        openFeed()
+        awaitDescription(str(R.string.for_you_source_named, "Personal chat")).assertIsDisplayed()
+        assertEquals(listOf(CHAT_PERSONAL), fixture.sourceReads)
+        val outdatedSourceClick = sourceChip.clickAction()
+
+        // Keep CHAT_PERSONAL as customOption.threadId while the first option moves to
+        // CHAT_IN_PROJECT.
+        fixture.firstPresetThread = CHAT_IN_PROJECT
+        fixture.firstSuggestionTitle = "Updated interview follow-up"
+        // Deliver the old source click after the model refreshes but before recomposition rebinds
+        // it.
+        compose.runWithManualClock {
+            val model = reloadFeed()
+            waitUntilMainIdle {
+                val card = model.state.value.current as? ForYouCard.Suggestion
+                card?.content?.title == fixture.firstSuggestionTitle
+            }
+            text(FIRST_SUGGESTION_TITLE).assertExists()
+            compose.runOnIdle {
+                assertTrue(outdatedSourceClick())
+                assertFalse(model.state.value.busy)
+                assertNull(model.state.value.openChat)
+            }
+        }
+
+        awaitText(fixture.firstSuggestionTitle)
+        awaitDescription(str(R.string.for_you_source_named, "Project chat")).assertIsDisplayed()
+        assertNoSnackbar()
+        tag("conversation").assertDoesNotExist()
+        assertEquals(1, fixture.sourceReads.count { it == CHAT_PERSONAL })
+        sourceChip.scrollAndClick()
+        awaitConversation("Project chat")
+        assertTrue(fixture.sourceReads.count { it == CHAT_IN_PROJECT } >= 2)
+    }
+
     private fun SemanticsNodeInteraction.pressEnter() =
         focus(assertSuccess = false).assertIsFocused().press(Key.Enter)
 }

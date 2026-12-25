@@ -957,8 +957,7 @@ private fun ForYouCardBody(
     val input = LocalInputModeManager.current
     val keyboard = input.inputMode == InputMode.Keyboard
     val direction = state.direction?.cardId == card.id
-    val sourceId =
-        (card as? ForYouCard.Suggestion)?.source?.takeUnless { it in state.unavailableSources }
+    val sourceId = state.displayedSource(card)
     val returningSource =
         focusReturn.value == ForYouFocusReturn.Source && !state.busy && state.openChat == null
     if (selected) {
