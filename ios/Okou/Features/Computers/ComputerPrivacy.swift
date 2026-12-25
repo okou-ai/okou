@@ -91,6 +91,7 @@ struct ComputerPrivacyControls: View {
           set: { select($0 ? privacy.last : .off) })
       )
       .font(.okou(.subheadline).weight(.medium))
+      .tint(OkouColor.primary)
       .accessibilityIdentifier("computer-privacy")
       HStack(spacing: OkouSpace.sm) {
         ForEach(ComputerPrivacy.Style.allCases.filter { $0 != .off }, id: \.self) { style in

@@ -134,7 +134,10 @@ struct ComputerSessionView: View {
           }
           if !wide {
             if controls {
-              panel.frame(height: min(proxy.size.height * 0.52, 378))
+              // Reserve room for both lines of the privacy warning on a portrait phone.
+              let height = min(proxy.size.height * 0.52, 378)
+              let extra = stream.desktop?.privacy == nil ? 0 : OkouSpace.xxl
+              panel.frame(height: height + extra)
                 .padding(.horizontal, OkouSpace.sm)
             } else {
               desktopTools
