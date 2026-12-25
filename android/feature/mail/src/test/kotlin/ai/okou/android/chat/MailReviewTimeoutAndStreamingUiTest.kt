@@ -103,15 +103,18 @@ class MailReviewTimeoutAndStreamingUiTest : MailReviewPanelFixture() {
                 val releaseSecond = fixture.gate()
                 fixture.reviewStreamHandler = {
                     flow {
+                        // Mixed-case and duplicate deliveries resolve the canonical first-page row
+                        // immediately while later rows remain pending.
+                        emit(MailReviewItem(firstMailId.uppercase(), mailDraft().toReviewDraft()))
                         emit(MailReviewItem(firstMailId, mailDraft().toReviewDraft()))
                         releaseSecond.await()
                         emit(
                             MailReviewItem(
-                                secondMailId,
+                                secondMailId.uppercase(),
                                 mailDraft("Quarterly follow-up").toReviewDraft(),
                             ),
                         )
-                        emit(MailReviewItem(unavailableMailId, draft = null))
+                        emit(MailReviewItem(unavailableMailId.uppercase(), draft = null))
                     }
                 }
             },
@@ -122,6 +125,7 @@ class MailReviewTimeoutAndStreamingUiTest : MailReviewPanelFixture() {
             // trigger GET.
             node(batchRow("Quarterly follow-up")).assertDoesNotExist()
             node(batchRow("Email draft", "Loading email draft…")).assertIsDisplayed()
+            compose.onNodeWithTag("mail-review-batch-checkbox-$firstMailId").assertIsEnabled()
             compose.onNodeWithTag("mail-review-batch-checkbox-$secondMailId").assertIsNotEnabled()
             onIdle {
                 assertEquals(listOf(mailBatchId), fixture.batchReviewStreams)
@@ -141,6 +145,22 @@ class MailReviewTimeoutAndStreamingUiTest : MailReviewPanelFixture() {
             clickBack()
             waitNode(batchRow("Quarterly follow-up"))
             onIdle { assertEquals(listOf(mailBatchId), fixture.batchReviewStreams) }
+
+            // Closing and reopening the panel keeps the same rows and actions available without
+            // eager per-draft GETs.
+            clickBack()
+            assertPanelClosed()
+            openBatch()
+            waitNode(batchRow("Quarterly follow-up"))
+            node(batchRow("Release review")).assertIsDisplayed()
+            compose.onNodeWithTag("mail-review-batch-checkbox-$firstMailId").assertIsEnabled()
+            compose.onNodeWithTag("mail-review-batch-checkbox-$secondMailId").assertIsEnabled()
+            compose.onNodeWithTag("mail-review-batch-checkbox-$secondMailId").performClick()
+            panelText("Send 1").assertIsEnabled()
+            onIdle {
+                assertEquals(listOf(mailBatchId, mailBatchId), fixture.batchReviewStreams)
+                assertEquals(listOf(firstMailId, secondMailId), fixture.reads)
+            }
         }
 
     @Test
