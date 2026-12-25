@@ -173,15 +173,29 @@ async function uploadPart(
   uploadUrl: string,
   body: Blob,
   headers: Readonly<Record<string, string>>,
-  context: StorageUploadContext & {
+  {
+    singleFileName,
+    ...context
+  }: StorageUploadContext & {
+    readonly singleFileName?: string;
     readonly onProgress?: (bytes: number) => void;
   },
   signal: AbortSignal,
 ): Promise<void> {
+  const fail = (error: unknown): never => {
+    if (singleFileName !== undefined) {
+      throwStorageUploadFailure(singleFileName, error, signal);
+    }
+    // A multipart failure is reported once, after draining active workers.
+    throw error;
+  };
   let attempts = 0;
   await waitLoopUntil(
     async (attemptSignal) => {
       attempts += 1;
+      // XHR rejects on transport failures but resolves on HTTP errors. Both
+      // participate in the same bounded PUT retry policy. Cancellation and
+      // the last failed attempt must still reject the owning transfer.
       const [result] = await Promise.allSettled([
         uploadResource(
           uploadUrl,
@@ -203,7 +217,7 @@ async function uploadPart(
       const nextIntervalMs = UPLOAD_RETRY_DELAYS_MS.at(attempts - 1);
       if (result.status === "rejected") {
         if (isAbortError(result.reason) || nextIntervalMs === undefined) {
-          throw result.reason;
+          return fail(result.reason);
         }
         return { nextIntervalMs };
       }
@@ -212,7 +226,7 @@ async function uploadPart(
         nextIntervalMs === undefined ||
         !(status === 408 || status === 429 || status >= 500)
       ) {
-        throw new StorageUploadError(result.value);
+        return fail(new StorageUploadError(result.value));
       }
       return { nextIntervalMs };
     },
@@ -287,11 +301,17 @@ export const uploadFileToStorage$ = command(
     if ("multipart" in prepared.body) {
       const multipart = prepared.body.multipart;
       let nextPart = 0;
-      let failed = false;
       const workers = Array.from(
         { length: Math.min(4, multipart.parts.length) },
         async () => {
-          while (!failed) {
+          // Once any worker exits (exhaustion, cancellation or failure), stop
+          // assigning new parts. Already-started transfers still drain below.
+          using _queue = {
+            [Symbol.dispose]() {
+              nextPart = multipart.parts.length;
+            },
+          };
+          while (nextPart < multipart.parts.length) {
             signal.throwIfAborted();
             const part = multipart.parts[nextPart++];
             if (!part) {
@@ -300,33 +320,27 @@ export const uploadFileToStorage$ = command(
             const start = (part.partNumber - 1) * multipart.partSize;
             const end = Math.min(start + multipart.partSize, size);
             let transferredBytes = 0;
-            const [result] = await Promise.allSettled([
-              uploadPart(
-                part.uploadUrl,
-                file.slice(start, end, prepared.body.contentType),
-                { "content-type": prepared.body.contentType },
-                {
-                  file_id: prepared.body.id,
-                  file_size: size,
-                  part_number: part.partNumber,
-                  part_count: multipart.parts.length,
-                  onProgress: (bytes) => {
-                    if (uploadedBytes$ && bytes > transferredBytes) {
-                      const delta = bytes - transferredBytes;
-                      transferredBytes = bytes;
-                      set(uploadedBytes$, (total) => {
-                        return total + delta;
-                      });
-                    }
-                  },
+            await uploadPart(
+              part.uploadUrl,
+              file.slice(start, end, prepared.body.contentType),
+              { "content-type": prepared.body.contentType },
+              {
+                file_id: prepared.body.id,
+                file_size: size,
+                part_number: part.partNumber,
+                part_count: multipart.parts.length,
+                onProgress: (bytes) => {
+                  if (uploadedBytes$ && bytes > transferredBytes) {
+                    const delta = bytes - transferredBytes;
+                    transferredBytes = bytes;
+                    set(uploadedBytes$, (total) => {
+                      return total + delta;
+                    });
+                  }
                 },
-                signal,
-              ),
-            ]);
-            if (result.status === "rejected") {
-              failed = true;
-              throw result.reason;
-            }
+              },
+              signal,
+            );
           }
         },
       );
@@ -358,34 +372,30 @@ export const uploadFileToStorage$ = command(
     }
 
     signal.throwIfAborted();
-    const [transfer] = await Promise.allSettled([
-      uploadPart(
-        prepared.body.uploadUrl,
-        file,
-        {
-          "content-type": prepared.body.contentType,
-          ...prepared.body.uploadHeaders,
+    await uploadPart(
+      prepared.body.uploadUrl,
+      file,
+      {
+        "content-type": prepared.body.contentType,
+        ...prepared.body.uploadHeaders,
+      },
+      {
+        file_id: prepared.body.id,
+        file_size: size,
+        singleFileName: file.name,
+        part_number: 1,
+        part_count: 1,
+        onProgress: (bytes) => {
+          if (uploadedBytes$) {
+            set(uploadedBytes$, (previous) => {
+              return Math.max(previous, bytes);
+            });
+          }
         },
-        {
-          file_id: prepared.body.id,
-          file_size: size,
-          part_number: 1,
-          part_count: 1,
-          onProgress: (bytes) => {
-            if (uploadedBytes$) {
-              set(uploadedBytes$, (previous) => {
-                return Math.max(previous, bytes);
-              });
-            }
-          },
-        },
-        signal,
-      ),
-    ]);
+      },
+      signal,
+    );
     signal.throwIfAborted();
-    if (transfer.status === "rejected") {
-      throwStorageUploadFailure(file.name, transfer.reason, signal);
-    }
 
     if (
       privateArtifact ||
@@ -481,20 +491,24 @@ function createChatAttachment({ name, type }: Pick<File, "name" | "type">) {
           ? createComposerAttachmentPreview(localResource.url, contentType)
           : null,
       );
-      const promise = set(
+      let uploaded: AttachmentFileInfo | null = null;
+      using _preview = {
+        [Symbol.dispose]() {
+          if (!uploaded) {
+            localResource?.release();
+            set(localPreview$, null);
+          }
+        },
+      };
+      uploaded = await set(
         uploadFileToStorage$,
         file,
         uploadedBytes$,
         false,
         signal,
       );
-      const [result] = await Promise.allSettled([promise]);
       signal.throwIfAborted();
-      if (result.status === "rejected") {
-        localResource?.release();
-        throw result.reason;
-      }
-      return result.value;
+      return uploaded;
     },
   );
 
@@ -1238,19 +1252,16 @@ function createDraftAttachmentSignals(
       set(internalAttachments$, (prev) => {
         return [...prev, attachment];
       });
-      if (!("loadFile" in source)) {
-        await upload;
-        signal.throwIfAborted();
-        return;
-      }
-      const [result] = await Promise.allSettled([upload]);
+      let info: AttachmentFileInfo | null = null;
+      using _placeholder = {
+        [Symbol.dispose]() {
+          if ("loadFile" in source && !info) {
+            set(removeAttachment$, attachment);
+          }
+        },
+      };
+      info = await upload;
       signal.throwIfAborted();
-      if (result.status === "rejected" || result.value === null) {
-        set(removeAttachment$, attachment);
-      }
-      if (result.status === "rejected") {
-        throw result.reason;
-      }
     },
   );
   const reconcileRestoredAttachments$ =

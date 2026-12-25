@@ -7,18 +7,16 @@ import {
   DropdownMenuRadioItemIndicator,
   DropdownMenuSeparator,
 } from "@okouai/ui";
-import { useLastResolved, useSet } from "ccstate-react";
+import { useLastResolved, useLoadable, useSet } from "ccstate-react";
 import { Plus, UserRound } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { ComposerSignals } from "../../signals/okou-page/composer-signals.ts";
 import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
-import { detach, Reason } from "../../signals/utils.ts";
+import { detach, isAbortError, Reason } from "../../signals/utils.ts";
 import type { ComposerAddMenuItem } from "./composer-add-menu.tsx";
 import { useConnectorAccountLabel } from "./components/settings/use-connector-account-label.ts";
 
-export function useGoogleDrivePickerMenuItem(
-  signals: ComposerSignals,
-): ComposerAddMenuItem {
+export function useGoogleDrivePickerMenuItem(signals: ComposerSignals) {
   const { t } = useTranslation();
   const accountLabel = useConnectorAccountLabel();
   const choice = useLastResolved(signals.googleDrivePicker.accountChoice$) ?? {
@@ -27,6 +25,7 @@ export function useGoogleDrivePickerMenuItem(
     selectedId: undefined,
   };
   const choose = useSet(signals.googleDrivePicker.choose$);
+  const selection = useLoadable(signals.googleDrivePicker.selection$);
   const signal = useViewSignal();
   const row = {
     id: "google-drive-picker",
@@ -46,7 +45,7 @@ export function useGoogleDrivePickerMenuItem(
     })?.email;
   const hasAccounts =
     (choice.accounts?.length ?? 0) + choice.temporaryAccounts.length > 0;
-  return {
+  const item: ComposerAddMenuItem = {
     ...row,
     split: {
       label: t(($) => {
@@ -135,5 +134,14 @@ export function useGoogleDrivePickerMenuItem(
         </DropdownMenuItem>
       </DropdownMenuGroup>
     ),
+  };
+  return {
+    item,
+    error:
+      selection.state === "hasError" && !isAbortError(selection.error)
+        ? t(($) => {
+            return $.chat.attachments.googleDrivePicker.authorizationError;
+          })
+        : null,
   };
 }

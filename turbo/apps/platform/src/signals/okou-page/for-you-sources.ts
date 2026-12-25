@@ -5,7 +5,7 @@ import type { FeedSources } from "@okouai/api-contracts/contracts/feed";
 import { discardApiBootstrapResponse } from "../api-client-base.ts";
 import { accept } from "../../lib/accept.ts";
 import { setAblyInvalidationLoop$ } from "../realtime.ts";
-import { apiClient$ } from "../api-client.ts";
+import { apiClient$, type ApiClientFactory } from "../api-client.ts";
 import { authenticatedSessionKey$ } from "../auth.ts";
 import { createDeferredPromise, onRef } from "../utils.ts";
 
@@ -46,10 +46,9 @@ export const forYouSources$ = computed(async (get) => {
   return result.body;
 });
 
-export const forYouSummary$ = computed(async (get) => {
-  get(get(sourceState$).summaryVersion$);
+async function readSummary(client: ApiClientFactory) {
   const result = await accept(
-    get(apiClient$)(feedContract).summary({ query: { creditExpiry: "1" } }),
+    client(feedContract).summary({ query: { creditExpiry: "1" } }),
     [200],
     undefined,
     { showErrorToast: false },
@@ -58,6 +57,35 @@ export const forYouSummary$ = computed(async (get) => {
     ...result.body,
     firstItem: result.body.firstCreditExpiryReminder ?? result.body.firstItem,
   };
+}
+
+// Only a completed sidebar response can populate the first frame. Keep its
+// snapshot with the corresponding read so a late response cannot seed a
+// newer visit, delivery or session. The request itself still rejects.
+const sidebarSummary$ = computed((get) => {
+  get(get(sourceState$).summaryVersion$);
+  const client = get(apiClient$);
+  let cached: Awaited<ReturnType<typeof readSummary>> | undefined;
+  let pending = true;
+  const read = async () => {
+    using _pending = {
+      [Symbol.dispose]() {
+        pending = false;
+      },
+    };
+    cached = await readSummary(client);
+    return cached;
+  };
+  const summary = read();
+  return {
+    summary,
+    snapshot() {
+      return { cached, pending };
+    },
+  };
+});
+export const forYouSummary$ = computed((get) => {
+  return get(sidebarSummary$).summary;
 });
 
 // Capture one summary request per visit or delivery. Reading a card can
@@ -73,9 +101,9 @@ export const forYouPageSummary$ = computed((get) => {
     : undefined;
 });
 export const captureForYouSummary$ = command(({ get, set }) => {
-  const summary = get(forYouSummary$);
+  const { summary, snapshot } = get(sidebarSummary$);
   set(snapshot$, { owner: get(authenticatedSessionKey$), summary });
-  return { summary };
+  return snapshot();
 });
 
 // Marking a card read only changes the badge. Deliveries change the deck.

@@ -2719,9 +2719,7 @@ function VoiceDraftFooter({
 }
 
 /** Attachments, home capabilities and skill imports share the add menu. */
-function useComposerAddMenuGroups(
-  signals: ComposerSignals,
-): readonly ComposerAddMenuGroup[] {
+function useComposerAddMenuGroups(signals: ComposerSignals) {
   const { t } = useTranslation();
   const fileInput = useGet(signals.draft.composerFileInput$);
   const openSkillImportDialog = useSet(openSkillImportDialog$);
@@ -2738,7 +2736,7 @@ function useComposerAddMenuGroups(
       },
     };
   };
-  return [
+  const groups: readonly ComposerAddMenuGroup[] = [
     [
       {
         id: "attach",
@@ -2750,7 +2748,7 @@ function useComposerAddMenuGroups(
           fileInput?.showPicker();
         },
       },
-      drivePicker,
+      drivePicker.item,
     ],
     [
       capabilityItem(capabilities[0]),
@@ -2769,10 +2767,11 @@ function useComposerAddMenuGroups(
       },
     ],
   ];
+  return { groups, error: drivePicker.error };
 }
 
 function ComposerAddMenuSlot({ signals }: { signals: ComposerSignals }) {
-  const groups = useComposerAddMenuGroups(signals);
+  const { groups, error } = useComposerAddMenuGroups(signals);
   const openPicker = useSet(signals.googleDrivePicker.open$);
   const viewSignal = useViewSignal();
   return (
@@ -2786,6 +2785,11 @@ function ComposerAddMenuSlot({ signals }: { signals: ComposerSignals }) {
           detach(openPicker(viewSignal), Reason.DomCallback);
         }}
       />
+      {error && (
+        <span role="alert" className="text-xs text-destructive">
+          {error}
+        </span>
+      )}
       {/* Menu.Item owns keyboard activation through showPicker(). Keep its
           input outside the popup so selection survives the menu closing. */}
       <ComposerFileInput signals={signals} />
