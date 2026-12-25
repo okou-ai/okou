@@ -49,6 +49,7 @@ describe("isFeatureEnabled", () => {
     FeatureSwitchKey.PresentationColorSwatches,
     FeatureSwitchKey.NewYear,
     FeatureSwitchKey.ComposerWebsiteCategories,
+    FeatureSwitchKey.DesktopOnboarding,
     FeatureSwitchKey.DesktopComputers,
   ])("enables %s for staff by default and honors Lab overrides", (key) => {
     const staff = { orgId: "org_3ANttyrbWYJk6JKRSTRLEsbsDLe" };
