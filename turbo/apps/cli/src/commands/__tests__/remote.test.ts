@@ -834,6 +834,16 @@ it("explains the desktop access and uncertain delivery checks before connecting"
   const log = vi.spyOn(console, "log").mockImplementation(() => {});
   await remoteCommand.parseAsync(["guide"], { from: "user" });
   expect(log).toHaveBeenCalledWith(
+    expect.stringContaining(
+      "Foreground Chrome needs no extension or profile lookup",
+    ),
+  );
+  expect(log).toHaveBeenCalledWith(
+    expect.stringContaining(
+      "verify the requested window, profile, tab and account",
+    ),
+  );
+  expect(log).toHaveBeenCalledWith(
     expect.stringContaining("--service network"),
   );
   expect(log).toHaveBeenCalledWith(
