@@ -317,6 +317,8 @@ class ProductTests(unittest.TestCase):
         (debug / "Library.swiftmodule").mkdir()
         (debug / "Library.swiftmodule/arm64.swiftmodule").write_bytes(b"compiler data")
         (binary.parent / "Library.o").write_bytes(b"bundled asset")
+        (binary.parent / "libghostty.a").write_bytes(b"bundled archive")
+        (debug / "Other.a").write_bytes(b"other archive")
         module = debug / "Library.framework/Modules/Library.swiftmodule"
         module.mkdir(parents=True)
         (module / "arm64.swiftmodule").write_bytes(b"framework content")
@@ -379,6 +381,10 @@ class ProductTests(unittest.TestCase):
             self.assertTrue((self.root / relative / item).is_file())
             self.assertFalse((debug / item).exists())
         self.assertEqual((debug / "Okou.app/Library.o").read_bytes(), b"bundled asset")
+        self.assertEqual(
+            (debug / "Okou.app/libghostty.a").read_bytes(), b"bundled archive"
+        )
+        self.assertEqual((debug / "Other.a").read_bytes(), b"other archive")
         module = debug / "Library.framework/Modules/Library.swiftmodule"
         self.assertEqual((module / "arm64.swiftmodule").read_bytes(), b"framework content")
 
