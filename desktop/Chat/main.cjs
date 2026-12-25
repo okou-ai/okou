@@ -14,6 +14,7 @@ const {
   internal,
   trustedFrame,
   acceptsIdentity,
+  previewAPI,
   canNavigate,
   canRefresh,
   isNewVersion,
@@ -221,6 +222,26 @@ async function openChat(config, lines) {
   configureNavigation(contents, origin, (url) =>
     canNavigate(url, origin, signInOrigin),
   );
+  if (config.previewCredential) {
+    // Keep the preview value in the main process. Re-evaluate redirects and
+    // never forward the header on behalf of another frame, origin or popup.
+    contents.session.webRequest.onBeforeSendHeaders((details, done) => {
+      const headers = details.requestHeaders;
+      const name = "x-vercel-protection-bypass";
+      for (const key of Object.keys(headers)) {
+        if (key.toLowerCase() === name) delete headers[key];
+      }
+      if (
+        details.webContentsId === contents.id &&
+        details.frame === contents.mainFrame &&
+        internal(contents.getURL(), origin) &&
+        previewAPI(origin, details.url)
+      ) {
+        headers[name] = config.previewCredential;
+      }
+      done({ requestHeaders: headers });
+    });
+  }
   const refresh = installRefresh(win, trusted, origin);
   Menu.setApplicationMenu(
     Menu.buildFromTemplate([
@@ -260,6 +281,7 @@ async function openChat(config, lines) {
   let wantsWindow = false;
   const show = () => {
     if (!ready || !wantsWindow || exiting) return;
+    wantsWindow = false;
     if (win.isMinimized()) win.restore();
     win.show();
     win.focus();
@@ -299,7 +321,7 @@ async function openChat(config, lines) {
       contents.navigationHistory.clear();
       process.stdout.write("ready\n");
     }
-    if (!win.isVisible()) show();
+    show();
     return true;
   });
   ipcMain.on("chat:failed", (event) => {

@@ -32,6 +32,23 @@ function canNavigate(url, origin, signInOrigin) {
   );
 }
 
+// Mirror ServiceOrigin.authorizePreview. The native owner only supplies a
+// test credential in Okou Dev. Match the exact app/API preview pair as well.
+function previewAPI(origin, url) {
+  const match =
+    /^https:\/\/(staging|pr-[1-9][0-9]*)-app(?:\.omby\.ai|-okou-app-preview\.vm0\.workers\.dev)$/.exec(
+      origin,
+    );
+  return (
+    !!match &&
+    internal(
+      url,
+      "https://okou-api-preview-" + match[1] + ".vm0.workers.dev",
+    ) &&
+    new URL(url).pathname.startsWith("/api/")
+  );
+}
+
 function canRefresh({ hiddenSince, now, visible, safe }) {
   return (
     safe && !visible && hiddenSince !== null && now - hiddenSince >= 600_000
@@ -50,6 +67,7 @@ module.exports = {
   internal,
   trustedFrame,
   acceptsIdentity,
+  previewAPI,
   canNavigate,
   canRefresh,
   isNewVersion,

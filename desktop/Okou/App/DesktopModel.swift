@@ -101,7 +101,7 @@ final class DesktopModel: ObservableObject {
   let version: String
   let deviceName = Host.current().localizedName ?? ProcessInfo.processInfo.hostName
   private var host: HostRuntime!
-  private let chat = DesktopChat()
+  private let chat: DesktopChat
   private let clerkSession = ClerkSessionSource()
   private var sessionCoordinator: DesktopSessionCoordinator!
   private var wantsOnline: Bool { sessionCoordinator.wantsOnline }
@@ -182,6 +182,7 @@ final class DesktopModel: ObservableObject {
       previewCredential = ProcessInfo.processInfo.environment["OKOU_PREVIEW_API_BYPASS"]
       unsetenv("OKOU_PREVIEW_API_BYPASS")
     }
+    chat = DesktopChat(previewCredential: previewCredential)
     api = APIClient(
       baseURL: configuration.apiURL, version: version, previewCredential: previewCredential)
     let installationId = try preferences.installationId

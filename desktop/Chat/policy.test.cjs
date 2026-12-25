@@ -3,6 +3,7 @@ const assert = require("node:assert/strict");
 const { test } = require("node:test");
 const {
   trustedFrame,
+  previewAPI,
   canNavigate,
   acceptsIdentity,
   isNewVersion,
@@ -57,4 +58,19 @@ test("the hidden window must still be idle and on a stale version when a check c
   assert.equal(canRefresh({ ...state, now: 599999 }), false);
   assert.equal(canRefresh({ ...state, visible: true }), false);
   assert.equal(canRefresh({ ...state, safe: false }), false);
+});
+
+test("preview access stays on the matching API and never follows external redirects", () => {
+  const preview = "https://pr-7-app.omby.ai";
+  const api = "https://okou-api-preview-pr-7.vm0.workers.dev";
+  assert.equal(previewAPI(preview, api + "/api/auth/me"), true);
+  for (const target of [
+    api + "/",
+    api + ".example.org/api/auth/me",
+    "https://clerk.okou.ai/api/auth/me",
+    api.replace("pr-7", "pr-8") + "/api/auth/me",
+  ]) {
+    assert.equal(previewAPI(preview, target), false);
+  }
+  assert.equal(previewAPI(origin, api + "/api/auth/me"), false);
 });

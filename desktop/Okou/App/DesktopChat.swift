@@ -7,6 +7,12 @@ import OkouCore
 /// Chromium process and its nonpersistent session, including during startup.
 @MainActor
 final class DesktopChat {
+  private let previewCredential: String?
+
+  init(previewCredential: String?) {
+    self.previewCredential = previewCredential
+  }
+
   private var child: Process?
   private var input: FileHandle?
   private var reader: Task<Void, Never>?
@@ -15,6 +21,7 @@ final class DesktopChat {
   private var ready = false
 
   private struct Handoff: Encodable {
+    let previewCredential: String?
     let destination: URL
     let transfer: URL
     let userId: String
@@ -98,16 +105,17 @@ final class DesktopChat {
     reader = Task {
       do {
         var sent = false
-        for try await line in events.fileHandleForReading.bytes.lines {
+        readEvents: for try await line in events.fileHandleForReading.bytes.lines {
           guard child === process else { return }
           guard stillSignedIn() else { break }
           switch line {
           case "prepare" where !sent:
             let transfer = try await Clerk.shared.auth.prepareSessionTransfer(
               destination: destination, presentation: .webView)
-            guard child === process, stillSignedIn() else { break }
+            guard child === process, stillSignedIn() else { break readEvents }
             let message = Handoff(
-              destination: destination, transfer: transfer.url, userId: identity.userId, orgId: orgId)
+              previewCredential: previewCredential, destination: destination, transfer: transfer.url,
+              userId: identity.userId, orgId: orgId)
             try writer.write(contentsOf: JSONEncoder().encode(message) + Data([10]))
             sent = true
           case "ready" where sent && !ready:
