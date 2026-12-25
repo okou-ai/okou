@@ -1,6 +1,5 @@
 package ai.okou.android.artifacts
 
-import ai.okou.android.ComposeUiTestConfig
 import ai.okou.android.LocalOkouPagePull
 import ai.okou.android.LocalPlatformAnimationScale
 import ai.okou.android.OkouPagePull
@@ -24,6 +23,7 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsConfiguration
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.ComposeUiTestConfig
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
