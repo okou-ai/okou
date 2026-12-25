@@ -1,6 +1,7 @@
 package ai.okou.android
 
 import ai.okou.android.chat.*
+import ai.okou.android.feature.composer.R as ComposerR
 import androidx.compose.ui.test.*
 import java.util.Locale
 import kotlinx.coroutines.*
@@ -109,7 +110,7 @@ internal class ComposerChromeProfileRootTest : ChatComposerRootTestFixture() {
         chrome.discover = { throw NoSuchElementException("Missing services") }
         start(listOf(chrome.work))
         openProfiles()
-        waitExists(hasText(str(R.string.composer_chrome_unavailable)))
+        waitExists(hasText(str(ComposerR.string.composer_chrome_unavailable)))
         val expected = computer.copy(chromeProfiles = listOf(chrome.work))
         assertEquals(expected, checkNotNull(editor).uiState.value.mentions(target).single().target)
         chrome.discover = { listOf(chrome.work, chrome.second) }
@@ -136,7 +137,7 @@ internal class ComposerChromeProfileRootTest : ChatComposerRootTestFixture() {
         (app.realtimeService as TestRealtimeService).invalidate(ChatChanges(remoteDevices = true))
         awaitConversation { cancelled.isCompleted }
         awaitLabel("Try again").performClick()
-        waitExists(hasText(str(R.string.composer_chrome_unavailable)))
+        waitExists(hasText(str(ComposerR.string.composer_chrome_unavailable)))
         assertEquals(listOf(MentionDeviceId), chrome.hosts)
         val expected = computer.copy(chromeProfiles = listOf(chrome.work))
         assertEquals(expected, checkNotNull(editor).uiState.value.mentions(target).single().target)
@@ -165,7 +166,7 @@ internal class ComposerChromeProfileRootTest : ChatComposerRootTestFixture() {
                 model.edit(target, updatedContent)
             }
             pending.complete(Unit)
-            waitExists(hasText(str(R.string.composer_chrome_changed)))
+            waitExists(hasText(str(ComposerR.string.composer_chrome_changed)))
             text("Work").assertDoesNotExist()
             assertEquals(next, model.uiState.value.mentions(target).single().target)
         } finally {
@@ -220,7 +221,7 @@ internal class ComposerChromeProfileRootTest : ChatComposerRootTestFixture() {
 
         start(listOf(chrome.work), deviceId = upperDeviceId)
         openProfiles()
-        waitExists(hasText(str(R.string.composer_chrome_unavailable)))
+        waitExists(hasText(str(ComposerR.string.composer_chrome_unavailable)))
         assertTrue(chrome.hosts.isEmpty())
         val expected = computer.copy(deviceId = upperDeviceId, chromeProfiles = listOf(chrome.work))
         assertEquals(expected, checkNotNull(editor).uiState.value.mentions(target).single().target)

@@ -1400,8 +1400,9 @@ internal class ComposerJournalRecoveryTest : ComposerJournalTestFixture() {
             val model = f.open(dest, f.api.identity.copy(sessionId = "renewed"))
             val failed = model.uiState.first { it.persistence != ComposerPersistence.Loading }
             assertEquals(label, ComposerPersistence.Failed, failed.persistence)
-            assertTrue(label, checkNotNull(failed.journal).entries.isEmpty())
-            assertTrue(label, failed.journal.drafts.isEmpty())
+            val failedJournal = checkNotNull(failed.journal)
+            assertTrue(label, failedJournal.entries.isEmpty())
+            assertTrue(label, failedJournal.drafts.isEmpty())
             assertFalse(label, failed.canSend(dest))
             runStep { model.observe(dest) }
             assertEquals(label, broken, f.file().readText())

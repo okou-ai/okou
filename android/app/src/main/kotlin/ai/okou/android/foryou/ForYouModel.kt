@@ -13,6 +13,7 @@ import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.api.readWithBoundedRetry
 import ai.okou.android.api.retryBoundedRead
 import ai.okou.android.chat.stringField
+import ai.okou.android.feature.composer.R as ComposerR
 import ai.okou.android.markContentReadStart
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -543,7 +544,10 @@ internal constructor(
                         if (sendingDirection) {
                             if (!responses.attempt(card.id).submitted) {
                                 deckDirty = true
-                                announce(R.string.composer_first_send_rejected, cardId = card.id)
+                                announce(
+                                    ComposerR.string.composer_first_send_rejected,
+                                    cardId = card.id,
+                                )
                             }
                             return@launch
                         }

@@ -4,7 +4,6 @@
     <string name="auth_check_failed">暂时无法检查工作区。</string>
     <string name="auth_selection_failed">暂时无法进入这个工作区。</string>
     <string name="auth_sign_out_failed">暂时无法退出登录。</string>
-    <string name="controls_stop">停止任务</string>
     <string name="settings">设置</string>
     <string name="auth_preparing_workspace">正在准备工作区…</string>
     <string name="auth_choose_workspace">选择工作区</string>
@@ -29,21 +28,8 @@
     <string name="auth_create_workspace">创建工作区</string>
     <string name="auth_create_workspace_pending">正在创建工作区…</string>
     <string name="auth_create_workspace_failed">暂时无法创建工作区。</string>
-    <string name="composer_message">发消息</string>
-    <string name="composer_empty_prompt">想让我帮你做什么？</string>
-    <string name="composer_send_to">发送到</string>
-    <string name="composer_project_target_unavailable">这个项目已不可用，请重新选择。</string>
-    <string name="composer_first_send_rejected">未能发送，草稿已保留。</string>
-    <string name="composer_project_destination">%1$s。发送到 %2$s</string>
-    <string name="updates_open_settings">前往设置</string>
     <string name="settings_sign_out_title">要退出 Okou 登录吗？</string>
     <string name="settings_sign_out_body">仅退出这台设备上的当前账号。草稿保留在该账号下。</string>
-    <string name="composer_skip_attachments_title">跳过未上传的附件？</string>
-    <string name="composer_skip_attachments_edit">返回编辑</string>
-    <string name="composer_skip_attachments_send">继续发送</string>
-    <plurals name="composer_skip_attachments_message">
-        <item quantity="other">继续发送会从本次草稿移除以下 %1$d 个附件：</item>
-    </plurals>
     <string name="elicitation_gmail_ask_search">允许 Okou 搜索邮件吗？</string>
     <string name="elicitation_gmail_ask_thread">允许 Okou 读取这个邮件会话吗？</string>
     <string name="elicitation_gmail_ask_email">允许 Okou 读取这封邮件吗？</string>
@@ -123,9 +109,5 @@
     <string name="settings_open_web">在网页版打开 Okou</string>
     <string name="settings_signed_in">已登录</string>
     <string name="settings_workspace">工作区</string>
-    <string name="composer_accept_followup">采用建议</string>
-    <string name="composer_stopping">正在停止…</string>
     <string name="composer_no_project">无项目</string>
-    <string name="composer_model_settings">模型设置</string>
-    <string name="composer_model_attention">模型设置需要处理</string>
 </resources>

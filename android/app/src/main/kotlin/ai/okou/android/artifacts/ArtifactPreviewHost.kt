@@ -3,6 +3,7 @@ package ai.okou.android.artifacts
 import ai.okou.android.R
 import ai.okou.android.chat.ConfirmedChat
 import ai.okou.android.chat.rememberReadOnlyPreviewMarkdown
+import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.visibleChat
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -17,7 +18,7 @@ internal fun rememberArtifactPreviewActions(
 ): ArtifactPreviewActions =
     remember(threads, onSource, chatReturn, quoteHandler, forwardQuoteToDocumentOverlay) {
         ArtifactPreviewActions(
-            attachmentsLabel = R.string.chat_attachments,
+            attachmentsLabel = MediaR.string.chat_attachments,
             replyContentLabel = R.string.artifact_scope_reply_content,
             unavailableChatLabel = R.string.conversation_link_unavailable,
             returnPreviewLabel = R.string.artifact_return_preview,

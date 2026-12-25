@@ -310,7 +310,8 @@ internal class ChatRecompositionTest : ContentComposeFixture() {
         assertEquals(confirmed, after { composer.value = saving })
         val clear = SavedDraftMarker(hasContent = false)
         val saved =
-            saving.copy(
+            ComposerState(
+                journal,
                 synchronization = mapOf(added to ComposerSync.Saved, cleared to ComposerSync.Saved),
                 draftFlags = ThreadDraftFlags(saved = mapOf(marked.id to clear)),
             )
@@ -322,7 +323,12 @@ internal class ChatRecompositionTest : ContentComposeFixture() {
                 ThreadDraftFlags(
                     saved = mapOf(marked.id to clear, chat.id to addition),
                 )
-            composer.value = saved.copy(draftFlags = threadDraftFlags)
+            composer.value =
+                ComposerState(
+                    journal,
+                    synchronization = saved.synchronization,
+                    draftFlags = threadDraftFlags,
+                )
         }
         assertEquals(both, actual)
         assertEquals(confirmed, after { listReadOrder.longValue = addition.order })
@@ -344,7 +350,7 @@ internal class ChatRecompositionTest : ContentComposeFixture() {
         val other = ComposerTarget(threadId = CHAT_IN_PROJECT)
         val file = DraftChatAttachment("file", "draft.txt", "text/plain", staged = true)
         val draft = EditableComposerDraft(text = "Local draft", attachments = listOf(file))
-        val journal = ComposerJournal(format = 3, drafts = mapOf(active.draftKey(null) to draft))
+        val journal = ComposerJournal(format = 3, drafts = mapOf(active.key to draft))
         val composer = mutableStateOf(ComposerState(journal = journal))
         var compositions = 0
         compose.setContent {
@@ -355,28 +361,31 @@ internal class ChatRecompositionTest : ContentComposeFixture() {
         }
         assertDisplayed("Local draft")
         val before = compose.runOnIdle { compositions }
-        onIdle { composer.value = composer.value.copy(attachmentProgress = mapOf(file.key to 70)) }
+        onIdle {
+            composer.value =
+                ComposerState(journal = journal, attachmentProgress = mapOf(file.key to 70))
+        }
         compose.runOnIdle {
             assertEquals(before, compositions)
             composer.value =
-                composer.value.copy(
+                ComposerState(
                     journal =
                         journal.copy(
                             drafts =
-                                journal.drafts +
-                                    (other.draftKey(journal) to EditableComposerDraft("Elsewhere")),
+                                journal.drafts + (other.key to EditableComposerDraft("Elsewhere")),
                         ),
+                    attachmentProgress = composer.value.attachmentProgress,
                 )
         }
         compose.runOnIdle {
             assertEquals(before, compositions)
             composer.value =
-                composer.value.copy(
+                ComposerState(
                     journal =
                         journal.copy(
-                            drafts =
-                                mapOf(active.draftKey(journal) to draft.copy(text = "Edited here")),
+                            drafts = mapOf(active.key to draft.copy(text = "Edited here")),
                         ),
+                    attachmentProgress = composer.value.attachmentProgress,
                 )
         }
         assertDisplayed("Edited here")

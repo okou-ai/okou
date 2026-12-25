@@ -146,4 +146,21 @@
     <string name="conversation_action_cancel_request">Cancel request</string>
     <string name="for_you">For you</string>
     <string name="recovery_retry">Retry</string>
+    <string name="chat_attachment_done">Done</string>
+    <string name="chat_search_loading">Searching…</string>
+    <string name="chat_search_workflow_match">Workflow</string>
+    <string name="conversation_feedback_email_draft">an email draft</string>
+    <string name="conversation_feedback_sent_email">a sent email</string>
+    <string name="conversation_feedback_source_one">Quoted from %1$s</string>
+    <string name="inline_reference_artifact">Artifact</string>
+    <string name="inline_reference_chat">Chat</string>
+    <string name="inline_reference_computer">Computer</string>
+    <string name="inline_reference_file">File</string>
+    <string name="inline_reference_folder">Folder</string>
+    <string name="inline_reference_project">Project</string>
+    <string name="inline_reference_skill">Skill</string>
+    <string name="inline_reference_template">Template</string>
+    <string name="updates_open_settings">Open Settings</string>
+    <string name="voice_clip">Clip %1$d of %2$d</string>
+    <string name="voice_message">Voice message</string>
 </resources>

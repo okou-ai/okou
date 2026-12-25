@@ -5,6 +5,7 @@ import ai.okou.android.chat.*
 import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.chatlist.R as ChatListR
+import ai.okou.android.feature.composer.R as ComposerR
 import android.app.Activity
 import android.content.*
 import android.net.Uri
@@ -98,7 +99,7 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
         val input = tag("message_input")
         val send = desc("Send")
         val destination = unmergedTag("composer_destination")
-        val message = str(R.string.composer_first_send_rejected)
+        val message = str(ComposerR.string.composer_first_send_rejected)
         val inFeedback = feedbackMatcher(message)
         val notice = node(inFeedback)
         val pending = checkNotNull(editor?.uiState?.value?.entry(ComposerTarget())?.pending)
@@ -149,7 +150,7 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
         openChat("Personal chat", capture = false)
         app.sendGate.countDown()
         awaitConversation { editor?.uiState?.value?.entry(ComposerTarget())?.text == prompt }
-        val notice = text(str(R.string.composer_first_send_rejected))
+        val notice = text(str(ComposerR.string.composer_first_send_rejected))
         notice.assertDoesNotExist()
         clickThrough(back, text("New Message"))
         input.assertTextContains(prompt)
@@ -345,7 +346,7 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
                 receipt(target) == if (claimed) TextDisposition.Consumed else TextDisposition.Queued
             }
             assertWaitingHeader()
-            desc(str(R.string.controls_stop)).assertDoesNotExist()
+            desc(str(ComposerR.string.controls_stop)).assertDoesNotExist()
             val queued = messageText(eventId, prompt).displayedBounds()
             assertEquals(acknowledged.left, queued.left)
             assertEquals(acknowledged.right, queued.right)
@@ -374,7 +375,7 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
         installPersonalHistory(app.fixture.chats) { rows }
         app.contextGate.countDown()
         openChat("Personal chat")
-        val stop = hasContentDescription(str(R.string.controls_stop))
+        val stop = hasContentDescription(str(ComposerR.string.controls_stop))
         waitExists(stop)
         compose.onNode(stop and inTag("conversation")).assertDoesNotExist()
         node(stop).assertIsDisplayed().assertHasClickAction()
@@ -420,7 +421,7 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
         openChat("Personal chat")
         val bubble = messageText(steerId, steer)
         val working = hasText(str(R.string.conversation_processing))
-        val stop = hasContentDescription(str(R.string.controls_stop)) and isEnabled()
+        val stop = hasContentDescription(str(ComposerR.string.controls_stop)) and isEnabled()
         val waiting = hasText(str(R.string.conversation_run_queued))
         val queue = tag("open_conversation_queue")
         waitExists(working)
@@ -835,7 +836,7 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
         val contents = previewText ?: "Archive bytes"
         withStagedDraftFile(fileName, contents) { _, destination, written ->
             if (openAttachmentList)
-                awaitDescription(str(R.string.chat_attachment_count, 1)).performClick()
+                awaitDescription(str(ComposerR.string.chat_attachment_count, 1)).performClick()
             awaitDescription(fileName).performClick()
             waitExists(hasText("Save"))
 

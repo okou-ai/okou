@@ -409,7 +409,8 @@ private constructor(
     }
 
     private val transfers = SignedTransferClient(allowLoopbackCleartext = BuildConfig.DEBUG)
-    override val voiceService: VoiceService = CanonicalVoiceService(api, transfers)
+    override val voiceService: VoiceService =
+        CanonicalVoiceService(api, transfers, allowLoopbackCleartext = BuildConfig.DEBUG)
     private val browserServices =
         ai.okou.android.chat.CanonicalBrowserServices(
             transport,

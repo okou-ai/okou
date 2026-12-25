@@ -143,4 +143,21 @@
     <string name="conversation_action_cancel_request">取消請求</string>
     <string name="for_you">為你推薦</string>
     <string name="recovery_retry">重試</string>
+    <string name="chat_attachment_done">完成</string>
+    <string name="chat_search_loading">正在搜尋</string>
+    <string name="chat_search_workflow_match">工作流程</string>
+    <string name="conversation_feedback_email_draft">郵件草稿</string>
+    <string name="conversation_feedback_sent_email">已傳送的郵件</string>
+    <string name="conversation_feedback_source_one">引用自%1$s</string>
+    <string name="inline_reference_artifact">成果</string>
+    <string name="inline_reference_chat">聊天</string>
+    <string name="inline_reference_computer">電腦</string>
+    <string name="inline_reference_file">檔案</string>
+    <string name="inline_reference_folder">資料夾</string>
+    <string name="inline_reference_project">專案</string>
+    <string name="inline_reference_skill">技能</string>
+    <string name="inline_reference_template">範本</string>
+    <string name="updates_open_settings">前往設定</string>
+    <string name="voice_clip">第 %1$d 段，共 %2$d 段</string>
+    <string name="voice_message">語音訊息</string>
 </resources>

@@ -1,6 +1,7 @@
 package ai.okou.android
 
 import ai.okou.android.chat.*
+import ai.okou.android.feature.composer.R as ComposerR
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import java.util.concurrent.CountDownLatch
@@ -135,7 +136,7 @@ internal class ReplyForkRootTest : MainActivityFixture() {
         assertEquals(sourceBounds.left, forkBounds.left)
         assertEquals(sourceBounds.right, forkBounds.right)
         assertTrue(app.fixture.created.isEmpty())
-        node(hasContentDescription(str(R.string.voice_record)) and sheet and isEnabled())
+        node(hasContentDescription(str(ComposerR.string.voice_record)) and sheet and isEnabled())
             .assertIsDisplayed()
         node(editor and sheet).performTextInput("Try another approach")
         val model = hasTestTag("composer-model") and sheet and isEnabled()
@@ -165,7 +166,7 @@ internal class ReplyForkRootTest : MainActivityFixture() {
             assertDisplayed("Native history reply")
             text("Open").performClick()
             waitExists(hasText("Try another approach"))
-            val mic = hasContentDescription(str(R.string.voice_record)) and isEnabled()
+            val mic = hasContentDescription(str(ComposerR.string.voice_record)) and isEnabled()
             node(mic).assertIsDisplayed()
             node(editor).performTextInput("Follow up")
             node(send).assertIsNotEnabled()

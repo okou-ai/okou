@@ -5,6 +5,7 @@ import ai.okou.android.artifacts.ArtifactItem as Item
 import ai.okou.android.artifacts.ArtifactKind as Kind
 import ai.okou.android.chat.*
 import ai.okou.android.chat.ConversationTextContextMenuKeys as MenuKeys
+import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.state.*
 import android.os.Looper
 import androidx.compose.foundation.text.contextmenu.data.*
@@ -516,7 +517,7 @@ internal class ArtifactSelectionQuoteUiTest : TextSelectionFixture() {
                         visit = rootVisit,
                         wide = false,
                         onBack = {},
-                        backLabel = ai.okou.android.core.ui.R.string.okou_back,
+                        backLabel = UiR.string.okou_back,
                         page = page,
                         saveLauncher = saveLauncher,
                         actions =

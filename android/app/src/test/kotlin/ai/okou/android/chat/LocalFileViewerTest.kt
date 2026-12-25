@@ -562,7 +562,7 @@ internal class LocalFileViewerTest : ActivityFileFixture() {
         val textSummary =
             compose.activity.getString(
                 UiR.string.okou_metadata,
-                str(R.string.chat_attachment_type_text),
+                str(MediaR.string.chat_attachment_type_text),
                 Formatter.formatShortFileSize(compose.activity, 64L),
             )
         waitText("Brief")

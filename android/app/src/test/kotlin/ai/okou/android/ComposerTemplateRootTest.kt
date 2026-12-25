@@ -168,7 +168,7 @@ internal class ComposerTemplateRootTest : ChatComposerRootTestFixture() {
             awaitMatch(hasText("Deck 1") and isEnabled()).assertIsDisplayed()
             awaitConversation { reload.started.count == 0L }
             reload.release.countDown()
-            awaitConversation { checkNotNull(editor).templates?.state?.complete == true }
+            awaitConversation { checkNotNull(editor).templatesComplete }
             assertEquals(first, text("Deck 1").assertIsDisplayed().displayedBounds())
             text("周报").assertIsNotDisplayed()
         }
@@ -200,7 +200,7 @@ internal class ComposerTemplateRootTest : ChatComposerRootTestFixture() {
             val moved = next.displayedBounds()
             assertTrue(moved.top < before.top)
             reload.release.countDown()
-            awaitConversation { checkNotNull(editor).templates?.state?.complete == true }
+            awaitConversation { checkNotNull(editor).templatesComplete }
             assertEquals(moved, next.displayedBounds())
             assertTrue(fixture.inputs.isEmpty())
         }
@@ -251,7 +251,7 @@ internal class ComposerTemplateRootTest : ChatComposerRootTestFixture() {
         fixture.chats.interceptCommandPath(path, "GET") { enabled.toJsonResponse() }
         waitExists(hasTestTag("message_input") and isEnabled())
         templates()
-        awaitConversation { checkNotNull(editor).templates?.state?.complete == true }
+        awaitConversation { checkNotNull(editor).templatesComplete }
         node(hasScrollToIndexAction() and hasAnyAncestor(sheet)).performScrollToIndex(12)
         val row = text("Poster 9").displayedBounds()
         val reload = LatchGate()
@@ -262,7 +262,7 @@ internal class ComposerTemplateRootTest : ChatComposerRootTestFixture() {
             }
             recreate()
             awaitConversation { reload.started.count == 0L }
-            awaitConversation { checkNotNull(editor).templates?.state?.workspace?.loading == false }
+            awaitConversation { !checkNotNull(editor).workspaceTemplatesLoading }
             awaitMatch(hasText("Watercolor") and isEnabled()).assertIsDisplayed()
             text("Poster 9").assertDoesNotExist()
             reload.release.countDown()

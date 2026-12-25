@@ -8,6 +8,7 @@ import ai.okou.android.auth.scopeHash
 import ai.okou.android.chat.*
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.chatlist.R as ChatListR
+import ai.okou.android.feature.composer.R as ComposerR
 import ai.okou.android.feature.settings.R as SettingsR
 import ai.okou.android.preferences.*
 import ai.okou.android.settings.*
@@ -686,7 +687,7 @@ internal class PendingWorkspaceRootTest : PendingWorkspaceStartupFixture() {
         complete(prefs = true)
         tag("message_input").assertExists()
         // The cached reply's run has not finished, so an empty composer offers to stop it.
-        tag("composer-primary").assertContentDescriptionEquals(str(R.string.controls_stop))
+        tag("composer-primary").assertContentDescriptionEquals(str(ComposerR.string.controls_stop))
         clickBack()
         tag("chat_search_query").assert(hasText("startup"))
         text(CACHED_CHAT).assertExists()

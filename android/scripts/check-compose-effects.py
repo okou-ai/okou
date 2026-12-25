@@ -43,7 +43,7 @@ COIL_COMPOSABLE_ALLOWED = frozenset(
         Path("app/src/main/kotlin/ai/okou/android/auth/WorkspaceLogo.kt"),
         Path("feature/mail/src/main/kotlin/ai/okou/android/chat/MailDraftBody.kt"),
         Path("app/src/main/kotlin/ai/okou/android/chat/ChatMessageAttachments.kt"),
-        Path("app/src/main/kotlin/ai/okou/android/chat/ChatDraftAttachments.kt"),
+        Path("feature/composer/src/main/kotlin/ai/okou/android/chat/ChatDraftAttachments.kt"),
         Path("core/media/src/main/kotlin/ai/okou/android/artifacts/ArtifactImageViewer.kt"),
         Path("core/media/src/main/kotlin/ai/okou/android/artifacts/ArtifactVideoViewer.kt"),
     }
@@ -176,8 +176,8 @@ SWITCH_ALLOWED = frozenset(
 COROUTINE_SCOPE_OWNER_ALLOWED = frozenset(
     {
         Path("app/src/main/kotlin/ai/okou/android/OkouApplication.kt"),
-        Path("app/src/main/kotlin/ai/okou/android/chat/ChatComposerOwner.kt"),
-        Path("app/src/main/kotlin/ai/okou/android/chat/ComposerJournalStore.kt"),
+        Path("feature/composer/src/main/kotlin/ai/okou/android/chat/ChatComposerOwner.kt"),
+        Path("feature/composer/src/main/kotlin/ai/okou/android/chat/ComposerJournalStore.kt"),
         Path("app/src/main/kotlin/ai/okou/android/chat/ConversationReadSession.kt"),
         Path("core/media/src/main/kotlin/ai/okou/android/artifacts/PinnedDiskFiles.kt"),
         Path("feature/connectors/src/main/kotlin/ai/okou/android/connectors/ConnectorAuthorizationRunner.kt"),

@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="chat_options_clear_draft">Entwurf löschen</string>
+    <string name="chat_options_model">Modell</string>
+    <string name="chat_options_open">Anhänge und Tools hinzufügen</string>
+    <string name="chat_options_title">Zum Chat hinzufügen</string>
+    <plurals name="composer_skip_attachments_message">
+        <item quantity="one">%1$d Anhang wird vor dem Senden aus dem Entwurf entfernt:</item>
+        <item quantity="other">%1$d Anhänge werden vor dem Senden aus dem Entwurf entfernt:</item>
+    </plurals>
+    <string name="composer_accept_followup">Vorschlag übernehmen</string>
+    <string name="composer_empty_prompt">Wobei kann ich helfen?</string>
+    <string name="composer_first_send_rejected">Senden fehlgeschlagen. Dein Entwurf bleibt erhalten.</string>
+    <string name="composer_message">Nachricht</string>
+    <string name="composer_model_attention">Modelleinstellungen müssen geprüft werden</string>
+    <string name="composer_model_settings">Modelleinstellungen</string>
+    <string name="composer_project_destination">%1$s. Senden an %2$s</string>
+    <string name="composer_project_target_unavailable">Dieses Projekt ist nicht verfügbar. Wähle ein anderes Ziel.</string>
+    <string name="composer_send_to">Senden an</string>
+    <string name="composer_skip_attachments_edit">Weiter bearbeiten</string>
+    <string name="composer_skip_attachments_send">Trotzdem senden</string>
+    <string name="composer_skip_attachments_title">Nicht hochgeladene Anhänge überspringen?</string>
+    <string name="composer_stopping">Wird gestoppt…</string>
+    <string name="controls_stop">Laufende Arbeit stoppen</string>
+    <plurals name="composer_quote_count">
+        <item quantity="one">%1$d Zitat</item>
+        <item quantity="other">%1$d Zitate</item>
+    </plurals>
+    <string name="composer_quote_note_hint">Frage oder Kommentar zu diesem Zitat</string>
+    <string name="composer_quote_remove">Zitat entfernen</string>
+</resources>
