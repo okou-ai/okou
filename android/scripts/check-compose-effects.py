@@ -11,7 +11,6 @@ from kotlin_source import code_only, main_source_files
 BACK_HANDLER_ALLOWED = frozenset(
     {
         Path("core/ui/src/main/kotlin/ai/okou/android/DestinationLifecycle.kt"),
-        Path("core/ui/src/main/kotlin/ai/okou/android/SettingsModal.kt"),
     }
 )
 
