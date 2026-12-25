@@ -333,8 +333,9 @@ class StatusChatsWidgetProvider : AppWidgetProvider() {
         val onFinish = beginAsync()
         if (onFinish == null) {
             val cached = app.widgetSnapshotStore.peekCached()
-            val snapshot =
-                cached?.takeIf { app.authentication.state.value.authorizesWidgetSnapshot(it) }
+            val snapshot = cached?.takeIf {
+                app.authentication.state.value.authorizesWidgetSnapshot(it)
+            }
             updateWidgets(context, appWidgetManager, appWidgetIds, snapshot, explicitOptions)
             return null
         }
