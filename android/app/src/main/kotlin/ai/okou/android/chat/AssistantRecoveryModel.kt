@@ -170,9 +170,8 @@ class AssistantRecoveryModel(
         if (closed || !authorized()) return null
         val state = history.uiState.value
         val thread = state.thread ?: return null
-        val checkpoint = history.checkpoint(thread.id) ?: return null
-        val transcript = state.transcript ?: return null
-        val failure = latestAssistantFailure(checkpoint, transcript) ?: return null
+        if (history.checkpoint(thread.id) == null) return null
+        val failure = state.transcript?.latestAssistantFailure ?: return null
         return RecoverySelection(
             thread.id,
             failure.id,
@@ -317,12 +316,8 @@ class AssistantRecoveryModel(
             withContext(dispatcher) {
                 val transcript = projectHistory(checkpoint)
                 val failure =
-                    latestAssistantFailure(checkpoint, transcript)?.takeIf {
-                        it.id == selected.failureId
-                    }
-                        ?: throw if (
-                            hasNewerMessageAfterFailure(checkpoint, transcript, selected.failureId)
-                        )
+                    transcript.latestAssistantFailure?.takeIf { it.id == selected.failureId }
+                        ?: throw if (transcript.hasNewerMessageAfterFailure(selected.failureId))
                             RecoverySupersededByNewerMessage()
                         else RecoveryUnavailable()
                 val classification = classifyFailure(failure, null)

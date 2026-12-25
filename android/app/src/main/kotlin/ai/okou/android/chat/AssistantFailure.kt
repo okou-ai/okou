@@ -73,7 +73,7 @@ data class FailureClassification(
                 kind == FailureKind.OutputLimit
 }
 
-private fun HistoryEvent.isAssistantFailureBoundary(): Boolean =
+internal fun HistoryEvent.isAssistantFailureBoundary(): Boolean =
     when (type) {
         "input.prompt",
         "input.automation",
@@ -87,27 +87,23 @@ private fun HistoryEvent.isAssistantFailureBoundary(): Boolean =
         else -> false
     }
 
-/** Use the existing canonical turn order, excluding automation that has not entered a turn. */
-fun latestAssistantFailure(
-    checkpoint: HistoryCheckpoint,
-    transcript: HistoryTranscript = projectHistory(checkpoint),
+internal fun latestAssistantFailure(
+    messages: List<HistoryMessage>,
+    lastBoundaryIndex: Int,
+    lastBoundaryRow: HistoryEvent?,
 ): AssistantFailure? {
-    val byId = checkpoint.rows.associateBy { it.id }
-    val messages = transcript.messages
-    val lastIndex = messages.indexOfLast { message ->
-        if (message.queued) false else byId[message.id]?.isAssistantFailureBoundary() == true
-    }
-    val last = messages.getOrNull(lastIndex) ?: return null
+    val row = lastBoundaryRow ?: return null
+    val last = messages[lastBoundaryIndex]
     // A late compatibility error cannot take recovery actions away from its structured failure.
-    val structured =
-        if (last.status == "output.error" && last.runId != null) {
-            (lastIndex - 1 downTo 0)
-                .asSequence()
-                .map { messages[it] }
-                .takeWhile { it.continuesDisplayTurn(last.runId) }
-                .firstOrNull { it.status == "run.failed" }
-        } else null
-    val row = byId.getValue(structured?.id ?: last.id)
+    if (last.status == "output.error" && last.runId != null) {
+        for (index in lastBoundaryIndex - 1 downTo 0) {
+            val candidate = messages[index]
+            if (!candidate.continuesDisplayTurn(last.runId)) break
+            if (candidate.status == "run.failed") {
+                return AssistantFailure.Run(candidate.id, candidate.failureReason)
+            }
+        }
+    }
     return when (row.type) {
         "run.failed" -> AssistantFailure.Run(row.id, row.failureReason)
         "output.error" ->
@@ -116,23 +112,25 @@ fun latestAssistantFailure(
     }
 }
 
-private fun HistoryEvent.isNewerSentMessage(): Boolean =
-    type == "input.prompt" || type == "input.automation"
+/** Use the existing canonical turn order, excluding automation that has not entered a turn. */
+fun latestAssistantFailure(checkpoint: HistoryCheckpoint): AssistantFailure? =
+    projectHistory(checkpoint).latestAssistantFailure
 
-internal fun hasNewerMessageAfterFailure(
-    checkpoint: HistoryCheckpoint,
-    transcript: HistoryTranscript = projectHistory(checkpoint),
-    failureId: String,
-): Boolean {
-    val messages = transcript.messages
+internal fun HistoryTranscript.hasNewerMessageAfterFailure(failureId: String): Boolean {
     if (messages.any { it.queued }) return true
     val failureIndex = messages.indexOfFirst { it.id == failureId }
     if (failureIndex < 0) return false
-    val byId = checkpoint.rows.associateBy { it.id }
-    return ((failureIndex + 1)..messages.lastIndex).any { index ->
-        byId[messages[index].id]?.isNewerSentMessage() == true
+    for (index in failureIndex + 1..messages.lastIndex) {
+        val message = messages[index]
+        if (message.role == HistoryRole.User && !message.rejected) return true
     }
+    return false
 }
+
+internal fun hasNewerMessageAfterFailure(
+    checkpoint: HistoryCheckpoint,
+    failureId: String,
+): Boolean = projectHistory(checkpoint).hasNewerMessageAfterFailure(failureId)
 
 fun classifyFailure(
     failure: AssistantFailure,
