@@ -58,7 +58,7 @@ import ai.okou.android.rememberLocalActivityDates
 import ai.okou.android.rememberPaneReadFeedback
 import ai.okou.android.restoreFocusIfKeyboard
 import ai.okou.android.retainLivePageContent
-import ai.okou.android.state.rememberPhoneFilesPage
+import ai.okou.android.state.rememberSavedBoolean
 import ai.okou.android.workspaceDetailHorizontalInset
 import ai.okou.android.workspaceDetailTopPadding
 import androidx.annotation.StringRes
@@ -157,6 +157,14 @@ fun ComputerDetailHost(
         return
     }
 
+    val scroll = key(selectedId) { rememberScrollState() }
+    var filesOpen by key(selectedId) { rememberSavedBoolean() }
+    val folders = if (selectedId == ThisPhoneId) model?.phone?.folders else null
+    if (filesOpen && folders != null) {
+        PhoneFilesPage(folders, modifier, actionsEnabled, onBack = { filesOpen = false })
+        return
+    }
+
     key(selectedId) {
         val displayedState =
             retainLivePageContent(
@@ -169,13 +177,6 @@ fun ComputerDetailHost(
         val device =
             if (phone == null) displayedState.deviceById(selectedId)
             else phone.link.deviceIn(displayedState) ?: phoneEntry(android.os.Build.MODEL)
-        val scroll = rememberScrollState()
-        val folders = phone?.phone?.folders
-        var filesOpen by rememberPhoneFilesPage(model)
-        if (filesOpen && folders != null) {
-            PhoneFilesPage(folders, modifier, actionsEnabled, onBack = { filesOpen = false })
-            return@key
-        }
         val canManagePhone = phone == null || phone.link.canUnlink
         // A phone's cards stand 16 dp from the screen's edges, as every grouped page's do.
         val inset = if (wide) workspaceDetailHorizontalInset(true) else OkouSpace.lg
@@ -553,7 +554,7 @@ fun ComputerDetailHost(
                                     )
                                 },
                             )
-                        } else if (folders != null) {
+                        } else if (phone != null && folders != null) {
                             SettingsSection(
                                 stringResource(R.string.phone_permissions),
                                 footer = stringResource(R.string.phone_handlers),

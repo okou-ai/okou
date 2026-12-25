@@ -40,8 +40,13 @@ struct JavaObject {
 }
 
 impl Files for JavaObject {
-    fn serve(&self, stream: IrohBiStream, expires: u64) -> BoxFuture<'_, io::Result<()>> {
+    fn serve(
+        &self,
+        stream: IrohBiStream,
+        access_deadline: Option<u64>,
+    ) -> BoxFuture<'_, io::Result<()>> {
         Box::pin(async move {
+            let expires = access_deadline.unwrap_or(u64::MAX);
             // Allocation only. The ContentResolver is never called from an iroh worker.
             let object = self
                 .vm
@@ -177,7 +182,7 @@ fn error(status: i32) -> Response {
 
 async fn handle(req: Request, operation: Arc<impl Operation>, expires: u64) -> Response {
     if now_unix() >= expires {
-        return http::error_response(StatusCode::UNAUTHORIZED, "unauthorized", "Ticket expired");
+        return http::error_response(StatusCode::UNAUTHORIZED, "unauthorized", "Access expired");
     }
     let uri = req.uri();
     let path = http::query_param(uri, "path");

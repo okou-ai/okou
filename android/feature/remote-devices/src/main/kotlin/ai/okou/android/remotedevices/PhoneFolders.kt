@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.provider.DocumentsContract
+import androidx.core.net.toUri
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.Preferences
@@ -34,7 +35,7 @@ internal data class PhoneFolder(
     val source: String? = null,
 ) {
     val uri: Uri
-        get() = Uri.parse(tree)
+        get() = tree.toUri()
 }
 
 internal enum class FolderMode {

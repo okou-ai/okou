@@ -32,7 +32,6 @@ internal class AmbiguousDocument : IOException()
 
 private const val LocalStorage = "com.android.externalstorage.documents"
 private const val UploadPrefix = ".okou-upload-"
-private const val MaxChildren = 4096
 
 internal fun validFileName(name: String) =
     name.isNotBlank() &&
@@ -68,7 +67,7 @@ internal class DocumentTree(
         }
     }
 
-    private fun query(uri: Uri, limit: Int): List<PhoneDocument> {
+    private fun query(uri: Uri, limit: Int, matchName: String? = null): List<PhoneDocument> {
         val columns =
             arrayOf(
                 Document.COLUMN_DOCUMENT_ID,
@@ -78,8 +77,7 @@ internal class DocumentTree(
                 Document.COLUMN_SIZE,
             )
         val cursor =
-            resolver.query(uri, columns, null, null, null, signal)
-                ?: throw IOException("Storage unavailable")
+            resolver.query(uri, columns, null, signal) ?: throw IOException("Storage unavailable")
         return cursor.use {
             if (
                 it.extras.getBoolean(DocumentsContract.EXTRA_LOADING) ||
@@ -89,8 +87,9 @@ internal class DocumentTree(
             buildList {
                 while (size < limit && it.moveToNext()) {
                     signal.throwIfCanceled()
-                    val id = it.getString(0) ?: throw IOException("Missing document ID")
                     val title = it.getString(1) ?: throw IOException("Missing document name")
+                    if (matchName != null && title != matchName) continue
+                    val id = it.getString(0) ?: throw IOException("Missing document ID")
                     val doc = DocumentsContract.buildDocumentUriUsingTree(tree, id)
                     add(
                         PhoneDocument(
@@ -112,21 +111,23 @@ internal class DocumentTree(
         return doc
     }
 
-    fun children(parent: PhoneDocument, limit: Int = MaxChildren + 1): List<PhoneDocument> {
+    fun children(
+        parent: PhoneDocument,
+        limit: Int,
+        matchName: String? = null,
+    ): List<PhoneDocument> {
         if (!parent.directory) throw FileNotFoundException()
         val uri =
             DocumentsContract.buildChildDocumentsUriUsingTree(
                 tree,
                 DocumentsContract.getDocumentId(parent.uri),
             )
-        return query(uri, limit)
+        return query(uri, limit, matchName)
     }
 
-    fun child(parent: PhoneDocument, name: String): PhoneDocument? {
-        val children = children(parent)
-        // Never infer absence or uniqueness from a partial directory.
-        if (children.size > MaxChildren) throw IOException("Directory too large")
-        val matches = children.filter { it.name == name }
+    private fun child(parent: PhoneDocument, name: String): PhoneDocument? {
+        // Scan through the cursor until a duplicate is found, including beyond search's budget.
+        val matches = children(parent, limit = 2, matchName = name)
         if (matches.size > 1) throw AmbiguousDocument()
         val child = matches.firstOrNull() ?: return null
         if (child.uri == root || !contains(child.uri)) throw SecurityException()

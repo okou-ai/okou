@@ -19,16 +19,25 @@ def check_node(apk, analyzer):
             raise ValueError(f"Unexpected native computer libraries: {entries}")
         info = package.getinfo(entries[0])
         print(f"{info.filename}: {info.file_size} bytes, {info.compress_size} compressed")
-    for owner, signature in (
+    for owner, *signatures in (
         ("ai.okou.android.remotedevices.NodeCall", "complete(J[B)V"),
         ("ai.okou.android.remotedevices.NodeTransport", "initialize(Ljava/lang/Object;)V"),
+        ("ai.okou.android.remotedevices.PhoneFileSession", "request(J)Ljava/lang/Object;"),
+        (
+            "ai.okou.android.remotedevices.PhoneFileTransfer",
+            "begin([B)[B",
+            "read()[B",
+            "write([B)I",
+            "cancel()V",
+        ),
         ("org.rustls.platformverifier.CertificateVerifier", "verifyCertificateChain("),
     ):
         code = subprocess.check_output(
             [analyzer, "dex", "code", "--class", owner, apk], text=True
         )
-        if signature not in code:
-            raise ValueError(f"Missing Release JNI entry point {owner}.{signature}")
+        for signature in signatures:
+            if signature not in code:
+                raise ValueError(f"Missing Release JNI entry point {owner}.{signature}")
 
 
 if __name__ == "__main__":

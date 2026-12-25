@@ -7,13 +7,6 @@ import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 
-@Composable
-internal fun rememberPhoneFilesPage(owner: Any?) = rememberSaveable(owner) { mutableStateOf(false) }
-
-@Composable
-internal fun rememberFolderToRestore(owner: Any) =
-    rememberSaveable(owner) { mutableStateOf<String?>(null) }
-
 enum class ComputersDirectoryScope {
     All,
     Mine,

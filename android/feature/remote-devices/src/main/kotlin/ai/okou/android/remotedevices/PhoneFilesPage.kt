@@ -24,7 +24,7 @@ import ai.okou.android.designsystem.foundations.OkouSpace
 import ai.okou.android.feature.remotedevices.R
 import ai.okou.android.pageBottomInset
 import ai.okou.android.pageGround
-import ai.okou.android.state.rememberFolderToRestore
+import ai.okou.android.state.rememberSavedKey
 import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Intent
@@ -119,7 +119,7 @@ internal fun PhoneFilesPage(
     val rows = state.entries
     val scope = rememberCoroutineScope()
     var selected by remember(files) { mutableStateOf<String?>(null) }
-    var restoring by rememberFolderToRestore(files)
+    var restoring by rememberSavedKey(maxChars = 36)
     var candidate by remember(files) { mutableStateOf<FolderSelection?>(null) }
     var problem by remember(files) { mutableStateOf<FolderProblem?>(null) }
     var pending by remember(files) { mutableStateOf(false) }

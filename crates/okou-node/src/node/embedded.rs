@@ -29,7 +29,11 @@ use crate::directories::DirectoryBrowser;
 /// Serve one file request within the app's current selection. The future is
 /// dropped on revocation. Keep the work and its resources inside the future.
 pub trait Files: Send + Sync {
-    fn serve(&self, stream: IrohBiStream, expires: u64) -> BoxFuture<'_, io::Result<()>>;
+    fn serve(
+        &self,
+        stream: IrohBiStream,
+        access_deadline: Option<u64>,
+    ) -> BoxFuture<'_, io::Result<()>>;
 }
 
 /// Authorize the exact destination and connect on the approved Android network.
@@ -62,12 +66,12 @@ impl Handlers {
         &self,
         target: Target<'_>,
         mut stream: IrohBiStream,
-        expires: u64,
+        access_deadline: Option<u64>,
     ) -> io::Result<()> {
         match target {
             Target::Service(SCOPE_FS) if let Some(files) = &self.files => {
                 write_json(&mut stream, &Control::Opened).await?;
-                return files.serve(stream, expires).await;
+                return files.serve(stream, access_deadline).await;
             }
             Target::Tcp { host, port }
                 if let Some(tcp) = &self.tcp

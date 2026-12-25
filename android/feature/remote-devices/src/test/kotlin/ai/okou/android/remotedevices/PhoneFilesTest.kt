@@ -36,6 +36,9 @@ internal class PhoneFilesTest {
     private val flags =
         Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
 
+    private var extraRows = 0
+    private var duplicate = false
+
     private fun installProvider() {
         val note = File(context.cacheDir, "note.txt").apply { writeText("hello") }
         val provider =
@@ -86,7 +89,15 @@ internal class PhoneFilesTest {
                     MatrixCursor(requireNotNull(projection)).apply {
                         when (parentDocumentId) {
                             "r" -> document("sub")
-                            "sub" -> document("file")
+                            "sub" -> {
+                                repeat(extraRows) { index ->
+                                    newRow()
+                                        .add(Document.COLUMN_DOCUMENT_ID, "id$index")
+                                        .add(Document.COLUMN_DISPLAY_NAME, "other-$index")
+                                }
+                                document("file")
+                                if (duplicate) document("file")
+                            }
                         }
                     }
 
@@ -218,6 +229,10 @@ internal class PhoneFilesTest {
         assertEquals(403, session.transfer().open("read", "/unknown/secret").status)
         assertEquals(403, session.transfer(0).open("read", path).status)
         assertEquals(400, session.transfer().open("read", "/$mount/../x").status)
+        extraRows = 4096
+        duplicate = true
+        assertEquals(409, session.transfer().open("read", path).status)
+        duplicate = false
         val read = session.transfer()
         val result = read.open("read", path, ""","range":"bytes=1-3"""")
         assertEquals(206, result.status)
@@ -225,6 +240,7 @@ internal class PhoneFilesTest {
         assertEquals("ell", checkNotNull(read.read()).decodeToString())
         assertNull(read.read())
         read.cancel()
+        extraRows = 0
         val paused = session.transfer()
         assertEquals(200, paused.open("read", path).status)
         phone.deactivate()
