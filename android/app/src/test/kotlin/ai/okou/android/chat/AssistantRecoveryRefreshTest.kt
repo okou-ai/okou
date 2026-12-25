@@ -601,29 +601,28 @@ internal class AssistantRecoveryRefreshTest : AssistantRecoveryTestFixture() {
         val snapshotBody = AtomicReference("")
         recoveryTest(
             waitForRecovery = false,
-            before = { api, remote, _ ->
-                remote.set(*successRows)
-                val baseHistoryRows = api.historyRows
-                api.historyRows = { request ->
-                    val since = request.requestUrl?.queryParameter("sinceSeqId")?.toLong() ?: 0L
-                    if (since > 0L && forceRebuild.compareAndSet(true, false)) {
-                        errorResponse("CURSOR_EXPIRED", "History replaced", 410)
-                    } else {
-                        baseHistoryRows(request)
-                    }
-                }
-                api.historySnapshot = {
-                    jsonResponse(
-                        """{"url":"${api.server.url("/history-archive")}","expiresInSeconds":60,"lastEventId":"$tailId","lastSeqId":3}""",
-                    )
-                }
-                api.historyArchive = { MockResponse().setBody(snapshotBody.get()) }
-            },
+            before = { _, remote, _ -> remote.set(*successRows) },
         ) { f ->
             advanceUntilIdle()
             assertNull(f.recovery.selection())
             assertEquals(ChatReadPhase.Idle, f.recovery.uiState.value.phase)
             val initialGeneration = f.recovery.generation
+
+            val baseHistoryRows = f.api.historyRows
+            f.api.historyRows = { request ->
+                val since = request.requestUrl?.queryParameter("sinceSeqId")?.toLong() ?: 0L
+                if (since > 0L && forceRebuild.compareAndSet(true, false)) {
+                    errorResponse("CURSOR_EXPIRED", "History replaced", 410)
+                } else {
+                    baseHistoryRows(request)
+                }
+            }
+            f.api.historySnapshot = {
+                jsonResponse(
+                    """{"url":"${f.api.server.url("/history-archive")}","expiresInSeconds":60,"lastEventId":"$tailId","lastSeqId":3}""",
+                )
+            }
+            f.api.historyArchive = { MockResponse().setBody(snapshotBody.get()) }
 
             // Replace history with a different prefix at the exact same cursor to reveal a failure.
             f.remote.set(*failureRows)
