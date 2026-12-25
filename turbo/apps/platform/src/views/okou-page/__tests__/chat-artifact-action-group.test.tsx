@@ -5,6 +5,7 @@ import { act, screen, waitFor, within } from "@testing-library/react";
 import { artifactAccessContract } from "@okouai/api-contracts/contracts/artifact-access";
 import { artifactCatalogContract } from "@okouai/api-contracts/contracts/artifact-catalog";
 import { artifactFavoritesContract } from "@okouai/api-contracts/contracts/artifact-favorites";
+import { findComposer } from "./chat-message-experience-test-helpers.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import {
   setupPage,
@@ -510,8 +511,10 @@ test.each([
     });
     click(await findAction("button", "Delete", confirm));
     await screen.findByText("Artifact deleted");
+    const composer = await findComposer();
     await waitFor(() => {
       expect(screen.queryByTestId("artifact-sidebar")).toBeNull();
+      expect(composer).toHaveFocus();
     });
   },
 );

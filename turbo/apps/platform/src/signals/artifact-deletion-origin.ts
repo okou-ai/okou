@@ -80,6 +80,7 @@ export const confirmArtifactDeletion$ = command(
     { get, set },
     origin: ArtifactDeletionConfirmationOrigin,
     session: ArtifactDeletionSession,
+    pageSignal: AbortSignal,
     signal: AbortSignal,
   ): Promise<void> => {
     if (get(artifactDeletionSession(origin)) !== session) {
@@ -122,8 +123,9 @@ export const confirmArtifactDeletion$ = command(
             ].find((candidate) => {
               return candidate?.threadId === origin.threadId;
             });
-            if (thread) {
-              set(closeDeletedThreadArtifact$, thread, signal);
+            if (thread && !pageSignal.aborted) {
+              // Closing the preview ends the deletion's view, not its chat.
+              set(closeDeletedThreadArtifact$, thread, pageSignal);
             } else {
               set(updatePanelParams$, new URLSearchParams());
             }
