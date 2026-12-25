@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.5](https://github.com/okou-ai/okou/compare/desktop-browser-extension-v0.3.4...desktop-browser-extension-v0.3.5) (2026-12-25)
+
+
+### Bug Fixes
+
+* **browser:** verify radio selection and target uploads by chrome file chooser ([#59607](https://github.com/okou-ai/okou/issues/59607)) ([18f15e5](https://github.com/okou-ai/okou/commit/18f15e56d669934d47966d0f3f523dc39f6e81eb))
+
 ## [0.3.4](https://github.com/okou-ai/okou/compare/desktop-browser-extension-v0.3.3...desktop-browser-extension-v0.3.4) (2026-12-24)
 
 

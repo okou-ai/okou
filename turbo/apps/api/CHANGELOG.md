@@ -11,6 +11,13 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.115.6](https://github.com/okou-ai/okou/compare/api-v3.115.5...api-v3.115.6) (2026-12-25)
+
+
+### Bug Fixes
+
+* **api:** defer chat titles for prompts under 30 characters ([#59606](https://github.com/okou-ai/okou/issues/59606)) ([5abd60e](https://github.com/okou-ai/okou/commit/5abd60e21009e9c9421218dbdef3a14a6fac5488))
+
 ## [3.115.5](https://github.com/okou-ai/okou/compare/api-v3.115.4...api-v3.115.5) (2026-12-25)
 
 
