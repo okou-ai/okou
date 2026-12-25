@@ -17,6 +17,7 @@ import ai.okou.android.designsystem.components.navigationandsearch.OkouSheetDefa
 import ai.okou.android.designsystem.foundations.OkouIconSize
 import ai.okou.android.designsystem.foundations.OkouSpace
 import ai.okou.android.rememberDestinationActivated
+import ai.okou.android.restoreFocusIfKeyboard
 import ai.okou.android.retainLivePageContent
 import ai.okou.android.showFeedbackFailure
 import ai.okou.android.state.ComposerOptionsPage
@@ -51,6 +52,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -97,6 +99,7 @@ internal fun ChatConnectorOptionsButton(
 ) {
     var presentation by options
     val modelBackFocus = remember { FocusRequester() }
+    val inputMode = LocalInputModeManager.current
     val keyboard = LocalSoftwareKeyboardController.current
     var restoreTrigger by remember { mutableStateOf(false) }
     var restoreEntry by remember { mutableStateOf<ComposerOptionsPage?>(null) }
@@ -153,7 +156,7 @@ internal fun ChatConnectorOptionsButton(
                 editorFocus.requestFocus()
                 onRestoreEditor()
                 if (presentation.restoreKeyboard) keyboard?.show()
-            } else buttonFocus.requestFocus()
+            } else buttonFocus.restoreFocusIfKeyboard(inputMode)
             restoreTrigger = false
             presentation = ComposerOptionsPresentation()
         }
@@ -659,10 +662,11 @@ private fun ComposerPageRow(
     onOpen: () -> Unit,
 ) {
     val focus = remember { FocusRequester() }
+    val inputMode = LocalInputModeManager.current
     var positioned by remember { mutableStateOf(false) }
     LaunchedWhenInteractive(restoreFocus, positioned, enabled) {
         if (restoreFocus && positioned) {
-            if (enabled) focus.requestFocus()
+            if (enabled) focus.restoreFocusIfKeyboard(inputMode)
             onFocusRestored()
         }
     }

@@ -15,6 +15,7 @@ import ai.okou.android.feature.artifacts.R as ArtifactsR
 import ai.okou.android.openWebLink
 import ai.okou.android.rememberOkouHaptics
 import ai.okou.android.rememberReducedMotion
+import ai.okou.android.restoreFocusIfKeyboard
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.animation.core.animateFloatAsState
@@ -55,11 +56,11 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -243,9 +244,10 @@ internal fun ConversationReplyActions(
     val moreFocus = remember { FocusRequester() }
     val shareFocus = remember { FocusRequester() }
     val usageFocus = remember { FocusRequester() }
-    var focused by remember { mutableStateOf<ReplyPanel?>(null) }
+    var rowHasFocus by remember { mutableStateOf(false) }
     var returnFocus by
         remember(LocalConversationOverlayEpoch.current) { mutableStateOf<ReplyPanel?>(null) }
+    val focus = LocalFocusManager.current
     val inputMode = LocalInputModeManager.current
     LaunchedEffect(shareOpened, forkOpened, usageOpened, active) {
         if (!active) {
@@ -254,9 +256,9 @@ internal fun ConversationReplyActions(
         }
         if (shareOpened || forkOpened || usageOpened) return@LaunchedEffect
         when (returnFocus) {
-            ReplyPanel.Fork -> if (forkTarget != null) moreFocus.requestFocus()
-            ReplyPanel.Share -> if (shareId != null) shareFocus.requestFocus()
-            ReplyPanel.Usage -> if (credits != null) usageFocus.requestFocus()
+            ReplyPanel.Fork -> if (forkTarget != null) moreFocus.restoreFocusIfKeyboard(inputMode)
+            ReplyPanel.Share -> if (shareId != null) shareFocus.restoreFocusIfKeyboard(inputMode)
+            ReplyPanel.Usage -> if (credits != null) usageFocus.restoreFocusIfKeyboard(inputMode)
             null -> Unit
         }
         returnFocus = null
@@ -268,6 +270,7 @@ internal fun ConversationReplyActions(
         FlowRow(
             Modifier.padding(start = ReplyBodyInset, top = topGap)
                 .testTag("conversation_reply_actions")
+                .onFocusChanged { rowHasFocus = it.hasFocus }
                 .layout { measurable, constraints ->
                     // Use the timeline's side inset to align the glyph without clipping its
                     // container.
@@ -340,14 +343,12 @@ internal fun ConversationReplyActions(
                     UiR.drawable.okou_ic_share,
                     R.string.conversation_share_reply,
                     canInvoke,
-                    Modifier.focusRequester(shareFocus).onFocusChanged {
-                        if (it.isFocused) focused = ReplyPanel.Share
-                        else if (focused == ReplyPanel.Share) focused = null
-                    },
+                    Modifier.focusRequester(shareFocus),
                 ) {
-                    val restore =
-                        focused == ReplyPanel.Share && inputMode.inputMode == InputMode.Keyboard
-                    if (onShare(shareId) && restore) returnFocus = ReplyPanel.Share
+                    if (onShare(shareId)) {
+                        if (rowHasFocus) focus.clearFocus()
+                        returnFocus = ReplyPanel.Share
+                    }
                 }
             }
             actions.feedback?.let { ReplyFeedbackButtons(it, active, canInvoke) }
@@ -356,15 +357,14 @@ internal fun ConversationReplyActions(
                     debugRun,
                     canInvoke,
                     active,
-                    Modifier.focusRequester(moreFocus).onFocusChanged {
-                        if (it.isFocused) focused = ReplyPanel.Fork
-                        else if (focused == ReplyPanel.Fork) focused = null
-                    },
+                    Modifier.focusRequester(moreFocus),
                     onFork =
                         forkTarget?.let { target ->
                             {
-                                val keyboard = inputMode.inputMode == InputMode.Keyboard
-                                if (onFork(target) && keyboard) returnFocus = ReplyPanel.Fork
+                                if (onFork(target)) {
+                                    if (rowHasFocus) focus.clearFocus()
+                                    returnFocus = ReplyPanel.Fork
+                                }
                             }
                         },
                 )
@@ -377,22 +377,17 @@ internal fun ConversationReplyActions(
                 TextButton(
                     onClick = {
                         if (!canInvoke()) return@TextButton
-                        if (
-                            focused == ReplyPanel.Usage && inputMode.inputMode == InputMode.Keyboard
-                        ) {
+                        if (usageRunId != null) {
+                            if (rowHasFocus) focus.clearFocus()
                             returnFocus = ReplyPanel.Usage
+                            onUsage(usageRunId)
                         }
-                        if (usageRunId != null) onUsage(usageRunId)
                     },
                     modifier =
                         usageModifier
                             .heightIn(min = ButtonDefaults.ExtraSmallContainerHeight)
                             .widthIn(min = UsageSlotWidth)
                             .focusRequester(usageFocus)
-                            .onFocusChanged {
-                                if (it.isFocused) focused = ReplyPanel.Usage
-                                else if (focused == ReplyPanel.Usage) focused = null
-                            }
                             .semantics {
                                 contentDescription = label
                                 stateDescription = total
