@@ -9,7 +9,7 @@ const PAGE_PER_BYTE_MS = 0.15;
 const UNIT_FIXED_OVERHEAD_MS = 2000;
 const UNIT_PER_TEST_MS = 150;
 const UNIT_PER_BYTE_MS = 0.05;
-const FALLBACK_EACH_CASES = 4;
+const DEFAULT_EXTERNAL_EACH_CASES = 4;
 
 const PLAIN_TEST_RE =
   /\b(?:test|it)\s*(?:\.(?:only|skip|concurrent|sequential|fails))*\s*\(/gu;
@@ -126,7 +126,7 @@ function estimateAppTestWeightFromSource(content: string): number {
   for (const match of content.matchAll(EACH_IDENT_RE)) {
     const ident = match[1];
     const resolved = ident ? countNamedArrayElements(content, ident) : null;
-    eachCount += resolved ?? FALLBACK_EACH_CASES;
+    eachCount += resolved ?? DEFAULT_EXTERNAL_EACH_CASES;
   }
 
   const estimatedTests = Math.max(plainCount + eachCount, 1);
@@ -148,12 +148,8 @@ function estimateAppTestWeightFromSource(content: string): number {
 }
 
 async function estimateFileWeight(moduleId: string): Promise<number> {
-  try {
-    const content = await readFile(moduleId, "utf8");
-    return estimateAppTestWeightFromSource(content);
-  } catch {
-    return PAGE_FIXED_OVERHEAD_MS;
-  }
+  const content = await readFile(moduleId, "utf8");
+  return estimateAppTestWeightFromSource(content);
 }
 
 function compareStrings(a: string, b: string): number {
@@ -225,7 +221,13 @@ export class WeightedShardSequencer extends BaseSequencer {
       loads[lightest] = loads[lightest]! + entry.weight;
     }
 
-    return buckets[index - 1] ?? [];
+    const bucket = buckets[index - 1];
+    if (!bucket) {
+      throw new Error(
+        `Invalid Vitest shard index ${index} for shard count ${count}`,
+      );
+    }
+    return bucket;
   }
 
   async sort(files: TestSpecification[]): Promise<TestSpecification[]> {
