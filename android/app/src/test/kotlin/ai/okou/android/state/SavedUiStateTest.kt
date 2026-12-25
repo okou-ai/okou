@@ -4,8 +4,6 @@ import ai.okou.android.*
 import ai.okou.android.artifacts.ArtifactKind
 import ai.okou.android.chat.*
 import ai.okou.android.chat.WorkspaceSearchResults as Results
-import android.os.Bundle
-import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.rememberScrollState
@@ -18,8 +16,6 @@ import androidx.compose.ui.semantics.*
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.LifecycleRegistry
-import androidx.test.platform.app.InstrumentationRegistry
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TestTimeSource
 import kotlinx.coroutines.CompletableDeferred
@@ -529,18 +525,6 @@ internal class SavedUiStateTest : ActivityComposeFixture() {
         assertDisplayed("Restore browser focus")
         idle { verifySavedState(compose.activity) }
     }
-}
-
-internal fun verifySavedState(activity: ComponentActivity) {
-    val saved = Bundle()
-    val previousState = activity.lifecycle.currentState
-    try {
-        InstrumentationRegistry.getInstrumentation()
-            .callActivityOnSaveInstanceState(activity, saved)
-    } finally {
-        (activity.lifecycle as? LifecycleRegistry)?.currentState = previousState
-    }
-    SavedStatePolicy.verify(saved)
 }
 
 private fun TestImeController.compose(text: String) =

@@ -875,7 +875,7 @@ internal class UiFocusAndTintConformanceTest : ComposeRuleFixture {
     private fun assertNearColor(actual: Color, expected: Color) {
         // Compositing a translucent pill can round by one channel value either way.
         val diagnostic = "Pixel expected $expected but was $actual"
-        assertTrue(diagnostic, isColorNear(actual, expected, 2.01f / 255f))
+        assertTrue(diagnostic, isRgbClose(actual, expected, 2.01f / 255f))
     }
 
     private fun PixelMap.assertColor(
@@ -909,9 +909,4 @@ internal class UiFocusAndTintConformanceTest : ComposeRuleFixture {
 
     private fun chat(id: String, title: String) =
         testConfirmedChat(id, title, sortAt = ACTION_COLOR_DATE, muted = null)
-
-    private fun isColorNear(actual: Color, expected: Color, tolerance: Float): Boolean =
-        abs(expected.red - actual.red) <= tolerance &&
-            abs(expected.green - actual.green) <= tolerance &&
-            abs(expected.blue - actual.blue) <= tolerance
 }

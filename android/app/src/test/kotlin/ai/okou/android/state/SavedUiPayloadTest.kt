@@ -6,7 +6,6 @@ import ai.okou.android.artifacts.ArtifactFilter as Filter
 import ai.okou.android.artifacts.ArtifactPreviewMode as PreviewMode
 import ai.okou.android.chat.*
 import ai.okou.android.chat.ConversationLinkSource as LinkSource
-import android.os.Parcel
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
@@ -53,7 +52,14 @@ internal class SavedUiPayloadTest : ActivityComposeFixture() {
                 val current = rememberState()
                 SideEffect { holder = current }
             }
-            if (throughParcel) ThroughParcel(transform, capture) else capture()
+            if (throughParcel) {
+                TransformSavedState(
+                    { parcelRoundTrip(transform(it), javaClass.classLoader) },
+                    capture,
+                )
+            } else {
+                capture()
+            }
         }
         ParcelHarness(restoration) { holder }.block()
     }
@@ -718,28 +724,4 @@ internal class SavedUiPayloadTest : ActivityComposeFixture() {
             }
             restore { assertNull(it.value) }
         }
-
-    @Composable
-    private fun ThroughParcel(transform: (Any?) -> Any?, content: @Composable () -> Unit) {
-        val parent = checkNotNull(LocalSaveableStateRegistry.current)
-        val registry =
-            remember(parent) {
-                object : SaveableStateRegistry by parent {
-                    override fun registerProvider(key: String, valueProvider: () -> Any?) =
-                        parent.registerProvider(key) { parcelRoundTrip(transform(valueProvider())) }
-                }
-            }
-        CompositionLocalProvider(LocalSaveableStateRegistry provides registry, content = content)
-    }
-
-    private fun parcelRoundTrip(value: Any?): Any? {
-        val parcel = Parcel.obtain()
-        return try {
-            parcel.writeValue(value)
-            parcel.setDataPosition(0)
-            parcel.readValue(javaClass.classLoader)
-        } finally {
-            parcel.recycle()
-        }
-    }
 }

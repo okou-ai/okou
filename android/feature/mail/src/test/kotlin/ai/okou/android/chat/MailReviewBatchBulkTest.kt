@@ -590,13 +590,7 @@ class MailReviewBatchBulkTest : MailReviewPanelFixture() {
     private fun containsColor(pixels: PixelMap, target: Color): Boolean {
         for (y in 0 until pixels.height) {
             for (x in 0 until pixels.width) {
-                val pixel = pixels[x, y]
-                if (
-                    abs(pixel.red - target.red) <= 0.05f &&
-                        abs(pixel.green - target.green) <= 0.05f &&
-                        abs(pixel.blue - target.blue) <= 0.05f
-                )
-                    return true
+                if (isRgbClose(pixels[x, y], target, 0.05f)) return true
             }
         }
         return false

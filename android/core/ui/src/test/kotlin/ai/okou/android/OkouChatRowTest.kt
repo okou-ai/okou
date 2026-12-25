@@ -32,7 +32,6 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.width
-import kotlin.math.abs
 import kotlin.math.hypot
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -390,8 +389,5 @@ class OkouChatRowTest : CoreUiActivityFixture() {
     }
 
     private fun colorsNear(actual: Color, expected: Color): Boolean =
-        abs(actual.red - expected.red) <= MARK_COLOR_TOLERANCE &&
-            abs(actual.green - expected.green) <= MARK_COLOR_TOLERANCE &&
-            abs(actual.blue - expected.blue) <= MARK_COLOR_TOLERANCE &&
-            abs(actual.alpha - expected.alpha) <= MARK_COLOR_TOLERANCE
+        isColorClose(actual, expected, MARK_COLOR_TOLERANCE)
 }

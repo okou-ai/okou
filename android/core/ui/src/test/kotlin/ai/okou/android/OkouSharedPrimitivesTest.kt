@@ -22,7 +22,6 @@ import androidx.compose.ui.test.SemanticsNodeInteraction as Node
 import androidx.compose.ui.text.*
 import androidx.compose.ui.unit.*
 import androidx.lifecycle.Lifecycle
-import kotlin.math.abs
 import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.annotation.*
@@ -694,7 +693,10 @@ class OkouSharedPrimitivesTest : CoreUiActivityFixture() {
 
     private fun assertSlotColor(tag: String, expected: Color) {
         val pixels = tag(tag, unmerged = true).captureToImage().toPixelMap()
-        assertTrue(tag, matchesColor(pixels[pixels.width / 2, pixels.height / 2], expected))
+        assertTrue(
+            tag,
+            isRgbClose(pixels[pixels.width / 2, pixels.height / 2], expected, 1.5f / 255),
+        )
     }
 
     private fun assertTrailingColor(row: Node, expected: Color) {
@@ -702,7 +704,7 @@ class OkouSharedPrimitivesTest : CoreUiActivityFixture() {
         val slotWidth = with(compose.density) { 40.dp.roundToPx() }
         val markerPresent =
             (pixels.width - slotWidth until pixels.width).any { x ->
-                (0 until pixels.height).any { y -> matchesColor(pixels[x, y], expected) }
+                (0 until pixels.height).any { y -> isRgbClose(pixels[x, y], expected, 1.5f / 255) }
             }
         assertTrue("Expected trailing marker with $expected", markerPresent)
     }
@@ -711,11 +713,6 @@ class OkouSharedPrimitivesTest : CoreUiActivityFixture() {
         val pixels = row.captureToImage().toPixelMap()
         assertEquals(expected, pixels[pixels.width / 2, 2])
     }
-
-    private fun matchesColor(actual: Color, expected: Color): Boolean =
-        abs(expected.red - actual.red) <= 1.5f / 255 &&
-            abs(expected.green - actual.green) <= 1.5f / 255 &&
-            abs(expected.blue - actual.blue) <= 1.5f / 255
 
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)

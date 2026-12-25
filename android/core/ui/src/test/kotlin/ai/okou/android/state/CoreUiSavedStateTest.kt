@@ -296,17 +296,4 @@ class CoreUiSavedStateTest : CoreUiContentFixture() {
             savedRecord("present" to "value", "absent" to null, "count" to 3, "flag" to false)
         assertEquals(mapOf("present" to "value", "count" to 3, "flag" to false), record)
     }
-
-    @Composable
-    private fun TransformSavedState(transform: (Any?) -> Any?, content: @Composable () -> Unit) {
-        val parent = checkNotNull(LocalSaveableStateRegistry.current)
-        val registry =
-            remember(parent) {
-                object : SaveableStateRegistry by parent {
-                    override fun registerProvider(key: String, valueProvider: () -> Any?) =
-                        parent.registerProvider(key) { transform(valueProvider()) }
-                }
-            }
-        CompositionLocalProvider(LocalSaveableStateRegistry provides registry, content = content)
-    }
 }

@@ -44,7 +44,6 @@ import androidx.test.ext.junit.rules.ActivityScenarioRule
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
 import java.util.concurrent.TimeUnit
-import kotlin.math.abs
 import kotlinx.coroutines.*
 import kotlinx.coroutines.test.*
 import okhttp3.mockwebserver.MockResponse
@@ -542,14 +541,7 @@ internal fun PixelMap.countColor(expected: Color, tolerance: Float = 0.02f): Int
     var matches = 0
     for (y in 0 until height) {
         for (x in 0 until width) {
-            val pixel = this[x, y]
-            if (
-                abs(pixel.red - expected.red) <= tolerance &&
-                    abs(pixel.green - expected.green) <= tolerance &&
-                    abs(pixel.blue - expected.blue) <= tolerance &&
-                    abs(pixel.alpha - expected.alpha) <= tolerance
-            )
-                matches++
+            if (isColorClose(this[x, y], expected, tolerance)) matches++
         }
     }
     return matches
@@ -784,16 +776,6 @@ internal fun dispatchImeInsets(
 
 internal fun Context.clipboardManager(): ClipboardManager =
     checkNotNull(getSystemService(ClipboardManager::class.java))
-
-internal fun isColorClose(
-    actual: Color,
-    expected: Color,
-    tolerance: Float = FOCUS_OUTLINE_COLOR_TOLERANCE,
-): Boolean =
-    abs(expected.red - actual.red) <= tolerance &&
-        abs(expected.green - actual.green) <= tolerance &&
-        abs(expected.blue - actual.blue) <= tolerance &&
-        abs(expected.alpha - actual.alpha) <= tolerance
 
 internal fun assertColorClose(
     actual: Color,

@@ -31,7 +31,6 @@ import androidx.lifecycle.*
 import androidx.lifecycle.viewmodel.*
 import androidx.test.platform.app.InstrumentationRegistry
 import java.util.concurrent.CountDownLatch
-import kotlin.math.abs
 import kotlinx.coroutines.*
 import org.junit.Assert.*
 import org.junit.Test
@@ -332,9 +331,7 @@ internal class FormAndChoiceControlsTest : ActivityComposeFixture() {
                 checkSlot.any { x ->
                     (0 until standbyPixels.height).any { y ->
                         val actual = standbyPixels[x, y]
-                        abs(colors.primary.red - actual.red) <= COLOR_TOLERANCE &&
-                            abs(colors.primary.green - actual.green) <= COLOR_TOLERANCE &&
-                            abs(colors.primary.blue - actual.blue) <= COLOR_TOLERANCE
+                        isRgbClose(actual, colors.primary, COLOR_TOLERANCE)
                     }
                 },
             )

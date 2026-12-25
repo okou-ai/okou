@@ -7,11 +7,13 @@ import android.view.inputmethod.InputConnection
 import androidx.annotation.RequiresApi
 import androidx.compose.runtime.*
 import androidx.compose.ui.MotionDurationScale
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.*
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.Clipboard
 import androidx.compose.ui.platform.PlatformTextInputInterceptor
 import androidx.test.platform.app.InstrumentationRegistry
+import kotlin.math.abs
 import kotlinx.coroutines.awaitCancellation
 import okhttp3.HttpUrl
 
@@ -131,3 +133,11 @@ class CopyConfirmationPixels(
         expect(idle, "confirmation remained after $deadline")
     }
 }
+
+fun isRgbClose(actual: Color, expected: Color, tolerance: Float): Boolean =
+    abs(expected.red - actual.red) <= tolerance &&
+        abs(expected.green - actual.green) <= tolerance &&
+        abs(expected.blue - actual.blue) <= tolerance
+
+fun isColorClose(actual: Color, expected: Color, tolerance: Float): Boolean =
+    isRgbClose(actual, expected, tolerance) && abs(expected.alpha - actual.alpha) <= tolerance
