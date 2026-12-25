@@ -392,7 +392,7 @@ async function sendForChatTail(prompt: string) {
 }
 
 test("chat tail generates the title and Auto estimate only after the Web response, once across deliveries", async () => {
-  const run = await sendForChatTail("Write a quarterly report");
+  const run = await sendForChatTail("Write a quarterly sales report");
   await run.unrelated();
   expect(run.calls).toStrictEqual([]);
   await Promise.all([run.deliver(), run.deliver()]);
