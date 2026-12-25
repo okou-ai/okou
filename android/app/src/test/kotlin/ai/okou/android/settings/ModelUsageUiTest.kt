@@ -1,6 +1,7 @@
 package ai.okou.android.settings
 
 import ai.okou.android.*
+import ai.okou.android.R
 import ai.okou.android.api.httpError
 import ai.okou.android.auth.*
 import ai.okou.android.feature.settings.R as SettingsR
