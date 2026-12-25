@@ -830,6 +830,19 @@
       "thresholdTitle": "クレジットが以下になったとき",
       "title": "オートリチャージ"
     },
+    "christmasOffer": {
+      "badge": "20%オフ",
+      "copied": "コピーしました",
+      "copy": "コピー",
+      "copyFailed": "コードをコピーできませんでした。手動でコピーしてください。",
+      "description": "$20以上の手動チャージ、または初回 Pro / Team 利用パックのチェックアウト時に使えます。",
+      "exploreMusicBox": "クリスマス・オルゴールを見る",
+      "eyebrow": "ホリデー特典 · 12月25日〜1月10日",
+      "holiday": "ホリデー",
+      "openBilling": "請求設定を開く",
+      "terms": "2027年1月10日（太平洋時間）まで有効。Team基本料金、更新、自動チャージは対象外です。",
+      "title": "チェックアウトで20%オフ"
+    },
     "common": {
       "back": "戻る",
       "cancel": "キャンセル",
@@ -1090,7 +1103,6 @@
       "title": "{{plan}} プランを復元しますか?"
     },
     "sidebar": {
-      "christmasOffer": "20%オフ",
       "description": "クレジットとクラウドコンピュータを追加",
       "getPlan": "{{plan}} にアップグレード",
       "topUpFrom": "{{amount}} からチャージ"
@@ -1569,7 +1581,6 @@
         "title": "作成"
       },
       "explore": "例を見る",
-      "exploreWhatsNew": "新機能を見る",
       "research": {
         "description": "サイトのアクセス数や広告、商品、話題を調査",
         "items": {

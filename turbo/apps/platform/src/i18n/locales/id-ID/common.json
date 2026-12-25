@@ -830,6 +830,19 @@
       "thresholdTitle": "Saat kredit turun di bawah",
       "title": "Isi ulang otomatis"
     },
+    "christmasOffer": {
+      "badge": "Diskon 20%",
+      "copied": "Disalin",
+      "copy": "Salin",
+      "copyFailed": "Gagal menyalin kode. Pilih dan salin secara manual.",
+      "description": "Gunakan kode ini untuk isi ulang manual $20 ke atas, atau paket penggunaan Pro / Team pertamamu.",
+      "exploreMusicBox": "Lihat Kotak Musik Natal",
+      "eyebrow": "Promo liburan · 25 Des – 10 Jan",
+      "holiday": "Liburan",
+      "openBilling": "Buka penagihan",
+      "terms": "Berlaku hingga 10 Jan 2027 (PT). Tidak termasuk biaya dasar Team, perpanjangan, dan isi ulang otomatis.",
+      "title": "Diskon 20% saat checkout"
+    },
     "common": {
       "back": "Kembali",
       "cancel": "Batal",
@@ -1090,7 +1103,6 @@
       "title": "Pulihkan paket {{plan}}?"
     },
     "sidebar": {
-      "christmasOffer": "Diskon 20%",
       "description": "Lebih banyak kredit dan komputer cloud",
       "getPlan": "Tingkatkan ke {{plan}}",
       "topUpFrom": "Isi saldo mulai {{amount}}"
@@ -1569,7 +1581,6 @@
         "title": "Buat"
       },
       "explore": "Lihat contoh",
-      "exploreWhatsNew": "Lihat fitur baru",
       "research": {
         "description": "Trafik web, iklan, produk, dan topik",
         "items": {

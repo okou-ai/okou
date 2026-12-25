@@ -244,7 +244,7 @@ test("billing-plans-entry-012 Sidebar top-up entry is hidden when credits cannot
   await expect(screen.findByText("Get Team")).resolves.toBeInTheDocument();
   expect(screen.queryByText("Top up from $5")).not.toBeInTheDocument();
 });
-test("billing-plans-entry-013 Christmas 20% off link shows on the Free Pro upsell card and home header, not on Pro", async () => {
+test("billing-plans-entry-013 Christmas 20% off opens the promo code dialog from the Free Pro card and home header, and hides the sidebar badge on Pro", async () => {
   vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-12-26T00:00:00Z"));
   context.mocks.data.org({ tier: "limited-free-1" });
   setBilling(context, () => {
@@ -252,17 +252,30 @@ test("billing-plans-entry-013 Christmas 20% off link shows on the Free Pro upsel
   });
   await openWorkspace(context, "/");
   await expect(screen.findByText("Get Pro")).resolves.toBeInTheDocument();
-  const offerLinks = screen.getAllByRole("link", { name: "20% off" });
-  expect(offerLinks).toHaveLength(2);
-  for (const link of offerLinks) {
-    expect(link).toHaveAttribute("href", "https://www.okou.ai/en/christmas");
-    expect(link).toHaveAttribute("target", "_blank");
-  }
+  const sidebarBadge = screen.getByRole("button", { name: "20% off" });
+  expect(
+    screen.getByRole("button", { name: /20% off.*Holiday/ }),
+  ).toBeInTheDocument();
+  click(sidebarBadge);
+  const dialog = await screen.findByRole("dialog", {
+    name: "20% off at checkout",
+  });
+  expect(within(dialog).getByText("CHRISTMAS20")).toBeInTheDocument();
+  expect(
+    within(dialog).getByRole("link", { name: "Explore Christmas Music Box" }),
+  ).toHaveAttribute("href", "https://www.okou.ai/en/christmas");
+  click(await action("Close", dialog));
+  await waitFor(() => {
+    return expect(dialog).not.toBeInTheDocument();
+  });
   context.mocks.data.org({ tier: "pro" });
   setBilling(context, () => {
     return billing("pro");
   });
   context.mocks.ably.trigger("billing:changed", {});
   await expect(screen.findByText("Get Team")).resolves.toBeInTheDocument();
-  expect(screen.getAllByRole("link", { name: "20% off" })).toHaveLength(1);
+  expect(screen.queryByRole("button", { name: "20% off" })).toBeNull();
+  expect(
+    screen.getByRole("button", { name: /20% off.*Holiday/ }),
+  ).toBeInTheDocument();
 });

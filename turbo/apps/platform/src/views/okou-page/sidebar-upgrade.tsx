@@ -17,7 +17,11 @@ import { usdWholeFormat$ } from "../../signals/locale-formatters.ts";
 import { org$ } from "../../signals/org.ts";
 import { refreshSidebarChatThreadLayoutOnRef$ } from "../../signals/chat-page/chat-list-layout.ts";
 import { PayAsYouGoDialog } from "./pay-as-you-go-dialog.tsx";
-import { christmasOfferUrl, isChristmasOfferActive } from "./christmas-offer.ts";
+import {
+  christmasOfferTreeImg,
+  isChristmasOfferActive,
+} from "./christmas-offer.ts";
+import { ChristmasOfferDialog } from "./christmas-offer-dialog.tsx";
 
 const SIDEBAR_TOP_UP_CREDITS = 5000;
 const CREDITS_PER_DOLLAR = 1000;
@@ -92,6 +96,99 @@ function SidebarTopUpRow({
   );
 }
 
+function SidebarChristmasOfferBadge() {
+  const { t } = useTranslation();
+
+  return (
+    <ChristmasOfferDialog
+      trigger={
+        <button
+          type="button"
+          className="relative z-10 inline-flex shrink-0 items-center gap-1 rounded-full bg-primary-50 py-0.5 pr-2 pl-1.5 text-sm leading-none font-medium tabular-nums text-primary-700 transition-colors hover:bg-primary-100 dark:bg-primary-900 dark:text-primary-100 dark:hover:bg-primary-800"
+        >
+          <img
+            src={christmasOfferTreeImg}
+            alt=""
+            aria-hidden="true"
+            width={16}
+            height={16}
+            decoding="async"
+            className="size-3.5 shrink-0 object-contain"
+          />
+          {t(($) => {
+            return $.billing.christmasOffer.badge;
+          })}
+        </button>
+      }
+    />
+  );
+}
+
+function SidebarUpgradeCardSurface({
+  placement,
+  nextLabel,
+  img,
+  showChristmasOffer,
+  onClick,
+}: {
+  readonly placement: "sidebar" | "page";
+  readonly nextLabel: string;
+  readonly img: string;
+  readonly showChristmasOffer: boolean;
+  readonly onClick: () => void;
+}) {
+  const { t } = useTranslation();
+
+  return (
+    <div
+      className={
+        placement === "page"
+          ? surfaceVariants({
+              interactive: true,
+              className:
+                "relative flex w-full items-center gap-3 px-4 py-3 text-left",
+            })
+          : surfaceVariants({
+              radius: "compact",
+              className:
+                "relative flex w-full items-center gap-3 p-2.5 text-left",
+            })
+      }
+    >
+      <div className="min-w-0 flex-1">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <button
+            type="button"
+            onClick={onClick}
+            className="text-left text-sm font-medium text-[color:var(--nav-copy,var(--color-foreground))] after:absolute after:inset-0 after:rounded-[inherit] after:content-['']"
+          >
+            {t(
+              ($) => {
+                return $.billing.sidebar.getPlan;
+              },
+              { plan: nextLabel },
+            )}
+          </button>
+          {showChristmasOffer && <SidebarChristmasOfferBadge />}
+        </div>
+        <p className="mt-0.5 text-[11px] text-nav-copy-muted">
+          {t(($) => {
+            return $.billing.sidebar.description;
+          })}
+        </p>
+      </div>
+      <img
+        src={img}
+        alt={nextLabel}
+        width={56}
+        height={56}
+        decoding="async"
+        className="pointer-events-none h-14 w-14 shrink-0 object-contain -my-3"
+      />
+    </div>
+  );
+}
+
 export function SidebarUpgradeCard({
   placement = "sidebar",
 }: {
@@ -100,7 +197,7 @@ export function SidebarUpgradeCard({
   readonly placement?: "sidebar" | "page";
 }) {
   const refreshLayoutRef = useSet(refreshSidebarChatThreadLayoutOnRef$);
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const pageSignal = useGet(pageSignal$);
   const orgLoadable = useLastLoadable(org$);
   const billingLoadable = useLastLoadable(billingStatusAsync$);
@@ -158,9 +255,6 @@ export function SidebarUpgradeCard({
         });
 
   const showChristmasOffer = next.tier === "pro" && isChristmasOfferActive();
-  const christmasUrl = showChristmasOffer
-    ? christmasOfferUrl(i18n.resolvedLanguage ?? i18n.language)
-    : null;
   const topUpAmount = usdWholeFormat.format(
     SIDEBAR_TOP_UP_CREDITS / CREDITS_PER_DOLLAR,
   );
@@ -172,63 +266,13 @@ export function SidebarUpgradeCard({
 
   return (
     <div ref={refreshLayoutRef} className={trayClassName}>
-      <div
-        className={
-          placement === "page"
-            ? surfaceVariants({
-                interactive: true,
-                className:
-                  "relative flex w-full items-center gap-3 px-4 py-3 text-left",
-              })
-            : surfaceVariants({
-                radius: "compact",
-                className:
-                  "relative flex w-full items-center gap-3 p-2.5 text-left",
-              })
-        }
-      >
-        <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-center gap-1.5">
-            <button
-              type="button"
-              onClick={handleClick}
-              className="cursor-pointer text-left text-sm font-medium text-[color:var(--nav-copy,var(--color-foreground))] after:absolute after:inset-0 after:rounded-[inherit] after:content-['']"
-            >
-              {t(
-                ($) => {
-                  return $.billing.sidebar.getPlan;
-                },
-                { plan: nextLabel },
-              )}
-            </button>
-            {christmasUrl !== null && (
-              <a
-                href={christmasUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="relative z-10 inline-flex shrink-0 items-center rounded-full bg-primary-50 px-1.5 py-0.5 text-[10px] font-semibold leading-none tabular-nums text-primary-700 transition-colors hover:bg-primary-100 dark:bg-primary-900 dark:text-primary-100 dark:hover:bg-primary-800"
-              >
-                {t(($) => {
-                  return $.billing.sidebar.christmasOffer;
-                })}
-              </a>
-            )}
-          </div>
-          <p className="mt-0.5 text-[11px] text-nav-copy-muted">
-            {t(($) => {
-              return $.billing.sidebar.description;
-            })}
-          </p>
-        </div>
-        <img
-          src={next.img}
-          alt={nextLabel}
-          width={56}
-          height={56}
-          decoding="async"
-          className="pointer-events-none h-14 w-14 shrink-0 object-contain -my-3"
-        />
-      </div>
+      <SidebarUpgradeCardSurface
+        placement={placement}
+        nextLabel={nextLabel}
+        img={next.img}
+        showChristmasOffer={showChristmasOffer}
+        onClick={handleClick}
+      />
       {canTopUp && (
         <SidebarTopUpRow
           placement={placement}

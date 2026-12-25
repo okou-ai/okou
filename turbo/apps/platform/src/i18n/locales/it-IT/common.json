@@ -841,6 +841,19 @@
       "thresholdTitle": "Quando i crediti scendono sotto",
       "title": "Ricarica automatica"
     },
+    "christmasOffer": {
+      "badge": "−20%",
+      "copied": "Copiato",
+      "copy": "Copia",
+      "copyFailed": "Impossibile copiare il codice. Selezionalo e copialo manualmente.",
+      "description": "Usa questo codice sulle ricariche manuali da almeno $20 o sul primo pacchetto di utilizzo Pro / Team.",
+      "exploreMusicBox": "Esplora il carillon di Natale",
+      "eyebrow": "Offerta delle feste · 25 dic – 10 gen",
+      "holiday": "Feste",
+      "openBilling": "Apri fatturazione",
+      "terms": "Valido fino al 10 gen 2027 (PT). Esclude canone base Team, rinnovi e ricariche automatiche.",
+      "title": "20% di sconto al checkout"
+    },
     "common": {
       "back": "Indietro",
       "cancel": "Annulla",
@@ -1101,7 +1114,6 @@
       "title": "Ripristinare il piano {{plan}}?"
     },
     "sidebar": {
-      "christmasOffer": "−20%",
       "description": "Più crediti e computer cloud",
       "getPlan": "Passa a {{plan}}",
       "topUpFrom": "Ricarica da {{amount}}"
@@ -1588,7 +1600,6 @@
         "title": "Crea"
       },
       "explore": "Vedi esempi",
-      "exploreWhatsNew": "Scopri le novità",
       "research": {
         "description": "Traffico web, annunci, prodotti e temi",
         "items": {

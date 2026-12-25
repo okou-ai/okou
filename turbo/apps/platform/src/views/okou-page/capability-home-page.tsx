@@ -6,10 +6,8 @@ import {
 } from "./chat-page-layout.tsx";
 import { useGet, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
-import { ArrowUpRight, Compass, Tag } from "lucide-react";
 import {
   Button,
-  buttonVariants,
   cn,
   Tooltip,
   TooltipContent,
@@ -25,7 +23,6 @@ import { detach, Reason } from "../../signals/utils.ts";
 import { ChatComposer } from "./composer.tsx";
 import { DeveloperComposerGuide } from "./developer-composer-guide.tsx";
 import { CapabilityHomeCompliance } from "./chat-home-compliance.tsx";
-import { FriendReferralEntry } from "./friend-referral-entry.tsx";
 import { GetStartedEntry } from "./get-started-entry.tsx";
 import { CapabilityArt } from "./capability-illustrations.tsx";
 import { CREATE_TASKS, WORKFLOW_KINDS } from "./composer-capabilities.ts";
@@ -43,7 +40,11 @@ import {
   HolidayTemplateEntry,
   useHolidayTemplates,
 } from "./holiday-template-page.tsx";
-import { christmasOfferUrl, isChristmasOfferActive } from "./christmas-offer.ts";
+import {
+  christmasOfferTreeImg,
+  isChristmasOfferActive,
+} from "./christmas-offer.ts";
+import { ChristmasOfferDialog } from "./christmas-offer-dialog.tsx";
 
 /**
  * Every capability card shares one anatomy: copy at the top left, its drawing
@@ -176,59 +177,46 @@ function ExploreCapabilityCard({
 }
 
 /**
- * Holiday 20% off entry in the home header. Sits beside the other header
- * actions so it costs the home no vertical height and expires automatically
- * when the campaign ends.
+ * Holiday 20% off pill in the home header. Flat warm-gold surface paired with
+ * the miniature Okou pine tree; clicking opens the CHRISTMAS20 promo dialog.
  */
-function ChristmasOfferLink() {
-  const { t, i18n } = useTranslation();
+function ChristmasOfferEntry() {
+  const { t } = useTranslation();
   if (!isChristmasOfferActive()) {
     return null;
   }
   return (
-    <a
-      href={christmasOfferUrl(i18n.resolvedLanguage ?? i18n.language)}
-      target="_blank"
-      rel="noopener noreferrer"
-      className={buttonVariants({
-        variant: "quiet",
-        size: "sm",
-        className:
-          "gap-1.5 rounded-full border border-primary/25 bg-primary-50 px-3 text-xs font-semibold tabular-nums text-primary-700 hover:border-primary/40 hover:bg-primary-100 hover:text-primary-700 dark:border-primary-700/60 dark:bg-primary-900/70 dark:text-primary-100 dark:hover:bg-primary-900 dark:hover:text-primary-100",
-      })}
-    >
-      <Tag aria-hidden className="size-3.5 shrink-0" />
-      {t(($) => {
-        return $.billing.sidebar.christmasOffer;
-      })}
-      <ArrowUpRight aria-hidden className="size-3.5 shrink-0 opacity-75" />
-    </a>
-  );
-}
-
-/**
- * The blog link. It rides in the home header outside the page's flow, so it
- * costs the home no height and belongs to no card.
- */
-function ExploreLink() {
-  const { t } = useTranslation();
-  return (
-    <a
-      href="https://www.okou.ai/en/blog"
-      target="_blank"
-      rel="noopener noreferrer"
-      className={buttonVariants({
-        variant: "quiet",
-        size: "sm",
-        className: "gap-1.5 px-2.5",
-      })}
-    >
-      <Compass aria-hidden />
-      {t(($) => {
-        return $.chat.capabilityHome.exploreWhatsNew;
-      })}
-      <ArrowUpRight aria-hidden />
-    </a>
+    <ChristmasOfferDialog
+      trigger={
+        <button
+          type="button"
+          className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full border border-primary-200 bg-primary-50 pr-3 pl-2 text-xs font-semibold tabular-nums text-primary-700 transition-colors hover:bg-primary-100 dark:border-primary-700/60 dark:bg-primary-900/70 dark:text-primary-100 dark:hover:bg-primary-900"
+        >
+          <img
+            src={christmasOfferTreeImg}
+            alt=""
+            aria-hidden="true"
+            width={18}
+            height={18}
+            decoding="async"
+            className="size-4 shrink-0 object-contain"
+          />
+          <span>
+            {t(($) => {
+              return $.billing.christmasOffer.badge;
+            })}
+          </span>
+          <span aria-hidden="true" className="font-normal opacity-60">
+            &middot;
+          </span>
+          <span className="font-normal opacity-80">
+            {t(($) => {
+              return $.billing.christmasOffer.holiday;
+            })}
+          </span>
+        </button>
+      }
+    />
   );
 }
 
@@ -589,9 +577,7 @@ export function CapabilityHomePage({
     <ChatPageLayout
       header={
         <ChatPageHeader className="hidden justify-end gap-2 md:flex">
-          <ChristmasOfferLink />
-          <ExploreLink />
-          <FriendReferralEntry />
+          <ChristmasOfferEntry />
           <GetStartedEntry />
         </ChatPageHeader>
       }

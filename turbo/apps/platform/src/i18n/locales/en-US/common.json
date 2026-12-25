@@ -833,6 +833,19 @@
       "thresholdTitle": "When credits drop below",
       "title": "Auto-recharge"
     },
+    "christmasOffer": {
+      "badge": "20% off",
+      "copied": "Copied",
+      "copy": "Copy",
+      "copyFailed": "Could not copy the code. Select and copy it manually.",
+      "description": "Use this code on manual top-ups of $20 or more, or your first Pro / Team usage pack.",
+      "exploreMusicBox": "Explore Christmas Music Box",
+      "eyebrow": "Holiday offer · Dec 25 – Jan 10",
+      "holiday": "Holiday",
+      "openBilling": "Open billing",
+      "terms": "Valid through Jan 10, 2027 (PT). Excludes Team base fee, renewals, and automatic top-ups.",
+      "title": "20% off at checkout"
+    },
     "common": {
       "back": "Back",
       "cancel": "Cancel",
@@ -1093,7 +1106,6 @@
       "title": "Restore {{plan}} plan?"
     },
     "sidebar": {
-      "christmasOffer": "20% off",
       "description": "More credits & cloud computers",
       "getPlan": "Get {{plan}}",
       "topUpFrom": "Top up from {{amount}}"
@@ -1574,7 +1586,6 @@
         "title": "Create"
       },
       "explore": "Explore",
-      "exploreWhatsNew": "Explore what's new",
       "research": {
         "description": "Traffic, ads, products, topics",
         "items": {

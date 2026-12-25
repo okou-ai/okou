@@ -830,6 +830,19 @@
       "thresholdTitle": "積分低於",
       "title": "自動充值"
     },
+    "christmasOffer": {
+      "badge": "限時 8 折",
+      "copied": "已複製",
+      "copy": "複製",
+      "copyFailed": "無法複製優惠碼，請手動選取複製。",
+      "description": "單次手動儲值滿 $20，或首次購買 Pro / Team 用量包結帳時使用此優惠碼。",
+      "exploreMusicBox": "探索聖誕音樂盒活動",
+      "eyebrow": "聖誕特惠 · 12 月 25 日 – 1 月 10 日",
+      "holiday": "聖誕特惠",
+      "openBilling": "前往帳單",
+      "terms": "有效期至 2027 年 1 月 10 日（太平洋時間）。不含 Team 基礎費、續訂及自動儲值。",
+      "title": "結帳立享 8 折"
+    },
     "common": {
       "back": "返回",
       "cancel": "取消",
@@ -1090,7 +1103,6 @@
       "title": "恢復{{plan}}套餐？"
     },
     "sidebar": {
-      "christmasOffer": "限時 8 折",
       "description": "更多積分和雲端電腦",
       "getPlan": "升級至 {{plan}}",
       "topUpFrom": "{{amount}} 起儲值"
@@ -1569,7 +1581,6 @@
         "title": "創作"
       },
       "explore": "查看範例",
-      "exploreWhatsNew": "瞭解新功能",
       "research": {
         "description": "分析流量和廣告，研究產品和話題",
         "items": {

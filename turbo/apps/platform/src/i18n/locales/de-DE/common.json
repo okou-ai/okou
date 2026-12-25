@@ -833,6 +833,19 @@
       "thresholdTitle": "Wenn das Credit-Guthaben sinkt",
       "title": "Automatisches Aufladen"
     },
+    "christmasOffer": {
+      "badge": "20 % Rabatt",
+      "copied": "Kopiert",
+      "copy": "Kopieren",
+      "copyFailed": "Code konnte nicht kopiert werden. Bitte manuell markieren und kopieren.",
+      "description": "Nutze diesen Code für manuelle Aufladungen ab $20 oder dein erstes Pro-/Team-Nutzungspaket.",
+      "exploreMusicBox": "Weihnachts-Spieluhr ansehen",
+      "eyebrow": "Feiertagsangebot · 25. Dez. – 10. Jan.",
+      "holiday": "Feiertage",
+      "openBilling": "Abrechnung öffnen",
+      "terms": "Gültig bis 10. Jan. 2027 (PT). Ausgenommen Team-Grundgebühr, Verlängerungen und automatische Aufladungen.",
+      "title": "20 % Rabatt beim Bezahlen"
+    },
     "common": {
       "back": "Zurück",
       "cancel": "Abbrechen",
@@ -1093,7 +1106,6 @@
       "title": "{{plan}}-Plan wiederherstellen?"
     },
     "sidebar": {
-      "christmasOffer": "20 % Rabatt",
       "description": "Mehr Credits und Cloud-Computer",
       "getPlan": "Upgrade auf {{plan}}",
       "topUpFrom": "Ab {{amount}} aufladen"
@@ -1574,7 +1586,6 @@
         "title": "Erstellen"
       },
       "explore": "Beispiele ansehen",
-      "exploreWhatsNew": "Neuigkeiten ansehen",
       "research": {
         "description": "Traffic, Werbung, Produkte und Themen",
         "items": {

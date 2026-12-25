@@ -841,6 +841,19 @@
       "thresholdTitle": "Quando os créditos ficarem abaixo de",
       "title": "Recarga automática"
     },
+    "christmasOffer": {
+      "badge": "20% off",
+      "copied": "Copiado",
+      "copy": "Copiar",
+      "copyFailed": "Não foi possível copiar o código. Selecione e copie manualmente.",
+      "description": "Use este código em recargas manuais a partir de US$ 20 ou no primeiro pacote de uso Pro / Team.",
+      "exploreMusicBox": "Explorar Caixa de Música de Natal",
+      "eyebrow": "Oferta de fim de ano · 25 dez – 10 jan",
+      "holiday": "Festas",
+      "openBilling": "Abrir cobrança",
+      "terms": "Válido até 10 de jan. de 2027 (PT). Exclui taxa base do Team, renovações e recargas automáticas.",
+      "title": "20% de desconto no checkout"
+    },
     "common": {
       "back": "Voltar",
       "cancel": "Cancelar",
@@ -1101,7 +1114,6 @@
       "title": "Restaurar o plano {{plan}}?"
     },
     "sidebar": {
-      "christmasOffer": "20% off",
       "description": "Mais créditos e computadores na nuvem",
       "getPlan": "Fazer upgrade para {{plan}}",
       "topUpFrom": "Recarregar a partir de {{amount}}"
@@ -1588,7 +1600,6 @@
         "title": "Criar"
       },
       "explore": "Ver exemplos",
-      "exploreWhatsNew": "Ver novidades",
       "research": {
         "description": "Tráfego, anúncios, produtos e temas",
         "items": {

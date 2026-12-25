@@ -841,6 +841,19 @@
       "thresholdTitle": "Lorsque les crédits tombent en dessous de",
       "title": "Rechargement automatique"
     },
+    "christmasOffer": {
+      "badge": "−20 %",
+      "copied": "Copié",
+      "copy": "Copier",
+      "copyFailed": "Impossible de copier le code. Sélectionnez-le manuellement.",
+      "description": "Utilisez ce code pour les recharges manuelles de 20 $ ou plus, ou votre premier pack Pro / Team.",
+      "exploreMusicBox": "Découvrir la boîte à musique de Noël",
+      "eyebrow": "Offre des fêtes · 25 déc. – 10 janv.",
+      "holiday": "Fêtes",
+      "openBilling": "Ouvrir la facturation",
+      "terms": "Valable jusqu'au 10 janv. 2027 (PT). Hors frais de base Team, renouvellements et recharges automatiques.",
+      "title": "20 % de remise au paiement"
+    },
     "common": {
       "back": "Retour",
       "cancel": "Annuler",
@@ -1101,7 +1114,6 @@
       "title": "Restaurer le forfait {{plan}} ?"
     },
     "sidebar": {
-      "christmasOffer": "−20 %",
       "description": "Plus de crédits et d’ordinateurs cloud",
       "getPlan": "Passer à {{plan}}",
       "topUpFrom": "Recharger dès {{amount}}"
@@ -1588,7 +1600,6 @@
         "title": "Créer"
       },
       "explore": "Voir des exemples",
-      "exploreWhatsNew": "Voir les nouveautés",
       "research": {
         "description": "Trafic web, publicités, produits et sujets",
         "items": {
