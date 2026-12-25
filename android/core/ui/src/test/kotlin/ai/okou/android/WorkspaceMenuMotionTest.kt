@@ -272,8 +272,8 @@ internal class WorkspaceMenuMotionTest {
                 )
         }
 
-    private fun advanceAndSettle(millis: Long = 400) {
-        compose.mainClock.advanceTimeBy(millis)
+    private fun advanceAndSettle() {
+        compose.mainClock.advanceTimeBy(400)
         compose.waitForIdle()
     }
 

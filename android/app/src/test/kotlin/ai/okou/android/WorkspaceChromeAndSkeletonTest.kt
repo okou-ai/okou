@@ -314,9 +314,9 @@ internal class WorkspaceChromeAndSkeletonTest : ActivityFileFixture() {
 
     @Test
     fun composerWorkflowPickerRetainsQuerySnapshotThroughCompositionRangeChanges() {
-        val alpha = ComposerWorkflowChoice("alpha", "deploy-alpha", "Alpha workflow", null)
+        val alpha = ComposerWorkflowChoice("alpha", "deploy-alpha", "Alpha workflow")
         val updated = alpha.copy(displayName = "Updated workflow")
-        val unrelated = ComposerWorkflowChoice("other", "aaa-triage", "Other workflow", null)
+        val unrelated = ComposerWorkflowChoice("other", "aaa-triage", "Other workflow")
         val project = SkillProject(CHAT_PROJECT, "host", "/project")
         val workspaceSkill =
             ComposerMentionTarget.WorkspaceSkill(

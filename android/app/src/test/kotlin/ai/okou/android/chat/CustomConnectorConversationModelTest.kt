@@ -841,8 +841,7 @@ class CustomConnectorConversationModelTest {
             assertFalse(ready.getValue(siblingConnectId).customAccount?.connected == true)
             assertFalse(ready.getValue(siblingReconnectId).customAccount?.connected == true)
 
-            val primary = ready.getValue(connectId)
-            model.openAuthorization(connectId, primary)
+            model.openAuthorization(connectId, ready.getValue(connectId))
             customAuth.state.first { it != null }
             customAuth.submitValues(mapOf("api_token" to "fresh-secret"))
 

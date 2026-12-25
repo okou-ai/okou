@@ -10,6 +10,37 @@ const val CHAT_IN_PROJECT = "55555555-5555-4555-8555-555555555555"
 const val CHAT_EVENT = "66666666-6666-4666-8666-666666666666"
 const val CHAT_DATE = "2026-11-13T00:00:00.000Z"
 
+fun testConfirmedChat(
+    id: String = CHAT_PERSONAL,
+    title: String? = "Chat",
+    projectId: String? = null,
+    sortAt: String = CHAT_DATE,
+    createdAt: String = sortAt,
+    pinnedAt: String? = null,
+    pinOrder: String? = null,
+    archived: Boolean = false,
+    hidden: Boolean? = null,
+    muted: Boolean? = false,
+    selectedModel: String? = null,
+    serviceTier: ChatArchiveChatThreadsItemServiceTier? = null,
+): ConfirmedChat =
+    ConfirmedChat(
+        id = id,
+        projectId = projectId,
+        title = title,
+        sortAt = sortAt,
+        createdAt = createdAt,
+        updatedAt = sortAt,
+        pinnedAt = pinnedAt,
+        pinOrder = pinOrder,
+        archived = archived,
+        hidden = hidden,
+        muted = muted,
+        renamedAt = null,
+        selectedModel = selectedModel,
+        serviceTier = serviceTier,
+    )
+
 fun chatEventWire(
     id: String = CHAT_EVENT,
     seq: Long = 17,

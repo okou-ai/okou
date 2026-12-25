@@ -191,19 +191,6 @@ internal class ArtifactPdfFindAndSelectionQuoteTest : ArtifactPreviewFixture() {
         compose.waitForIdle()
     }
 
-    private fun dispatchSelection(pdfView: PdfView, selection: Selection?) {
-        compose.runOnIdle {
-            val listeners =
-                checkNotNull(
-                        readField(pdfView) { it.name == "onSelectionChangedListeners" } as? List<*>,
-                    )
-                    .filterIsInstance<PdfView.OnSelectionChangedListener>()
-            assertTrue("Expected PdfViewerState selection observer", listeners.isNotEmpty())
-            listeners.forEach { it.onSelectionChanged(selection) }
-        }
-        compose.waitForIdle()
-    }
-
     private fun prepareMenu(pdfView: PdfView): List<ContextMenuComponent> = compose.runOnIdle {
         val preparers =
             checkNotNull(readField(pdfView) { it.name == "selectionMenuItemPreparers" } as? List<*>)
@@ -1047,4 +1034,17 @@ internal class ArtifactPdfFindAndSelectionQuoteTest : ArtifactPreviewFixture() {
         assertEquals(listOf(5), outOfRangeFirstVisible.map { it.area.pageNum })
         assertEquals(PdfHighlightActiveColor, outOfRangeFirstVisible.single().color)
     }
+}
+
+internal fun ArtifactPreviewFixture.dispatchSelection(pdfView: PdfView, selection: Selection?) {
+    compose.runOnIdle {
+        val listeners =
+            checkNotNull(
+                    readField(pdfView) { it.name == "onSelectionChangedListeners" } as? List<*>,
+                )
+                .filterIsInstance<PdfView.OnSelectionChangedListener>()
+        assertTrue("Expected PdfViewerState selection observer", listeners.isNotEmpty())
+        listeners.forEach { it.onSelectionChanged(selection) }
+    }
+    compose.waitForIdle()
 }

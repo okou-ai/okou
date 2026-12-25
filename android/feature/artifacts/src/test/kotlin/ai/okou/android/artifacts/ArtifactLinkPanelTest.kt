@@ -68,7 +68,7 @@ class ArtifactLinkPanelTest {
     fun privateWebsiteCopyDismissesTheSharePanelOnlyOnSuccess(): Unit =
         ArtifactsTestApi().use { api ->
             val confirmedAddress = "https://launch.example.com/"
-            val clipboard = ArtifactsTestClipboard()
+            val clipboard = RecordingClipboard()
             setupPrivateWebsite(
                 api,
                 "10000000-1000-4000-8000-000000000003",

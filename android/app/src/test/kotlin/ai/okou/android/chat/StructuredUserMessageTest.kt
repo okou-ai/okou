@@ -234,8 +234,7 @@ class StructuredUserMessageTest {
             assertNull(label, prompt.blocks.single().attachment)
             assertTrue(label, prompt.visibleInConversation())
             val history = HistoryTranscript(listOf(prompt), HistoryExecution.Completed, 0)
-            val eligible = prompt.eligibleForConversationShare(history)
-            assertTrue(label, eligible)
+            assertTrue(label, prompt.eligibleForConversationShare(history))
         }
         val inline =
             "${txt("Read ")},$file,${txt(" in ")},$directory,${txt(" with ")},$skill,${txt(".")}"

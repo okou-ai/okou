@@ -47,13 +47,7 @@ internal class ConnectorAccountNamingModelTest : ConnectorModelTestFixture() {
 
     @Test
     fun applyPresetFillsAndTogglesOffWhileKeepingCursorAtEnd() {
-        val editor =
-            ConnectorRenameEditor(
-                target = ConnectorTarget.Builtin("gmail"),
-                accountId = CONNECTOR_GMAIL_ACCOUNT,
-                initialName = "",
-                postConnect = true,
-            )
+        val editor = newGmailEditor()
         assertTrue(editor.draft.canAdopt())
 
         editor.applyPreset("Work")
@@ -301,3 +295,11 @@ internal class ConnectorAccountNamingModelTest : ConnectorModelTestFixture() {
         }
     }
 }
+
+internal fun newGmailEditor() =
+    ConnectorRenameEditor(
+        target = ConnectorTarget.Builtin("gmail"),
+        accountId = CONNECTOR_GMAIL_ACCOUNT,
+        initialName = "",
+        postConnect = true,
+    )

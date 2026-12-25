@@ -481,7 +481,6 @@ internal class ArtifactSharingRootTest : ArtifactCatalogRootTestFixture() {
         filename: String = "quarterly-report.docx",
         contentType: String = "application/octet-stream",
         body: String = "docx",
-        downloadAllowed: Boolean = true,
         downloadStatusCode: Int = 200,
     ) {
         val bytesUrl = app.fixture.server.url("/artifact-bytes/custom-file").toString()
@@ -491,7 +490,7 @@ internal class ArtifactSharingRootTest : ArtifactCatalogRootTestFixture() {
                     """{"id":"${fixture.checklist.id}","kind":"file","title":"${fixture.checklist.title}","thumbnail":null,"createdAt":"2026-12-17T10:00:00.000Z","updatedAt":"2026-12-17T10:00:00.000Z","file":{"id":"${fixture.checklist.id}","filename":"$filename","contentType":"$contentType","size":${body.length},"url":"/artifacts/checklist1.md","previewImageUrl":null}}"""
                         .toJsonResponse()
                 "/api/artifact-references/checklist1.md" ->
-                    """{"artifactId":"${fixture.checklist.id}","url":"$bytesUrl","expiresAt":"2026-12-18T10:00:00.000Z","downloadUrl":"$bytesUrl","downloadAllowed":$downloadAllowed,"filename":"$filename","contentType":"$contentType","target":{"kind":"file","id":"${fixture.checklist.id}"}}"""
+                    """{"artifactId":"${fixture.checklist.id}","url":"$bytesUrl","expiresAt":"2026-12-18T10:00:00.000Z","downloadUrl":"$bytesUrl","downloadAllowed":true,"filename":"$filename","contentType":"$contentType","target":{"kind":"file","id":"${fixture.checklist.id}"}}"""
                         .toJsonResponse()
                 "/api/artifact-references/checklist1.md/download" -> {
                     fixture.requestedDownloads.add(

@@ -331,5 +331,5 @@ internal class ComposerWorkflowHostPresentationTest : ActivityFileFixture() {
         }
     }
 
-    private fun item(id: String) = ComposerWorkflowChoice(id, "deploy-$id", null, null)
+    private fun item(id: String) = ComposerWorkflowChoice(id, "deploy-$id")
 }

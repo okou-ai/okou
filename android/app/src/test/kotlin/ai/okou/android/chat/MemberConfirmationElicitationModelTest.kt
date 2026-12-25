@@ -148,8 +148,8 @@ internal abstract class MemberConfirmationModelTestFixture {
 
         fun submit(r: ElicitationActionRequest = request) = runStep { model.submit(r) }
 
-        fun notifySaved(r: ElicitationActionRequest = request) = runStep {
-            model.notifySavedDecision(r)
+        fun notifySaved() = runStep {
+            model.notifySavedDecision(request)
         }
 
         fun resync() = runStep { model.onChatChanges(ChatChanges(resync = true)) }

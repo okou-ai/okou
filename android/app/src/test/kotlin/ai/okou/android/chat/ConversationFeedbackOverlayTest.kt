@@ -38,7 +38,7 @@ internal class ConversationFeedbackOverlayTest : ConversationRouteTestFixture() 
 
     @Test
     fun streamingCopyKeepsVisibleProseAndNeverReplacesTheClipboardWithAHiddenCard() {
-        val clipboard = ConversationTestClipboard()
+        val clipboard = RecordingClipboard()
         val partial = PlanOptionsFence.substringBeforeLast("```")
         val body = mutableStateOf("Choose\n\n$partial")
         val failure = AtomicInteger()
@@ -72,7 +72,7 @@ internal class ConversationFeedbackOverlayTest : ConversationRouteTestFixture() 
         val reply = "A plain reply with nothing to open."
         fixture.setHistoryEvents(thread, completedReplyEvents(thread, reply))
         fixture.installArchiveCommands(thread)
-        val clipboard = ConversationTestClipboard()
+        val clipboard = RecordingClipboard()
         val copyFeedback = ConversationCopyFeedback().apply { showFor(thread) }
         val feedback = SnackbarHostState()
         lateinit var chats: ChatListModel

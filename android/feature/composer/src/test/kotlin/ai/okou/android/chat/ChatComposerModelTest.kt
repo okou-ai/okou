@@ -600,8 +600,7 @@ internal class ChatComposerModelTest : ChatComposerModelTestFixture() {
             val sent = service.firstInputs.single()
             assertEquals(CHAT_PROJECT, (sent.destination as ProjectDest).projectId)
             val parts = composerMessageParts(content.text, content.mentions, content.attachments)
-            val expectedValue = wireMessage(parts)
-            assertEquals(expectedValue, sent.userMessage)
+            assertEquals(wireMessage(parts), sent.userMessage)
         }
 
     @Test

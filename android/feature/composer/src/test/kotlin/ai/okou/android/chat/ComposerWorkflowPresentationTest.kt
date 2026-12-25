@@ -1,10 +1,6 @@
 package ai.okou.android.chat
 
-import ai.okou.android.ActivityFileFixture
-import ai.okou.android.CHAT_PROJECT
-import ai.okou.android.SettingsSheet
-import ai.okou.android.bounds
-import ai.okou.android.setOkouContent
+import ai.okou.android.*
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.lazy.LazyListState
@@ -39,12 +35,12 @@ internal class ComposerWorkflowPresentationTest : ActivityFileFixture() {
             "workspace",
         )
 
-    private fun withPicker(vararg commands: ComposerWorkflowChoice, block: (Picker) -> Unit) =
-        Picker(commands.toList()).use { picker ->
-            picker.mount()
-            picker.awaitIdle()
-            block(picker)
-        }
+    private fun withPicker(vararg commands: ComposerWorkflowChoice, block: (Picker) -> Unit) {
+        val picker = Picker(commands.toList())
+        picker.mount()
+        compose.waitForIdle()
+        block(picker)
+    }
 
     @Test
     fun lateWorkflowRowsFollowVisibleSkillsAndRetainTheReadersAnchor() {
@@ -93,27 +89,25 @@ internal class ComposerWorkflowPresentationTest : ActivityFileFixture() {
             val alphaBounds = text("/deploy-alpha").bounds()
             val betaBounds = text("/deploy-beta").bounds()
             val updated = alpha.copy(displayName = "New label")
-            picker.refresh(listOf(updated, beta), listOf(beta.id))
+            picker.publish(listOf(updated, beta), listOf(beta.id))
             assertMissing("Recently used", "New label")
             assertEquals(alphaBounds, text("/deploy-alpha").bounds())
             assertEquals(betaBounds, text("/deploy-beta").bounds())
-            text("/deploy-alpha").performClick()
-            assertEquals(alpha, picker.selected)
+            picker.select(alpha)
             val search = tag("composer-workflow-search")
             search.performClick().performTextInput("deploy")
             waitExists(hasText("New label"), 5_000)
             val renamed = updated.copy(name = "deploy-alpha-new")
-            picker.refresh(listOf(renamed, beta), emptyList())
+            picker.publish(listOf(renamed, beta))
             assertMissing("/deploy-alpha")
             assertDisplayed("/deploy-alpha-new")
-            picker.refresh(listOf(beta), emptyList())
+            picker.publish(listOf(beta))
             assertMissing("/deploy-alpha-new")
             assertDisplayed("/deploy-beta")
             search.performTextReplacement("")
             waitExists(hasText("/deploy-beta"), 5_000)
             assertMissing("/deploy-alpha-new", "Recently used")
-            text("/deploy-beta").performClick()
-            assertEquals(beta, picker.selected)
+            picker.select(beta)
         }
 
     @Test
@@ -121,56 +115,53 @@ internal class ComposerWorkflowPresentationTest : ActivityFileFixture() {
         withPicker(alpha, beta) { picker ->
             assertDisplayed("/deploy-alpha", "/deploy-beta")
             val updated = beta.copy(displayName = "New title")
-            picker.refresh(listOf(updated, item("gamma")), emptyList())
+            picker.publish(listOf(updated, item("gamma")))
             assertMissing("/deploy-alpha")
             assertDisplayedWithout("/deploy-beta", "New title", "/deploy-gamma")
             tag("composer-workflow-search").performClick().performTextInput("deploy")
             waitExists(hasText("/deploy-gamma"), 5_000)
             assertDisplayed("New title")
-            text("/deploy-beta").performClick()
-            assertEquals(updated, picker.selected)
+            picker.select(updated)
         }
 
     @Test
     fun theSameCommandWithANewIdReplacesTheVisibleRowWithoutTyping() =
         withPicker(alpha, beta) { picker ->
             val replacement = alpha.copy(id = "private", displayName = "My deployment")
-            picker.refresh(listOf(replacement, beta), emptyList())
+            picker.publish(listOf(replacement, beta))
             assertDisplayed("My deployment")
-            text("/deploy-alpha").performClick()
-            assertEquals(replacement, picker.selected)
-            picker.refresh(listOf(alpha, beta), emptyList())
+            picker.select(replacement)
+            picker.publish(listOf(alpha, beta))
             assertMissing("My deployment")
-            text("/deploy-alpha").performClick()
-            assertEquals(alpha, picker.selected)
+            picker.select(alpha)
         }
 
     @Test
     fun reopeningTheSameQueryAdoptsTheRefreshedCatalog() =
         withPicker(alpha) { picker ->
-            picker.refresh(listOf(alpha, beta), listOf(beta.id))
+            picker.publish(listOf(alpha, beta), listOf(beta.id))
             assertDisplayedWithout("/deploy-alpha", "/deploy-beta")
             compose.runOnIdle { picker.visible = false }
             assertMissing("/deploy-alpha")
             compose.runOnIdle { picker.visible = true }
-            picker.awaitIdle()
+            compose.waitForIdle()
             assertDisplayed("/deploy-beta", "/deploy-alpha")
         }
 
     @Test
-    fun firstResponsePopulatesLoadingWithoutAnotherKeystroke(): Unit =
-        Picker(null).use { picker ->
-            picker.mount()
-            assertDisplayed("Loading workflows")
-            picker.publish(listOf(alpha))
-            assertDisplayed("/deploy-alpha")
-        }
+    fun firstResponsePopulatesLoadingWithoutAnotherKeystroke() {
+        val picker = Picker(null)
+        picker.mount()
+        assertDisplayed("Loading workflows")
+        picker.publish(listOf(alpha))
+        assertDisplayed("/deploy-alpha")
+    }
 
     @Test
     fun confirmedEmptyIsRetainedUntilTheQueryChanges() =
         withPicker() { picker ->
             assertDisplayed("No workflows available")
-            picker.refresh(listOf(alpha), emptyList())
+            picker.publish(listOf(alpha))
             assertDisplayedWithout("No workflows available", "/deploy-alpha")
             tag("composer-workflow-search").performClick().performTextInput("deploy")
             waitExists(hasText("/deploy-alpha"), 5_000)
@@ -190,8 +181,7 @@ internal class ComposerWorkflowPresentationTest : ActivityFileFixture() {
             scenario.moveToState(Lifecycle.State.RESUMED)
             waitExists(hasText("/deploy-beta"), 5_000)
             assertMissing("/deploy-alpha")
-            text("/deploy-beta").performClick()
-            assertEquals(beta, picker.selected)
+            picker.select(beta)
         }
 
     @Test
@@ -239,7 +229,7 @@ internal class ComposerWorkflowPresentationTest : ActivityFileFixture() {
         }
     }
 
-    private inner class Picker(initial: List<ComposerWorkflowChoice>?) : AutoCloseable {
+    private inner class Picker(initial: List<ComposerWorkflowChoice>?) {
         var visible by mutableStateOf(true)
         var catalog by mutableStateOf(FakeCatalog(initial))
         var selected: ComposerWorkflowChoice? = null
@@ -261,28 +251,26 @@ internal class ComposerWorkflowPresentationTest : ActivityFileFixture() {
 
         fun publish(updated: List<ComposerWorkflowChoice>, recentIds: List<String> = emptyList()) {
             compose.runOnIdle { catalog.publish(updated, recentIds) }
-            awaitIdle()
+            compose.waitForIdle()
             assertEquals(updated, catalog.current().snapshot?.workflows)
             assertEquals(recentIds, catalog.current().snapshot?.recent)
         }
 
-        fun refresh(updated: List<ComposerWorkflowChoice>, recentIds: List<String>) =
-            publish(updated, recentIds)
+        fun select(expected: ComposerWorkflowChoice) {
+            text("/${expected.name}").performClick()
+            assertEquals(expected, selected)
+        }
 
         fun deny() {
             compose.runOnIdle { catalog.deny() }
-            awaitIdle()
+            compose.waitForIdle()
         }
 
         fun replaceCatalog(rows: List<ComposerWorkflowChoice>) {
             compose.runOnIdle { catalog = FakeCatalog(rows) }
-            awaitIdle()
+            compose.waitForIdle()
         }
-
-        fun awaitIdle() = compose.waitForIdle()
-
-        override fun close() = Unit
     }
 
-    private fun item(id: String) = ComposerWorkflowChoice(id, "deploy-$id", null, null)
+    private fun item(id: String) = ComposerWorkflowChoice(id, "deploy-$id")
 }

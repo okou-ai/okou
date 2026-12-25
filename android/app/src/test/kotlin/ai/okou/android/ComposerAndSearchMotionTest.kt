@@ -800,7 +800,7 @@ internal class ComposerAndSearchMotionTest : ComposeRuleFixture {
     }
 
     private fun setScaledContent(content: @Composable () -> Unit) = compose.setOkouContent {
-        CompositionLocalProvider(LocalPlatformAnimationScale provides motion.scaleState) {
+        CompositionLocalProvider(LocalPlatformAnimationScale provides motion.state) {
             content()
         }
     }

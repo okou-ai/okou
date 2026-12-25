@@ -1102,10 +1102,9 @@ internal class ModelAccountResetUiTest : ActivityFileFixture() {
 
     private fun awaitSnapshotCondition(
         label: String,
-        timeoutMillis: Long = 5_000,
         check: () -> Boolean,
     ) =
-        compose.waitUntil(conditionDescription = label, timeoutMillis = timeoutMillis) {
+        compose.waitUntil(conditionDescription = label, timeoutMillis = 5_000) {
             Snapshot.sendApplyNotifications()
             shadowOf(Looper.getMainLooper()).idle()
             if (!compose.mainClock.autoAdvance) advanceFrame()

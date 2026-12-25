@@ -1,10 +1,6 @@
 package ai.okou.android.chat
 
-import ai.okou.android.ActivityFileFixture
-import ai.okou.android.CHAT_PERSONAL
-import ai.okou.android.setOkouContent
-import ai.okou.android.testConfirmedChat
-import ai.okou.android.waitMainIdle
+import ai.okou.android.*
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.Alignment

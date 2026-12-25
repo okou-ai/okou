@@ -1,6 +1,5 @@
 package ai.okou.android
 
-import ai.okou.android.api.generated.ChatArchiveChatThreadsItemServiceTier
 import ai.okou.android.auth.*
 import ai.okou.android.chat.*
 import ai.okou.android.push.NotificationDestination
@@ -16,7 +15,7 @@ import android.os.*
 import android.view.View
 import android.view.WindowInsets
 import android.view.WindowManager
-import android.view.inputmethod.*
+import android.view.inputmethod.InputConnection
 import android.view.inspector.WindowInspector
 import androidx.activity.*
 import androidx.annotation.StringRes
@@ -385,17 +384,6 @@ internal fun MainActivityComposeFixture.tapUnavailableWorkspaceNotification() {
 internal fun MainActivityComposeFixture.str(@StringRes id: Int, vararg args: Any) =
     compose.activity.getString(id, *args)
 
-internal fun testInputModeManager(
-    mode: () -> InputMode,
-    acceptRequests: (InputMode) -> Boolean = { it == mode() },
-): InputModeManager =
-    object : InputModeManager {
-        override val inputMode: InputMode
-            get() = mode()
-
-        override fun requestInputMode(inputMode: InputMode) = acceptRequests(inputMode)
-    }
-
 internal fun inTag(tag: String) = hasAnyAncestor(hasTestTag(tag))
 
 internal fun stateDesc(value: String) =
@@ -734,15 +722,6 @@ internal fun AndroidComposeTestRule<ActivityScenarioRule<MainActivity>, MainActi
 internal fun MainActivityComposeFixture.closeAndDrainReadyJobs(timeoutMillis: Long = 10_000) =
     compose.closeAndDrainReadyJobs(timeoutMillis)
 
-internal class TestMotionDurationScale(private val state: MutableFloatState) : MotionDurationScale {
-    constructor(initial: Float = 1f) : this(mutableFloatStateOf(initial))
-
-    override var scaleFactor by state
-
-    val scaleState: FloatState
-        get() = state
-}
-
 /** Simulate the Android recomposer publishing the system scale on first access. */
 internal class InitialSystemScale(private val scale: MutableFloatState, private val system: Float) :
     MotionDurationScale {
@@ -756,21 +735,6 @@ internal class InitialSystemScale(private val scale: MutableFloatState, private 
             }
             return scale.floatValue
         }
-}
-
-internal class TestImeController {
-    @Volatile
-    var connection: InputConnection? = null
-        private set
-
-    val interceptor = PlatformTextInputInterceptor { request, _ ->
-        connection = request.createInputConnection(EditorInfo())
-        try {
-            awaitCancellation()
-        } finally {
-            connection = null
-        }
-    }
 }
 
 internal inline fun withQualifiers(block: () -> Unit) {
@@ -863,37 +827,6 @@ internal inline fun MainActivityComposeFixture.withLargeText(scale: Float = 2f, 
         assertEquals(scale, compose.activity.resources.configuration.fontScale, 0f)
         block()
     }
-
-internal fun testConfirmedChat(
-    id: String = CHAT_PERSONAL,
-    title: String? = "Chat",
-    projectId: String? = null,
-    sortAt: String = CHAT_DATE,
-    createdAt: String = sortAt,
-    pinnedAt: String? = null,
-    pinOrder: String? = null,
-    archived: Boolean = false,
-    hidden: Boolean? = null,
-    muted: Boolean? = false,
-    selectedModel: String? = null,
-    serviceTier: ChatArchiveChatThreadsItemServiceTier? = null,
-): ConfirmedChat =
-    ConfirmedChat(
-        id = id,
-        projectId = projectId,
-        title = title,
-        sortAt = sortAt,
-        createdAt = createdAt,
-        updatedAt = sortAt,
-        pinnedAt = pinnedAt,
-        pinOrder = pinOrder,
-        archived = archived,
-        hidden = hidden,
-        muted = muted,
-        renamedAt = null,
-        selectedModel = selectedModel,
-        serviceTier = serviceTier,
-    )
 
 @Composable
 internal fun TestChatListScreen(

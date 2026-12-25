@@ -3,6 +3,7 @@ package ai.okou.android.chat
 import ai.okou.android.CopyFeedbackNotice
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.OkouTheme
+import ai.okou.android.RecordingClipboard
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.foundations.OkouControl
 import ai.okou.android.designsystem.foundations.OkouMotion
@@ -15,17 +16,10 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toPixelMap
-import androidx.compose.ui.platform.ClipEntry
-import androidx.compose.ui.platform.Clipboard
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.captureToImage
-import androidx.compose.ui.test.getUnclippedBoundsInRoot
-import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
-import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import org.junit.Assert.assertEquals
@@ -46,7 +40,7 @@ class ConversationCodeCopyConfirmationTest {
 
     @Test
     fun successfulCodeCopyShowsCheckmarkAndClearsAfterSharedDuration() {
-        val clipboard = ClockAwareClipboard { compose.mainClock.currentTime }
+        val clipboard = RecordingClipboard { compose.mainClock.currentTime }
         val notices = mutableListOf<CopyFeedbackNotice>()
         val source = ConversationCodeSource("kotlin", "val ready = true\n", closed = true)
         compose.setContent {
@@ -104,7 +98,7 @@ class ConversationCodeCopyConfirmationTest {
 
     @Test
     fun secondSuccessfulCodeCopyBeforeExpiryExtendsSharedConfirmationInterval() {
-        val clipboard = ClockAwareClipboard { compose.mainClock.currentTime }
+        val clipboard = RecordingClipboard { compose.mainClock.currentTime }
         val codeText = mutableStateOf("val first = 1\n")
         compose.setContent {
             OkouTheme(dark = false) {
@@ -171,7 +165,7 @@ class ConversationCodeCopyConfirmationTest {
 
     @Test
     fun failedCodeCopyReportsErrorAndKeepsCopyGlyph() {
-        val clipboard = ClockAwareClipboard { compose.mainClock.currentTime }
+        val clipboard = RecordingClipboard { compose.mainClock.currentTime }
         clipboard.rejection = SecurityException("Clipboard blocked")
         val notices = mutableListOf<CopyFeedbackNotice>()
         val source = ConversationCodeSource("kotlin", "val failed = true\n", closed = true)
@@ -212,7 +206,7 @@ class ConversationCodeCopyConfirmationTest {
     fun mermaidDiagramCopyUsesSharedConfirmationInterval() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val renderer = ConversationMermaidRenderer(context)
-        val clipboard = ClockAwareClipboard { compose.mainClock.currentTime }
+        val clipboard = RecordingClipboard { compose.mainClock.currentTime }
         val source =
             checkNotNull(
                 conversationMarkdownCode(
@@ -286,7 +280,7 @@ class ConversationCodeCopyConfirmationTest {
         )
 
     private fun waitForAttempts(
-        clipboard: ClockAwareClipboard,
+        clipboard: RecordingClipboard,
         expected: Int,
         ready: () -> Boolean = { true },
     ) {
@@ -298,28 +292,6 @@ class ConversationCodeCopyConfirmationTest {
         val delta = targetMillis - compose.mainClock.currentTime
         if (delta > 0L) compose.mainClock.advanceTimeBy(delta)
         compose.waitForIdle()
-    }
-
-    private class ClockAwareClipboard(private val currentTimeMillis: () -> Long) : Clipboard {
-        var rejection: RuntimeException? = null
-        var attempts = 0
-            private set
-
-        var lastWriteTimeMillis = 0L
-            private set
-
-        private var entry: ClipEntry? = null
-
-        fun clipText(): String? = entry?.clipData?.getItemAt(0)?.text?.toString()
-
-        override suspend fun getClipEntry(): ClipEntry? = entry
-
-        override suspend fun setClipEntry(clipEntry: ClipEntry?) {
-            attempts++
-            lastWriteTimeMillis = currentTimeMillis()
-            rejection?.let { throw it }
-            entry = clipEntry
-        }
     }
 
     private companion object {

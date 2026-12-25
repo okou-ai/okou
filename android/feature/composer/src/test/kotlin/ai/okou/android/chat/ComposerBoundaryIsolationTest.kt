@@ -729,9 +729,9 @@ internal class ComposerMentionBoundaryUiTest : ActivityFileFixture() {
 
 @Config(qualifiers = "en-rUS-w400dp-h800dp")
 internal class ComposerWorkflowBoundaryUiTest : ActivityFileFixture() {
-    private val alpha = ComposerWorkflowChoice("alpha", "deploy-alpha", "Deploy alpha", null)
-    private val beta = ComposerWorkflowChoice("beta", "deploy-beta", "Deploy beta", null)
-    private val review = ComposerWorkflowChoice("wf-review", "review", "Review workflow", null)
+    private val alpha = ComposerWorkflowChoice("alpha", "deploy-alpha", "Deploy alpha")
+    private val beta = ComposerWorkflowChoice("beta", "deploy-beta", "Deploy beta")
+    private val review = ComposerWorkflowChoice("wf-review", "review", "Review workflow")
 
     private class FakeWorkflowCatalog(initial: ComposerWorkflowState) : ComposerWorkflowCatalog {
         private val mutable = MutableStateFlow(initial)

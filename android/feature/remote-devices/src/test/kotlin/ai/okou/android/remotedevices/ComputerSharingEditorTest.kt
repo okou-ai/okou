@@ -55,12 +55,11 @@ internal class ComputerSharingEditorTest : RemoteDeviceDirectoryFixture() {
     private fun currentForm(
         h: Harness,
         editor: ComputerEditor.Sharing,
-        enabled: Boolean = true,
     ): SharingForm =
         editor.form(
             confirmed = currentSharing(h, editor.deviceId),
             visibleMemberIds = currentVisibleIds(h, editor),
-            enabled = enabled && editor.deviceId !in h.ui.pendingSharingDeviceIds,
+            enabled = editor.deviceId !in h.ui.pendingSharingDeviceIds,
         )
 
     private fun selectMode(

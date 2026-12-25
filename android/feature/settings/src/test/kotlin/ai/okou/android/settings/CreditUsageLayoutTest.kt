@@ -102,8 +102,7 @@ internal class CreditUsageLayoutTest : SettingsLayoutFixture() {
                             row.copy(title = "Unavailable thread")
                         } else row
                     }
-                val settingsRead = SettingsRead(page.copy(rows = newRows))
-                current.copy(myData = settingsRead)
+                current.copy(myData = SettingsRead(page.copy(rows = newRows)))
             }
         renderUsage(state = state, showTeamTab = false)
 

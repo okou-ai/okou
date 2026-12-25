@@ -20,23 +20,22 @@ import org.junit.Assert.*
 
 private const val SECOND_EVENT = "77777777-7777-4777-8777-777777777777"
 
-class ChatCacheStoreTest : AppFilesFixture() {
-    private val identity =
+abstract class ChatCacheStoreFixture : AppFilesFixture() {
+    protected val identity =
         WorkspaceIdentity("https://api.okou.ai/", "user-a", "session-a", "org-a", "member")
-    private val json = Json { ignoreUnknownKeys = true }
-    private val caches = mutableListOf<ChatCacheStore>()
+    protected val caches = mutableListOf<ChatCacheStore>()
 
-    private fun cache(root: File = temporary.newFolder()) =
+    protected fun cache(root: File = temporary.newFolder()) =
         ChatCacheStore(ApplicationProvider.getApplicationContext(), root).also { caches += it }
 
     @After fun closeCaches() = runBlocking { caches.forEach { it.close() } }
 
-    private suspend fun <T> ChatCacheStore.withLease(
+    internal suspend fun <T> ChatCacheStore.withLease(
         owner: WorkspaceIdentity = identity,
         block: suspend (ChatCacheStore.Lease) -> T,
     ): T = open(owner) { true }.use { block(it) }
 
-    private suspend fun ChatCacheStore.withLeaseAndCloseStore(
+    internal suspend fun ChatCacheStore.withLeaseAndCloseStore(
         owner: WorkspaceIdentity = identity,
         block: suspend (ChatCacheStore.Lease) -> Unit,
     ) {
@@ -47,10 +46,14 @@ class ChatCacheStoreTest : AppFilesFixture() {
         }
     }
 
-    private fun execSql(root: File, vararg statements: String): Unit =
+    protected fun execSql(root: File, vararg statements: String): Unit =
         BundledSQLiteDriver().open(root.resolve("chats.db").path).use { db ->
             statements.forEach { db.execSQL(it) }
         }
+}
+
+class ChatCacheStoreTest : ChatCacheStoreFixture() {
+    private val json = Json { ignoreUnknownKeys = true }
 
     private fun checkpoint(events: String = chatEventWire()): ChatCheckpoint {
         val page = json.decodeFromString<ChatEvents>("""{"events":[$events],"hasMore":false}""")
@@ -214,8 +217,7 @@ class ChatCacheStoreTest : AppFilesFixture() {
                 listOf(
                     RelatedChatResource(CHAT_PROJECT, "Related chat", CHAT_DATE, true),
                 )
-            val confirmedRelatedChatRead = ConfirmedRelatedChatRead(items, 4_000)
-            val relations = ConfirmedRelatedChats(created = confirmedRelatedChatRead)
+            val relations = ConfirmedRelatedChats(created = ConfirmedRelatedChatRead(items, 4_000))
             val workflows =
                 ConfirmedWorkflowResources(listOf(WorkflowResource("workflow", "Release")), 5_000)
             cache(root).withLeaseAndCloseStore { lease ->

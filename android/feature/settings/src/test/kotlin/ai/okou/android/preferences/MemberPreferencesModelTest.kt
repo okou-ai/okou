@@ -65,10 +65,10 @@ private class PreferencesService(private val now: () -> Long) : MemberPreference
         write = defaultWrite
     }
 
-    fun loseWriteResponse(message: String = "response lost") {
+    fun loseWriteResponse() {
         write = { request ->
             val _ = persist(request)
-            throw IOException(message)
+            throw IOException("response lost")
         }
     }
 

@@ -19,7 +19,6 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.unit.dp
 import androidx.pdf.PdfDocument
 import androidx.pdf.PdfRect
-import androidx.pdf.selection.Selection
 import androidx.pdf.selection.model.TextSelection
 import androidx.pdf.view.PdfView
 import java.io.File
@@ -77,19 +76,6 @@ internal class ArtifactPdfPagingLockTest : ArtifactPreviewFixture() {
             listeners.forEach { listener ->
                 listener.onViewportChanged(firstVisiblePage, visiblePagesCount, locations, zoom)
             }
-        }
-        compose.waitForIdle()
-    }
-
-    private fun dispatchSelection(pdfView: PdfView, selection: Selection?) {
-        compose.runOnIdle {
-            val listeners =
-                checkNotNull(
-                        readField(pdfView) { it.name == "onSelectionChangedListeners" } as? List<*>,
-                    )
-                    .filterIsInstance<PdfView.OnSelectionChangedListener>()
-            assertTrue("Expected PdfViewerState selection observer", listeners.isNotEmpty())
-            listeners.forEach { it.onSelectionChanged(selection) }
         }
         compose.waitForIdle()
     }

@@ -3,6 +3,7 @@ package ai.okou.android.chat
 import ai.okou.android.ContentComposeFixture
 import ai.okou.android.CopyFeedbackNotice
 import ai.okou.android.R
+import ai.okou.android.RecordingClipboard
 import ai.okou.android.bounds
 import ai.okou.android.designsystem.foundations.OkouMotion
 import ai.okou.android.pixels
@@ -11,8 +12,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.ui.platform.ClipEntry
-import androidx.compose.ui.platform.Clipboard
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
@@ -30,7 +29,7 @@ import org.robolectric.annotation.GraphicsMode
 internal class ConversationReplyCopyConfirmationTest : ContentComposeFixture() {
     @Test
     fun successfulCopyShowsCheckmarkAndClearsAfterSharedDuration() {
-        val clipboard = ClockAwareClipboard { compose.mainClock.currentTime }
+        val clipboard = RecordingClipboard { compose.mainClock.currentTime }
         val notices = mutableListOf<CopyFeedbackNotice>()
         compose.setOkouContent {
             CompositionLocalProvider(LocalClipboard provides clipboard) {
@@ -80,7 +79,7 @@ internal class ConversationReplyCopyConfirmationTest : ContentComposeFixture() {
 
     @Test
     fun secondSuccessfulCopyBeforeExpiryExtendsSharedConfirmationInterval() {
-        val clipboard = ClockAwareClipboard { compose.mainClock.currentTime }
+        val clipboard = RecordingClipboard { compose.mainClock.currentTime }
         val replyText = mutableStateOf("First copy")
         compose.setOkouContent {
             CompositionLocalProvider(LocalClipboard provides clipboard) {
@@ -140,7 +139,7 @@ internal class ConversationReplyCopyConfirmationTest : ContentComposeFixture() {
 
     @Test
     fun failedCopyReportsErrorAndKeepsCopyGlyph() {
-        val clipboard = ClockAwareClipboard { compose.mainClock.currentTime }
+        val clipboard = RecordingClipboard { compose.mainClock.currentTime }
         clipboard.rejection = SecurityException("Clipboard blocked")
         val notices = mutableListOf<CopyFeedbackNotice>()
         compose.setOkouContent {
@@ -172,28 +171,6 @@ internal class ConversationReplyCopyConfirmationTest : ContentComposeFixture() {
     private fun advanceUntil(targetMillis: Long) {
         val delta = targetMillis - compose.mainClock.currentTime
         if (delta > 0L) advanceAndSettle(delta) else compose.waitForIdle()
-    }
-
-    private class ClockAwareClipboard(private val currentTimeMillis: () -> Long) : Clipboard {
-        var rejection: RuntimeException? = null
-        var attempts = 0
-            private set
-
-        var lastWriteTimeMillis = 0L
-            private set
-
-        private var entry: ClipEntry? = null
-
-        fun clipText(): String? = entry?.clipData?.getItemAt(0)?.text?.toString()
-
-        override suspend fun getClipEntry(): ClipEntry? = entry
-
-        override suspend fun setClipEntry(clipEntry: ClipEntry?) {
-            attempts++
-            lastWriteTimeMillis = currentTimeMillis()
-            rejection?.let { throw it }
-            entry = clipEntry
-        }
     }
 
     private companion object {

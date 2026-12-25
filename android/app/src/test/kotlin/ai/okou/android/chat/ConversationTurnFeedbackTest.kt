@@ -504,8 +504,7 @@ internal class ConversationTurnFeedbackTest : ActivityComposeFixture() {
                 assertMissing("Reset usage and continue", "Open Subscriptions", "Continue")
                 continueButton.performClick()
                 waitIdle("Continuation sent for $providerName") { harness.remote.inputs.size == 1 }
-                val actual = harness.remote.inputs.single().str("prompt")
-                assertEquals("continue", actual)
+                assertEquals("continue", harness.remote.inputs.single().str("prompt"))
                 compose.runOnIdle {
                     val actualText = harness.composer.uiState.value.entry(harness.target).text
                     assertEquals("Preserve draft", actualText)

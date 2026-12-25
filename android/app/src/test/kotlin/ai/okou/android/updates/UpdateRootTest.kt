@@ -438,8 +438,7 @@ internal class UpdateRootTest : UpdateRootTestFixture() {
             val info = ProgressBarRangeInfo(0.5f, 0f..1f)
             val matcher =
                 SemanticsMatcher.expectValue(SemanticsProperties.ProgressBarRangeInfo, info)
-            val progress = node(matcher)
-            assertEquals(actionBounds, progress.displayedBounds())
+            assertEquals(actionBounds, node(matcher).displayedBounds())
             assertEquals(titleBounds, title.bounds())
 
             text("Close").clickAction()

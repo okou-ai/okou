@@ -5,52 +5,19 @@ import ai.okou.android.ChatReplayFixture.chatRow
 import ai.okou.android.ChatReplayFixture.decodeEvents
 import ai.okou.android.ChatReplayFixture.uuid
 import ai.okou.android.api.generated.ChatArchive
-import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.auth.workspaceStorageKey
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import androidx.sqlite.execSQL
-import androidx.test.core.app.ApplicationProvider
 import java.io.File
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
-import org.junit.After
 import org.junit.Assert.*
 import org.junit.Test
 
 private const val SNAPSHOT_SECOND_EVENT = "77777777-7777-4777-8777-777777777777"
 
-class ChatSnapshotCacheTest : AppFilesFixture() {
-    private val identity =
-        WorkspaceIdentity("https://api.okou.ai/", "user-a", "session-a", "org-a", "member")
+class ChatSnapshotCacheTest : ChatCacheStoreFixture() {
     private val otherWorkspace = identity.copy(workspaceId = "org-b")
-    private val caches = mutableListOf<ChatCacheStore>()
-
-    private fun cache(root: File = temporary.newFolder()) =
-        ChatCacheStore(ApplicationProvider.getApplicationContext(), root).also { caches += it }
-
-    @After fun closeCaches() = runBlocking { caches.forEach { it.close() } }
-
-    private suspend fun <T> ChatCacheStore.withLease(
-        owner: WorkspaceIdentity = identity,
-        block: suspend (ChatCacheStore.Lease) -> T,
-    ): T = open(owner) { true }.use { block(it) }
-
-    private suspend fun ChatCacheStore.withLeaseAndCloseStore(
-        owner: WorkspaceIdentity = identity,
-        block: suspend (ChatCacheStore.Lease) -> Unit,
-    ) {
-        try {
-            withLease(owner, block)
-        } finally {
-            close()
-        }
-    }
-
-    private fun execSql(root: File, vararg statements: String): Unit =
-        BundledSQLiteDriver().open(root.resolve("chats.db").path).use { db ->
-            statements.forEach { db.execSQL(it) }
-        }
 
     private fun snapshotQueryPlan(root: File): List<String> =
         BundledSQLiteDriver().open(root.resolve("chats.db").path).use { db ->

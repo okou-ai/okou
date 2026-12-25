@@ -132,8 +132,8 @@ internal fun ComposeTestRule.waitTag(tag: String, timeoutMillis: Long = 10_000) 
     waitUntilAtLeastOneExists(hasTestTag(tag), timeoutMillis)
 
 @OptIn(ExperimentalTestApi::class)
-internal fun ComposeTestRule.waitGoneTag(tag: String, timeoutMillis: Long = 10_000) =
-    waitUntilDoesNotExist(hasTestTag(tag), timeoutMillis)
+internal fun ComposeTestRule.waitGoneTag(tag: String) =
+    waitUntilDoesNotExist(hasTestTag(tag), 10_000)
 
 internal fun ComposeTestRule.popupItem(label: String): SemanticsNodeInteraction =
     onNode(hasText(label) and hasAnyAncestor(isPopup()))

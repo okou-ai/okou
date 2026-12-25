@@ -38,9 +38,8 @@ class CanonicalWorkspaceSessionTest {
         server.enqueueBody(preferencesBody(timezone, memoryInitialized))
 
     private fun sessionTest(
-        timezone: String? = "Asia/Shanghai",
         block: suspend (CanonicalWorkspaceSession) -> Unit,
-    ) = runTest { owner(timezone).use { block(it) } }
+    ) = runTest { owner().use { block(it) } }
 
     @Test
     fun preferenceUpdateUsesTheCanonicalScopedRouteAndOnlyTheSelectedFields() = sessionTest {

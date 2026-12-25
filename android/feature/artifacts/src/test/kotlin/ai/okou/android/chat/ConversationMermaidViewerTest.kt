@@ -89,8 +89,7 @@ internal class ConversationMermaidViewerTest : ArtifactPreviewFixture() {
         assertEquals(uri, send.clipData?.getItemAt(0)?.uri)
         val pngOrNull =
             activity.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) }
-        val png = checkNotNull(pngOrNull)
-        assertTrue(png.sameAs(checkNotNull(visit.image)))
+        assertTrue(checkNotNull(pngOrNull).sameAs(checkNotNull(visit.image)))
     }
 
     @Test

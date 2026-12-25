@@ -23,49 +23,12 @@ internal class ComposerChromeProfileBoundaryUiTest : ActivityFileFixture() {
 
     private fun str(id: Int) = compose.activity.getString(id)
 
-    private class FakeChromeProfiles(initialEnabled: Boolean = true) : ComposerChromeProfiles {
-        val enabledState = MutableStateFlow(initialEnabled)
-        var ensureCalls = 0
-        val observedDevices = mutableListOf<String>()
-        val activeObservations = mutableListOf<MutableStateFlow<ComposerChromeProfileRead>>()
-        var cancelledCount = 0
-
-        override val enabled: Flow<Boolean> = enabledState
-
-        override fun isEnabledNow(): Boolean = enabledState.value
-
-        override suspend fun ensureEnabled() {
-            ensureCalls++
-        }
-
-        override fun observeProfiles(
-            deviceId: String,
-            isRequestCurrent: () -> Boolean,
-        ): Flow<ComposerChromeProfileRead> {
-            observedDevices += deviceId
-            val flow =
-                MutableStateFlow<ComposerChromeProfileRead>(ComposerChromeProfileRead.Loading)
-            activeObservations += flow
-            return flow.onCompletion { cancelledCount++ }
-        }
-    }
-
     private fun withChromeDraft(
         draft: EditableComposerDraft,
         chrome: FakeChromeProfiles,
         block: (ChatComposerModel) -> Unit,
     ) {
-        val mentions =
-            ComposerMentions(
-                directory = emptyComposerMentionDirectory(),
-                loadComputers = null,
-                loadArtifacts = null,
-                invalidations = emptyFlow(),
-                authorized = { true },
-                sessionFailure = { throw it },
-                chromeProfiles = chrome,
-            )
-        withDraftComposer(draft, mentionSource = mentions) {
+        withDraftComposer(draft, mentionSource = chrome.mentions()) {
             openComposerField(it, target)
             waitMainIdle { it.uiState.value.mentions(target).size == draft.mentions.size }
             block(it)
@@ -305,4 +268,41 @@ internal class ComposerChromeProfileBoundaryUiTest : ActivityFileFixture() {
             assertEquals(listOf(upperA), updated.chromeProfiles)
         }
     }
+}
+
+internal class FakeChromeProfiles(initialEnabled: Boolean = true) : ComposerChromeProfiles {
+    val enabledState = MutableStateFlow(initialEnabled)
+    var ensureCalls = 0
+    val observedDevices = mutableListOf<String>()
+    val activeObservations = mutableListOf<MutableStateFlow<ComposerChromeProfileRead>>()
+    var cancelledCount = 0
+
+    override val enabled: Flow<Boolean> = enabledState
+
+    override fun isEnabledNow(): Boolean = enabledState.value
+
+    override suspend fun ensureEnabled() {
+        ensureCalls++
+    }
+
+    override fun observeProfiles(
+        deviceId: String,
+        isRequestCurrent: () -> Boolean,
+    ): Flow<ComposerChromeProfileRead> {
+        observedDevices += deviceId
+        val flow = MutableStateFlow<ComposerChromeProfileRead>(ComposerChromeProfileRead.Loading)
+        activeObservations += flow
+        return flow.onCompletion { cancelledCount++ }
+    }
+
+    fun mentions() =
+        ComposerMentions(
+            directory = emptyComposerMentionDirectory(),
+            loadComputers = null,
+            loadArtifacts = null,
+            invalidations = emptyFlow(),
+            authorized = { true },
+            sessionFailure = { throw it },
+            chromeProfiles = this,
+        )
 }

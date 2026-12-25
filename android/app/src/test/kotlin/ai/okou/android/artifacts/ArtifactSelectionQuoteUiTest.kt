@@ -78,7 +78,6 @@ internal class ArtifactSelectionQuoteUiTest : TextSelectionFixture() {
         content: ArtifactContent.Text,
         sourceChatId: String? = null,
         contentType: String = "text/plain",
-        problem: ArtifactProblem? = null,
     ): ArtifactPreviewState {
         val item = Item(id, filename, Kind.File, null)
         val resource =
@@ -92,7 +91,7 @@ internal class ArtifactSelectionQuoteUiTest : TextSelectionFixture() {
         val info = ArtifactInfo(item = item, sourceChatId = sourceChatId, resource = resource)
         val url = "https://cdn.okou.io/$filename".toHttpUrl()
         val access = ArtifactAccess(url = url, type = contentType, name = filename, fileId = fileId)
-        return ArtifactPreviewState(id, item, info, access, content = content, problem = problem)
+        return ArtifactPreviewState(id, item, info, access, content = content)
     }
 
     private fun awaitTextNode(text: String, substring: Boolean = false) =

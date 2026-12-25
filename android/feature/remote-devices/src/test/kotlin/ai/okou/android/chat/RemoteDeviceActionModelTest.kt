@@ -614,12 +614,11 @@ internal class RemoteDeviceActionModelTest : RemoteDeviceActionFixture() {
     private fun MockWebServer.assertAuthorizedRequest(
         method: String,
         path: String,
-        token: String = "test-token",
     ) =
         requireRequest().also { recorded ->
             assertEquals(method, recorded.method)
             assertEquals(path, recorded.path)
-            assertEquals("Bearer $token", recorded.getHeader("Authorization"))
+            assertEquals("Bearer test-token", recorded.getHeader("Authorization"))
         }
 
     private fun MockWebServer.assertAuthorizedJson(method: String, path: String) =

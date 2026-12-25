@@ -544,8 +544,7 @@ internal class RemoteDeviceServiceActionModelTest : RemoteDeviceActionFixture() 
                 assertEquals(Status.Allowed, status(cardB))
                 assertEquals(FollowupState.Sent, followup(cardB))
                 assertEquals(2, serviceGrants.size)
-                val expected = listOf(cardA.actionId, cardB.actionId)
-                assertEquals(expected, sends.map { it.clientEventId })
+                assertEquals(listOf(cardA.actionId, cardB.actionId), sends.map { it.clientEventId })
             }
 
             // Order 1: newer directory read succeeds first, then older post-approval 503 fails.

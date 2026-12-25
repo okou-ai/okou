@@ -136,14 +136,13 @@ class InlineArtifactImagesTest : AppFilesFixture() {
     private fun stagedPngAttachment(
         id: String,
         filename: String,
-        bytes: ByteArray = onePixelPng,
     ): Pair<ChatAttachmentReference, File> =
         ChatAttachmentReference(
             id = id,
             filename = filename,
             contentType = "image/png",
-            size = bytes.size.toLong(),
-        ) to File(temporary.root, "staged-$filename").apply { writeBytes(bytes) }
+            size = onePixelPng.size.toLong(),
+        ) to File(temporary.root, "staged-$filename").apply { writeBytes(onePixelPng) }
 
     private fun ChatApi.stubUploadResolver(
         attachmentId: String,

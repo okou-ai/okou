@@ -2,64 +2,24 @@
 
 package ai.okou.android
 
-import ai.okou.android.chat.AttachmentMetadataProvider
 import ai.okou.android.chat.DraftComposerFixture
-import android.content.ContentResolver
 import android.content.Context
-import android.content.pm.ProviderInfo
-import android.graphics.Bitmap
-import android.net.Uri
 import android.os.Bundle
 import android.os.Looper
-import android.view.WindowManager
-import android.view.inputmethod.EditorInfo
-import android.view.inputmethod.InputConnection
-import android.view.inspector.WindowInspector
 import androidx.activity.ComponentActivity
 import androidx.activity.ComponentDialog
 import androidx.annotation.StringRes
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.MutableFloatState
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.MotionDurationScale
+import androidx.compose.runtime.*
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.PixelMap
 import androidx.compose.ui.graphics.toPixelMap
-import androidx.compose.ui.input.InputMode
-import androidx.compose.ui.input.InputModeManager
 import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.platform.PlatformTextInputInterceptor
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.test.ExperimentalTestApi
-import androidx.compose.ui.test.SemanticsMatcher
-import androidx.compose.ui.test.SemanticsNodeInteraction
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsEnabled
-import androidx.compose.ui.test.assertIsFocused
-import androidx.compose.ui.test.captureToImage
-import androidx.compose.ui.test.getUnclippedBoundsInRoot
-import androidx.compose.ui.test.hasAnyAncestor
-import androidx.compose.ui.test.hasContentDescription
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.AndroidComposeTestRule
 import androidx.compose.ui.test.junit4.ComposeContentTestRule
 import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.compose.ui.test.junit4.v2.createComposeRule
-import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performKeyInput
-import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performSemanticsAction
-import androidx.compose.ui.test.pressKey
-import androidx.compose.ui.test.waitUntilDoesNotExist
-import androidx.compose.ui.test.waitUntilExactlyOneExists
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.unit.DpRect
@@ -67,44 +27,27 @@ import androidx.lifecycle.LifecycleRegistry
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
-import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.CreationExtras
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.rules.ActivityScenarioRule
 import androidx.test.platform.app.InstrumentationRegistry
-import java.io.ByteArrayOutputStream
 import java.util.concurrent.TimeUnit
 import kotlin.math.abs
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.awaitCancellation
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.test.TestDispatcher
-import kotlinx.coroutines.test.TestScope
-import kotlinx.coroutines.test.advanceTimeBy
-import kotlinx.coroutines.test.advanceUntilIdle
-import kotlinx.coroutines.test.resetMain
-import kotlinx.coroutines.test.runCurrent
-import kotlinx.coroutines.test.setMain
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.*
+import kotlinx.coroutines.test.*
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
 import okhttp3.mockwebserver.MockResponse
-import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
-import org.junit.runners.model.MultipleFailureException
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
-import org.robolectric.shadows.ShadowContentResolver
 import org.robolectric.shadows.ShadowDialog
 
 internal const val MentionDeviceId = "ab825eac-e009-4291-bcc9-79653f4d0a79"
@@ -155,9 +98,6 @@ internal object ComposerTemplateFixture {
     }"""
 }
 
-internal fun ViewModelStore.viewModelScopeJobs(): List<Job> =
-    keys().mapNotNull { key -> get(key)?.viewModelScope?.coroutineContext?.get(Job) }
-
 internal suspend fun TestScope.drainScopeJobs(jobs: Iterable<Job>) {
     val active = jobs.filterNot(Job::isCompleted)
     if (active.isEmpty()) {
@@ -185,17 +125,6 @@ internal fun isColorClose(
         abs(expected.green - actual.green) <= tolerance &&
         abs(expected.blue - actual.blue) <= tolerance &&
         abs(expected.alpha - actual.alpha) <= tolerance
-
-internal fun testInputModeManager(
-    mode: () -> InputMode,
-    acceptRequests: (InputMode) -> Boolean = { it == mode() },
-): InputModeManager =
-    object : InputModeManager {
-        override val inputMode: InputMode
-            get() = mode()
-
-        override fun requestInputMode(inputMode: InputMode) = acceptRequests(inputMode)
-    }
 
 internal fun assertExists(vararg nodes: SemanticsNodeInteraction) = nodes.forEach {
     it.assertExists()
@@ -250,38 +179,11 @@ internal fun AndroidComposeTestRule<*, *>.withViewModelStore(block: (ViewModelSt
     }
 }
 
-internal class TestMotionDurationScale(private val state: MutableFloatState) : MotionDurationScale {
-    constructor(initial: Float = 1f) : this(mutableFloatStateOf(initial))
-
-    override var scaleFactor by state
-}
-
-internal class TestImeController {
-    @Volatile
-    var connection: InputConnection? = null
-        private set
-
-    fun compose(text: String) = assertTrue(checkNotNull(connection).setComposingText(text, 1))
-
-    fun commit(text: String) = assertTrue(checkNotNull(connection).commitText(text, 1))
-
-    val interceptor = PlatformTextInputInterceptor { request, _ ->
-        connection = request.createInputConnection(EditorInfo())
-        try {
-            awaitCancellation()
-        } finally {
-            connection = null
-        }
-    }
-}
-
 internal interface ComposeRuleFixture {
     val compose: ComposeTestRule
 
     fun node(matcher: SemanticsMatcher, useUnmergedTree: Boolean = false) =
         compose.onNode(matcher, useUnmergedTree = useUnmergedTree)
-
-    fun unmergedNode(matcher: SemanticsMatcher) = node(matcher, useUnmergedTree = true)
 
     fun tag(tag: String, useUnmergedTree: Boolean = false) =
         compose.onNodeWithTag(tag, useUnmergedTree = useUnmergedTree)
@@ -299,8 +201,6 @@ internal interface ComposeRuleFixture {
     fun unmergedText(label: String) = text(label, useUnmergedTree = true)
 
     fun unmergedTag(name: String) = tag(name, useUnmergedTree = true)
-
-    fun partialText(label: String) = text(label, substring = true)
 
     fun awaitLabel(label: String, timeoutMillis: Long = 10_000) =
         awaitMatch(hasText(label), timeoutMillis)
@@ -320,9 +220,6 @@ internal interface ComposeRuleFixture {
     fun str(@StringRes id: Int, vararg args: Any): String =
         ApplicationProvider.getApplicationContext<Context>().getString(id, *args)
 
-    fun SemanticsNodeInteraction.assertRawDraft(expected: String) =
-        assertEquals(expected, fetchSemanticsNode().config[SemanticsProperties.InputText].text)
-
     fun SemanticsNodeInteraction.selectNextSuggestion() = performKeyInput {
         pressKey(Key.DirectionDown)
         pressKey(Key.Enter)
@@ -331,10 +228,6 @@ internal interface ComposeRuleFixture {
     fun pressDialogBack() = compose.runOnIdle {
         val dialog = checkNotNull(ShadowDialog.getLatestDialog()) as ComponentDialog
         dialog.onBackPressedDispatcher.onBackPressed()
-    }
-
-    fun clickBack() {
-        desc("Back").performClick()
     }
 
     // Dispatch all taps before a modal window or a recomposition can intercept the next one.
@@ -350,11 +243,6 @@ internal interface ComposeRuleFixture {
     fun assertDisplayedWithout(visible: String, vararg absent: String) {
         text(visible).assertIsDisplayed()
         assertMissing(*absent)
-    }
-
-    fun SemanticsNodeInteraction.clickAndSettle() {
-        performClick()
-        compose.waitForIdle()
     }
 
     fun advance(millis: Long) = compose.mainClock.advanceTimeBy(millis)
@@ -394,14 +282,7 @@ internal interface ComposeRuleFixture {
     fun waitGone(matcher: SemanticsMatcher, timeoutMillis: Long = 10_000) =
         compose.waitUntilDoesNotExist(matcher, timeoutMillis)
 
-    fun waitAny(matcher: SemanticsMatcher, timeoutMillis: Long = 10_000) =
-        compose.waitUntil(timeoutMillis) { hasAny(matcher) }
-
     fun <T> onIdle(block: () -> T): T = compose.runOnIdle(block)
-
-    fun TestImeController.runConnection(action: InputConnection.() -> Boolean) = onIdle {
-        assertTrue(checkNotNull(connection).action())
-    }
 
     fun updateAndSettle(action: () -> Unit) {
         compose.runOnIdle(action)
@@ -436,12 +317,6 @@ internal fun ComposeRuleFixture.waitMainIdle(
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
-internal abstract class ContentComposeFixture : ComposeRuleFixture {
-    @get:Rule override val compose = createComposeRule()
-}
-
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35])
 internal abstract class AppFilesFixture {
     @get:Rule val temporary = TemporaryFolder()
 }
@@ -454,10 +329,6 @@ internal abstract class ActivityFileFixture : ComposeRuleFixture, DraftComposerF
 
     @get:Rule override val compose = createAndroidComposeRule<ComponentActivity>()
     @get:Rule override val temporary = TemporaryFolder()
-}
-
-internal fun AndroidComposeTestRule<*, *>.pressSystemBack() = runOnIdle {
-    activity.onBackPressedDispatcher.onBackPressed()
 }
 
 internal fun ComposeContentTestRule.setOkouContent(
@@ -490,12 +361,6 @@ internal fun SemanticsNodeInteraction.scrollAndAssertDisplayed() =
 internal fun SemanticsNodeInteraction.assertEnabledAndClick() = assertIsEnabled().performClick()
 
 internal fun SemanticsNodeInteraction.assertDisplayedAndClick() = assertIsDisplayed().performClick()
-
-internal fun SemanticsNodeInteraction.assertDisplayedAndFocused() =
-    assertIsDisplayed().assertIsFocused()
-
-internal fun SemanticsNodeInteraction.assertDisplayedAndEnabled() =
-    assertIsDisplayed().assertIsEnabled()
 
 internal fun SemanticsNodeInteraction.pixels() = captureToImage().toPixelMap()
 
@@ -540,129 +405,10 @@ internal fun SemanticsNodeInteraction.textLayoutResult(): TextLayoutResult {
     return layouts.single()
 }
 
-internal fun PixelMap.containsColor(expected: Color, tolerance: Float = 0.02f): Boolean =
-    countColor(expected, tolerance) > 0
-
-internal fun PixelMap.countColor(expected: Color, tolerance: Float = 0.02f): Int {
-    var matches = 0
-    for (y in 0 until height) {
-        for (x in 0 until width) {
-            val pixel = this[x, y]
-            if (
-                abs(pixel.red - expected.red) <= tolerance &&
-                    abs(pixel.green - expected.green) <= tolerance &&
-                    abs(pixel.blue - expected.blue) <= tolerance &&
-                    abs(pixel.alpha - expected.alpha) <= tolerance
-            ) {
-                matches++
-            }
-        }
-    }
-    return matches
-}
-
 internal fun httpStatusResponse(code: Int, retryAfter: String? = null): MockResponse =
     MockResponse().setResponseCode(code).apply {
         if (retryAfter != null) setHeader("Retry-After", retryAfter)
     }
-
-internal fun testPopupWindows() =
-    WindowInspector.getGlobalWindowViews().filter {
-        (it.layoutParams as? WindowManager.LayoutParams)?.type ==
-            WindowManager.LayoutParams.TYPE_APPLICATION_SUB_PANEL
-    }
-
-internal fun testPngBytes(width: Int = 2, height: Int = 2, color: Int? = null): ByteArray {
-    val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-    try {
-        if (color != null) bitmap.eraseColor(color)
-        return ByteArrayOutputStream().use { output ->
-            assertTrue(bitmap.compress(Bitmap.CompressFormat.PNG, 100, output))
-            output.toByteArray()
-        }
-    } finally {
-        bitmap.recycle()
-    }
-}
-
-internal fun runAllCleanups(vararg cleanups: () -> Unit) = runAllCleanups(cleanups.asList())
-
-internal fun runAllCleanups(cleanups: Iterable<() -> Unit>) {
-    val failures = mutableListOf<Throwable>()
-    for (cleanup in cleanups) {
-        try {
-            cleanup()
-        } catch (error: Throwable) {
-            failures += error
-        }
-    }
-    MultipleFailureException.assertEmpty(failures)
-}
-
-internal fun runWithCleanups(vararg cleanups: () -> Unit, block: () -> Unit) {
-    var testError: Throwable? = null
-    try {
-        block()
-    } catch (error: Throwable) {
-        testError = error
-        throw error
-    } finally {
-        var cleanupError: Throwable? = null
-        for (step in cleanups) {
-            try {
-                step()
-            } catch (error: Throwable) {
-                if (cleanupError == null) cleanupError = error
-                else cleanupError.addSuppressed(error)
-            }
-        }
-        val primary = testError
-        if (primary != null) {
-            cleanupError?.let(primary::addSuppressed)
-        } else {
-            cleanupError?.let { throw it }
-        }
-    }
-}
-
-internal fun registerTestContentProvider(
-    context: Context,
-    authority: String,
-    path: String,
-    displayName: String?,
-    mimeType: String?,
-    bytes: ByteArray,
-    contentResolver: ContentResolver = context.contentResolver,
-): Uri =
-    registerCountingContentProvider(
-            context = context,
-            authority = authority,
-            path = path,
-            displayName = displayName,
-            mimeType = mimeType,
-            bytes = bytes,
-            contentResolver = contentResolver,
-        )
-        .first
-
-internal fun registerCountingContentProvider(
-    context: Context,
-    authority: String,
-    path: String,
-    displayName: String?,
-    mimeType: String?,
-    bytes: ByteArray,
-    streamTypes: Array<String>? = null,
-    contentResolver: ContentResolver = context.contentResolver,
-): Pair<Uri, AttachmentMetadataProvider> {
-    val uri = Uri.parse("content://$authority/$path")
-    val provider =
-        AttachmentMetadataProvider(mimeType, displayName, bytes.size.toLong(), streamTypes)
-    provider.attachInfo(context, ProviderInfo().apply { this.authority = authority })
-    ShadowContentResolver.registerProviderInternal(authority, provider)
-    shadowOf(contentResolver).registerInputStream(uri, bytes.inputStream())
-    return uri to provider
-}
 
 internal fun verifySavedState(activity: ComponentActivity) {
     val saved = Bundle()

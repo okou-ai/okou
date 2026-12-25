@@ -44,24 +44,6 @@ private class DraftOrderingComposerService : ChatComposerService by TestChatComp
         InputObservation(threadId, eventId, TextDisposition.Queued)
 }
 
-private class InMemoryWidgetSnapshotStore : WidgetSnapshotStore {
-    @Volatile var latest: StatusChatsWidgetSnapshot? = null
-
-    override val hasCachedValue: Boolean = true
-
-    override fun peekCached(): StatusChatsWidgetSnapshot? = latest
-
-    override suspend fun read(): StatusChatsWidgetSnapshot? = latest
-
-    override suspend fun write(snapshot: StatusChatsWidgetSnapshot) {
-        latest = snapshot
-    }
-
-    override suspend fun clear() {
-        latest = null
-    }
-}
-
 private fun draftEvent(seq: Long, id: String = seqId(seq)) =
     chatEventWire(id, seq, kind = "sort_touched", extra = ",\"hasDraft\":true")
 
@@ -180,7 +162,7 @@ internal class HomeScreenWidgetDraftOrderingIntegrationTest : AppFilesFixture() 
                 chats.refresh()
                 composer.open(target)
                 advanceUntilIdle()
-                assertEquals(true, widgetStore.latest?.chats?.single()?.hasDraft)
+                assertEquals(true, widgetStore.peekCached()?.chats?.single()?.hasDraft)
 
                 // In-flight list read started before send cannot resurrect the sent draft.
                 val staleSync = deferred<ChatEvents>()
@@ -192,11 +174,11 @@ internal class HomeScreenWidgetDraftOrderingIntegrationTest : AppFilesFixture() 
 
                 composer.send(target)
                 advanceUntilIdle()
-                assertEquals(false, widgetStore.latest?.chats?.single()?.hasDraft)
+                assertEquals(false, widgetStore.peekCached()?.chats?.single()?.hasDraft)
 
                 complete(staleSync, draftTailEvents(18L..118L), settle = false)
                 assertEquals(true, chats.singleThread.hasDraft)
-                assertEquals(false, widgetStore.latest?.chats?.single()?.hasDraft)
+                assertEquals(false, widgetStore.peekCached()?.chats?.single()?.hasDraft)
 
                 // Background rebase started after send reveals another device's newer draft.
                 val row = chats.singleThread
@@ -210,7 +192,7 @@ internal class HomeScreenWidgetDraftOrderingIntegrationTest : AppFilesFixture() 
                     settle = true,
                 )
                 assertEquals("Rebased 1", chats.singleThread.title)
-                assertEquals(true, widgetStore.latest?.chats?.single()?.hasDraft)
+                assertEquals(true, widgetStore.peekCached()?.chats?.single()?.hasDraft)
 
                 // A clear confirmed while a second rebase is in flight beats that stale rebase.
                 var secondRebaseStarted = false
@@ -229,7 +211,7 @@ internal class HomeScreenWidgetDraftOrderingIntegrationTest : AppFilesFixture() 
                 composer.edit(target, "")
                 advanceUntilIdle()
                 assertEquals("", composerService.savedTexts.last())
-                assertEquals(false, widgetStore.latest?.chats?.single()?.hasDraft)
+                assertEquals(false, widgetStore.peekCached()?.chats?.single()?.hasDraft)
 
                 val rowBeforeClearRebase = chats.singleThread
                 listService.chatArchiveRead = {
@@ -241,13 +223,13 @@ internal class HomeScreenWidgetDraftOrderingIntegrationTest : AppFilesFixture() 
                     settle = true,
                 )
                 assertEquals(true, chats.singleThread.hasDraft)
-                assertEquals(false, widgetStore.latest?.chats?.single()?.hasDraft)
+                assertEquals(false, widgetStore.peekCached()?.chats?.single()?.hasDraft)
 
                 // A fresh list sync started after the clear reveals another device's replacement.
                 listService.eventsRead = { EmptyChatEvents }
                 chats.refreshList()
                 advanceUntilIdle()
-                assertEquals(true, widgetStore.latest?.chats?.single()?.hasDraft)
+                assertEquals(true, widgetStore.peekCached()?.chats?.single()?.hasDraft)
             } finally {
                 homeSync.close()
                 syncScope.cancel()

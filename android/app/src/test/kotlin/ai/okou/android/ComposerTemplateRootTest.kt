@@ -263,8 +263,7 @@ internal class ComposerTemplateRootTest : ChatComposerRootTestFixture() {
             awaitMatch(hasText("Watercolor") and isEnabled()).assertIsDisplayed()
             text("Poster 9").assertDoesNotExist()
             reload.release.countDown()
-            val restored = awaitMatch(hasText("Poster 9") and isEnabled())
-            assertEquals(row, restored.displayedBounds())
+            assertEquals(row, awaitMatch(hasText("Poster 9") and isEnabled()).displayedBounds())
         }
     }
 

@@ -729,8 +729,7 @@ internal fun ComposeRuleFixture.waitMainNode(
     timeoutMillis: Long = 10_000,
 ) = waitMainIdle(timeoutMillis) { hasAny(matcher) }
 
-internal fun ComposeRuleFixture.waitMainTag(name: String, timeoutMillis: Long = 10_000) =
-    waitMainNode(hasTestTag(name), timeoutMillis)
+internal fun ComposeRuleFixture.waitMainTag(name: String) = waitMainNode(hasTestTag(name))
 
 internal fun ComposeRuleFixture.waitMainText(
     value: String,

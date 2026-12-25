@@ -569,10 +569,9 @@ internal class PackageOpenConfirmationTest : ActivityFileFixture() {
     private fun mountChatAttachmentPreview(
         filename: String,
         size: Long,
-        contentType: String = "application/octet-stream",
         file: () -> LocalFileState,
     ) = mountInteractive {
-        ChatAttachmentFilePreview(filename, contentType, size, file(), close = {})
+        ChatAttachmentFilePreview(filename, "application/octet-stream", size, file(), close = {})
     }
 
     private fun awaitLaunchedIntent(): Intent {
@@ -683,8 +682,7 @@ internal class PackageOpenConfirmationTest : ActivityFileFixture() {
         )
     }
 
-    private fun waitText(label: String, timeoutMillis: Long = 5_000) =
-        waitExists(hasText(label), timeoutMillis)
+    private fun waitText(label: String) = waitExists(hasText(label), 5_000)
 
     private fun str(@StringRes id: Int, vararg args: Any): String =
         compose.activity.getString(id, *args)

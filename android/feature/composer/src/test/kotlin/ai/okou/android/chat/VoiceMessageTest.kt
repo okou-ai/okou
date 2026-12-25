@@ -365,8 +365,8 @@ class VoiceMessageTest {
 
     private fun oneSecondWav() = encodeVoiceWav(ShortArray(VoiceSampleRate), VoiceSampleRate)
 
-    private fun MockWebServer.enqueueFileUrl(signed: HttpUrl = url("/audio")): HttpUrl =
-        signed.also {
+    private fun MockWebServer.enqueueFileUrl(): HttpUrl =
+        url("/audio").also {
             enqueue(
                 """{"url":"$it","downloadUrl":"$it","expiresAt":"2099-01-01T00:00:00Z","publicUrl":null}"""
                     .toJsonResponse(),

@@ -443,29 +443,29 @@ class StatusChatsWidgetSnapshotTest {
         clock: () -> Long = System::currentTimeMillis,
         ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     ) = StatusChatsWidgetPublisher(store, { "New chat" }, onChanged, clock, ioDispatcher)
+}
 
-    private class InMemoryWidgetSnapshotStore(
-        private val beforeWrite: suspend (StatusChatsWidgetSnapshot) -> Unit = {},
-    ) : WidgetSnapshotStore {
-        private var current: StatusChatsWidgetSnapshot? = null
-        var writeCount = 0
-        var clearCount = 0
+internal class InMemoryWidgetSnapshotStore(
+    private val beforeWrite: suspend (StatusChatsWidgetSnapshot) -> Unit = {},
+) : WidgetSnapshotStore {
+    @Volatile private var current: StatusChatsWidgetSnapshot? = null
+    var writeCount = 0
+    var clearCount = 0
 
-        override val hasCachedValue: Boolean = true
+    override val hasCachedValue: Boolean = true
 
-        override fun peekCached(): StatusChatsWidgetSnapshot? = current
+    override fun peekCached(): StatusChatsWidgetSnapshot? = current
 
-        override suspend fun read(): StatusChatsWidgetSnapshot? = current
+    override suspend fun read(): StatusChatsWidgetSnapshot? = current
 
-        override suspend fun write(snapshot: StatusChatsWidgetSnapshot) {
-            beforeWrite(snapshot)
-            current = snapshot
-            writeCount++
-        }
+    override suspend fun write(snapshot: StatusChatsWidgetSnapshot) {
+        beforeWrite(snapshot)
+        current = snapshot
+        writeCount++
+    }
 
-        override suspend fun clear() {
-            current = null
-            clearCount++
-        }
+    override suspend fun clear() {
+        current = null
+        clearCount++
     }
 }
