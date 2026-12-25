@@ -72,7 +72,9 @@ internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
             } else text(confirmation).assertDoesNotExist()
         }
         assertEquals(listOf(fixture.checklist.id, fixture.image.id), reads)
-        clickThrough(desc("Image actions"), text("Image details"))
+        desc("Image actions").performClick()
+        awaitText("Image details")
+        text("Image details").performClick()
         awaitText("Access")
         awaitText("Preview only")
         assertNull(shadowOf(compose.activity).nextStartedActivity)
