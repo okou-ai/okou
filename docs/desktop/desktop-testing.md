@@ -54,7 +54,9 @@ Use the actual packaged app for these cases:
 - In both appearances, check Status and select a Logs row with output. Switch
   detail tabs and change appearance again. The selection must persist and
   command text, output, errors and selection highlights must remain legible.
-- Closing the window retains the menu-bar host; reopening restores the window.
+- Close the window with the red button and confirm the Dock icon and menu-bar
+  host remain. Click the Dock icon to reopen the window. Repeat with Command-W,
+  reopen from the menu bar, then use Command-Q to verify the app quits.
 - Stop, workspace changes, sign-out, quit, and updates drain work and report
   completion with the current Clerk session before retiring authority.
 
