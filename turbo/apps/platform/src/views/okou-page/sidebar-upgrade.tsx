@@ -1,7 +1,7 @@
 import { surfaceVariants } from "@okouai/ui";
 import { useGet, useSet, useLastLoadable } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
-import { ChevronRight, Coins } from "lucide-react";
+import { ChevronRight, Coins, TreePine } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { detach, Reason } from "../../signals/utils.ts";
@@ -17,10 +17,7 @@ import { usdWholeFormat$ } from "../../signals/locale-formatters.ts";
 import { org$ } from "../../signals/org.ts";
 import { refreshSidebarChatThreadLayoutOnRef$ } from "../../signals/chat-page/chat-list-layout.ts";
 import { PayAsYouGoDialog } from "./pay-as-you-go-dialog.tsx";
-import {
-  christmasOfferTreeImg,
-  isChristmasOfferActive,
-} from "./christmas-offer.ts";
+import { isChristmasOfferActive } from "./christmas-offer.ts";
 import { ChristmasOfferDialog } from "./christmas-offer-dialog.tsx";
 
 const SIDEBAR_TOP_UP_CREDITS = 5000;
@@ -104,16 +101,11 @@ function SidebarChristmasOfferBadge() {
       trigger={
         <button
           type="button"
-          className="relative z-10 inline-flex shrink-0 items-center gap-1 rounded-full bg-primary-50 py-0.5 pr-2 pl-1.5 text-sm leading-none font-medium tabular-nums text-primary-700 transition-colors hover:bg-primary-100 dark:bg-primary-900 dark:text-primary-100 dark:hover:bg-primary-800"
+          className="relative z-10 inline-flex shrink-0 items-center gap-1 rounded-full border border-emerald-950/12 bg-sky-50 py-0.5 pr-2 pl-1.5 text-sm leading-none font-medium tabular-nums text-emerald-950 transition-colors hover:border-emerald-950/25 hover:bg-sky-100 dark:border-sky-200/25 dark:bg-sky-950/60 dark:text-sky-100 dark:hover:border-sky-200/40 dark:hover:bg-sky-950"
         >
-          <img
-            src={christmasOfferTreeImg}
-            alt=""
+          <TreePine
             aria-hidden="true"
-            width={16}
-            height={16}
-            decoding="async"
-            className="size-3.5 shrink-0 object-contain"
+            className="size-3.5 shrink-0 text-emerald-800 dark:text-sky-200"
           />
           {t(($) => {
             return $.billing.christmasOffer.badge;

@@ -5,8 +5,9 @@ import {
 } from "@okouai/api-contracts/contracts/billing";
 import { screen, waitFor, within } from "@testing-library/react";
 import { mockChatLifecycle } from "./chat-test-helpers.ts";
-import { expect, test, vi } from "vitest";
-import { click } from "../../../__tests__/page-helper.ts";
+import { expect, test } from "vitest";
+import { click, queryAllByRoleFast } from "../../../__tests__/page-helper.ts";
+import { mockNow } from "../../../lib/time.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import { createDeferredPromise } from "../../../signals/utils.ts";
 import {
@@ -245,25 +246,35 @@ test("billing-plans-entry-012 Sidebar top-up entry is hidden when credits cannot
   expect(screen.queryByText("Top up from $5")).not.toBeInTheDocument();
 });
 test("billing-plans-entry-013 Christmas 20% off opens the promo code dialog from the Free Pro card and home header, and hides the sidebar badge on Pro", async () => {
-  vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-12-26T00:00:00Z"));
+  mockNow(new Date("2026-12-26T00:00:00Z"), context.signal);
   context.mocks.data.org({ tier: "limited-free-1" });
   setBilling(context, () => {
     return free;
   });
   await openWorkspace(context, "/");
   await expect(screen.findByText("Get Pro")).resolves.toBeInTheDocument();
-  const sidebarBadge = screen.getByRole("button", { name: "20% off" });
-  expect(
-    screen.getByRole("button", { name: /20% off.*Holiday/ }),
-  ).toBeInTheDocument();
+  const sidebarBadge = await action("20% off");
+  const findHeaderOffer = () => {
+    return queryAllByRoleFast("button").find((button) => {
+      return (
+        button.textContent?.includes("20% off") &&
+        button.textContent?.includes("Holiday")
+      );
+    });
+  };
+  expect(findHeaderOffer()).toBeDefined();
   click(sidebarBadge);
   const dialog = await screen.findByRole("dialog", {
     name: "20% off at checkout",
   });
   expect(within(dialog).getByText("CHRISTMAS20")).toBeInTheDocument();
-  expect(
-    within(dialog).getByRole("link", { name: "Explore Christmas Music Box" }),
-  ).toHaveAttribute("href", "https://www.okou.ai/en/christmas");
+  const musicBoxLink = queryAllByRoleFast("link", dialog).find((link) => {
+    return link.textContent?.includes("Explore Christmas Music Box");
+  });
+  expect(musicBoxLink).toHaveAttribute(
+    "href",
+    "https://www.okou.ai/en/christmas",
+  );
   click(await action("Close", dialog));
   await waitFor(() => {
     return expect(dialog).not.toBeInTheDocument();
@@ -274,8 +285,6 @@ test("billing-plans-entry-013 Christmas 20% off opens the promo code dialog from
   });
   context.mocks.ably.trigger("billing:changed", {});
   await expect(screen.findByText("Get Team")).resolves.toBeInTheDocument();
-  expect(screen.queryByRole("button", { name: "20% off" })).toBeNull();
-  expect(
-    screen.getByRole("button", { name: /20% off.*Holiday/ }),
-  ).toBeInTheDocument();
+  expect(findAction("20% off")).toBeUndefined();
+  expect(findHeaderOffer()).toBeDefined();
 });

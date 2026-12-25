@@ -6,6 +6,7 @@ import {
 } from "./chat-page-layout.tsx";
 import { useGet, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
+import { TreePine } from "lucide-react";
 import {
   Button,
   cn,
@@ -40,10 +41,7 @@ import {
   HolidayTemplateEntry,
   useHolidayTemplates,
 } from "./holiday-template-page.tsx";
-import {
-  christmasOfferTreeImg,
-  isChristmasOfferActive,
-} from "./christmas-offer.ts";
+import { isChristmasOfferActive } from "./christmas-offer.ts";
 import { ChristmasOfferDialog } from "./christmas-offer-dialog.tsx";
 
 /**
@@ -177,8 +175,8 @@ function ExploreCapabilityCard({
 }
 
 /**
- * Holiday 20% off pill in the home header. Flat warm-gold surface paired with
- * the miniature Okou pine tree; clicking opens the CHRISTMAS20 promo dialog.
+ * Holiday 20% off pill in the home header. Shares the icy sky-blue and deep
+ * pine palette of HolidayTemplateEntry; clicking opens the CHRISTMAS20 dialog.
  */
 function ChristmasOfferEntry() {
   const { t } = useTranslation();
@@ -190,26 +188,24 @@ function ChristmasOfferEntry() {
       trigger={
         <button
           type="button"
-          className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full border border-primary-200 bg-primary-50 pr-3 pl-2 text-xs font-semibold tabular-nums text-primary-700 transition-colors hover:bg-primary-100 dark:border-primary-700/60 dark:bg-primary-900/70 dark:text-primary-100 dark:hover:bg-primary-900"
+          className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full border border-emerald-950/12 bg-sky-50 px-3 text-[13px] font-medium tabular-nums text-emerald-950 transition-colors hover:border-emerald-950/25 hover:bg-sky-100 dark:border-sky-200/25 dark:bg-sky-950/60 dark:text-sky-100 dark:hover:border-sky-200/40 dark:hover:bg-sky-950"
         >
-          <img
-            src={christmasOfferTreeImg}
-            alt=""
+          <TreePine
             aria-hidden="true"
-            width={18}
-            height={18}
-            decoding="async"
-            className="size-4 shrink-0 object-contain"
+            className="size-4 shrink-0 text-emerald-800 dark:text-sky-200"
           />
-          <span>
+          <span className="font-semibold">
             {t(($) => {
               return $.billing.christmasOffer.badge;
             })}
           </span>
-          <span aria-hidden="true" className="font-normal opacity-60">
+          <span
+            aria-hidden="true"
+            className="text-emerald-900/40 dark:text-sky-200/40"
+          >
             &middot;
           </span>
-          <span className="font-normal opacity-80">
+          <span className="font-normal text-emerald-950/75 dark:text-sky-100/75">
             {t(($) => {
               return $.billing.christmasOffer.holiday;
             })}
