@@ -57,12 +57,12 @@ internal class ConnectorAccountNamingModelTest : ConnectorModelTestFixture() {
                 initialName = "",
                 postConnect = true,
             )
-        assertTrue(editor.isPristine)
+        assertTrue(editor.draft.canAdopt())
 
         editor.applyPreset("Work")
         assertEquals("Work", editor.draft.input.text.toString())
         assertEquals(TextRange(4), editor.focusedSelection)
-        assertFalse(editor.isPristine)
+        assertFalse(editor.draft.canAdopt())
 
         editor.applyPreset("Personal")
         assertEquals("Personal", editor.draft.input.text.toString())
@@ -71,12 +71,64 @@ internal class ConnectorAccountNamingModelTest : ConnectorModelTestFixture() {
         editor.applyPreset("Personal")
         assertEquals("", editor.draft.input.text.toString())
         assertEquals(TextRange(0), editor.focusedSelection)
-        assertTrue(editor.isPristine)
+        assertTrue(editor.draft.canAdopt())
 
         editor.draft.input.setTextAndPlaceCursorAtEnd("  Work  ")
         editor.applyPreset("Work")
         assertEquals("", editor.draft.input.text.toString())
         assertEquals(TextRange(0), editor.focusedSelection)
+    }
+
+    @Test
+    fun receiveUsesSharedDraftForReadbacksSelectionRestorationAndReadOnlyUpdates() {
+        val editor =
+            ConnectorRenameEditor(
+                target = ConnectorTarget.Builtin("gmail"),
+                accountId = CONNECTOR_GMAIL_ACCOUNT,
+                initialName = "Original",
+            )
+        editor.draft.input.edit { selection = TextRange(2, 5) }
+        editor.focusedSelection = TextRange(0)
+
+        // Pristine readback adopts the remote name and syncs focusedSelection.
+        editor.receive("Remote", readOnly = false)
+        assertEquals("Remote", editor.draft.input.text.toString())
+        assertEquals(TextRange(2, 5), editor.draft.input.selection)
+        assertEquals(TextRange(2, 5), editor.focusedSelection)
+        assertTrue(editor.draft.canAdopt())
+
+        // Read-only readback during save updates the confirmed baseline without replacing input.
+        editor.focusedSelection = TextRange(1)
+        editor.receive("During save", readOnly = true)
+        assertEquals("Remote", editor.draft.input.text.toString())
+        assertEquals(TextRange(2, 5), editor.draft.input.selection)
+        assertEquals(TextRange(1), editor.focusedSelection)
+        assertFalse(editor.draft.canAdopt())
+
+        // Whitespace edits stay dirty for readback while submitted matching stays normalized.
+        editor.draft.input.edit {
+            replace(0, length, "  During save  ")
+            selection = TextRange(2, 6)
+        }
+        editor.focusedSelection = TextRange(2, 6)
+        editor.submitted = "During save"
+        assertTrue(editor.matchesSubmitted)
+        assertFalse(editor.draft.canAdopt())
+        editor.receive("Other remote", readOnly = false)
+        assertEquals("  During save  ", editor.draft.input.text.toString())
+        assertEquals(TextRange(2, 6), editor.draft.input.selection)
+        assertEquals(TextRange(2, 6), editor.focusedSelection)
+        assertTrue(editor.matchesSubmitted)
+
+        // Returning to the latest confirmed name restores adoption and selection sync.
+        editor.draft.input.setTextAndPlaceCursorAtEnd("Other remote")
+        editor.focusedSelection = TextRange(1, 3)
+        assertTrue(editor.draft.canAdopt())
+        assertFalse(editor.matchesSubmitted)
+        editor.receive("Adopted", readOnly = false)
+        assertEquals("Adopted", editor.draft.input.text.toString())
+        assertEquals(TextRange(7), editor.draft.input.selection)
+        assertEquals(TextRange(7), editor.focusedSelection)
     }
 
     @Test

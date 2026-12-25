@@ -481,14 +481,19 @@ class ContentReadFreshnessTest {
     @Test
     fun aReadOnlyRefreshUpdatesTheBaselineWithoutReplacingInput() {
         val draft = RenameDraft("Original")
+        assertTrue(draft.canAdopt())
+        assertFalse(draft.canAdopt(readOnly = true))
         assertFalse(draft.receive("Remote", readOnly = true))
         assertEquals("Original", draft.input.text.toString())
+        assertFalse(draft.canAdopt())
         assertTrue(draft.form("Remote", true, null).canSave)
 
         draft.receive("Original")
+        assertTrue(draft.canAdopt())
         assertFalse(draft.form("Original", true, null).canSave)
         assertTrue(draft.receive("Newest"))
         assertEquals("Newest", draft.input.text.toString())
+        assertTrue(draft.canAdopt())
     }
 
     @Test
@@ -506,14 +511,17 @@ class ContentReadFreshnessTest {
     @Test
     fun confirmedReadsFillPristineNamesAndCompareEditsWithoutChangingTheirSelection() {
         val draft = RenameDraft("Original")
+        assertTrue(draft.canAdopt())
         assertFalse(draft.form("Remote", true, null).canSave)
         draft.receive("Remote")
         assertEquals("Remote", draft.input.text.toString())
+        assertTrue(draft.canAdopt())
 
         draft.input.edit {
             replace(0, length, "  Original  ")
             selection = TextRange(3, 7)
         }
+        assertFalse(draft.canAdopt())
         draft.receive("Different")
         assertEquals("  Original  ", draft.input.text.toString())
         assertEquals(TextRange(3, 7), draft.input.selection)
@@ -523,12 +531,14 @@ class ContentReadFreshnessTest {
         assertEquals(TextRange(3, 7), draft.input.selection)
         assertFalse(draft.form("Original", true, null).canSave)
         // Whitespace edits remain dirty against raw readbacks while Save compares trimmed values.
+        assertFalse(draft.canAdopt())
         assertFalse(draft.receive("Newest"))
         assertEquals("  Original  ", draft.input.text.toString())
         assertEquals(TextRange(3, 7), draft.input.selection)
         assertTrue(draft.form("Newest", true, null).canSave)
 
         draft.input.edit { replace(0, length, "Newest") }
+        assertTrue(draft.canAdopt())
         assertTrue(draft.receive("Fresh"))
         assertEquals("Fresh", draft.input.text.toString())
     }
