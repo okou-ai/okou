@@ -2756,7 +2756,7 @@ function createThreadSubmitMessageSignal({
         submission.editorDocument.toMessageDocument({
           attachments: result.attachments,
         }),
-        get(draft.quotedMedia$),
+        result.quotedMedia,
       );
       const userMessage = document ? trimUserMessageForSend(document) : null;
       if (!userMessage) {

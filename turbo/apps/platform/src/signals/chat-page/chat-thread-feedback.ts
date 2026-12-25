@@ -1046,14 +1046,6 @@ export function createArtifactFeedback(threadId: string) {
   };
 }
 
-const mediaQuoteThumbnailsState$ = state<ReadonlyMap<string, string>>(
-  new Map(),
-);
-
-export const mediaQuoteThumbnails$ = computed((get) => {
-  return get(mediaQuoteThumbnailsState$);
-});
-
 export const quoteMedia$ = command(
   async (
     { get, set },
@@ -1073,16 +1065,6 @@ export const quoteMedia$ = command(
     const thread =
       left?.threadId === threadId ? left : get(currentRightThread$);
     if (thread?.threadId === threadId) {
-      if (thumbnail && isSafeMediaUrl(thumbnail)) {
-        set(mediaQuoteThumbnailsState$, (current) => {
-          if (current.get(media.url) === thumbnail) {
-            return current;
-          }
-          const next = new Map(current);
-          next.set(media.url, thumbnail);
-          return next;
-        });
-      }
       set(thread.composer.draft.addQuotedMedia$, {
         ...media,
         ...(thumbnail && isSafeMediaUrl(thumbnail) ? { thumbnail } : {}),

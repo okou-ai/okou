@@ -196,7 +196,6 @@ import {
 } from "./chat-thread-header-actions.tsx";
 import { ElicitationActionCard } from "./elicitation-action-card.tsx";
 import { Markdown, MarkdownEventBody } from "../components/markdown.tsx";
-import { mediaQuoteThumbnails$ } from "../../signals/chat-page/chat-thread-feedback.ts";
 import {
   mediaQuotes,
   mediaQuoteThumbnailUrl,
@@ -6094,14 +6093,13 @@ function UserMessageMediaQuotes({
 }: {
   readonly items: readonly MediaQuote[];
 }) {
-  const thumbnails = useGet(mediaQuoteThumbnails$);
   return (
     <div
       data-structured-feedback-media=""
       className="flex flex-wrap gap-1.5 not-italic"
     >
       {items.map((item) => {
-        const thumb = mediaQuoteThumbnailUrl(item, thumbnails.get(item.url));
+        const thumb = mediaQuoteThumbnailUrl(item);
         const Icon = item.kind === "site" ? Globe : Image;
         return (
           <a

@@ -5,7 +5,7 @@ import type {
   DraftSignals,
   ChatAttachment,
 } from "../okou-page/chat-draft.ts";
-import { formatMediaQuotes } from "../../lib/media-quote.ts";
+import { formatMediaQuotes, type MediaQuote } from "../../lib/media-quote.ts";
 import { formatFeedbackPrompt } from "../okou-page/chat-feedback.ts";
 import { i18n } from "../../i18n/index.ts";
 
@@ -28,6 +28,7 @@ const ATTACH_ONLY_PLACEHOLDER = "(see attached files)";
 interface PreparedUserMessage {
   prompt: string;
   attachments: ResolvedAttachFile[] | undefined;
+  quotedMedia: readonly MediaQuote[];
   hasTextContent: boolean;
 }
 
@@ -122,6 +123,7 @@ export const prepareUserMessageFromDraft$ = command(
     return {
       prompt: finalPrompt,
       attachments,
+      quotedMedia,
       hasTextContent:
         trimmedPrompt.length > 0 || quotedMedia.length > 0 || hasVoice,
     };

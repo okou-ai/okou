@@ -327,7 +327,7 @@ export function SitePreviewCard({
     return card;
   }
   return (
-    <span className="group/quote relative inline-flex w-[min(100%,400px)] align-top transition-transform duration-200 hover:scale-[1.015]">
+    <span className="group/quote relative inline-flex w-[min(100%,400px)] align-top transition-[scale] duration-200 hover:scale-[1.015]">
       {card}
       {actions}
     </span>

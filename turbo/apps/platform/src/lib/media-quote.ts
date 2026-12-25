@@ -53,13 +53,9 @@ export function mediaQuotes(item: {
   return result;
 }
 
-export function mediaQuoteThumbnailUrl(
-  media: MediaQuote,
-  knownThumbnail?: string,
-): string | undefined {
-  const candidate = knownThumbnail ?? media.thumbnail;
-  if (candidate && isSafeMediaUrl(candidate)) {
-    return candidate;
+export function mediaQuoteThumbnailUrl(media: MediaQuote): string | undefined {
+  if (media.thumbnail && isSafeMediaUrl(media.thumbnail)) {
+    return media.thumbnail;
   }
   if (media.kind !== "image" || !isSafeMediaUrl(media.url)) {
     return undefined;

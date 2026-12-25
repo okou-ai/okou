@@ -47,9 +47,8 @@ export function MediaQuoteButton({
       variant="quiet"
       size="xs"
       aria-label={`${action} ${title}`}
-      title={action}
       className={cn(
-        "absolute z-10 size-8 rounded-full p-0 transition-opacity",
+        "absolute size-8 rounded-full p-0",
         "[@media(hover:hover)_and_(pointer:fine)]:pointer-events-none [@media(hover:hover)_and_(pointer:fine)]:opacity-0 group-hover/quote:pointer-events-auto group-hover/quote:opacity-100 group-focus-within/quote:pointer-events-auto group-focus-within/quote:opacity-100",
         kind === "image"
           ? cn(
