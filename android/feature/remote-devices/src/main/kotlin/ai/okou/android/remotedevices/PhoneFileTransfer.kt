@@ -16,7 +16,6 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
@@ -117,10 +116,19 @@ internal class PhoneFileTransfer(
 
     @Volatile private var input: InputStream? = null
     @Volatile private var output: PhoneUpload? = null
+    @Volatile private var homeMounts: Set<String>? = null
     private var remaining: Long? = null
     private var parent = emptyList<String>()
 
     fun checkSelection(next: FolderState) {
+        homeMounts?.let { mounts ->
+            if (
+                next.entries.orEmpty().count { it.visible && it.folder.mount in mounts } !=
+                    mounts.size
+            )
+                revoke()
+            return
+        }
         val id = mount ?: return
         val item = next.entries?.find { it.folder.mount == id }
         if (item == null || !item.visible || (writing && !item.writable)) revoke()
@@ -158,6 +166,41 @@ internal class PhoneFileTransfer(
         return entry
     }
 
+    private fun readableRoots(): List<PhoneFolder> {
+        val allowed =
+            owner.resolver.persistedUriPermissions
+                .filter { it.isReadPermission }
+                .map { it.uri }
+                .toSet()
+        return owner.state.value.entries
+            .orEmpty()
+            .filter { it.visible && it.folder.uri in allowed }
+            .map { it.folder }
+    }
+
+    private fun treeFor(folder: PhoneFolder) = DocumentTree(owner.resolver, folder.uri, signal)
+
+    private fun browseHome(op: String, request: JsonObject): ByteArray {
+        if (op != "list" && op != "search") throw SecurityException()
+        val roots = readableRoots()
+        val mounts = roots.map { it.mount }.toSet()
+        homeMounts = mounts
+        checkSelection(owner.state.value)
+        checkSession()
+        if (op == "list") {
+            return reply(200, directoryListing("/", roots.map { it.name to "/" + it.mount }, false))
+        }
+        val result =
+            searchFolders(
+                roots.map { SearchDirectory(treeFor(it), it) },
+                emptyList(),
+                request,
+                ::checkSession,
+            )
+        if (!readableRoots().map { it.mount }.toSet().containsAll(mounts)) throw SecurityException()
+        return reply(200, result)
+    }
+
     fun begin(bytes: ByteArray): ByteArray =
         try {
             val request = Json.parseToJsonElement(bytes.decodeToString()).jsonObject
@@ -165,31 +208,13 @@ internal class PhoneFileTransfer(
             val op = request.getValue("op").jsonPrimitive.content
             checkSession()
             val result =
-                if (parts.isEmpty()) {
-                    if (op != "list") throw SecurityException()
-                    val allowed =
-                        owner.resolver.persistedUriPermissions
-                            .filter { it.isReadPermission }
-                            .map { it.uri }
-                            .toSet()
-                    val roots =
-                        owner.state.value.entries.orEmpty().filter {
-                            it.visible && it.folder.uri in allowed
-                        }
-                    reply(
-                        200,
-                        directoryListing(
-                            "/",
-                            roots.map { it.folder.name to "/" + it.folder.mount },
-                            false,
-                        ),
-                    )
-                } else {
+                if (parts.isEmpty()) browseHome(op, request)
+                else {
                     writing = op == "write"
                     mount = parts.first()
                     val entry = checkGrant()
                     if (op == "read" || writing) owner.updateActivity(session)
-                    val tree = DocumentTree(owner.resolver, entry.folder.uri, signal)
+                    val tree = treeFor(entry.folder)
                     val relative = parts.drop(1)
                     when (op) {
                         "list" ->
@@ -197,10 +222,10 @@ internal class PhoneFileTransfer(
                         "search" ->
                             reply(
                                 200,
-                                tree.search(
+                                searchFolders(
+                                    listOf(SearchDirectory(tree)),
                                     relative,
-                                    request.getValue("q").jsonPrimitive.content,
-                                    request.getValue("limit").jsonPrimitive.int,
+                                    request,
                                     ::checkSession,
                                 ),
                             )

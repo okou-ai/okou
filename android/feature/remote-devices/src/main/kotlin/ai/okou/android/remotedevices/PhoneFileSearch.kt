@@ -1,8 +1,11 @@
 package ai.okou.android.remotedevices
 
 import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.int
+import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 
@@ -39,16 +42,15 @@ internal fun directoryListing(
 internal fun DocumentTree.listFolders(
     path: String,
     relative: List<String>,
-): kotlinx.serialization.json.JsonObject {
-    val rows = children(resolve(relative), MaxEntries + 1)
+): JsonObject {
     val directories =
-        rows.take(MaxEntries).filter {
-            it.directory && validFileName(it.name) && !it.name.startsWith('.')
+        children(resolve(relative), MaxEntries + 1) { name, directory ->
+            directory && validFileName(name) && !name.startsWith('.')
         }
     return directoryListing(
         path,
-        directories.map { it.name to "$path/" + it.name },
-        rows.size > MaxEntries,
+        directories.take(MaxEntries).map { it.name to "$path/" + it.name },
+        directories.size > MaxEntries,
     )
 }
 
@@ -76,27 +78,44 @@ private fun score(path: String, needle: String): Int? {
     }
 }
 
-internal fun DocumentTree.search(
+internal data class SearchDirectory(
+    val tree: DocumentTree,
+    val root: PhoneFolder? = null,
+    val prefix: String = "",
+    val document: PhoneDocument? = null,
+)
+
+internal fun searchFolders(
+    roots: List<SearchDirectory>,
     relative: List<String>,
-    query: String,
-    limit: Int,
+    request: JsonObject,
     check: () -> Unit,
-): kotlinx.serialization.json.JsonObject {
-    val pending = ArrayDeque<Pair<String, PhoneDocument>>()
-    pending.add("" to resolve(relative))
-    val needle = query.trim().lowercase()
+): JsonObject {
+    val pending = ArrayDeque<SearchDirectory>()
+    val needle = request.getValue("q").jsonPrimitive.content.trim().lowercase()
+    val limit = request.getValue("limit").jsonPrimitive.int
     val hits = mutableListOf<Hit>()
     var budget = MaxEntries
     var folders = MaxDirectories
-    var truncated = false
+    var truncated = roots.size > budget
+    // A home search has one shared traversal budget. Its relative paths must resolve
+    // through the same opaque mounts as a home listing, even for identically named trees.
+    for (dir in roots.take(budget)) {
+        dir.root?.let { folder ->
+            budget--
+            score(folder.name, needle)?.let { hits.add(Hit(folder.mount, true, it)) }
+        }
+        pending.add(dir)
+    }
     while (pending.isNotEmpty()) {
         check()
         if (folders-- == 0 || budget == 0) {
             truncated = true
             break
         }
-        val (prefix, parent) = pending.removeFirst()
-        val rows = children(parent, budget + 1)
+        val dir = pending.removeFirst()
+        val parent = dir.document ?: dir.tree.resolve(relative)
+        val rows = dir.tree.children(parent, budget + 1)
         if (rows.size > budget) truncated = true
         for (row in rows.take(budget)) {
             budget--
@@ -106,12 +125,17 @@ internal fun DocumentTree.search(
                     row.directory && row.name in skippedDirectories
             )
                 continue
-            val path = prefix + row.name
+            val path = dir.prefix + row.name
             if (row.directory) {
-                if (relative.size + path.count { it == '/' } < 30) pending.add("$path/" to row)
+                if (relative.size + path.count { it == '/' } < 30)
+                    pending.add(dir.copy(prefix = "$path/", document = row))
                 else truncated = true
             }
-            score(path, needle)?.let { hits.add(Hit(path, row.directory, it)) }
+            val label = dir.root?.let { "${it.name}/$path" } ?: path
+            score(label, needle)?.let { rank ->
+                val result = dir.root?.let { "${it.mount}/$path" } ?: path
+                hits.add(Hit(result, row.directory, rank))
+            }
         }
     }
     val order =

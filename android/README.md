@@ -415,7 +415,9 @@ releases its persisted URI permission. Unlinking clears that workspace's
 selection. The phone never requests all-files access.
 
 The embedded V3 `svc:fs` handler requires an authorized session. Its home
-directory exposes opaque mounts for confirmed trees. List, bounded search
+directory exposes opaque mounts for confirmed trees. Searching `~` or `/`
+returns paths relative to that directory, including the mount. All mounts
+share a single search budget per request. List, bounded search
 (up to 4,096 entries and 128 directories), streamed reads and single byte
 ranges use the storage provider. The Android search ranks literal matches
 ahead of subsequences and skips hidden and build directories. It does not

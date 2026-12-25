@@ -67,7 +67,11 @@ internal class DocumentTree(
         }
     }
 
-    private fun query(uri: Uri, limit: Int, matchName: String? = null): List<PhoneDocument> {
+    private fun query(
+        uri: Uri,
+        limit: Int,
+        include: (String, Boolean) -> Boolean = { _, _ -> true },
+    ): List<PhoneDocument> {
         val columns =
             arrayOf(
                 Document.COLUMN_DOCUMENT_ID,
@@ -88,14 +92,15 @@ internal class DocumentTree(
                 while (size < limit && it.moveToNext()) {
                     signal.throwIfCanceled()
                     val title = it.getString(1) ?: throw IOException("Missing document name")
-                    if (matchName != null && title != matchName) continue
+                    val directory = it.getString(2) == Document.MIME_TYPE_DIR
+                    if (!include(title, directory)) continue
                     val id = it.getString(0) ?: throw IOException("Missing document ID")
                     val doc = DocumentsContract.buildDocumentUriUsingTree(tree, id)
                     add(
                         PhoneDocument(
                             doc,
                             title,
-                            it.getString(2) == Document.MIME_TYPE_DIR,
+                            directory,
                             it.getInt(3),
                             if (it.isNull(4)) null else it.getLong(4).takeIf { n -> n >= 0 },
                         ),
@@ -114,7 +119,7 @@ internal class DocumentTree(
     fun children(
         parent: PhoneDocument,
         limit: Int,
-        matchName: String? = null,
+        include: (String, Boolean) -> Boolean = { _, _ -> true },
     ): List<PhoneDocument> {
         if (!parent.directory) throw FileNotFoundException()
         val uri =
@@ -122,12 +127,12 @@ internal class DocumentTree(
                 tree,
                 DocumentsContract.getDocumentId(parent.uri),
             )
-        return query(uri, limit, matchName)
+        return query(uri, limit, include)
     }
 
     private fun child(parent: PhoneDocument, name: String): PhoneDocument? {
         // Scan through the cursor until a duplicate is found, including beyond search's budget.
-        val matches = children(parent, limit = 2, matchName = name)
+        val matches = children(parent, limit = 2) { title, _ -> title == name }
         if (matches.size > 1) throw AmbiguousDocument()
         val child = matches.firstOrNull() ?: return null
         if (child.uri == root || !contains(child.uri)) throw SecurityException()

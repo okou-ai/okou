@@ -23,6 +23,7 @@ import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -47,6 +48,7 @@ internal class PhoneFilesTest {
         Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
 
     private var extraRows = 0
+    private var rootFiles = 0
     private var duplicate = false
 
     private fun installProvider() {
@@ -61,6 +63,7 @@ internal class PhoneFilesTest {
                 override fun isChildDocument(parentDocumentId: String, documentId: String) =
                     when (parentDocumentId) {
                         "r" -> documentId in listOf("sub", "file")
+                        "second" -> documentId == "other"
                         "sub" -> documentId == "file"
                         else -> false
                     }
@@ -68,9 +71,11 @@ internal class PhoneFilesTest {
                 private fun MatrixCursor.document(id: String) {
                     val name =
                         when (id) {
-                            "r" -> "Projects"
+                            "r",
+                            "second" -> "Projects"
                             "sub" -> "Reports"
                             "file" -> "note.txt"
+                            "other" -> "note.pdf"
                             else -> throw FileNotFoundException()
                         }
                     newRow()
@@ -78,7 +83,11 @@ internal class PhoneFilesTest {
                         .add(Document.COLUMN_DISPLAY_NAME, name)
                         .add(
                             Document.COLUMN_MIME_TYPE,
-                            if (id == "file") "text/plain" else Document.MIME_TYPE_DIR,
+                            when (id) {
+                                "file" -> "text/plain"
+                                "other" -> "application/pdf"
+                                else -> Document.MIME_TYPE_DIR
+                            },
                         )
                         .add(
                             Document.COLUMN_FLAGS,
@@ -98,7 +107,16 @@ internal class PhoneFilesTest {
                 ) =
                     MatrixCursor(requireNotNull(projection)).apply {
                         when (parentDocumentId) {
-                            "r" -> document("sub")
+                            "r" -> {
+                                repeat(rootFiles) { index ->
+                                    newRow()
+                                        .add(Document.COLUMN_DOCUMENT_ID, "photo$index")
+                                        .add(Document.COLUMN_DISPLAY_NAME, "photo-$index.jpg")
+                                        .add(Document.COLUMN_MIME_TYPE, "image/jpeg")
+                                }
+                                document("sub")
+                            }
+                            "second" -> document("other")
                             "sub" -> {
                                 repeat(extraRows) { index ->
                                     newRow()
@@ -236,6 +254,65 @@ internal class PhoneFilesTest {
         compose.waitUntil(timeoutMillis = 5000) { phone.state.value.entries?.isEmpty() == true }
         compose.onNodeWithText("No folders added").assertExists()
         assertEquals("hello", File(context.cacheDir, "note.txt").readText())
+    }
+
+    @Test
+    fun homeSearchUsesRelativeMountPathsAndOnlyCurrentlyGrantedTrees() = runTest {
+        installProvider()
+        val store =
+            FolderStore(
+                PreferenceDataStoreFactory.create(scope = backgroundScope) {
+                    File(context.cacheDir, "home-search.preferences_pb")
+                },
+            )
+        val phone =
+            PhoneFolders({ context }, "one", StandardTestDispatcher(testScheduler)) { store }
+        val second = DocumentsContract.buildTreeDocumentUri(authority, "second")
+        suspend fun add(uri: android.net.Uri): String {
+            val selected = phone.inspectSelection(uri, flags, null)
+            phone.add(selected, true)
+            return selected.entry.folder.mount
+        }
+        val firstMount = add(tree)
+        val secondMount = add(second)
+        phone.activate(Long.MAX_VALUE)
+        val session = checkNotNull(phone.session)
+        fun paths(root: String, limit: Int = 10) =
+            session
+                .transfer()
+                .open("search", root, ""","q":"note","limit":$limit""")
+                .body
+                .getValue("items")
+                .jsonArray
+                .map { it.jsonObject.getValue("path").jsonPrimitive.content }
+        val first = "$firstMount/Reports/note.txt"
+        val other = "$secondMount/note.pdf"
+        assertEquals(setOf(first, other), paths("~").toSet())
+        assertEquals(1, paths("/", 1).size)
+        assertEquals(listOf("Reports/note.txt"), paths("~/$firstMount"))
+        rootFiles = 4096
+        val listing = session.transfer().open("list", "/$firstMount").body
+        assertFalse(listing.getValue("truncated").jsonPrimitive.boolean)
+        val directory = listing.getValue("directories").jsonArray.single().jsonObject
+        assertEquals("/$firstMount/Reports", directory.getValue("path").jsonPrimitive.content)
+        val bounded = session.transfer().open("search", "~", ""","q":"note","limit":10""").body
+        assertTrue(bounded.getValue("truncated").jsonPrimitive.boolean)
+        assertTrue(bounded.getValue("items").jsonArray.isEmpty())
+        rootFiles = 0
+        val read = session.transfer()
+        assertEquals(200, read.open("read", "~/$first").status)
+        assertEquals("hello", checkNotNull(read.read()).decodeToString())
+        read.cancel()
+        assertEquals(403, session.transfer().open("write", "/").status)
+        var cancelled = false
+        val browsing = session.newTransfer(Long.MAX_VALUE) { cancelled = true }
+        assertEquals(200, browsing.open("search", "~/", ""","q":"","limit":10""").status)
+        phone.remove(firstMount)
+        assertTrue(cancelled)
+        assertEquals(listOf(other), paths("/"))
+        phone.resolver.releasePersistableUriPermission(second, flags)
+        assertTrue(paths("~").isEmpty())
+        phone.deactivate()
     }
 
     @Test
