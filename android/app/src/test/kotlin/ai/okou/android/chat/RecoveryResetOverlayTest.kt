@@ -175,6 +175,30 @@ internal class RecoveryResetOverlayTest : ActivityComposeFixture() {
         }
 
     @Test
+    fun deniedInPlaceRefreshClearsPanelDetailsClosesResetDialogAndRecoversOnSuccess() =
+        withMountedHarness { harness ->
+            compose.waitForCardText("fixture@example.test")
+            openResetDialog()
+            compose.waitForCardText(confirmationCopy)
+
+            harness.remote.readStatus = 403
+            compose.runOnUiThread { harness.cards.onChatChanges(ChatChanges(runModels = true)) }
+            waitIdle("Denied refresh closes reset dialog") { harness.cards.activeOverlay == null }
+            compose.waitForCardText("Recovery options are unavailable.")
+            text("Recovery options are unavailable.").assertIsDisplayed().assert(politeLiveRegion)
+            assertMissing(confirmationCopy, "fixture@example.test")
+            assertMissing(node(panelResetButton), node(button("Try again")))
+            node(button("Switch model")).assertDisplayedAndEnabled()
+
+            harness.remote.readStatus = 200
+            compose.runOnUiThread { harness.cards.onChatChanges(ChatChanges(runModels = true)) }
+            compose.waitForCardText("fixture@example.test")
+            assertMissing("Recovery options are unavailable.")
+            node(panelResetButton).assertDisplayedAndEnabled()
+            node(button("Try again")).assertDisplayedAndEnabled()
+        }
+
+    @Test
     fun confirmedResetWithQueuedMessageShowsNewerMessageNoteAndHidesActions() =
         withMountedHarness(
             setup = { remote ->
