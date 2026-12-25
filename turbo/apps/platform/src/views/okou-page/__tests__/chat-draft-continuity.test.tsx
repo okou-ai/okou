@@ -883,6 +883,65 @@ test("realtime thread waits for message acceptance before starting the next draf
   });
 });
 
+test("A rejected send saves the next edit without advancing the draft epoch", async () => {
+  const thread = continuityThread(774, 1, "Keep both messages");
+  const workspace = installContinuityWorkspace(context, {
+    caseId: 774,
+    threads: [thread],
+  });
+  const sync = {
+    epoch: 3,
+    revision: 5,
+    ydoc: "full",
+    signature: "3".repeat(64),
+  };
+  const received = context.mocks.deferred<void>();
+  const release = context.mocks.deferred<void>();
+  const saved: ChatThreadDraftRequest[] = [];
+  context.mocks.api(chatThreadDraftContract.get, ({ respond }) => {
+    return respond(200, { ...textContinuityDraft("First request"), sync });
+  });
+  context.mocks.api(chatThreadDraftContract.sync, ({ body, respond }) => {
+    saved.push(body);
+    return respond(200, { sync: { ...sync, revision: 6 }, refresh: false });
+  });
+  context.mocks.api(
+    chatEventsContract.send,
+    async ({ respond, withSignal }) => {
+      received.resolve();
+      await withSignal(release.promise);
+      return respond(400, {
+        error: { code: "BAD_REQUEST", message: "Request rejected" },
+      });
+    },
+  );
+  await setupPage({
+    context,
+    path: "/chats/" + thread.id,
+    ...workspace.pageOptions,
+    featureSwitches: { [FeatureSwitchKey.RealtimeDrafts]: true },
+  });
+  const editor = await findComposerEditor();
+  await waitFor(() => {
+    expect(editor).toHaveTextContent("First request");
+  });
+  click(await findFastControl("button", "Send"));
+  await received.promise;
+  await fill(editor, "Next request");
+  release.resolve();
+  await findEnabledButton("Retry sending message");
+  await waitFor(() => {
+    expect(saved).toMatchObject([
+      {
+        sync,
+        sent: false,
+        draftUserMessage: { parts: [{ type: "text", text: "Next request" }] },
+      },
+    ]);
+  });
+  expect(editor).toHaveTextContent("Next request");
+});
+
 async function leaveCreatingChat() {
   window.history.pushState(null, "", "/works");
   window.dispatchEvent(new PopStateEvent("popstate"));

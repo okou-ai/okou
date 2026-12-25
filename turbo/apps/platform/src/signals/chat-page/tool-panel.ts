@@ -60,14 +60,12 @@ function createToolPanel(threadId: string) {
     createMessageArtifactDetails(threadId),
   );
   const headerAutomations = createHeaderAutomationSignals(threadId, panel);
-  const failed$ = state(false);
+  const attachmentRequest$ = state<Promise<boolean> | null>(null);
   const loadAttachment$ = command(
-    async ({ set }, id: string, signal: AbortSignal) => {
-      const [loaded] = await Promise.allSettled([
-        set(setupAttachmentPanel$, threadId, id, panel, signal),
-      ]);
-      signal.throwIfAborted();
-      set(failed$, loaded.status !== "fulfilled" || !loaded.value);
+    ({ set }, id: string, signal: AbortSignal) => {
+      const request = set(setupAttachmentPanel$, threadId, id, panel, signal);
+      set(attachmentRequest$, request);
+      return request;
     },
   );
   const reload$ = command(async ({ set }, signal: AbortSignal) => {
@@ -83,8 +81,8 @@ function createToolPanel(threadId: string) {
     reload$,
     feedback,
     loadAttachment$,
-    failed$: computed((get) => {
-      return get(failed$);
+    attachment$: computed((get) => {
+      return get(attachmentRequest$);
     }),
   };
 }
@@ -133,7 +131,8 @@ export const setupToolPanel$ = command(
           signal,
         );
       }
-      return set(owner.loadAttachment$, id, signal);
+      await set(owner.loadAttachment$, id, signal);
+      return;
     }
     if (kind === "automations") {
       set(headerAutomations.reloadAutomations$);
@@ -166,9 +165,9 @@ export const setupToolPanel$ = command(
     }
   },
 );
-export const unavailableAttachment$ = computed((get) => {
+export const toolAttachment$ = computed((get) => {
   const owner = get(toolPanel$);
-  return owner && get(owner.failed$) ? owner : null;
+  return owner ? get(owner.attachment$) : null;
 });
 export const emptyTarget$ = computed(() => {
   return null;

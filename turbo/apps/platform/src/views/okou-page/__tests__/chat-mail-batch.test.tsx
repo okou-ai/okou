@@ -6,6 +6,7 @@ import {
 import { mailDraftChangedEvent } from "@okouai/api-contracts/validators/realtime";
 import { screen, waitFor, within } from "@testing-library/react";
 import { expect, test } from "vitest";
+import { HttpResponse } from "msw";
 
 import {
   click,
@@ -814,6 +815,43 @@ test("A failed draft and an uncertain sending draft stay isolated while sibling 
   expectSelectionBlocked(batchRow(panel, ids[2]), "Proposal 3");
   expect(mailbox.sends).toHaveLength(4);
   expect(new Set(mailbox.sends).size).toBe(4);
+});
+
+test("A lost batch response releases confirmation but keeps every dispatched email locked", async () => {
+  const ids = [batchMailId(1), batchMailId(2)];
+  installBatchMailApi(
+    context,
+    ids.map((id, index) => {
+      return [id, batchGmailDraft(index + 1)] as const;
+    }),
+  );
+  let writes = 0;
+  context.mocks.http.post("*/api/mail/drafts/send", () => {
+    writes++;
+    return HttpResponse.error();
+  });
+  installCapabilityChat({
+    events: completedConversation(
+      batchMailUrl(context, ids, "Unknown delivery"),
+    ),
+  });
+  await setupPage({
+    context,
+    path: RUN_PATH,
+    host: "app.okou.ai",
+    ...batchMailPageFixture(),
+  });
+  await readyChat();
+  const panel = await openBatch();
+  click(await findBatchSendButton(panel, "Send 2 emails"));
+  const dialog = await sendConfirmation(2);
+  click(await findMailButton("Send", dialog));
+  for (const [index, id] of ids.entries()) {
+    await findBatchStatus(panel, id, "Outcome unknown");
+    expectSelectionBlocked(batchRow(panel, id), "Proposal " + (index + 1));
+  }
+  expect(dialog).not.toBeInTheDocument();
+  expect(writes).toBe(1);
 });
 
 test("A partial send keeps an uncertain sending outcome unknown across close, reopen, and a read that still reports draft", async () => {

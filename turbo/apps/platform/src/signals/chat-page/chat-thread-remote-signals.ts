@@ -254,7 +254,7 @@ function alreadyApplied(previous: DraftSnapshot | null, next: DraftSnapshot) {
 
 interface PendingDraftWrite {
   readonly signal: AbortSignal;
-  readonly promise: Promise<void>;
+  readonly readers: Set<() => void>;
 }
 
 interface DraftSyncState {
@@ -360,7 +360,16 @@ function createDraftOpen(
         // before comparing. A failed write still needs the server snapshot.
         const pending = get(pendingWrite$);
         if (pending && !pending.signal.aborted) {
-          await Promise.allSettled([pending.promise]);
+          const ready = createDeferredPromise<void>(signal);
+          const resume = () => {
+            if (!ready.settled()) {
+              ready.resolve();
+            }
+          };
+          pending.readers.add(resume);
+          await ready.promise.finally(() => {
+            pending.readers.delete(resume);
+          });
           signal.throwIfAborted();
         }
         const local = get(snapshot$);
@@ -648,14 +657,16 @@ export function createDraftSync(draft: DraftSignals, threadId: string | null) {
         if (action === "save" && (get(sending$) || changes !== get(changes$))) {
           return;
         }
-        const pending = {
-          signal,
-          promise: set(publish$, body, action, changes, signal),
-        };
+        // A change notification only needs the writer to release the
+        // snapshot. The save caller alone owns its success or failure.
+        const pending = { signal, readers: new Set<() => void>() };
         set(pendingWrite$, pending);
-        return pending.promise.finally(() => {
+        return set(publish$, body, action, changes, signal).finally(() => {
           if (get(pendingWrite$) === pending) {
             set(pendingWrite$, null);
+          }
+          for (const resume of pending.readers) {
+            resume();
           }
         });
       }
@@ -769,37 +780,23 @@ function scheduleDraftWrites({
         }
         // Never coalesce a send receipt with a trailing keystroke. Text entered
         // during delivery belongs to the next document if the send succeeded.
-        const [result] = await Promise.allSettled([sent]);
-        if (signal.aborted) {
-          set(sending$, false);
-          set(dirty$, false);
-          signal.throwIfAborted();
-        }
-        if (result.status === "fulfilled") {
-          const [reset] = await Promise.allSettled([
-            set(write$, "clear", signal),
-          ]);
-          if (signal.aborted) {
+        await using _sending = {
+          async [Symbol.asyncDispose]() {
             set(sending$, false);
-            set(dirty$, false);
-            signal.throwIfAborted();
-          }
-          set(sending$, false);
-          if (reset.status === "rejected") {
-            throw reset.reason;
-          }
-        } else {
-          set(sending$, false);
-          set(dirty$, false);
-        }
+            if (signal.aborted || get(changes$) === boundary) {
+              set(dirty$, false);
+              return;
+            }
+            // Always release the send lock before persisting new typing.
+            // It belongs to the next draft even if the POST failed.
+            set(dirty$, true);
+            await set(saveLiveDraft$, signal);
+          },
+        };
+        await sent;
         signal.throwIfAborted();
-        if (get(changes$) !== boundary) {
-          set(dirty$, true);
-          await set(saveLiveDraft$, signal);
-        }
-        if (result.status === "rejected") {
-          throw result.reason;
-        }
+        await set(write$, "clear", signal);
+        signal.throwIfAborted();
       },
     ),
   };

@@ -116,9 +116,7 @@ export function gmailBatchSelection(batchId: string) {
       } else if (owner !== get(reviewOwner$)) {
         return;
       }
-      // Storage can be disabled or full. A failed checkpoint cannot change
-      // the disposition of a provider write or interrupt a live review.
-      await Promise.allSettled([set(apply$, owner, change, signal)]);
+      await set(apply$, owner, change, signal);
       signal.throwIfAborted();
     },
   );
