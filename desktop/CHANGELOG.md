@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.55.2](https://github.com/okou-ai/okou/compare/desktop-v1.55.1...desktop-v1.55.2) (2026-12-25)
+
+
+### Performance Improvements
+
+* **desktop:** drive chrome registration and profile updates from events ([#59643](https://github.com/okou-ai/okou/issues/59643)) ([dc010d4](https://github.com/okou-ai/okou/commit/dc010d43e9103b784d793de2a39ada991d82ae26))
+
 ## [1.55.1](https://github.com/okou-ai/okou/compare/desktop-v1.55.0...desktop-v1.55.1) (2026-12-25)
 
 ### Release Dependencies

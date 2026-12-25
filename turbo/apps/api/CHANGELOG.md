@@ -11,6 +11,14 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.115.9](https://github.com/okou-ai/okou/compare/api-v3.115.8...api-v3.115.9) (2026-12-25)
+
+
+### Bug Fixes
+
+* **api:** bound browser reconcile concurrency and deduplicate transient probe logs ([#59640](https://github.com/okou-ai/okou/issues/59640)) ([a7c388d](https://github.com/okou-ai/okou/commit/a7c388d82685b12fcee36913e72177c2676cd1a7))
+* **api:** preserve chat notifications during concurrent project restores ([#59662](https://github.com/okou-ai/okou/issues/59662)) ([bbfd320](https://github.com/okou-ai/okou/commit/bbfd3206523699e52f91fd8a9f2e407fd609718b))
+
 ## [3.115.8](https://github.com/okou-ai/okou/compare/api-v3.115.7...api-v3.115.8) (2026-12-25)
 
 

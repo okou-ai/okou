@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.131.6](https://github.com/okou-ai/okou/compare/ios-v0.131.5...ios-v0.131.6) (2026-12-25)
+
+
+### Bug Fixes
+
+* align multilingual greeting segmentation, typography, and entrance performance ([#59610](https://github.com/okou-ai/okou/issues/59610)) ([4b81183](https://github.com/okou-ai/okou/commit/4b8118332269424d31cdb449d4e8ab9e73d2cf78))
+
 ## [0.131.5](https://github.com/okou-ai/okou/compare/ios-v0.131.4...ios-v0.131.5) (2026-12-25)
 
 

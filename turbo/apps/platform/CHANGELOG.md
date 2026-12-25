@@ -14,6 +14,13 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1360.2](https://github.com/okou-ai/okou/compare/app-v0.1360.1...app-v0.1360.2) (2026-12-25)
+
+
+### Bug Fixes
+
+* align multilingual greeting segmentation, typography, and entrance performance ([#59610](https://github.com/okou-ai/okou/issues/59610)) ([4b81183](https://github.com/okou-ai/okou/commit/4b8118332269424d31cdb449d4e8ab9e73d2cf78))
+
 ## [0.1360.1](https://github.com/okou-ai/okou/compare/app-v0.1360.0...app-v0.1360.1) (2026-12-25)
 
 

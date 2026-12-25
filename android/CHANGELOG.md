@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.214.10](https://github.com/okou-ai/okou/compare/android-v0.214.9...android-v0.214.10) (2026-12-25)
+
+
+### Bug Fixes
+
+* align multilingual greeting segmentation, typography, and entrance performance ([#59610](https://github.com/okou-ai/okou/issues/59610)) ([4b81183](https://github.com/okou-ai/okou/commit/4b8118332269424d31cdb449d4e8ab9e73d2cf78))
+* **android:** round fractional date/time steps to match Chromium ([#59617](https://github.com/okou-ai/okou/issues/59617)) ([c41b0fd](https://github.com/okou-ai/okou/commit/c41b0fdc29a8657ffd30e96adde371b0b77642e8))
+
+
+### Performance Improvements
+
+* **android:** avoid rebuilding mention catalog on open and selection ([#59611](https://github.com/okou-ai/okou/issues/59611)) ([0aea3ee](https://github.com/okou-ai/okou/commit/0aea3ee544ca6e526d5820dc0400b7b894de1d6b))
+
 ## [0.214.9](https://github.com/okou-ai/okou/compare/android-v0.214.8...android-v0.214.9) (2026-12-25)
 
 
