@@ -827,6 +827,7 @@ class StatusChatsWidgetSnapshotTest {
         withStore(file) { afterClear -> assertNull(afterClear.read()) }
     }
 
+    @OptIn(ExperimentalCoroutinesApi::class)
     @Test
     fun coldClearRetriesAfterIoFailureAndPublisherRewritesAfterUnauthorizedRead() = runTest {
         val dispatcher = StandardTestDispatcher(testScheduler)
@@ -939,6 +940,37 @@ class StatusChatsWidgetSnapshotTest {
         withStore(republishFile) { reopened ->
             assertEquals(listOf("t1"), reopened.read()?.chats?.map { it.threadId })
         }
+
+        // Waiting for auth initialization must not block concurrent publish, and readCurrent
+        // must see the newer authorized snapshot without erasing it.
+        val concurrentFile = temp.newFolder().resolve("concurrent-authorized-write.preferences_pb")
+        withStore(concurrentFile) { writer -> assertTrue(writer.write(privateSnapshot)) }
+        withStore(concurrentFile) { reopened ->
+            val pendingAuth = TestAuthentication(AuthenticationState(initialized = false))
+            val refreshes = mutableListOf<StatusChatsWidgetSnapshot?>()
+            val subject =
+                publisher(
+                    reopened,
+                    onChanged = { refreshes += it },
+                    ioDispatcher = dispatcher,
+                    authentication = pendingAuth,
+                )
+            val readJob = async { subject.readCurrent() }
+            runCurrent()
+            assertTrue(readJob.isActive)
+
+            val orgBIdentity = identity.copy(workspaceId = "org-b")
+            subject.publish(orgBIdentity, confirmed)
+            assertEquals("org-b", reopened.read()?.workspaceId)
+
+            pendingAuth.state.value = testAuthenticationState(workspace = "org-b")
+            val resolved = readJob.await()
+            assertEquals("org-b", resolved?.workspaceId)
+            assertEquals(listOf("t1"), resolved?.chats?.map { it.threadId })
+            assertEquals(1, refreshes.size)
+            assertEquals("org-b", refreshes.single()?.workspaceId)
+        }
+        withStore(concurrentFile) { check -> assertEquals("org-b", check.read()?.workspaceId) }
     }
 
     private suspend fun TestScope.withStore(

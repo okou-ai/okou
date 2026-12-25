@@ -358,7 +358,8 @@ class StatusChatsWidgetAuthorizationTest {
         // Async broadcast dispatch with cached unauthorized snapshot clears store and renders null.
         auth.state.value = testAuthenticationState(workspace = "org-b")
         var finished = false
-        checkNotNull(
+        val updateJob =
+            checkNotNull(
                 provider.dispatchUpdate(
                     context = app,
                     appWidgetManager = manager,
@@ -366,7 +367,7 @@ class StatusChatsWidgetAuthorizationTest {
                     beginAsync = { { finished = true } },
                 ),
             )
-            .join()
+        updateJob.join()
         assertTrue(finished)
         shadowManager.getViewFor(widgetId).assertSignedOutPlaceholder()
         assertNull(store.read())
