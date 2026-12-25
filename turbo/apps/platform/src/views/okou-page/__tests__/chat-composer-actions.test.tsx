@@ -727,7 +727,7 @@ test("The greeting segments CJK and hyphenated words losslessly and caps stagger
     boxes.some((box) => {
       return box.includes("Jean-Luc");
     }),
-  ).toBe(true);
+  ).toBeTruthy();
   expect(
     boxes.filter((box) => {
       return /^[\p{P}]+$/u.test(box);
