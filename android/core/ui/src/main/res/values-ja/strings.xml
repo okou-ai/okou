@@ -174,4 +174,8 @@
     <string name="mail_review_allow_draft">Okou にメールの下書きの読み取りを常に許可</string>
     <string name="mail_review_allow_owner">このユーザーが所有するアイテムへのアクセスを常に許可</string>
     <string name="mail_review_allow_owners">これらのユーザーが所有するアイテムへのアクセスを常に許可</string>
+    <string name="chat_actions">チャットの操作</string>
+    <string name="chat_manage">チャットを管理</string>
+    <string name="chat_sync_failed">チャットを更新できません</string>
+    <string name="composer_first_send_rejected">送信できませんでした。下書きは保持されています。</string>
 </resources>

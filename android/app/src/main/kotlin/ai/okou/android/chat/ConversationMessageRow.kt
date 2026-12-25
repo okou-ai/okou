@@ -115,7 +115,7 @@ internal data class ConversationMessage(
     val work: List<HistoryMessage> = emptyList(),
     val firstMessageId: String = results.first().id,
     private val replyAnchorId: String? = null,
-    val preview: ComposerMessagePreview? = null,
+    val preview: ConversationLocalMessage? = null,
     val summary: ReplySummary? = null,
     val feedbackHeaderPhase: ReplyPhase? = null,
     val failureEventIds: List<String> = emptyList(),
@@ -153,8 +153,8 @@ internal fun ConversationMessageRow(
     beforeEarlierRepliesResize: () -> Unit = {},
     beforeDiagramResize: () -> Unit = {},
     motion: ConversationMotion = ConversationMotion.Immediate,
-    onQuoteSelection: ((ComposerFeedbackSelection) -> Boolean)? = null,
-    onForkSelection: ((HistoryMessage, ComposerFeedbackSelection) -> Boolean)? = null,
+    onQuoteSelection: ((ConversationSelectionQuote) -> Boolean)? = null,
+    onForkSelection: ((HistoryMessage, ConversationSelectionQuote) -> Boolean)? = null,
     avatarInset: Dp = 0.dp,
     optionsText: OptionsText? = null,
     externalActions: ConversationExternalActions? = null,
@@ -617,8 +617,8 @@ private fun MessageBody(
     actionContext: ConversationActionContext? = null,
     optionsText: OptionsText? = null,
     externalActions: ConversationExternalActions? = null,
-    onQuoteSelection: ((ComposerFeedbackSelection) -> Boolean)? = null,
-    onForkSelection: ((HistoryMessage, ComposerFeedbackSelection) -> Boolean)? = null,
+    onQuoteSelection: ((ConversationSelectionQuote) -> Boolean)? = null,
+    onForkSelection: ((HistoryMessage, ConversationSelectionQuote) -> Boolean)? = null,
 ) {
     val typography = MaterialTheme.typography
     val colors = MaterialTheme.colorScheme

@@ -174,4 +174,8 @@
     <string name="mail_review_allow_draft">Toujours autoriser Okou à lire les brouillons d’e-mails</string>
     <string name="mail_review_allow_owner">Toujours autoriser l’accès aux éléments appartenant à cette personne</string>
     <string name="mail_review_allow_owners">Toujours autoriser l’accès aux éléments appartenant à ces personnes</string>
+    <string name="chat_actions">Actions de la discussion</string>
+    <string name="chat_manage">Gérer la discussion</string>
+    <string name="chat_sync_failed">Impossible d’actualiser les discussions</string>
+    <string name="composer_first_send_rejected">Impossible d’envoyer le message. Votre brouillon est conservé.</string>
 </resources>

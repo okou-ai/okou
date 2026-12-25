@@ -2251,7 +2251,7 @@ private fun ChatRow(
                 onClick = open,
                 enabled = enabled,
                 onLongClick = openMenu,
-                onLongClickLabel = stringResource(R.string.chat_actions),
+                onLongClickLabel = stringResource(UiR.string.chat_actions),
                 shapes = shapes,
                 colors = itemColors,
                 contentPadding = SidebarRowContentPadding,
@@ -2360,7 +2360,7 @@ fun ChatActionMenu(
         if (expanded && canManage)
             listOf(
                 WorkspaceMenuItem(
-                    stringResource(R.string.chat_manage),
+                    stringResource(UiR.string.chat_manage),
                     UiR.drawable.okou_ic_sliders_horizontal,
                     enabled = enabled,
                 ) {

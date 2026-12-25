@@ -157,9 +157,8 @@ internal class SentAttachmentTest : ActivityFileFixture() {
                     }
                 runBlocking { api.service.artifacts.cacheUploadedVisual(original, staged) }
                 val preview =
-                    ComposerMessagePreview(
+                    ConversationLocalMessage(
                         "input",
-                        CHAT_PERSONAL,
                         "",
                         attachmentFiles = mapOf(original.id to staged),
                     )
@@ -271,7 +270,7 @@ internal class SentAttachmentTest : ActivityFileFixture() {
         model: CatalogModel,
         parts: String,
         wide: Boolean,
-        preview: ComposerMessagePreview? = null,
+        preview: ConversationLocalMessage? = null,
     ) {
         attachRobolectricDisplay(compose.activity)
         denied.set(false)
@@ -383,9 +382,8 @@ internal class SentAttachmentTest : ActivityFileFixture() {
                 val staged = temporary.newFile(marked.filename).apply { writeBytes(png) }
                 runBlocking { api.service.artifacts.cacheUploadedVisual(marked, staged) }
                 val pending =
-                    ComposerMessagePreview(
+                    ConversationLocalMessage(
                         "input",
-                        CHAT_PERSONAL,
                         "",
                         sending = true,
                         attachments = listOf(marked),

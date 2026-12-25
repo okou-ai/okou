@@ -413,10 +413,15 @@ internal class OkouLiveTransitionEffectsTest : OkouLiveTransitionFixture() {
         var routeVisible by mutableStateOf(false)
         var resumedCount = 0
         var active = false
-        withConversationHistory(historyService) { history, list ->
+        withConversationHistory(historyService) { history ->
             compose.setContent {
                 MaterialTheme {
-                    ConversationRoute(history, CHAT_PERSONAL, list, visible = routeVisible) {
+                    ConversationRoute(
+                        model = history,
+                        threadId = CHAT_PERSONAL,
+                        threadState = EmptyConversationThreadState,
+                        visible = routeVisible,
+                    ) {
                         LifecycleResumeEffect(Unit) {
                             resumedCount++
                             active = true

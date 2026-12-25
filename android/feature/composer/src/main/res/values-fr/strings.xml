@@ -11,7 +11,6 @@
     </plurals>
     <string name="composer_accept_followup">Accepter la suggestion</string>
     <string name="composer_empty_prompt">Comment puis-je t’aider ?</string>
-    <string name="composer_first_send_rejected">Impossible d’envoyer le message. Votre brouillon est conservé.</string>
     <string name="composer_message">Message</string>
     <string name="composer_model_attention">Les paramètres du modèle nécessitent votre attention</string>
     <string name="composer_model_settings">Paramètres du modèle</string>

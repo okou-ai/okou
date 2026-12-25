@@ -323,8 +323,9 @@ internal fun mailSelectionQuoteModifier(
                 selectAllLabel = selectAllLabel,
                 inputModeManager = inputModeManager,
                 quoteLabel = quoteLabel,
-                source = mailSource,
-                onQuote = onQuote,
+                onQuote = { selection ->
+                    onQuote(ComposerFeedbackSelection(quote = selection.quote, source = mailSource))
+                },
             )
         }
     }

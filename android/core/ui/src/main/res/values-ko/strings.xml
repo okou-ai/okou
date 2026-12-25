@@ -174,4 +174,8 @@
     <string name="mail_review_allow_draft">Okou가 이메일 초안을 읽도록 항상 허용</string>
     <string name="mail_review_allow_owner">이 사용자가 소유한 항목에 대한 액세스 항상 허용</string>
     <string name="mail_review_allow_owners">이 사용자들이 소유한 항목에 대한 액세스 항상 허용</string>
+    <string name="chat_actions">채팅 작업</string>
+    <string name="chat_manage">채팅 관리</string>
+    <string name="chat_sync_failed">채팅을 업데이트할 수 없음</string>
+    <string name="composer_first_send_rejected">메시지를 보내지 못했습니다. 초안이 유지됩니다.</string>
 </resources>

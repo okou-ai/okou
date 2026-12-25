@@ -29,6 +29,7 @@ import ai.okou.android.api.nextContinuousRetryIndex
 import ai.okou.android.api.readWithBoundedRetry
 import ai.okou.android.api.retryAfterSeconds
 import ai.okou.android.auth.WorkspaceIdentity
+import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.composer.R
 import android.net.Uri
 import android.util.LruCache
@@ -2324,7 +2325,7 @@ internal class ChatComposerOwner(
         op.connection.publishFirstSendFailure(
             op.key,
             if (unavailable) R.string.composer_project_target_unavailable
-            else R.string.composer_first_send_rejected,
+            else UiR.string.composer_first_send_rejected,
         )
     }
 

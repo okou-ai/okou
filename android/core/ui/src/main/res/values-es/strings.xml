@@ -174,4 +174,8 @@
     <string name="mail_review_allow_draft">Permitir siempre que Okou lea borradores de correo</string>
     <string name="mail_review_allow_owner">Permitir siempre el acceso a elementos que pertenecen a esta persona</string>
     <string name="mail_review_allow_owners">Permitir siempre el acceso a elementos que pertenecen a estas personas</string>
+    <string name="chat_actions">Acciones del chat</string>
+    <string name="chat_manage">Gestionar chat</string>
+    <string name="chat_sync_failed">No se pudieron actualizar los chats</string>
+    <string name="composer_first_send_rejected">No se pudo enviar. Se ha conservado tu borrador.</string>
 </resources>

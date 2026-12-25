@@ -19,7 +19,6 @@ import ai.okou.android.designsystem.components.statusandfeedback.OkouChatSkeleto
 import ai.okou.android.designsystem.components.statusandfeedback.OkouEmptyState
 import ai.okou.android.designsystem.foundations.OkouMotion
 import ai.okou.android.designsystem.foundations.OkouSpace
-import ai.okou.android.feature.chatlist.R as ChatListR
 import ai.okou.android.isKeyboardFocus
 import ai.okou.android.rememberContentPresentationSkeleton
 import ai.okou.android.rememberDestinationResumed
@@ -69,7 +68,6 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
-import androidx.compose.runtime.referentialEqualityPolicy
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
@@ -181,13 +179,14 @@ internal data class ConversationActivityRow(
 internal fun ConversationRoute(
     model: ConversationHistoryModel,
     threadId: String,
-    listState: State<ChatListUiState>,
+    threadState: ConversationThreadState,
     modifier: Modifier = Modifier,
     visible: Boolean = true,
-    localMessages: List<ComposerMessagePreview> = emptyList(),
+    localMessages: List<ConversationLocalMessage> = emptyList(),
     onRetryRejectedSend: ((String) -> Unit)? = null,
     historyAvailable: Boolean = true,
     controls: ConversationRunControls? = null,
+    runControlHost: ConversationRunControlHost? = null,
     workflowOpen: Boolean = false,
     feedback: SnackbarHostState? = null,
     feedbackBottomPadding: Dp = 8.dp,
@@ -219,8 +218,8 @@ internal fun ConversationRoute(
     actionUserId: String? = null,
     shareVisit: ConversationShareVisit? = null,
     onShareReply: ((String) -> Boolean)? = null,
-    onForkReply: ((HistoryMessage, ComposerFeedbackSelection?) -> Boolean)? = null,
-    onQuoteSelection: ((ComposerFeedbackSelection) -> Boolean)? = null,
+    onForkReply: ((HistoryMessage, ConversationSelectionQuote?) -> Boolean)? = null,
+    onQuoteSelection: ((ConversationSelectionQuote) -> Boolean)? = null,
     forkReplyId: String? = null,
     shareReplyId: String? = null,
     remoteAccessVerified: Boolean = true,
@@ -240,14 +239,51 @@ internal fun ConversationRoute(
 ) {
     // Deferred work must acknowledge this composition's confirmation, never a newer State.value.
     val interactive = visible && LocalDestinationInteractive.current
+    val latestInteractive by rememberUpdatedState(interactive)
+    val latestOnFollowup by rememberUpdatedState(onFollowup)
+    val latestOnPickAttachment by rememberUpdatedState(onPickAttachment)
+    val latestOnRetryRejectedSend by rememberUpdatedState(onRetryRejectedSend)
+    val canInvokeReplyAction = { latestInteractive && interaction.canAct() }
+    val hasFollowup = onFollowup != null && shareVisit == null
+    val hasPickAttachment = onPickAttachment != null && shareVisit == null
+    val guardedFollowup =
+        remember(hasFollowup, interaction) {
+            if (hasFollowup) {
+                { prompt: String ->
+                    if (latestInteractive && interaction.canAct()) {
+                        latestOnFollowup?.invoke(prompt)
+                    }
+                }
+            } else null
+        }
+    val guardedPickAttachment =
+        remember(hasPickAttachment, interaction) {
+            if (hasPickAttachment) {
+                {
+                    if (latestInteractive && interaction.canAct()) {
+                        latestOnPickAttachment?.invoke()
+                    }
+                }
+            } else null
+        }
+    val hasRetryRejectedSend = onRetryRejectedSend != null
+    val guardedRetryRejectedSend =
+        remember(hasRetryRejectedSend, interaction) {
+            if (hasRetryRejectedSend) {
+                { eventId: String ->
+                    if (latestInteractive && interaction.canAct()) {
+                        latestOnRetryRejectedSend?.invoke(eventId)
+                    }
+                }
+            } else null
+        }
     ScopedEntryLifecycleOwner(
         if (interactive) Lifecycle.State.RESUMED else Lifecycle.State.STARTED,
     ) {
         CompositionLocalProvider(
             LocalDestinationInteractive provides interactive,
-            LocalConversationFollowup provides onFollowup.takeIf { shareVisit == null },
-            LocalConversationAttachmentPicker provides
-                onPickAttachment.takeIf { shareVisit == null },
+            LocalConversationFollowup provides guardedFollowup,
+            LocalConversationAttachmentPicker provides guardedPickAttachment,
         ) {
             // Activity and rows must advance together when history claims a waiting input.
             val state =
@@ -331,7 +367,6 @@ internal fun ConversationRoute(
                 visit?.activityText?.collectAsStateWithLifecycle()?.value?.takeIf {
                     it.runId == summarizeRun
                 }
-            val conversationRow by rememberConversationRow(listState, threadId)
             val confirmedThread = thread != null && !missing && shareVisit == null
             val rowActionContext =
                 remember(
@@ -393,14 +428,15 @@ internal fun ConversationRoute(
                     it.key == followupKey
                 } ?: followupKey?.let { model.cachedFollowup(threadId, state.generation, it) }
             // The composer below offers the suggestion and the stop control.
-            val composerLink = LocalConversationComposerLink.current
-            if (composerLink != null) {
+            if (runControlHost != null) {
                 val suggested = followupResult?.followup?.prompt
                 // Output can still list a run the transcript has finished; only a run shown as
                 // working takes the Send slot.
                 val stoppable = controls.takeIf { execution == HistoryExecution.Running }
-                SideEffect { composerLink.publish(stoppable, suggested) }
-                DisposableEffect(composerLink) { onDispose { composerLink.publish(null, null) } }
+                SideEffect { runControlHost.publish(stoppable, suggested) }
+                DisposableEffect(runControlHost) {
+                    onDispose { runControlHost.publish(null, null) }
+                }
             }
             val incomingTimeline =
                 rememberConversationTimeline(
@@ -423,7 +459,7 @@ internal fun ConversationRoute(
                     PaneFeedbackRetry(
                         feedback,
                         streak,
-                        stringResource(ChatListR.string.chat_sync_failed),
+                        stringResource(UiR.string.chat_sync_failed),
                         retry = model::retry,
                         onDismissed = { acknowledged = true },
                     )
@@ -711,8 +747,11 @@ internal fun ConversationRoute(
                     }
                 }
                 val usageState = usageStore?.state?.collectAsStateWithLifecycle()
-                val canInvokeReplyAction = { interactive && interaction.canAct() }
-                val onForkSelection: ((HistoryMessage, ComposerFeedbackSelection) -> Boolean)? =
+                val onTranscriptQuoteSelection: ((ConversationSelectionQuote) -> Boolean)? =
+                    if (onQuoteSelection != null && shareVisit == null) {
+                        { selection -> canInvokeReplyAction() && onQuoteSelection(selection) }
+                    } else null
+                val onForkSelection: ((HistoryMessage, ConversationSelectionQuote) -> Boolean)? =
                     if (onForkReply != null && shareVisit == null && shareReplyId == null) {
                         { message, selection ->
                             canInvokeReplyAction() && onForkReply(message, selection)
@@ -1011,12 +1050,9 @@ internal fun ConversationRoute(
                         else ->
                             state.cachedConfirmation?.let { cached ->
                                 val canConfirm by
-                                    remember(listState, threadId, cached.readBoundary) {
+                                    remember(threadState, cached.readBoundary) {
                                         derivedStateOf(structuralEqualityPolicy()) {
-                                            listState.value.canConfirmCachedRead(
-                                                threadId,
-                                                cached.readBoundary,
-                                            )
+                                            threadState.canConfirmCachedRead(cached.readBoundary)
                                         }
                                     }
                                 cached.takeIf { canConfirm }
@@ -1070,7 +1106,7 @@ internal fun ConversationRoute(
                         .collect { model.rememberReadingAnchor(threadId, it.anchor) }
                 }
                 val newReplyUnseen =
-                    replyBadge.newReply || (!replyBadge.hasSeenLatest && conversationRow.unread)
+                    replyBadge.newReply || (!replyBadge.hasSeenLatest && threadState.unread)
                 val jumpState =
                     remember(
                         position,
@@ -1732,12 +1768,13 @@ internal fun ConversationRoute(
                                                             artifacts = visibleArtifacts,
                                                             retryRejectedSend =
                                                                 if (
-                                                                    entry.preview?.rejectedSend !=
-                                                                        null &&
-                                                                        onRetryRejectedSend != null
+                                                                    entry.preview?.canRetry ==
+                                                                        true &&
+                                                                        guardedRetryRejectedSend !=
+                                                                            null
                                                                 ) {
                                                                     {
-                                                                        onRetryRejectedSend(
+                                                                        guardedRetryRejectedSend(
                                                                             entry.message.id,
                                                                         )
                                                                     }
@@ -1756,9 +1793,7 @@ internal fun ConversationRoute(
                                                             beforeDiagramResize =
                                                                 beforeRichContentResize,
                                                             onQuoteSelection =
-                                                                if (shareVisit == null)
-                                                                    onQuoteSelection
-                                                                else null,
+                                                                onTranscriptQuoteSelection,
                                                             onForkSelection = onForkSelection,
                                                             externalActions = externalActions,
                                                             failureContent = recovery,
@@ -2106,36 +2141,6 @@ private fun LazyListItemInfo.readingAnchor(
         key as String,
         with(density) { (DefaultTimelineEndClearance.roundToPx() - offset).toDp().value },
     )
-
-internal data class ConversationRow(
-    val chat: ConfirmedChat?,
-    val modelEdits: ConversationModelEdits?,
-    val unread: Boolean,
-)
-
-@Composable
-internal fun rememberListedChat(list: State<ChatListUiState>, threadId: String?) =
-    remember(list, threadId) {
-        // Indicator and pending-action updates reuse the same immutable list.
-        val threads by derivedStateOf(referentialEqualityPolicy()) { list.value.threads }
-        derivedStateOf(structuralEqualityPolicy()) {
-            threadId?.let { id -> threads.firstOrNull { it.id == id } }
-        }
-    }
-
-@Composable
-internal fun rememberConversationRow(
-    list: State<ChatListUiState>,
-    threadId: String,
-): State<ConversationRow> {
-    val chat by rememberListedChat(list, threadId)
-    return remember(list, threadId) {
-        derivedStateOf(structuralEqualityPolicy()) {
-            val state = list.value
-            ConversationRow(chat, state.conversationModelEdits(threadId), state.isUnread(threadId))
-        }
-    }
-}
 
 internal data class ConversationReplyBadge(
     val hasSeenLatest: Boolean = false,

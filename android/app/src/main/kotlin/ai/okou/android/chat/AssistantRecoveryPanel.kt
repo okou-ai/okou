@@ -5,6 +5,7 @@ import ai.okou.android.OkouActionButton
 import ai.okou.android.OkouActionTreatment
 import ai.okou.android.R
 import ai.okou.android.SettingsDetailRow
+import ai.okou.android.WorkspaceConversationEditorActions
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.components.content.ChatCardDetails
 import ai.okou.android.designsystem.components.content.ChatCardHeader
@@ -46,7 +47,7 @@ import java.text.NumberFormat
 internal fun AssistantRecoveryPanel(
     model: AssistantRecoveryModel,
     inputState: State<ComposerState>,
-    composer: ConversationComposerLink,
+    composer: WorkspaceConversationEditorActions,
     target: ComposerTarget,
     failure: HistoryMessage,
     restoreOpenModelAccountsFocus: (() -> Unit)? = null,
@@ -54,14 +55,9 @@ internal fun AssistantRecoveryPanel(
     onOpenClaude: (() -> Unit)? = null,
     onOpenCredits: (() -> Unit)? = null,
     onNewChat: (() -> Unit)? = null,
-    listState: State<ChatListUiState>? = null,
+    savingModelState: State<Boolean>? = null,
 ) {
-    val savingModel by
-        remember(listState, target.threadId) {
-            derivedStateOf(structuralEqualityPolicy()) {
-                target.threadId?.let { id -> listState?.value?.hasPendingModelSwitch(id) } == true
-            }
-        }
+    val savingModel = savingModelState?.value == true
     val outputError =
         if (failure.status == "output.error") {
             failure.blocks

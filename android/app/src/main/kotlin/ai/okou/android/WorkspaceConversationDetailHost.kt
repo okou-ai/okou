@@ -18,7 +18,6 @@ import ai.okou.android.chat.ChatModelPickerState
 import ai.okou.android.chat.ComposerTarget
 import ai.okou.android.chat.ConfirmedChat
 import ai.okou.android.chat.ConversationCodeVisit
-import ai.okou.android.chat.ConversationComposerLink
 import ai.okou.android.chat.ConversationContent
 import ai.okou.android.chat.ConversationContentMaxWidth
 import ai.okou.android.chat.ConversationFailureCard
@@ -43,7 +42,6 @@ import ai.okou.android.chat.ConversationToolbarActionsButton
 import ai.okou.android.chat.ConversationUiState as HistoryConversationUiState
 import ai.okou.android.chat.HistoryInlineReference
 import ai.okou.android.chat.HistoryPhase
-import ai.okou.android.chat.LocalConversationComposerLink
 import ai.okou.android.chat.LocalSendMotion
 import ai.okou.android.chat.NewConversationWelcome
 import ai.okou.android.chat.SendFlightOverlay
@@ -467,15 +465,26 @@ internal fun WorkspaceDetailActionsHost(state: WorkspaceState, frame: WorkspaceF
                 },
         )
     }
+    val manageThread = actionableThread.takeIf { models.chats != null }
+    val toolbarActions = rememberWorkspaceConversationToolbarActions(models.listState, manageThread)
+    val renameFocus =
+        (models.namePresentation?.focusReturn as? WorkspaceRenameTarget.Chat)?.takeIf {
+            it.fromConversation && it.id == session.visibleConversationId
+        }
     ConversationToolbarActions(
-        listState = models.listState,
-        thread = actionableThread.takeIf { models.chats != null },
-        onManage = { target, restore -> models.namePresentation?.manageChat(target, restore) },
-        renameFocus =
-            (models.namePresentation?.focusReturn as? WorkspaceRenameTarget.Chat)?.takeIf {
-                it.fromConversation && it.id == session.visibleConversationId
+        threadId = manageThread?.id,
+        actionState = toolbarActions,
+        onManage =
+            manageThread?.let { selected ->
+                { restore ->
+                    models.namePresentation?.manageChat(
+                        WorkspaceRenameTarget.Chat(selected.id, fromConversation = true),
+                        restore,
+                    )
+                }
             },
-        onRenameFocusFinished = actions::finishRenameFocus,
+        restoreManageFocusKey = renameFocus,
+        onManageFocusRestored = { renameFocus?.let(actions::finishRenameFocus) },
         openResources =
             actionableThread
                 ?.id
@@ -1111,18 +1120,24 @@ internal fun ColumnScope.WorkspaceMainDetailHost(
                 pageReplyShare = pageReplyShare,
                 pageShareChromeConversation = pageShareChromeConversation,
             )
-        var followup by remember(chatTarget, confirmedTarget) { mutableStateOf<String?>(null) }
+        var followup by
+            remember(pageContext.interaction, models.composer, confirmedTarget) {
+                mutableStateOf<String?>(null)
+            }
         val sendMotion = remember { SendMotion() }
-        val composerLink = remember(pageContext.interaction) { ConversationComposerLink() }
+        val composerHost =
+            remember(pageContext.interaction, models.composer) {
+                WorkspaceConversationComposerHost(models.composer)
+            }
         CompositionLocalProvider(
             LocalSendMotion provides sendMotion.takeUnless { rememberReducedMotion() },
-            LocalConversationComposerLink provides composerLink,
         ) {
             WorkspaceConversationTranscriptHost(
                 state = state,
                 frame = frame,
                 pageContext = pageContext,
-                onFollowup = { followup = it },
+                composerHost = composerHost,
+                onFollowup = { if (composerHost.canActOnEditor()) followup = it },
                 titleHeight = titleHeight.takeIf { showsBar },
                 modifier = Modifier.fillMaxWidth().weight(1f),
             )
@@ -1149,6 +1164,7 @@ internal fun ColumnScope.WorkspaceMainDetailHost(
                 state = state,
                 frame = frame,
                 pageContext = pageContext,
+                composerHost = composerHost,
                 followup = followup,
                 onFollowupInserted = { followup = null },
             )
@@ -1193,6 +1209,7 @@ private fun WorkspaceConversationTranscriptHost(
     state: WorkspaceState,
     frame: WorkspaceFrameSnapshot,
     pageContext: WorkspaceMainPageContext,
+    composerHost: WorkspaceConversationComposerHost,
     onFollowup: (String) -> Unit,
     titleHeight: Dp?,
     modifier: Modifier = Modifier,
@@ -1208,7 +1225,6 @@ private fun WorkspaceConversationTranscriptHost(
     val pageDraft = pageContext.pageDraft
     val confirmedTarget = pageContext.confirmedTarget
     val hasComposer = pageContext.hasComposer
-    val composerLink = checkNotNull(LocalConversationComposerLink.current)
     Box(modifier) {
         // Keep the transcript mounted when the list confirms a first send.
         val threadId = pageContext.interaction.threadId
@@ -1311,15 +1327,21 @@ private fun WorkspaceConversationTranscriptHost(
                         attachmentPicker,
                         attachmentPicker?.active,
                         state,
+                        composerHost,
                     ) {
                         conversationAttachmentPickerAction(
-                            hasComposer = hasComposer,
-                            confirmedTarget = confirmedTarget,
-                            draftKey = composerDraftKey,
-                            sharing = attachmentPickerSharing,
-                            attachmentPicker = attachmentPicker,
-                            onLaunch = { state.platform.cancelNotificationRouting() },
-                        )
+                                hasComposer = hasComposer,
+                                confirmedTarget = confirmedTarget,
+                                draftKey = composerDraftKey,
+                                sharing = attachmentPickerSharing,
+                                attachmentPicker = attachmentPicker,
+                                onLaunch = { state.platform.cancelNotificationRouting() },
+                            )
+                            ?.let { launch ->
+                                {
+                                    if (composerHost.canActOnEditor()) launch()
+                                }
+                            }
                     }
                 val controls =
                     if (currentMain) session.runPresentation(models.composerInput) else null
@@ -1357,10 +1379,12 @@ private fun WorkspaceConversationTranscriptHost(
                                 }
                             } else null,
                     )
+                val threadState =
+                    rememberWorkspaceConversationThreadState(models.listState, threadId)
                 ConversationRoute(
                     history,
                     threadId,
-                    models.listState,
+                    threadState,
                     Modifier.fillMaxSize(),
                     visible = LocalDestinationInteractive.current,
                     localMessages =
@@ -1370,10 +1394,11 @@ private fun WorkspaceConversationTranscriptHost(
                     interaction = pageContext.interaction,
                     onRetryRejectedSend =
                         composer?.let {
-                            { eventId -> composerLink.retryRejectedSend(threadId, eventId) }
+                            { eventId -> composerHost.retryRejectedSend(threadId, eventId) }
                         },
                     historyAvailable = historyAvailable,
                     controls = controls,
+                    runControlHost = composerHost,
                     workflowOpen = chrome.workflowOverlay.open,
                     feedback =
                         session.conversationSnackbar.takeIf {
@@ -1414,7 +1439,14 @@ private fun WorkspaceConversationTranscriptHost(
                         },
                     onForkReply =
                         if (canForkReply) {
-                            { output, selection -> actions.openFork(threadId, output, selection) }
+                            { output, selection ->
+                                composerHost.canActOnEditor() &&
+                                    actions.openFork(
+                                        threadId,
+                                        output,
+                                        selection?.toComposerFeedbackSelection(),
+                                    )
+                            }
                         } else null,
                     onQuoteSelection =
                         if (
@@ -1426,7 +1458,7 @@ private fun WorkspaceConversationTranscriptHost(
                                 canQuoteDraft
                         ) {
                             { selection ->
-                                composer.addFeedback(confirmedTarget, selection).also {
+                                composerHost.quoteSelection(confirmedTarget, selection).also {
                                     if (it) state.platform.cancelNotificationRouting()
                                 }
                             }
@@ -1521,10 +1553,18 @@ private fun WorkspaceConversationTranscriptHost(
                     val recovery = models.recovery
                     val input = models.composerInput
                     if (recovery != null && input != null && confirmedTarget != null) {
+                        val savingModelState =
+                            remember(models.listState, confirmedTarget.threadId) {
+                                derivedStateOf(structuralEqualityPolicy()) {
+                                    confirmedTarget.threadId?.let { id ->
+                                        models.listState.value.hasPendingModelSwitch(id)
+                                    } == true
+                                }
+                            }
                         AssistantRecoveryPanel(
                             recovery,
                             input,
-                            composerLink,
+                            composerHost,
                             confirmedTarget,
                             failure = failure,
                             restoreOpenModelAccountsFocus =
@@ -1542,7 +1582,7 @@ private fun WorkspaceConversationTranscriptHost(
                             },
                             onOpenCredits = actions::openCreditsRecovery,
                             onNewChat = { actions.openRecoveryNewChat(confirmedTarget.projectId) },
-                            listState = models.listState,
+                            savingModelState = savingModelState,
                         )
                     } else {
                         ConversationFailureCard(failure)
@@ -1577,6 +1617,7 @@ private fun WorkspaceConversationBottomBar(
     state: WorkspaceState,
     frame: WorkspaceFrameSnapshot,
     pageContext: WorkspaceMainPageContext,
+    composerHost: WorkspaceConversationComposerHost,
     followup: String?,
     onFollowupInserted: () -> Unit,
 ) {
@@ -1646,7 +1687,7 @@ private fun WorkspaceConversationBottomBar(
                         Modifier.widthIn(max = ConversationContentMaxWidth).pointerInput(Unit) {},
                     followup = followup,
                     onFollowupInserted = onFollowupInserted,
-                    conversationHost = LocalConversationComposerLink.current,
+                    conversationHost = composerHost,
                     isCurrentDestination = pageContext.interaction::canAct,
                     beforeSend = {
                         if (session.wideWelcome) {

@@ -4,7 +4,6 @@ import ai.okou.android.auth.*
 import ai.okou.android.chat.*
 import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
-import ai.okou.android.feature.chatlist.R as ChatListR
 import ai.okou.android.feature.composer.R as ComposerR
 import android.app.Activity
 import android.content.*
@@ -99,7 +98,7 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
         val input = tag("message_input")
         val send = desc("Send")
         val destination = unmergedTag("composer_destination")
-        val message = str(ComposerR.string.composer_first_send_rejected)
+        val message = str(UiR.string.composer_first_send_rejected)
         val inFeedback = feedbackMatcher(message)
         val notice = node(inFeedback)
         val pending = checkNotNull(editor?.uiState?.value?.entry(ComposerTarget())?.pending)
@@ -150,7 +149,7 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
         openChat("Personal chat", capture = false)
         app.sendGate.countDown()
         awaitConversation { editor?.uiState?.value?.entry(ComposerTarget())?.text == prompt }
-        val notice = text(str(ComposerR.string.composer_first_send_rejected))
+        val notice = text(str(UiR.string.composer_first_send_rejected))
         notice.assertDoesNotExist()
         clickThrough(back, text("New Message"))
         input.assertTextContains(prompt)
@@ -380,7 +379,7 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
         node(stop).assertIsDisplayed().assertHasClickAction()
         tag("conversation").performScrollToIndex(12)
         waitExists(hasTestTag("conversation_jump"), 5_000)
-        desc(str(ChatListR.string.chat_actions)).assertIsDisplayed()
+        desc(str(UiR.string.chat_actions)).assertIsDisplayed()
         node(stop).assertIsDisplayed().assertHasClickAction()
     }
 

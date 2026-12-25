@@ -16,7 +16,6 @@ import ai.okou.android.chat.ConversationHistoryModel
 import ai.okou.android.chat.ConversationUiState
 import ai.okou.android.chat.WorkspaceSearchModel
 import ai.okou.android.chat.WorkspaceSearchType
-import ai.okou.android.chat.rememberListedChat
 import ai.okou.android.state.ConversationLinkReturn
 import ai.okou.android.state.SettingsDestination
 import ai.okou.android.state.WorkflowConnectorVisit

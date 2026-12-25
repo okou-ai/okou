@@ -301,7 +301,7 @@ class ChatUpdatesModelTest {
         val preview =
             ConversationMessage(
                 listOf(input),
-                preview = ComposerMessagePreview(input.id, CHAT_PERSONAL, "Hello"),
+                preview = ConversationLocalMessage(input.id, "Hello"),
             )
         val sent = motionFrame(listOf(preview), preview = input.id)
         assertEquals(Entrance.Row, presented.arrivals(sent)?.rows?.get(preview.key)?.entrance)

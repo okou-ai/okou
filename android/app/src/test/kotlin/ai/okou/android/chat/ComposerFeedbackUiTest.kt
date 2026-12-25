@@ -7,6 +7,7 @@ import ai.okou.android.chat.ComposerFeedbackBlock as Block
 import ai.okou.android.chat.ComposerFeedbackMailStatus as MailStatus
 import ai.okou.android.chat.ComposerFeedbackSelection as Selection
 import ai.okou.android.chat.ComposerTextGap as TextGap
+import ai.okou.android.chat.ConversationSelectionQuote as Quote
 import ai.okou.android.chat.ConversationTextContextMenuKeys as MenuKeys
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.foundations.LocalOkouColors
@@ -223,8 +224,8 @@ internal class ComposerFeedbackUiTest : TextSelectionFixture() {
     private fun openReplyMenu(
         reply: HistoryMessage,
         label: String,
-        onQuote: ((Selection) -> Boolean)? = { true },
-        onFork: ((HistoryMessage, Selection) -> Boolean)? = { _, _ -> true },
+        onQuote: ((Quote) -> Boolean)? = { true },
+        onFork: ((HistoryMessage, Quote) -> Boolean)? = { _, _ -> true },
         inputMode: InputModeManager? = null,
     ): Pair<CapturingToolbarProvider, List<TextContextMenuItem>> {
         val provider =
@@ -239,8 +240,8 @@ internal class ComposerFeedbackUiTest : TextSelectionFixture() {
         reply: HistoryMessage,
         mermaid: ConversationMermaidRenderer? = null,
         onOpenFullCode: (ConversationCodeTarget) -> Unit = {},
-        onQuote: (Selection) -> Boolean = { true },
-        onFork: (HistoryMessage, Selection) -> Boolean = { _, _ -> true },
+        onQuote: (Quote) -> Boolean = { true },
+        onFork: (HistoryMessage, Quote) -> Boolean = { _, _ -> true },
     ): CapturingToolbarProvider {
         val codeActions =
             ConversationCodeActions(
@@ -573,8 +574,8 @@ internal class ComposerFeedbackUiTest : TextSelectionFixture() {
     fun completedForkableAssistantReplyInjectsQuoteAndForkIntoNativeContextMenu() {
         val text = "Alpha bravo charlie delta echo."
         val reply = assistantReply(text, seqId = 7)
-        var quoted: Selection? = null
-        var forked: Pair<HistoryMessage, Selection>? = null
+        var quoted: Quote? = null
+        var forked: Pair<HistoryMessage, Quote>? = null
         val (provider, items) =
             openReplyMenu(
                 reply,
@@ -613,7 +614,7 @@ internal class ComposerFeedbackUiTest : TextSelectionFixture() {
     fun aSelectedWorkflowStepKeepsItsActionsWhenAConfirmationArrives() {
         val card = recapEvent(1)
         var history by mutableStateOf(projectEvents(card))
-        var quoted: Selection? = null
+        var quoted: Quote? = null
         var forked: HistoryMessage? = null
         val provider = renderWithContextMenu {
             ConversationMessageRow(
@@ -670,7 +671,7 @@ internal class ComposerFeedbackUiTest : TextSelectionFixture() {
     fun forkableAssistantReplyStillInjectsForkWhenQuoteIsUnavailable() {
         val text = "Forkable unsupported reply."
         val reply = assistantReply(text, seqId = 9)
-        var forked: Pair<HistoryMessage, Selection>? = null
+        var forked: Pair<HistoryMessage, Quote>? = null
         val (provider, items) =
             openReplyMenu(
                 reply,
@@ -738,7 +739,7 @@ internal class ComposerFeedbackUiTest : TextSelectionFixture() {
     fun prioritizedSelectAllSelectsFullReplyAndKeepsTouchToolbarOpen() {
         val text = "Alpha bravo charlie delta echo."
         val reply = assistantReply(text, seqId = 11)
-        var quoted: Selection? = null
+        var quoted: Quote? = null
         val (provider, items) =
             openReplyMenu(
                 reply,
@@ -860,8 +861,8 @@ internal class ComposerFeedbackUiTest : TextSelectionFixture() {
                 )
                 .joinToString("\n\n")
         val reply = assistantReply(markdown, seqId = 19)
-        val quoted = mutableListOf<Selection>()
-        val forked = mutableListOf<Selection>()
+        val quoted = mutableListOf<Quote>()
+        val forked = mutableListOf<Quote>()
         val openedFullCode = mutableListOf<ConversationCodeTarget>()
         val provider =
             renderMarkdownReply(

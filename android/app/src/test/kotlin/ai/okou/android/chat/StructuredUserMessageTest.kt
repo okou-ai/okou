@@ -63,7 +63,13 @@ class StructuredUserMessageTest {
         )
 
     private fun optimisticMessage(preview: ComposerMessagePreview) =
-        conversationContent(null, RunOutputState(), CHAT_PERSONAL, listOf(preview), emptySet())
+        conversationContent(
+                null,
+                RunOutputState(),
+                CHAT_PERSONAL,
+                listOf(preview.toConversationLocalMessage()),
+                emptySet(),
+            )
             .messages
             .single()
             .message

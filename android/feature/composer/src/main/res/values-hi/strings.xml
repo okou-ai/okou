@@ -10,7 +10,6 @@
     </plurals>
     <string name="composer_accept_followup">सुझाव स्वीकार करें</string>
     <string name="composer_empty_prompt">मैं कैसे मदद कर सकता हूँ?</string>
-    <string name="composer_first_send_rejected">संदेश नहीं भेजा जा सका। आपका ड्राफ़्ट सुरक्षित है।</string>
     <string name="composer_message">संदेश</string>
     <string name="composer_model_attention">मॉडल सेटिंग्स पर ध्यान देना ज़रूरी है</string>
     <string name="composer_model_settings">मॉडल सेटिंग्स</string>

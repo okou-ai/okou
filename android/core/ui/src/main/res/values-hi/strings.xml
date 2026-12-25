@@ -174,4 +174,8 @@
     <string name="mail_review_allow_draft">Okou को ईमेल के ड्राफ़्ट पढ़ने की हमेशा अनुमति दें</string>
     <string name="mail_review_allow_owner">इस व्यक्ति के स्वामित्व वाली सामग्री को ऐक्सेस करने की हमेशा अनुमति दें</string>
     <string name="mail_review_allow_owners">इन लोगों के स्वामित्व वाली सामग्री को ऐक्सेस करने की हमेशा अनुमति दें</string>
+    <string name="chat_actions">चैट की कार्रवाइयाँ</string>
+    <string name="chat_manage">चैट मैनेज करें</string>
+    <string name="chat_sync_failed">चैट अपडेट नहीं हो सकीं</string>
+    <string name="composer_first_send_rejected">संदेश नहीं भेजा जा सका। आपका ड्राफ़्ट सुरक्षित है।</string>
 </resources>

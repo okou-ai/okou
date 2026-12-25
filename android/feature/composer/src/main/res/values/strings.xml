@@ -10,7 +10,6 @@
     </plurals>
     <string name="composer_accept_followup">Accept suggestion</string>
     <string name="composer_empty_prompt">What can I help with?</string>
-    <string name="composer_first_send_rejected">Couldn’t send. Your draft is kept.</string>
     <string name="composer_message">Message</string>
     <string name="composer_model_attention">Model settings need attention</string>
     <string name="composer_model_settings">Model settings</string>

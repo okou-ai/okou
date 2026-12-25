@@ -1995,7 +1995,7 @@ internal class ChatListRootTest : ChatListRootTestFixture() {
         val timelineBounds = timeline.bounds()
         val composerBounds = composer.bounds()
         val replyBounds = reply.bounds()
-        val sync = hasText(str(ChatListR.string.chat_sync_failed))
+        val sync = hasText(str(UiR.string.chat_sync_failed))
         val successfulRows = app.fixture.historyRows
         app.fixture.historyRows = { httpStatusResponse(503) }
         try {
@@ -2073,7 +2073,7 @@ internal class ChatListRootTest : ChatListRootTestFixture() {
         openFilter("Archived")
         val empty = text("No archived chats")
         val emptyBounds = empty.bounds()
-        val notice = str(ChatListR.string.chat_sync_failed)
+        val notice = str(UiR.string.chat_sync_failed)
         val normalEvents = app.fixture.events
         app.fixture.events = { httpStatusResponse(503) }
         refreshWorkspaceChats()
