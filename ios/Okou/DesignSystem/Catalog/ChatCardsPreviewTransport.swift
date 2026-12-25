@@ -39,6 +39,14 @@
         sendBinary(url: url, contentType: "application/zip", data: Self.sampleZipData())
         return
       }
+      if request.httpMethod == "POST", url.lastPathComponent == "send-reviewed",
+        ProcessInfo.processInfo.arguments.contains("--gmail-send-failures"),
+        let index = Self.gmailDraftIDs.firstIndex(
+          of: url.deletingLastPathComponent().lastPathComponent)
+      {
+        sendGmailFailure(url: url, host: host, index: index)
+        return
+      }
       let json = responseJSON(for: url, host: host)
       sendJSON(url: url, body: json)
     }
@@ -210,6 +218,26 @@
 
     // --chat-cards --gmail-drafts exercises the native review with no signed-in account.
     static let gmailDraftIDs = (44...46).map { "75000000-0000-4000-8000-0000000000\($0)" }
+
+    /// Exercise a rejection, an unresolved conflict, and a failure racing a completed send.
+    private func sendGmailFailure(url: URL, host: String, index: Int) {
+      if index == 1 {
+        sendJSON(
+          url: url,
+          body: #"{"error":{"code":"CONFLICT","message":"This draft is no longer available"}}"#,
+          status: 409)
+        return
+      }
+      let message: String
+      if index == 0 {
+        message = "Gmail could not verify the draft. Review it in Gmail."
+      } else {
+        Self.states.withLock { $0[host, default: [:]][Self.gmailDraftIDs[index]] = "sent" }
+        message = "This review expired or the message changed. Refresh it before continuing."
+      }
+      sendJSON(
+        url: url, body: #"{"error":{"code":"BAD_REQUEST","message":"\#(message)"}}"#, status: 400)
+    }
 
     private func gmailDraftJSON(id: String, host: String, trash: Bool) -> String {
       let status = Self.states.withLock { map -> String in
@@ -435,10 +463,10 @@
       return "{}"
     }
 
-    private func sendJSON(url: URL, body: String) {
+    private func sendJSON(url: URL, body: String, status: Int = 200) {
       guard
         let response = HTTPURLResponse(
-          url: url, statusCode: 200, httpVersion: "HTTP/1.1",
+          url: url, statusCode: status, httpVersion: "HTTP/1.1",
           headerFields: ["Content-Type": "application/json"])
       else { return }
       client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)

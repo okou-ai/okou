@@ -134,6 +134,63 @@ final class MailReviewDecisionTests: XCTestCase {
     XCTAssertEqual(batch.lastResult?.succeeded, 1)
   }
 
+  func testReviewedGmailRejectionShowsTheServerReasonAndCountsOneFailedAttempt() async throws {
+    let fixture = Mail()
+    let id = ids[0]
+    fixture.state.withLock { $0.drafts[id]?.sendErrorOnce = 400 }
+    let scope = try mailReview(fixture, reviewedGmail: true)
+    let batch = scope.batch
+    await batch.load()
+    await batch.send(ids: [id])
+    let notice = try XCTUnwrap(scope.graph.get(batch.items).first?.attempt.sendNotice)
+    XCTAssertEqual(notice.message, "Isolated mail failure")
+    XCTAssertEqual(notice.batchID, Mail.batchID)
+    XCTAssertEqual(batch.lastResult?.failed, 1)
+    XCTAssertTrue(batch.readyIDs.contains(id))
+    XCTAssertEqual(fixture.postedIDs, [id])
+    await batch.refresh()
+    XCTAssertNil(try scope.graph.get(batch.items).first?.attempt.sendNotice)
+    XCTAssertEqual(fixture.postedIDs, [id])
+  }
+
+  func testReviewedGmailConflictKeepsSendLockedWhenTheReadStillFindsADraft() async throws {
+    let fixture = Mail()
+    let id = ids[0]
+    fixture.state.withLock {
+      $0.drafts[id]?.gmailReview = "ready"
+      $0.drafts[id]?.sendErrorOnce = 409
+      $0.drafts[id]?.sendErrorCodeOnce = "CONFLICT"
+    }
+    let registry = mailRegistry(fixture, reviewedGmail: true)
+    let card = registry.mailDraft(id)
+    await card.load()
+    await card.send()
+    let review = try registry.stateStore.get(card.review)
+    XCTAssertEqual(review.attempt.sendNotice?.message, "Isolated mail failure")
+    XCTAssertEqual(review.draft?.status, .draft)
+    XCTAssertTrue(review.attempt.requiresReadback)
+    await card.refresh()
+    await card.send()
+    XCTAssertEqual(fixture.postedIDs, [id])
+  }
+
+  func testReviewedGmailRateLimitStopsTheBatchWithoutReadingOrSendingAgain() async throws {
+    let fixture = Mail()
+    let id = ids[0]
+    fixture.state.withLock {
+      $0.drafts[id]?.sendErrorOnce = 409
+      $0.drafts[id]?.sendErrorCodeOnce = "MAIL_RATE_LIMITED"
+    }
+    let batch = try mailReview(fixture, reviewedGmail: true).batch
+    await batch.load()
+    await batch.send(ids: [id, ids[1]])
+    XCTAssertEqual(fixture.postedIDs, [id])
+    XCTAssertEqual(fixture.readCount(id), 1)
+    XCTAssertEqual(batch.lastResult?.notStarted, 2)
+    XCTAssertEqual(batch.lastResult?.failed, 0)
+    XCTAssertEqual(batch.readyIDs, ids)
+  }
+
   func testAPartiallyProcessedBatchRetiresOnlyThoseAlreadySent() async throws {
     let fixture = Mail()
     fixture.state.withLock { $0.drafts[ids[3]]?.batchSendOutcomeOnce = "failed" }

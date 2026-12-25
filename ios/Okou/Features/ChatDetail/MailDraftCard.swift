@@ -167,7 +167,9 @@ private struct MailDraftCardContent: View {
       ) {
         detailSections
       } footer: {
-        footerActions
+        MailDraftFooter(notices: [attempt.sendNotice].compactMap { $0 }) {
+          footerActions
+        }
       }
       .sensoryFeedback(.success, trigger: attempt.sentCount)
       .onChange(of: reviewsGmail) { confirmsSend = nil }
@@ -214,7 +216,7 @@ private struct MailDraftCardContent: View {
   }
 
   @ViewBuilder private var detailSections: some View {
-    if let error = attempt.error {
+    if case .inline(let error) = attempt.error {
       Section {
         OkouApprovalStatusRow(message: error, icon: "circle-alert", tone: .destructive)
       }
@@ -405,6 +407,33 @@ private struct MailDraftCardContent: View {
     case .sending: String(localized: "Sending…")
     case .sent: String(localized: "Sent")
     case .deleted: String(localized: "Discarded")
+    }
+  }
+}
+
+/// Only a failure arriving while this sheet is open should appear. Reopening a draft
+/// or refreshing its status must not replay an earlier send's feedback.
+struct MailDraftFooter<Actions: View>: View {
+  let notices: [MailSendNotice]
+  var batchID: String?
+  @ViewBuilder let actions: () -> Actions
+  @State private var visible: MailSendNotice?
+
+  var body: some View {
+    VStack(spacing: OkouSpace.sm) {
+      if let visible {
+        ChatFeedbackSurface(
+          message: visible.message, icon: "circle-alert", showsDismiss: false,
+          autoDismissAfter: .seconds(6), action: {},
+          dismiss: { if self.visible?.id == visible.id { self.visible = nil } }
+        )
+        .id(visible.id)
+      }
+      actions()
+    }
+    .onChange(of: notices) { previous, current in
+      let seen = Set(previous.map(\.id))
+      visible = current.last { $0.batchID == batchID && !seen.contains($0.id) }
     }
   }
 }

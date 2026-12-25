@@ -2,17 +2,35 @@ import ChatData
 import Foundation
 import Synchronization
 
+struct MailSendNotice: Equatable, Identifiable {
+  let id = UUID()
+  let batchID: String?
+  let message: String
+}
+
+/// A reviewed send can fail even when the next read finds a sent draft. Keep the
+/// attempt outcome for batch accounting without pinning its message to the draft.
+enum MailDraftFailure: Equatable {
+  case inline(String)
+  case reviewedSend(MailSendNotice)
+}
+
 /// The explicit Send or Discard: whether it is running, whether its outcome still needs a
 /// read-only check, its failure, and how many sends the provider confirmed.
 struct MailDraftAttempt: Equatable {
   var isWorking = false
   var requiresReadback = false
-  var error: String?
+  var error: MailDraftFailure?
   var sentCount = 0
   var isReviewingGmail = false
   var gmailReview: GmailSendReview?
   // A rejection or paused approval still requires a fresh read before explicit retry.
   var canRetryAfterRead = false
+
+  var sendNotice: MailSendNotice? {
+    guard case .reviewedSend(let notice) = error else { return nil }
+    return notice
+  }
 }
 
 /// Atomic review state updated by full reads, streamed batch headers, and local mutations.
@@ -216,7 +234,7 @@ struct MailDraftMutationFailure {
       sending && code == MailDraftCardStore.rateLimitedCode
       && (status == 400 || status == 429 || (reviewedGmail && status == 409))
     isRateLimited = rateLimited
-    if rateLimited {
+    if rateLimited || reviewedGmail {
       message = ChatRequestFailure.message(for: error)
     } else if let failure = apiError, sending, failure.statusCode == 400 {
       message = String(localized: "The mail provider rejected this email. Check the recipients.")
