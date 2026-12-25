@@ -7,6 +7,7 @@ import {
   type AttachmentPreviewSignals,
 } from "../attachment-resource-url.ts";
 import { command, computed, state } from "ccstate";
+import { showImagesInSidebar$ } from "../image-preview-mode.ts";
 import { openArtifactSidebar$ } from "../chat-page/panel-coordinator.ts";
 import {
   createMarkdownPreviewTree,
@@ -249,6 +250,9 @@ export const openLightboxInSplitView$ = command(
     if (
       set(openArtifactSidebar$, attachmentSidebarRef(preview), preview.threadId)
     ) {
+      if (preview.kind === "image") {
+        set(showImagesInSidebar$);
+      }
       set(closeLightboxWithDialogExit$, signal);
     }
   },

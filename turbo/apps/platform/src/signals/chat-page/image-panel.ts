@@ -8,6 +8,7 @@ import { command, computed, state } from "ccstate";
 import { selectArtifactPreviewSessions$ } from "../artifact-preview-sessions.ts";
 import { createAttachmentPreviewSignals } from "../attachment-resource-url.ts";
 import { queryChatEventDatabase$ } from "../chat-database/signals.ts";
+import { imagePreviewFullscreen$ } from "../image-preview-mode.ts";
 import { resetSignal, throwIfAbort } from "../utils.ts";
 import { createZoomableImageCanvasSignals } from "../zoomable-image-canvas.ts";
 import { createMessageArtifactDetails } from "./chat-artifact-preview.ts";
@@ -16,7 +17,6 @@ import { galleryCandidates } from "./image-gallery.ts";
 import type { ArtifactRef } from "./thread-panel.ts";
 
 export const imagePanelCanvas = createZoomableImageCanvasSignals();
-const fullscreen$ = state(false);
 const resetImage$ = resetSignal();
 
 export const imageLocation$ = computed((get) => {
@@ -140,7 +140,7 @@ export const imagePanel$ = computed((get) => {
         : undefined,
     previous: images?.[index - 1]?.id,
     next: index < 0 ? undefined : images?.[index + 1]?.id,
-    fullscreen: get(fullscreen$),
+    fullscreen: get(imagePreviewFullscreen$),
   };
 });
 
@@ -191,7 +191,6 @@ export const setupImagePanel$ = command(
         set(request$, null);
         set(snapshot$, null);
         set(selection$, null);
-        set(fullscreen$, false);
       },
       { once: true },
     );
@@ -204,12 +203,6 @@ export const setupImagePanel$ = command(
   },
 );
 
-export const toggleImageFullscreen$ = command(({ set }) => {
-  set(imagePanelCanvas.reset$);
-  set(fullscreen$, (active) => {
-    return !active;
-  });
-});
 export const navigateGallery$ = command(
   ({ get, set }, target: "previous" | "next" | number) => {
     const panel = get(imagePanel$);

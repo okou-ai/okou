@@ -1,3 +1,8 @@
+import { useTogglePanelFullscreen } from "./use-panel-actions.ts";
+import {
+  imagePreviewFullscreen$,
+  toggleImagePreviewFullscreen$,
+} from "../../signals/image-preview-mode.ts";
 import type { ToolPanel } from "../../signals/chat-page/tool-panel.ts";
 import { ArtifactPreviewContent } from "./artifact-preview-content.tsx";
 import type { ArtifactDeletionOrigin } from "../../signals/artifact-deletion-origin.ts";
@@ -68,9 +73,7 @@ type ArtifactSidebarContentProps = {
   actionsPending?: boolean;
   artifactId?: string;
   artifactKind?: ChatThreadArtifactFile["artifactKind"];
-  artifactRef: ArtifactRef;
   readOwner$?: ArtifactDownloadSyncTarget["readOwner$"];
-  fullscreenState: ArtifactSidebarFullscreenState;
   imageCanvasSignals: ZoomableImageCanvasSignals;
   imageNavigation?: ArtifactImageNavigationActions;
   imagePosition?: string;
@@ -85,7 +88,13 @@ type ArtifactSidebarContentProps = {
   syncTarget?: ArtifactDownloadSyncTarget;
   text$?: TextPreviewComputed;
   threadId?: string;
-};
+} & (
+  | {
+      artifactRef: ArtifactRef;
+      fullscreenState: ArtifactSidebarFullscreenState;
+    }
+  | { artifactRef: ArtifactRef & { kind: "image" }; fullscreenState?: never }
+);
 
 export function ArtifactSidebar({
   artifactRef,
@@ -145,6 +154,20 @@ function useMarkdownArtifactSelection(
   return splitView && !fullscreen ? selection : undefined;
 }
 
+// Galleries, individual attachments and library images share one choice.
+function useArtifactFullscreen(
+  kind: ArtifactRef["kind"],
+  canvas: ZoomableImageCanvasSignals,
+  panel: ArtifactSidebarFullscreenState | undefined,
+): ArtifactSidebarFullscreenState {
+  const active = useGet(imagePreviewFullscreen$);
+  const toggle = useTogglePanelFullscreen(
+    toggleImagePreviewFullscreen$,
+    canvas,
+  );
+  return kind === "image" || !panel ? { active, toggle } : panel;
+}
+
 export function ArtifactSidebarContent({
   viewerOnly = false,
   actionsPending = false,
@@ -167,9 +190,13 @@ export function ArtifactSidebarContent({
   text$,
   threadId,
 }: ArtifactSidebarContentProps) {
-  const fullscreen = fullscreenState.active;
+  const { active: fullscreen, toggle: toggleFullscreen } =
+    useArtifactFullscreen(
+      artifactRef.kind,
+      imageCanvasSignals,
+      fullscreenState,
+    );
   const selection = useMarkdownArtifactSelection(markdownSelection, fullscreen);
-  const toggleFullscreen = fullscreenState.toggle;
   // A new selection can resolve its name before its media and download URL.
   // Never pair that name with a previous document's resolved URLs.
   const resource = useLoadable(

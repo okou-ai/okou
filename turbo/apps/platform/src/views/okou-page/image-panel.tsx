@@ -13,7 +13,6 @@ import {
   imagePanelCanvas,
   navigateGallery$,
   readImageOwner$,
-  toggleImageFullscreen$,
   type ImagePanelState,
 } from "../../signals/chat-page/image-panel.ts";
 import { closeWorkspacePanel$ } from "../../signals/chat-page/panel-coordinator.ts";
@@ -25,9 +24,8 @@ import { ThreadPanelHeader } from "./workspace-panel-header.tsx";
 export function ImagePanel({ panel }: { readonly panel: ImagePanelState }) {
   const { t } = useTranslation();
   const close = useClosePanel(closeWorkspacePanel$);
-  const toggle = useSet(toggleImageFullscreen$);
   const move = useSet(navigateGallery$);
-  const { current, previous, next, thumbnails, threadId, fullscreen } = panel;
+  const { current, previous, next, thumbnails, threadId } = panel;
   const gallery = useLoadable(imageGalleryRequest$);
   const loading =
     gallery.state === "loading" ||
@@ -77,7 +75,6 @@ export function ImagePanel({ panel }: { readonly panel: ImagePanelState }) {
             }
           : undefined,
       }}
-      fullscreenState={{ active: fullscreen, toggle }}
       deletionOrigin={{ kind: "image-panel" }}
       onClose={close}
     />
