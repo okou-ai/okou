@@ -102,7 +102,6 @@ class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
         val identity: PreviewIdentity,
         val sourceChatId: String? = null,
         val imageKey: MemoryCache.Key? = null,
-        val isFittedImage: Boolean = false,
     ) {
         val effectiveChatId: String?
             get() = state.info?.sourceChatId ?: sourceChatId
@@ -1390,7 +1389,7 @@ class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
         val active = activePreviews[preview.id] ?: return
         val sourceChatId =
             preview.info?.sourceChatId ?: active.effectiveChatId ?: contextChatIdFor(preview.id)
-        previews[preview.id] =
+        val stored =
             when (val content = preview.content) {
                 is ArtifactContent.Image ->
                     active.copy(
@@ -1407,16 +1406,11 @@ class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
                             ),
                         sourceChatId = sourceChatId,
                     )
-                else ->
-                    active.copy(
-                        state = preview,
-                        sourceChatId = sourceChatId,
-                        imageKey = fitted,
-                        isFittedImage = fitted != null,
-                    )
+                else -> active.copy(state = preview, sourceChatId = sourceChatId, imageKey = fitted)
             }
-        if (fitted == null) {
-            val documents = previews.values.filterNot { it.isFittedImage }
+        previews[preview.id] = stored
+        if (stored.state.content != null) {
+            val documents = previews.values.filter { it.state.content != null }
             if (documents.size > 3) {
                 val evictedId = documents.first().state.id
                 previews.remove(evictedId)
