@@ -22,6 +22,7 @@ import userEvent from "@testing-library/user-event";
 import {
   captureTemplateSubmission,
   deck,
+  serveDeck,
 } from "./template-submission-fixtures.ts";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { PRESENTATION_TEMPLATE_PICKER_ITEMS } from "@okouai/core/presentation-template-items";
@@ -109,6 +110,7 @@ test("Keyboard preview still starts when the pointer passes over another present
 });
 
 test("opening a template preview stops active hover clips and reopens with the saved theme", async () => {
+  serveDeck(context, "<section data-slide>Revenue</section>");
   await setupPage({ context, path: "/", host: "app.okou.ai" });
   click(await findAction("button", "Presentation"));
   const tideCover = await findAction("button", "Tide");
@@ -138,6 +140,7 @@ test("opening a template preview stops active hover clips and reopens with the s
 test.each([false, true])(
   "color swatches open the existing preview without applying the template (template page: %s)",
   async (page) => {
+    serveDeck(context, "<section data-slide>Revenue</section>");
     await setupPage({
       context,
       path: "/",
