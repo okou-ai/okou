@@ -204,6 +204,8 @@ class RemoteDeviceDirectoryModel(
     private var open = false
     private var catalogOpen = false
     private var accessAtReadStart = 0
+    private var directoryInvalidationVersion = 0L
+    private var invalidationVersionAtReadStart = 0L
     private var foreground = true
     private var selectedDeviceId: String? = null
 
@@ -212,7 +214,10 @@ class RemoteDeviceDirectoryModel(
             scope = viewModelScope,
             canRead = ::canLoad,
             onStart = ::markDirectoryRefreshStarted,
-            read = { service.listDevices() },
+            read = {
+                invalidationVersionAtReadStart = directoryInvalidationVersion
+                service.listDevices()
+            },
             onSuccess = ::onDirectoryLoaded,
             onFailure = { _, denied -> onDirectoryFailed(denied) },
             onFinish = {
@@ -494,7 +499,7 @@ class RemoteDeviceDirectoryModel(
     }
 
     fun onExternalChange() {
-        mutableState.update { it.copy(directoryConfirmedAt = null) }
+        invalidateDirectory()
         directoryRead.refresh()
     }
 
@@ -617,7 +622,7 @@ class RemoteDeviceDirectoryModel(
             }
             updateConfirmedDevice(deviceId) { it.copy(sharing = audience) }
             onDirectoryMutated()
-            refreshDirectoryAfterMutation(invalidateIfClosed = false)
+            refreshDirectoryAfterMutation(invalidate = false)
         }
     }
 
@@ -659,7 +664,7 @@ class RemoteDeviceDirectoryModel(
                 }
             updateConfirmedDevice(deviceId) { it.copy(displayName = confirmedName) }
             onDirectoryMutated()
-            refreshDirectoryAfterMutation(invalidateIfClosed = false)
+            refreshDirectoryAfterMutation(invalidate = false)
         }
     }
 
@@ -695,22 +700,26 @@ class RemoteDeviceDirectoryModel(
             },
         ) {
             retryUnexecutedWrite(canWrite = authorized) { service.deleteDevice(deviceId) }
-            directoryRead.cancel()
+            val invalidated = mutableState.value.directoryConfirmedAt == null
+            val replaceRead = canLoad() && directoryRead.running && invalidated
+            if (!replaceRead) {
+                directoryRead.cancel()
+            }
             removedHostIds.forEach { presenceJobs.remove(it)?.cancel() }
             probedHostsThisVisit -= removedHostIds
             mutableState.update { current ->
                 current.copy(
                     devices = current.devices?.filterNot { it.id == deviceId },
-                    directoryConfirmedAt =
-                        if (current.devices != null) snapshotClock.markNow()
-                        else current.directoryConfirmedAt,
-                    directoryRefreshing = false,
-                    directoryStartedAt = null,
+                    directoryRefreshing = if (replaceRead) current.directoryRefreshing else false,
+                    directoryStartedAt = if (replaceRead) current.directoryStartedAt else null,
                     presenceByHostId = current.presenceByHostId - removedHostIds,
                     updatingDeviceVersions = current.updatingDeviceVersions - deviceId,
                     detailFeedback =
                         current.detailFeedback.filterNot { it.value.deviceId == deviceId },
                 )
+            }
+            if (replaceRead) {
+                directoryRead.replace()
             }
             onDirectoryMutated()
         }
@@ -767,7 +776,7 @@ class RemoteDeviceDirectoryModel(
 
     private fun handleRealtimeInvalidation(invalidation: RemoteDeviceRealtimeInvalidation) {
         if (invalidation.remoteDevices) {
-            mutableState.update { it.copy(directoryConfirmedAt = null) }
+            invalidateDirectory()
             directoryRead.refresh()
         } else if (invalidation.resync) {
             directoryRead.refresh()
@@ -846,11 +855,17 @@ class RemoteDeviceDirectoryModel(
         active.forEach { it.cancel() }
     }
 
-    private fun refreshDirectoryAfterMutation(invalidateIfClosed: Boolean = true) {
+    private fun invalidateDirectory() {
+        directoryInvalidationVersion++
+        mutableState.update { it.copy(directoryConfirmedAt = null) }
+    }
+
+    private fun refreshDirectoryAfterMutation(invalidate: Boolean = true) {
+        if (invalidate) {
+            invalidateDirectory()
+        }
         if (canLoad()) {
             directoryRead.replace()
-        } else if (invalidateIfClosed) {
-            mutableState.update { it.copy(directoryConfirmedAt = null) }
         }
     }
 
@@ -861,11 +876,7 @@ class RemoteDeviceDirectoryModel(
         mutableState.update { current ->
             val updated =
                 current.devices?.map { item -> if (item.id == deviceId) transform(item) else item }
-            current.copy(
-                devices = updated,
-                directoryConfirmedAt =
-                    if (updated != null) snapshotClock.markNow() else current.directoryConfirmedAt,
-            )
+            current.copy(devices = updated)
         }
     }
 
@@ -898,6 +909,7 @@ class RemoteDeviceDirectoryModel(
         val failure =
             if (denied) RemoteDeviceReadFailure.Unavailable else RemoteDeviceReadFailure.Transient
         if (denied) {
+            directoryInvalidationVersion++
             editor = null
             orgMembersRead.cancel()
             releasesRead.cancel()
@@ -937,6 +949,8 @@ class RemoteDeviceDirectoryModel(
         probedHostsThisVisit.retainAll(ownedHostIds)
         val byId = devices.associateBy { it.id }
         editor = editor?.takeIf { it.availableFor(byId[it.deviceId]) }
+        val fresh = invalidationVersionAtReadStart == directoryInvalidationVersion
+        val confirmedAt = if (fresh) snapshotClock.markNow() else null
         mutableState.update { current ->
             val retainedUpdating =
                 current.updatingDeviceVersions.filter { (id, requestedVersion) ->
@@ -955,7 +969,7 @@ class RemoteDeviceDirectoryModel(
                         if (visit.initialHostIds == null) visit.copy(initialHostIds = ownedHostIds)
                         else visit
                     },
-                directoryConfirmedAt = snapshotClock.markNow(),
+                directoryConfirmedAt = confirmedAt,
                 directoryRefreshing = false,
                 directoryStartedAt = null,
                 directoryFailure = null,
@@ -1031,6 +1045,7 @@ class RemoteDeviceDirectoryModel(
                         return@launch
                     }
                     val unavailable = error.isAuthorizationLostFailure()
+                    if (unavailable) directoryInvalidationVersion++
                     mutableState.update { current ->
                         val devices =
                             if (unavailable) {
@@ -1178,6 +1193,7 @@ class RemoteDeviceDirectoryModel(
     }
 
     private fun evictSnapshotsOnUnauthenticated() {
+        directoryInvalidationVersion++
         editor = null
         directoryRead.cancel()
         cloudRead.cancel()
