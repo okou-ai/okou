@@ -19,6 +19,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import java.util.Locale
 import kotlinx.coroutines.flow.Flow
 
 internal sealed interface ComposerChromeProfileRead {
@@ -67,21 +68,34 @@ internal class ChromeProfileRequest(
     val computer = mention.target as ComposerMentionTarget.Computer
 }
 
+private fun String.uuidKey(): String = lowercase(Locale.ROOT)
+
 internal class ChromeProfileChoices(
     val available: List<ComputerChromeProfile>,
     val saved: List<ComputerChromeProfile>,
     val current: () -> Boolean,
 ) {
+    private val availableKeys = available.mapTo(HashSet()) { it.profileId.uuidKey() }
+
     // Preserve the saved order and snapshots, including a profile absent from the latest list.
-    val rows = (saved + available).distinctBy { it.profileId }
-    var selected by mutableStateOf(saved)
+    val rows = (saved + available).distinctBy { it.profileId.uuidKey() }
+    var selected by mutableStateOf(saved.distinctBy { it.profileId.uuidKey() })
         private set
+
+    fun isAvailable(profile: ComputerChromeProfile): Boolean =
+        profile.profileId.uuidKey() in availableKeys
+
+    fun isSelected(profile: ComputerChromeProfile): Boolean {
+        val key = profile.profileId.uuidKey()
+        return selected.any { it.profileId.uuidKey() == key }
+    }
 
     fun toggle(profile: ComputerChromeProfile) {
         if (!current()) return
+        val key = profile.profileId.uuidKey()
         selected =
-            if (selected.any { it.profileId == profile.profileId })
-                selected.filterNot { it.profileId == profile.profileId }
+            if (selected.any { it.profileId.uuidKey() == key })
+                selected.filterNot { it.profileId.uuidKey() == key }
             else if (selected.size < MaxComputerChromeProfiles) selected + profile else selected
     }
 }
@@ -169,14 +183,15 @@ internal fun ChromeProfilePage(
                 SettingsGroup {
                     choices.rows.forEachIndexed { index, profile ->
                         if (index > 0) SettingsDivider(startInset = OkouListDefaults.DividerInset)
-                        val selected = choices.selected.any { it.profileId == profile.profileId }
-                        val available = choices.available.any { it.profileId == profile.profileId }
+                        val selected = choices.isSelected(profile)
+                        val available = choices.isAvailable(profile)
                         val id = profile.profileId
                         val prefix = id.take(6)
                         val detail =
                             if (
                                 choices.rows.any {
-                                    it != profile && it.profileId.startsWith(prefix)
+                                    it != profile &&
+                                        it.profileId.startsWith(prefix, ignoreCase = true)
                                 }
                             )
                                 id

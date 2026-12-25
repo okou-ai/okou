@@ -4,6 +4,7 @@ import ai.okou.android.*
 import ai.okou.android.R
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.hasText
+import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.flow.Flow
@@ -74,13 +75,14 @@ internal class ComposerChromeProfileBoundaryUiTest : ActivityFileFixture() {
     private fun computerDraft(
         saved: List<ComputerChromeProfile>,
         secondSaved: List<ComputerChromeProfile>? = null,
+        deviceId: String = MentionDeviceId,
     ): EditableComposerDraft {
-        val first = ComposerMentionTarget.Computer(MentionDeviceId, "Mac", saved)
+        val first = ComposerMentionTarget.Computer(deviceId, "Mac", saved)
         return if (secondSaved == null) {
             val mentions = listOf(ComposerInlineMention(0, 4, first))
             EditableComposerDraft(text = "@Mac", dirty = true, mentions = mentions)
         } else {
-            val second = ComposerMentionTarget.Computer(MentionDeviceId, "Mac", secondSaved)
+            val second = ComposerMentionTarget.Computer(deviceId, "Mac", secondSaved)
             EditableComposerDraft(
                 text = "@Mac @Mac",
                 dirty = true,
@@ -255,6 +257,129 @@ internal class ComposerChromeProfileBoundaryUiTest : ActivityFileFixture() {
             node(firstRow).performScrollTo().assertIsOn().performClick()
             node(overflowRow).performScrollTo().assertIsEnabled()
             text(str(R.string.composer_chrome_apply)).assertIsEnabled()
+        }
+    }
+
+    @Test
+    fun mixedCaseSavedProfileIsAvailableDeselectsCleanlyAndPreservesSnapshotsAndSameName() {
+        val upperDeviceId = MentionDeviceId.uppercase(Locale.ROOT)
+        val missing = ComputerChromeProfile("DDEEFF00-3333-4444-8888-000000000003", "Travel")
+        val savedWork = ComputerChromeProfile("AABBCCDD-1111-4444-A888-000000000001", "Work")
+        val liveWork = ComputerChromeProfile("aabbccdd-1111-4444-a888-000000000001", "Work live")
+        val sameName = ComputerChromeProfile("11223344-5555-4666-8777-000000000004", "Work")
+        val chrome = FakeChromeProfiles(initialEnabled = true)
+        val sheet = hasAnyAncestor(hasTestTag("connector-sheet"))
+        withDraftComposer(
+            compose.activity,
+            temporary.root,
+            draft = computerDraft(listOf(missing, savedWork), deviceId = upperDeviceId),
+            mentionSource = isolatedMentions(chrome),
+        ) { model ->
+            openComposerField(model, target)
+            waitMainIdle { model.uiState.value.mentions(target).size == 1 }
+
+            tag("chat-options-button").performClick()
+            val row = hasText(str(R.string.composer_chrome_profiles)) and hasClickAction()
+            waitExists(row)
+            node(row).scrollAndClick()
+            waitMainIdle { chrome.activeObservations.size == 1 }
+            assertEquals(listOf(upperDeviceId), chrome.observedDevices)
+
+            compose.runOnIdle {
+                chrome.activeObservations.single().value =
+                    ComposerChromeProfileRead.Available(
+                        profiles = listOf(liveWork, sameName),
+                        isCurrent = { true },
+                    )
+            }
+            waitExists(hasText("112233"))
+            compose.onAllNodes(sheet and isToggleable()).assertCountEquals(3)
+            compose
+                .onAllNodes(sheet and hasText("Unavailable", substring = true) and isToggleable())
+                .assertCountEquals(1)
+            node(hasText("DDEEFF · Unavailable") and isToggleable()).assertIsOn()
+            val savedWorkRow = node(hasText("AABBCC") and isToggleable())
+            savedWorkRow.assertIsOn()
+            text("Work live").assertDoesNotExist()
+            val sameNameRow = node(hasText("112233") and isToggleable())
+            sameNameRow.assertIsOff()
+            val apply = text(str(R.string.composer_chrome_apply))
+            apply.assertIsNotEnabled()
+
+            // Tapping the merged row deselects and reselects without adding a second spelling.
+            savedWorkRow.performClick()
+            savedWorkRow.assertIsOff()
+            apply.assertIsEnabled()
+            savedWorkRow.performClick()
+            savedWorkRow.assertIsOn()
+            apply.assertIsNotEnabled()
+
+            savedWorkRow.performClick()
+            sameNameRow.performClick()
+            apply.performClick()
+            waitMainIdle {
+                val updated =
+                    model.uiState.value.mentions(target).single().target
+                        as ComposerMentionTarget.Computer
+                updated.chromeProfiles == listOf(missing, sameName)
+            }
+            val updated =
+                model.uiState.value.mentions(target).single().target
+                    as ComposerMentionTarget.Computer
+            assertEquals(upperDeviceId, updated.deviceId)
+            assertEquals(listOf(missing, sameName), updated.chromeProfiles)
+        }
+    }
+
+    @Test
+    fun duplicateSavedSpellingsCollapseAndCaseCollidingPrefixesExpandToFullUuid() {
+        val upperA = ComputerChromeProfile("AABBCC00-1111-4444-A888-000000000001", "Work")
+        val lowerA = ComputerChromeProfile("aabbcc00-1111-4444-a888-000000000001", "Work duplicate")
+        val collidingB = ComputerChromeProfile("aabbcc11-2222-4444-B888-000000000002", "Work")
+        val chrome = FakeChromeProfiles(initialEnabled = true)
+        val sheet = hasAnyAncestor(hasTestTag("connector-sheet"))
+        withDraftComposer(
+            compose.activity,
+            temporary.root,
+            draft = computerDraft(listOf(upperA, lowerA)),
+            mentionSource = isolatedMentions(chrome),
+        ) { model ->
+            openComposerField(model, target)
+            waitMainIdle { model.uiState.value.mentions(target).size == 1 }
+
+            tag("chat-options-button").performClick()
+            val row = hasText(str(R.string.composer_chrome_profiles)) and hasClickAction()
+            waitExists(row)
+            node(row).scrollAndClick()
+            waitMainIdle { chrome.activeObservations.size == 1 }
+
+            compose.runOnIdle {
+                chrome.activeObservations.single().value =
+                    ComposerChromeProfileRead.Available(
+                        profiles = listOf(lowerA, collidingB),
+                        isCurrent = { true },
+                    )
+            }
+            waitExists(hasText(collidingB.profileId))
+            compose.onAllNodes(sheet and isToggleable()).assertCountEquals(2)
+            compose
+                .onAllNodes(sheet and hasText("Unavailable", substring = true))
+                .assertCountEquals(0)
+            node(hasText(upperA.profileId) and isToggleable()).assertIsOn()
+            node(hasText(collidingB.profileId) and isToggleable()).assertIsOff()
+
+            val apply = text(str(R.string.composer_chrome_apply))
+            apply.assertIsEnabled().performClick()
+            waitMainIdle {
+                val updated =
+                    model.uiState.value.mentions(target).single().target
+                        as ComposerMentionTarget.Computer
+                updated.chromeProfiles == listOf(upperA)
+            }
+            val updated =
+                model.uiState.value.mentions(target).single().target
+                    as ComposerMentionTarget.Computer
+            assertEquals(listOf(upperA), updated.chromeProfiles)
         }
     }
 }

@@ -64,8 +64,8 @@ internal class ChromeProfilesTest {
         return WireFixture(frames.sent)
     }
 
-    private fun summary(profileId: String, compatible: Boolean = true) =
-        """{"profileId":"$profileId","name":"工作","version":"2","active":0,"compatible":$compatible}"""
+    private fun summary(profileId: String, compatible: Boolean = true, name: String = "工作") =
+        """{"profileId":"$profileId","name":"$name","version":"2","active":0,"compatible":$compatible}"""
 
     @Test
     fun readsOneArraySkippingIncompatibleProfilesWithoutCombiningSameNames() = runTest {
@@ -78,6 +78,22 @@ internal class ChromeProfilesTest {
         val header = WireFixture()
         header.writeFrame(json("""{"target":"svc:control","operation":"chrome-profiles"}"""))
         assertTrue(header.sent.contentEquals(stream.sent))
+    }
+
+    @Test
+    fun deduplicatesMixedCaseProfileUuidsWhileKeepingDistinctSameNameProfiles() = runTest {
+        val upper = "AABBCCDD-1111-4444-A888-000000000001"
+        val lower = "aabbccdd-1111-4444-a888-000000000001"
+        val distinct = "ddeeff00-2222-4444-b888-000000000002"
+        val items =
+            listOf(
+                summary(upper, name = "Work"),
+                summary(lower, name = "Duplicate"),
+                summary(distinct, name = "Work"),
+            )
+        val stream = reply(items.joinToString(prefix = "[", postfix = "]"))
+        val expected = listOf(ChromeProfile(upper, "Work"), ChromeProfile(distinct, "Work"))
+        assertEquals(expected, stream.readChromeProfiles())
     }
 
     @Test
