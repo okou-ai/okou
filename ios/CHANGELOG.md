@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.131.4](https://github.com/okou-ai/okou/compare/ios-v0.131.3...ios-v0.131.4) (2026-12-25)
+
+
+### Bug Fixes
+
+* **ios:** show the server reason when a reviewed gmail send fails ([#59612](https://github.com/okou-ai/okou/issues/59612)) ([cee29f4](https://github.com/okou-ai/okou/commit/cee29f4311509ad6ed48cbb3308cbf48349274fa))
+
 ## [0.131.3](https://github.com/okou-ai/okou/compare/ios-v0.131.2...ios-v0.131.3) (2026-12-25)
 
 
