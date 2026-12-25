@@ -512,7 +512,6 @@ class RemoteDeviceDirectoryModel(
             entry.job.cancel()
         }
         activeSessions.clear()
-        super.onCleared()
     }
 
     internal fun openEditor(next: ComputerEditor) {

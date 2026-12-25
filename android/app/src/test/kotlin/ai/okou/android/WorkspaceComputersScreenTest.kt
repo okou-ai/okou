@@ -431,9 +431,8 @@ internal class WorkspaceComputersScreenTest : WorkspaceComputersScreenFixture() 
             assertEquals(desktop.bounds().top.value, terminal.bounds().top.value, 1f)
 
             fun awaitConnectRecovery(expectedRequests: Int): String {
-                compose.waitUntil(5_000) {
-                    server.requestCount >= expectedRequests &&
-                        compose.onAllNodesWithText("Reconnect").fetchSemanticsNodes().isNotEmpty()
+                waitMainIdle("connect recovery #$expectedRequests", 5_000) {
+                    hasAny(hasText("Reconnect")) && server.requestCount >= expectedRequests
                 }
                 val request =
                     server.requireRequest("POST", "/api/node-tunnel/v3/connect?service=control")
@@ -458,7 +457,8 @@ internal class WorkspaceComputersScreenTest : WorkspaceComputersScreenFixture() 
             assertEquals("host-terminal", awaitConnectRecovery(expectedRequests = 3))
             assertEquals(3, service.reverifyCalls)
 
-            val dialogBack = node(hasContentDescription("Back") and hasAnyAncestor(isDialog()))
+            val dialogBackMatcher = hasContentDescription("Back") and hasAnyAncestor(isDialog())
+            val dialogBack = node(dialogBackMatcher)
             dialogBack.performClick()
             text("Reconnect").assertDoesNotExist()
             tag("computer-detail").assertDoesNotExist()
@@ -468,10 +468,12 @@ internal class WorkspaceComputersScreenTest : WorkspaceComputersScreenFixture() 
             val gate = CompletableDeferred<Unit>()
             reverifyGate = gate
             terminal.performClick()
-            compose.waitUntil(5_000) { service.reverifyCalls == 4 }
+            waitMainIdle("reverify call #4", 5_000) {
+                hasAny(dialogBackMatcher) && service.reverifyCalls == 4
+            }
             dialogBack.performClick()
             gate.complete(Unit)
-            compose.waitForIdle()
+            waitMainIdle("cancelled session cleanup", 5_000) { !hasAny(dialogBackMatcher) }
             assertEquals(3, server.requestCount)
             tag(computerRowKey("dev-12")).assertIsDisplayed()
             tag("computer-detail").assertDoesNotExist()
@@ -512,9 +514,8 @@ internal class WorkspaceComputersScreenTest : WorkspaceComputersScreenFixture() 
             tag("computer-detail").assertIsDisplayed()
 
             fun awaitConnectRecovery(expectedRequests: Int): String {
-                compose.waitUntil(5_000) {
-                    server.requestCount >= expectedRequests &&
-                        compose.onAllNodesWithText("Reconnect").fetchSemanticsNodes().isNotEmpty()
+                waitMainIdle("connect recovery #$expectedRequests", 5_000) {
+                    hasAny(hasText("Reconnect")) && server.requestCount >= expectedRequests
                 }
                 val request =
                     server.requireRequest("POST", "/api/node-tunnel/v3/connect?service=control")

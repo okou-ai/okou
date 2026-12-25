@@ -87,27 +87,26 @@ internal class ComputerSessionOwnershipTest : RemoteDeviceDirectoryFixture() {
         terminalHost: String = "host-terminal",
         shared: Boolean = false,
     ): RemoteDeviceItem =
-        (if (shared) sharedDevice(id = id) else ownedDevice(id = id))
-            .copy(
-                supportsTunnelV3 = true,
-                supportsResources = true,
-                serviceSessions = true,
-                connections =
-                    listOf(
-                        RemoteDeviceConnectionInfo(
-                            id = desktopHost,
-                            displayName = "Desktop Host",
-                            lastSeenAt = "2026-12-25T10:00:00Z",
-                            supportsRemoteDesktop = true,
-                        ),
-                        RemoteDeviceConnectionInfo(
-                            id = terminalHost,
-                            displayName = "Terminal Host",
-                            lastSeenAt = "2026-12-25T10:00:00Z",
-                            supportsTerminal = true,
-                        ),
+        (if (shared) sharedDevice(id = id) else ownedDevice(id = id)).copy(
+            supportsTunnelV3 = true,
+            supportsResources = true,
+            serviceSessions = true,
+            connections =
+                listOf(
+                    RemoteDeviceConnectionInfo(
+                        id = desktopHost,
+                        displayName = "Desktop Host",
+                        lastSeenAt = "2026-12-25T10:00:00Z",
+                        supportsRemoteDesktop = true,
                     ),
-            )
+                    RemoteDeviceConnectionInfo(
+                        id = terminalHost,
+                        displayName = "Terminal Host",
+                        lastSeenAt = "2026-12-25T10:00:00Z",
+                        supportsTerminal = true,
+                    ),
+                ),
+        )
 
     private fun sessionFor(attempt: ComputerViewerState.Attempt): ComputerSession =
         when (attempt.mode) {
@@ -219,8 +218,10 @@ internal class ComputerSessionOwnershipTest : RemoteDeviceDirectoryFixture() {
             (detailViewer.page.value as ComputerViewerState.Recovery).reason,
         )
 
-        val resourceNoSelection =
-            runCatching { h.model.observeResources(device.id) {} }.exceptionOrNull()
+        val resourceNoSelection = runCatching {
+            h.model.observeResources(device.id) {}
+        }
+            .exceptionOrNull()
         assertEquals(ViewerFailure.Access, (resourceNoSelection as? SessionException)?.failure)
 
         runStep { h.model.select(other.id) }
@@ -231,8 +232,10 @@ internal class ComputerSessionOwnershipTest : RemoteDeviceDirectoryFixture() {
             ViewerFailure.Access,
             (detailViewer.page.value as ComputerViewerState.Recovery).reason,
         )
-        val resourceWrongSelection =
-            runCatching { h.model.observeResources(device.id) {} }.exceptionOrNull()
+        val resourceWrongSelection = runCatching {
+            h.model.observeResources(device.id) {}
+        }
+            .exceptionOrNull()
         assertEquals(ViewerFailure.Access, (resourceWrongSelection as? SessionException)?.failure)
         assertEquals(0, h.service.reverifyCalls)
         assertTrue(recording.sessionCalls.isEmpty())
@@ -244,8 +247,7 @@ internal class ComputerSessionOwnershipTest : RemoteDeviceDirectoryFixture() {
             h.model.select(device.id)
         }
         val catalogViewer = ComputerViewerState(ComputerSessionOrigin.Catalog)
-        val (_, closedCatalogJob) =
-            launchSession(h, catalogViewer, device.id, ComputerMode.Desktop)
+        val (_, closedCatalogJob) = launchSession(h, catalogViewer, device.id, ComputerMode.Desktop)
         assertTrue(closedCatalogJob.isCompleted)
         assertEquals(
             ViewerFailure.Access,
@@ -410,11 +412,10 @@ internal class ComputerSessionOwnershipTest : RemoteDeviceDirectoryFixture() {
         assertTrue(recording.sessionCalls.isEmpty())
 
         // A stale attempt passed directly to withSession cannot reverify or dial.
-        val staleFailure =
-            runCatching {
-                h.model.withSession(viewer, dismissedAttempt, DesktopSession()) {}
-            }
-                .exceptionOrNull()
+        val staleFailure = runCatching {
+            h.model.withSession(viewer, dismissedAttempt, DesktopSession(), onHost = {})
+        }
+            .exceptionOrNull()
         assertEquals(ViewerFailure.Access, (staleFailure as? SessionException)?.failure)
         assertEquals(1, h.service.reverifyCalls)
 
