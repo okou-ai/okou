@@ -1,9 +1,13 @@
 package ai.okou.android.connectors
 
-import android.graphics.*
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
 import androidx.exifinterface.media.ExifInterface
-import coil3.*
-import coil3.request.*
+import coil3.BitmapImage
+import coil3.ImageLoader
+import coil3.request.ImageRequest
+import coil3.request.SuccessResult
 import java.io.*
 import java.util.Base64
 import kotlinx.coroutines.runBlocking
