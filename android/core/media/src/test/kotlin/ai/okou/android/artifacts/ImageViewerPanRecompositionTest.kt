@@ -1,8 +1,6 @@
 package ai.okou.android.artifacts
 
-import ai.okou.android.LocalOkouPagePull
 import ai.okou.android.LocalPlatformAnimationScale
-import ai.okou.android.OkouPagePull
 import ai.okou.android.rememberPagerSettlement
 import android.graphics.Bitmap
 import android.graphics.Color
@@ -75,24 +73,8 @@ class ImageViewerPanRecompositionTest {
 
     @get:Rule val compose = createComposeRule(ComposeUiTestConfig(motion))
 
-    private class RecordingPull : OkouPagePull() {
-        val fractions = mutableListOf<Float>()
-        val releases = mutableListOf<Boolean>()
-
-        override val canPull = true
-
-        override fun pull(progress: Float) {
-            fractions += progress
-        }
-
-        override fun release(dismiss: Boolean) {
-            releases += dismiss
-        }
-    }
-
     private class ViewerHarness(
         val pager: PagerState,
-        val pull: RecordingPull,
         private val zoomRef: () -> ZoomState,
     ) {
         val zoom: ZoomState
@@ -107,15 +89,11 @@ class ImageViewerPanRecompositionTest {
     ): ViewerHarness {
         motionScale.floatValue = 1f
         val pager = PagerState(currentPage = 0) { pageCount }
-        val pull = RecordingPull()
         val bitmaps = List(pageCount) { bitmapProvider() }
         lateinit var activeZoom: ZoomState
         compose.setContent {
             MaterialTheme {
-                CompositionLocalProvider(
-                    LocalOkouPagePull provides pull,
-                    LocalPlatformAnimationScale provides motionScale,
-                ) {
+                CompositionLocalProvider(LocalPlatformAnimationScale provides motionScale) {
                     val settlement = rememberPagerSettlement(pager)
                     Box(Modifier.size(360.dp, 360.dp)) {
                         ImageViewerGroup(
@@ -149,11 +127,7 @@ class ImageViewerPanRecompositionTest {
             }
         }
         compose.waitForIdle()
-        return ViewerHarness(
-            pager = pager,
-            pull = pull,
-            zoomRef = { activeZoom },
-        )
+        return ViewerHarness(pager = pager, zoomRef = { activeZoom })
     }
 
     private fun imageNode(description: String = "Photo 1") =
@@ -200,17 +174,6 @@ class ImageViewerPanRecompositionTest {
         compose.waitForIdle()
     }
 
-    private fun dragDownPreview(distance: Float) {
-        compose.onNodeWithTag("artifact_preview").performTouchInput {
-            down(Offset(width / 2f, height * 0.25f))
-            repeat(10) { moveBy(Offset(0f, distance / 10f), delayMillis = 16L) }
-            advanceEventTime(200L)
-            moveBy(Offset.Zero)
-            up()
-        }
-        compose.waitForIdle()
-    }
-
     @Test
     fun singleImageFixedScalePanAndFlingAvoidsRecompositionAndFormatting() = withTestBitmaps {
         val harness =
@@ -246,11 +209,6 @@ class ImageViewerPanRecompositionTest {
         assertSame(beforeConfig, imageConfig())
         assertEquals("200%", stateDescription())
         assertSame(beforeScaleDescription, stateDescription())
-        assertTrue(harness.pull.fractions.isEmpty())
-
-        dragDownPreview(distance = 200f)
-        assertTrue(harness.pull.fractions.isEmpty())
-        assertTrue(harness.pull.releases.isEmpty())
 
         val fitAction = customActions().single { it.label == "Fit image" }
         compose.runOnIdle { assertTrue(fitAction.action()) }
@@ -258,9 +216,6 @@ class ImageViewerPanRecompositionTest {
         assertFalse(harness.zoom.zoomable.isZoomed)
         assertEquals("Fitted to screen", stateDescription())
         assertNotSame(beforeConfig, imageConfig())
-
-        dragDownPreview(distance = 200f)
-        assertEquals(listOf(true), harness.pull.releases)
     }
 
     @Test
@@ -308,7 +263,6 @@ class ImageViewerPanRecompositionTest {
             assertSame(beforeNextAction, customActions().single { it.label == "Next image" })
             assertEquals("200%", stateDescription())
             assertSame(beforeScaleDescription, stateDescription())
-            assertTrue(harness.pull.fractions.isEmpty())
 
             val fitAction = customActions().single { it.label == "Fit image" }
             compose.runOnIdle { assertTrue(fitAction.action()) }
@@ -360,14 +314,11 @@ class ImageViewerPanRecompositionTest {
             assertTrue("Pan left" in actionLabels())
             assertTrue("Pan right" in actionLabels())
 
-            // Drag down to the top image edge: Pan up disappears and pull-to-dismiss stays locked.
+            // Drag down to the top image edge: Pan up disappears while Pan down remains.
             slowDrag(deltaX = 0f, deltaY = 260f, steps = 16)
             assertEquals(Edge.START, harness.zoom.zoomable.scrollEdge.vertical)
             assertFalse("Pan up" in actionLabels())
             assertTrue("Pan down" in actionLabels())
-            dragDownPreview(distance = 200f)
-            assertTrue(harness.pull.fractions.isEmpty())
-            assertTrue(harness.pull.releases.isEmpty())
 
             // Drag up to the bottom image edge: Pan down disappears while Pan up remains.
             slowDrag(deltaX = 0f, deltaY = -520f, steps = 26)
@@ -428,9 +379,9 @@ class ImageViewerPanRecompositionTest {
         assertTrue(harness.zoom.zoomable.isZoomed)
         assertNotEquals("Fitted to screen", stateDescription())
         assertTrue("Fit image" in actionLabels())
-        dragDownPreview(distance = 200f)
-        assertTrue(harness.pull.fractions.isEmpty())
-        assertTrue(harness.pull.releases.isEmpty())
+        assertNull(pagerConfig().getOrNull(SemanticsActions.PageRight))
+        compose.onNodeWithTag("image_viewer_pager").performTouchInput { swipeLeft() }
+        compose.waitForIdle()
         assertEquals(0, harness.pager.currentPage)
 
         // Keyboard + reaches maxScale (removing Zoom in), arrow pans while zoomed, - restores
@@ -462,6 +413,7 @@ class ImageViewerPanRecompositionTest {
         assertFalse(harness.zoom.zoomable.isZoomed)
         assertEquals("Fitted to screen", stateDescription())
         assertFalse("Fit image" in actionLabels())
+        assertNotNull(pagerConfig().getOrNull(SemanticsActions.PageRight))
 
         compose.onNodeWithTag("image_viewer_pager").performKeyInput { pressKey(Key.DirectionRight) }
         compose.waitForIdle()
