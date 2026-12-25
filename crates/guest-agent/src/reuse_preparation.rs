@@ -305,6 +305,11 @@ fn prepare(
         guest_contracts::deferred_completion::RESULT_FILE,
     )
     .map_err(ReusePreparationError::Cleanup)?;
+    remove_managed_file(
+        &crate::complete::completion_dir(),
+        guest_contracts::failure_report::FAILURE_REPORT_FILE,
+    )
+    .map_err(ReusePreparationError::Cleanup)?;
     remove_managed_file(&managed_codex_home_path(), CODEX_AUTH_FILENAME)
         .map_err(ReusePreparationError::Cleanup)?;
     remove_managed_file(

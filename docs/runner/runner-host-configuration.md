@@ -375,7 +375,11 @@ parking or direct handoff. Terminal `prepare-for-cache` skips the sweep.
 The sweep reserves two names at the mount root. `.okou-current-session` remains
 available for [Session recovery](session-archive-format.md#7-pressure-eviction).
 The existing [completion flow](home-history-restore-telemetry.md#terminal-publication)
-removes the consumed `.okou-home-completion` separately.
+removes the consumed `.okou-home-completion` and `.okou-run-failure` records
+fail-closed during both `prepare-for-reuse` and `prepare-for-cache`. `.okou-run-failure`
+carries the bounded, run-ID-bound JSON failure handoff (`GuestFailureReport`) off
+both `/` and `/home/user` so exhausted disks do not drop structured failure
+diagnostics or error text; executor diagnostics finish reading it before finalization.
 
 The sweep unlinks symlinks without following them and stops at nested mounts
 or errors. It checks a 50 ms budget between filesystem operations. Removing
@@ -400,7 +404,6 @@ managed state. The Guest derives these paths from the [runtime paths](../../crat
 | `run-payload/payload.json`                                      | Runner typed payload, including mask inputs; Guest config and CLI/finalization readers finish before cleanup                                  |
 | `connector-account-context/context.json`                        | Runner account projection; CLI readers finish before deletion                                                                                 |
 | `claude-append-system-prompt`, `pi-launch-payload/payload.json` | Guest CLI launch; CLI and Pi finalization finish before cleanup                                                                               |
-| `finalization-error`, `failure-diagnostic.json`                 | Guest failure handling; executor diagnostics finish before finalization                                                                       |
 | `logs/`, `telemetry/`                                           | Guest producers/final uploader, executor stdout drain and post-job copying finish before cleanup; host logs have independent lifetimes        |
 | `/home/user/.codex/auth.json`                                   | Current Guest auth reconciliation and CLI readers; terminal cleanup scrubs after containment excludes other workloads                         |
 | `/home/user/.gemini/antigravity-cli/antigravity-oauth-token`    | Guest writes the firewall placeholder for the native CLI. Idle and terminal preparation remove it after containment excludes other workloads. |

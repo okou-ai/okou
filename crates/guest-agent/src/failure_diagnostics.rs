@@ -316,37 +316,46 @@ fn claude_history_target_status(
     SessionHistoryStatus::Unknown
 }
 
-/// Persist a nonempty guest error message with private file permissions.
-pub fn write_guest_error_file(guest_error_file: &str, message: &str) {
-    let message = message.trim();
-    if message.is_empty() {
-        return;
-    }
-
-    if let Err(e) = paths::write_private(guest_error_file, message) {
-        log_warn!(LOG_TAG, "Failed to write guest error file: {e}");
-    }
-}
-
-/// Serialize and persist a structured guest failure diagnostic.
-pub fn write_guest_failure_diagnostic(
-    failure_diagnostic_file: &str,
-    diagnostic: &FailureDiagnostic,
+/// Atomically persist a structured guest failure report with private permissions.
+pub fn write_guest_failure_report(
+    failure_report_file: &str,
+    run_id: &str,
+    error_message: Option<&str>,
+    diagnostic: Option<FailureDiagnostic>,
 ) {
-    let bytes = match serde_json::to_vec(diagnostic) {
+    let Some(report) =
+        guest_contracts::failure_report::GuestFailureReport::new(run_id, error_message, diagnostic)
+    else {
+        return;
+    };
+    let bytes = match report.encode() {
         Ok(bytes) => bytes,
         Err(e) => {
-            log_warn!(LOG_TAG, "Failed to serialize guest failure diagnostic: {e}");
+            log_warn!(LOG_TAG, "Failed to serialize guest failure report: {e}");
             return;
         }
     };
-
-    if let Err(e) = paths::write_private(failure_diagnostic_file, bytes) {
-        log_warn!(
-            LOG_TAG,
-            "Failed to write guest failure diagnostic file: {e}"
-        );
+    if let Err(e) = write_atomic_private_report(std::path::Path::new(failure_report_file), &bytes) {
+        log_warn!(LOG_TAG, "Failed to write guest failure report: {e}");
     }
+}
+
+fn write_atomic_private_report(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
+    use std::io::Write as _;
+
+    let parent = path.parent().ok_or_else(|| {
+        std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            format!("failure report path has no parent: {}", path.display()),
+        )
+    })?;
+    if !parent.exists() {
+        guest_contracts::runtime_paths::ensure_dir(parent)?;
+    }
+    let mut file = tempfile::NamedTempFile::new_in(parent)?;
+    file.write_all(bytes)?;
+    file.persist(path).map_err(|error| error.error)?;
+    Ok(())
 }
 
 fn with_cli_termination(

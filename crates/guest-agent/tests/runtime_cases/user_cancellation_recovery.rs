@@ -6,7 +6,7 @@ use crate::common;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
-use guest_contracts::diagnostics::{CliTerminationReason, FailureDiagnostic};
+use guest_contracts::diagnostics::CliTerminationReason;
 use httpmock::prelude::*;
 use process_control_ipc::{
     ControlRequest, ControlResponseStatus, accept_with_timeout, bind_abstract_listener,
@@ -290,8 +290,14 @@ async fn run_scenario(scenario: Scenario) -> Result<(), Box<dyn std::error::Erro
         .ok_or_else(|| std::io::Error::other(format!("missing completion log:\n{stderr}")))?;
 
     let paths = guest_agent::paths::GuestPaths::from_runtime_dir(runtime_dir);
-    let diagnostic: FailureDiagnostic =
-        serde_json::from_slice(&std::fs::read(paths.failure_diagnostic_file())?)?;
+    let report = guest_contracts::failure_report::GuestFailureReport::decode(
+        &std::fs::read(paths.failure_report_file())?,
+        scenario.run_id,
+    )
+    .ok_or_else(|| std::io::Error::other("missing cancellation failure report"))?;
+    let diagnostic = report
+        .diagnostic
+        .ok_or_else(|| std::io::Error::other("cancellation report omitted diagnostic"))?;
     let cli_termination = diagnostic
         .cli_termination
         .ok_or_else(|| std::io::Error::other("cancellation diagnostic omitted CLI termination"))?;
