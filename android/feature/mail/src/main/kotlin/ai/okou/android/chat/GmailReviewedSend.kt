@@ -147,6 +147,7 @@ internal class GmailReviewedSend(
                             }
                         ) {
                             val fresh = read(id)
+                            if (op.closed) return null
                             if (fresh.status == MailDraftStatus.SENT)
                                 return fresh.withReviewedParts(draft)
                             if (fresh != draft) return fresh

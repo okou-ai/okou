@@ -1159,6 +1159,128 @@ class MailDraftBulkModelTest {
             assertTrue(fixture.reads.isEmpty())
         }
     }
+
+    @Test
+    fun closedGmailPromptAndStaleReadbackDoNotMarkReviewChanged() = mailTest {
+        val ready = GmailReviewState.READY
+        val first = mailDraft("First gmail").copy(gmailMessageId = "rev-1")
+        val second = mailDraft("Second").copy(gmailMessageId = "rev-2", gmailReview = ready)
+        fixture.setDrafts(firstMailId to first, secondMailId to second)
+        fixture.onSwitches = { setOf("_googleOAuthRemediation") }
+        fixture.onReviewed = { id, _, _ -> gmailPrompt(id) }
+        idle { model.activateBatch(mailBatchId, reviewing = true) }
+
+        // 1. If closeBatchExcept closes a Gmail prompt while a resync read is in flight,
+        // returning an edited draft from that read must not stamp Error.ReviewChanged.
+        val promptReadGate = SuspendGate()
+        val firstStreamGate = CompletableDeferred<Unit>()
+        completeOnExit(promptReadGate.release, firstStreamGate) {
+            model.openBatchConfirmation(
+                mailBatchId,
+                MailDraftModel.Write.Send,
+                listOf(firstMailId to first.toReviewDraft()),
+            )
+            step { model.confirmAndSendBatch(mailBatchId) }
+            assertTrue(firstMailId in model.gmailReviews.value)
+
+            fixture.reviewStreamHandler = { flow { firstStreamGate.await() } }
+            fixture.onGet = { id ->
+                if (id == firstMailId) {
+                    promptReadGate.hold()
+                    first.copy(subject = "Edited before close")
+                } else {
+                    fixture[id]
+                }
+            }
+            fixture.unavailableBatchMembers = setOf(firstMailId)
+            step { fixture.changes.emit(ChatChanges(resync = true)) }
+            promptReadGate.started.await()
+            assertTrue(model.gmailReviews.value.isEmpty())
+
+            step { promptReadGate.release.complete(Unit) }
+            batchResult().assertFields(skipped = 1, clearedIds = setOf(firstMailId))
+            assertNull(model.batchMemberReviews.value[mailBatchId]?.get(firstMailId)?.error)
+        }
+
+        // 2. Stale DRAFT readback after batch already learned SENT skips without ReviewChanged
+        // for both sequential reviewed Gmail send and reviewed Gmail trash.
+        fixture.onGet = null
+        fixture.reviewStreamHandler = null
+        fixture.unavailableBatchMembers = emptySet()
+        fixture.reviewActions.clear()
+        val freshFirst = mailDraft("Fresh send").copy(gmailMessageId = "rev-3")
+        val freshSecond = mailDraft("Trash").copy(gmailMessageId = "rev-4", gmailReview = ready)
+        fixture.setDrafts(firstMailId to freshFirst, secondMailId to freshSecond)
+        model.closeBatchReview(mailBatchId)
+        model.deactivateBatch(mailBatchId)
+        idle { model.activateBatch(mailBatchId, reviewing = true) }
+
+        val sendGetGate = SuspendGate()
+        val sendStreamGate = CompletableDeferred<Unit>()
+        completeOnExit(sendGetGate.release, sendStreamGate) {
+            fixture.onGet = { id ->
+                if (id == firstMailId) {
+                    sendGetGate.hold()
+                    freshFirst
+                } else {
+                    fixture[id]
+                }
+            }
+            model.openBatchConfirmation(
+                mailBatchId,
+                MailDraftModel.Write.Send,
+                listOf(firstMailId to freshFirst.toReviewDraft()),
+            )
+            step { model.confirmAndSendBatch(mailBatchId) }
+            sendGetGate.started.await()
+
+            fixture.reviewStreamHandler = { flow { sendStreamGate.await() } }
+            fixture[firstMailId] = freshFirst.copy(status = Status.SENT)
+            step { fixture.changes.emit(ChatChanges(resync = true)) }
+
+            step { sendGetGate.release.complete(Unit) }
+            assertTrue(fixture.reviewActions.isEmpty())
+            assertTrue(fixture.sends.isEmpty())
+            batchResult().assertFields(skipped = 1, clearedIds = setOf(firstMailId))
+            assertNull(model.batchMemberReviews.value[mailBatchId]?.get(firstMailId)?.error)
+        }
+
+        fixture.onGet = null
+        fixture.reviewStreamHandler = null
+        model.closeBatchReview(mailBatchId)
+        model.deactivateBatch(mailBatchId)
+        idle { model.activateBatch(mailBatchId, reviewing = true) }
+
+        val trashGetGate = SuspendGate()
+        val trashStreamGate = CompletableDeferred<Unit>()
+        completeOnExit(trashGetGate.release, trashStreamGate) {
+            fixture.onGet = { id ->
+                if (id == secondMailId) {
+                    trashGetGate.hold()
+                    freshSecond
+                } else {
+                    fixture[id]
+                }
+            }
+            model.openBatchConfirmation(
+                mailBatchId,
+                MailDraftModel.Write.Delete,
+                listOf(secondMailId to freshSecond.toReviewDraft()),
+            )
+            step { model.confirmAndDiscardBatch(mailBatchId) }
+            trashGetGate.started.await()
+
+            fixture.reviewStreamHandler = { flow { trashStreamGate.await() } }
+            fixture[secondMailId] = freshSecond.copy(status = Status.SENT)
+            step { fixture.changes.emit(ChatChanges(resync = true)) }
+
+            step { trashGetGate.release.complete(Unit) }
+            assertTrue(fixture.reviewActions.isEmpty())
+            assertTrue(fixture.deletes.isEmpty())
+            batchResult().assertFields(skipped = 1, clearedIds = setOf(secondMailId))
+            assertNull(model.batchMemberReviews.value[mailBatchId]?.get(secondMailId)?.error)
+        }
+    }
 }
 
 private typealias Status = MailDraftStatus
